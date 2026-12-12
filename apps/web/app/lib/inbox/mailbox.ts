@@ -15,25 +15,39 @@ export interface Filter {
   place: string | null
   sender: string | null
 }
-export const clearFilter = (): Filter => ({ search: '', kind: null, source: null, place: null, sender: null })
+export const clearFilter = (): Filter => ({
+  search: '',
+  kind: null,
+  source: null,
+  place: null,
+  sender: null,
+})
 
 const prepare = (program: Program): Program => ({
   ...program,
   conditions: program.conditions.map(c => ({ ...c, values: c.values.map(fold) })),
 })
 
-export const compile = (rules: Rule[]): Compiled[] => rules.flatMap(rule => {
-  const parsed = parseRule(rule.code)
-  if (!parsed.ok) throw new Error('Invalid inbox rule')
-  return rule.enabled ? [{ ...rule, program: prepare(parsed.program) }] : []
-})
+export const compile = (rules: Rule[]): Compiled[] =>
+  rules.flatMap(rule => {
+    const parsed = parseRule(rule.code)
+    if (!parsed.ok) throw new Error('Invalid inbox rule')
+    return rule.enabled ? [{ ...rule, program: prepare(parsed.program) }] : []
+  })
 
-export const isPeer = (e: Pick<InboxEntry, 'adapter'>) => e.adapter === P2P_INBOX || e.adapter.startsWith(P2P_INBOX + ':')
-export const direct = (e: InboxEntry) => e.where.kind === 'dm' || (isPeer(e) && e.where.kind === 'other')
+export const isPeer = (e: Pick<InboxEntry, 'adapter'>) =>
+  e.adapter === P2P_INBOX || e.adapter.startsWith(P2P_INBOX + ':')
+export const direct = (e: InboxEntry) =>
+  e.where.kind === 'dm' || (isPeer(e) && e.where.kind === 'other')
 // An in-memory filter compares account identifiers, never display names.
-export const senderKey = (e: InboxEntry) => JSON.stringify([e.adapter, e.peerSender ?? e.actor.username])
+export const senderKey = (e: InboxEntry) =>
+  JSON.stringify([e.adapter, e.peerSender ?? e.actor.username])
 export const placeKey = (e: InboxEntry) =>
-  e.where.kind === 'channel' ? JSON.stringify([e.adapter, e.where.server]) : direct(e) ? 'dm' : 'friends'
+  e.where.kind === 'channel'
+    ? JSON.stringify([e.adapter, e.where.server])
+    : direct(e)
+      ? 'dm'
+      : 'friends'
 
 const hasUrl = /\b(?:https?:\/\/|www\.)\S+/giu
 
@@ -41,8 +55,11 @@ const hasUrl = /\b(?:https?:\/\/|www\.)\S+/giu
 // usernames are keys, and neither sealed records nor the underlying source objects are searchable.
 export function factsOf(e: InboxEntry) {
   const channel = e.where.kind === 'channel' ? e.where : null
-  const text = fold(previewParts(e.content?.slice(0, 2048) ?? '', true)
-    .map(p => p.spoiler ? ' ' : p.text).join(''))
+  const text = fold(
+    previewParts(e.content?.slice(0, 2048) ?? '', true)
+      .map(p => (p.spoiler ? ' ' : p.text))
+      .join('')
+  )
   const links = text.match(hasUrl)?.length ?? 0
   const file = !e.mediaSpoiler && e.media ? fold(e.media.slice(0, 256)) : ''
   const sender = fold(e.actor.display_name?.slice(0, 256) ?? '')
@@ -52,11 +69,25 @@ export function factsOf(e: InboxEntry) {
   return {
     kind: e.kind,
     source: isPeer(e) ? 'peer' : 'hosted',
-    place: e.inThread || channel?.thread ? 'thread' : channel ? 'channel' : direct(e) ? 'dm' : 'friends',
+    place:
+      e.inThread || channel?.thread ? 'thread' : channel ? 'channel' : direct(e) ? 'dm' : 'friends',
     status: e.unread ? 'unread' : 'read',
-    sender, username, peer: e.peerSender ?? '', server, channel: name, text, links,
-    has: [links ? 'link' : '', file ? 'file' : '', e.role ? 'role' : '', e.emoji ? 'emoji' : ''].filter(Boolean),
-    search: [sender, username, server, name, text, file, e.kind, e.emoji, fold(e.role ?? '')].join(' '),
+    sender,
+    username,
+    peer: e.peerSender ?? '',
+    server,
+    channel: name,
+    text,
+    links,
+    has: [
+      links ? 'link' : '',
+      file ? 'file' : '',
+      e.role ? 'role' : '',
+      e.emoji ? 'emoji' : '',
+    ].filter(Boolean),
+    search: [sender, username, server, name, text, file, e.kind, e.emoji, fold(e.role ?? '')].join(
+      ' '
+    ),
   }
 }
 export type Facts = ReturnType<typeof factsOf>
@@ -109,50 +140,66 @@ export function classify(
 ): Letter[] {
   const marks = new Map(prefs.marks.map(m => [m.key, m]))
   const repeats = new Map<string, number[]>()
-  return [...entries].sort((a, b) => compareEntries(b, a)).map(entry => {
-    const facts = visible(entry) ? factsOf(entry) : null
-    const spam = facts && prefs.antispam ? suspicious(entry, facts, repeats) : null
-    let quarantined = !!spam
-    let folder: Folder = spam ? 'spam' : 'inbox'
-    let reason = spam
-    let star = false
-    const effects: Effect[] = []
-    const applied: string[] = []
-    if (facts) {
-      apply: for (const rule of rules) {
-        if (!testProgram(facts, rule.program)) continue
-        applied.push(rule.id)
-        for (const action of rule.program.actions) {
-          if (action.kind === 'stop') break apply
-          if (action.kind === 'star') star = true
-          else if (isJob(action)) effects.push({ rule, action })
-          else if (action.kind === 'keep' || folder !== 'spam') {
-            if (action.kind === 'spam') quarantined = true
-            reason = rule.name
-            folder = action.kind === 'file' ? `folder:${action.value}` :
-              action.kind === 'keep' ? 'inbox' : action.kind === 'spam' ? 'spam' : 'archive'
+  return [...entries]
+    .sort((a, b) => compareEntries(b, a))
+    .map(entry => {
+      const facts = visible(entry) ? factsOf(entry) : null
+      const spam = facts && prefs.antispam ? suspicious(entry, facts, repeats) : null
+      let quarantined = !!spam
+      let folder: Folder = spam ? 'spam' : 'inbox'
+      let reason = spam
+      let star = false
+      const effects: Effect[] = []
+      const applied: string[] = []
+      if (facts) {
+        apply: for (const rule of rules) {
+          if (!testProgram(facts, rule.program)) continue
+          applied.push(rule.id)
+          for (const action of rule.program.actions) {
+            if (action.kind === 'stop') break apply
+            if (action.kind === 'star') star = true
+            else if (isJob(action)) effects.push({ rule, action })
+            else if (action.kind === 'keep' || folder !== 'spam') {
+              if (action.kind === 'spam') quarantined = true
+              reason = rule.name
+              folder =
+                action.kind === 'file'
+                  ? `folder:${action.value}`
+                  : action.kind === 'keep'
+                    ? 'inbox'
+                    : action.kind === 'spam'
+                      ? 'spam'
+                      : 'archive'
+            }
           }
         }
       }
-    }
-    const mark = marks.get(entry.key)
-    if (mark?.folder) {
-      folder = mark.folder
-      reason = null
-    }
-    return {
-      entry, facts, folder, star: mark?.star ?? star, manual: !!mark?.folder, reason,
-      applied, effects: quarantined || folder === 'spam' ? [] : effects,
-    }
-  }).reverse()
+      const mark = marks.get(entry.key)
+      if (mark?.folder) {
+        folder = mark.folder
+        reason = null
+      }
+      return {
+        entry,
+        facts,
+        folder,
+        star: mark?.star ?? star,
+        manual: !!mark?.folder,
+        reason,
+        applied,
+        effects: quarantined || folder === 'spam' ? [] : effects,
+      }
+    })
+    .reverse()
 }
 
 export function foldersOf(prefs: Preferences) {
   const folders = new Set<Folder>()
   for (const rule of prefs.rules) {
     const parsed = parseRule(rule.code)
-    if (parsed.ok) for (const action of parsed.program.actions)
-      if (action.kind === 'file') folders.add(`folder:${action.value}`)
+    if (parsed.ok)
+      for (const action of parsed.program.actions)
+        if (action.kind === 'file') folders.add(`folder:${action.value}`)
   }
   for (const mark of prefs.marks) if (mark.folder?.startsWith('folder:')) folders.add(mark.folder)
   return [...folders].sort()
@@ -173,20 +220,25 @@ function kindOf(e: InboxEntry): InboxFilter {
 
 export function select(letters: Letter[], box: Box, filter: Filter, order: Order) {
   const words = fold(filter.search.slice(0, 256)).split(' ').filter(Boolean)
-  return letters.filter(letter => {
-    const { entry: e, facts } = letter
-    return inBox(letter, box) &&
-      (!words.length || letter.folder !== 'spam' || box === 'spam') &&
-      (!filter.kind || filter.kind === kindOf(e)) &&
-      (!filter.source || filter.source === (isPeer(e) ? 'peer' : 'hosted')) &&
-      (!filter.place || filter.place === placeKey(e)) &&
-      (!filter.sender || filter.sender === senderKey(e)) &&
-      words.every(w => facts?.search.includes(w))
-  }).sort((a, b) => {
-    const when = compareEntries(a.entry, b.entry)
-    if (order === 'oldest') return -when
-    if (order === 'sender') return (a.facts?.sender ?? '').localeCompare(b.facts?.sender ?? '') || when
-    if (order === 'priority') return Number(b.star) - Number(a.star) || when
-    return when
-  })
+  return letters
+    .filter(letter => {
+      const { entry: e, facts } = letter
+      return (
+        inBox(letter, box) &&
+        (!words.length || letter.folder !== 'spam' || box === 'spam') &&
+        (!filter.kind || filter.kind === kindOf(e)) &&
+        (!filter.source || filter.source === (isPeer(e) ? 'peer' : 'hosted')) &&
+        (!filter.place || filter.place === placeKey(e)) &&
+        (!filter.sender || filter.sender === senderKey(e)) &&
+        words.every(w => facts?.search.includes(w))
+      )
+    })
+    .sort((a, b) => {
+      const when = compareEntries(a.entry, b.entry)
+      if (order === 'oldest') return -when
+      if (order === 'sender')
+        return (a.facts?.sender ?? '').localeCompare(b.facts?.sender ?? '') || when
+      if (order === 'priority') return Number(b.star) - Number(a.star) || when
+      return when
+    })
 }

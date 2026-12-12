@@ -42,7 +42,16 @@ export const FIELDS = {
 export type Field = keyof typeof FIELDS
 
 export const CHOICES = {
-  kind: ['mention', 'reply', 'reaction', 'here', 'everyone', 'role', 'friend_request', 'friend_accept'] satisfies InboxKind[],
+  kind: [
+    'mention',
+    'reply',
+    'reaction',
+    'here',
+    'everyone',
+    'role',
+    'friend_request',
+    'friend_accept',
+  ] satisfies InboxKind[],
   source: ['hosted', 'peer'],
   place: ['channel', 'dm', 'thread', 'friends'],
   has: ['link', 'file', 'emoji', 'role'],
@@ -78,7 +87,8 @@ export interface Program {
   actions: RuleAction[]
 }
 
-export type ParsedRule = { ok: true; program: Program } | { ok: false; line: number; message: string }
+export type ParsedRule =
+  { ok: true; program: Program } | { ok: false; line: number; message: string }
 
 export const isJob = (a: RuleAction): a is JobAction =>
   a.kind === 'queue' || a.kind === 'send' || a.kind === 'webhook' || a.kind === 'plugin'
@@ -89,19 +99,27 @@ export const withValue = (kind: ActionName) =>
 export const choicesOf = (field: Field): readonly string[] | undefined =>
   Object.hasOwn(CHOICES, field) ? CHOICES[field as keyof typeof CHOICES] : undefined
 
-export const fold = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
+export const fold = (text: string) =>
+  text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
 
 // Webhook credentials belong only in the ephemeral approval control. A pasted address
 // must not survive in a rule, even if it was entered as a condition or a folder name.
 const sensitive = (s: string) =>
-  hasInviteCode(s) || /:\/\/|(?:^|\s)bearer\s+\S+|\b(?:password|token|secret|api[_-]?key)\s*[=:]\s*\S+/iu.test(fold(s))
+  hasInviteCode(s) ||
+  /:\/\/|(?:^|\s)bearer\s+\S+|\b(?:password|token|secret|api[_-]?key)\s*[=:]\s*\S+/iu.test(fold(s))
 
 const plain = (s: string, max: number) =>
-  s.length > 0 && s.length <= max && s.trim() === s && !sensitive(s) && !!fold(s) && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(s)
+  s.length > 0 &&
+  s.length <= max &&
+  s.trim() === s &&
+  !sensitive(s) &&
+  !!fold(s) &&
+  !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(s)
 
 export const validName = (name: string) => plain(name, LIMITS.name)
 export const validFolder = (name: string) =>
-  plain(name, LIMITS.folder) && !['all', 'inbox', 'spam', 'archive', 'starred', 'unread', 'reminders'].includes(fold(name))
+  plain(name, LIMITS.folder) &&
+  !['all', 'inbox', 'spam', 'archive', 'starred', 'unread', 'reminders'].includes(fold(name))
 
 const alias = /^[a-z][a-z0-9_-]{0,39}$/
 export const pluginAction = (text: string) =>
@@ -114,14 +132,20 @@ function actionIssue(kind: ActionName, value: string) {
   if (kind === 'send') {
     if (!plain(value, LIMITS.message)) return 'Enter up to 500 characters on one line.'
     const text = fold(value)
-    if (/@|^\/|\bwww\.|\$\{|\{\{|\b(?:mailto|javascript|data):|(?:^|[^\p{L}\p{N}])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}\b/iu.test(text))
+    if (
+      /@|^\/|\bwww\.|\$\{|\{\{|\b(?:mailto|javascript|data):|(?:^|[^\p{L}\p{N}])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}\b/iu.test(
+        text
+      )
+    )
       return 'Use plain text without mentions, commands, links or variables.'
   }
-  if (kind === 'file' && !validFolder(value)) return 'Choose a new folder name of up to 40 characters.'
+  if (kind === 'file' && !validFolder(value))
+    return 'Choose a new folder name of up to 40 characters.'
   if (kind === 'queue' && !validName(value)) return 'Enter a task name of up to 60 characters.'
   if (kind === 'webhook' && !alias.test(value))
     return 'Use a lowercase webhook name, such as alerts. Set the URL at review.'
-  if (kind === 'plugin' && !pluginAction(value)) return 'Use a plugin action ID, such as calendar.remind.'
+  if (kind === 'plugin' && !pluginAction(value))
+    return 'Use a plugin action ID, such as calendar.remind.'
   return null
 }
 
@@ -179,13 +203,19 @@ export function parseRule(script: string): ParsedRule {
       if (conditions.length >= LIMITS.conditions) return fail(n, 'Use up to 12 conditions.')
       const not = tokens[0] === 'not'
       const [field, ...values] = tokens.slice(not ? 1 : 0)
-      if (!field || !Object.hasOwn(FIELDS, field)) return fail(n, 'Choose a condition or write then.')
+      if (!field || !Object.hasOwn(FIELDS, field))
+        return fail(n, 'Choose a condition or write then.')
       const f = field as Field
       const choices = choicesOf(f)
       if (f === 'peer' && values.some(v => !/^[a-f0-9]{64}$/.test(v)))
         return fail(n, 'Choose a P2P sender in the list editor.')
-      if (values.some(sensitive)) return fail(n, 'Use a plain phrase or domain without credentials or an address.')
-      if (!values.length || values.length > LIMITS.values || values.some(v => !plain(v, LIMITS.value)))
+      if (values.some(sensitive))
+        return fail(n, 'Use a plain phrase or domain without credentials or an address.')
+      if (
+        !values.length ||
+        values.length > LIMITS.values ||
+        values.some(v => !plain(v, LIMITS.value))
+      )
         return fail(n, 'Enter 1 to 12 values of up to 100 characters each.')
       if (choices && values.some(v => !choices.includes(v)))
         return fail(n, 'Choose from ' + choices.join(', ') + '.')
@@ -200,7 +230,12 @@ export function parseRule(script: string): ParsedRule {
       if (once && kind !== 'send' && kind !== 'plugin' && kind !== 'webhook')
         return fail(n, 'Use once with send, plugin or webhook.')
       if (parts.length !== (withValue(kind) ? 2 : 1))
-        return fail(n, withValue(kind) ? 'Add one value. Put phrases in double quotes.' : 'Remove the extra value.')
+        return fail(
+          n,
+          withValue(kind)
+            ? 'Add one value. Put phrases in double quotes.'
+            : 'Remove the extra value.'
+        )
       const issue = actionIssue(kind, value)
       if (issue) return fail(n, issue)
       if (actions.some(a => a.kind === kind && a.value === value))
@@ -215,7 +250,7 @@ export function parseRule(script: string): ParsedRule {
   return { ok: true, program: { match: match!, conditions, actions } }
 }
 
-const quoted = (v: string) => /^[a-zA-Z0-9_.-]+$/.test(v) ? v : JSON.stringify(v)
+const quoted = (v: string) => (/^[a-zA-Z0-9_.-]+$/.test(v) ? v : JSON.stringify(v))
 
 export const writeRule = (program: Program) =>
   [
@@ -224,10 +259,13 @@ export const writeRule = (program: Program) =>
       [c.not ? 'not ' + c.field : c.field, ...c.values.map(quoted)].join(' ')
     ),
     'then',
-    ...program.actions.map(a => [
-      ...(isJob(a) && a.once ? ['once'] : []), a.kind,
-      ...(withValue(a.kind) ? [quoted(a.value)] : []),
-    ].join(' ')),
+    ...program.actions.map(a =>
+      [
+        ...(isJob(a) && a.once ? ['once'] : []),
+        a.kind,
+        ...(withValue(a.kind) ? [quoted(a.value)] : []),
+      ].join(' ')
+    ),
   ].join('\n')
 
 export const newRule = (): Program => ({

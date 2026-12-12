@@ -1269,17 +1269,30 @@ test('inbox filing actions share the keyboard and long-press target', async () =
   state()
   const done: string[] = []
   const target: Target = {
-    kind: 'inbox', entry: entry(false), open: () => {}, read: () => {},
+    kind: 'inbox',
+    entry: entry(false),
+    open: () => {},
+    read: () => {},
     organize: {
-      starred: true, archived: true, spam: false,
-      star: () => void done.push('star'), archive: () => void done.push('archive'),
-      file: () => void done.push('file'), quarantine: () => void done.push('spam'),
-      from: () => void done.push('from'), rule: () => void done.push('rule'),
+      starred: true,
+      archived: true,
+      spam: false,
+      star: () => void done.push('star'),
+      archive: () => void done.push('archive'),
+      file: () => void done.push('file'),
+      quarantine: () => void done.push('spam'),
+      from: () => void done.push('from'),
+      rule: () => void done.push('rule'),
     },
   }
   expect(labels(target)).toEqual([
-    'Jump to message', 'Remove star', 'Return to inbox', 'Move to folder', 'Move to spam',
-    'Filter by sender', 'Create rule for sender',
+    'Jump to message',
+    'Remove star',
+    'Return to inbox',
+    'Move to folder',
+    'Move to spam',
+    'Filter by sender',
+    'Create rule for sender',
   ])
   for (const i of items(target)) i.action?.()
   await drain()
@@ -1557,7 +1570,17 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
   expect(added).toContain('message_publish')
   expect(added).toContain('message_unpublish')
   expect(added).toContain('message_unfollow_source')
-  expect(added.length).toBe(34)
+  expect(added.filter(id => id.startsWith('inbox_')).sort()).toEqual([
+    'inbox_archive',
+    'inbox_mark_read',
+    'inbox_move',
+    'inbox_open',
+    'inbox_quarantine',
+    'inbox_rule',
+    'inbox_sender',
+    'inbox_star',
+  ])
+  expect(added.length).toBe(40)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

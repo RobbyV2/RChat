@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { entryOf, type InboxEntry } from '../inbox'
 import {
-  classify, clearFilter, factsOf, foldersOf, matches, placeKey, select,
+  classify,
+  clearFilter,
+  factsOf,
+  foldersOf,
+  matches,
+  placeKey,
+  select,
 } from '../inbox/mailbox'
 import { inboxPreferences, defaults, withMark, type Rule } from '../inbox/prefs'
 import { exampleRule, LIMITS, newRule, parseRule, writeRule } from '../inbox/program'
@@ -9,9 +15,22 @@ import { user } from './fixtures'
 
 const entry = (id: number, content = 'Deploy new release', over: Partial<InboxEntry> = {}) => ({
   ...entryOf('instance', {
-    source: 'ping', kind: 'mention', id, created_at: id, actor: user('lee', { display_name: 'Léon' }),
-    emoji: null, role: null, scope: 'c20', server: 's', server_name: 'Team', channel_name: 'general',
-    message_id: id, thread_root_id: null, unread: true, media_filename: null, content,
+    source: 'ping',
+    kind: 'mention',
+    id,
+    created_at: id,
+    actor: user('lee', { display_name: 'Léon' }),
+    emoji: null,
+    role: null,
+    scope: 'c20',
+    server: 's',
+    server_name: 'Team',
+    channel_name: 'general',
+    message_id: id,
+    thread_root_id: null,
+    unread: true,
+    media_filename: null,
+    content,
   }),
   ...over,
 })
@@ -40,21 +59,50 @@ stop`
     expect(valid(writeRule(program))).toEqual(program)
     expect(matches(factsOf(entry(1)), program)).toBe(true)
     expect(matches(factsOf(entry(2, 'RELEASE notes')), valid(exampleRule))).toBe(true)
-    expect(matches(factsOf(entry(2, 'https://site.example/deploy')), valid(exampleRule))).toBe(false)
+    expect(matches(factsOf(entry(2, 'https://site.example/deploy')), valid(exampleRule))).toBe(
+      false
+    )
   })
 
   test('invalid data fails closed with a line number', () => {
     for (const action of [
-      'send "@here"', 'send "＠everyone"', 'send "/command"', 'send "a\\nb"',
-      'send "https://example.org"', 'send "{{secret}}"', 'send "hello" extra',
-      'webhook "https://example.org/token"', 'plugin core.send', 'plugin constructor',
-      'once star', 'once queue Task', 'send "example.com/path"', 'send "token=secret"',
-      'file "https://example.org/path"', 'queue "Bearer hidden"', 'star\nstar', 'file Inbox', 'stop\nspam', 'eval "window"', 'constructor',
-    ]) expect(parseRule('all\nsource hosted\nthen\n' + action).ok).toBe(false)
+      'send "@here"',
+      'send "＠everyone"',
+      'send "/command"',
+      'send "a\\nb"',
+      'send "https://example.org"',
+      'send "{{secret}}"',
+      'send "hello" extra',
+      'webhook "https://example.org/token"',
+      'plugin core.send',
+      'plugin constructor',
+      'once star',
+      'once queue Task',
+      'send "example.com/path"',
+      'send "token=secret"',
+      'file "https://example.org/path"',
+      'queue "Bearer hidden"',
+      'star\nstar',
+      'file Inbox',
+      'stop\nspam',
+      'eval "window"',
+      'constructor',
+    ])
+      expect(parseRule('all\nsource hosted\nthen\n' + action).ok).toBe(false)
     for (const condition of [
-      'text "https://example.com/hook"', 'sender "secret=private"', 'text "unclosed', 'not kind update', 'source peer unknown', 'kind', 'x hello',
-      'peer Chris', 'peer ' + 'a'.repeat(63), 'peer ' + 'X'.repeat(64),
-      'text ' + Array(13).fill('hi').join(' '), 'text "hi"x', '__proto__ here',
+      'text "https://example.com/hook"',
+      'sender "secret=private"',
+      'text "unclosed',
+      'not kind update',
+      'source peer unknown',
+      'kind',
+      'x hello',
+      'peer Chris',
+      'peer ' + 'a'.repeat(63),
+      'peer ' + 'X'.repeat(64),
+      'text ' + Array(13).fill('hi').join(' '),
+      'text "hi"x',
+      '__proto__ here',
     ]) {
       const parsed = parseRule('all\n' + condition + '\nthen\nstar')
       expect(!parsed.ok && parsed.line).toBe(2)
@@ -65,8 +113,10 @@ stop`
 
   test('spoilers, peer keys and hidden content cannot drive a rule or a search', () => {
     const e = entry(1, 'hi ||deploy||', {
-      adapter: 'p2p:mine', actor: user('deploy', { display_name: 'Lee' }),
-      media: 'deploy.pdf', mediaSpoiler: true,
+      adapter: 'p2p:mine',
+      actor: user('deploy', { display_name: 'Lee' }),
+      media: 'deploy.pdf',
+      mediaSpoiler: true,
     })
     expect(factsOf(e).username).toBe('')
     const mail = classify([e], { ...defaults(), rules: [rule()] }, visible)
@@ -107,8 +157,18 @@ describe('Local mailboxes', () => {
 
   test('repeat quarantine is local to a conversation and suppresses side effects', () => {
     const p = { ...defaults(), rules: [rule()], antispam: true }
-    const mail = classify([entry(3), entry(1), entry(2), entry(4, undefined, { conversation: 'c2' }),
-      entry(70), entry(80, 'https://site.example/deploy '.repeat(5))], p, visible)
+    const mail = classify(
+      [
+        entry(3),
+        entry(1),
+        entry(2),
+        entry(4, undefined, { conversation: 'c2' }),
+        entry(70),
+        entry(80, 'https://site.example/deploy '.repeat(5)),
+      ],
+      p,
+      visible
+    )
     const spam = select(mail, 'spam', clearFilter(), 'oldest')
     expect(spam.map(l => l.entry.id)).toEqual([3, 80])
     expect(spam.every(l => !l.effects.length && l.entry.unread)).toBe(true)
@@ -118,10 +178,13 @@ describe('Local mailboxes', () => {
 
   test('spam suppresses external effects even after filing and deliberate recovery', () => {
     const e = entry(1)
-    const p = { ...defaults(), rules: [
-      rule('all\nkind mention\nthen\nspam'),
-      rule('all\nkind mention\nthen\narchive\nsend "Hello"', 'archive'),
-    ] }
+    const p = {
+      ...defaults(),
+      rules: [
+        rule('all\nkind mention\nthen\nspam'),
+        rule('all\nkind mention\nthen\narchive\nsend "Hello"', 'archive'),
+      ],
+    }
     const letters = classify([e], p, visible)
     expect(letters[0].folder).toBe('spam')
     expect(letters[0].effects).toEqual([])
@@ -137,23 +200,34 @@ describe('Local mailboxes', () => {
     const peer = entry(3, undefined, { adapter: 'p2p:mine' })
     const p = withMark(defaults(), entry(1).key, { star: true })
     const letters = classify([entry(1), peer, entry(2)], p, visible)
-    const selected = select(letters, 'inbox',
-      { ...clearFilter(), kind: 'mentions', search: 'léon Team', place: placeKey(entry(1)) }, 'priority')
+    const selected = select(
+      letters,
+      'inbox',
+      { ...clearFilter(), kind: 'mentions', search: 'léon Team', place: placeKey(entry(1)) },
+      'priority'
+    )
     expect(selected.map(l => l.entry.id)).toEqual([1, 2])
-    expect(select(letters, 'all', { ...clearFilter(), source: 'peer' }, 'recent')[0].entry).toBe(peer)
+    expect(select(letters, 'all', { ...clearFilter(), source: 'peer' }, 'recent')[0].entry).toBe(
+      peer
+    )
   })
 
   test('settings reject damaged rules, duplicate IDs, oversized and future records', () => {
     const p = { ...defaults(), rules: [rule()] }
     const storage = { scoped: (key: string) => key }
-    expect(inboxPreferences.key(storage, 'https://one', 'x')).not.toBe(inboxPreferences.key(storage, 'https://two', 'x'))
+    expect(inboxPreferences.key(storage, 'https://one', 'x')).not.toBe(
+      inboxPreferences.key(storage, 'https://two', 'x')
+    )
     const raw = inboxPreferences.encode({ ...p, grants: ['secret'] } as typeof p)
     expect(raw).not.toContain('secret')
     expect(inboxPreferences.decode(raw)).toEqual(p)
     for (const data of [
-      '{', 'x'.repeat(LIMITS.settings + 1), JSON.stringify({ ...p, v: 2 }),
+      '{',
+      'x'.repeat(LIMITS.settings + 1),
+      JSON.stringify({ ...p, v: 2 }),
       JSON.stringify({ ...p, v: 1, rules: [rule(), rule()] }),
       JSON.stringify({ ...p, v: 1, rules: [rule('invalid'), rule(exampleRule, 'r2')] }),
-    ]) expect(inboxPreferences.decode(data)).toEqual(defaults())
+    ])
+      expect(inboxPreferences.decode(data)).toEqual(defaults())
   })
 })

@@ -331,24 +331,33 @@ describe('the instance source', () => {
     globalThis.fetch = realFetch
   })
 
-  test('fresh post-join mentions still show without history, but a permission loss invalidates old rows', async () => {
+  test('fresh mentions show without history and losing access invalidates earlier rows', async () => {
     const account = testAccount('reader')
     const { instanceInbox: adapter } = account.inbox
-    const rights = (bits: bigint) => account.store.setState({
-      servers: { s: serverDetail('s', { channels: [{ ...textChannel(1), my_perms: bits }] }) },
-    })
+    const rights = (bits: bigint) =>
+      account.store.setState({
+        servers: { s: serverDetail('s', { channels: [{ ...textChannel(1), my_perms: bits }] }) },
+      })
     account.store.setState({
-      me: me('reader', { servers: [summary('s')] }), discoverChannels: async () => {},
+      me: me('reader', { servers: [summary('s')] }),
+      discoverChannels: async () => {},
     })
     rights(ChannelPermBit.ViewChannels | ChannelPermBit.ReadHistory)
-    globalThis.fetch = (async () => new Response(writeJson({
-      items: [item('ping', 1, 1)], next: null, until: { pings: 1, groups: 0, friends: 0 },
-    }))) as unknown as typeof fetch
+    globalThis.fetch = (async () =>
+      new Response(
+        writeJson({
+          items: [item('ping', 1, 1)],
+          next: null,
+          until: { pings: 1, groups: 0, friends: 0 },
+        })
+      )) as unknown as typeof fetch
     const view = { unread: true, kind: null, place: null }
     const [old] = (await adapter.load(view, null)).entries
     expect(adapter.canList!(old)).toBe(true)
     let revoked = 0
-    const stop = adapter.subscribeAccess!(() => { revoked++ })
+    const stop = adapter.subscribeAccess!(() => {
+      revoked++
+    })
     rights(ChannelPermBit.ViewChannels)
     expect(revoked).toBe(1)
     expect(adapter.canList!(old)).toBe(false)
@@ -369,15 +378,22 @@ describe('the instance source', () => {
         return new Response(writeJson({ ok: true }))
       }
       const id = ++count
-      return new Response(writeJson({
-        items: [item('friend', id, id)], next: null, until: { pings: id * 10, groups: id * 2, friends: id },
-      }))
+      return new Response(
+        writeJson({
+          items: [item('friend', id, id)],
+          next: null,
+          until: { pings: id * 10, groups: id * 2, friends: id },
+        })
+      )
     }) as unknown as typeof fetch
     const view = { unread: true, kind: null, place: null }
     const panel = await instanceInbox.load(view, null)
     const home = await instanceInbox.load(view, null)
     await instanceInbox.load(view, null, 'automation')
-    await instanceInbox.markAll(view, panel.entries.map(row => ({ ...row })))
+    await instanceInbox.markAll(
+      view,
+      panel.entries.map(row => ({ ...row }))
+    )
     await instanceInbox.markAll(view, home.entries)
     await instanceInbox.markAll(view, [])
     expect(marks).toEqual([

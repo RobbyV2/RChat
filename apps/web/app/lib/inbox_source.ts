@@ -4,7 +4,14 @@ import type { InboxQuery } from './api'
 import { client } from './client/client'
 import type { AccountSession } from './client/session'
 
-import { DM_PLACE, INSTANCE_INBOX, entryOf, type InboxAdapter, type InboxEntry, type InboxView } from './inbox'
+import {
+  DM_PLACE,
+  INSTANCE_INBOX,
+  entryOf,
+  type InboxAdapter,
+  type InboxEntry,
+  type InboxView,
+} from './inbox'
 import { groupKindsShown, pingShown, type NotifyPrefs } from './notify'
 import { holderSources } from './place/holder'
 import { inboxSource } from './place/inbox_source'
@@ -55,8 +62,11 @@ const EMPTY_PAGES_MAX = 5
 // After losing any of those permissions, ask again before reusing a cached page.
 function narrowed(s: RChatState, prev: RChatState) {
   if (prev.me?.username !== s.me?.username) return true
-  if (prev.me?.servers !== s.me?.servers &&
-      prev.me?.servers.some(v => !s.me?.servers.some(now => now.name === v.name))) return true
+  if (
+    prev.me?.servers !== s.me?.servers &&
+    prev.me?.servers.some(v => !s.me?.servers.some(now => now.name === v.name))
+  )
+    return true
   // Closing a conversation must retire its approvals even if the same DM reopens
   // before the next match. An ID alone does not establish the recipient.
   if (s.dms !== prev.dms && prev.dms.length) {
@@ -64,21 +74,31 @@ function narrowed(s: RChatState, prev: RChatState) {
     if (prev.dms.some(d => !d.closed && open.get(d.id) !== d.other.username)) return true
   }
   if (s.servers === prev.servers) return false
-  const guarded = ChannelPermBit.ViewChannels | ChannelPermBit.ReadHistory | ChannelPermBit.SendMessages
+  const guarded =
+    ChannelPermBit.ViewChannels | ChannelPermBit.ReadHistory | ChannelPermBit.SendMessages
   for (const [server, before] of Object.entries(prev.servers)) {
     const after = s.servers[server]
     if (before === after) continue
     if (!after) return true
-    if (before.channels === after.channels && before.my_perms === after.my_perms &&
-        before.read_only === after.read_only) continue
+    if (
+      before.channels === after.channels &&
+      before.my_perms === after.my_perms &&
+      before.read_only === after.read_only
+    )
+      continue
     if (!before.channels?.length) continue
     if (!after.channels) return true
     const channels = new Map(after.channels.map(c => [c.id, c]))
     for (const c of before.channels) {
       const next = channels.get(c.id)
       if (!next || (next.sensitive && !c.sensitive)) return true
-      if (c.my_perms === next.my_perms && before.my_perms === after.my_perms &&
-          before.read_only === after.read_only && c.restrict_view === next.restrict_view) continue
+      if (
+        c.my_perms === next.my_perms &&
+        before.my_perms === after.my_perms &&
+        before.read_only === after.read_only &&
+        c.restrict_view === next.restrict_view
+      )
+        continue
       const old = channelMask(prev, server, c.id)
       const now = channelMask(s, server, c.id)
       if ((old & guarded & ~now) !== 0n) return true
@@ -101,16 +121,20 @@ export function createInboxSources(acct: AccountSession) {
   })
   // Home and the full panel can display the same query at different times. Carry the
   // head's bounds with its records, even through optimistic copies of an entry.
-  const pages = new WeakMap<InboxItem, {
-    session: ReturnType<typeof sessionMark>
-    access: number
-    view: string
-    until?: InboxUntil
-  }>()
+  const pages = new WeakMap<
+    InboxItem,
+    {
+      session: ReturnType<typeof sessionMark>
+      access: number
+      view: string
+      until?: InboxUntil
+    }
+  >()
 
   const canList = (entry: InboxEntry) => {
     const s = store.getState()
-    if (disposed || entry.adapter !== INSTANCE_INBOX || s.blocked[entry.actor.username]) return false
+    if (disposed || entry.adapter !== INSTANCE_INBOX || s.blocked[entry.actor.username])
+      return false
     const item = entry.raw as InboxItem
     const page = pages.get(item)
     if (page && (page.session !== sessionMark() || page.access !== access)) return false
@@ -122,19 +146,24 @@ export function createInboxSources(acct: AccountSession) {
     if (!item.server || !s.me?.servers.some(v => v.name === item.server)) return false
     const id = Number(item.scope.slice(1))
     const mask = channelMask(s, item.server, id)
-    return hasBit(mask, ChannelPermBit.ViewChannels) && (!!page || hasBit(mask, ChannelPermBit.ReadHistory))
+    return (
+      hasBit(mask, ChannelPermBit.ViewChannels) &&
+      (!!page || hasBit(mask, ChannelPermBit.ReadHistory))
+    )
   }
 
   // The instance's notifications: pings, group mentions and friend pings.
   const instanceInbox: InboxAdapter = {
     id: INSTANCE_INBOX,
-    origin: e => !disposed && e.adapter === INSTANCE_INBOX ? hostedOrigin(acct, e) : null,
+    origin: e => (!disposed && e.adapter === INSTANCE_INBOX ? hostedOrigin(acct, e) : null),
     prepare: async entries => {
       if (disposed) throw new Ended()
       const s = store.getState()
       const items = entries.map(e => e.raw as InboxItem)
       const servers = new Set(items.map(item => item.server).filter((v): v is string => !!v))
-      const dms = items.flatMap(item => item.scope?.startsWith('d') ? [Number(item.scope.slice(1))] : [])
+      const dms = items.flatMap(item =>
+        item.scope?.startsWith('d') ? [Number(item.scope.slice(1))] : []
+      )
       await Promise.all([
         ...[...servers].map(server => s.discoverChannels(server)),
         ...(dms.length ? [s.ensureDms(dms)] : []),
@@ -143,7 +172,9 @@ export function createInboxSources(acct: AccountSession) {
     canList,
     subscribeAccess: listener => {
       revoked.add(listener)
-      return () => { revoked.delete(listener) }
+      return () => {
+        revoked.delete(listener)
+      }
     },
     subscribeRows: changed => {
       let previous = access
@@ -151,15 +182,22 @@ export function createInboxSources(acct: AccountSession) {
         if (previous !== access) {
           previous = access
           changed('invalidate')
-        } else if (s.me?.servers !== prev.me?.servers || s.servers !== prev.servers ||
-            s.channelLabelEpochs !== prev.channelLabelEpochs || s.channelLabelEpoch !== prev.channelLabelEpoch ||
-            s.blocked !== prev.blocked || s.dms !== prev.dms) changed('project')
+        } else if (
+          s.me?.servers !== prev.me?.servers ||
+          s.servers !== prev.servers ||
+          s.channelLabelEpochs !== prev.channelLabelEpochs ||
+          s.channelLabelEpoch !== prev.channelLabelEpoch ||
+          s.blocked !== prev.blocked ||
+          s.dms !== prev.dms
+        )
+          changed('project')
       })
     },
     canPreview: entry => {
       const item = entry.raw as InboxItem
       if (!canList(entry)) return false
-      if (!item.scope?.startsWith('c')) return item.source === 'friend' || !!item.scope?.startsWith('d')
+      if (!item.scope?.startsWith('c'))
+        return item.source === 'friend' || !!item.scope?.startsWith('d')
       if (!item.server) return false
       const t = instanceTarget(store.getState(), item.server, Number(item.scope.slice(1)))
       return !!t && !!canView(t)
@@ -179,17 +217,23 @@ export function createInboxSources(acct: AccountSession) {
         const page = await live(sendTo(acct, ask.inbox(queryOf(view), at)))
         if (disposed || sessionMark() !== mark || version !== access) throw new Ended()
         if (cursor === null && page.until) until ??= page.until
-        if (!purpose) for (const server of new Set(page.items.map(item => item.server))) {
-          if (server)
-            void store
-              .getState()
-              .discoverChannels(server)
-              .catch(() => {})
-        }
+        if (!purpose)
+          for (const server of new Set(page.items.map(item => item.server))) {
+            if (server)
+              void store
+                .getState()
+                .discoverChannels(server)
+                .catch(() => {})
+          }
         const prefs = store.getState().notifyPrefs
         const items = view.unread ? page.items.filter(it => itemNotifies(prefs, it)) : page.items
         if (purpose || items.length || page.next === null || i + 1 >= EMPTY_PAGES_MAX) {
-          const source = { session: mark, access: version, view: viewKey(view), until: purpose ? undefined : until }
+          const source = {
+            session: mark,
+            access: version,
+            view: viewKey(view),
+            until: purpose ? undefined : until,
+          }
           for (const item of items) pages.set(item, source)
           return { entries: items.map(it => entryOf(INSTANCE_INBOX, it)), next: page.next }
         }
@@ -207,7 +251,13 @@ export function createInboxSources(acct: AccountSession) {
       if (disposed) throw new Ended()
       if (!shown.length) return
       const first = pages.get(shown[0].raw as InboxItem)
-      if (!first || first.session !== sessionMark() || first.access !== access || first.view !== viewKey(view)) throw new Ended()
+      if (
+        !first ||
+        first.session !== sessionMark() ||
+        first.access !== access ||
+        first.view !== viewKey(view)
+      )
+        throw new Ended()
       const until = untilFor(first.until, shown)
       await live(sendTo(acct, ask.inboxReadAll(until, queryOf(view))))
     },

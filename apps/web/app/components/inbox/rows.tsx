@@ -4,7 +4,13 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Ellipsis, ExternalLink, Square, SquareCheck, Star } from 'lucide-react'
 import { useAccount } from '../../lib/client/react'
 import { openActionMenu } from '../../lib/actions/menu'
-import { INSTANCE_INBOX, inboxAction, inboxPreview, type InboxAdapter, type InboxEntry } from '../../lib/inbox'
+import {
+  INSTANCE_INBOX,
+  inboxAction,
+  inboxPreview,
+  type InboxAdapter,
+  type InboxEntry,
+} from '../../lib/inbox'
 import type { InboxLoads } from '../../lib/inbox_list'
 import { foldersOf, isPeer, type Letter } from '../../lib/inbox/mailbox'
 import { LIMITS } from '../../lib/inbox/program'
@@ -79,7 +85,15 @@ interface RowActions {
   edit?(letter: Letter, mode: 'move' | 'rule'): void
 }
 
-function EntryRow({ letter, adapter, onOpen, onRead, edit, from, selection }: RowActions & {
+function EntryRow({
+  letter,
+  adapter,
+  onOpen,
+  onRead,
+  edit,
+  from,
+  selection,
+}: RowActions & {
   letter: Letter
   adapter: InboxAdapter
 }) {
@@ -90,7 +104,8 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit, from, selection }: Ro
   const picked = selection?.keys.has(entry.key) === true
   const full = !!selection && selection.keys.size >= LIMITS.selection
   const visible = adapter.canPreview?.(entry) !== false
-  const name = adapter.actorName?.(entry) ?? (isPeer(entry) ? p2pName(entry.actor.display_name) : null)
+  const name =
+    adapter.actorName?.(entry) ?? (isPeer(entry) ? p2pName(entry.actor.display_name) : null)
   const shown = useShownOrNull(visible && !name ? entry.actor : null, entryServer(entry))
   if (adapter.canList?.(entry) === false) return null
   if (!visible) {
@@ -98,8 +113,13 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit, from, selection }: Ro
     if (!target) return null
     return (
       <Row as="li" gap="2xs" wrap place="min-w-0">
-        <ListRow onClick={() => onOpen(entry)} icon={ExternalLink}
-          label={<Place entry={entry} />} description="Open channel" place="flex-1" />
+        <ListRow
+          onClick={() => onOpen(entry)}
+          icon={ExternalLink}
+          label={<Place entry={entry} />}
+          description="Open channel"
+          place="flex-1"
+        />
         <RevealChannelPreview target={target} />
       </Row>
     )
@@ -110,17 +130,33 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit, from, selection }: Ro
   const identity = adapter.identityLabel?.()
   const open = () => onOpen(entry)
   const organize = edit && {
-    starred: star, archived, spam,
-    star: () => { acct.mailbox.mark(entry, { star: !star }) },
-    archive: () => { acct.mailbox.mark(entry, { folder: archived ? 'inbox' : 'archive' }) },
-    quarantine: () => { acct.mailbox.mark(entry, { folder: spam ? 'inbox' : 'spam' }) },
+    starred: star,
+    archived,
+    spam,
+    star: () => {
+      acct.mailbox.mark(entry, { star: !star })
+    },
+    archive: () => {
+      acct.mailbox.mark(entry, { folder: archived ? 'inbox' : 'archive' })
+    },
+    quarantine: () => {
+      acct.mailbox.mark(entry, { folder: spam ? 'inbox' : 'spam' })
+    },
     file: () => edit(letter, 'move'),
     from: from ? () => from(entry) : undefined,
-    rule: isKeyedAuthor(entry.actor.username) || (name && !entry.peerSender)
-      ? undefined : () => edit(letter, 'rule'),
+    rule:
+      isKeyedAuthor(entry.actor.username) || (name && !entry.peerSender)
+        ? undefined
+        : () => edit(letter, 'rule'),
   }
   const show = (x: number, y: number) =>
-    openActionMenu(x, y, { kind: 'inbox', entry, open, read: () => onRead(entry), organize }, {}, acct)
+    openActionMenu(
+      x,
+      y,
+      { kind: 'inbox', entry, open, read: () => onRead(entry), organize },
+      {},
+      acct
+    )
   const actor = shown ?? asAccount(entry.actor, 'notice')
   return (
     <Row as="li" gap="none" align="start" place="min-w-0">
@@ -140,18 +176,38 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit, from, selection }: Ro
       >
         <Inset row pad="md" gap="sm" align="start">
           <span aria-hidden className="shrink-0">
-            {name ? <PeerMark actor={entry.actor} size={32} /> : <UserAvatar person={actor} size={32} covered />}
+            {name ? (
+              <PeerMark actor={entry.actor} size={32} />
+            ) : (
+              <UserAvatar person={actor} size={32} covered />
+            )}
           </span>
           <Stack as="span" id={description} gap="2xs" place="min-w-0 flex-1">
             <Row as="span" gap="xs" align="baseline" justify="between">
               <Row as="span" gap="xs" place="min-w-0 flex-1">
-                {entry.unread && <span className="size-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
-                <Name of={name ?? personName(actor)} withUsername={!name} fit
-                  place="min-w-0" look={entry.unread ? 'truncate text-sm font-semibold' : 'truncate text-sm font-medium'} />
+                {entry.unread && (
+                  <span className="size-2 shrink-0 rounded-full bg-primary">
+                    <span className="sr-only">Unread</span>
+                  </span>
+                )}
+                <Name
+                  of={name ?? personName(actor)}
+                  withUsername={!name}
+                  fit
+                  place="min-w-0"
+                  look={
+                    entry.unread ? 'truncate text-sm font-semibold' : 'truncate text-sm font-medium'
+                  }
+                />
                 {isWebhookAuthor(entry.actor.username) && <WebhookBadge />}
-                {isAutomationAuthor(entry.actor.username) && <AutomationBadge name={entry.actor.display_name} />}
+                {isAutomationAuthor(entry.actor.username) && (
+                  <AutomationBadge name={entry.actor.display_name} />
+                )}
               </Row>
-              <MessageTime ts={entry.created_at} className="shrink-0 text-xs text-on-surface-variant" />
+              <MessageTime
+                ts={entry.created_at}
+                className="shrink-0 text-xs text-on-surface-variant"
+              />
             </Row>
             <Row as="span" gap="xs" wrap lineGap="3xs" look="text-xs text-on-surface-variant">
               <InboxAction entry={entry} />
@@ -159,41 +215,75 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit, from, selection }: Ro
             </Row>
             {snippet && (
               <span className="line-clamp-2 text-sm break-words">
-                {snippet.kind === 'text' ? <SpoilerLine parts={snippet.parts} /> :
-                  <PreviewFilename name={snippet.name} spoiler={snippet.spoiler} />}
+                {snippet.kind === 'text' ? (
+                  <SpoilerLine parts={snippet.parts} />
+                ) : (
+                  <PreviewFilename name={snippet.name} spoiler={snippet.spoiler} />
+                )}
               </span>
             )}
             {(identity || folder !== 'inbox') && (
               <Row as="span" gap="xs" wrap look="text-xs text-on-surface-variant">
                 {identity && <Identity peer label={identity} />}
-                {folder !== 'inbox' && <LocalText>{folderName(folder)}{reason && ' · ' + reason}</LocalText>}
+                {folder !== 'inbox' && (
+                  <LocalText>
+                    {folderName(folder)}
+                    {reason && ' · ' + reason}
+                  </LocalText>
+                )}
               </Row>
             )}
           </Stack>
         </Inset>
       </PreviewRow>
       {selection ? (
-        <IconButton label="Select notification" pressed={picked} aria-describedby={description}
-          icon={picked ? SquareCheck : Square} tone={picked ? 'primary' : 'plain'}
-          disabled={!picked && full} onClick={() => selection.toggle(entry)} />
+        <IconButton
+          label="Select notification"
+          pressed={picked}
+          aria-describedby={description}
+          icon={picked ? SquareCheck : Square}
+          tone={picked ? 'primary' : 'plain'}
+          disabled={!picked && full}
+          onClick={() => selection.toggle(entry)}
+        />
       ) : (
         <Stack gap="none" place="shrink-0">
           {organize && (
-            <IconButton icon={Star} size="sm" label={star ? 'Remove star' : 'Star'}
-              pressed={star} tone={star ? 'primary' : 'plain'} onClick={organize.star} />
+            <IconButton
+              icon={Star}
+              size="sm"
+              label={star ? 'Remove star' : 'Star'}
+              pressed={star}
+              tone={star ? 'primary' : 'plain'}
+              onClick={organize.star}
+            />
           )}
-          <IconButton icon={Ellipsis} label="Notification actions" size="sm" aria-haspopup="menu"
+          <IconButton
+            icon={Ellipsis}
+            label="Notification actions"
+            size="sm"
+            aria-haspopup="menu"
             onClick={e => {
               const pos = e.currentTarget.getBoundingClientRect()
               show(pos.left, pos.bottom)
-            }} />
+            }}
+          />
         </Stack>
       )}
     </Row>
   )
 }
 
-export function InboxRows({ inbox, letters, shown, onOpen, label, empty, from, selection }: {
+export function InboxRows({
+  inbox,
+  letters,
+  shown,
+  onOpen,
+  label,
+  empty,
+  from,
+  selection,
+}: {
   selection?: Selection
   inbox: InboxLoads
   letters: Letter[]
@@ -208,7 +298,8 @@ export function InboxRows({ inbox, letters, shown, onOpen, label, empty, from, s
   const streamer = useStore(s => s.streamer)
   const editable = !!owner && !streamer
   const [editing, setEditing] = useState<{ key: string; mode: 'move' | 'rule' } | null>(null)
-  const active = editable && editing ? letters.find(l => l.entry.key === editing.key && l.facts) : null
+  const active =
+    editable && editing ? letters.find(l => l.entry.key === editing.key && l.facts) : null
   const close = () => setEditing(null)
   return (
     <>
@@ -217,16 +308,31 @@ export function InboxRows({ inbox, letters, shown, onOpen, label, empty, from, s
         <Stack as="ul" aria-label={label} gap="none" divided>
           {shown.map(letter => {
             const adapter = inbox.adapterOf(letter.entry.adapter)
-            return adapter && (
-              <EntryRow key={letter.entry.key} letter={letter} adapter={adapter}
-                onRead={inbox.read} onOpen={onOpen} from={from} selection={selection}
-                edit={editable ? (l, mode) => setEditing({ key: l.entry.key, mode }) : undefined} />
+            return (
+              adapter && (
+                <EntryRow
+                  key={letter.entry.key}
+                  letter={letter}
+                  adapter={adapter}
+                  onRead={inbox.read}
+                  onOpen={onOpen}
+                  from={from}
+                  selection={selection}
+                  edit={editable ? (l, mode) => setEditing({ key: l.entry.key, mode }) : undefined}
+                />
+              )
             )
           })}
         </Stack>
-      ) : empty}
-      {active && editing?.mode === 'move' && <MovePicker custom={foldersOf(prefs)} letters={[active]} close={close} />}
-      {active && editing?.mode === 'rule' && <Rules letters={letters} from={active} close={close} />}
+      ) : (
+        empty
+      )}
+      {active && editing?.mode === 'move' && (
+        <MovePicker custom={foldersOf(prefs)} letters={[active]} close={close} />
+      )}
+      {active && editing?.mode === 'rule' && (
+        <Rules letters={letters} from={active} close={close} />
+      )}
     </>
   )
 }

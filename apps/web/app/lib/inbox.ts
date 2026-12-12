@@ -107,10 +107,12 @@ export interface InboxAdapter {
   // A loss of access invalidates even a closed panel's queued permissions.
   subscribeAccess?: (onChange: () => void) => () => void
   // Project local changes immediately. Invalidate also drops cursors and older cached pages.
-  subscribeRows?: (onChange: (
-    mode?: 'project' | 'refresh' | 'invalidate',
-    affected?: (entry: InboxEntry) => boolean
-  ) => void) => () => void
+  subscribeRows?: (
+    onChange: (
+      mode?: 'project' | 'refresh' | 'invalidate',
+      affected?: (entry: InboxEntry) => boolean
+    ) => void
+  ) => () => void
 }
 
 // Paging state of one source.
@@ -190,7 +192,7 @@ export const markedRead = (
   unreadTab: boolean
 ): Record<string, SourceState> => {
   const out: Record<string, SourceState> = {}
-  const matches = (e: InboxEntry) => typeof key === 'string' ? e.key === key : key.has(e.key)
+  const matches = (e: InboxEntry) => (typeof key === 'string' ? e.key === key : key.has(e.key))
   for (const [id, s] of Object.entries(sources)) {
     const entries = unreadTab
       ? s.entries.filter(e => !matches(e))

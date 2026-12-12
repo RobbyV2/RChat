@@ -44,7 +44,13 @@ export function useSelection(shown: Letter[]) {
   }
 }
 
-export function SelectionBar({ selection, inbox, marking, custom, error }: {
+export function SelectionBar({
+  selection,
+  inbox,
+  marking,
+  custom,
+  error,
+}: {
   selection: ReturnType<typeof useSelection>
   inbox: InboxLoads
   marking: boolean
@@ -65,25 +71,59 @@ export function SelectionBar({ selection, inbox, marking, custom, error }: {
     <Surface gap="2xs" pad="md" inset="bar" tone="high" radius="none">
       <Row gap="xs" justify="between" wrap>
         <Button autoFocus disabled={!available} onClick={selectShown}>
-          {all ? 'Deselect all' : available > LIMITS.selection ? 'Select first ' + LIMITS.selection : 'Select shown'}
+          {all
+            ? 'Deselect all'
+            : available > LIMITS.selection
+              ? 'Select first ' + LIMITS.selection
+              : 'Select shown'}
         </Button>
-        <span role="status" className="text-sm font-medium">{count} selected</span>
+        <span role="status" className="text-sm font-medium">
+          {count} selected
+        </span>
         <IconButton label="End selection" icon={X} onClick={close} />
       </Row>
       <Row gap="xs" wrap role="group" aria-label="Selected notifications">
-        <IconButton label="Mark selected as read" icon={CheckCheck}
+        <IconButton
+          label="Mark selected as read"
+          icon={CheckCheck}
           disabled={marking || !entries.some(e => e.unread)}
-          onClick={() => { inbox.readShown(entries); close() }} />
-        <IconButton label={star ? 'Star selected' : 'Remove selected stars'} icon={star ? Star : StarOff}
-          disabled={!count} onClick={() => apply({ star })} />
-        <IconButton label={archive ? 'Archive selected' : 'Return selected to inbox'} icon={archive ? Archive : Inbox}
-          disabled={!count} onClick={() => apply({ folder: archive ? 'archive' : 'inbox' })} />
-        <Button icon={FolderInput} aria-haspopup="dialog" disabled={!count} onClick={() => setMoving(true)}>Move</Button>
+          onClick={() => {
+            inbox.readShown(entries)
+            close()
+          }}
+        />
+        <IconButton
+          label={star ? 'Star selected' : 'Remove selected stars'}
+          icon={star ? Star : StarOff}
+          disabled={!count}
+          onClick={() => apply({ star })}
+        />
+        <IconButton
+          label={archive ? 'Archive selected' : 'Return selected to inbox'}
+          icon={archive ? Archive : Inbox}
+          disabled={!count}
+          onClick={() => apply({ folder: archive ? 'archive' : 'inbox' })}
+        />
+        <Button
+          icon={FolderInput}
+          aria-haspopup="dialog"
+          disabled={!count}
+          onClick={() => setMoving(true)}
+        >
+          Move
+        </Button>
       </Row>
-      {available > LIMITS.selection && <Hint>Select up to {LIMITS.selection} notifications at a time.</Hint>}
+      {available > LIMITS.selection && (
+        <Hint>Select up to {LIMITS.selection} notifications at a time.</Hint>
+      )}
       {error && <SaveError />}
       {moving && count > 0 && (
-        <MovePicker letters={letters} custom={custom} close={() => setMoving(false)} moved={close} />
+        <MovePicker
+          letters={letters}
+          custom={custom}
+          close={() => setMoving(false)}
+          moved={close}
+        />
       )}
     </Surface>
   )

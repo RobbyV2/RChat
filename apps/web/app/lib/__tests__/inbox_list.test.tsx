@@ -129,7 +129,8 @@ describe('the inbox list', () => {
     let others = 0
     const b = source('b', async cursor => {
       others++
-      return cursor ? { entries: [entry('b', 4, 5)], next: null }
+      return cursor
+        ? { entries: [entry('b', 4, 5)], next: null }
         : { entries: [entry('b', 3, 20)], next: 'older' }
     })
     const loads = inbox(a.adapter, b.adapter)
@@ -137,11 +138,13 @@ describe('the inbox list', () => {
     await settle()
     loads.loadMore()
     await settle()
-    expect(renderToStaticMarkup(
-      <Loaded load={loads.list.get()} what="notifications" empty="empty">
-        {found => found.canPage ? 'can page' : 'done'}
-      </Loaded>
-    )).toBe('can page')
+    expect(
+      renderToStaticMarkup(
+        <Loaded load={loads.list.get()} what="notifications" empty="empty">
+          {found => (found.canPage ? 'can page' : 'done')}
+        </Loaded>
+      )
+    ).toBe('can page')
     loads.loadMore()
     await settle()
     expect(draw(loads)).toBe('<b>note 1|note 3|note 4 (failed) (more)</b>')
@@ -215,7 +218,9 @@ describe('the inbox list', () => {
     let send!: (page: SourcePage) => void
     const hosted = source('hosted', () => {
       requests.push('hosted')
-      return new Promise(resolve => { send = resolve })
+      return new Promise(resolve => {
+        send = resolve
+      })
     })
     const peer = source('peer', async () => {
       requests.push('peer')
@@ -250,7 +255,9 @@ describe('the inbox list', () => {
     a.adapter.canList = () => visible
     a.adapter.subscribeRows = notify => {
       change = notify
-      return () => { stopped = true }
+      return () => {
+        stopped = true
+      }
     }
     const loads = inbox(a.adapter)
     const stop = loads.start()
@@ -274,9 +281,9 @@ describe('the inbox list', () => {
     let changed!: Parameters<NonNullable<InboxAdapter['subscribeRows']>>[0]
     const newest = entry('a', 9, 90)
     const old = entry('a', 1, 10)
-    const a = source('a', async cursor => cursor
-      ? { entries: [old], next: null }
-      : { entries: [newest], next: 'older' })
+    const a = source('a', async cursor =>
+      cursor ? { entries: [old], next: null } : { entries: [newest], next: 'older' }
+    )
     a.adapter.subscribeRows = listener => {
       changed = listener
       return () => {}
@@ -304,7 +311,9 @@ describe('the inbox list', () => {
     let finish!: (p: SourcePage) => void
     const a = source('a', () => {
       requests++
-      return new Promise(resolve => { finish = resolve })
+      return new Promise(resolve => {
+        finish = resolve
+      })
     })
     const loads = inboxLoads(clock, [a.adapter], DEFAULT_VIEW, () => true)
     const stop = loads.start()

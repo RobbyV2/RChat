@@ -41,7 +41,8 @@ export function inboxActions(account: AccountSession): Live<readonly PluginRecei
       const receipt = inboxActionOf(account, id)
       if (receipt) next.push(receipt)
     }
-    if (held.length !== next.length || next.some((r, i) => held[i] !== r)) held = Object.freeze(next)
+    if (held.length !== next.length || next.some((r, i) => held[i] !== r))
+      held = Object.freeze(next)
     return held
   }
   return {
@@ -51,7 +52,11 @@ export function inboxActions(account: AccountSession): Live<readonly PluginRecei
       observers.set(account, listeners)
       listeners.add(update)
       const stop = account.store.subscribe((s, prev) => {
-        if (s.streamer !== prev.streamer || s.me?.username !== prev.me?.username || s.guest !== prev.guest)
+        if (
+          s.streamer !== prev.streamer ||
+          s.me?.username !== prev.me?.username ||
+          s.guest !== prev.guest
+        )
           update()
       })
       return () => {
@@ -69,10 +74,16 @@ export function registerInboxAction(account: AccountSession, endpoint: InboxEndp
   const origin = account.conn.origin
   const owner = account.store.getState().me?.username
   if (
-    !pluginAction(id) || !/^[a-z][a-z0-9_-]*$/.test(action) || !validName(label) ||
-    session.aborted || !owner || account.store.getState().guest || account.store.getState().streamer ||
+    !pluginAction(id) ||
+    !/^[a-z][a-z0-9_-]*$/.test(action) ||
+    !validName(label) ||
+    session.aborted ||
+    !owner ||
+    account.store.getState().guest ||
+    account.store.getState().streamer ||
     !endpoint.allowed()
-  ) throw new Error('Inbox action unavailable')
+  )
+    throw new Error('Inbox action unavailable')
   const registry = hosts.get(account) ?? new Map<string, Registration>()
   if (registry.size >= 64 || registry.has(id)) throw new Error('Inbox action unavailable')
   hosts.set(account, registry)
@@ -81,9 +92,16 @@ export function registerInboxAction(account: AccountSession, endpoint: InboxEndp
     lifetime: new AbortController(),
     allowed: () => {
       const s = account.store.getState()
-      return !session.aborted && account.lifetime.sessionMark() === session && account.conn.origin === origin &&
-        !!s.me && s.me.username === owner && !s.guest && !s.streamer &&
+      return (
+        !session.aborted &&
+        account.lifetime.sessionMark() === session &&
+        account.conn.origin === origin &&
+        !!s.me &&
+        s.me.username === owner &&
+        !s.guest &&
+        !s.streamer &&
         endpoint.allowed()
+      )
     },
     notify: endpoint.notify.bind(endpoint),
   }
@@ -110,7 +128,9 @@ export function inboxActionOf(account: AccountSession, id: string) {
 }
 
 export async function invokeInboxAction(
-  account: AccountSession, receipt: PluginReceipt, signal: AbortSignal
+  account: AccountSession,
+  receipt: PluginReceipt,
+  signal: AbortSignal
 ): Promise<boolean> {
   try {
     const registration = hosts.get(account)?.get(receipt.id)

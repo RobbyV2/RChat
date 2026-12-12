@@ -20,16 +20,30 @@ import { testAccount } from './test_account'
 const noChange = () => {}
 const key = 'peer-key-never-a-name'
 const entry: InboxEntry = {
-  adapter: 'p2p:work', key: 'p2p:work:event', id: 1, kind: 'mention', created_at: 1,
-  unread: true, actor: user(key, { display_name: 'Chris' }), emoji: null, role: null,
+  adapter: 'p2p:work',
+  key: 'p2p:work:event',
+  id: 1,
+  kind: 'mention',
+  created_at: 1,
+  unread: true,
+  actor: user(key, { display_name: 'Chris' }),
+  emoji: null,
+  role: null,
   where: { kind: 'other', label: 'P2P direct message' },
-  content: 'Meet at 4', media: null, mediaSpoiler: false, raw: null,
+  content: 'Meet at 4',
+  media: null,
+  mediaSpoiler: false,
+  raw: null,
 }
 
 describe('Inbox controls', () => {
   test('the panel has a search field and keyboard actions without a native select', () => {
     const account = testAccount('mail-reader')
-    const html = renderToStaticMarkup(<AccountProvider session={account}><InboxPanel /></AccountProvider>)
+    const html = renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <InboxPanel />
+      </AccountProvider>
+    )
     expect(html).toContain('type="search"')
     expect(html).toContain('aria-label="Filter and sort"')
     expect(html).toContain('aria-label="Action queue"')
@@ -38,7 +52,11 @@ describe('Inbox controls', () => {
     expect(html).not.toContain('<select')
     Object.assign(account.store.getInitialState(), { streamer: true })
     account.store.setState({ streamer: true })
-    const hidden = renderToStaticMarkup(<AccountProvider session={account}><InboxPanel /></AccountProvider>)
+    const hidden = renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <InboxPanel />
+      </AccountProvider>
+    )
     expect(hidden).not.toContain('type="search"')
     expect(hidden).not.toContain('aria-label="Inbox rules"')
   })
@@ -47,11 +65,31 @@ describe('Inbox controls', () => {
     const account = testAccount('mail-folders')
     const html = renderToStaticMarkup(
       <AccountProvider session={account}>
-        <FolderPicker selected="inbox" custom={['folder:Work']} letters={[]} pick={noChange} close={noChange} />
-        <FilterPicker sort="priority" filter={clearFilter()} entries={[]} apply={noChange} close={noChange} />
+        <FolderPicker
+          selected="inbox"
+          custom={['folder:Work']}
+          letters={[]}
+          pick={noChange}
+          close={noChange}
+        />
+        <FilterPicker
+          sort="priority"
+          filter={clearFilter()}
+          entries={[]}
+          apply={noChange}
+          close={noChange}
+        />
       </AccountProvider>
     )
-    for (const label of ['Work', 'Archive', 'Spam', 'Starred first', 'Direct messages', 'P2P', 'Hosted'])
+    for (const label of [
+      'Work',
+      'Archive',
+      'Spam',
+      'Starred first',
+      'Direct messages',
+      'P2P',
+      'Hosted',
+    ])
       expect(html).toContain(label)
     expect(html).not.toContain('<select')
   })
@@ -59,19 +97,33 @@ describe('Inbox controls', () => {
   test('a peer row keeps names, action targets and hidden spam separate from the key', () => {
     const account = testAccount('mail-contact')
     const adapter: InboxAdapter = {
-      id: entry.adapter, canPreview: () => true, actorName: e => p2pName(e.actor.display_name),
-      identityLabel: () => 'Work', load: async () => ({ entries: [entry], next: null }),
-      markRead: async () => {}, markAll: async () => {}, open: noChange,
+      id: entry.adapter,
+      canPreview: () => true,
+      actorName: e => p2pName(e.actor.display_name),
+      identityLabel: () => 'Work',
+      load: async () => ({ entries: [entry], next: null }),
+      markRead: async () => {},
+      markAll: async () => {},
+      open: noChange,
     }
     const inbox = inboxLoads(account.time, [adapter], DEFAULT_VIEW, () => true)
     const draw = (spam: boolean, selecting = false) => {
-      const letters = classify([{ ...entry, content: spam ? 'https://example.com '.repeat(5) : entry.content }],
-        { ...defaults(), antispam: true }, () => true)
+      const letters = classify(
+        [{ ...entry, content: spam ? 'https://example.com '.repeat(5) : entry.content }],
+        { ...defaults(), antispam: true },
+        () => true
+      )
       return renderToStaticMarkup(
         <AccountProvider session={account}>
-          <InboxRows inbox={inbox} letters={letters} shown={letters} label="Test notifications"
+          <InboxRows
+            inbox={inbox}
+            letters={letters}
+            shown={letters}
+            label="Test notifications"
             selection={selecting ? { keys: new Set([entry.key]), toggle: noChange } : undefined}
-            onOpen={noChange} empty={null} />
+            onOpen={noChange}
+            empty={null}
+          />
         </AccountProvider>
       )
     }
@@ -94,7 +146,10 @@ describe('Inbox controls', () => {
     const account = testAccount('mail-peers')
     const peer = { ...entry, peerSender: 'a'.repeat(64) }
     const other = {
-      ...entry, key: 'other', actor: user('another-key', { display_name: 'Chris' }), peerSender: 'b'.repeat(64),
+      ...entry,
+      key: 'other',
+      actor: user('another-key', { display_name: 'Chris' }),
+      peerSender: 'b'.repeat(64),
     }
     const elsewhere = { ...entry, key: 'home', adapter: 'p2p:home', peerSender: 'c'.repeat(64) }
     const entries = [other, peer, elsewhere]
@@ -111,7 +166,13 @@ describe('Inbox controls', () => {
       <AccountProvider session={account}>
         <ListEditor program={parsed.program} letters={letters} change={noChange} />
         <FilterSummary filter={filter} entries={entries} />
-        <FilterPicker filter={filter} sort="recent" entries={entries} apply={noChange} close={noChange} />
+        <FilterPicker
+          filter={filter}
+          sort="recent"
+          entries={entries}
+          apply={noChange}
+          close={noChange}
+        />
       </AccountProvider>
     )
     expect(html).toContain('Chris')
@@ -119,7 +180,11 @@ describe('Inbox controls', () => {
     expect(html).not.toContain(peer.peerSender)
     expect(html).not.toContain('another-key')
     const renamed = { ...peer, actor: user(key, { display_name: 'Mina' }) }
-    const applied = classify([other, renamed, elsewhere], { ...defaults(), rules: [rule] }, () => true)
+    const applied = classify(
+      [other, renamed, elsewhere],
+      { ...defaults(), rules: [rule] },
+      () => true
+    )
     expect(applied.filter(l => l.star).map(l => l.entry)).toEqual([renamed])
   })
 
@@ -127,14 +192,20 @@ describe('Inbox controls', () => {
     const account = testAccount('mail-plugins')
     const other = testAccount('mail-other')
     const off = registerInboxAction(account, {
-      plugin: 'calendar', action: 'remind', label: 'Create local reminder',
-      allowed: () => true, notify: async () => {},
+      plugin: 'calendar',
+      action: 'remind',
+      label: 'Create local reminder',
+      allowed: () => true,
+      notify: async () => {},
     })
     const program = newRule()
     program.actions = [{ kind: 'plugin', value: '' }]
-    const draw = (session: typeof account) => renderToStaticMarkup(
-      <AccountProvider session={session}><ListEditor program={program} change={noChange} /></AccountProvider>
-    )
+    const draw = (session: typeof account) =>
+      renderToStaticMarkup(
+        <AccountProvider session={session}>
+          <ListEditor program={program} change={noChange} />
+        </AccountProvider>
+      )
     expect(draw(account)).toContain('Create local reminder')
     expect(draw(other)).not.toContain('Create local reminder')
     off()
@@ -151,8 +222,18 @@ describe('Inbox controls', () => {
         <ReviewQueue close={noChange} jump={noChange} />
       </AccountProvider>
     )
-    for (const text of ['Filter suspected spam', 'Reset local inbox', 'New rule', 'Match all', 'Exclude matches', 'Rule code',
-      'Add condition', 'Add action', 'Language and example', 'Nothing waiting for review'])
+    for (const text of [
+      'Filter suspected spam',
+      'Reset local inbox',
+      'New rule',
+      'Match all',
+      'Exclude matches',
+      'Rule code',
+      'Add condition',
+      'Add action',
+      'Language and example',
+      'Nothing waiting for review',
+    ])
       expect(html).toContain(text)
     const list = ['a', 'b', 'c']
     expect(move(list, 1, 1)).toEqual(['a', 'c', 'b'])

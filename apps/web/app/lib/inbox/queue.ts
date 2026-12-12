@@ -65,7 +65,12 @@ export interface Approval {
 
 export interface QueueIO {
   origin(url: Secret): string | null
-  deliver(job: Job, url: Secret | undefined, signal: AbortSignal, current: () => boolean): Promise<'sent' | 'failed' | 'skipped'>
+  deliver(
+    job: Job,
+    url: Secret | undefined,
+    signal: AbortSignal,
+    current: () => boolean
+  ): Promise<'sent' | 'failed' | 'skipped'>
 }
 
 export function proposal(
@@ -76,29 +81,54 @@ export function proposal(
   plugin: PluginReceipt | null,
   label = identity
 ): Proposal | null {
-  if (!identity || !e.unread || e.actor.username === identity || !e.conversation || e.automated) return null
+  if (!identity || !e.unread || e.actor.username === identity || !e.conversation || e.automated)
+    return null
   const { action, rule } = effect
   if (action.kind === 'send' && (!protection || e.where.kind === 'friends')) return null
   if (action.kind === 'plugin' && plugin?.id !== action.value) return null
   return {
-    key: e.key, adapter: e.adapter, conversation: e.conversation, identity, label, inThread: !!e.inThread,
-    message: e.message, edit: e.edit,
+    key: e.key,
+    adapter: e.adapter,
+    conversation: e.conversation,
+    identity,
+    label,
+    inThread: !!e.inThread,
+    message: e.message,
+    edit: e.edit,
     actor: {
-      username: e.actor.username, display_name: e.actor.display_name,
-      avatar_kind: 'identicon', avatar_color: null, avatar_image: null,
+      username: e.actor.username,
+      display_name: e.actor.display_name,
+      avatar_kind: 'identicon',
+      avatar_color: null,
+      avatar_image: null,
     },
-    where: e.where, kind: e.kind, rule: rule.id, name: rule.name,
-    action: { ...action }, plugin, protection: action.kind === 'send' ? protection : null,
+    where: e.where,
+    kind: e.kind,
+    rule: rule.id,
+    name: rule.name,
+    action: { ...action },
+    plugin,
+    protection: action.kind === 'send' ? protection : null,
   }
 }
 
 // Compare names as well as immutable IDs. A rename should ask again. Changes to rule text,
 // ordering or enablement revoke the queue synchronously at the account boundary.
 export const sameScope = (a: Proposal, b: Proposal) =>
-  a.rule === b.rule && a.adapter === b.adapter && a.identity === b.identity && a.label === b.label && a.inThread === b.inThread &&
-  a.conversation === b.conversation && a.actor.username === b.actor.username &&
-  a.actor.display_name === b.actor.display_name && a.kind === b.kind && a.plugin === b.plugin &&
-  a.protection === b.protection && a.action.once === b.action.once && a.action.kind === b.action.kind && a.action.value === b.action.value &&
+  a.rule === b.rule &&
+  a.adapter === b.adapter &&
+  a.identity === b.identity &&
+  a.label === b.label &&
+  a.inThread === b.inThread &&
+  a.conversation === b.conversation &&
+  a.actor.username === b.actor.username &&
+  a.actor.display_name === b.actor.display_name &&
+  a.kind === b.kind &&
+  a.plugin === b.plugin &&
+  a.protection === b.protection &&
+  a.action.once === b.action.once &&
+  a.action.kind === b.action.kind &&
+  a.action.value === b.action.value &&
   JSON.stringify(a.where) === JSON.stringify(b.where)
 
 export const repeatable = (job: Proposal) =>
@@ -109,9 +139,10 @@ const empty = (): QueueState => ({ pending: [], running: null, grants: [], recen
 
 const effectKey = (job: Proposal) =>
   JSON.stringify([job.adapter, job.identity, job.key, job.action.kind, fold(job.action.value)])
-const destination = (job: Proposal) => job.action.kind === 'send'
-  ? JSON.stringify([job.adapter, job.identity, job.conversation])
-  : job.action.kind + '/' + job.action.value
+const destination = (job: Proposal) =>
+  job.action.kind === 'send'
+    ? JSON.stringify([job.adapter, job.identity, job.conversation])
+    : job.action.kind + '/' + job.action.value
 
 const MAX_SEEN = 1024
 const DELIVERY_MS = 15_000
@@ -130,7 +161,11 @@ export function createQueue(time: Time, io: QueueIO) {
   let snapshot = immutable(empty())
   let serial = 0
   let sequence = 0
-  const stamp = (): ArrivalStamp => ({ sequence: ++sequence, elapsed: time.elapsed(), wall: time.now() })
+  const stamp = (): ArrivalStamp => ({
+    sequence: ++sequence,
+    elapsed: time.elapsed(),
+    wall: time.now(),
+  })
   // The monotonic clock may pause during sleep. Neither sleep nor setting the device clock
   // back extends a review or a permission.
   const remaining = (item: Pick<Job, 'expires' | 'wallExpiry'>) =>
@@ -177,15 +212,17 @@ export function createQueue(time: Time, io: QueueIO) {
       ...snapshot.pending.filter(p => p.id !== snapshot.running).map(remaining),
       ...snapshot.grants.map(remaining),
     ]
-    wake = times.length ? time.after(Math.max(1, Math.min(...times)), () => {
-      expire()
-      schedule()
-    }) : undefined
+    wake = times.length
+      ? time.after(Math.max(1, Math.min(...times)), () => {
+          expire()
+          schedule()
+        })
+      : undefined
   }
-  const findGrant = (job: Job) => snapshot.grants.find(g =>
-    g.remaining > 0 && valid(g) && sameScope(g.job, job))
-  const canGrant = (job: Job) => repeatable(job) &&
-    (snapshot.grants.length < LIMITS.grants || !!findGrant(job))
+  const findGrant = (job: Job) =>
+    snapshot.grants.find(g => g.remaining > 0 && valid(g) && sameScope(g.job, job))
+  const canGrant = (job: Job) =>
+    repeatable(job) && (snapshot.grants.length < LIMITS.grants || !!findGrant(job))
 
   // The review button and the final admission decision use the same monotonic deadlines.
   // A local task has no effect outside this queue and needs no delivery slot.
@@ -226,8 +263,12 @@ export function createQueue(time: Time, io: QueueIO) {
     const current = { controller, grant: granted?.job.id }
     active = current
     const deadline = time.now() + DELIVERY_MS
-    const authorized = () => active === current && !signal.aborted && valid(job) &&
-      time.now() < deadline && time.elapsed() - at < DELIVERY_MS &&
+    const authorized = () =>
+      active === current &&
+      !signal.aborted &&
+      valid(job) &&
+      time.now() < deadline &&
+      time.elapsed() - at < DELIVERY_MS &&
       (!granted || findGrant(job) === granted)
     const stop = time.after(Math.min(DELIVERY_MS, remaining(job)), () => controller.abort())
     publish({ running: job.id })
@@ -250,13 +291,27 @@ export function createQueue(time: Time, io: QueueIO) {
         active = null
         if (granted) {
           if (result !== 'sent' || granted.remaining <= 1) revoke(granted.job.id)
-          else publish({ grants: snapshot.grants.map(g => g === granted ? { ...g, remaining: g.remaining - 1 } : g) })
+          else
+            publish({
+              grants: snapshot.grants.map(g =>
+                g === granted ? { ...g, remaining: g.remaining - 1 } : g
+              ),
+            })
         } else if (result === 'sent' && repeat && canGrant(job)) {
           if (url) urls.set(job.id, url)
-          publish({ grants: [...snapshot.grants, {
-            job, origin, expires: time.elapsed() + LIMITS.grantMs, wallExpiry: time.now() + LIMITS.grantMs,
-            through: sequence, remaining: LIMITS.grantUses,
-          }] })
+          publish({
+            grants: [
+              ...snapshot.grants,
+              {
+                job,
+                origin,
+                expires: time.elapsed() + LIMITS.grantMs,
+                wallExpiry: time.now() + LIMITS.grantMs,
+                through: sequence,
+                remaining: LIMITS.grantUses,
+              },
+            ],
+          })
         }
         note(job, result)
         publish({ running: null })
@@ -271,12 +326,18 @@ export function createQueue(time: Time, io: QueueIO) {
     if (seen.has(key)) return
     if (seen.size >= MAX_SEEN) return missed()
     seen.set(key, time.elapsed() + LIMITS.reviewMs)
-    if (p.action.kind === 'queue' && snapshot.pending.some(j =>
-      j.action.kind === 'queue' && fold(j.action.value) === fold(p.action.value))) return
+    if (
+      p.action.kind === 'queue' &&
+      snapshot.pending.some(
+        j => j.action.kind === 'queue' && fold(j.action.value) === fold(p.action.value)
+      )
+    )
+      return
     if (p.action.once && snapshot.pending.some(j => sameScope(j, p))) return
     if (snapshot.pending.length >= LIMITS.pending) return missed()
     const job = Object.freeze({
-      ...p, id: ++serial,
+      ...p,
+      id: ++serial,
       actor: Object.freeze({ ...p.actor }),
       where: Object.freeze({ ...p.where }),
       action: Object.freeze({ ...p.action }),
@@ -296,7 +357,9 @@ export function createQueue(time: Time, io: QueueIO) {
     get: () => snapshot,
     subscribe: (changed: () => void) => {
       listeners.add(changed)
-      return () => { listeners.delete(changed) }
+      return () => {
+        listeners.delete(changed)
+      }
     },
     stamp,
     valid,

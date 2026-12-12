@@ -76,7 +76,8 @@ export const inboxLoads = (
   let marking = false
   let markFailed = false
   const live = () => running && current()
-  const listed = (entry: InboxEntry) => (entry.expiresAtMs === undefined || entry.expiresAtMs > time.now()) &&
+  const listed = (entry: InboxEntry) =>
+    (entry.expiresAtMs === undefined || entry.expiresAtMs > time.now()) &&
     byId.get(entry.adapter)?.canList?.(entry) !== false
   const put = (next: Record<string, SourceState>) => {
     sources = next
@@ -84,9 +85,12 @@ export const inboxLoads = (
     expire?.()
     let at = Infinity
     for (const e of entries) if (e.expiresAtMs !== undefined) at = Math.min(at, e.expiresAtMs)
-    expire = at === Infinity ? null : time.after(Math.max(1, Math.min(at - time.now(), 86_400_000)), () => {
-      if (live()) put(sources)
-    })
+    expire =
+      at === Infinity
+        ? null
+        : time.after(Math.max(1, Math.min(at - time.now(), 86_400_000)), () => {
+            if (live()) put(sources)
+          })
     shown = {
       entries,
       more: hasMore(sources),
@@ -135,8 +139,7 @@ export const inboxLoads = (
         })
         // A hidden page can block the entire merge. Follow only that source and bound the
         // automatic work. Beyond the budget the user can ask for the next page explicitly.
-        if (budget && !sources[id].entries.length && page.next)
-          fetchPage(id, page.next, budget - 1)
+        if (budget && !sources[id].entries.length && page.next) fetchPage(id, page.next, budget - 1)
       },
       (error: unknown) => {
         if (!finish()) return
@@ -159,11 +162,14 @@ export const inboxLoads = (
   }
   const refresh = (id: string) => {
     if (!live() || !byId.has(id) || pending.has(id) || again.has(id)) return
-    pending.set(id, time.after(REFRESH_MS, () => {
-      pending.delete(id)
-      if (requests.has(id)) again.add(id)
-      else fetchPage(id, null)
-    }))
+    pending.set(
+      id,
+      time.after(REFRESH_MS, () => {
+        pending.delete(id)
+        if (requests.has(id)) again.add(id)
+        else fetchPage(id, null)
+      })
+    )
   }
   const loadMore = () => {
     for (const id of sourcesToLoad(sources)) {
@@ -175,8 +181,8 @@ export const inboxLoads = (
     const adapter = byId.get(e.adapter)
     return !!adapter && listed(e) && adapter.canPreview?.(e) !== false
   }
-  const canMarkAll = () => !failures.size &&
-    Object.values(sources).every(s => s.entries.every(readable))
+  const canMarkAll = () =>
+    !failures.size && Object.values(sources).every(s => s.entries.every(readable))
   const marked = () => {
     markedUntil = time.now() + OWN_MARK_MS
     markFailed = false
@@ -198,20 +204,27 @@ export const inboxLoads = (
     marked()
     marking = true
     const affected = new Set(selected.map(e => e.adapter))
-    const updated = whole ? allRead(sources, view.unread)
+    const updated = whole
+      ? allRead(sources, view.unread)
       : markedRead(sources, new Set(selected.map(e => e.key)), view.unread)
     for (const [id, s] of Object.entries(sources)) if (!affected.has(id)) updated[id] = s
     put(updated)
-    void Promise.allSettled(adapters.map(async adapter => {
-      const rows = selected.filter(e => e.adapter === adapter.id)
-      if (!rows.length || !live()) return
-      if (whole) return adapter.markAll(view, entries.filter(e => e.adapter === adapter.id))
-      if (adapter.markSome) return adapter.markSome(rows)
-      for (const row of rows) {
-        if (!live()) return
-        if (readable(row)) await adapter.markRead(row)
-      }
-    })).then(results => {
+    void Promise.allSettled(
+      adapters.map(async adapter => {
+        const rows = selected.filter(e => e.adapter === adapter.id)
+        if (!rows.length || !live()) return
+        if (whole)
+          return adapter.markAll(
+            view,
+            entries.filter(e => e.adapter === adapter.id)
+          )
+        if (adapter.markSome) return adapter.markSome(rows)
+        for (const row of rows) {
+          if (!live()) return
+          if (readable(row)) await adapter.markRead(row)
+        }
+      })
+    ).then(results => {
       marking = false
       if (!live()) return
       markFailed = results.some(r => r.status === 'rejected')
@@ -222,12 +235,15 @@ export const inboxLoads = (
     get: () => shown,
     subscribe: changed => {
       heard.add(changed)
-      return () => { heard.delete(changed) }
+      return () => {
+        heard.delete(changed)
+      }
     },
   }
   const read = (entry: InboxEntry) => {
     const adapter = byId.get(entry.adapter)
-    if (!adapter || !live() || !entry.unread || !shown.entries.includes(entry) || !readable(entry)) return
+    if (!adapter || !live() || !entry.unread || !shown.entries.includes(entry) || !readable(entry))
+      return
     marked()
     put(markedRead(sources, entry.key, view.unread))
     void adapter.markRead(entry).catch(() => failed(adapter.id))
@@ -237,7 +253,8 @@ export const inboxLoads = (
       time,
       state,
       (list, make) => {
-        if (list.entries.length || (running && list.canPage && !list.loadingMore)) return make.ready(list)
+        if (list.entries.length || (running && list.canPage && !list.loadingMore))
+          return make.ready(list)
         if (list.failure !== null && !list.loadingMore) return make.failed(list.failure)
         return list.loadingMore || list.more ? make.loading() : make.empty()
       },
@@ -251,19 +268,21 @@ export const inboxLoads = (
     start: () => {
       running = true
       markedUntil = 0
-      const offs = adapters.map(a => a.subscribeRows?.((mode = 'refresh', affected) => {
-        if (!live()) return
-        if (mode === 'invalidate') {
-          // An edit may refer to a deeper page than the one a normal refresh replaces.
-          // An in-flight page might also contain the affected notification.
-          if (affected && !requests.has(a.id) && !sources[a.id].entries.some(affected)) return
-          failures.delete(a.id)
-          requests.delete(a.id)
-          again.delete(a.id)
-          change(a.id, () => ({ ...freshSource(), loading: true }))
-        } else put(sources)
-        if (mode !== 'project') refresh(a.id)
-      }))
+      const offs = adapters.map(a =>
+        a.subscribeRows?.((mode = 'refresh', affected) => {
+          if (!live()) return
+          if (mode === 'invalidate') {
+            // An edit may refer to a deeper page than the one a normal refresh replaces.
+            // An in-flight page might also contain the affected notification.
+            if (affected && !requests.has(a.id) && !sources[a.id].entries.some(affected)) return
+            failures.delete(a.id)
+            requests.delete(a.id)
+            again.delete(a.id)
+            change(a.id, () => ({ ...freshSource(), loading: true }))
+          } else put(sources)
+          if (mode !== 'project') refresh(a.id)
+        })
+      )
       for (const a of adapters) fetchPage(a.id, null)
       return () => {
         running = false

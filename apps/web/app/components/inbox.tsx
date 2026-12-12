@@ -1,10 +1,25 @@
 'use client'
 
 import {
-  useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
 } from 'react'
 import {
-  ArrowDownWideNarrow, AtSign, Bell, CheckCheck, ListFilter, Search, SlidersHorizontal, SquareCheck, X,
+  ArrowDownWideNarrow,
+  AtSign,
+  Bell,
+  CheckCheck,
+  ListFilter,
+  Search,
+  SlidersHorizontal,
+  SquareCheck,
+  X,
 } from 'lucide-react'
 import { totalInboxCount } from '../lib/client/account_counts'
 import { useAccount, useStoreApi, useLiveSessions } from '../lib/client/react'
@@ -16,7 +31,14 @@ import { labelWith } from '../lib/names'
 import { useLive } from '../lib/place/react'
 import { allPings } from '../lib/selectors'
 import { useStore } from '../lib/store'
-import { FilterPicker, FilterSummary, FolderPicker, boxIcon, boxTitle, hasFilters } from './inbox/filters'
+import {
+  FilterPicker,
+  FilterSummary,
+  FolderPicker,
+  boxIcon,
+  boxTitle,
+  hasFilters,
+} from './inbox/filters'
 import { QueueButton, ReviewQueue } from './inbox/queue'
 import { InboxRows } from './inbox/rows'
 import { Rules } from './inbox/rules'
@@ -61,18 +83,30 @@ export function useTotalInboxCount() {
 // unchanged. Never share the lifetime of a load with a different account or adapter.
 function useInbox(view: InboxView, enabled = true): InboxLoads {
   const { inbox, mailbox, time, lifetime } = useAccount()
-  const adapters = useSyncExternalStore(inbox.subscribeAdapters, inbox.inboxAdapters, inbox.inboxAdapters)
+  const adapters = useSyncExternalStore(
+    inbox.subscribeAdapters,
+    inbox.inboxAdapters,
+    inbox.inboxAdapters
+  )
   const session = lifetime.sessionMark()
   const loads = useMemo(
-    () => inboxLoads(time, adapters, view, () =>
-      lifetime.sessionMark() === session && inbox.inboxAdapters() === adapters),
+    () =>
+      inboxLoads(
+        time,
+        adapters,
+        view,
+        () => lifetime.sessionMark() === session && inbox.inboxAdapters() === adapters
+      ),
     [inbox, time, adapters, view, lifetime, session]
   )
-  useEffect(() => enabled ? loads.start() : undefined, [enabled, loads])
+  useEffect(() => (enabled ? loads.start() : undefined), [enabled, loads])
   const count = useStore(allPings)
   const prefs = useStore(s => s.notifyPrefs)
   const last = useRef({ loads, count, prefs })
-  useEffect(() => enabled ? mailbox.onArrival(loads.refresh) : undefined, [enabled, mailbox, loads])
+  useEffect(
+    () => (enabled ? mailbox.onArrival(loads.refresh) : undefined),
+    [enabled, mailbox, loads]
+  )
   useEffect(() => {
     const before = last.current
     last.current = { loads, count, prefs }
@@ -93,15 +127,20 @@ function useLetters(inbox: InboxLoads) {
   const streamer = useStore(s => s.streamer)
   const rows = useLive(inbox.entries)
   const revision = acct.viewing.useViewing(s => s.revision)
-  const letters = useMemo(() =>
-    classify(rows, streamer ? privatePrefs : prefs,
-      e => !streamer && inbox.adapterOf(e.adapter)?.canPreview?.(e) !== false),
-    [rows, inbox, prefs, streamer, revision])
+  const letters = useMemo(
+    () =>
+      classify(
+        rows,
+        streamer ? privatePrefs : prefs,
+        e => !streamer && inbox.adapterOf(e.adapter)?.canPreview?.(e) !== false
+      ),
+    [rows, inbox, prefs, streamer, revision]
+  )
   return { letters, prefs: streamer ? privatePrefs : prefs, error, canEdit: !!owner && !streamer }
 }
 
 const TABS = ['Unread', 'All', 'Reminders'] as const
-type InboxTab = typeof TABS[number]
+type InboxTab = (typeof TABS)[number]
 type Tool = 'folders' | 'filter' | 'rules' | 'queue'
 const ALL_VIEW = { ...DEFAULT_VIEW, unread: false }
 
@@ -114,7 +153,12 @@ export function InboxPanel(props: PanelProps) {
   const account = useAccount()
   const { owner } = useLive(account.mailbox)
   const streamer = useStore(s => s.streamer)
-  return <Panel key={JSON.stringify([account.renderKey, account.conn.origin, owner, streamer])} {...props} />
+  return (
+    <Panel
+      key={JSON.stringify([account.renderKey, account.conn.origin, owner, streamer])}
+      {...props}
+    />
+  )
 }
 
 function Empty({ line, clear }: { line: string; clear?: () => void }) {
@@ -144,7 +188,10 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const custom = useMemo(() => foldersOf(prefs), [prefs])
   const visible = useMemo(() => letters.filter(l => l.facts).map(l => l.entry), [letters])
   const selected = box.startsWith('folder:') && !custom.some(f => f === box) ? 'inbox' : box
-  const shown = useMemo(() => select(letters, selected, filter, prefs.order), [letters, selected, filter, prefs.order])
+  const shown = useMemo(
+    () => select(letters, selected, filter, prefs.order),
+    [letters, selected, filter, prefs.order]
+  )
   const selection = useSelection(shown)
   const selectButton = useRef<HTMLButtonElement>(null)
   const wasSelecting = useRef(false)
@@ -155,11 +202,20 @@ function Panel({ onClose, afterJump }: PanelProps) {
     wasSelecting.current = selecting
   }, [selecting])
   const filtered = hasFilters(filter) || !!filter.search.trim()
-  const complete = !filtered && (selected === 'all' || (selected === 'inbox' &&
-    !prefs.antispam && !prefs.rules.some(r => r.enabled) && !prefs.marks.some(m => m.folder)))
+  const complete =
+    !filtered &&
+    (selected === 'all' ||
+      (selected === 'inbox' &&
+        !prefs.antispam &&
+        !prefs.rules.some(r => r.enabled) &&
+        !prefs.marks.some(m => m.folder)))
   const allRead = complete && inbox.canMarkAll()
   const closeTool = () => setTool(null)
-  const jump = () => { closeTool(); afterJump?.(); onClose?.(true) }
+  const jump = () => {
+    closeTool()
+    afterJump?.()
+    onClose?.(true)
+  }
   const reset = () => setFilter(clearFilter())
   const ids = useId()
   const panelId = ids + '-list'
@@ -171,22 +227,40 @@ function Panel({ onClose, afterJump }: PanelProps) {
   }
   const navigate = (e: KeyboardEvent) => {
     const index = TABS.indexOf(tab)
-    const next = e.key === 'ArrowLeft' ? TABS[(index + TABS.length - 1) % TABS.length]
-      : e.key === 'ArrowRight' ? TABS[(index + 1) % TABS.length]
-      : e.key === 'Home' ? TABS[0] : e.key === 'End' ? TABS[2] : null
+    const next =
+      e.key === 'ArrowLeft'
+        ? TABS[(index + TABS.length - 1) % TABS.length]
+        : e.key === 'ArrowRight'
+          ? TABS[(index + 1) % TABS.length]
+          : e.key === 'Home'
+            ? TABS[0]
+            : e.key === 'End'
+              ? TABS[2]
+              : null
     if (!next) return
     e.preventDefault()
     choose(next)
     document.getElementById(tabId(next))?.focus()
   }
   return (
-    <Stack gap="none" place="h-full min-h-0 w-full" onKeyDown={e => {
-      if (e.key !== 'Escape' || e.nativeEvent.isComposing || !selecting || tool ||
-          e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return
-      e.preventDefault()
-      e.stopPropagation()
-      selection.close()
-    }}>
+    <Stack
+      gap="none"
+      place="h-full min-h-0 w-full"
+      onKeyDown={e => {
+        if (
+          e.key !== 'Escape' ||
+          e.nativeEvent.isComposing ||
+          !selecting ||
+          tool ||
+          e.defaultPrevented ||
+          !e.currentTarget.contains(e.target as Node)
+        )
+          return
+        e.preventDefault()
+        e.stopPropagation()
+        selection.close()
+      }}
+    >
       <Surface as="header" tone="plain" radius="none" pad="md" inset="bar" place="shrink-0">
         <Row gap="xs">
           <span className="font-medium">Inbox</span>
@@ -194,7 +268,12 @@ function Panel({ onClose, afterJump }: PanelProps) {
           <Row gap="none" place="ml-auto shrink-0">
             {canEdit && (
               <>
-                <IconButton icon={ListFilter} label="Inbox rules" aria-haspopup="dialog" onClick={() => setTool('rules')} />
+                <IconButton
+                  icon={ListFilter}
+                  label="Inbox rules"
+                  aria-haspopup="dialog"
+                  onClick={() => setTool('rules')}
+                />
                 <QueueButton open={() => setTool('queue')} />
               </>
             )}
@@ -205,19 +284,45 @@ function Panel({ onClose, afterJump }: PanelProps) {
         <Row gap="xs" justify="between" wrap>
           <Row gap="none" role="tablist" aria-label="Inbox" onKeyDown={navigate}>
             {TABS.map(name => (
-              <Tab key={name} id={tabId(name)} selected={tab === name} aria-controls={panelId}
-                tabIndex={tab === name ? 0 : -1} data-inbox-tab={tab === name ? 'active' : undefined}
-                onClick={() => choose(name)}>{name}</Tab>
+              <Tab
+                key={name}
+                id={tabId(name)}
+                selected={tab === name}
+                aria-controls={panelId}
+                tabIndex={tab === name ? 0 : -1}
+                data-inbox-tab={tab === name ? 'active' : undefined}
+                onClick={() => choose(name)}
+              >
+                {name}
+              </Tab>
             ))}
           </Row>
           {!reminders && !selection.active && (
             <Row gap="none">
-              {canEdit && <IconButton ref={selectButton} label="Select notifications" icon={SquareCheck}
-                disabled={!selection.available} onClick={selection.begin} />}
-              <IconButton icon={CheckCheck} label={allRead ? 'Mark all as read' : 'Mark shown as read'}
-                disabled={marking || !shown.some(l => l.entry.unread &&
-                  inbox.adapterOf(l.entry.adapter)?.canPreview?.(l.entry) !== false)}
-                onClick={() => allRead ? inbox.readAll() : inbox.readShown(shown.map(l => l.entry))} />
+              {canEdit && (
+                <IconButton
+                  ref={selectButton}
+                  label="Select notifications"
+                  icon={SquareCheck}
+                  disabled={!selection.available}
+                  onClick={selection.begin}
+                />
+              )}
+              <IconButton
+                icon={CheckCheck}
+                label={allRead ? 'Mark all as read' : 'Mark shown as read'}
+                disabled={
+                  marking ||
+                  !shown.some(
+                    l =>
+                      l.entry.unread &&
+                      inbox.adapterOf(l.entry.adapter)?.canPreview?.(l.entry) !== false
+                  )
+                }
+                onClick={() =>
+                  allRead ? inbox.readAll() : inbox.readShown(shown.map(l => l.entry))
+                }
+              />
             </Row>
           )}
         </Row>
@@ -225,46 +330,126 @@ function Panel({ onClose, afterJump }: PanelProps) {
       <InboxNotices onOpen={jump} />
       {markFailed && !reminders && (
         <Surface tone="plain" radius="none" pad="md" inset="bar">
-          <span role="alert" className="text-sm text-error">Some notifications couldn’t be marked as read.</span>
+          <span role="alert" className="text-sm text-error">
+            Some notifications couldn’t be marked as read.
+          </span>
         </Surface>
       )}
       {!reminders && canEdit && selection.active && (
-        <SelectionBar selection={selection} inbox={inbox} marking={marking} custom={custom} error={error} />
+        <SelectionBar
+          selection={selection}
+          inbox={inbox}
+          marking={marking}
+          custom={custom}
+          error={error}
+        />
       )}
       {!reminders && canEdit && !selection.active && (
-        <Surface tone="plain" radius="none" border="bottom" pad="md" inset="bar" gap="xs" place="shrink-0">
-          <Surface row gap="xs" tone="high" radius="lg" pad="sm" inset="bar"
-            look="focus-within:edge-primary">
+        <Surface
+          tone="plain"
+          radius="none"
+          border="bottom"
+          pad="md"
+          inset="bar"
+          gap="xs"
+          place="shrink-0"
+        >
+          <Surface
+            row
+            gap="xs"
+            tone="high"
+            radius="lg"
+            pad="sm"
+            inset="bar"
+            look="focus-within:edge-primary"
+          >
             <Search size={16} className="shrink-0 text-on-surface-variant" aria-hidden />
-            <NameInput ref={search} className={bareFieldCls} type="search" autoComplete="off" spellCheck={false}
-              aria-label="Search loaded notifications" placeholder="Search inbox" value={filter.search}
-              maxLength={256} onChange={e => setFilter({ ...filter, search: e.target.value })} />
-            {filtered && <IconButton label="Clear filters" icon={X} size="sm"
-              onClick={() => { reset(); search.current?.focus() }} />}
-            <IconButton label="Filter and sort" icon={SlidersHorizontal} size="sm" pressed={hasFilters(filter)}
-              tone={hasFilters(filter) ? 'primary' : 'plain'} aria-haspopup="dialog" onClick={() => setTool('filter')} />
+            <NameInput
+              ref={search}
+              className={bareFieldCls}
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Search loaded notifications"
+              placeholder="Search inbox"
+              value={filter.search}
+              maxLength={256}
+              onChange={e => setFilter({ ...filter, search: e.target.value })}
+            />
+            {filtered && (
+              <IconButton
+                label="Clear filters"
+                icon={X}
+                size="sm"
+                onClick={() => {
+                  reset()
+                  search.current?.focus()
+                }}
+              />
+            )}
+            <IconButton
+              label="Filter and sort"
+              icon={SlidersHorizontal}
+              size="sm"
+              pressed={hasFilters(filter)}
+              tone={hasFilters(filter) ? 'primary' : 'plain'}
+              aria-haspopup="dialog"
+              onClick={() => setTool('filter')}
+            />
           </Surface>
           <Row gap="2xs" justify="between">
-            <Button icon={boxIcon(selected)} place="min-w-0" aria-haspopup="dialog" label="Choose folder"
-              onClick={() => setTool('folders')}>
-              <span className="truncate"><LocalText>{boxTitle(selected)}</LocalText></span>
+            <Button
+              icon={boxIcon(selected)}
+              place="min-w-0"
+              aria-haspopup="dialog"
+              label="Choose folder"
+              onClick={() => setTool('folders')}
+            >
+              <span className="truncate">
+                <LocalText>{boxTitle(selected)}</LocalText>
+              </span>
             </Button>
-            <span className="text-xs text-on-surface-variant" role="status">{shown.length}<span className="sr-only"> notifications shown</span></span>
-            <Button icon={ArrowDownWideNarrow} place="shrink-0" aria-haspopup="dialog"
-              onClick={() => setTool('filter')}>{ORDERS[prefs.order]}</Button>
+            <span className="text-xs text-on-surface-variant" role="status">
+              {shown.length}
+              <span className="sr-only"> notifications shown</span>
+            </span>
+            <Button
+              icon={ArrowDownWideNarrow}
+              place="shrink-0"
+              aria-haspopup="dialog"
+              onClick={() => setTool('filter')}
+            >
+              {ORDERS[prefs.order]}
+            </Button>
           </Row>
           {hasFilters(filter) && <FilterSummary filter={filter} entries={visible} />}
           {error && <SaveError />}
         </Surface>
       )}
-      <Surface id={panelId} role="tabpanel" aria-labelledby={tabId(tab)}
-        tone="plain" radius="none" pad="xs" place="min-h-0 flex-1 overflow-y-auto">
-        {reminders ? <RemindersList /> : (
-          <Loaded load={list} what="notifications"
-            empty={<Empty line={unread ? "You're all caught up." : 'No notifications yet.'} />}>
+      <Surface
+        id={panelId}
+        role="tabpanel"
+        aria-labelledby={tabId(tab)}
+        tone="plain"
+        radius="none"
+        pad="xs"
+        place="min-h-0 flex-1 overflow-y-auto"
+      >
+        {reminders ? (
+          <RemindersList />
+        ) : (
+          <Loaded
+            load={list}
+            what="notifications"
+            empty={<Empty line={unread ? "You're all caught up." : 'No notifications yet.'} />}
+          >
             {found => (
               <>
-                <InboxRows inbox={inbox} letters={letters} shown={shown} selection={selection.active}
+                <InboxRows
+                  inbox={inbox}
+                  letters={letters}
+                  shown={shown}
+                  selection={selection.active}
                   from={entry => {
                     selection.close()
                     setFilter({ ...clearFilter(), sender: senderKey(entry) })
@@ -274,30 +459,64 @@ function Panel({ onClose, afterJump }: PanelProps) {
                     const opened = inbox.open(entry, onClose)
                     if (afterJump) void Promise.resolve(opened).then(afterJump)
                   }}
-                  empty={<Empty line={filtered ? 'No matches in the loaded notifications.' :
-                    'No loaded notifications in this folder.'} clear={filtered ? reset : undefined} />} />
+                  empty={
+                    <Empty
+                      line={
+                        filtered
+                          ? 'No matches in the loaded notifications.'
+                          : 'No loaded notifications in this folder.'
+                      }
+                      clear={filtered ? reset : undefined}
+                    />
+                  }
+                />
                 {found.failure !== null && (
-                  <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.retry} />
+                  <FailureNotice
+                    error={found.failure}
+                    lead="Could not load all notifications."
+                    retry={inbox.retry}
+                  />
                 )}
                 {found.loadingMore ? (
                   <RowsSkeleton rows={1} label="Loading older notifications" />
-                ) : found.canPage && (found.failure === null && !selection.active && shown.length > 0 && complete && prefs.order === 'recent' ? (
-                  <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
                 ) : (
-                  <Button onClick={inbox.loadMore}>Load older notifications</Button>
-                ))}
+                  found.canPage &&
+                  (found.failure === null &&
+                  !selection.active &&
+                  shown.length > 0 &&
+                  complete &&
+                  prefs.order === 'recent' ? (
+                    <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
+                  ) : (
+                    <Button onClick={inbox.loadMore}>Load older notifications</Button>
+                  ))
+                )}
               </>
             )}
           </Loaded>
         )}
       </Surface>
-      {canEdit && tool === 'folders' && <FolderPicker custom={custom} letters={letters}
-        selected={selected} pick={setBox} close={closeTool} />}
-      {canEdit && tool === 'filter' && <FilterPicker filter={filter} sort={prefs.order} entries={visible}
-        close={closeTool} apply={(next, order) => {
-          setFilter(next)
-          if (order !== prefs.order) mailbox.setOrder(order)
-        }} />}
+      {canEdit && tool === 'folders' && (
+        <FolderPicker
+          custom={custom}
+          letters={letters}
+          selected={selected}
+          pick={setBox}
+          close={closeTool}
+        />
+      )}
+      {canEdit && tool === 'filter' && (
+        <FilterPicker
+          filter={filter}
+          sort={prefs.order}
+          entries={visible}
+          close={closeTool}
+          apply={(next, order) => {
+            setFilter(next)
+            if (order !== prefs.order) mailbox.setOrder(order)
+          }}
+        />
+      )}
       {canEdit && tool === 'rules' && <Rules letters={letters} close={closeTool} />}
       {canEdit && tool === 'queue' && <ReviewQueue close={closeTool} jump={jump} />}
     </Stack>
@@ -310,29 +529,54 @@ export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen
   const list = useLoad(inbox.list)
   const setOpen = useStore(s => s.setInboxOpen)
   const { letters, prefs, error } = useLetters(inbox)
-  const shown = useMemo(() =>
-    select(letters, 'inbox', clearFilter(), prefs.order).slice(0, max), [letters, prefs.order, max])
+  const shown = useMemo(
+    () => select(letters, 'inbox', clearFilter(), prefs.order).slice(0, max),
+    [letters, prefs.order, max]
+  )
   return (
     <Stack gap="none">
-      <Loaded load={list} what="notifications" skeleton={<RowsSkeleton rows={2} label="Loading notifications" />}
-        empty={<Empty line="You're all caught up." />}>
+      <Loaded
+        load={list}
+        what="notifications"
+        skeleton={<RowsSkeleton rows={2} label="Loading notifications" />}
+        empty={<Empty line="You're all caught up." />}
+      >
         {found => (
           <>
-            <InboxRows inbox={inbox} letters={letters} shown={shown} label="Unread notifications"
-              onOpen={entry => { beforeOpen?.(); void inbox.open(entry) }}
-              empty={<Empty line="Your recent notifications are filed." />} />
+            <InboxRows
+              inbox={inbox}
+              letters={letters}
+              shown={shown}
+              label="Unread notifications"
+              onOpen={entry => {
+                beforeOpen?.()
+                void inbox.open(entry)
+              }}
+              empty={<Empty line="Your recent notifications are filed." />}
+            />
             {found.failure !== null && (
-              <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.retry} />
+              <FailureNotice
+                error={found.failure}
+                lead="Could not load all notifications."
+                retry={inbox.retry}
+              />
             )}
           </>
         )}
       </Loaded>
       {error && <SaveError />}
-      <Button place="self-start" onClick={() => { beforeOpen?.(); setOpen(true) }}>Open inbox</Button>
+      <Button
+        place="self-start"
+        onClick={() => {
+          beforeOpen?.()
+          setOpen(true)
+        }}
+      >
+        Open inbox
+      </Button>
     </Stack>
   )
 }
-
 
 // The bell: opens the inbox. Its badge is the same count as the tab title.
 export function InboxButton() {
@@ -356,7 +600,8 @@ export function InboxButton() {
 
 const SHEET = '(max-width: 767px)'
 
-const FOCUSABLE = ':is(button, input, textarea, select, [href], [tabindex]):not([disabled], [tabindex="-1"])'
+const FOCUSABLE =
+  ':is(button, input, textarea, select, [href], [tabindex]):not([disabled], [tabindex="-1"])'
 
 const focusBell = () => {
   const bells = Array.from(document.querySelectorAll<HTMLElement>('[data-inbox-button]'))

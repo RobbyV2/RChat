@@ -727,9 +727,12 @@ export const embedActions: Action[] = [
     scope: 'message',
     targets: ['inbox'],
     order: 120,
-    label: ({ target }) => unnamed(target.kind === 'inbox' && target.organize?.starred ? 'Remove star' : 'Star'),
+    label: ({ target }) =>
+      unnamed(target.kind === 'inbox' && target.organize?.starred ? 'Remove star' : 'Star'),
     available: ({ target }) => target.kind === 'inbox' && !!target.organize,
-    run: ({ target }) => { if (target.kind === 'inbox') target.organize?.star() },
+    run: ({ target }) => {
+      if (target.kind === 'inbox') target.organize?.star()
+    },
   },
   {
     id: 'inbox_archive',
@@ -738,9 +741,12 @@ export const embedActions: Action[] = [
     scope: 'message',
     targets: ['inbox'],
     order: 130,
-    label: ({ target }) => unnamed(target.kind === 'inbox' && target.organize?.archived ? 'Return to inbox' : 'Archive'),
+    label: ({ target }) =>
+      unnamed(target.kind === 'inbox' && target.organize?.archived ? 'Return to inbox' : 'Archive'),
     available: ({ target }) => target.kind === 'inbox' && !!target.organize,
-    run: ({ target }) => { if (target.kind === 'inbox') target.organize?.archive() },
+    run: ({ target }) => {
+      if (target.kind === 'inbox') target.organize?.archive()
+    },
   },
   {
     id: 'inbox_move',
@@ -750,7 +756,9 @@ export const embedActions: Action[] = [
     targets: ['inbox'],
     order: 140,
     available: ({ target }) => target.kind === 'inbox' && !!target.organize,
-    run: ({ target }) => { if (target.kind === 'inbox') target.organize?.file() },
+    run: ({ target }) => {
+      if (target.kind === 'inbox') target.organize?.file()
+    },
   },
   {
     id: 'inbox_quarantine',
@@ -759,9 +767,12 @@ export const embedActions: Action[] = [
     scope: 'message',
     targets: ['inbox'],
     order: 150,
-    label: ({ target }) => unnamed(target.kind === 'inbox' && target.organize?.spam ? 'Not spam' : 'Move to spam'),
+    label: ({ target }) =>
+      unnamed(target.kind === 'inbox' && target.organize?.spam ? 'Not spam' : 'Move to spam'),
     available: ({ target }) => target.kind === 'inbox' && !!target.organize,
-    run: ({ target }) => { if (target.kind === 'inbox') target.organize?.quarantine() },
+    run: ({ target }) => {
+      if (target.kind === 'inbox') target.organize?.quarantine()
+    },
   },
   {
     id: 'inbox_sender',
@@ -771,7 +782,9 @@ export const embedActions: Action[] = [
     targets: ['inbox'],
     order: 155,
     available: ({ target }) => target.kind === 'inbox' && !!target.organize?.from,
-    run: ({ target }) => { if (target.kind === 'inbox') target.organize?.from?.() },
+    run: ({ target }) => {
+      if (target.kind === 'inbox') target.organize?.from?.()
+    },
   },
   {
     id: 'inbox_rule',
@@ -781,6 +794,8 @@ export const embedActions: Action[] = [
     targets: ['inbox'],
     order: 160,
     available: ({ target }) => target.kind === 'inbox' && !!target.organize?.rule,
-    run: ({ target }) => { if (target.kind === 'inbox') target.organize?.rule?.() },
+    run: ({ target }) => {
+      if (target.kind === 'inbox') target.organize?.rule?.()
+    },
   },
 ]

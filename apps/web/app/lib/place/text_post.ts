@@ -19,5 +19,9 @@ export function textPost(s: RChatState, view: View, root: number | null) {
   const encrypted = choice.send === 'encrypted'
   if (encrypted && !s.e2ee.modes.told && !lock.ever) return null
   if (root !== null && (encrypted || timer)) return null
-  return { encrypted, timer, label: postLabel(encrypted ? 'End-to-end encrypted' : 'Plain text', timer) }
+  return {
+    encrypted,
+    timer,
+    label: postLabel(encrypted ? 'End-to-end encrypted' : 'Plain text', timer),
+  }
 }

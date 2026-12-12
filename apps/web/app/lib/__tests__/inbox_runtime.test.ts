@@ -30,27 +30,52 @@ function hosted() {
   const adapter = account.inbox.instanceInbox
   const sent: unknown[] = []
   let item: InboxEntry = entryOf(adapter.id, {
-    source: 'ping', id: 1, kind: 'mention', actor: user('alice'), created_at: 12, unread: true,
-    channel_name: 'general', scope: 'c7', server: 'team', server_name: 'Team',
-    message_id: 42, thread_root_id: null, emoji: null, role: null, content: 'Hi',
+    source: 'ping',
+    id: 1,
+    kind: 'mention',
+    actor: user('alice'),
+    created_at: 12,
+    unread: true,
+    channel_name: 'general',
+    scope: 'c7',
+    server: 'team',
+    server_name: 'Team',
+    message_id: 42,
+    thread_root_id: null,
+    emoji: null,
+    role: null,
+    content: 'Hi',
     media_filename: null,
   })
   const message = msg(42, { channel_id: 7 })
   store.setState(s => ({
-    me: me('lee', { servers: [summary('team')] }), guest: false,
-    servers: { team: serverDetail('team', {
-      channels: [{ ...textChannel(7), my_perms: (1n << 45n) - 1n }],
-    }) },
+    me: me('lee', { servers: [summary('team')] }),
+    guest: false,
+    servers: {
+      team: serverDetail('team', {
+        channels: [{ ...textChannel(7), my_perms: (1n << 45n) - 1n }],
+      }),
+    },
     discoverChannels: async () => {},
     settings: { ...s.settings, threads: true },
-    postText: async (...args) => { sent.push(args); return message },
+    postText: async (...args) => {
+      sent.push(args)
+      return message
+    },
   }))
   account.api.channelMessages = async () => [message]
   adapter.load = async () => ({ entries: [item], next: null })
   armed(account)
   return {
-    account, mailbox, adapter, clock, sent, queue: mailbox.queue,
-    replace: (change: Partial<InboxEntry>) => { item = { ...item, ...change } },
+    account,
+    mailbox,
+    adapter,
+    clock,
+    sent,
+    queue: mailbox.queue,
+    replace: (change: Partial<InboxEntry>) => {
+      item = { ...item, ...change }
+    },
   }
 }
 
@@ -68,16 +93,24 @@ describe('Account inbox automation', () => {
     account.store.setState({ view: { kind: 'dm', dmId: 3 } })
     expect(sent).toEqual([])
     await queue.approve(queue.get().pending[0].id, { repeat: false })
-    expect(sent).toEqual([[{ kind: 'channel', server: 'team', channelId: 7 }, null, 'I will review this.', null]])
+    expect(sent).toEqual([
+      [{ kind: 'channel', server: 'team', channelId: 7 }, null, 'I will review this.', null],
+    ])
   })
 
   test('an approved plugin receives only the match, and a replacement cannot inherit a review', async () => {
     const { account, mailbox, queue, clock } = hosted()
     const calls: string[] = []
-    const install = () => registerInboxAction(account, {
-      plugin: 'calendar', action: 'remind', label: 'Remind me', allowed: () => true,
-      notify: async event => { calls.push(event) },
-    })
+    const install = () =>
+      registerInboxAction(account, {
+        plugin: 'calendar',
+        action: 'remind',
+        label: 'Remind me',
+        allowed: () => true,
+        notify: async event => {
+          calls.push(event)
+        },
+      })
     const remove = install()
     armed(account, 'plugin calendar.remind')
     mailbox.hosted('ping', 1)
@@ -244,27 +277,74 @@ describe('Account inbox automation', () => {
     const posted: [string, string][] = []
     account.store.setState(s => ({ settings: { ...s.settings, dm_threads: true } }))
     app.useP2p.setState({
-      name: 'Second', me: 'mine', account: 'lee', enabled: true, reader: false, elsewhere: false,
-      contacts: [{
-        ik: 'peer', name: 'Pat', petname: null, profile: null, certs: [], revocations: [],
-        state: 'mutual', ignored: false, intros: [], verified: false, verifiedAt: null,
-        warning: null, notice: null, host: 'x', added: 0, lastSeen: null,
-      }],
-      rooms: { dm: {
-        id: 'dm', peer: 'peer', seq: 5, pings: 1, unread: 0, lastTs: 10, count: 1,
-        bytes: 12, full: false, fullWhy: undefined, peerFull: false, gap: false,
-      } },
+      name: 'Second',
+      me: 'mine',
+      account: 'lee',
+      enabled: true,
+      reader: false,
+      elsewhere: false,
+      contacts: [
+        {
+          ik: 'peer',
+          name: 'Pat',
+          petname: null,
+          profile: null,
+          certs: [],
+          revocations: [],
+          state: 'mutual',
+          ignored: false,
+          intros: [],
+          verified: false,
+          verifiedAt: null,
+          warning: null,
+          notice: null,
+          host: 'x',
+          added: 0,
+          lastSeen: null,
+        },
+      ],
+      rooms: {
+        dm: {
+          id: 'dm',
+          peer: 'peer',
+          seq: 5,
+          pings: 1,
+          unread: 0,
+          lastTs: 10,
+          count: 1,
+          bytes: 12,
+          full: false,
+          fullWhy: undefined,
+          peerFull: false,
+          gap: false,
+        },
+      },
     })
     let id = 'new'
     app.p2pPings.read = async () => ({
-      list: [{
-        id, at: clock.now(), seq: 5, room: 'dm', thread: 'root', ch: null, actor: 'peer',
-        kind: 'mention', emoji: null, target: null, seen: false,
-      }], readSeq: new Map(),
+      list: [
+        {
+          id,
+          at: clock.now(),
+          seq: 5,
+          room: 'dm',
+          thread: 'root',
+          ch: null,
+          actor: 'peer',
+          kind: 'mention',
+          emoji: null,
+          target: null,
+          seen: false,
+        },
+      ],
+      readSeq: new Map(),
     })
     app.p2pPings.text = async () => ({ content: 'Hi', media: null, mediaSpoiler: false })
     app.p2pPings.alive = async () => true
-    app.p2pDm.post = async (key, text) => { posted.push([key, text]); return 'ok' }
+    app.p2pDm.post = async (key, text) => {
+      posted.push([key, text])
+      return 'ok'
+    }
     armed(account)
     const queue = account.mailbox.queue
     account.mailbox.peer('second', id)
@@ -277,7 +357,9 @@ describe('Account inbox automation', () => {
     id = 'another'
     account.mailbox.peer('second', id)
     await clock.pass(1000)
-    app.useP2p.setState(s => ({ contacts: s.contacts.map(c => ({ ...c, state: 'blocked' as const })) }))
+    app.useP2p.setState(s => ({
+      contacts: s.contacts.map(c => ({ ...c, state: 'blocked' as const })),
+    }))
     expect(queue.get().pending).toEqual([])
     await queue.approve(2, { repeat: false })
     expect(posted).toHaveLength(1)

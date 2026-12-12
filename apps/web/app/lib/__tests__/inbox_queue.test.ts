@@ -3,15 +3,32 @@ import { deliverInboxHook, inboxHookOrigin } from '../api/public'
 import { ManualTime } from '../clock'
 import { LIMITS } from '../inbox/program'
 import { createQueue, type Proposal, type QueueIO } from '../inbox/queue'
-import { inboxActionOf, inboxActions, invokeInboxAction, registerInboxAction } from '../plugins/inbox'
+import {
+  inboxActionOf,
+  inboxActions,
+  invokeInboxAction,
+  registerInboxAction,
+} from '../plugins/inbox'
 import { Secret } from '../secret'
 import { user } from './fixtures'
 import { testAccount } from './test_account'
 
 const offer = (key = 'a', over: Partial<Proposal> = {}): Proposal => ({
-  key, adapter: 'instance', identity: 'lee', label: 'Lee', inThread: false, actor: user('kay'), where: { kind: 'dm' },
-  kind: 'mention', conversation: 'd1', rule: '1', name: 'My rule',
-  action: { kind: 'send', value: 'Received.' }, plugin: null, protection: 'Encrypted', ...over,
+  key,
+  adapter: 'instance',
+  identity: 'lee',
+  label: 'Lee',
+  inThread: false,
+  actor: user('kay'),
+  where: { kind: 'dm' },
+  kind: 'mention',
+  conversation: 'd1',
+  rule: '1',
+  name: 'My rule',
+  action: { kind: 'send', value: 'Received.' },
+  plugin: null,
+  protection: 'Encrypted',
+  ...over,
 })
 
 function fixture(deliver?: QueueIO['deliver']) {
@@ -19,7 +36,12 @@ function fixture(deliver?: QueueIO['deliver']) {
   const sent: string[] = []
   const q = createQueue(clock, {
     origin: url => inboxHookOrigin(url, []),
-    deliver: deliver ?? (async job => { sent.push(job.key); return 'sent' }),
+    deliver:
+      deliver ??
+      (async job => {
+        sent.push(job.key)
+        return 'sent'
+      }),
   })
   return { q, clock, sent }
 }
@@ -62,7 +84,10 @@ describe('Review queue', () => {
     q.offer(offer('other-identity', { action, identity: 'another' }))
     q.offer(offer('other-conversation', { action, conversation: 'd9' }))
     expect(q.get().pending.map(j => j.key)).toEqual([
-      'first', 'other-sender', 'other-identity', 'other-conversation',
+      'first',
+      'other-sender',
+      'other-identity',
+      'other-conversation',
     ])
     q.dismiss(1)
     q.offer(offer('next', { action }))
@@ -75,8 +100,14 @@ describe('Review queue', () => {
     await q.approve(1, { repeat: true })
     clock.advance(60_001)
     const changes: Partial<Proposal>[] = [
-      { actor: user('ren') }, { conversation: 'd2' }, { identity: 'another' }, { adapter: 'p2p:b' },
-      { action: { kind: 'send', value: 'Other' } }, { protection: 'Plain' }, { rule: '2' }, { kind: 'reply' },
+      { actor: user('ren') },
+      { conversation: 'd2' },
+      { identity: 'another' },
+      { adapter: 'p2p:b' },
+      { action: { kind: 'send', value: 'Other' } },
+      { protection: 'Plain' },
+      { rule: '2' },
+      { kind: 'reply' },
     ]
     for (const [n, fields] of changes.entries()) q.offer(offer(String(n), fields))
     expect(q.get().pending).toHaveLength(changes.length)
@@ -258,11 +289,20 @@ describe('Review queue', () => {
 describe('Inbox connectors', () => {
   test('only external HTTPS sites with a public suffix and path', () => {
     for (const address of [
-      'http://example.com/h', 'https://localhost/h', 'https://internal.local/h',
-      'https://127.0.0.1/h', 'https://[::1]/h', 'https://0x7f000001/h', 'https://user@example.com/h',
-      'https://example.com/h?token=x', 'https://example.com/h#x', 'https://example.com:8443/h',
-      'https://example.com/', 'https://home.example.com/h',
-    ]) expect(inboxHookOrigin(Secret.of(address), ['https://home.example.com'])).toBeNull()
+      'http://example.com/h',
+      'https://localhost/h',
+      'https://internal.local/h',
+      'https://127.0.0.1/h',
+      'https://[::1]/h',
+      'https://0x7f000001/h',
+      'https://user@example.com/h',
+      'https://example.com/h?token=x',
+      'https://example.com/h#x',
+      'https://example.com:8443/h',
+      'https://example.com/',
+      'https://home.example.com/h',
+    ])
+      expect(inboxHookOrigin(Secret.of(address), ['https://home.example.com'])).toBeNull()
   })
 
   test('only the fixed event leaves, and the secret path stays outside all snapshots', async () => {
@@ -270,16 +310,22 @@ describe('Inbox connectors', () => {
     const calls: RequestInit[] = []
     const { q } = fixture(async (_job, url, signal) => {
       if (!url) return 'failed'
-      return await deliverInboxHook(url, [], signal, async (_input, init = {}) => {
+      return (await deliverInboxHook(url, [], signal, async (_input, init = {}) => {
         calls.push(init)
         return new Response(null, { status: 204 })
-      }) ? 'sent' : 'failed'
+      }))
+        ? 'sent'
+        : 'failed'
     })
     q.offer(offer('a', { action: { kind: 'webhook', value: 'builds' } }))
     await q.approve(1, { repeat: true, url: secret })
     expect(calls[0]).toMatchObject({
-      method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store',
-      referrerPolicy: 'no-referrer', body: '{"event":"inbox.match"}',
+      method: 'POST',
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      body: '{"event":"inbox.match"}',
       headers: { 'Content-Type': 'application/json' },
     })
     expect(q.get().grants[0].origin).toBe('https://events.example.com')
@@ -292,8 +338,13 @@ describe('Inbox connectors', () => {
     const events: string[] = []
     let allowed = true
     const endpoint = {
-      plugin: 'calendar', action: 'remind', label: 'Create reminder', allowed: () => allowed,
-      notify: async (event: string) => { events.push(event) },
+      plugin: 'calendar',
+      action: 'remind',
+      label: 'Create reminder',
+      allowed: () => allowed,
+      notify: async (event: string) => {
+        events.push(event)
+      },
     }
     const options = inboxActions(account)
     const counts: number[] = []

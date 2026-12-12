@@ -43,7 +43,9 @@ export const folderName = (id: Folder) =>
   id === 'inbox' ? 'Inbox' : id === 'archive' ? 'Archive' : id === 'spam' ? 'Spam' : id.slice(7)
 
 export const validDestination = (id: string): id is Folder =>
-  id === 'inbox' || id === 'archive' || id === 'spam' ||
+  id === 'inbox' ||
+  id === 'archive' ||
+  id === 'spam' ||
   (id.startsWith('folder:') && validFolder(id.slice(7)))
 
 const rule = obj({
@@ -54,7 +56,9 @@ const rule = obj({
 })
 const mark = obj({
   key: str({ min: 1, max: 512 }),
-  folder: str({ max: LIMITS.folder + 7 }).refine(validDestination, 'a folder').nullable(),
+  folder: str({ max: LIMITS.folder + 7 })
+    .refine(validDestination, 'a folder')
+    .nullable(),
   star: bool.nullable(),
 })
 const saved = obj({
@@ -63,9 +67,12 @@ const saved = obj({
   antispam: bool,
   rules: arr(rule, { max: LIMITS.rules }),
   marks: arr(mark, { max: LIMITS.marks }),
-}).refine(p =>
-  new Set(p.rules.map(r => r.id)).size === p.rules.length &&
-  new Set(p.marks.map(m => m.key)).size === p.marks.length, 'unique rules and marks')
+}).refine(
+  p =>
+    new Set(p.rules.map(r => r.id)).size === p.rules.length &&
+    new Set(p.marks.map(m => m.key)).size === p.marks.length,
+  'unique rules and marks'
+)
 
 // Local preferences have no fields for destinations outside the app, approvals or live jobs.
 // Reparse the entire list. Skipping a malformed stop or spam rule could enable a later action.
@@ -91,7 +98,9 @@ export const inboxPreferences = defineSetting<Preferences, [string, string]>({
 // Only schema-owned fields enter a live policy. Freezing prevents a retained editor draft or
 // a consumer of the published settings from changing a rule behind an existing permission.
 export function policy(p: Preferences): Preferences {
-  const rules = p.rules.map(({ id, name, enabled, code }) => Object.freeze({ id, name, enabled, code }))
+  const rules = p.rules.map(({ id, name, enabled, code }) =>
+    Object.freeze({ id, name, enabled, code })
+  )
   const marks = p.marks.map(({ key, folder, star }) => Object.freeze({ key, folder, star }))
   Object.freeze(rules)
   Object.freeze(marks)
@@ -105,14 +114,17 @@ export const sameRules = (a: Rule[], b: Rule[]) =>
   a.length === b.length && a.every((rule, i) => sameRule(rule, b[i]))
 
 export const samePolicy = (a: Preferences, b: Preferences) =>
-  a.order === b.order && a.antispam === b.antispam && sameRules(a.rules, b.rules) &&
-  a.marks.length === b.marks.length && a.marks.every((m, i) => {
+  a.order === b.order &&
+  a.antispam === b.antispam &&
+  sameRules(a.rules, b.rules) &&
+  a.marks.length === b.marks.length &&
+  a.marks.every((m, i) => {
     const other = b.marks[i]
     return m.key === other.key && m.folder === other.folder && m.star === other.star
   })
 
 export const putRule = (list: Rule[], rule: Rule) =>
-  list.some(r => r.id === rule.id) ? list.map(r => r.id === rule.id ? rule : r) : [...list, rule]
+  list.some(r => r.id === rule.id) ? list.map(r => (r.id === rule.id ? rule : r)) : [...list, rule]
 
 // One settings update for the entire selection. Refiling an item updates its place in
 // the retention order without changing an independent star or folder override.
