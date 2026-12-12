@@ -106,8 +106,22 @@ export const fromLocalInput = (v: string): number | null => {
   if (!m) return null
   const [y, mo, d, h, mi, s] = m.slice(1).map(x => (x === undefined ? 0 : Number(x)))
   const date = new Date(y, mo - 1, d, h, mi, s)
-  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d ||
+    date.getHours() !== h || date.getMinutes() !== mi || date.getSeconds() !== s) return null
   return date.getTime()
+}
+
+// A local clock can skip a time or reach it twice. Date chooses the earlier
+// occurrence. Offer the later one only if it actually has the same local reading.
+// Offset changes need not be a whole hour (for example, Lord Howe Island).
+export function localTimes(value: string): number[] {
+  const first = fromLocalInput(value)
+  if (first === null) return []
+  const offset = (at: number) => new Date(at).getTimezoneOffset()
+  const difference = offset(first + 24 * HOUR) - offset(first)
+  const second = first + difference * MINUTE
+  return difference > 0 && localInput(second, true) === localInput(first, true)
+    ? [first, second] : [first]
 }
 
 export type ScheduledSide = 'hosted' | 'device'

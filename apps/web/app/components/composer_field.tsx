@@ -494,6 +494,7 @@ export function ComposerField({
               <SendButton
                 showLater={scheduling}
                 buttonRef={sendLater.button}
+                menuOwner={sendLater.menuOwner}
                 title={
                   tooLong ? 'Message is too long' : waiting ? `Slow mode: ${clock(slowLeft)}` : 'Send'
                 }

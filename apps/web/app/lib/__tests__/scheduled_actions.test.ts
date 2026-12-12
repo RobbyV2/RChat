@@ -89,6 +89,33 @@ describe('send later rows', () => {
     expect(palette.available(ctx({ kind: 'none' }, 'palette'))).toBe(false)
   })
 
+  test('the menu, palette and reschedule list agree on every choice', () => {
+    const scheduled: number[] = []
+    const picked: number[] = []
+    let blocked: string | null = null
+    const here = ctx({ kind: 'composer', now: () => draft(blocked, scheduled, picked) }, 'palette')
+    const options = (id: string) => {
+      const arg = action(id).args?.[0]
+      if (arg?.kind !== 'choice') throw new Error('Missing time choices')
+      return arg.choices(here, '')
+    }
+    const choices = options('send_later')
+    expect(options('scheduled_reschedule')).toEqual(choices)
+    expect(choices.map(c => c.value)).toEqual(['hour', 'tomorrow', 'monday', 'pick'])
+    for (const c of choices) {
+      const row = action(`send_later_${c.value}`)
+      expect([row.label?.(here), row.subtitle?.(here), row.icon]).toEqual([c.label, c.subtitle, c.icon])
+    }
+    for (const when of ['', 'today', 'constructor', 'pick ']) action('send_later').run(here, { when })
+    blocked = BLOCKED.changed
+    for (const c of options('send_later')) {
+      expect(c.disabled).toBe(true)
+      expect(c.subtitle).toBe(BLOCKED.changed)
+      action('send_later').run(here, { when: c.value })
+    }
+    expect([scheduled, picked]).toEqual([[], []])
+  })
+
   test('closing the focused thread restores the mounted conversation exactly once', () => {
     const first: number[] = []
     const thread: number[] = []
@@ -156,6 +183,9 @@ describe('send later rows', () => {
     action('scheduled_resume').run(ctx(t), {})
     expect(calls).toEqual(['pick', 'reschedule', 'edit', 'resume'])
     state = 'sending'
+    action('scheduled_reschedule').run(ctx(t), { when: 'pick' })
+    action('scheduled_reschedule').run(ctx(t), { when: 'hour' })
+    expect(calls).toEqual(['pick', 'reschedule', 'edit', 'resume'])
     for (const id of [
       'scheduled_edit',
       'scheduled_send_now',

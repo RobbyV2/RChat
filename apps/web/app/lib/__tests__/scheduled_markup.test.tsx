@@ -66,6 +66,7 @@ describe('scheduled markup', () => {
       />
     )
     expect(labelled(html, 'Send later')).toBe(true)
+    expect(html).toContain('aria-expanded="false"')
     expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(2)
     expect(html.match(/data-long-press/g)).toHaveLength(2)
     expect(html.match(/aria-disabled="true"/g)).toHaveLength(1)

@@ -12,6 +12,7 @@ import {
   isLate,
   laterBlocked,
   localInput,
+  localTimes,
   MISSED_MS,
   pickProblem,
   presetLabel,
@@ -104,6 +105,24 @@ describe('presets', () => {
 })
 
 describe('time checks', () => {
+  test('the date picker cannot change a skipped or invalid time into a different one', () => {
+    inZone('America/Chicago')
+    for (const value of ['2026-03-08T02:15', '2026-11-03T04:60', '2026-11-03T04:42:60'])
+      expect(localTimes(value)).toEqual([])
+    expect(localTimes('2026-03-08T03:15')).toEqual([local(2026, 3, 8, 3, 15)])
+  })
+
+  test('a repeated clock reading has two real, separately selectable instants', () => {
+    inZone('America/Chicago')
+    const first = Date.UTC(2026, 10, 1, 6, 15)
+    expect(localTimes('2026-11-01T01:15')).toEqual([first, first + 3_600_000])
+    expect(localTimes('2026-11-01T00:15')).toHaveLength(1)
+    inZone('Australia/Lord_Howe')
+    const choices = localTimes('2026-04-05T01:45')
+    expect(choices[1] - choices[0]).toBe(30 * 60_000)
+    expect(choices.map(at => localInput(at))).toEqual(['2026-04-05T01:45', '2026-04-05T01:45'])
+  })
+
   const now = 1_000_000_000_000
   test('scheduling needs a minute ahead and at most a year', () => {
     expect(scheduleProblem(now + 59_999, now)).toBe('Pick a time at least 1 minute ahead')

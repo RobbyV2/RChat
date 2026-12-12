@@ -30,15 +30,19 @@ import { unnamed, notAName } from '../names'
 
 const PICK = 'pick'
 
-const PRESET_ICONS = { hour: Clock, tomorrow: Sunrise, monday: CalendarDays } as const
+const WHEN = [...PRESET_KINDS, PICK] as const
+type When = (typeof WHEN)[number]
+const ICONS = { hour: Clock, tomorrow: Sunrise, monday: CalendarDays, pick: CalendarClock }
+const TITLES = {
+  hour: 'In 1 hour', tomorrow: 'Tomorrow morning', monday: 'Next Monday', pick: 'Pick a date and time',
+} as const
 
 // Keep the active thread and underlying conversation in focus order. Closing the
 // thread restores the conversation as the palette target without a new click.
 type Reader = () => ComposerDraft | null
 const open = new WeakMap<AccountSession, Set<Reader>>()
 
-// Makes `now` the composer the palette's Send later reads; the answer takes it back, unless
-// another composer took its place.
+// Focusing the same reader again changes its order without creating a second registration.
 export const setOpenComposer = (acct: AccountSession, now: Reader) => {
   const readers = open.get(acct) ?? new Set<Reader>()
   open.set(acct, readers)
@@ -64,63 +68,46 @@ const rowOf = ({ target }: ActionCtx): ScheduledRow | null =>
 
 const at = (kind: PresetKind, now: number) => presetTime(kind, new Date(now))
 
-// The presets and the picker as choices; `blocked` dims them with the reason.
-const choices = (blocked: string | null, now: number): ArgChoice[] => [
-  ...PRESET_KINDS.map(kind => ({
-    value: kind,
-    label: notAName(presetLabel(kind, new Date(now))),
-    subtitle: blocked ?? whenText(at(kind, now), now),
-    icon: PRESET_ICONS[kind],
+// The button menu, keyboard, palette and Reschedule sheet share one order,
+// label and time calculation. Only the destination decides which write to do.
+const label = (when: When, now: number) => when === PICK
+  ? unnamed(TITLES.pick) : notAName(presetLabel(when, new Date(now)))
+
+const subtitle = (when: When, blocked: string | null, now: number) =>
+  blocked ?? (when === PICK ? undefined : whenText(at(when, now), now))
+
+const choices = (blocked: string | null, now: number): ArgChoice[] =>
+  WHEN.map(value => ({
+    value, icon: ICONS[value], label: label(value, now), subtitle: subtitle(value, blocked, now),
     disabled: blocked !== null,
-  })),
-  {
-    value: PICK,
-    label: unnamed('Pick a date and time'),
-    subtitle: blocked ?? undefined,
-    icon: CalendarClock,
-    disabled: blocked !== null,
-  },
-]
+  }))
 
-const isPreset = (v: string): v is PresetKind => (PRESET_KINDS as readonly string[]).includes(v)
+function choose(when: string, now: number, target: ComposerDraft | ScheduledRow | null) {
+  if (!target || ('blocked' in target ? target.blocked : target.item.state === 'sending')) return
+  if (when === PICK) return target.pick()
+  const preset = PRESET_KINDS.find(kind => kind === when)
+  if (!preset) return
+  const time = at(preset, now)
+  if ('reschedule' in target) void target.reschedule(time)
+  else void target.schedule(time)
+}
 
-const composer = { scope: 'channel', targets: ['composer'] } as const
-
-const preset = (kind: PresetKind, order: number): Action => ({
-  id: `send_later_${kind}`,
-  title: kind === 'hour' ? 'In 1 hour' : kind === 'tomorrow' ? 'Tomorrow morning' : 'Next Monday',
-  icon: PRESET_ICONS[kind],
-  ...composer,
-  order,
-  label: ctx => notAName(presetLabel(kind, new Date(ctx.acct.time.now()))),
-  subtitle: ctx =>
-    draftOf(ctx)?.blocked ?? whenText(at(kind, ctx.acct.time.now()), ctx.acct.time.now()),
+const composerChoice = (when: When, index: number): Action => ({
+  id: `send_later_${when}`,
+  title: TITLES[when],
+  icon: ICONS[when],
+  scope: 'channel',
+  targets: ['composer'],
+  order: 100 + index * 10,
+  label: ctx => label(when, ctx.acct.time.now()),
+  subtitle: ctx => subtitle(when, draftOf(ctx)?.blocked ?? null, ctx.acct.time.now()),
   available: ctx => draftOf(ctx) !== null,
   disabled: ctx => !!draftOf(ctx)?.blocked,
-  run: ctx => {
-    const d = draftOf(ctx)
-    if (d && !d.blocked) void d.schedule(at(kind, ctx.acct.time.now()))
-  },
+  run: ctx => choose(when, ctx.acct.time.now(), draftOf(ctx)),
 })
 
 export const scheduledActions: Action[] = [
-  preset('hour', 100),
-  preset('tomorrow', 110),
-  preset('monday', 120),
-  {
-    id: 'send_later_pick',
-    title: 'Pick a date and time',
-    icon: CalendarClock,
-    ...composer,
-    order: 130,
-    subtitle: ctx => draftOf(ctx)?.blocked ?? undefined,
-    available: ctx => draftOf(ctx) !== null,
-    disabled: ctx => !!draftOf(ctx)?.blocked,
-    run: ctx => {
-      const d = draftOf(ctx)
-      if (d && !d.blocked) d.pick()
-    },
-  },
+  ...WHEN.map(composerChoice),
   {
     id: 'send_later',
     title: 'Send later',
@@ -137,12 +124,7 @@ export const scheduledActions: Action[] = [
         choices: ctx => choices(draftOf(ctx)?.blocked ?? null, ctx.acct.time.now()),
       },
     ],
-    run: (ctx, args) => {
-      const d = draftOf(ctx)
-      if (!d || d.blocked) return
-      if (args.when === PICK) d.pick()
-      else if (isPreset(args.when)) void d.schedule(at(args.when, ctx.acct.time.now()))
-    },
+    run: (ctx, args) => choose(args.when, ctx.acct.time.now(), draftOf(ctx)),
   },
   {
     id: 'scheduled_open',
@@ -217,12 +199,7 @@ export const scheduledActions: Action[] = [
         choices: ctx => choices(null, ctx.acct.time.now()),
       },
     ],
-    run: (ctx, args) => {
-      const r = rowOf(ctx)
-      if (!r) return
-      if (args.when === PICK) r.pick()
-      else if (isPreset(args.when)) void r.reschedule(at(args.when, ctx.acct.time.now()))
-    },
+    run: (ctx, args) => choose(args.when, ctx.acct.time.now(), rowOf(ctx)),
   },
   {
     id: 'scheduled_delete',

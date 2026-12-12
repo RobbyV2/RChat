@@ -10,6 +10,7 @@ import { Name } from './name'
 import { personCalled, serverCalled, notAName, labelWith, unnamed, type Said } from '../lib/names'
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -35,9 +36,9 @@ import {
   chipTitle,
   type ComposerDraft,
   countsFor,
-  fromLocalInput,
   isUnsent,
   localInput,
+  localTimes,
   NOWHERE,
   PICK_MIN_MS,
   pickProblem,
@@ -61,20 +62,33 @@ import { MessageEditor } from './message_editor'
 import type { EditBinding } from '../lib/place/row_acts'
 import { Badge, Button, IconButton, SectionHeading } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { Dialog, FieldError, fieldCls, Masked } from './ui'
+import { Chips, Dialog, FieldError, fieldCls, Masked } from './ui'
 import { ViewActorTag } from './view_actor'
 
-const composerTarget = (now: () => ComposerDraft | null): Target => ({ kind: 'composer', now })
+const deliveryNote = (side: ScheduledSide) => side === 'device'
+  ? 'Sends from this device. Keep the app open then.'
+  : "Sends even if you're offline."
 
 // The Send later menu at the Send button.
 export const openLaterMenu = (
-  el: Element | null,
+  anchor: Element | { x: number; y: number } | null,
   now: () => ComposerDraft | null,
-  acct: AccountSession
+  acct: AccountSession,
+  owner?: string
 ) => {
+  const draft = now()
+  if (!draft) return
   registerAppActions()
-  const r = el?.getBoundingClientRect()
-  openActionMenu(r ? r.left : 0, r ? r.top : 0, composerTarget(now), {}, acct)
+  const point = anchor && 'getBoundingClientRect' in anchor ? anchor.getBoundingClientRect() : anchor
+  openActionMenu(point?.x ?? 0, point?.y ?? 0, { kind: 'composer', now }, {
+    owner,
+    header: (
+      <Stack gap="2xs">
+        <span className="text-sm font-medium">Send later</span>
+        {!draft.blocked && <span className="text-xs text-on-surface-variant">{deliveryNote(draft.side)}</span>}
+      </Stack>
+    ),
+  }, acct)
 }
 
 // Send later at a composer: the draft its menu and the palette read, the Send button the menu
@@ -85,6 +99,7 @@ export const useSendLater = (
   key: string | null
 ) => {
   const acct = useAccount()
+  const menuOwner = useId()
   // A menu can outlive the field it opened on. Never let it read a new destination's draft.
   const current = useRef<{ scope: object; read: typeof read } | null>(null)
   const session = acct.lifetime.sessionMark()
@@ -105,22 +120,30 @@ export const useSendLater = (
     [scope]
   )
   const button = useRef<HTMLButtonElement>(null)
-  useEffect(() => setOpenComposer(acct, draft), [acct, draft])
+  useEffect(() => {
+    const off = setOpenComposer(acct, draft)
+    return () => {
+      off()
+      const state = acct.store.getState()
+      if (state.contextMenu?.owner === menuOwner) state.closeContextMenu()
+    }
+  }, [acct, draft, menuOwner])
   return useMemo(
     () => ({
       draft,
       button,
+      menuOwner,
       focused: () => {
         setOpenComposer(acct, draft)
       },
       key: (e: KeyboardEvent<HTMLTextAreaElement>) => {
         if (!laterKey(e)) return false
         e.preventDefault()
-        openLaterMenu(button.current ?? e.currentTarget, draft, acct)
+        openLaterMenu(button.current ?? e.currentTarget, draft, acct, menuOwner)
         return true
       },
     }),
-    [acct, draft]
+    [acct, draft, menuOwner]
   )
 }
 
@@ -133,6 +156,7 @@ export function SendButton<const L extends string>({
   draft,
   showLater = false,
   buttonRef,
+  menuOwner,
 }: {
   title: Said<L>
   disabled: boolean
@@ -140,23 +164,31 @@ export function SendButton<const L extends string>({
   draft: () => ComposerDraft | null
   showLater?: boolean
   buttonRef?: RefObject<HTMLButtonElement | null>
+  menuOwner?: string
 }) {
   const acct = useAccount()
   const fine = useMedia('(pointer: fine)')
-  const press = longPress((x, y) => {
-    registerAppActions()
-    openActionMenu(x, y, composerTarget(draft), {}, acct)
-  })
+  const id = useId()
+  const owner = menuOwner ?? id
+  const open = useStore(s => s.contextMenu?.owner === owner)
+  const press = longPress((x, y) => openLaterMenu({ x, y }, draft, acct, owner))
   return (
     <Row gap="2xs" place="ml-auto shrink-0" role="group" aria-label="Send options">
       {showLater && (
         <IconButton
           icon={CalendarClock}
           label="Send later"
+          tone={open ? 'primary' : 'plain'}
           aria-haspopup="menu"
+          aria-expanded={open}
           aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
           data-send-later
-          onClick={e => openLaterMenu(e.currentTarget, draft, acct)}
+          onClick={e => openLaterMenu(e.currentTarget, draft, acct, owner)}
+          onKeyDown={e => {
+            if (e.key !== 'ArrowDown' || e.altKey || e.ctrlKey || e.metaKey) return
+            e.preventDefault()
+            openLaterMenu(e.currentTarget, draft, acct, owner)
+          }}
           {...press}
         />
       )}
@@ -483,12 +515,19 @@ export function SendLaterDialog({
 }) {
   const clock = useClock()
   const [now, setNow] = useState(() => clock.now())
-  const [value, setValue] = useState(() => localInput(presetTime('hour', new Date(clock.now()))))
+  const [{ value, choice }, select] = useState<{ value: string; choice: number | null }>(() => {
+    const at = presetTime('hour', new Date(now))
+    return { value: localInput(at), choice: at }
+  })
   const [refused, setRefused] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => clock.every(30_000, () => setNow(clock.now())), [clock])
-  const at = fromLocalInput(value)
-  const problem = at === null ? 'Pick a date and time' : pickProblem(at, now)
+  const times = localTimes(value)
+  const repeated = times.length > 1
+  const at = choice !== null && times.includes(choice) ? choice : times[0] ?? null
+  const problem = at === null
+    ? value ? 'That time does not exist here. Choose another time.' : 'Pick a date and time'
+    : pickProblem(at, now)
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const submit = async () => {
     if (at === null || problem || busy) return
@@ -522,10 +561,10 @@ export function SendLaterDialog({
             type="datetime-local"
             aria-label="Date and time"
             value={value}
-            min={localInput(now + PICK_MIN_MS)}
-            max={localInput(now + SCHEDULE_MAX_MS)}
+            min={repeated ? undefined : localInput(now + PICK_MIN_MS)}
+            max={repeated ? undefined : localInput(now + SCHEDULE_MAX_MS)}
             onChange={e => {
-              setValue(e.target.value)
+              select({ value: e.target.value, choice: null })
               setRefused(null)
             }}
             disabled={busy}
@@ -533,14 +572,32 @@ export function SendLaterDialog({
             className={`${fieldCls} w-full text-base`}
           />
         </Stack>
+        {repeated && (
+          <Stack gap="xs">
+            <p className="text-sm">The clock reaches this time twice. Choose which one.</p>
+            <Chips
+              label="Which time"
+              value={at ?? undefined}
+              disabled={busy}
+              options={times.map((time, i) => ({
+                value: time,
+                label: `${i ? 'Second' : 'First'} · ${new Intl.DateTimeFormat(undefined, {
+                  hour: 'numeric', minute: '2-digit', timeZoneName: 'shortOffset',
+                }).format(time)}`,
+              }))}
+              onChange={time => {
+                select({ value, choice: time })
+                setRefused(null)
+              }}
+            />
+          </Stack>
+        )}
         <p className="text-sm text-on-surface-variant">
           {at !== null && !problem ? `Sends ${whenText(at, now)}` : 'Pick when it sends'}
           {` · ${zone}`}
         </p>
         <p className="text-xs text-on-surface-variant">
-          {side === 'device'
-            ? 'Sends from this device. Keep the app open then.'
-            : "Sends even if you're offline."}
+          {deliveryNote(side)}
         </p>
         <FieldError message={refused ?? (value ? problem : null)} />
         <Row gap="sm" justify="end">
