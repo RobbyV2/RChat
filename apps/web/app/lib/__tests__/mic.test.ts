@@ -63,6 +63,20 @@ describe('what the browser is asked for', () => {
 })
 
 describe("a call's microphone", () => {
+  test('the chosen input survives a noise model fallback', async () => {
+    const { made, nav } = fakeMic()
+    g.navigator = nav
+    g.AudioContext = undefined
+    const mic = await deviceMic(settings({ ...DEFAULT_VOICE_INPUT, noise: 'speex' })).capture('usb')
+    expect(made.map(t => t.asked)).toEqual([
+      { audio: { noiseSuppression: false, deviceId: { exact: 'usb' } } },
+      { audio: { deviceId: { exact: 'usb' } } },
+    ])
+    mic.stop()
+    expect(made.every(t => t.stopped)).toBe(true)
+    useNoiseState.setState({ failed: [] })
+  })
+
   test('a model that cannot start here gives way to the browser, and the choice shows as failed', async () => {
     const { made, nav } = fakeMic()
     g.navigator = nav

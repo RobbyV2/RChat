@@ -1,4 +1,5 @@
 import { nativeAudio, phoneScreen, streaming } from './platform'
+import { mediaHardware } from './platform/media_devices'
 import { mediaError } from './rules'
 import {
   DEFAULT_SHARE_CAPS,
@@ -12,7 +13,7 @@ import {
 // Screen capture shared by the hub-relayed and the P2P call paths.
 
 export async function captureCamera(video: true | MediaTrackConstraints) {
-  const stream = await navigator.mediaDevices.getUserMedia({ video }).catch((e: unknown) => {
+  const stream = await mediaHardware.capture({ video }).catch((e: unknown) => {
     throw mediaError(e, 'camera', 'turn on video')
   })
   const camera = stream.getVideoTracks()[0]

@@ -38,7 +38,6 @@ import {
 } from './media_watch'
 import { PreviewPicture, PreviewTurn, previewAsked, previewBudget } from './share_preview'
 import {
-  captureCamera,
   captureScreen,
   retuneCapture,
   stopScreen,
@@ -52,8 +51,9 @@ import { cause, logError } from './log'
 import { time } from './platform/time'
 import { sleep, type Cancel } from './clock'
 import { jsonObject, jsonOr } from './schema'
-import { gateMic, type MicGateView } from './mic_gate'
+import type { MicGateView } from './mic_gate'
 import type { MicSource } from './mic'
+import { CallInputs, pickCamera } from './call_inputs'
 
 export interface StoredFile {
   name: string
@@ -556,9 +556,8 @@ export class P2pManager {
   localSpeaking = false
   remoteSpeaking = false
   private detector = new SpeakingDetector()
-  private offGate: Cancel | null = null
   private offShare: Cancel | null = null
-  private micOff: Cancel | null = null
+  private inputs: CallInputs | null = null
   onChange: () => void = () => {}
   onError: (message: string) => void = () => {}
 
@@ -1676,19 +1675,14 @@ export class P2pManager {
   async startMedia(muted = false) {
     this.endMedia()
     const gen = this.gen
-    const captured = await this.micFrom.capture().catch((e: unknown) => {
+    const inputs = new CallInputs(this.micFrom, this.gate, muted)
+    this.inputs = inputs
+    const mic = await inputs.open().catch((e: unknown) => {
+      if (gen !== this.gen) throw new Error(CANCELED)
+      this.endMedia()
       throw mediaError(e, 'microphone', 'call')
     })
-    if (gen !== this.gen) {
-      captured.stop()
-      throw new Error(CANCELED)
-    }
-    const mic = captured.stream
-    this.micOff = captured.stop
-    gateMic(mic.getAudioTracks()[0], muted, this.gate)
-    this.offGate = this.gate.subscribe(() =>
-      gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
-    )
+    if (gen !== this.gen) throw new Error(CANCELED)
     this.offShare = this.shareFrom.subscribe(() => this.retune())
     this.muted = muted
     const canvas = document.createElement('canvas')
@@ -1713,8 +1707,25 @@ export class P2pManager {
       if (quiet) quiet.enabled = false
       this.silence = quiet
     }
-    this.local = new MediaStream(mic.getAudioTracks())
-    this.detector.watch('local', this.local)
+    const local = new MediaStream(mic.getAudioTracks())
+    this.local = local
+    inputs.attach({
+      stream: local,
+      choices: this.choices,
+      camera: () => this.cameraTrack,
+      useCamera: track => this.setCamera(track),
+      useMic: track => {
+        if (!this.silenceCtx) {
+          this.silence?.stop()
+          this.silence = track.clone()
+          this.silence.enabled = false
+        }
+        this.detector.watch('local', local)
+        this.place('mic')
+        this.onChange()
+      },
+    })
+    this.detector.watch('local', local)
     this.ensurePeer()
     this.onChange()
   }
@@ -1854,22 +1865,25 @@ export class P2pManager {
 
   async toggleCamera() {
     if (!this.local) return
-    if (this.camOn) return this.setCamera(null)
-    await this.choices.pickCamera(
-      () => captureCamera({ facingMode: 'user' }),
-      cam => this.setCamera(cam)
-    )
+    if (this.camOn) {
+      this.choices.camera.cancel()
+      return this.setCamera(null)
+    }
+    await pickCamera(this.choices, this.inputs?.devices, cam => this.setCamera(cam))
   }
 
   private setCamera(track: MediaStreamTrack | null) {
     this.cameraTrack?.stop()
     this.cameraTrack = track
-    this.cameraId = track ? captureId() : null
+    this.cameraId = track ? (this.cameraId ?? captureId()) : null
     this.camOn = track !== null
     this.camView = track ? new MediaStream([track]) : null
     if (track)
       track.onended = () => {
-        if (this.cameraTrack === track) this.setCamera(null)
+        if (this.cameraTrack !== track) return
+        this.choices.camera.cancel()
+        this.inputs?.devices?.problem('videoinput', 'Camera disconnected. Choose a camera to try again.')
+        this.setCamera(null)
       }
     this.place('cam')
     this.sendCam()
@@ -2145,7 +2159,7 @@ export class P2pManager {
 
   setMuted(muted: boolean) {
     this.muted = muted
-    gateMic(this.local?.getAudioTracks()[0], muted, this.gate)
+    this.inputs?.setMuted(muted)
     this.sendCam()
     this.onChange()
   }
@@ -2175,13 +2189,11 @@ export class P2pManager {
     this.picture.clear()
     this.localSpeaking = false
     this.remoteSpeaking = false
-    this.offGate?.()
-    this.offGate = null
     this.offShare?.()
     this.offShare = null
     for (const track of this.local?.getTracks() ?? []) track.stop()
-    this.micOff?.()
-    this.micOff = null
+    this.inputs?.close()
+    this.inputs = null
     this.placeholder?.stop()
     this.placeholder = null
     this.screenPlaceholder?.stop()

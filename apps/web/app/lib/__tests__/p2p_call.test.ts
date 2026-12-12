@@ -1,3 +1,5 @@
+import { VoiceDevices } from '../voice_devices'
+import { RAW_MIC } from '../mic'
 import { flush } from './helpers/test_clock'
 import type { MediaSources } from '../media_watch'
 import { createTestMedia } from './test_media'
@@ -375,6 +377,43 @@ describe('p2p screen share', () => {
 })
 
 describe('p2p call setup', () => {
+  test('a direct call switches its gated microphone and camera on the negotiated senders', async () => {
+    g.AudioContext = undefined
+    g.document = {
+      createElement: () => ({
+        getContext: () => ({ fillRect() {} }),
+        captureStream: () => new FakeStream([new FakeTrack('video')]),
+      }),
+    }
+    const devices = new VoiceDevices(null)
+    const m = createFileManager({ ...RAW_MIC, devices: () => devices })
+    const x = m as unknown as Internals
+    x.detector = { ...quiet }
+    x.ensurePeer = () => null
+    await m.startMedia(true)
+    const before = x.local!.getAudioTracks()[0]
+    const audio = slot('audio', before)
+    const slots = [audio, slot('audio', x.silence), slot('video', null), slot('video', null)]
+    x.media = { peerConnection: { getTransceivers: () => slots }, close() {} }
+    const conn = control()
+    x.attachControl(conn)
+    m.cameraPreview.prompt.subscribe(prompt => prompt?.finish(true))
+    await m.toggleCamera()
+    conn.emit('data', { type: 'watch', watch: conn.sent.filter(s => s.sources).at(-1)?.sources })
+    await settle()
+    const first = x.cameraTrack
+    await devices.choose('audioinput', 'usb')
+    await devices.choose('videoinput', 'usb-camera')
+    await settle()
+    expect(before.stopped).toBe(true)
+    expect(audio.sender.track).toBe(x.local!.getAudioTracks()[0])
+    expect(audio.sender.track?.enabled).toBe(false)
+    expect(first?.stopped).toBe(true)
+    expect(slots[2].sender.track).toBe(x.cameraTrack)
+    m.endMedia()
+    expect(audio.sender.track?.stopped).toBe(true)
+  })
+
   test('without an AudioContext the screen audio slot gets a silent track', async () => {
     g.AudioContext = class {
       constructor() {

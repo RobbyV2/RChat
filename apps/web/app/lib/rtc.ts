@@ -4,7 +4,6 @@ import { SpeakingDetector } from './vad'
 import { mediaError } from './rules'
 import { linkQuality, type LinkQuality } from './voice_layout'
 import {
-  captureCamera,
   captureScreen,
   retuneCapture,
   stopScreen,
@@ -50,8 +49,9 @@ import {
 import { cause, label, logError } from './log'
 import { time } from './platform/time'
 import type { Cancel } from './clock'
-import { gateMic, type MicGateView } from './mic_gate'
+import type { MicGateView } from './mic_gate'
 import type { MicSource } from './mic'
+import { CallInputs, pickCamera } from './call_inputs'
 import {
   e2eeSupported,
   frameConfig,
@@ -291,9 +291,8 @@ export class RtcManager {
   private readonly protectedLinks = new WeakSet<RTCRtpTransceiver>()
   private readonly ice: (user: string) => RTCConfiguration
   private readonly gate: MicGateView
-  private offGate: Cancel | null = null
   private readonly micFrom: MicSource
-  private micOff: Cancel | null = null
+  private inputs: CallInputs | null = null
   private readonly shareFrom: ShareSource
   private offShare: Cancel | null = null
   private readonly grabFrame: RtcOptions['grabFrame']
@@ -378,22 +377,23 @@ export class RtcManager {
       this.auto = auto
       this.autoLinks = { forSender: s => auto.forSender(s), from: u => auto.of(() => u) }
     }
-    const mic = await this.micFrom.capture().catch((e: unknown) => {
+    const inputs = new CallInputs(this.micFrom, this.gate, muted)
+    this.inputs = inputs
+    const local = await inputs.open().catch((e: unknown) => {
+      if (gen !== this.gen) throw new JoinAborted()
+      this.leave()
       const voice = target.channelId !== undefined || target.ch !== undefined
       throw mediaError(e, 'microphone', voice ? 'join voice' : 'call')
     })
-    await this.auto?.ready(SLOTS.length)
-    if (gen !== this.gen) {
-      mic.stop()
-      throw new JoinAborted()
+    if (gen !== this.gen) throw new JoinAborted()
+    try {
+      await this.auto?.ready(SLOTS.length)
+    } catch (error) {
+      if (gen !== this.gen) throw new JoinAborted()
+      this.leave()
+      throw error
     }
-    const local = mic.stream
-    this.micOff = mic.stop
-    gateMic(local.getAudioTracks()[0], muted, this.gate)
-    this.offGate = this.gate.subscribe(() => {
-      gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
-      gateMic(this.server?.mic, this.muted, this.gate)
-    })
+    if (gen !== this.gen) throw new JoinAborted()
     this.offShare = this.shareFrom.subscribe(() => this.retune())
     this.muted = muted
     this.me = me
@@ -401,6 +401,23 @@ export class RtcManager {
     this.target = target
     if (this.mediaFor) this.setMediaChoices(this.mediaFor(target))
     this.local = local
+    inputs.attach({
+      stream: local,
+      choices: this.choices,
+      camera: () => this.videoTrack,
+      useCamera: track => this.setVideo(track),
+      useMic: () => {
+        this.detector.watch(me, local)
+        this.replaceServerMic()
+        void this.each('rtc microphone', peer =>
+          peer.steps.run(async () => {
+            const sender = peer.slots.mic?.sender
+            if (sender) await setOutputTrack(peer.pc, sender, this.trackFor('mic', peer))
+          })
+        )
+        this.onChange()
+      },
+    })
     this.detector.watch(me, local)
     this.onChange()
   }
@@ -414,8 +431,6 @@ export class RtcManager {
   leave() {
     this.gen += 1
     this.choices.cancelPickers()
-    this.offGate?.()
-    this.offGate = null
     this.offShare?.()
     this.offShare = null
     this.detector.clear()
@@ -429,8 +444,9 @@ export class RtcManager {
     this.auto = null
     this.autoLinks = null
     this.keyedEarly.clear()
-    this.micOff?.()
-    this.micOff = null
+    this.videoTrack?.stop()
+    this.inputs?.close()
+    this.inputs = null
     if (this.screen) stopScreen(this.screen)
     this.local = null
     this.videoTrack = null
@@ -587,10 +603,8 @@ export class RtcManager {
   }
 
   private openServer(plan: SfuPlan, target: RtcTarget) {
-    const source = this.local?.getAudioTracks()[0]
-    if (!source) return
-    const mic = source.clone()
-    gateMic(mic, this.muted, this.gate)
+    const mic = this.inputs?.relayMic()
+    if (!mic) return
     let server: ServerLink | null = null
     const live = () => server !== null && this.server === server && this.target === target
     const events: SfuEvents = {
@@ -629,6 +643,7 @@ export class RtcManager {
       .then(() => {
         if (this.server !== opened) return
         opened.up = true
+        if (opened.mic !== mic) this.publishMic(opened)
         for (const user of opened.tracks.keys()) this.reroute(user)
         void this.sendVideo('camera')
         void this.sendVideo('screen')
@@ -638,13 +653,33 @@ export class RtcManager {
       .catch(() => events.ended())
   }
 
+  private replaceServerMic() {
+    const server = this.server
+    if (!server) return
+    const mic = this.inputs?.relayMic()
+    if (!mic) return
+    server.mic = mic
+    if (server.up) this.publishMic(server)
+  }
+
+  private publishMic(server: ServerLink) {
+    const mic = server.mic
+    const failed = () => {
+      if (server !== this.server || mic !== server.mic) return
+      this.hold.failed(time().now())
+      this.dropServer()
+    }
+    if (server.link.microphone) void server.link.microphone(mic).catch(failed)
+    else failed()
+  }
+
   // Leaves the media server; every peer gets and sends its microphone over the mesh again.
   private dropServer() {
     const server = this.server
     if (!server) return
     this.server = null
     server.link.leave()
-    server.mic.stop()
+    this.inputs?.releaseRelay()
     for (const user of server.tracks.keys()) this.reroute(user)
     this.onChange()
   }
@@ -770,8 +805,7 @@ export class RtcManager {
 
   setMuted(muted: boolean) {
     this.muted = muted
-    gateMic(this.local?.getAudioTracks()[0], muted, this.gate)
-    gateMic(this.server?.mic, muted, this.gate)
+    this.inputs?.setMuted(muted)
     for (const peer of this.peers.values()) peer.send({ muted })
     this.onChange()
   }
@@ -806,10 +840,7 @@ export class RtcManager {
     }
     if (!this.target) return false
     if (this.videoTrack) return true
-    await this.choices.pickCamera(
-      () => captureCamera(true),
-      track => this.setVideo(track)
-    )
+    await pickCamera(this.choices, this.inputs?.devices, track => this.setVideo(track))
     return this.videoTrack !== null
   }
 
@@ -870,11 +901,14 @@ export class RtcManager {
       this.local?.removeTrack(old)
     }
     this.videoTrack = track
-    this.cameraId = track ? captureId() : null
+    this.cameraId = track ? (this.cameraId ?? captureId()) : null
     if (track) {
       this.local?.addTrack(track)
       track.onended = () => {
-        if (this.videoTrack === track) void this.setVideo(null)
+        if (this.videoTrack !== track) return
+        this.choices.camera.cancel()
+        this.inputs?.devices?.problem('videoinput', 'Camera disconnected. Choose a camera to try again.')
+        void this.setVideo(null)
       }
     }
     await this.each('rtc camera', peer => peer.steps.run(() => this.placeVideo(peer)))

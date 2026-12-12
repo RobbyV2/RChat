@@ -3,7 +3,7 @@ import { createHomeConnection } from '../instances'
 import { P2pManager } from '../p2p'
 import { createRelayBook } from '../relays'
 import { OPEN_GATE } from '../mic_gate'
-import { RAW_MIC } from '../mic'
+import { RAW_MIC, type MicSource } from '../mic'
 import { PLAIN_SHARE } from '../screen'
 
 export function createTestMedia(conn = createHomeConnection()) {
@@ -13,6 +13,6 @@ export function createTestMedia(conn = createHomeConnection()) {
     conn,
     ice,
     relays,
-    createFileManager: () => new P2pManager(conn, ice, relays, OPEN_GATE, RAW_MIC, PLAIN_SHARE),
+    createFileManager: (mic: MicSource = RAW_MIC) => new P2pManager(conn, ice, relays, OPEN_GATE, mic, PLAIN_SHARE),
   }
 }

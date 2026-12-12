@@ -5,6 +5,7 @@ import { useStore } from '../lib/client/react'
 import type { CallPlace } from '../lib/client/calls'
 import { audibleStreams, streamOwner } from '../lib/guest_voice'
 import { decodeLevel, playbackKey, readLevel, useVoiceLevel } from '../lib/voice_volume'
+import type { VoiceDevices } from '../lib/voice_devices'
 import { VoiceOutput } from '../lib/voice_output'
 import { Button } from './controls'
 
@@ -15,12 +16,14 @@ function RemoteAudio({
   muted,
   setting,
   output,
+  devices,
   onAutoplay,
 }: {
   stream: MediaStream
   muted: boolean
   setting: string | null
   output: VoiceOutput
+  devices: VoiceDevices
   onAutoplay: (player: HTMLAudioElement, blocked: boolean) => void
 }) {
   const ref = useRef<HTMLAudioElement>(null)
@@ -55,27 +58,37 @@ function RemoteAudio({
     }
     route.current = applied
     el.volume = applied ? 1 : Math.min(initial / 100, 1)
-    el.srcObject = applied?.stream ?? stream
-    let active = true
-    if (output.suspended && track && !el.muted) onAutoplay(el, true)
-    void Promise.all([output.resume(), el.play()]).then(
-      () => {
-        if (active) onAutoplay(el, false)
-      },
-      (e: unknown) => {
-        if (active && e instanceof DOMException && e.name === 'NotAllowedError')
-          onAutoplay(el, true)
+    let attempt = 0
+    const disconnect = devices.connect(el, ready => {
+      const mine = ++attempt
+      if (!ready) {
+        onAutoplay(el, false)
+        el.pause()
+        el.srcObject = null
+        return
       }
-    )
+      el.srcObject = applied?.stream ?? stream
+      if (output.suspended && track && !el.muted) onAutoplay(el, true)
+      void Promise.all([output.resume(), el.play()]).then(
+        () => {
+          if (attempt === mine) onAutoplay(el, false)
+        },
+        (e: unknown) => {
+          if (attempt === mine && e instanceof DOMException && e.name === 'NotAllowedError')
+            onAutoplay(el, true)
+        }
+      )
+    })
     return () => {
-      active = false
+      ++attempt
+      disconnect()
       onAutoplay(el, false)
       el.pause()
       el.srcObject = null
       applied?.close()
       route.current = null
     }
-  }, [stream, track, adjusted, setting, output, onAutoplay, setError])
+  }, [stream, track, adjusted, setting, output, devices, onAutoplay, setError])
   useEffect(() => {
     if (route.current) route.current.level(level.volume)
     else if (ref.current) ref.current.volume = Math.min(level.volume / 100, 1)
@@ -113,6 +126,7 @@ export function CallPlayback({
   const resume = useCallback(() => {
     const elements = players.current?.querySelectorAll('audio') ?? []
     for (const el of elements) {
+      if (!el.srcObject) continue
       void Promise.all([output.resume(), el.play()]).then(
         () => onAutoplay(el, false),
         (e: unknown) => {
@@ -145,6 +159,7 @@ export function CallPlayback({
             stream={stream}
             muted={muted}
             output={output}
+            devices={place.account.voiceDevices}
             onAutoplay={onAutoplay}
             setting={playbackKey(
               place,

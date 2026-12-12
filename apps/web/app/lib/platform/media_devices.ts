@@ -28,10 +28,10 @@ export const mediaHardware: MediaHardware = {
       if (document.visibilityState === 'visible') refresh()
     }
     api?.addEventListener?.('devicechange', refresh)
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visible)
+    if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', visible)
     return () => {
       api?.removeEventListener?.('devicechange', refresh)
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visible)
+      if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', visible)
     }
   },
   async capture(request) {

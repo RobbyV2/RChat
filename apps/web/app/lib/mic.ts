@@ -4,6 +4,8 @@ import { appAsset, type AppAsset } from './api/public'
 import { getBasePath } from './basePath'
 import type { Cancel } from './clock'
 import { micGate } from './mic_gate'
+import { mediaHardware } from './platform/media_devices'
+import type { VoiceDevices } from './voice_devices'
 import { time } from './platform/time'
 import { noiseModel, type NoiseChoice, type NoiseModel, type VoiceInput } from './voice_input'
 
@@ -12,6 +14,7 @@ import { noiseModel, type NoiseChoice, type NoiseModel, type VoiceInput } from '
 // audio worklets the instance serves.
 
 export interface Mic {
+  input?: MediaStreamTrack
   stream: MediaStream
   // Ends the capture and whatever stands between it and the call.
   stop(): void
@@ -19,7 +22,8 @@ export interface Mic {
 
 // Where a call gets its microphone.
 export interface MicSource {
-  capture(): Promise<Mic>
+  devices?: () => VoiceDevices
+  capture(id?: string, signal?: AbortSignal): Promise<Mic>
 }
 
 // What the browser is asked for: its own noise suppression, unless a model takes its place or
@@ -27,18 +31,25 @@ export interface MicSource {
 export const micConstraints = (noise: NoiseChoice): true | MediaTrackConstraints =>
   noise === 'browser' ? true : { noiseSuppression: false }
 
-const capture = async (noise: NoiseChoice = 'browser'): Promise<Mic> => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(noise) })
-  return {
-    stream,
-    stop: () => {
-      for (const track of stream.getTracks()) track.stop()
-    },
+const capture = async (noise: NoiseChoice = 'browser', id = '', signal?: AbortSignal): Promise<Mic> => {
+  signal?.throwIfAborted()
+  const audio = micConstraints(noise)
+  const stream = await mediaHardware.capture({
+    audio: id ? { ...(audio === true ? {} : audio), deviceId: { exact: id } } : audio,
+  })
+  const tracks = stream.getTracks()
+  const stop = () => {
+    for (const track of tracks) track.stop()
   }
+  if (signal?.aborted) {
+    stop()
+    signal.throwIfAborted()
+  }
+  return { stream, stop, input: tracks.find(t => t.kind === 'audio') }
 }
 
 // The microphone as captured, for calls outside a device's settings (tests).
-export const RAW_MIC: MicSource = { capture: () => capture() }
+export const RAW_MIC: MicSource = { capture: (id, signal) => capture('browser', id, signal) }
 
 // What the device's voice input setting asks of the gate.
 export const gateConfig = (input: VoiceInput) => ({
@@ -162,6 +173,7 @@ export async function processed(
     processorOptions: gateConfig(from.settings()),
   })
   const out = context.createMediaStreamDestination()
+  const generated = out.stream.getTracks()
   let watch: Cancel | null = null
   if (model) {
     const [before, after] = [context.createAnalyser(), context.createAnalyser()]
@@ -198,6 +210,7 @@ export async function processed(
   return {
     model: model !== null,
     mic: {
+      input: mic.input,
       stream: out.stream,
       stop: () => {
         off()
@@ -208,7 +221,7 @@ export async function processed(
         source.disconnect()
         model?.disconnect()
         gate.disconnect()
-        for (const track of out.stream.getTracks()) track.stop()
+        for (const track of generated) track.stop()
         mic.stop()
         void context.close()
         onLevel(null)
@@ -217,39 +230,59 @@ export async function processed(
   }
 }
 
+async function build(
+  mic: Mic,
+  from: MicSettings,
+  onLevel: (level: MicLevel | null) => void,
+  signal?: AbortSignal
+) {
+  signal?.addEventListener('abort', mic.stop, { once: true })
+  const result = await processed(mic, from, onLevel).catch(() => null)
+  signal?.removeEventListener('abort', mic.stop)
+  if (signal?.aborted) {
+    ;(result?.mic ?? mic).stop()
+    signal.throwIfAborted()
+  }
+  return result
+}
+
 // The microphone as the device's setting has it now. A call sends the capture itself when
 // neither a model nor the gate is asked for; `always` builds the graph anyway, for a meter. A
 // model that does not start gives way to the browser's own suppression.
 export async function captureFor(
   from: MicSettings,
   always: boolean,
-  onLevel: (level: MicLevel | null) => void
+  onLevel: (level: MicLevel | null) => void,
+  id = '',
+  signal?: AbortSignal
 ): Promise<Mic> {
   const input = from.settings()
   const model = noiseModel(input.noise)
   const graph = always || model !== null || gateConfig(input).apply
-  const mic = await capture(input.noise)
+  const mic = await capture(input.noise, id, signal)
   if (!graph) return mic
-  const built = await processed(mic, from, onLevel).catch(() => null)
+  const built = await build(mic, from, onLevel, signal)
   if (model === null || built?.model) return built?.mic ?? mic
   useNoiseState.setState(s => ({
     failed: s.failed.includes(model) ? s.failed : [...s.failed, model],
   }))
   ;(built?.mic ?? mic).stop()
-  const plain = await capture('browser')
+  const plain = await capture('browser', id, signal)
   if (!always && !gateConfig(input).apply) return plain
   const browser: MicSettings = {
     settings: () => ({ ...from.settings(), noise: 'browser' }),
     subscribe: changed => from.subscribe(changed),
   }
-  const again = await processed(plain, browser, onLevel).catch(() => null)
+  const again = await build(plain, browser, onLevel, signal)
   return again?.mic ?? plain
 }
 
 // The microphone of this device's calls. What a call started with stays for the call, except
 // the gate: once it is there it follows the setting while the call runs.
-export const deviceMic = (from: MicSettings): MicSource => ({
-  capture: () => captureFor(from, false, level => useMicLevel.setState({ level })),
+export const deviceMic = (from: MicSettings, devices?: () => VoiceDevices): MicSource => ({
+  devices,
+  capture: (id, signal) =>
+    captureFor(from, false, level => useMicLevel.setState({ level }), id, signal),
 })
 
 // The microphone source of every call on this device.

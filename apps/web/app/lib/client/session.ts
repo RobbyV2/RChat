@@ -30,7 +30,8 @@ import { P2pIdentities } from './p2p_identities'
 import { AccountTabLock } from './tab_lock'
 import { KeyScope } from './keys'
 import { time } from '../platform/time'
-import { micSource } from '../mic'
+import { deviceMic } from '../mic'
+import { VoiceDevices } from '../voice_devices'
 import { micGate } from '../mic_gate'
 import { hostedSfu } from '../sfu/hosted'
 import { shareSource } from '../screen_share'
@@ -72,6 +73,19 @@ export class AccountSession {
   readonly apiDoc: ReturnType<typeof createApiDoc>
   readonly ice: ReturnType<typeof createIceCache>
   readonly relays: ReturnType<typeof createRelayBook>
+  private devices: { origin: string; user: string | null; choices: VoiceDevices } | null = null
+
+  get voiceDevices() {
+    const user = this.username
+    const origin = this.conn.origin
+    if (this.devices?.user !== user || this.devices.origin !== origin) {
+      const choices = new VoiceDevices(user ? { conn: this.conn, user } : null)
+      this.devices = { origin, user, choices }
+    }
+    return this.devices.choices
+  }
+
+  readonly mic = deviceMic(micGate, () => this.voiceDevices)
   readonly rtc: ReturnType<typeof createRtc>
   readonly files: P2pManager
   readonly media: ReturnType<typeof createMediaSrc>
@@ -117,7 +131,7 @@ export class AccountSession {
       conn,
       this.ice,
       micGate,
-      micSource,
+      this.mic,
       screen,
       hostedSfu(conn, this.ice, () => ({
         me: this.username,
@@ -125,7 +139,7 @@ export class AccountSession {
       }))
     )
     this.relays = createRelayBook(this.ice)
-    this.files = new P2pManager(conn, this.ice, this.relays, micGate, micSource, screen)
+    this.files = new P2pManager(conn, this.ice, this.relays, micGate, this.mic, screen)
     this.media = createMediaSrc(this)
     this.invites = createInviteCache(this)
     this.rooms = createRoomVisits({
@@ -137,6 +151,7 @@ export class AccountSession {
       post: (id, ch, content) => postRoomGuest(this, id, ch, { content }),
     })
     this.roomVoice = new RoomVoiceSeat({
+      mic: this.mic,
       send: msg => conn.ws.sendRoomVoice(msg),
       name: () => this.store.getState().guestVoiceName,
       ice: () => Promise.resolve(this.ice.config()),

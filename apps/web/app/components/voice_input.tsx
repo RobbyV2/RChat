@@ -6,7 +6,7 @@ import type { Cancel } from '../lib/clock'
 import { noiseSupported, useMicLevel, useNoiseState, type MicLevel } from '../lib/mic'
 import { micGate } from '../lib/mic_gate'
 import { meterAt, startMicTest, stopMicTest, useMicTest } from '../lib/mic_test'
-import { useCallClaim } from '../lib/client/react'
+import { useAccount, useCallClaim } from '../lib/client/react'
 import { useDisplay } from '../lib/display_store'
 import { desktopInfo, haptic, inShell, time } from '../lib/platform'
 import { desktopVoice, shortcutMouse } from '../lib/platform/voice_shortcuts'
@@ -527,8 +527,9 @@ function MicMeter({ level }: { level: MicLevel }) {
 // A test of the microphone with the setting as it is: the meter shows what it hears and the
 // speakers play what it would send.
 function MicTest() {
+  const devices = useAccount().voiceDevices
   const { running, level, error } = useMicTest()
-  useEffect(() => stopMicTest, [])
+  useEffect(() => stopMicTest, [devices])
   return (
     <Stack gap="sm">
       <Row gap="sm" wrap>
@@ -537,7 +538,7 @@ function MicTest() {
           icon={Mic}
           data-mic-test
           aria-pressed={running}
-          onClick={() => (running ? stopMicTest() : void startMicTest(micGate))}
+          onClick={() => (running ? stopMicTest() : void startMicTest(micGate, devices))}
         >
           {running ? 'Stop test' : 'Test microphone'}
         </Button>

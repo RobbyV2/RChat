@@ -143,7 +143,8 @@ export class SfuClient {
   private pc: RTCPeerConnection | null = null
   private keys: SfuKeys | undefined
   private steps: Promise<void> = Promise.resolve()
-  private owned: MediaStreamTrack[] = []
+  private microphone: MediaStreamTrack | null = null
+  private audioStep: Promise<unknown> = Promise.resolve()
   private trackCbs: ((from: string, t: MediaStreamTrack, source: FrameSource) => void)[] = []
   private peerCbs: ((sid: string, user: string | null) => void)[] = []
   private goneCbs: ((sid: string) => void)[] = []
@@ -236,9 +237,25 @@ export class SfuClient {
   // join); the client owns it from now on and stops it on leave.
   async publish(track: MediaStreamTrack, source: FrameSource = 'audio'): Promise<RTCRtpSender> {
     const t = this.audio
-    if (!t || source !== 'audio' || track.kind !== 'audio') throw new Error('Not an audio track')
-    this.owned.push(track)
-    await t.sender.replaceTrack(track)
+    if (!t || this.ended || source !== 'audio' || track.kind !== 'audio') {
+      track.stop()
+      throw new Error('No audio sender available')
+    }
+    const previous = this.microphone
+    this.microphone = track
+    if (previous !== track) previous?.stop()
+    const apply = this.audioStep.then(async () => {
+      if (this.ended || this.microphone !== track) return
+      await t.sender.replaceTrack(track)
+    })
+    this.audioStep = apply.catch(() => {})
+    try {
+      await apply
+    } catch (error) {
+      track.stop()
+      if (this.microphone === track) this.microphone = null
+      throw error
+    }
     return t.sender
   }
 
@@ -328,8 +345,8 @@ export class SfuClient {
     const joined = this.joined
     this.joined = null
     if (joined) joined.fail(new Error(end.why === 'refused' ? end.message : 'The call ended'))
-    for (const t of this.owned) t.stop()
-    this.owned = []
+    this.microphone?.stop()
+    this.microphone = null
     for (const t of Object.values(this.sent)) t.stop()
     this.sent = {}
     for (const t of this.pc?.getReceivers() ?? []) t.track.stop()
@@ -347,6 +364,7 @@ export class SfuClient {
 // and leave.
 export interface SfuLink {
   join(mic: MediaStreamTrack): Promise<void>
+  microphone?(mic: MediaStreamTrack): Promise<void>
   leave(): void
   // Sends a copy of the camera or the screen through the server (null: stops it), within the
   // budget `tune` gives its sender.
@@ -486,6 +504,9 @@ export function sfuLink(
       await client.publish(mic, 'audio')
       up = true
       tell()
+    },
+    microphone: async mic => {
+      await client.publish(mic)
     },
     leave: () => client.leave(),
     stats: () => client.stats(),

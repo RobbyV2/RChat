@@ -14,7 +14,8 @@ import { HOLD_MS, RETRY_MS } from '../sfu/switch'
 import type { RtcPayload, VoiceMsg } from '../types'
 import { advance, drain } from './fixtures'
 import { MicGate, OPEN_GATE, type MicGateView } from '../mic_gate'
-import { RAW_MIC } from '../mic'
+import { RAW_MIC, type MicSource } from '../mic'
+import { VoiceDevices } from '../voice_devices'
 import { PLAIN_SHARE, type ShareSource } from '../screen'
 import { PREVIEW } from '../share_preview'
 import {
@@ -395,6 +396,7 @@ function manager(
     connectTimeoutMs?: number
     graceMs?: number
     gate?: MicGateView
+    mic?: MicSource
     sfu?: SfuPlan
     screen?: ShareSource
     grabFrame?: (receiver: RTCRtpReceiver, asked: () => void) => Promise<Blob | null>
@@ -405,7 +407,7 @@ function manager(
     grabFrame: opts.grabFrame,
     ice: () => ({ iceServers: [] }),
     gate: opts.gate ?? OPEN_GATE,
-    mic: RAW_MIC,
+    mic: opts.mic ?? RAW_MIC,
     screen: opts.screen ?? PLAIN_SHARE,
     detector: { ...quiet },
     connectTimeoutMs: opts.connectTimeoutMs ?? 60_000,
@@ -1373,6 +1375,9 @@ const fakeServer = (at: number, extra: Partial<SfuPlan> = {}) => {
         join: async mic => {
           link.mic = mic
         },
+        microphone: async mic => {
+          link.mic = mic
+        },
         leave: () => {
           link.left = true
         },
@@ -1398,6 +1403,88 @@ const micTo = (m: RtcManager, user: string): unknown =>
   (m as unknown as { peers: Map<string, Slots> }).peers.get(user)?.slots.mic?.sender.track ?? null
 const local = (m: RtcManager): unknown => m.local?.getAudioTracks()[0] ?? null
 const heardMic = (m: RtcManager, user: string): unknown => m.peer(user)?.stream?.getAudioTracks()[0]
+
+describe('changing call devices', () => {
+  test('the mesh and the media server get the gated replacement without another negotiation', async () => {
+    const devices = new VoiceDevices(null)
+    const gate = new MicGate(new ManualTime())
+    gate.configure({ ...DEFAULT_VOICE_INPUT, mode: 'ptt' })
+    const { links, plan } = fakeServer(1)
+    const alice = manager('alice', { gate, sfu: plan, mic: { ...RAW_MIC, devices: () => devices } })
+    const bob = manager('bob')
+    const target = { channelId: 5 }
+    await alice.join('alice', target)
+    await bob.join('bob', target)
+    for (const m of [alice, bob]) m.sync(['alice', 'bob'])
+    await settle()
+    const old = local(alice) as FakeTrack
+    const copy = links[0].mic as unknown as FakeTrack
+    const offers = offersFrom('alice').length + offersFrom('bob').length
+    expect(await devices.choose('audioinput', 'usb')).toBe(true)
+    await settle()
+    expect(old.stopped && copy.stopped).toBe(true)
+    const next = local(alice) as FakeTrack
+    expect(next).not.toBe(old)
+    expect(micTo(alice, 'bob')).toBe(next)
+    expect(next.enabled).toBe(false)
+    expect(links[0].mic?.enabled).toBe(false)
+    gate.press('talk', 'Space')
+    expect(next.enabled).toBe(true)
+    expect(links[0].mic?.enabled).toBe(true)
+    alice.setMuted(true)
+    await devices.choose('audioinput', '')
+    await settle()
+    expect((local(alice) as FakeTrack).enabled).toBe(false)
+    expect(links[0].mic?.enabled).toBe(false)
+    expect(offersFrom('alice').length + offersFrom('bob').length).toBe(offers)
+  })
+
+  test('a live camera replacement keeps viewers, remains separate from the microphone and stops on leave', async () => {
+    const devices = new VoiceDevices(null)
+    const alice = manager('alice', { mic: { ...RAW_MIC, devices: () => devices } })
+    const bob = manager('bob')
+    await alice.join('alice', { channelId: 5 })
+    await bob.join('bob', { channelId: 5 })
+    for (const m of [alice, bob]) m.sync(['alice', 'bob'])
+    await settle()
+    await devices.choose('videoinput', 'front')
+    expect(alice.videoTrack).toBeNull()
+    await alice.camera(true)
+    await settle()
+    bob.watchControl('alice', 'camera')?.set(true)
+    await settle()
+    const old = alice.videoTrack as unknown as FakeTrack
+    await devices.choose('audioinput', 'desk')
+    expect(old.stopped).toBe(false)
+    expect(await devices.choose('videoinput', 'back')).toBe(true)
+    await settle()
+    const next = alice.videoTrack as unknown as FakeTrack
+    expect(old.stopped).toBe(true)
+    expect(next).not.toBe(old)
+    expect(pcOf(alice, 'bob')?.transceivers[2].sender.track).toBe(next)
+    alice.leave()
+    expect(next.stopped).toBe(true)
+  })
+
+  test('leaving while a replacement is pending closes the late capture', async () => {
+    const devices = new VoiceDevices(null)
+    const m = manager('alice', { mic: { ...RAW_MIC, devices: () => devices } })
+    await m.join('alice', { channelId: 5 })
+    let grant!: () => void
+    const track = new FakeTrack('audio')
+    g.navigator = { mediaDevices: {
+      getUserMedia: () => new Promise(resolve => {
+        grant = () => resolve(new FakeStream([track]))
+      }),
+    } }
+    const pending = devices.choose('audioinput', 'late')
+    m.leave()
+    grant()
+    expect(await pending).toBe(false)
+    expect(track.stopped).toBe(true)
+    expect(devices.current('audioinput')).toBe('')
+  })
+})
 
 describe('the media server', () => {
   async function call(at: number, extra: Partial<SfuPlan> = {}) {
