@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import SettingsMenu from '../../../components/settings_menu'
 import ServerSettings from '../../../components/server_settings'
 import { HostedChannelFeatures } from '../../../components/features_section'
@@ -7,7 +7,7 @@ import WebhooksDialog from '../../../components/webhooks_dialog'
 import AuditLogDialog from '../../../components/audit_log'
 import { MotionHost } from '../../../components/motion_host'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
-import { Dialog, Sheet, smallFieldCls } from '../../../components/ui'
+import { Anchored, Dialog, Sheet, smallFieldCls } from '../../../components/ui'
 import { Button, RadioRow } from '../../../components/controls'
 import { NameArea, NameInput, NameSelect } from '../../../components/name'
 import { Stack, Surface } from '../../../components/layout'
@@ -263,6 +263,28 @@ function Fields() {
   )
 }
 
+function AnchorSample() {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button ref={trigger} onClick={() => setOpen(value => !value)}>Open options</Button>
+      {open && (
+        <Anchored anchor={{ el: trigger }} label="Options" onClose={() => setOpen(false)} scroll>
+          <Surface pad="sm" tone="plain">
+            <Stack gap="md">
+              <NameInput aria-label="Draft" />
+              {Array.from({ length: 18 }, (_, index) => (
+                <Button key={index}>Option {index + 1}</Button>
+              ))}
+            </Stack>
+          </Surface>
+        </Anchored>
+      )}
+    </>
+  )
+}
+
 function Nested() {
   const [closed, setClosed] = useState(false)
   const [inner, setInner] = useState(false)
@@ -309,6 +331,7 @@ root.render(
     <div className="fixed inset-x-0 top-app bottom-0 overflow-hidden bg-surface text-on-surface">
       <div className="grid grid-cols-3 gap-4 p-6">
         {scene === 'focus' && <Opener />}
+        {scene === 'anchor' && <AnchorSample />}
         {Array.from({ length: 24 }, (_, i) => (
           <div key={i} className="rounded-xl bg-primary-container p-4 text-on-primary-container">
             Channel {i}

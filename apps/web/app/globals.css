@@ -491,12 +491,31 @@ select:focus-visible {
   }
 }
 
-/* The menu is positioned against its app-area overlay. Reserve the same gutter on
-   every side even when the minimum readable width no longer fits. */
+/* The app overlay and the visual viewport may have different edges. Keep room on
+   both sides even when zoom leaves less than a menu's natural minimum width. */
+.app-menu,
+.app-anchored {
+  --app-layer-room-x: max(0px, calc(var(--app-layer-width, 100%) - 16px));
+  --app-layer-room-y: max(0px, calc(var(--app-layer-height, 100%) - 16px));
+}
+
 .app-menu {
-  min-inline-size: min(11rem, calc(100% - 16px));
-  max-inline-size: min(24rem, calc(100% - 16px));
-  max-block-size: calc(100% - 16px);
+  min-inline-size: min(11rem, var(--app-layer-room-x));
+  max-inline-size: min(24rem, var(--app-layer-room-x));
+  max-block-size: var(--app-layer-room-y);
+}
+
+.app-anchored {
+  max-inline-size: var(--app-layer-room-x);
+  max-block-size: var(--app-layer-room-y);
+}
+
+.app-anchored.max-h-float {
+  max-block-size: min(28rem, var(--app-layer-room-y));
+}
+
+.app-anchored.max-h-popover {
+  max-block-size: min(36rem, var(--app-layer-room-y));
 }
 
 /* Everything clickable shows the hand; disabled controls keep their own cursor. */

@@ -35,7 +35,8 @@ import { time } from '../lib/platform/time'
 import { plays } from '../lib/motion/play'
 import { choiceIndex } from '../lib/choice_keys'
 import { layerAbove, tabStops } from '../lib/layer_focus'
-import { menuMatch, placeMenu, type MenuPlace, type MenuTyping } from '../lib/menu_navigation'
+import { watchFloating, type Point } from '../lib/floating'
+import { menuMatch, placeMenu, type MenuTyping } from '../lib/menu_navigation'
 import { useLayerFocus } from './layer_focus'
 
 let press = idlePress
@@ -288,7 +289,6 @@ interface Level {
   items: MenuItem[]
   label: string
   from: number
-  place: MenuPlace
 }
 
 const menuIds = new WeakMap<object, number>()
@@ -361,7 +361,7 @@ function MenuRow({
   leading: boolean
   controls?: string
   onEnter?: (el: HTMLElement) => void
-  onPick: (el: HTMLElement, keyboard: boolean) => void
+  onPick: (keyboard: boolean) => void
 }) {
   const size = coarse ? 20 : 16
   const id = useId()
@@ -383,7 +383,7 @@ function MenuRow({
       onPointerEnter={onEnter ? e => {
         if (e.pointerType !== 'touch') onEnter(e.currentTarget)
       } : undefined}
-      onClick={e => onPick(e.currentTarget, e.detail === 0)}
+      onClick={e => onPick(e.detail === 0)}
       data-level={level}
       variant={coarse ? 'menu-touch' : 'menu'}
       wrap
@@ -443,7 +443,7 @@ function Panel({
 }: {
   id: string
   labelledBy?: string
-  place: MenuPlace
+  place: Point
   level: number
   header?: ReactNode
   children: ReactNode
@@ -455,25 +455,16 @@ function Panel({
   // change both size and the side of a flyout after the first paint.
   useLayoutEffect(() => {
     const el = ref.current
-    const parent = el?.parentElement
-    if (!el || !parent) return
-    const position = () => {
-      const { left, top, transformOrigin } = placeMenu(
-        place,
-        { width: el.offsetWidth, height: el.offsetHeight },
-        parent.getBoundingClientRect(),
-        getComputedStyle(el).direction === 'rtl'
-      )
-      el.style.left = `${left}px`
-      el.style.top = `${top}px`
-      el.style.transformOrigin = transformOrigin
-    }
-    position()
-    const observer = new ResizeObserver(position)
-    observer.observe(el)
-    observer.observe(parent)
-    return () => observer.disconnect()
-  }, [place])
+    if (!el) return
+    const anchor = labelledBy ? el.ownerDocument.getElementById(labelledBy) : null
+    return watchFloating(el, anchor, (size, area, rtl, app) => {
+      const from = anchor?.isConnected ? { beside: anchor.getBoundingClientRect() } : place
+      const pos = placeMenu(from, size, area, rtl)
+      el.style.left = pos.left + area.left - app.left + 'px'
+      el.style.top = pos.top + area.top - app.top + 'px'
+      el.style.transformOrigin = pos.transformOrigin
+    })
+  }, [place, labelledBy])
 
   return (
     <div
@@ -507,7 +498,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
   const typing = useRef<MenuTyping | null>(null)
   const hover = useRef<Cancel | null>(null)
   const focusNext = useRef<{ level: number; index: number } | null>({ level: 0, index: 0 })
-  const root = useMemo<MenuPlace>(() => ({ x: menu.x, y: menu.y }), [menu.x, menu.y])
+  const root = useMemo(() => ({ x: menu.x, y: menu.y }), [menu.x, menu.y])
 
   const levels: MenuItem[][] = [menu.items, ...stack.map(l => l.items)]
   const cancelHover = () => {
@@ -517,7 +508,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
   useLayoutEffect(() => () => cancelHover(), [])
   useLayerFocus(ref, { takeFocus: false, trap: false, avoidEditor: true })
 
-  const openSub = (level: number, index: number, el: HTMLElement | null, focus: boolean) => {
+  const openSub = (level: number, index: number, focus: boolean) => {
     const it = levels[level]?.[index]
     if (!it?.submenu?.length || it.disabled) return
     const sub = it.submenu
@@ -526,15 +517,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
     setStack(st => {
       const cur = st[level]
       if (cur && cur.from === index && cur.items === sub && !focus) return st
-      return [
-        ...st.slice(0, level),
-        {
-          items: sub,
-          label: it.label,
-          from: index,
-          place: { beside: el?.getBoundingClientRect() ?? new DOMRect() },
-        },
-      ]
+      return [...st.slice(0, level), { items: sub, label: it.label, from: index }]
     })
   }
 
@@ -561,7 +544,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
       const panel = ref.current
       if (!panel || layerAbove(panel) || e.defaultPrevented || e.isComposing) return
       const key = e.key
-      if (key !== 'Escape' && e.target instanceof Element && e.target.closest(EDITABLE)) return
+      if (key !== 'Escape' && key !== 'Tab' && e.target instanceof Element && e.target.closest(EDITABLE)) return
       if (e.altKey || e.metaKey || e.ctrlKey) return
       const active = document.activeElement
       const depth = stack.length
@@ -598,12 +581,12 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
       }
       if (key === (rtl ? 'ArrowLeft' : 'ArrowRight')) {
         take()
-        if (current >= 0) openSub(level, current, rows[current], true)
+        if (current >= 0) openSub(level, current, true)
         return
       }
       if (!rows.length || !levels[level]) return
       const move = choiceIndex(key, current, rows.length, 'vertical')
-      const match = move === null ? menuMatch(levels[level], current, key, time().now(), typing.current) : null
+      const match = move === null ? menuMatch(levels[level], current, key, time().elapsed(), typing.current) : null
       const next = move ?? match?.index
       if (next === undefined) return
       take()
@@ -624,12 +607,12 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
 
   // Enter or Space moves focus into the submenu. The sheet always does this, because the parent
   // row is gone.
-  const pick = (level: number, index: number, el: HTMLElement, keyboard: boolean) => {
+  const pick = (level: number, index: number, keyboard: boolean) => {
     const it = levels[level]?.[index]
     cancelHover()
     if (!it || it.disabled) return
     if (it.submenu?.length) {
-      openSub(level, index, el, keyboard || coarse)
+      openSub(level, index, keyboard || coarse)
       return
     }
     close()
@@ -659,7 +642,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
           if (stack[level]?.from === index) return
           const show = () => {
             if (!el.isConnected) return
-            if (!it.disabled && it.submenu?.length) openSub(level, index, el, false)
+            if (!it.disabled && it.submenu?.length) openSub(level, index, false)
             else trim(level)
           }
           // Crossing a neighboring row on the way into the open flyout should not
@@ -667,7 +650,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
           if (stack.length > level) hover.current = time().after(140, show)
           else show()
         }}
-        onPick={(el, keyboard) => pick(level, index, el, keyboard)}
+        onPick={keyboard => pick(level, index, keyboard)}
       />
     ))
   }
@@ -734,7 +717,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
           id={`${id}-${level}`}
           labelledBy={level === 0 ? undefined : `${id}-${level - 1}-item-${stack[level - 1].from}`}
           level={level}
-          place={level === 0 ? root : stack[level - 1].place}
+          place={root}
           header={level === 0 ? menu.header : undefined}
           onEnter={cancelHover}
           onScroll={() => trim(level)}

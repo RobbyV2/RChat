@@ -1,4 +1,5 @@
 import { originAt } from './motion/origin'
+import type { Area, Point, Size } from './floating'
 import { fold } from './search_text'
 
 export interface MenuTyping {
@@ -33,15 +34,14 @@ export function menuMatch(
   return { index: next === letter ? -1 : lookup(letter), typing: { prefix: letter, at: now } }
 }
 
-type Box = { left: number; top: number; width: number; height: number }
-export type MenuPlace = { x: number; y: number } | { beside: Box }
+export type MenuPlace = Point | { beside: Area }
 
 // The app can start below a desktop title bar or end above the on-screen keyboard.
 // Inputs are client coordinates, output is relative to the available app area.
 export function placeMenu(
   place: MenuPlace,
-  size: Pick<Box, 'width' | 'height'>,
-  area: Box,
+  size: Size,
+  area: Area,
   rtl = false
 ) {
   const { width, height } = size
@@ -52,7 +52,7 @@ export function placeMenu(
   const maxY = area.top + area.height - height - gutter
   let x: number
   let y: number
-  let origin: { x: number; y: number }
+  let origin: Point
   if ('beside' in place) {
     const row = place.beside
     const right = row.left + row.width

@@ -20,6 +20,7 @@ describe('Anchored', () => {
     expect(panel).toContain('tabindex="-1"')
     expect(panel).not.toContain('aria-modal')
     for (const c of [
+      'app-anchored',
       'fixed',
       'w-104',
       'rounded-2xl',

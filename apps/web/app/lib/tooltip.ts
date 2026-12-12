@@ -1,4 +1,5 @@
 import { placePopover, type Rect, type Size } from './autocomplete'
+import { localRect } from './floating'
 import { time } from './platform/time'
 
 export type TipSide = 'top' | 'bottom' | 'left' | 'right'
@@ -10,10 +11,7 @@ interface View extends Size {
 
 export function placeTooltip(anchor: Rect, size: Size, view: View, preferred: TipSide) {
   const { left = 0, top = 0 } = view
-  const rect = {
-    left: anchor.left - left, right: anchor.right - left,
-    top: anchor.top - top, bottom: anchor.bottom - top,
-  }
+  const rect = localRect(anchor, left, top)
   const position = fitTooltip(rect, size, view, preferred)
   const overlaps = position.left < rect.right && position.left + size.width > rect.left &&
     position.top < rect.bottom && position.top + size.height > rect.top

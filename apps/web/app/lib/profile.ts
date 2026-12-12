@@ -55,19 +55,7 @@ export const forgetProfiles = (username: string, mark = sessionMark()) => {
 
 export const clearProfiles = (mark = sessionMark()) => profileCaches.delete(mark)
 
-export interface Point {
-  x: number
-  y: number
-}
-
-export interface Size {
-  width: number
-  height: number
-}
-
-export const CARD_GAP = 12
-export const CARD_MARGIN = 8
-export const SHEET_QUERY = '(max-width: 639px)'
+export { CARD_GAP, CARD_MARGIN, SHEET_QUERY, placeCard, type Point, type Size } from './floating'
 
 const identiconHash = (seed: string) =>
   seed.split('').reduce((hash, ch) => (hash ^ ch.charCodeAt(0)) * -5, 5) >>> 2
@@ -95,25 +83,6 @@ export const bannerColor = (
   user: Pick<UserRef, 'username' | 'avatar_kind' | 'avatar_color'>,
   custom: string | null | undefined
 ) => (validColor(custom) ? custom.toLowerCase() : defaultBanner(user))
-
-const clamp = (value: number, lo: number, hi: number) => Math.max(lo, Math.min(value, hi))
-
-export const placeCard = (
-  at: Point,
-  card: Size,
-  view: Size,
-  gap = CARD_GAP,
-  margin = CARD_MARGIN
-): Point => {
-  const right = at.x + gap
-  const left = at.x - gap - card.width
-  const fitsRight = right + card.width <= view.width - margin
-  const x = fitsRight || left < margin ? right : left
-  return {
-    x: clamp(x, margin, view.width - card.width - margin),
-    y: clamp(at.y, margin, view.height - card.height - margin),
-  }
-}
 
 export interface JoinLine {
   label: string

@@ -81,6 +81,43 @@ const flashes = (page: Page, row: string) =>
 
 const browser = await chromium.launch()
 try {
+  {
+    const { page, errors } = await open(browser, 'anchor')
+    const trigger = page.getByRole('button', { name: 'Open options' })
+    const panel = page.getByRole('dialog', { name: 'Options' })
+    const draft = panel.getByRole('textbox', { name: 'Draft' })
+    await trigger.click()
+    await draft.fill('Keep this draft')
+    // The layout viewport stays wide while the app moves under a taller title
+    // bar and the bottom of the window is covered by a virtual keyboard.
+    await page.evaluate(() => {
+      const root = document.documentElement
+      root.style.setProperty('--safe-top', '48px')
+      root.style.setProperty('--app-height', '380px')
+    })
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.app-anchored')
+      if (!panel) return false
+      const rect = panel.getBoundingClientRect()
+      return rect.top >= 56 && rect.bottom <= 372 && panel.scrollHeight > panel.clientHeight
+    })
+    await page.setViewportSize(PHONE)
+    await page.locator('[data-sheet][aria-modal="true"]').waitFor()
+    assert.equal(await draft.inputValue(), 'Keep this draft')
+    assert(await draft.evaluate(el => el === document.activeElement))
+    await page.keyboard.press('Shift+Tab')
+    assert(await panel.getByRole('button', { name: 'Option 18' }).evaluate(el => el === document.activeElement))
+    await page.setViewportSize(DESKTOP)
+    await page.locator('.app-anchored').waitFor()
+    assert.equal(await panel.getAttribute('aria-modal'), null)
+    assert.equal(await draft.inputValue(), 'Keep this draft')
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    assert(await trigger.evaluate(el => el === document.activeElement))
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
   for (const viewport of [PHONE, DESKTOP]) {
     const { page, errors } = await open(browser, 'fields', { viewport })
     const select = page.getByRole('combobox', { name: 'Standard' })

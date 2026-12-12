@@ -28,7 +28,7 @@ import type { RChatState } from '../lib/store_types'
 import { layerCovered, type EscapeLayer } from '../lib/escape_layers'
 import { dialogBlurs, dialogLayout, type DialogChrome, type DialogSize } from '../lib/dialog_size'
 import { FUNCTIONAL } from '../lib/motion/functional'
-import { originAt } from '../lib/motion/origin'
+import { placeAnchored, SHEET_QUERY, watchFloating, type Placed, type Point } from '../lib/floating'
 import { plays, playsBehind, still } from '../lib/motion/play'
 import type { DrawerSide } from '../lib/drawer_drag'
 import type { PlaySlot } from '../lib/motion/slots'
@@ -46,8 +46,7 @@ import { useRadioKeys } from './choice_keys'
 import { keepTabInside, layerAbove, markLayer, restoreLayerFocus } from '../lib/layer_focus'
 import { useLayerFocus } from './layer_focus'
 import { createPortal } from 'react-dom'
-import { placePopover, type Align, type Side } from '../lib/autocomplete'
-import { placeCard, SHEET_QUERY, type Point } from '../lib/profile'
+import type { Align, Side } from '../lib/autocomplete'
 import { COARSE_QUERY, useMedia } from '../lib/use_media'
 import { fieldLook, sectionHeadingLook } from '../lib/controls'
 import { type Said } from '../lib/names'
@@ -503,12 +502,6 @@ const anchorElement = (anchor: Anchor) =>
       ? anchor.el.current
       : anchor.el
 
-interface Placed {
-  top: number
-  left: number
-  transformOrigin: string
-}
-
 // Where a panel `root` of the size it has now goes for `anchor`, kept inside the window; null
 // until measured and while `on` is false. Follows the window, the page scrolling and the panel
 // growing.
@@ -526,50 +519,19 @@ function usePlaced(root: RefObject<HTMLElement | null>, anchor: Anchor, on: bool
   useLayoutEffect(() => {
     const panel = root.current
     if (!on || !panel) return
-    const place = () => {
+    const target = 'point' in latest.current ? null : anchorElement(latest.current)
+    return watchFloating(panel, target, (size, area, rtl) => {
       const a = latest.current
-      const size = { width: panel.offsetWidth, height: panel.offsetHeight }
-      const view = { width: window.innerWidth, height: window.innerHeight }
-      let top: number
-      let left: number
-      let from: Point
-      if ('point' in a) {
-        const p = placeCard(a.point, size, view)
-        top = p.y
-        left = p.x
-        from = a.point
-      } else {
-        const r = anchorElement(a)?.getBoundingClientRect() ?? {
-          top: view.height / 2,
-          bottom: view.height / 2,
-          left: view.width / 2 + size.width / 2,
-          right: view.width / 2 + size.width / 2,
-        }
-        const p = placePopover(r, size, view, a.side ?? 'bottom', a.align ?? 'start')
-        top = p.top
-        left = p.left
-        from = { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }
-      }
-      const transformOrigin = originAt(from, { left, top, ...size })
+      const where = 'point' in a
+        ? { point: a.point }
+        : { rect: anchorElement(a)?.getBoundingClientRect() ?? null, side: a.side, align: a.align }
+      const next = placeAnchored(where, size, area, rtl)
       setAt(cur =>
-        cur && cur.top === top && cur.left === left && cur.transformOrigin === transformOrigin
+        cur && cur.top === next.top && cur.left === next.left && cur.transformOrigin === next.transformOrigin
           ? cur
-          : { top, left, transformOrigin }
+          : next
       )
-    }
-    const onScroll = (e: Event) => {
-      if (!(e.target instanceof Node && panel.contains(e.target))) place()
-    }
-    place()
-    const grown = new ResizeObserver(place)
-    grown.observe(panel)
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', onScroll, true)
-    return () => {
-      grown.disconnect()
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', onScroll, true)
-    }
+    })
   }, [root, on, x, y, el, side, align])
   return on ? at : null
 }
@@ -815,7 +777,7 @@ export function Anchored({
     <Panel
       sheet={sheet}
       floating={{
-        look: `fixed ${ANCHORED_SIZE[size]}`,
+        look: `app-anchored fixed ${ANCHORED_SIZE[size]}`,
         style: at ?? undefined,
         unseen: at === null,
         backdrop: 'none',
