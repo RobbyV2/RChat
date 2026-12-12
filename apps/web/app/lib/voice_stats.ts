@@ -31,39 +31,83 @@ const ms = (seconds: unknown): number | null => {
   return s === null || s < 0 ? null : Math.round(s * 1000)
 }
 
-// What a connection's stats report says about it. The round trip is the selected candidate
-// pair's; without one, what the other side reports about our audio.
-export function readLink(report: Iterable<unknown>): LinkReading {
-  const stats: Stat[] = []
-  for (const entry of report)
-    if (typeof entry === 'object' && entry !== null) stats.push(entry as Stat)
-  const byId = new Map(stats.map(s => [s.id, s]))
-  const transport = stats.find(s => s.type === 'transport' && s.selectedCandidatePairId)
-  const pair =
-    (transport ? byId.get(transport.selectedCandidatePairId) : undefined) ??
-    stats.find(s => s.type === 'candidate-pair' && s.nominated === true && s.state === 'succeeded')
-  const far = stats.find(s => s.type === 'remote-inbound-rtp' && s.kind === 'audio')
-  const audio = stats.find(s => s.type === 'inbound-rtp' && s.kind === 'audio')
+// An SFU or a screen share can have several incoming audio tracks. Keep the
+// counters separate so adding or retiring one cannot look like a burst of loss.
+type Counters = Pick<LinkReading, 'lost' | 'received'>
+type Tracks = Map<unknown, Counters>
+
+const add = (a: number | null, b: number | null) => b === null ? a : (a ?? 0) + b
+
+function connection(report: Iterable<unknown>, before?: Tracks) {
+  const byId = new Map<unknown, Stat>()
+  const tracks: Tracks = new Map()
+  let selected: unknown
+  let nominated: Stat | undefined
+  let far: number | null = null
+  let jitter: number | null = null
+  let lost: number | null = null
+  let received: number | null = null
+  let missing = 0
+  let total = 0
+  for (const entry of report) {
+    if (typeof entry !== 'object' || !entry) continue
+    const stat = entry as Stat
+    if (stat.type === 'transport') selected ??= stat.selectedCandidatePairId
+    if (stat.type === 'candidate-pair' || stat.type === 'local-candidate' ||
+        stat.type === 'remote-candidate') {
+      if (stat.id !== undefined) byId.set(stat.id, stat)
+      if (stat.type === 'candidate-pair' && stat.nominated === true && stat.state === 'succeeded')
+        nominated ??= stat
+    }
+    if (stat.kind !== 'audio') continue
+    if (stat.type === 'remote-inbound-rtp') far ??= ms(stat.roundTripTime)
+    if (stat.type !== 'inbound-rtp') continue
+    const value = ms(stat.jitter)
+    if (value !== null) jitter = Math.max(jitter ?? 0, value)
+    const current = { lost: num(stat.packetsLost), received: num(stat.packetsReceived) }
+    lost = add(lost, current.lost)
+    received = add(received, current.received)
+    const id = stat.id ?? tracks.size
+    tracks.set(id, current)
+    const delta = packetDelta(before?.get(id), current)
+    if (delta) {
+      missing += delta.lost
+      total += delta.total
+    }
+  }
+  const pair = byId.get(selected) ?? nominated
   const ends = pair ? [byId.get(pair.localCandidateId), byId.get(pair.remoteCandidateId)] : []
   const types = ends.map(end => end?.candidateType).filter(t => typeof t === 'string')
-  return {
-    ping: ms(pair?.currentRoundTripTime) ?? ms(far?.roundTripTime),
-    jitter: ms(audio?.jitter),
-    lost: num(audio?.packetsLost),
-    received: num(audio?.packetsReceived),
+  const reading: LinkReading = {
+    ping: ms(pair?.currentRoundTripTime) ?? far,
+    jitter,
+    lost,
+    received,
     relayed: types.length ? types.includes('relay') : null,
   }
+  return { reading, tracks, loss: percent(missing, total) }
+}
+
+export function readLink(report: Iterable<unknown>): LinkReading {
+  return connection(report).reading
+}
+
+const percent = (lost: number, total: number) =>
+  total > 0 ? Math.round((lost / total) * 1000) / 10 : null
+
+function packetDelta(before: Counters | null | undefined, now: Counters) {
+  if (now.lost === null || now.received === null) return null
+  const lost = now.lost - (before?.lost ?? 0)
+  const received = now.received - (before?.received ?? 0)
+  if (lost < 0 || received < 0) return null
+  return { lost, total: lost + received }
 }
 
 // The share of audio packets lost between two readings of one connection, in percent; null
 // when nothing was counted in between.
 export const lossBetween = (before: LinkReading | null, now: LinkReading): number | null => {
-  if (now.lost === null || now.received === null) return null
-  const lost = now.lost - (before?.lost ?? 0)
-  const received = now.received - (before?.received ?? 0)
-  const total = lost + received
-  if (total <= 0 || lost < 0 || received < 0) return null
-  return Math.round((lost / total) * 1000) / 10
+  const delta = packetDelta(before, now)
+  return delta && percent(delta.lost, delta.total)
 }
 
 // Round trips kept for the usual one and the chart.
@@ -133,15 +177,15 @@ export const callReading = (links: LinkView[]): CallReading => ({
 // Reads the connections of a call again and again, keeping what the views need between
 // readings: each connection's last counters, and the call's recent round trips.
 export class CallMeter {
-  private last = new Map<string, LinkReading>()
+  private last = new Map<string, Tracks>()
   private pings: number[] = []
 
   // The reading of the connections `reports` names (a person, or '' for the media server).
   take(reports: [string, Iterable<unknown>][]): CallReading {
+    const next = new Map<string, Tracks>()
     const links = reports.map(([who, report]): LinkView => {
-      const now = readLink(report)
-      const loss = lossBetween(this.last.get(who) ?? null, now)
-      this.last.set(who, now)
+      const { reading: now, tracks, loss } = connection(report, this.last.get(who))
+      next.set(who, tracks)
       return {
         who: who === '' ? null : who,
         ping: now.ping,
@@ -150,8 +194,7 @@ export class CallMeter {
         relayed: now.relayed,
       }
     })
-    for (const who of [...this.last.keys()])
-      if (!reports.some(([w]) => w === who)) this.last.delete(who)
+    this.last = next
     const reading = callReading(links)
     if (reading.ping !== null) this.pings = [...this.pings, reading.ping].slice(-PING_HISTORY)
     return reading

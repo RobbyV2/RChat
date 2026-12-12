@@ -1,6 +1,7 @@
 import type { InstanceConnection } from './instances'
 import type { IceCache } from './ice'
 import { SpeakingDetector } from './vad'
+import { CallReports, type ReportSource } from './call_reports'
 import { linkQuality, type LinkQuality } from './voice_layout'
 import {
   captureScreen,
@@ -172,7 +173,6 @@ interface Peer {
   grace: Timer | null
   stream: MediaStream | null
   screen: MediaStream | null
-  heard: MediaStreamTrack | null
   muted: boolean
   // The peer said its own media state on this connection.
   told: boolean
@@ -277,6 +277,7 @@ export class RtcManager {
   shareId: string | null = null
   muted = false
   localSpeaking = false
+  private reports = new CallReports()
   private detector: Detector
   private signaler: Signaler
   private frames: LinkKeys | null = null
@@ -439,6 +440,7 @@ export class RtcManager {
     this.hold.reset()
     for (const peer of this.peers.values()) this.close(peer)
     this.peers.clear()
+    this.reports.cancel()
     this.retired.clear()
     this.early.clear()
     this.auto?.dispose()
@@ -798,25 +800,28 @@ export class RtcManager {
 
   // The stats of every connection the call holds now: each person's by their name, and the
   // media server's under ''. A connection that fails to answer is left out.
-  async stats(): Promise<[string, Iterable<unknown>][]> {
-    const read = async (
-      who: string,
-      get: () => Promise<Iterable<unknown> | null> | undefined
-    ): Promise<[string, Iterable<unknown>][]> => {
-      try {
-        const report = await get()
-        return report ? [[who, report]] : []
-      } catch {
-        return []
-      }
-    }
-    const peers = [...this.peers].filter(([, p]) => p.pc.connectionState === 'connected')
+  stats() {
+    const sources: ReportSource[] = []
     const server = this.server
-    const all = await Promise.all([
-      ...peers.map(([who, p]) => read(who, async () => [...(await p.pc.getStats()).values()])),
-      ...(server?.up ? [read('', () => server.link.stats?.())] : []),
-    ])
-    return all.flat()
+    if (server?.up && server.link.stats) {
+      sources.push({
+        name: '',
+        connection: server.link,
+        read: async () => server.link.stats?.() ?? null,
+        current: () => this.server === server,
+      })
+    }
+    for (const [user, peer] of this.peers) {
+      const { pc } = peer
+      if (pc.connectionState !== 'connected') continue
+      sources.push({
+        name: user,
+        connection: pc,
+        read: async () => (await pc.getStats()).values(),
+        current: () => this.current(user, peer) && pc.connectionState === 'connected',
+      })
+    }
+    return this.reports.sample(sources)
   }
 
   setMuted(muted: boolean) {
@@ -1132,7 +1137,6 @@ export class RtcManager {
       grace: null,
       stream: null,
       screen: null,
-      heard: null,
       muted: this.heardMuted(user),
       told: false,
       camOn: false,
@@ -1369,10 +1373,7 @@ export class RtcManager {
         : pick(slot)
     peer.stream = syncStream(peer.stream, [mic, via('cam', relayed?.camera)])
     peer.screen = syncStream(peer.screen, [via('screen', relayed?.screen), pick('screenAudio')])
-    if (mic && mic !== peer.heard) {
-      peer.heard = mic
-      this.detector.watch(user, new MediaStream([mic]))
-    }
+    this.detector.watch(user, peer.stream)
   }
 
   // The polite side takes over the slots of the offer it is about to answer,

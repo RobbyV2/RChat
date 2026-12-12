@@ -151,3 +151,21 @@ describe('a call meter', () => {
     expect(meter.history()).toEqual([40, 40, 40, 250])
   })
 })
+
+test('a relay reports all audio tracks and retiring one keeps the others’ loss deltas', () => {
+  const audio = (id: string, lost: number, received: number, jitter: number) => ({
+    id,
+    kind: 'audio',
+    type: 'inbound-rtp',
+    packetsLost: lost,
+    packetsReceived: received,
+    jitter,
+  })
+  const meter = new CallMeter()
+  const jo = audio('jo', 4, 96, 0.003)
+  const lee = audio('lee', 1, 99, 0.008)
+  expect(readLink([jo, lee])).toMatchObject({ lost: 5, received: 195, jitter: 8 })
+  expect(meter.take([['', [jo, lee]]])).toMatchObject({ loss: 2.5, jitter: 8 })
+  const next = meter.take([['', [audio('lee', 2, 108, 0.001)]]])
+  expect(next).toMatchObject({ loss: 10, jitter: 1 })
+})

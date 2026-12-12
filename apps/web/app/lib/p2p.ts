@@ -19,6 +19,7 @@ import { blobs, type BlobWriter } from './platform'
 import { Sha256, validSha256 } from './sha256'
 import { kindOf, NEUTRAL_TYPE, safeType, SNIFF_BYTES, type PreviewKind } from './sniff'
 import { SpeakingDetector } from './vad'
+import { CallReports } from './call_reports'
 import type { VoiceMsg, WsEvent } from './types'
 import {
   MediaChoices,
@@ -553,6 +554,7 @@ export class P2pManager {
   remoteShareId: string | null = null
   localSpeaking = false
   remoteSpeaking = false
+  private reports = new CallReports()
   private detector = new SpeakingDetector()
   private offShare: Cancel | null = null
   private inputs: CallInputs | null = null
@@ -1653,11 +1655,13 @@ export class P2pManager {
   async callStats(): Promise<Iterable<unknown> | null> {
     const pc = this.media?.peerConnection
     if (pc?.connectionState !== 'connected') return null
-    try {
-      return [...(await pc.getStats()).values()]
-    } catch {
-      return null
-    }
+    const [result] = await this.reports.sample([{
+      name: '',
+      connection: pc,
+      read: async () => (await pc.getStats()).values(),
+      current: () => this.media?.peerConnection === pc && pc.connectionState === 'connected',
+    }])
+    return result?.[1] ?? null
   }
 
   // The share's system audio was left out; see shareAudio.
@@ -2162,10 +2166,9 @@ export class P2pManager {
         slot === 'mic' || this.mediaWatch.viewing(slot === 'cam' ? 'camera' : 'screen')
       )
     const mic = track('mic')
-    const fresh = !this.remote
     this.remote = syncStream(this.remote, [mic, track('cam')])
     this.remoteScreen = syncStream(this.remoteScreen, [track('screen'), track('screenAudio')])
-    if (fresh && mic) this.detector.watch('remote', new MediaStream([mic]))
+    this.detector.watch('remote', this.remote)
   }
 
   setMuted(muted: boolean) {
@@ -2190,6 +2193,7 @@ export class P2pManager {
     this.detector.clear()
     this.media?.close()
     this.media = null
+    this.reports.cancel()
     this.control?.close()
     this.control = null
     this.remoteCamOn = false
