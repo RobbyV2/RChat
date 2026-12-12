@@ -1492,7 +1492,10 @@ describe('changing call devices', () => {
     await settle()
     const sender = (pcOf(alice, 'bob') as FakePC).transceivers[2].sender
     let release!: () => void
-    sender.replaceTrack = () => new Promise<void>(resolve => { release = resolve })
+    sender.replaceTrack = () =>
+      new Promise<void>(resolve => {
+        release = resolve
+      })
     const old = alice.videoTrack as unknown as FakeTrack
     const switched = devices.choose('videoinput', 'usb')
     await drain()
@@ -1508,11 +1511,14 @@ describe('changing call devices', () => {
     await m.join('alice', { channelId: 5 })
     let grant!: () => void
     const track = new FakeTrack('audio')
-    g.navigator = { mediaDevices: {
-      getUserMedia: () => new Promise(resolve => {
-        grant = () => resolve(new FakeStream([track]))
-      }),
-    } }
+    g.navigator = {
+      mediaDevices: {
+        getUserMedia: () =>
+          new Promise(resolve => {
+            grant = () => resolve(new FakeStream([track]))
+          }),
+      },
+    }
     const pending = devices.choose('audioinput', 'late')
     m.leave()
     grant()
@@ -1624,7 +1630,10 @@ describe('the media server', () => {
     await alice.camera(true)
     await alice.share(true)
     alice.setMediaChoices({ cameraAllowed: false, screenAllowed: false })
-    expect(link.sent.slice(-2)).toEqual([['camera', null], ['screen', null]])
+    expect(link.sent.slice(-2)).toEqual([
+      ['camera', null],
+      ['screen', null],
+    ])
     await settle()
   })
 
@@ -1763,6 +1772,16 @@ describe('the media server', () => {
   })
 })
 
+const linkKeys = (): LinkKeys => {
+  const key = { id: 1, instance: new Uint8Array(12), key: {} as CryptoKey }
+  const frames = {
+    forSender: () => ({ current: () => key, onRotate: () => () => {} }),
+    get: () => null,
+    onRotate: () => () => {},
+  }
+  return { forSender: frames.forSender, from: () => frames }
+}
+
 describe('sealed and plain links', () => {
   const saved = { Script: g.RTCRtpScriptTransform, Worker: g.Worker }
   beforeEach(() => {
@@ -1783,15 +1802,6 @@ describe('sealed and plain links', () => {
     g.Worker = saved.Worker
   })
 
-  const keys = (): LinkKeys => {
-    const frames = {
-      forSender: () => ({ current: () => KEY, onRotate: () => () => {} }),
-      get: () => null,
-      onRotate: () => () => {},
-    }
-    return { forSender: frames.forSender, from: () => frames }
-  }
-  const KEY = { id: 1, instance: new Uint8Array(12), key: {} as CryptoKey }
   type Link = { pc: FakePC; slots: Record<string, FakeTransceiver> }
   const linkOf = (m: RtcManager, user: string) =>
     (m as unknown as { peers: Map<string, Link> }).peers.get(user)
@@ -1813,7 +1823,7 @@ describe('sealed and plain links', () => {
   }
 
   test('a link changing between sealed and plain is made again, and the other side follows', async () => {
-    const k = { alice: keys(), bob: keys() }
+    const k = { alice: linkKeys(), bob: linkKeys() }
     const { alice, bob } = await call({
       alice: { keys: k.alice, plain: [], withheld: [] },
       bob: { keys: k.bob, plain: [], withheld: [] },
@@ -1854,8 +1864,8 @@ describe('sealed and plain links', () => {
     })
     expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
     expect(alice.encrypted).toBe(false)
-    alice.relink({ keys: keys(), plain: [], withheld: [] })
-    bob.relink({ keys: keys(), plain: [], withheld: [] })
+    alice.relink({ keys: linkKeys(), plain: [], withheld: [] })
+    bob.relink({ keys: linkKeys(), plain: [], withheld: [] })
     await settle()
     expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
     expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
@@ -1900,6 +1910,24 @@ describe('calls that seal with their own keys', () => {
     return ts.length === 4 && ts.every(t => !(t.sender as { transform?: unknown }).transform)
   }
   const keysFrom = (name: string) => sent.filter(w => w.from === name && w.payload.fk)
+  const ownKeys = (m: RtcManager) => (m as unknown as { auto: P2pFrameKeys }).auto
+
+  function holdRotation(m: RtcManager) {
+    const keys = ownKeys(m)
+    const rotate = keys.rotate.bind(keys)
+    let release!: () => void
+    const gate = new Promise<void>(done => {
+      release = done
+    })
+    const generations: number[] = []
+    keys.rotate = async () => {
+      await gate
+      const next = await rotate()
+      generations.push(next.id)
+      return next
+    }
+    return { release, generations }
+  }
 
   // `sealing`: who runs on a device that seals (the others act as older apps, which send no key).
   async function call(names: string[], sealing: string[] = names, opts = { sync: true }) {
@@ -1953,6 +1981,153 @@ describe('calls that seal with their own keys', () => {
     expect(plainTo(bob, 'alice')).toBe(true)
     expect(micTo(bob, 'alice')).toBe(local(bob))
     expect(errors).toEqual([])
+  })
+
+  test('an early key cannot solicit a secret before the other side joins', async () => {
+    const [alice, bob] = await call(['alice', 'bob'], undefined, { sync: false })
+    alice.sync(['alice', 'bob'])
+    await settle()
+    expect(keysFrom('alice')).toHaveLength(1)
+    expect(keysFrom('bob')).toHaveLength(0)
+    expect(pcOf(bob, 'alice')).toBeUndefined()
+    bob.sync(['alice', 'bob'])
+    await settle()
+    expect(keysFrom('bob')).toHaveLength(1)
+    expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
+    expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
+  })
+
+  test('overlapping departures and joins reveal only the final key to the remaining participants', async () => {
+    const [alice, bob] = await call(['alice', 'bob'])
+    const first = keysFrom('bob')[0].payload.fk!
+    const { release, generations } = holdRotation(bob)
+    const anna = manager('anna')
+    await anna.join('anna', { channelId: 5 })
+    bob.sync(['bob', 'alice', 'anna'])
+    anna.sync(['bob', 'anna'])
+    await settle()
+    alice.leave()
+    bob.sync(['bob', 'anna'])
+    // Even a restart from the other side cannot create an empty offer or
+    // start the compatibility timeout while the new secret is withheld.
+    await bob.onSignal(
+      'anna',
+      { restart: true, sid: keysFrom('anna')[0].payload.sid },
+      { channelId: 5 }
+    )
+    await settle(HELLO_WAIT_MS + 1)
+    expect(keysFrom('bob')).toHaveLength(1)
+    expect(offersFrom('bob').filter(w => w.to === 'anna')).toHaveLength(0)
+    release()
+    await settle()
+    expect(generations).toHaveLength(2)
+    const after = keysFrom('bob').slice(1)
+    expect(after.map(w => w.to)).toEqual(['anna'])
+    expect(after[0].payload.fk!.id).toBe(generations[1])
+    expect(after[0].payload.fk!.k).not.toBe(first.k)
+    expect(connected(bob, 'anna') && connected(anna, 'bob')).toBe(true)
+    expect(sealedTo(bob, 'anna') && sealedTo(anna, 'bob')).toBe(true)
+    expect(errors).toEqual([])
+  })
+
+  test('a delayed reply still receives the new secret and negotiates once', async () => {
+    const [alice, bob] = await call(['alice', 'bob'], undefined, { sync: false })
+    bob.sync(['alice', 'bob'])
+    await settle()
+    bob.sync(['alice', 'bob', 'anna'])
+    await settle()
+    const replies = keysFrom('bob').filter(w => w.to === 'alice')
+    expect(replies).toHaveLength(2)
+    expect(replies[0].payload.fk!.k).not.toBe(replies[1].payload.fk!.k)
+    expect(keysFrom('bob').find(w => w.to === 'anna')?.payload.fk).toEqual(replies[1].payload.fk)
+    alice.sync(['alice', 'bob'])
+    await settle()
+    expect(offersFrom('bob').filter(w => w.to === 'alice')).toHaveLength(1)
+    expect(sealedTo(bob, 'alice') && sealedTo(alice, 'bob')).toBe(true)
+  })
+
+  test('a failed rotation waits to retry before sharing a key or starting the legacy timeout', async () => {
+    const [, bob] = await call(['alice', 'bob'])
+    const keys = ownKeys(bob)
+    const rotate = keys.rotate.bind(keys)
+    let attempts = 0
+    keys.rotate = async () => {
+      if (++attempts === 1) throw new Error('temporary failure')
+      return rotate()
+    }
+    const before = keysFrom('bob')[0].payload.fk!
+    bob.sync(['alice', 'bob', 'anna'])
+    await settle(4_950)
+    expect(attempts).toBe(1)
+    expect(keysFrom('bob')).toHaveLength(1)
+    expect(offersFrom('bob').filter(w => w.to === 'anna')).toHaveLength(0)
+    await settle(100)
+    expect(attempts).toBe(2)
+    const next = keysFrom('bob').filter(w => w.to === 'anna')
+    expect(next).toHaveLength(1)
+    expect(next[0].payload.fk!.k).not.toBe(before.k)
+    await settle(HELLO_WAIT_MS - 100)
+    expect(offersFrom('bob').filter(w => w.to === 'anna')).toHaveLength(0)
+    await settle(100)
+    expect(offersFrom('bob').filter(w => w.to === 'anna')).toHaveLength(1)
+    expect(plainTo(bob, 'anna')).toBe(true)
+  })
+
+  test('leaving cancels a rotation retry without reaching into the next call', async () => {
+    const [, bob] = await call(['alice', 'bob'])
+    let attempts = 0
+    ownKeys(bob).rotate = async () => {
+      attempts++
+      throw new Error('failed')
+    }
+    bob.sync(['bob', 'anna'])
+    await settle()
+    await bob.join('bob', { channelId: 6 })
+    bob.sync(['bob', 'amy'])
+    await settle(6_000)
+    expect(attempts).toBe(1)
+    expect(keysFrom('bob').map(w => w.to)).toEqual(['alice', 'amy'])
+    expect(offersFrom('bob').map(w => w.to)).toEqual(['alice', 'amy'])
+    expect(errors).toEqual([])
+  })
+
+  test('a replacement session revokes its prior keys before accepting the new hello', async () => {
+    const [alice, bob] = await call(['alice', 'bob'])
+    const original = ownKeys(alice).own()
+    const fromAlice = ownKeys(bob).of(() => 'alice')
+    const instance = new Uint8Array(12)
+    fromAlice.get(original.id, instance)
+    await idle()
+    expect(fromAlice.get(original.id, instance)).not.toBeNull()
+    const before = keysFrom('bob')[0].payload.fk!
+    await alice.join('alice', { channelId: 5 })
+    const current = ownKeys(alice).own()
+    alice.sync(['alice', 'bob'])
+    await settle()
+    expect(fromAlice.get(original.id, instance)).toBeNull()
+    fromAlice.get(current.id, instance)
+    await idle()
+    expect(fromAlice.get(current.id, instance)).not.toBeNull()
+    expect(keysFrom('bob').at(-1)!.payload.fk!.k).not.toBe(before.k)
+    expect(sealedTo(bob, 'alice') && sealedTo(alice, 'bob')).toBe(true)
+    expect(connected(bob, 'alice') && connected(alice, 'bob')).toBe(true)
+  })
+
+  test('switching to link keys keeps a late rotation private and switching back uses a fresh one', async () => {
+    const [, bob] = await call(['alice', 'bob'])
+    const { release, generations } = holdRotation(bob)
+    bob.sync(['bob', 'anna'])
+    bob.relink({ keys: linkKeys(), plain: [], withheld: [] })
+    release()
+    await settle()
+    expect(generations).toHaveLength(1)
+    expect(keysFrom('bob').map(w => w.to)).toEqual(['alice'])
+    bob.relink({ keys: null, plain: [], withheld: [] })
+    await settle()
+    expect(generations).toHaveLength(2)
+    const messages = keysFrom('bob').filter(w => w.to === 'anna')
+    expect(messages).toHaveLength(1)
+    expect(messages[0].payload.fk!.id).toBe(generations[1])
   })
 
   test('someone joining a sealed call gets everyone’s key, and everyone draws a new one', async () => {

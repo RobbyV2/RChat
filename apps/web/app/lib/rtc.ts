@@ -41,12 +41,7 @@ import {
 import type { RtcPayload, VoiceMsg } from './types'
 import { readPayload } from './rtc_payload'
 import { captureId, MediaWatch, type WatchSource } from './media_watch'
-import {
-  PreviewPicture,
-  PreviewTurn,
-  previewBudget,
-  type PreviewDeps,
-} from './share_preview'
+import { PreviewPicture, PreviewTurn, previewBudget, type PreviewDeps } from './share_preview'
 import { cause, label, logError } from './log'
 import { time } from './platform/time'
 import type { Cancel } from './clock'
@@ -98,6 +93,7 @@ const SOURCE_OF: Record<Slot, FrameSource> = {
 // long the side that offers waits to hear whether the other side sends one, before it makes a
 // plain link (an older app sends none); and how many sender transforms the call keeps keyed.
 export const HELLO_WAIT_MS = 2000
+const ROTATE_RETRY_MS = 5_000
 const AUTO_SENDERS_MAX = VOICE_USER_LIMIT_MAX * SLOTS.length + 3
 
 const keyOut = (k: OwnKey) => ({ id: k.id, k: toBase64Url(k.k) })
@@ -106,7 +102,7 @@ const RETIRED_PER_PEER = 16
 
 // The call's timers as frame keys take them.
 const rtcClock = {
-  now: () => time().now(),
+  now: () => time().elapsed(),
   set: (fn: () => void, ms: number) => time().after(ms, fn),
   clear: (c: unknown) => (c as Cancel | null)?.(),
 }
@@ -277,7 +273,9 @@ export class RtcManager {
   // The call's own frame keys, when its links have none (`frames`) and this device seals; and the
   // people who sent one before we had a link with them.
   private auto: P2pFrameKeys | null = null
-  private rotating: P2pFrameKeys | null = null
+  private rotating: Promise<boolean> | null = null
+  private rotationRetry: Cancel | null = null
+  private sharedKey = false
   private rotateAgain = false
   private autoLinks: LinkKeys | null = null
   private keyedEarly = new Set<string>()
@@ -444,6 +442,9 @@ export class RtcManager {
     this.early.clear()
     this.auto?.dispose()
     this.auto = null
+    this.sharedKey = false
+    this.rotationRetry?.()
+    this.rotationRetry = null
     this.rotating = null
     this.rotateAgain = false
     this.autoLinks = null
@@ -502,6 +503,10 @@ export class RtcManager {
     const keysChanged = links.keys !== this.frames
     const held = this.withheld
     this.setLinks(links)
+    if (keysChanged) {
+      if (!this.sealsOwn()) this.rotationRetry?.()
+      else if (this.sharedKey) this.rekey()
+    }
     if (this.withheld.size || held.size) this.route()
     if (keysChanged || [...was].some(([u, sealed]) => sealed !== this.sealed(u))) {
       this.sid = newSid()
@@ -555,7 +560,7 @@ export class RtcManager {
     let left = false
     for (const [user, peer] of this.peers) {
       if (wanted.has(user) && !replaced?.has(user)) continue
-      left ||= peer.keyed === true
+      left ||= peer.helloSent
       this.server?.tracks.delete(user)
       this.server?.video.delete(user)
       this.early.delete(user)
@@ -563,10 +568,9 @@ export class RtcManager {
       this.auto?.drop(user)
       this.keyedEarly.delete(user)
     }
-    if (left) this.rekey()
-    for (const user of wanted) {
-      if (!this.peers.has(user)) this.connect(user, this.target)
-    }
+    const joined = [...wanted].filter(user => !this.peers.has(user))
+    if (left || (joined.length && this.sharedKey)) this.rekey()
+    for (const user of joined) this.connect(user, this.target)
     this.route()
     this.onChange()
   }
@@ -596,6 +600,7 @@ export class RtcManager {
     const supported = e2eeSupported()
     if (
       !plan.offered(target) ||
+      this.rotationRetry ||
       this.frames ||
       this.withheld.size ||
       (encryption === 'required' && !supported)
@@ -634,15 +639,20 @@ export class RtcManager {
     this.server?.link.refresh()
     this.wish()
     const wake = this.hold.wakeAt(want, now)
-    if (wake !== null && !this.holdWake) this.holdWake = time().after(wake - now, () => this.route())
+    if (wake !== null && !this.holdWake)
+      this.holdWake = time().after(wake - now, () => this.route())
   }
 
   // A relay track can precede its roster entry, outlive a permission, or belong
   // to a link that negotiated different encryption. None replaces a mesh leg.
   private relayPeer(plan: SfuPlan, target: RtcTarget, user: string) {
     const peer = this.peers.get(user)
-    return !!peer && peer.keyed !== null && this.sealsOwn() === peer.keyed &&
+    return (
+      !!peer &&
+      peer.keyed !== null &&
+      this.sealsOwn() === peer.keyed &&
       (plan.peerOk?.(target, user) ?? true)
+    )
   }
 
   private forgetPublisher(server: ServerLink, user: string) {
@@ -696,7 +706,8 @@ export class RtcManager {
         if (this.server !== opened) return
         opened.up = true
         if (opened.mic !== mic) this.publishMic(opened)
-        for (const user of new Set([...opened.tracks.keys(), ...opened.video.keys()])) this.reroute(user)
+        for (const user of new Set([...opened.tracks.keys(), ...opened.video.keys()]))
+          this.reroute(user)
         void this.sendVideo('camera')
         void this.sendVideo('screen')
         this.wish()
@@ -739,7 +750,8 @@ export class RtcManager {
     server.link.leave()
     this.inputs?.releaseRelay()
     if (!resume) return
-    for (const user of new Set([...server.tracks.keys(), ...server.video.keys()])) this.reroute(user)
+    for (const user of new Set([...server.tracks.keys(), ...server.video.keys()]))
+      this.reroute(user)
     this.onChange()
   }
 
@@ -970,7 +982,10 @@ export class RtcManager {
       track.onended = () => {
         if (this.videoTrack !== track) return
         this.choices.camera.cancel()
-        this.inputs?.devices?.problem('videoinput', 'Camera disconnected. Choose a camera to try again.')
+        this.inputs?.devices?.problem(
+          'videoinput',
+          'Camera disconnected. Choose a camera to try again.'
+        )
         void this.setVideo(null)
       }
     }
@@ -1195,7 +1210,7 @@ export class RtcManager {
       turn: new PreviewTurn(),
       picture: new PreviewPicture(),
       speaking: false,
-      keyed: this.keyedEarly.has(user) ? true : null,
+      keyed: this.keyedEarly.delete(user) ? true : null,
       hello: null,
       helloSent: false,
       pool: [],
@@ -1210,15 +1225,7 @@ export class RtcManager {
     // turning the camera or a screen share on and off later never
     // renegotiates. The polite side takes the slots over from that offer. A call sealing with its
     // own keys first waits to hear whether the other side sends one.
-    if (!peer.polite) {
-      if (this.sealsOwn() && peer.keyed === null)
-        peer.hello = time().after(HELLO_WAIT_MS, () => {
-          peer.hello = null
-          this.keyedNow(peer, false)
-        })
-      else if (this.sealsOwn() && peer.keyed) this.slotsWhenKeyed(peer)
-      else this.addSlots(peer)
-    }
+    if (!peer.polite && !this.sealsOwn()) this.addSlots(peer)
     pc.onicecandidate = e => {
       if (e.candidate) peer.send({ candidate: e.candidate.toJSON() })
     }
@@ -1285,25 +1292,34 @@ export class RtcManager {
     }
   }
 
-  // Sends our frame key to the other side once per link.
+  // A new link waits for the roster's rotation before disclosing a key. Start
+  // the legacy-peer timeout only when the other side can answer our hello.
   private sayHello(peer: Peer) {
-    if (!this.auto || !this.sealsOwn() || peer.helloSent) return
+    if (!this.auto || !this.sealsOwn() || peer.helloSent || this.rotating) return
+    this.sharedKey = true
     peer.helloSent = true
     peer.send({ fk: keyOut(this.auto.own()) })
+    if (peer.polite) return
+    if (peer.keyed === true) this.slotsWhenKeyed(peer)
+    else if (peer.keyed === null)
+      peer.hello = time().after(HELLO_WAIT_MS, () => {
+        peer.hello = null
+        this.keyedNow(peer, false)
+      })
   }
 
-  // What the other side said about frame keys, the first time it said it: the side that offers
-  // makes its slots now (with keys enough for them), and a new sealed link gets fresh keys.
+  // The first key or description decides how the link sends media. The side
+  // that offers waits until both it and the other side have sent a key.
   private keyedNow(peer: Peer, keyed: boolean) {
     if (peer.keyed !== null) return
     peer.keyed = keyed
     peer.hello?.()
     peer.hello = null
     if (!peer.polite && !Object.keys(peer.slots).length) {
-      if (this.sealsOwn() && keyed) this.slotsWhenKeyed(peer)
-      else if (this.current(peer.user, peer)) this.addSlots(peer)
+      if (this.sealsOwn() && keyed) {
+        if (peer.helloSent) this.slotsWhenKeyed(peer)
+      } else if (this.current(peer.user, peer)) this.addSlots(peer)
     }
-    if (keyed && this.sealsOwn()) this.rekey()
     this.route()
   }
 
@@ -1321,6 +1337,8 @@ export class RtcManager {
   private async takeKeys(peer: Peer): Promise<boolean> {
     const auto = this.auto
     if (!auto || !this.sealsOwn() || peer.pool.length >= SLOTS.length) return true
+    while (this.rotating) if (!(await this.rotating)) return false
+    if (this.auto !== auto || !this.current(peer.user, peer)) return false
     const pool = await auto.take(SLOTS.length - peer.pool.length)
     if (this.auto !== auto || !this.current(peer.user, peer)) {
       for (const spare of pool) spare.release?.()
@@ -1330,36 +1348,48 @@ export class RtcManager {
     return true
   }
 
-  // Draws a new secret of the call's own keys and sends it to everyone whose link is sealed.
+  // Combine roster changes while a rotation runs. No new member gets the old
+  // secret and no intermediate secret goes to an audience that already changed.
   private rekey() {
     const auto = this.auto
-    if (!auto) return
-    // A wave of joins needs at most one more rotation while the first runs.
-    // Never distribute the intermediate key to a changing audience.
-    if (this.rotating === auto) {
+    if (!auto || !this.sealsOwn()) return
+    if (this.rotating) {
       this.rotateAgain = true
       return
     }
-    this.rotating = auto
-    void auto.rotate().then(
-      own => {
-        if (this.auto !== auto) return
-        this.rotating = null
-        if (this.rotateAgain) {
-          this.rotateAgain = false
-          this.rekey()
-          return
-        }
-        const fk = keyOut(own)
-        for (const p of this.peers.values()) if (p.keyed) p.send({ fk })
-      },
-      () => {
-        if (this.auto !== auto) return
-        this.rotating = null
+    const rotate = async () => {
+      while (this.auto === auto && this.sealsOwn()) {
         this.rotateAgain = false
-        this.dropServer()
+        try {
+          await auto.rotate()
+          if (!this.rotateAgain) break
+        } catch {
+          if (this.auto !== auto || !this.sealsOwn()) break
+          // Keep the pending negotiation behind this same promise. A failed
+          // attempt must neither strand a waiting offer nor publish the old key.
+          await new Promise<void>(done => {
+            const cancel = time().after(ROTATE_RETRY_MS, done)
+            this.rotationRetry = () => {
+              cancel()
+              done()
+            }
+            this.dropServer()
+          })
+        }
       }
-    )
+      if (this.auto !== auto) return false
+      this.rotationRetry = null
+      this.rotating = null
+      if (!this.sealsOwn()) return false
+      const fk = keyOut(auto.own())
+      for (const peer of this.peers.values()) {
+        if (!peer.helloSent) this.sayHello(peer)
+        else if (peer.keyed !== false) peer.send({ fk })
+      }
+      this.route()
+      return true
+    }
+    this.rotating = rotate()
   }
 
   private async offer(peer: Peer, iceRestart = false) {
@@ -1407,6 +1437,9 @@ export class RtcManager {
   }
 
   private restart(user: string, peer: Peer) {
+    // The watchdog and a remote restart request can both beat the key
+    // exchange. Only the first real set of slots should trigger an offer.
+    if (!peer.negotiated && !Object.keys(peer.slots).length) return
     peer.offeredAt = time().now()
     this.arm(user, peer)
     void peer.steps
@@ -1526,13 +1559,14 @@ export class RtcManager {
     if (!peer && this.peers.size >= VOICE_USER_LIMIT_MAX) return
     if (fk && !peer && !this.keyedEarly.has(from) && this.keyedEarly.size >= VOICE_USER_LIMIT_MAX)
       return
+    // A fresh remote session has no use for its predecessor's grace keys.
+    // Remove those before importing a key carried by the replacement signal.
+    if (action === 'replace') this.auto?.drop(from)
     if (fk) this.auto?.add(from, fk.id, fromBase64Url(fk.k))
     if (!peer) {
-      if (fk && !negotiating) {
-        this.keyedEarly.add(from)
-        if (this.auto && this.sealsOwn())
-          this.signal(from, { fk: keyOut(this.auto.own()), sid: this.sid }, target)
-      }
+      // A key alone can arrive before the roster. Keep the capability, but
+      // disclose nothing until there is a live link for this user.
+      if (fk && !negotiating) this.keyedEarly.add(from)
       // Only negotiation creates a peer; a status update from someone we
       // don't have a peer for yet is kept until we do.
       if (!negotiating) {
@@ -1548,10 +1582,12 @@ export class RtcManager {
         }
         return
       }
+      if (this.sharedKey) this.rekey()
       peer = this.connect(from, target)
     }
     if (action === 'replace') {
       this.retire(from, peer)
+      if (this.sharedKey) this.rekey()
       peer = this.connect(from, target)
     }
     const known = peer.remoteSid !== undefined
