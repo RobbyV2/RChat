@@ -1265,6 +1265,26 @@ test('an inbox row: jump or open friends, and mark as read while unread', async 
   expect(done).toEqual(['open n:1', 'read n:1'])
 })
 
+test('inbox filing actions share the keyboard and long-press target', async () => {
+  state()
+  const done: string[] = []
+  const target: Target = {
+    kind: 'inbox', entry: entry(false), open: () => {}, read: () => {},
+    organize: {
+      starred: true, archived: true, spam: false,
+      star: () => void done.push('star'), archive: () => void done.push('archive'),
+      file: () => void done.push('file'), quarantine: () => void done.push('spam'),
+      rule: () => void done.push('rule'),
+    },
+  }
+  expect(labels(target)).toEqual([
+    'Jump to message', 'Remove star', 'Return to inbox', 'Move to folder', 'Move to spam', 'Create rule for sender',
+  ])
+  for (const i of items(target)) i.action?.()
+  await drain()
+  expect(done).toEqual(['star', 'archive', 'file', 'spam', 'rule'])
+})
+
 test('icons of the message rows', () => {
   state({ perms: Perm.DeleteMessages })
   expect(items(at(own)).map(i => [i.label, i.icon, !!i.danger])).toEqual([

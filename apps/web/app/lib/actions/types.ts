@@ -116,7 +116,22 @@ export type Target =
       openPlace?: (() => unknown) | null
     }
   // An inbox row, with its panel's open and mark-read.
-  | { kind: 'inbox'; entry: InboxEntry; open(): void; read(): void }
+  | {
+      kind: 'inbox'
+      entry: InboxEntry
+      open(): void
+      read(): void
+      organize?: {
+        starred: boolean
+        archived: boolean
+        spam: boolean
+        star(): void
+        file(): void
+        archive(): void
+        quarantine(): void
+        rule?(): void
+      }
+    }
   // A row of a Threads list: open the thread, or jump to its root in the conversation.
   | {
       kind: 'thread'

@@ -1,59 +1,41 @@
 'use client'
 
-import { Covered } from './covered'
-import { RemindersList } from './reminders'
-import { ScheduledButton } from './scheduled'
-import { InboxNotices } from './only_you'
-import { personName, serverCalled, serverName, labelWith } from '../lib/names'
-import { Name, useNameLabels } from './name'
-import { ViewActorTag } from './view_actor'
 import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type KeyboardEvent,
+  useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent,
 } from 'react'
-import { AtSign, Bell, Check, CheckCheck, Hash, MessageSquare, UserPlus, X } from 'lucide-react'
-import { openActionMenu } from '../lib/actions/menu'
-import { useStore } from '../lib/store'
-import { PreviewFilename, PreviewRow, RevealChannelPreview } from './preview_reveal'
-import { SpoilerLine } from './replies'
-import { totalInboxCount } from '../lib/client/account_counts'
-import { allPings } from '../lib/selectors'
 import {
-  DEFAULT_VIEW,
-  DM_PLACE,
-  KIND_FILTERS,
-  inboxAction,
-  inboxPreview,
-  refreshOnCount,
-  type InboxAdapter,
-  type InboxEntry,
-  type InboxView,
-} from '../lib/inbox'
+  ArrowDownWideNarrow, AtSign, Bell, CheckCheck, ListFilter, Search, SlidersHorizontal, X,
+} from 'lucide-react'
+import { totalInboxCount } from '../lib/client/account_counts'
 import { useAccount, useStoreApi, useLiveSessions } from '../lib/client/react'
-import { PingBadge, pingLabel } from './ping_badge'
-import { UserAvatar } from './user_avatar'
-import { AutomationBadge, WebhookBadge } from './webhooks'
-import { isAutomationAuthor, isKeyedAuthor, isWebhookAuthor } from '../lib/webhooks'
-import { MessageTime } from './timestamp'
-import { Button, Chip, IconButton, ListRow, Tab } from './controls'
-import { Row, Stack, Surface, Inset } from './layout'
-import { Masked, Sentinel, Sheet, useEscape, useOwnServer, smallFieldCls } from './ui'
-import { RowsSkeleton } from './skeletons'
-import { useShown } from './shown_user'
-import { INSTANCE_INBOX } from '../lib/inbox_source'
-import { longPress, useMedia } from './context_menu'
-import { useStable } from '../lib/stable_key'
-import { time } from '../lib/platform/time'
+import type { Cancel } from '../lib/clock'
+import { DEFAULT_VIEW, refreshOnCount, type InboxView } from '../lib/inbox'
+import { classify, clearFilter, foldersOf, select, type Box } from '../lib/inbox/mailbox'
+import { defaults, ORDERS } from '../lib/inbox/prefs'
 import { inboxLoads, type InboxLoads } from '../lib/inbox_list'
+import { labelWith } from '../lib/names'
 import { useLive } from '../lib/place/react'
+import { allPings } from '../lib/selectors'
+import { useStore } from '../lib/store'
+import { FilterPicker, FolderPicker, boxIcon, boxTitle, hasFilters } from './inbox/filters'
+import { QueueButton, ReviewQueue } from './inbox/queue'
+import { InboxRows } from './inbox/rows'
+import { Rules } from './inbox/rules'
+import { LocalText, SaveError } from './inbox/shared'
+import { useMedia } from './context_menu'
+import { Button, IconButton, Tab } from './controls'
+import { Row, Stack, Surface } from './layout'
 import { Loaded, useLoad } from './loaded'
 import { FailureNotice } from './notices'
+import { InboxNotices } from './only_you'
+import { PingBadge, pingLabel } from './ping_badge'
+import { RemindersList } from './reminders'
+import { ScheduledButton } from './scheduled'
+import { RowsSkeleton } from './skeletons'
+import { Sentinel, Sheet, useEscape, bareFieldCls } from './ui'
+import { ViewActorTag } from './view_actor'
+
+export { InboxAction } from './inbox/rows'
 
 // Notifications that badge, from the store and from sources that count their own (P2P).
 export const useInboxCount = () => {
@@ -74,515 +56,262 @@ export function useTotalInboxCount() {
   return useSyncExternalStore(subscribe, count, count)
 }
 
-// Loads the inbox for a view from every source, merged by time. When the badge count changes it
-// fetches the first page again and merges it in front of what is loaded, so new and cleared
-// notifications show up and deeper pages stay. A lower count right after this panel marked
-// something read is skipped (`markedHere`): the list already shows it.
+// Coalesce badge changes and live arrival hints, including arrivals that leave the badge
+// unchanged. Never share the lifetime of a load with a different account or adapter.
 function useInbox(view: InboxView): InboxLoads {
-  const { inbox } = useAccount()
-  const adapters = useSyncExternalStore(
-    inbox.subscribeAdapters,
-    inbox.inboxAdapters,
-    inbox.inboxAdapters
-  )
+  const { inbox, mailbox, time, lifetime } = useAccount()
+  const adapters = useSyncExternalStore(inbox.subscribeAdapters, inbox.inboxAdapters, inbox.inboxAdapters)
+  const session = lifetime.sessionMark()
   const loads = useMemo(
-    () => inboxLoads(time(), adapters, view, () => inbox.inboxAdapters() === adapters),
-    [inbox, adapters, view]
+    () => inboxLoads(time, adapters, view, () =>
+      lifetime.sessionMark() === session && inbox.inboxAdapters() === adapters),
+    [inbox, time, adapters, view, lifetime, session]
   )
   useEffect(() => loads.start(), [loads])
   const count = useInboxCount()
   const lastCount = useRef({ loads, count })
+  const refresh = useMemo(() => {
+    let pending: Cancel | null = null
+    return {
+      request: () => {
+        pending ??= time.after(400, () => {
+          pending = null
+          loads.reload()
+        })
+      },
+      stop: () => { pending?.(); pending = null },
+    }
+  }, [loads, time])
+  useEffect(() => {
+    const off = mailbox.onArrival(refresh.request)
+    const offs = adapters.map(a => a.subscribeRows?.(refresh.request))
+    return () => {
+      off()
+      offs.forEach(stop => stop?.())
+      refresh.stop()
+    }
+  }, [mailbox, adapters, refresh])
   useEffect(() => {
     const before = lastCount.current
     lastCount.current = { loads, count }
-    if (
-      before.loads !== loads ||
-      !refreshOnCount(before.count, count, loads.markedUntil(), time().now())
-    )
-      return
-    return time().after(400, () => loads.reload())
-  }, [count, loads])
+    if (before.loads === loads && refreshOnCount(before.count, count, loads.markedUntil(), time.now()))
+      refresh.request()
+  }, [count, loads, time, refresh])
   return loads
 }
 
-function Place({ entry }: { entry: InboxEntry }) {
-  const w = entry.where
-  const own = useOwnServer(w.kind === 'channel' ? w.server : null)
-  if (w.kind === 'dm')
-    return (
-      <Row as="span" gap="2xs">
-        <MessageSquare size={12} className="shrink-0" />
-        <span className="truncate">Direct message</span>
-      </Row>
-    )
-  if (w.kind === 'friends')
-    return (
-      <Row as="span" gap="2xs">
-        <UserPlus size={12} className="shrink-0" />
-        <span className="truncate">Friends</span>
-      </Row>
-    )
-  if (w.kind === 'other') return <span className="truncate">{w.label}</span>
-  return (
-    <Row as="span" gap="2xs">
-      <Hash size={12} className="shrink-0" />
-      <Covered what="channel" look="truncate">
-        <Masked text={w.channel} own={own} />
-        {w.thread ? ' (thread)' : ''}
-      </Covered>
-      <span className="shrink-0">·</span>
-      <Name of={serverCalled(w.serverName, own)} look="truncate" />
-    </Row>
-  )
-}
-
-// The words after the actor's name; a role name is blurred in streamer mode like other names.
-export function InboxAction({ entry }: { entry: Pick<InboxEntry, 'kind' | 'emoji' | 'role'> }) {
-  if (entry.kind === 'role' && entry.role)
-    return (
-      <span className="text-on-surface-variant">
-        mentioned @
-        <Covered what="role">
-          <Masked text={entry.role} />
-        </Covered>
-      </span>
-    )
-  return <span className="text-on-surface-variant">{inboxAction(entry)}</span>
-}
-
-// The hosted server an entry's actor acted in; null for DMs, friends and P2P entries.
-const entryServer = (entry: InboxEntry) =>
-  entry.adapter === INSTANCE_INBOX && entry.where.kind === 'channel' ? entry.where.server : null
-
-// Asks once per server for the member rows of the actors listed, so rows show server names.
-function EntryLooks({ entries }: { entries: readonly InboxEntry[] }) {
-  const ensureMembers = useStore(s => s.ensureMembers)
-  const key = useMemo(() => {
-    const by = new Map<string, Set<string>>()
-    for (const e of entries) {
-      const server = entryServer(e)
-      if (server === null || isKeyedAuthor(e.actor.username)) continue
-      by.set(server, (by.get(server) ?? new Set()).add(e.actor.username))
-    }
-    return [...by].map(([server, names]): [string, string[]] => [server, [...names].sort()])
-  }, [entries])
-  const wanted = useStable(key)
-  useEffect(() => {
-    for (const [server, names] of wanted) void ensureMembers(server, names)
-  }, [wanted, ensureMembers])
-  return null
-}
-
-function EntryRow({
-  adapter,
-  entry,
-  onOpen,
-  onRead,
-}: {
-  adapter: InboxAdapter | undefined
-  entry: InboxEntry
-  onOpen: (e: InboxEntry) => void
-  onRead: (e: InboxEntry) => void
-}) {
+const privatePrefs = defaults()
+function useLetters(inbox: InboxLoads) {
   const acct = useAccount()
-
+  const { owner, prefs, error } = useLive(acct.mailbox)
   const streamer = useStore(s => s.streamer)
-  acct.viewing.useViewing(s => s.revision)
-  useStore(s => s.servers)
-  const actor = useShown(entry.actor, entryServer(entry))
-  if (!adapter) return null
-  if (adapter.canPreview?.(entry) === false) {
-    const target = adapter.previewTarget?.(entry)
-    return (
-      <Row as="li" gap="2xs" wrap place="min-w-0">
-        <ListRow
-          onClick={() => onOpen(entry)}
-          label={
-            <>
-              Open channel · <Place entry={entry} />
-            </>
-          }
-          place="flex-1"
-        />
-        {target && <RevealChannelPreview target={target} />}
-      </Row>
-    )
-  }
-  const snippet = inboxPreview(entry, streamer)
-  const menu = longPress((x, y) =>
-    openActionMenu(
-      x,
-      y,
-      {
-        kind: 'inbox',
-        entry,
-        open: () => onOpen(entry),
-        read: () => onRead(entry),
-      },
-      {},
-      acct
-    )
-  )
-  return (
-    <li className="group relative">
-      <PreviewRow
-        {...menu}
-        data-inbox-item={entry.key}
-        data-unread={entry.unread ? 'true' : undefined}
-        onOpen={() => onOpen(entry)}
-        className="w-full rounded-xl text-left hover:bg-surface-container-high"
-        contentClassName="flex"
-      >
-        <Inset row pad="md" inset="bar" gap="md" align="stretch">
-          <span className="relative shrink-0">
-            <UserAvatar person={actor} size={32} />
-            {entry.unread && (
-              <span
-                aria-hidden
-                className="absolute -top-0.5 -left-0.5 size-2.5 rounded-full border-2 border-surface-container-low bg-danger"
-              />
-            )}
-          </span>
-          <Stack as="span" gap="3xs" place="min-w-0 flex-1">
-            <Row as="span" gap="xs" align="baseline">
-              <span className="min-w-0 truncate text-sm">
-                {adapter.actorName ? (
-                  <Name
-                    of={adapter.actorName(entry)}
-                    look={entry.unread ? 'font-semibold' : 'font-medium'}
-                  />
-                ) : (
-                  <Name
-                    of={personName(actor)}
-                    withUsername
-                    look={entry.unread ? 'font-semibold' : 'font-medium'}
-                  />
-                )}{' '}
-                {isWebhookAuthor(entry.actor.username) && (
-                  <>
-                    <WebhookBadge />{' '}
-                  </>
-                )}
-                {isAutomationAuthor(entry.actor.username) && (
-                  <>
-                    <AutomationBadge name={entry.actor.display_name} />{' '}
-                  </>
-                )}
-                <InboxAction entry={entry} />
-              </span>
-              <MessageTime
-                ts={entry.created_at}
-                className="ml-auto shrink-0 text-xs text-on-surface-variant"
-              />
-            </Row>
-            <span className="flex min-w-0 text-xs text-on-surface-variant">
-              <Place entry={entry} />
-            </span>
-            {snippet && (
-              <span className="line-clamp-2 text-sm break-words text-on-surface">
-                {snippet.kind === 'text' ? (
-                  <SpoilerLine parts={snippet.parts} />
-                ) : (
-                  <PreviewFilename name={snippet.name} spoiler={snippet.spoiler} />
-                )}
-              </span>
-            )}
-            {entry.unread && <span className="sr-only">Unread</span>}
-          </Stack>
-        </Inset>
-      </PreviewRow>
-      {entry.unread && (
-        <IconButton
-          icon={Check}
-          label="Mark as read"
-          size="sm"
-          onClick={() => onRead(entry)}
-          place="absolute top-2 right-2 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 pointer-coarse:opacity-100"
-        />
-      )}
-    </li>
-  )
+  const entries = useLive(inbox.entries)
+  const revision = acct.viewing.useViewing(s => s.revision)
+  const servers = useStore(s => s.servers)
+  const blocked = useStore(s => s.blocked)
+  const letters = useMemo(() =>
+    classify(entries, streamer ? privatePrefs : prefs,
+      e => !streamer && inbox.adapterOf(e.adapter)?.canPreview?.(e) !== false),
+    [entries, inbox, prefs, streamer, revision, servers, blocked])
+  return { letters, entries, prefs: streamer ? privatePrefs : prefs, error, canEdit: !!owner && !streamer }
 }
 
-// The inbox: Unread and All tabs, kind and place filters, newest first. Self-contained, so a
-// page can embed it; `onClose` adds a close button and is called after jumping to an item
-// (`jumped`).
-export function InboxPanel({
-  onClose,
-  afterJump,
-}: {
+const TABS = ['Unread', 'All', 'Reminders'] as const
+type InboxTab = typeof TABS[number]
+type Tool = 'folders' | 'filter' | 'rules' | 'queue'
+const ALL_VIEW = { ...DEFAULT_VIEW, unread: false }
+
+interface PanelProps {
   onClose?: (jumped: boolean) => void
   afterJump?: () => void
-}) {
-  const [view, setView] = useState<InboxView>(DEFAULT_VIEW)
-  const [reminders, setReminders] = useState(false)
-  const inbox = useInbox(view)
-  const list = useLoad(inbox.list)
-  const anyUnread = useLive(inbox.anyUnread)
-  const ids = useId()
-  const tabId = (unread: boolean) => `${ids}-${unread ? 'unread' : 'all'}`
-  const remindersTab = `${ids}-reminders`
-  const panelId = `${ids}-list`
-  const servers = useStore(s => s.me?.servers)
+}
+
+export function InboxPanel(props: PanelProps) {
+  const account = useAccount()
+  const { owner } = useLive(account.mailbox)
   const streamer = useStore(s => s.streamer)
-  const say = useNameLabels()
+  return <Panel key={JSON.stringify([account.renderKey, account.conn.origin, owner, streamer])} {...props} />
+}
 
-  const set = (patch: Partial<InboxView>) => setView(v => ({ ...v, ...patch }))
+function Empty({ line, clear }: { line: string; clear?: () => void }) {
+  return (
+    <Surface tone="plain" radius="none" pad="xl" gap="sm" align="center">
+      <AtSign size={24} className="text-on-surface-variant" aria-hidden />
+      <span className="text-center text-sm text-on-surface-variant">{line}</span>
+      {clear && <Button onClick={clear}>Clear filters</Button>}
+    </Surface>
+  )
+}
 
+function Panel({ onClose, afterJump }: PanelProps) {
+  const { mailbox } = useAccount()
+  const [tab, setTab] = useState<InboxTab>('Unread')
+  const [box, setBox] = useState<Box>('inbox')
+  const [tool, setTool] = useState<Tool | null>(null)
+  const [filter, setFilter] = useState(clearFilter)
+  const search = useRef<HTMLInputElement>(null)
+  const unread = tab === 'Unread'
+  const reminders = tab === 'Reminders'
+  const inbox = useInbox(unread ? DEFAULT_VIEW : ALL_VIEW)
+  const list = useLoad(inbox.list)
+  const marking = useLive(inbox.marking)
+  const { letters, entries, prefs, canEdit, error } = useLetters(inbox)
+  const custom = useMemo(() => foldersOf(prefs), [prefs])
+  const selected = box.startsWith('folder:') && !custom.some(f => f === box) ? 'inbox' : box
+  const shown = useMemo(() => select(letters, selected, filter, prefs.order), [letters, selected, filter, prefs.order])
+  const filtered = hasFilters(filter) || !!filter.search.trim()
+  const complete = !filtered && (selected === 'all' || (selected === 'inbox' &&
+    !prefs.antispam && !prefs.rules.some(r => r.enabled) && !prefs.marks.some(m => m.folder)))
+  const allRead = complete && letters.every(l => inbox.adapterOf(l.entry.adapter)?.canPreview?.(l.entry) !== false)
+  const closeTool = () => setTool(null)
+  const jump = () => { closeTool(); afterJump?.(); onClose?.(true) }
+  const reset = () => setFilter(clearFilter())
+  const ids = useId()
+  const panelId = ids + '-list'
+  const tabId = (name: InboxTab) => ids + '-' + name
+  const choose = (next: InboxTab) => {
+    setTab(next)
+    if (next !== 'Reminders') setBox(next === 'Unread' ? 'inbox' : 'all')
+  }
+  const navigate = (e: KeyboardEvent) => {
+    const index = TABS.indexOf(tab)
+    const next = e.key === 'ArrowLeft' ? TABS[(index + TABS.length - 1) % TABS.length]
+      : e.key === 'ArrowRight' ? TABS[(index + 1) % TABS.length]
+      : e.key === 'Home' ? TABS[0] : e.key === 'End' ? TABS[2] : null
+    if (!next) return
+    e.preventDefault()
+    choose(next)
+    document.getElementById(tabId(next))?.focus()
+  }
   return (
     <Stack gap="none" place="h-full min-h-0 w-full">
-      <Surface
-        as="header"
-        tone="plain"
-        radius="none"
-        border="bottom"
-        pad="lg"
-        inset="bar"
-        place="shrink-0"
-      >
-        <Row gap="sm">
-          <Bell size={18} className="text-on-surface-variant" />
+      <Surface as="header" tone="plain" radius="none" pad="md" inset="bar" place="shrink-0">
+        <Row gap="xs">
           <span className="font-medium">Inbox</span>
           <ViewActorTag header />
-          <IconButton
-            icon={CheckCheck}
-            label="Mark all as read"
-            disabled={!anyUnread}
-            onClick={inbox.readAll}
-            place="ml-auto"
-          />
-          <ScheduledButton />
-          {onClose && <IconButton icon={X} label="Close inbox" onClick={() => onClose(false)} />}
-        </Row>
-      </Surface>
-      <InboxNotices
-        onOpen={() => {
-          afterJump?.()
-          onClose?.(true)
-        }}
-      />
-      <Surface
-        tone="plain"
-        radius="none"
-        border="bottom"
-        pad="md"
-        inset="bar"
-        gap="sm"
-        place="shrink-0"
-      >
-        <Row
-          gap="2xs"
-          role="tablist"
-          aria-label="Inbox"
-          onKeyDown={e => {
-            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-            e.preventDefault()
-            const order = ['unread', 'all', 'reminders'] as const
-            const now = reminders ? 2 : view.unread ? 0 : 1
-            const next = order[(now + (e.key === 'ArrowRight' ? 1 : 2)) % 3]
-            setReminders(next === 'reminders')
-            if (next !== 'reminders') set({ unread: next === 'unread' })
-            document
-              .getElementById(next === 'reminders' ? remindersTab : tabId(next === 'unread'))
-              ?.focus()
-          }}
-        >
-          {(
-            [
-              [true, 'Unread'],
-              [false, 'All'],
-            ] as const
-          ).map(([unread, label]) => (
-            <Tab
-              key={label}
-              id={tabId(unread)}
-              selected={!reminders && view.unread === unread}
-              aria-controls={panelId}
-              tabIndex={!reminders && view.unread === unread ? 0 : -1}
-              data-inbox-tab={!reminders && view.unread === unread ? 'active' : undefined}
-              onClick={() => {
-                setReminders(false)
-                set({ unread })
-              }}
-            >
-              {label}
-            </Tab>
-          ))}
-          <Tab
-            id={remindersTab}
-            selected={reminders}
-            aria-controls={panelId}
-            tabIndex={reminders ? 0 : -1}
-            data-inbox-tab={reminders ? 'active' : undefined}
-            onClick={() => setReminders(true)}
-          >
-            Reminders
-          </Tab>
-        </Row>
-        {!reminders && (
-          <>
-            <Row
-              role="group"
-              aria-label="Filter by kind"
-              gap="xs"
-              align="stretch"
-              place="overflow-x-auto"
-            >
-              {KIND_FILTERS.map(f => (
-                <Chip
-                  key={f.label}
-                  on={view.kind === f.value}
-                  onClick={() => set({ kind: f.value })}
-                  place="shrink-0"
-                >
-                  {f.label}
-                </Chip>
-              ))}
-            </Row>
-            {!streamer && (
-              <select
-                aria-label="Filter by place"
-                value={view.place ?? ''}
-                onChange={e => set({ place: e.target.value || null })}
-                className={`${smallFieldCls} self-start text-on-surface-variant`}
-              >
-                <option value="">Everywhere</option>
-                <option value={DM_PLACE}>Direct messages</option>
-                {(servers ?? []).map(s => (
-                  <option key={s.name} value={s.name}>
-                    {say(serverName(s))}
-                  </option>
-                ))}
-              </select>
+          <Row gap="none" place="ml-auto shrink-0">
+            {canEdit && (
+              <>
+                <IconButton icon={ListFilter} label="Inbox rules" aria-haspopup="dialog" onClick={() => setTool('rules')} />
+                <QueueButton open={() => setTool('queue')} />
+              </>
             )}
-          </>
-        )}
+            <ScheduledButton />
+            {onClose && <IconButton icon={X} label="Close inbox" onClick={() => onClose(false)} />}
+          </Row>
+        </Row>
+        <Row gap="xs" justify="between" wrap>
+          <Row gap="none" role="tablist" aria-label="Inbox" onKeyDown={navigate}>
+            {TABS.map(name => (
+              <Tab key={name} id={tabId(name)} selected={tab === name} aria-controls={panelId}
+                tabIndex={tab === name ? 0 : -1} data-inbox-tab={tab === name ? 'active' : undefined}
+                onClick={() => choose(name)}>{name}</Tab>
+            ))}
+          </Row>
+          {!reminders && (
+            <IconButton icon={CheckCheck} label={allRead ? 'Mark all as read' : 'Mark shown as read'}
+              disabled={marking || !shown.some(l => l.entry.unread)}
+              onClick={() => allRead ? inbox.readAll() : inbox.readShown(shown.map(l => l.entry))} />
+          )}
+        </Row>
       </Surface>
-      <Surface
-        id={panelId}
-        role="tabpanel"
-        aria-labelledby={reminders ? remindersTab : tabId(view.unread)}
-        tone="plain"
-        radius="none"
-        pad="xs"
-        place="min-h-0 flex-1 overflow-y-auto"
-      >
-        {reminders ? (
-          <RemindersList />
-        ) : (
-          <Loaded
-            load={list}
-            what="notifications"
-            empty={
-              <Surface tone="plain" radius="none" pad="2xl" gap="sm" align="center">
-                <AtSign size={28} className="text-on-surface-variant" />
-                <span className="text-center text-sm text-on-surface-variant">
-                  {view.unread ? "You're all caught up." : 'No notifications yet.'}
-                </span>
-              </Surface>
-            }
-          >
+      <InboxNotices onOpen={jump} />
+      {!reminders && canEdit && (
+        <Surface tone="plain" radius="none" border="bottom" pad="md" inset="bar" gap="xs" place="shrink-0">
+          <Surface row gap="xs" tone="high" radius="lg" pad="sm" inset="bar"
+            look="focus-within:edge-primary">
+            <Search size={16} className="shrink-0 text-on-surface-variant" aria-hidden />
+            <input ref={search} className={bareFieldCls} type="search" autoComplete="off" spellCheck={false}
+              aria-label="Search loaded notifications" placeholder="Search inbox" value={filter.search}
+              maxLength={256} onChange={e => setFilter({ ...filter, search: e.target.value })} />
+            {filtered && <IconButton label="Clear filters" icon={X} size="sm"
+              onClick={() => { reset(); search.current?.focus() }} />}
+            <IconButton label="Filter and sort" icon={SlidersHorizontal} size="sm" pressed={hasFilters(filter)}
+              tone={hasFilters(filter) ? 'primary' : 'plain'} aria-haspopup="dialog" onClick={() => setTool('filter')} />
+          </Surface>
+          <Row gap="2xs" justify="between">
+            <Button icon={boxIcon(selected)} place="min-w-0" aria-haspopup="dialog" label="Choose folder"
+              onClick={() => setTool('folders')}>
+              <span className="truncate"><LocalText>{boxTitle(selected)}</LocalText></span>
+            </Button>
+            <span className="text-xs text-on-surface-variant" role="status">{shown.length}</span>
+            <Button icon={ArrowDownWideNarrow} place="shrink-0" aria-haspopup="dialog"
+              onClick={() => setTool('filter')}>{ORDERS[prefs.order]}</Button>
+          </Row>
+          {error && <SaveError />}
+        </Surface>
+      )}
+      <Surface id={panelId} role="tabpanel" aria-labelledby={tabId(tab)}
+        tone="plain" radius="none" pad="xs" place="min-h-0 flex-1 overflow-y-auto">
+        {reminders ? <RemindersList /> : (
+          <Loaded load={list} what="notifications"
+            empty={<Empty line={unread ? "You're all caught up." : 'No notifications yet.'} />}>
             {found => (
               <>
-                <EntryLooks entries={found.entries} />
-                <ul aria-label={view.unread ? 'Unread notifications' : 'All notifications'}>
-                  {found.entries.map(e => (
-                    <EntryRow
-                      key={e.key}
-                      adapter={inbox.adapterOf(e.adapter)}
-                      entry={e}
-                      onOpen={entry => {
-                        const opened = inbox.open(entry, onClose)
-                        if (afterJump) void Promise.resolve(opened).then(afterJump)
-                      }}
-                      onRead={inbox.read}
-                    />
-                  ))}
-                </ul>
+                <InboxRows inbox={inbox} letters={letters} shown={shown}
+                  label={unread ? 'Unread notifications' : 'All notifications'}
+                  onOpen={entry => {
+                    const opened = inbox.open(entry, onClose)
+                    if (afterJump) void Promise.resolve(opened).then(afterJump)
+                  }}
+                  empty={<Empty line={filtered ? 'No matches in the loaded notifications.' :
+                    'No loaded notifications in this folder.'} clear={filtered ? reset : undefined} />} />
                 {found.failure !== null ? (
-                  <FailureNotice
-                    error={found.failure}
-                    lead="Could not load all notifications."
-                    retry={inbox.reload}
-                  />
-                ) : found.loadingMore ? (
-                  found.more && (
-                    <Surface tone="plain" radius="none" pad="md" inset="bar">
-                      <p className="text-center text-xs text-on-surface-variant">Loading</p>
-                    </Surface>
-                  )
+                  <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.reload} />
+                ) : found.more && (found.loadingMore ? (
+                  <RowsSkeleton rows={1} label="Loading older notifications" />
+                ) : complete && prefs.order === 'recent' ? (
+                  <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
                 ) : (
-                  found.more && <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
-                )}
+                  <Button onClick={inbox.loadMore}>Load older notifications</Button>
+                ))}
               </>
             )}
           </Loaded>
         )}
       </Surface>
+      {canEdit && tool === 'folders' && <FolderPicker custom={custom} letters={letters}
+        selected={selected} pick={setBox} close={closeTool} />}
+      {canEdit && tool === 'filter' && <FilterPicker filter={filter} sort={prefs.order} entries={entries}
+        close={closeTool} apply={(next, order) => {
+          setFilter(next)
+          if (order !== prefs.order) mailbox.save(p => ({ ...p, order }))
+        }} />}
+      {canEdit && tool === 'rules' && <Rules letters={letters} close={closeTool} />}
+      {canEdit && tool === 'queue' && <ReviewQueue close={closeTool} jump={jump} />}
     </Stack>
   )
 }
 
-// The newest unread notifications, for Home. Opens the full inbox for the rest.
+// Home uses the same local inbox as the full panel.
 export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen?: () => void }) {
   const inbox = useInbox(DEFAULT_VIEW)
   const list = useLoad(inbox.list)
   const setOpen = useStore(s => s.setInboxOpen)
-
+  const { letters, prefs, error } = useLetters(inbox)
+  const shown = useMemo(() =>
+    select(letters, 'inbox', clearFilter(), prefs.order).slice(0, max), [letters, prefs.order, max])
   return (
     <Stack gap="none">
-      <Loaded
-        load={list}
-        what="notifications"
-        skeleton={<RowsSkeleton rows={2} label="Loading notifications" />}
-        empty={
-          <Surface tone="plain" radius="none" pad="md">
-            <Row as="p" gap="sm">
-              <AtSign size={16} className="shrink-0 text-on-surface-variant" />
-              <span className="text-sm text-on-surface-variant">You&apos;re all caught up.</span>
-            </Row>
-          </Surface>
-        }
-      >
+      <Loaded load={list} what="notifications" skeleton={<RowsSkeleton rows={2} label="Loading notifications" />}
+        empty={<Empty line="You're all caught up." />}>
         {found => (
           <>
-            <EntryLooks entries={found.entries} />
-            <ul aria-label="Unread notifications">
-              {found.entries.slice(0, max).map(e => (
-                <EntryRow
-                  key={e.key}
-                  adapter={inbox.adapterOf(e.adapter)}
-                  entry={e}
-                  onOpen={entry => {
-                    beforeOpen?.()
-                    inbox.open(entry)
-                  }}
-                  onRead={inbox.read}
-                />
-              ))}
-            </ul>
+            <InboxRows inbox={inbox} letters={letters} shown={shown} label="Unread notifications"
+              onOpen={entry => { beforeOpen?.(); void inbox.open(entry) }}
+              empty={<Empty line="Your recent notifications are filed." />} />
             {found.failure !== null && (
-              <FailureNotice
-                error={found.failure}
-                lead="Could not load all notifications."
-                retry={inbox.reload}
-              />
+              <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.reload} />
             )}
           </>
         )}
       </Loaded>
-      <Button
-        onClick={() => {
-          beforeOpen?.()
-          setOpen(true)
-        }}
-        place="self-start"
-      >
-        Open inbox
-      </Button>
+      {error && <SaveError />}
+      <Button place="self-start" onClick={() => { beforeOpen?.(); setOpen(true) }}>Open inbox</Button>
     </Stack>
   )
 }
+
 
 // The bell: opens the inbox. Its badge is the same count as the tab title.
 export function InboxButton() {
@@ -606,7 +335,7 @@ export function InboxButton() {
 
 const SHEET = '(max-width: 767px)'
 
-const FOCUSABLE = 'button:not([disabled]), select, [href], [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'button:not([disabled]), input, textarea, select, [href], [tabindex]:not([tabindex="-1"])'
 
 const focusBell = () => {
   const bells = Array.from(document.querySelectorAll<HTMLElement>('[data-inbox-button]'))

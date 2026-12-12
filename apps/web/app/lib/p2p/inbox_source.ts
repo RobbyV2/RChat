@@ -345,6 +345,13 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
             listed.getState().by
           )
         : 0,
+    subscribeRows: onChange => useP2p.subscribe((st, prev) => {
+      if (st.countsLoaded !== prev.countsLoaded || st.pingLog !== prev.pingLog ||
+          st.me !== prev.me || st.enabled !== prev.enabled ||
+          (st.contacts !== prev.contacts && inputsOf.contacts(st) !== inputsOf.contacts(prev)) ||
+          (st.servers !== prev.servers && inputsOf.servers(st) !== inputsOf.servers(prev)))
+        onChange()
+    }),
     subscribe: onChange => {
       const offP2p = useP2p.subscribe((st, prev) => {
         if (

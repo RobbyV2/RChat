@@ -1,0 +1,212 @@
+'use client'
+
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Ellipsis, ExternalLink, Star } from 'lucide-react'
+import { useAccount } from '../../lib/client/react'
+import { openActionMenu } from '../../lib/actions/menu'
+import { inboxAction, inboxPreview, type InboxAdapter, type InboxEntry } from '../../lib/inbox'
+import type { InboxLoads } from '../../lib/inbox_list'
+import { INSTANCE_INBOX } from '../../lib/inbox_source'
+import { foldersOf, type Letter } from '../../lib/inbox/mailbox'
+import { folderName } from '../../lib/inbox/prefs'
+import { useStable } from '../../lib/stable_key'
+import { Covered } from '../covered'
+import { Masked } from '../ui'
+import { personName } from '../../lib/names'
+import { useLive } from '../../lib/place/react'
+import { useStore } from '../../lib/store'
+import { isAutomationAuthor, isKeyedAuthor, isWebhookAuthor } from '../../lib/webhooks'
+import { longPress } from '../context_menu'
+import { IconButton, ListRow } from '../controls'
+import { Inset, Row, Stack } from '../layout'
+import { Name } from '../name'
+import { KeyAvatar } from '../p2p/key_avatar'
+import { PreviewFilename, PreviewRow, RevealChannelPreview } from '../preview_reveal'
+import { SpoilerLine } from '../replies'
+import { useShown } from '../shown_user'
+import { MessageTime } from '../timestamp'
+import { UserAvatar } from '../user_avatar'
+import { AutomationBadge, WebhookBadge } from '../webhooks'
+import { MovePicker } from './filters'
+import { Rules } from './rules'
+import { Identity, LocalText, Place } from './shared'
+
+// The words after the actor's name; a role name is blurred in streamer mode like other names.
+export function InboxAction({ entry }: { entry: Pick<InboxEntry, 'kind' | 'emoji' | 'role'> }) {
+  if (entry.kind === 'role' && entry.role)
+    return (
+      <span className="text-on-surface-variant">
+        mentioned @
+        <Covered what="role">
+          <Masked text={entry.role} />
+        </Covered>
+      </span>
+    )
+  return <span className="text-on-surface-variant">{inboxAction(entry)}</span>
+}
+
+// The hosted server an entry's actor acted in; null for DMs, friends and P2P entries.
+const entryServer = (entry: InboxEntry) =>
+  entry.adapter === INSTANCE_INBOX && entry.where.kind === 'channel' ? entry.where.server : null
+
+// Asks once per server for the member rows of the actors listed, so rows show server names.
+function EntryLooks({ entries }: { entries: readonly InboxEntry[] }) {
+  const ensureMembers = useStore(s => s.ensureMembers)
+  const key = useMemo(() => {
+    const by = new Map<string, Set<string>>()
+    for (const e of entries) {
+      const server = entryServer(e)
+      if (server === null || isKeyedAuthor(e.actor.username)) continue
+      by.set(server, (by.get(server) ?? new Set()).add(e.actor.username))
+    }
+    return [...by].map(([server, names]): [string, string[]] => [server, [...names].sort()])
+  }, [entries])
+  const wanted = useStable(key)
+  useEffect(() => {
+    for (const [server, names] of wanted) void ensureMembers(server, names)
+  }, [wanted, ensureMembers])
+  return null
+}
+
+
+
+interface RowActions {
+  onOpen(entry: InboxEntry): void
+  onRead(entry: InboxEntry): void
+  edit?(letter: Letter, mode: 'move' | 'rule'): void
+}
+
+function EntryRow({ letter, adapter, onOpen, onRead, edit }: RowActions & {
+  letter: Letter
+  adapter: InboxAdapter
+}) {
+  const acct = useAccount()
+  const streamer = useStore(s => s.streamer)
+  const { entry, star, folder, reason } = letter
+  const actor = useShown(entry.actor, entryServer(entry))
+  if (adapter.canPreview?.(entry) === false) {
+    const target = adapter.previewTarget?.(entry)
+    if (!target) return null
+    return (
+      <Row as="li" gap="2xs" wrap place="min-w-0">
+        <ListRow onClick={() => onOpen(entry)} icon={ExternalLink}
+          label={<Place entry={entry} />} description="Open channel" place="flex-1" />
+        <RevealChannelPreview target={target} />
+      </Row>
+    )
+  }
+  const archived = folder === 'archive'
+  const spam = folder === 'spam'
+  const snippet = inboxPreview(entry, streamer || spam)
+  const identity = adapter.identityLabel?.()
+  const open = () => onOpen(entry)
+  const organize = edit && {
+    starred: star, archived, spam,
+    star: () => { acct.mailbox.mark(entry, { star: !star }) },
+    archive: () => { acct.mailbox.mark(entry, { folder: archived ? 'inbox' : 'archive' }) },
+    quarantine: () => { acct.mailbox.mark(entry, { folder: spam ? 'inbox' : 'spam' }) },
+    file: () => edit(letter, 'move'),
+    rule: isKeyedAuthor(entry.actor.username) ? undefined : () => edit(letter, 'rule'),
+  }
+  const show = (x: number, y: number) =>
+    openActionMenu(x, y, { kind: 'inbox', entry, open, read: () => onRead(entry), organize }, {}, acct)
+  const name = adapter.actorName?.(entry)
+  return (
+    <Row as="li" gap="none" align="start" place="min-w-0">
+      <PreviewRow
+        {...longPress(show)}
+        data-inbox-item={entry.key}
+        data-unread={entry.unread ? 'true' : undefined}
+        onOpen={open}
+        className="min-w-0 flex-1 rounded-xl text-left hover:bg-surface-container-high"
+        onKeyDown={e => {
+          if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+          e.preventDefault()
+          const pos = e.currentTarget.getBoundingClientRect()
+          show(pos.left, pos.bottom)
+        }}
+      >
+        <Inset row pad="md" gap="sm" align="start">
+          <span aria-hidden className="shrink-0">
+            {name ? <KeyAvatar person={entry.actor} size={32} covered /> : <UserAvatar person={actor} size={32} covered />}
+          </span>
+          <Stack as="span" gap="2xs" place="min-w-0 flex-1">
+            <Row as="span" gap="xs" align="baseline" justify="between">
+              <Row as="span" gap="xs" place="min-w-0 flex-1">
+                {entry.unread && <span className="size-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
+                <Name of={name ?? personName(actor)} withUsername={!name} fit
+                  place="min-w-0" look={entry.unread ? 'truncate text-sm font-semibold' : 'truncate text-sm font-medium'} />
+                {isWebhookAuthor(entry.actor.username) && <WebhookBadge />}
+                {isAutomationAuthor(entry.actor.username) && <AutomationBadge name={entry.actor.display_name} />}
+              </Row>
+              <MessageTime ts={entry.created_at} className="shrink-0 text-xs text-on-surface-variant" />
+            </Row>
+            <Row as="span" gap="xs" wrap lineGap="3xs" look="text-xs text-on-surface-variant">
+              <InboxAction entry={entry} />
+              <Place entry={entry} />
+            </Row>
+            {snippet && (
+              <span className="line-clamp-2 text-sm break-words">
+                {snippet.kind === 'text' ? <SpoilerLine parts={snippet.parts} /> :
+                  <PreviewFilename name={snippet.name} spoiler={snippet.spoiler} />}
+              </span>
+            )}
+            {(identity || folder !== 'inbox') && (
+              <Row as="span" gap="xs" wrap look="text-xs text-on-surface-variant">
+                {identity && <Identity peer label={identity} />}
+                {folder !== 'inbox' && <LocalText>{folderName(folder)}{reason && ' · ' + reason}</LocalText>}
+              </Row>
+            )}
+          </Stack>
+        </Inset>
+      </PreviewRow>
+      <Stack gap="none" place="shrink-0">
+        {organize && (
+          <IconButton icon={Star} size="sm" label={star ? 'Remove star' : 'Star'}
+            pressed={star} tone={star ? 'primary' : 'plain'} onClick={organize.star} />
+        )}
+        <IconButton icon={Ellipsis} label="Notification actions" size="sm" aria-haspopup="menu"
+          onClick={e => {
+            const pos = e.currentTarget.getBoundingClientRect()
+            show(pos.left, pos.bottom)
+          }} />
+      </Stack>
+    </Row>
+  )
+}
+
+export function InboxRows({ inbox, letters, shown, onOpen, label, empty }: {
+  inbox: InboxLoads
+  letters: Letter[]
+  shown: Letter[]
+  onOpen(entry: InboxEntry): void
+  label: string
+  empty: ReactNode
+}) {
+  const { mailbox } = useAccount()
+  const { owner, prefs } = useLive(mailbox)
+  const streamer = useStore(s => s.streamer)
+  const editable = !!owner && !streamer
+  const [editing, setEditing] = useState<{ key: string; mode: 'move' | 'rule' } | null>(null)
+  const active = editable && editing ? letters.find(l => l.entry.key === editing.key && l.facts) : null
+  const close = () => setEditing(null)
+  return (
+    <>
+      <EntryLooks entries={shown.filter(l => l.facts && l.folder !== 'spam').map(l => l.entry)} />
+      {shown.length ? (
+        <Stack as="ul" aria-label={label} gap="none" divided>
+          {shown.map(letter => {
+            const adapter = inbox.adapterOf(letter.entry.adapter)
+            return adapter && (
+              <EntryRow key={letter.entry.key} letter={letter} adapter={adapter}
+                onRead={inbox.read} onOpen={onOpen}
+                edit={editable ? (l, mode) => setEditing({ key: l.entry.key, mode }) : undefined} />
+            )
+          })}
+        </Stack>
+      ) : empty}
+      {active && editing?.mode === 'move' && <MovePicker custom={foldersOf(prefs)} letter={active} close={close} />}
+      {active && editing?.mode === 'rule' && <Rules letters={letters} from={active} close={close} />}
+    </>
+  )
+}

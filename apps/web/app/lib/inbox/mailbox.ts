@@ -22,7 +22,7 @@ export const compile = (rules: Rule[]): Compiled[] => rules.flatMap(rule => {
   return rule.enabled ? [{ ...rule, program: parsed.program }] : []
 })
 
-export const isPeer = (e: InboxEntry) => e.adapter === 'p2p' || e.adapter.startsWith('p2p:')
+export const isPeer = (e: Pick<InboxEntry, 'adapter'>) => e.adapter === 'p2p' || e.adapter.startsWith('p2p:')
 export const direct = (e: InboxEntry) => e.where.kind === 'dm' || (isPeer(e) && e.where.kind === 'other')
 export const placeKey = (e: InboxEntry) =>
   e.where.kind === 'channel' ? JSON.stringify([e.adapter, e.where.server]) : direct(e) ? 'dm' : 'friends'
@@ -77,6 +77,7 @@ export interface Letter {
   manual: boolean
   reason: string | null
   effects: Effect[]
+  applied: string[]
 }
 
 // A short burst from one sender in one conversation. Work from oldest to newest regardless of
@@ -106,9 +107,11 @@ export function classify(
     let reason = spam
     let star = false
     const effects: Effect[] = []
+    const applied: string[] = []
     if (facts) {
       apply: for (const rule of rules) {
         if (!matches(facts, rule.program)) continue
+        applied.push(rule.id)
         for (const action of rule.program.actions) {
           if (action.kind === 'stop') break apply
           if (action.kind === 'star') star = true
@@ -128,7 +131,7 @@ export function classify(
     }
     return {
       entry, facts, folder, star: mark?.star ?? star, manual: !!mark, reason,
-      effects: spam || folder === 'spam' ? [] : effects,
+      applied, effects: spam || folder === 'spam' ? [] : effects,
     }
   }).reverse()
 }

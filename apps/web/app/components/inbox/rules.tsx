@@ -1,0 +1,208 @@
+'use client'
+
+import { useMemo, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useAccount } from '../../lib/client/react'
+import { classify, isPeer, type Letter } from '../../lib/inbox/mailbox'
+import { folderName, type Preferences, type Rule } from '../../lib/inbox/prefs'
+import { ACTIONS, LIMITS, newRule, parseRule, validName, writeRule } from '../../lib/inbox/program'
+import { Button, CheckRow, IconButton, ListRow, SwitchRow } from '../controls'
+import { Row, Stack, Surface } from '../layout'
+import { useLive } from '../../lib/place/react'
+import { Chips, fieldCls } from '../ui'
+import { CodeEditor, ListEditor, move, needsReview } from './editor'
+import { Hint, InboxDialog, LocalText, Place, SaveError, Sender } from './shared'
+
+const fresh = (from?: Letter): Rule => {
+  const program = newRule()
+  if (from) {
+    const peer = isPeer(from.entry)
+    const value = peer ? from.entry.actor.display_name : from.entry.actor.username
+    program.conditions = [
+      { field: 'source', not: false, values: [peer ? 'peer' : 'hosted'] },
+      { field: peer ? 'sender' : 'username', not: false, values: [value] },
+    ]
+  }
+  return { id: '', name: '', enabled: true, code: writeRule(program) }
+}
+
+const putRule = (list: Rule[], rule: Rule) =>
+  list.some(r => r.id === rule.id) ? list.map(r => r.id === rule.id ? rule : r) : [...list, rule]
+
+function Preview({ letters, prefs, rule }: {
+  letters: Letter[]
+  prefs: Preferences
+  rule: Rule
+}) {
+  const hits = useMemo(() => {
+    const visible = new Set(letters.filter(l => l.facts).map(l => l.entry.key))
+    const rules = putRule(prefs.rules, { ...rule, enabled: true })
+    const preview = classify(letters.map(l => l.entry), { ...prefs, rules }, e => visible.has(e.key))
+    return preview.filter(l => l.applied.includes(rule.id))
+  }, [letters, prefs, rule])
+  return (
+    <Surface pad="md" gap="sm" tone="base" radius="lg">
+      <h3 className="text-sm font-medium" aria-live="polite">
+        Preview · {hits.length} of {letters.length} loaded
+      </h3>
+      <Hint>Shows the result with this rule enabled, including other rules and manual moves. No actions run.</Hint>
+      {hits.slice(0, 3).map(l => (
+        <Stack key={l.entry.key} gap="2xs">
+          <Row gap="xs" look="text-sm">
+            <Sender entry={l.entry} />
+            <Place entry={l.entry} />
+          </Row>
+          <span className="text-xs text-on-surface-variant">
+            <LocalText>{folderName(l.folder)}</LocalText>{l.star && ' · Starred'}
+            {l.effects.some(effect => effect.rule.id === rule.id) && ' · Queue on new arrival'}
+          </span>
+        </Stack>
+      ))}
+    </Surface>
+  )
+}
+
+function Question({ children, cancel, confirm }: {
+  children: ReactNode
+  cancel(): void
+  confirm(): void
+}) {
+  return (
+    <Surface pad="md" tone="base" gap="sm">
+      <p className="text-sm">{children}</p>
+      <Row gap="sm" justify="end">
+        <Button onClick={cancel}>Keep</Button>
+        <Button variant="danger" onClick={confirm}>Discard</Button>
+      </Row>
+    </Surface>
+  )
+}
+
+function RuleEditor({ initial, letters, back }: {
+  initial: Rule
+  letters: Letter[]
+  back(): void
+}) {
+  const { mailbox } = useAccount()
+  const { prefs, error } = useLive(mailbox)
+  const [name, setName] = useState(initial.name)
+  const [enabled, setEnabled] = useState(initial.enabled)
+  const [mode, setMode] = useState<'list' | 'code'>('list')
+  const [confirm, setConfirm] = useState(false)
+  const [draft, setDraft] = useState(initial.code)
+  const [program, setProgram] = useState(() => {
+    const parsed = parseRule(initial.code)
+    return parsed.ok ? parsed.program : newRule()
+  })
+  const code = mode === 'code' ? draft : writeRule(program)
+  const result = useMemo(() => parseRule(code), [code])
+  const rule = useMemo(() => ({ id: initial.id, name: name.trim(), enabled, code }),
+    [initial.id, name, enabled, code])
+  const dirty = name !== initial.name || code !== initial.code || enabled !== initial.enabled
+  const close = () => dirty ? setConfirm(true) : back()
+  const save = () => {
+    if (!validName(rule.name) || !result.ok) return
+    const next = { ...rule, id: rule.id || crypto.randomUUID() }
+    if (mailbox.save(p => ({ ...p, rules: putRule(p.rules, next) }))) back()
+  }
+  return (
+    <InboxDialog title={initial.id ? 'Edit rule' : 'New rule'} close={close} wide>
+      {confirm ? (
+        <Question cancel={() => setConfirm(false)} confirm={back}>Discard your changes?</Question>
+      ) : (
+        <>
+          <Stack as="label" gap="xs">
+            <span className="text-sm font-medium">Rule name</span>
+            <input maxLength={LIMITS.name} value={name} autoComplete="off" placeholder="Release updates"
+              className={fieldCls} onChange={e => setName(e.target.value)} />
+          </Stack>
+          <Chips<'list' | 'code'> label="Rule editor" value={mode}
+            options={[{ value: 'list', label: 'Lists' }, { value: 'code', label: 'Code' }]}
+            onChange={next => {
+              if (next === mode) return
+              if (next === 'code') setDraft(code)
+              else if (result.ok) setProgram(result.program)
+              else return
+              setMode(next)
+            }} />
+          {mode === 'code' ? <CodeEditor code={draft} change={setDraft} /> :
+            <ListEditor program={program} change={setProgram} />}
+          {result.ok ? (
+            <>
+              {needsReview(result.program) && (
+                <Hint>New matches go to your queue for review. Sending requires your approval. You can allow a limited repeat when you review a match.</Hint>
+              )}
+              <Preview letters={letters} prefs={prefs} rule={rule} />
+            </>
+          ) : (
+            <Stack gap="xs">
+              <p role="alert" className="text-sm text-error">
+                {mode === 'code' && 'Line ' + result.line + '. '}{result.message}
+              </p>
+              {mode === 'code' && <Button onClick={() => setMode('list')}>Discard code changes</Button>}
+            </Stack>
+          )}
+          <CheckRow label="Enable rule" checked={enabled} onChange={setEnabled} />
+          <Hint>Your rule, including fixed replies, is saved on this device. Leave out passwords, tokens and private links.</Hint>
+          {error && <SaveError />}
+          <Row gap="sm" justify="end">
+            <Button onClick={close}>Cancel</Button>
+            <Button variant="filled" disabled={!validName(rule.name) || !result.ok} onClick={save}>Save rule</Button>
+          </Row>
+        </>
+      )}
+    </InboxDialog>
+  )
+}
+
+export function Rules({ letters, from, close }: {
+  letters: Letter[]
+  from?: Letter
+  close(): void
+}) {
+  const { mailbox } = useAccount()
+  const { prefs, error } = useLive(mailbox)
+  const { rules, antispam } = prefs
+  const [editing, setEditing] = useState<Rule | null>(() => from ? fresh(from) : null)
+  const [removing, setRemoving] = useState<string | null>(null)
+  const setRules = (next: Rule[]) => mailbox.save(p => ({ ...p, rules: next }))
+  if (editing) return <RuleEditor initial={editing} letters={letters}
+    back={() => from ? close() : setEditing(null)} />
+  return (
+    <InboxDialog title="Inbox rules" close={close} wide>
+      <SwitchRow label="Filter suspected spam" checked={antispam}
+        hint="Move repeated messages and previews with many links to Spam. This only affects your local inbox."
+        onClick={() => mailbox.save(p => ({ ...p, antispam: !p.antispam }))} />
+      <Row gap="sm" justify="between" wrap>
+        <h3 className="font-medium">Rules on this device</h3>
+        <Button icon={Plus} variant="filled" disabled={rules.length >= LIMITS.rules}
+          onClick={() => setEditing(fresh())}>New rule</Button>
+      </Row>
+      <Hint>
+        Rules run in order. The last move wins and manual changes take priority. Editing the rules or spam filter clears pending actions and permissions.
+      </Hint>
+      {!rules.length && <Hint>Start with a sender or a phrase. Star important replies, file updates or queue a task.</Hint>}
+      {rules.map((rule, i) => {
+        const parsed = parseRule(rule.code)
+        return (
+          <Surface key={rule.id} radius="lg" pad="sm" gap="xs" tone="base">
+            <ListRow label={<LocalText>{rule.name}</LocalText>} icon={Pencil} onClick={() => setEditing(rule)}
+              description={parsed.ok ? parsed.program.actions.map(a => ACTIONS[a.kind]).join(' · ') : 'Invalid rule'} wrap />
+            <Row gap="xs" wrap>
+              <CheckRow label="Enabled" checked={rule.enabled} place="mr-auto"
+                onChange={enabled => setRules(putRule(rules, { ...rule, enabled }))} />
+              <IconButton icon={ArrowUp} label="Move rule up" disabled={!i} onClick={() => setRules(move(rules, i, -1))} />
+              <IconButton icon={ArrowDown} label="Move rule down" disabled={i === rules.length - 1}
+                onClick={() => setRules(move(rules, i, 1))} />
+              <IconButton icon={Trash2} label="Remove rule" onClick={() => setRemoving(rule.id)} />
+            </Row>
+            {removing === rule.id && <Question cancel={() => setRemoving(null)} confirm={() => {
+              if (setRules(rules.filter(r => r.id !== rule.id))) setRemoving(null)
+            }}>Discard this rule?</Question>}
+          </Surface>
+        )
+      })}
+      {error && <SaveError />}
+    </InboxDialog>
+  )
+}

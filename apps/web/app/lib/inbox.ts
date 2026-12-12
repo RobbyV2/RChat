@@ -90,6 +90,7 @@ export interface InboxAdapter {
   countReady?: () => boolean
   count?: () => number
   subscribe?: (onChange: () => void) => () => void
+  subscribeRows?: (onChange: () => void) => () => void
 }
 
 // Paging state of one source.
