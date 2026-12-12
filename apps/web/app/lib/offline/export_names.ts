@@ -15,7 +15,11 @@ function clip(value: string, suffix: string) {
 }
 
 export const portable = (value: string) => {
-  let name = value.normalize('NFC').replace(forbidden, '_').trim().replace(/^[. ]+/u, '')
+  let name = value
+    .normalize('NFC')
+    .replace(forbidden, '_')
+    .trim()
+    .replace(/^[. ]+/u, '')
   if (reserved.test(name)) name = '_' + name
   return clip(name, '')
 }
@@ -43,10 +47,18 @@ export const entryKey = (name: string) => {
     !name ||
     name.length > 1024 ||
     name !== name.normalize('NFC') ||
-    name.split('/').some(part =>
-      !part || part === '.' || part === '..' || /[. ]$/u.test(part) ||
-      reserved.test(part) || part.replace(forbidden, '') !== part || utf8.encode(part).length > 255
-    )
+    name
+      .split('/')
+      .some(
+        part =>
+          !part ||
+          part === '.' ||
+          part === '..' ||
+          /[. ]$/u.test(part) ||
+          reserved.test(part) ||
+          part.replace(forbidden, '') !== part ||
+          utf8.encode(part).length > 255
+      )
   )
     throw new Error('Unsafe archive name')
   return name.toUpperCase().normalize('NFC')

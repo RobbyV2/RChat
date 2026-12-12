@@ -1,3 +1,4 @@
+import { VIEWED_HISTORY_ENABLED } from './offline/availability'
 // The entries of the settings nav, the rows search finds in them, and which entry a request to
 // open settings lands on.
 
@@ -176,13 +177,28 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['status', 'invisible', 'online'],
       account: true,
     },
-    ...(SNIPPETS_ENABLED ? [{
-      id: 'user_snippets',
-      label: 'Snippets',
-      line: 'Save replies and insert them in a message.',
-      keywords: ['chat', 'quick replies', 'saved text'],
-      account: true,
-    }] : []),
+    ...(VIEWED_HISTORY_ENABLED
+      ? [
+          {
+            id: 'user_offline',
+            label: 'Offline storage',
+            line: 'Manage the text saved on this device.',
+            keywords: ['offline', 'storage', 'recent', 'history'],
+            account: true,
+          },
+        ]
+      : []),
+    ...(SNIPPETS_ENABLED
+      ? [
+          {
+            id: 'user_snippets',
+            label: 'Snippets',
+            line: 'Save replies and insert them in a message.',
+            keywords: ['chat', 'quick replies', 'saved text'],
+            account: true,
+          },
+        ]
+      : []),
     {
       id: 'user_typing',
       label: 'Typing indicators',

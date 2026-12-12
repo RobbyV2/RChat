@@ -179,18 +179,19 @@ export const selectionActions: Action[] = [
     'export_json',
     'Export as JSON',
     FileJson,
-  FileArchive,
     p => !p.empty,
     ({ s }) => void s.exportSelection('json')
   ),
   ...(READABLE_EXPORT_ENABLED
-    ? [on(
-        'export_archive',
-        'Export readable ZIP…',
-        FileArchive,
-        (p, { s }) => !p.empty && !s.streamer && !s.guest && !s.selectionBusy,
-        ({ acct, s }) => askArchive(acct, s.selection)
-      )]
+    ? [
+        on(
+          'export_archive',
+          'Export readable ZIP…',
+          FileArchive,
+          (p, { s }) => !p.empty && !s.streamer && !s.guest && !s.selectionBusy,
+          ({ acct, s }) => askArchive(acct, s.selection)
+        ),
+      ]
     : []),
   on(
     'select_author',

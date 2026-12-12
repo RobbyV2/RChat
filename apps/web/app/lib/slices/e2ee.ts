@@ -128,7 +128,7 @@ export interface E2eeState {
   progress: Progress | null
   holds: Record<string, Holds>
   // This browser's device for the account, once it is set up and bound to this session.
-  device: { id: string; state: 'pending' | 'active' } | null
+  device: { id: string; state: 'pending' | 'active'; shared?: boolean } | null
   // The account's devices as the directory lists them, with their names.
   own: Device[]
   // The account's record says only approved devices may read.
@@ -949,6 +949,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       }
       const bound = {
         id: device.id,
+        shared: device.shared,
         state: mine.state === 'active' ? 'active' : 'pending',
       } as const
       patch(e => ({ ...e, device: bound }))

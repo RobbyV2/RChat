@@ -1,5 +1,7 @@
 import { textPost } from '../place/text_post'
 import { onDeadline } from '../deadline_list'
+import { VIEWED_HISTORY_ENABLED } from '../offline/availability'
+import { loadViewed } from '../offline/viewed'
 import { allowsAlert } from '../notify'
 import { hostedTimerKey, messageExpiry, timerFor } from '../disappearing'
 import { FORWARD_FILES_UNSUPPORTED, FORWARD_NO_TEXT } from '../forward'
@@ -1229,22 +1231,20 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         )
           throw new Ended()
       }
-      switch (key[0]) {
-        case 'c': {
-          const rows = await live(api.channelMessages(id, page))
-          if (!visible()) throw new Ended()
-          readSlowMessages(acct, rows, offsetOf(clock))
-          return rows.filter(remember)
-        }
-        case 'd':
-          return (await live(api.dmMessages(id, page))).filter(remember)
-        default: {
-          const rows = await live(api.threadMessages(id, page))
-          if (!visible()) throw new Ended()
-          readSlowMessages(acct, rows, offsetOf(clock))
-          return rows.filter(remember)
-        }
+      const fetch = () =>
+        live(
+          key[0] === 'c'
+            ? api.channelMessages(id, page)
+            : key[0] === 'd'
+              ? api.dmMessages(id, page)
+              : api.threadMessages(id, page)
+        )
+      const rows = await (VIEWED_HISTORY_ENABLED ? loadViewed(acct, key, fetch) : fetch())
+      if (key[0] !== 'd') {
+        if (!visible()) throw new Ended()
+        readSlowMessages(acct, rows, offsetOf(clock))
       }
+      return rows.filter(remember)
     } catch (e) {
       const channel = staffViewChannel(e)
       if (channel !== null) {

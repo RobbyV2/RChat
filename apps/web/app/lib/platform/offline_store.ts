@@ -1,0 +1,53 @@
+import type { Message } from '../api/gen'
+import type { Part, Scope, Snapshot, Update } from '../offline/layout'
+import type { Retention } from '../offline/retention'
+
+export interface OfflineOwner {
+  origin: string
+  instance: string
+  username: string
+  shared: false
+  signal: AbortSignal
+}
+
+export type WindowAnchor =
+  { before: number } | { after: number } | { around: number } | { latest: true }
+
+export interface StoredScope extends Omit<Snapshot, 'rows'> {
+  server: string | null
+  ver: number
+  held: number
+  top: number
+  bytes: number
+  lastOpened: number
+  newestAt: number
+}
+
+export interface OfflineWindow {
+  rows: Message[]
+  earlier: boolean
+  later: boolean
+  gaps: [number, number][]
+}
+
+export interface OfflineStore {
+  revision(scope: Scope): Promise<number>
+  scope(scope: Scope): Promise<StoredScope | null>
+  list(after?: Scope): Promise<StoredScope[]>
+  window(scope: Scope, part: Part, anchor: WindowAnchor, limit?: number): Promise<OfflineWindow>
+  // Network responses carry the scope version observed at request time. A stale response
+  // must be fetched again. Local changes replay over a fresh snapshot on conflict.
+  apply(scope: Scope, server: string | null, update: Change): Promise<StoredScope | null>
+  trim(policy: Retention, now: number, deviceRoom: number): Promise<void>
+  remove(scope: Scope): Promise<void>
+  clear(): Promise<void>
+  close(): void
+}
+
+export type Change =
+  | {
+      event: Extract<Update, { kind: 'page' | 'changes' | 'viewed' | 'withdraw' }>
+      version: number
+      opened: number
+    }
+  | { event: Extract<Update, { kind: 'live' | 'denied' | 'gone' | 'trim' }> }

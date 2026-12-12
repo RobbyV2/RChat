@@ -13,7 +13,13 @@ export interface ReadableOrigin {
   conversation:
     | { kind: 'channel'; server: string; channel: number; thread: number | null }
     | { kind: 'dm'; dm: number; thread: number | null }
-    | { kind: 'peer'; identity: string; room: string; channel: string | null; thread: string | null }
+    | {
+        kind: 'peer'
+        identity: string
+        room: string
+        channel: string | null
+        thread: string | null
+      }
 }
 
 export type ReadableRow = Omit<ExportedMessage, 'id'> & { id: string | number }
@@ -28,14 +34,17 @@ export interface MessageChoice {
 export function readableRow(choice: MessageChoice, encrypted: boolean): ReadableRow | null {
   const { message: m, id, opened } = choice
   if (
-    !lastingMessage(m) || m.forward || m.follow ||
+    !lastingMessage(m) ||
+    m.forward ||
+    m.follow ||
     (m.kind !== 'user' && m.kind !== 'poll') ||
     (typeof id === 'string' && !encrypted) ||
     (m.e2ee && (!encrypted || m.e2ee.timer !== 0 || !opened))
-  ) return null
-  const row = exported(m.e2ee && opened
-    ? { ...m, content: opened.text, poll: opened.poll ?? null, media: null }
-    : m)
+  )
+    return null
+  const row = exported(
+    m.e2ee && opened ? { ...m, content: opened.text, poll: opened.poll ?? null, media: null } : m
+  )
   if (!row.content && !row.poll && !row.attachment) return null
   return { ...row, id, reply_to: null }
 }
@@ -95,7 +104,12 @@ export async function readableArchive(write: FileSink['write'], req: ReadableReq
     }
     await zip.add(path + '.jsonl', [bytes])
     await text(path + '.html', exportPage(req.title, folder.split('/').length, rows, n, more))
-    volumes.push({ n, count: rows.length, start: rows[0].created_at, end: rows[rows.length - 1].created_at })
+    volumes.push({
+      n,
+      count: rows.length,
+      start: rows[0].created_at,
+      end: rows[rows.length - 1].created_at,
+    })
     count += rows.length
     req.progress?.(count, omitted)
     size = 0
@@ -118,11 +132,20 @@ export async function readableArchive(write: FileSink['write'], req: ReadableReq
     lines.push(line)
     size += line.byteLength
   }
-  if (!rows.length) throw new Error('No readable messages in this selection. Check the export options.')
+  if (!rows.length)
+    throw new Error('No readable messages in this selection. Check the export options.')
   await flush(false)
-  await text(folder + '/meta.json', JSON.stringify({
-    v: 1, ...req.origin, exported_at: Math.floor(req.now / 1000), count, omitted, volumes,
-  }))
+  await text(
+    folder + '/meta.json',
+    JSON.stringify({
+      v: 1,
+      ...req.origin,
+      exported_at: Math.floor(req.now / 1000),
+      count,
+      omitted,
+      volumes,
+    })
+  )
   await text('index.html', exportIndex(req.title, folder, volumes, omitted))
   await text('README.txt', readme)
   const bytes = await zip.finish()

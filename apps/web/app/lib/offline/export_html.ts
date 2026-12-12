@@ -1,8 +1,12 @@
 import type { ReadableRow } from './readable'
 
 const esc = (s: string) =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+  s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 
 const page = (title: string, body: string) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -30,14 +34,16 @@ export const partName = (n: number) => stem(n)
 function article(m: ReadableRow) {
   const sent = iso(m.created_at)
   const name = m.author.display_name || m.author.username
-  const handle = typeof m.id === 'number' ? `<small><bdi>@${esc(m.author.username)}</bdi></small>` : ''
+  const handle =
+    typeof m.id === 'number' ? `<small><bdi>@${esc(m.author.username)}</bdi></small>` : ''
   const text = `<p dir="auto">${esc(m.content)}</p>`
   const file = m.attachment
     ? `<small>File name only · <bdi>${esc(m.attachment.filename)}</bdi></small>`
     : ''
   const poll = m.poll
-    ? `<p dir="auto">${esc(m.poll.question)}</p><ol>${m.poll.options.map(o =>
-      `<li dir="auto">${esc(o)}</li>`).join('')}</ol>`
+    ? `<p dir="auto">${esc(m.poll.question)}</p><ol>${m.poll.options
+        .map(o => `<li dir="auto">${esc(o)}</li>`)
+        .join('')}</ol>`
     : ''
   return `<article><header><strong><bdi>${esc(name)}</bdi></strong>${handle}
 <time datetime="${sent}">${sent.slice(0, 19).replace('T', ' ')} UTC</time>
@@ -52,23 +58,41 @@ export interface Volume {
   end: number
 }
 
-export function exportPage(title: string, depth: number, rows: ReadableRow[], n: number, more: boolean) {
+export function exportPage(
+  title: string,
+  depth: number,
+  rows: ReadableRow[],
+  n: number,
+  more: boolean
+) {
   const navigation = `<nav aria-label="Messages">
 <a href="${'../'.repeat(depth)}index.html">All pages</a>
 ${n > 1 ? `<a href="${stem(n - 1)}.html" rel="prev">Earlier</a>` : ''}
 ${more ? `<a href="${stem(n + 1)}.html" rel="next">Later</a>` : ''}
 </nav>`
-  return page(title, `${navigation}<h1><bdi>${esc(title)}</bdi> · Page ${n}</h1>
-${rows.map(article).join('\n')}${navigation}`)
+  return page(
+    title,
+    `${navigation}<h1><bdi>${esc(title)}</bdi> · Page ${n}</h1>
+${rows.map(article).join('\n')}${navigation}`
+  )
 }
 
 export function exportIndex(title: string, prefix: string, volumes: Volume[], omitted: number) {
-  const root = prefix.split('/').map(p => encodeURIComponent(p)).join('/')
+  const root = prefix
+    .split('/')
+    .map(p => encodeURIComponent(p))
+    .join('/')
   const count = volumes.reduce((n, v) => n + v.count, 0)
-  const links = volumes.map(v =>
-    `<li><a href="./${esc(root)}/${stem(v.n)}.html">${date(v.start)} to ${date(v.end)}</a> · ${v.count} messages</li>`
-  ).join('\n')
-  return page('RChat export', `<h1><bdi>${esc(title)}</bdi></h1>
+  const links = volumes
+    .map(
+      v =>
+        `<li><a href="./${esc(root)}/${stem(v.n)}.html">${date(v.start)} to ${date(v.end)}</a> · ${v.count} messages</li>`
+    )
+    .join('\n')
+  return page(
+    'RChat export',
+    `<h1><bdi>${esc(title)}</bdi></h1>
 <p>${count} messages · ${omitted} skipped</p>
-<p>Anyone with this file can read these messages. Times are in UTC.</p><ol>${links}</ol>`)
+<p>Anyone with this file can read these messages. Times are in UTC.</p><ol>${links}</ol>`
+  )
 }

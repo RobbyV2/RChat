@@ -11,10 +11,13 @@ import type { Message } from '../types'
 import { readableArchive, type MessageChoice, type ReadableOrigin } from './readable'
 
 function location(account: AccountSession, at: HereAt): ReadableOrigin | null {
-  const { instance, me, guest, streamer } = account.store.getState()
-  if (!instance || !me || guest || streamer || !at.list) return null
+  const { instance, me, guest, streamer, staffOpen, e2ee } = account.store.getState()
+  if (!instance || !me || guest || streamer || !at.list || e2ee.device?.shared) return null
   const base = {
-    origin: account.conn.origin, host: instance.host, instance: instance.id, username: me.username,
+    origin: account.conn.origin,
+    host: instance.host,
+    instance: instance.id,
+    username: me.username,
   }
   const t = at.target
   if (t.kind === 'peer') {
@@ -27,6 +30,7 @@ function location(account: AccountSession, at: HereAt): ReadableOrigin | null {
   }
   const v = t.kind === 'thread' ? t.place : t
   const thread = t.kind === 'thread' ? t.root : null
+  if (v.kind === 'channel' && staffOpen.includes(v.channelId)) return null
   if (v.kind === 'channel')
     return {
       ...base,
@@ -63,34 +67,50 @@ const active = new WeakSet<AccountSession>()
 
 export function archiveSelection(account: AccountSession, selection: Selection) {
   const at = hereAt(account, null)
-  if (!at?.list || at.list.scope !== selection.scope || !samePicks(selection, account.store.getState().selection))
+  if (
+    !at?.list ||
+    at.list.scope !== selection.scope ||
+    !samePicks(selection, account.store.getState().selection)
+  )
     return null
   const origin = location(account, at)
   if (!origin) return null
   const c = origin.conversation
   const peer = c.kind === 'peer'
   const history = !peer && (selection.all || !!selection.authors.size)
-  const title = c.kind === 'channel' ? '#' + c.channel + ' · ' + c.server :
-    c.kind === 'dm' ? 'Direct messages' : c.channel ? 'P2P channel' : 'P2P conversation'
+  const title =
+    c.kind === 'channel'
+      ? '#' + c.channel + ' · ' + c.server
+      : c.kind === 'dm'
+        ? 'Direct messages'
+        : c.channel
+          ? 'P2P channel'
+          : 'P2P conversation'
   const session = account.lifetime.sessionMark()
   const shown = client.shownVersion()
   const still = () => {
     const state = account.store.getState()
     if (
-      session.aborted || client.shownVersion() !== shown || client.shown() !== account ||
-      state.selectionBusy || !samePicks(selection, state.selection)
-    ) return null
+      session.aborted ||
+      client.shownVersion() !== shown ||
+      client.shown() !== account ||
+      state.selectionBusy ||
+      !samePicks(selection, state.selection)
+    )
+      return null
     const here = hereAt(account, null, at.kind)
-    if (!here?.list || here.list.scope !== selection.scope || here.identity !== at.identity) return null
+    if (!here?.list || here.list.scope !== selection.scope || here.identity !== at.identity)
+      return null
     if (JSON.stringify(location(account, here)) !== JSON.stringify(origin)) return null
     return here.list
   }
-  const pick = (id: string, m: Message) => isSelected(selection, {
-    id: peer ? id : m.id,
-    author: m.author,
-  })
-  const loaded = at.list.messages.filter(({ id, message }) =>
-    id !== at.list?.root && pick(id, message) && belongs(message, origin)
+  const pick = (id: string, m: Message) =>
+    isSelected(selection, {
+      id: peer ? id : m.id,
+      author: m.author,
+    })
+  const loaded = at.list.messages.filter(
+    ({ id, message }) => id !== at.list?.root && pick(id, message) && belongs(message, origin)
   )
   return {
     origin,
@@ -116,7 +136,7 @@ export function archiveSelection(account: AccountSession, selection: Selection) 
         client.subscribe(watch),
         at.identity?.useP2p.subscribe(watch),
       ]
-      const messages = async function*(): AsyncGenerator<MessageChoice> {
+      const messages = async function* (): AsyncGenerator<MessageChoice> {
         if (history && opts.history) {
           for await (const rows of selectedPages(account, selection, () => !!still(), signal)) {
             const list = guard()
@@ -126,9 +146,17 @@ export function archiveSelection(account: AccountSession, selection: Selection) 
               if (!belongs(m, origin)) throw new Error('A message belongs to another conversation.')
               if (Object.hasOwn(state.blocked, m.author.username)) continue
               const local = held.get(m.id)
-              const same = local?.e2ee && m.e2ee && local.e2ee.env === m.e2ee.env &&
-                local.author.username === m.author.username && local.e2ee.group === m.e2ee.group
-              yield { id: m.id, message: m, opened: opts.encrypted && same ? opened(state, local!) : undefined }
+              const same =
+                local?.e2ee &&
+                m.e2ee &&
+                local.e2ee.env === m.e2ee.env &&
+                local.author.username === m.author.username &&
+                local.e2ee.group === m.e2ee.group
+              yield {
+                id: m.id,
+                message: m,
+                opened: opts.encrypted && same ? opened(state, local!) : undefined,
+              }
             }
           }
         } else {
@@ -153,7 +181,12 @@ export function archiveSelection(account: AccountSession, selection: Selection) 
         return await saveStream(out, signal, async write => {
           guard()
           const result = await readableArchive(write, {
-            now, origin, title, encrypted: opts.encrypted, rows: messages(), progress: opts.progress,
+            now,
+            origin,
+            title,
+            encrypted: opts.encrypted,
+            rows: messages(),
+            progress: opts.progress,
           })
           guard()
           return result

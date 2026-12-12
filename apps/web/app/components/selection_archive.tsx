@@ -17,12 +17,19 @@ type Request = NonNullable<ReturnType<typeof archiveSelection>>
 export function SelectionArchive({ scope }: { scope: string }) {
   const account = useAccount()
   const [open, setOpen] = useState<{ selection: Selection; request: Request } | null>(null)
-  const allowed = useStore(s => open && !s.guest && !s.streamer && samePicks(open.selection, s.selection))
-  useEffect(() => bindArchive(account, scope, selection => {
-    const request = archiveSelection(account, selection)
-    if (request) setOpen({ selection, request })
-    else account.store.getState().setError('Open the conversation again to export these messages.')
-  }), [account, scope])
+  const allowed = useStore(
+    s => open && !s.guest && !s.streamer && samePicks(open.selection, s.selection)
+  )
+  useEffect(
+    () =>
+      bindArchive(account, scope, selection => {
+        const request = archiveSelection(account, selection)
+        if (request) setOpen({ selection, request })
+        else
+          account.store.getState().setError('Open the conversation again to export these messages.')
+      }),
+    [account, scope]
+  )
   useEffect(() => {
     if (open && (!allowed || open.selection.scope !== scope)) setOpen(null)
   }, [open, allowed, scope])
@@ -52,7 +59,8 @@ function ExportDialog({ request, close }: { request: Request; close(): void }) {
     setError(null)
     setProgress('Preparing your file…')
     const describe = (n: number, skipped: number) =>
-      n.toLocaleString() + (n === 1 ? ' message' : ' messages') +
+      n.toLocaleString() +
+      (n === 1 ? ' message' : ' messages') +
       (skipped ? ' · ' + skipped.toLocaleString() + ' skipped' : '')
     try {
       const result = await request.save({
@@ -112,14 +120,18 @@ function ExportDialog({ request, close }: { request: Request; close(): void }) {
                 disabled={busy}
                 onChange={setEncrypted}
                 label="Include encrypted messages as readable text"
-                line={c.kind === 'peer'
-                  ? 'Required for P2P. Includes messages loaded here and public identity keys.'
-                  : 'Only messages already opened on this device can be included.'}
+                line={
+                  c.kind === 'peer'
+                    ? 'Required for P2P. Includes messages loaded here and public identity keys.'
+                    : 'Only messages already opened on this device can be included.'
+                }
               />
             )}
           </>
         )}
-        <p role="status" className="text-sm text-on-surface-variant">{progress}</p>
+        <p role="status" className="text-sm text-on-surface-variant">
+          {progress}
+        </p>
         <FieldError message={error} />
         <Row gap="sm" justify="end" wrap>
           <Button onClick={stop}>{done ? 'Done' : 'Cancel'}</Button>

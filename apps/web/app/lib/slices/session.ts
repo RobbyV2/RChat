@@ -1,3 +1,5 @@
+import { VIEWED_HISTORY_ENABLED } from '../offline/availability'
+import { forgetViewed } from '../offline/viewed'
 import { restoreSlowPosts } from '../hosted_slowmode'
 import { parseRoomPath, roomPath } from '../visit/room_visits'
 import { readyIdentities, runDeletion } from '../account_deletion'
@@ -1696,6 +1698,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
 
   // Drops the timers, queues and caches of the signed-in session.
   const forgetSession = () => {
+    if (VIEWED_HISTORY_ENABLED) forgetViewed(acct)
     restoring = null
     recovering = false
     p2pGate.account(null)

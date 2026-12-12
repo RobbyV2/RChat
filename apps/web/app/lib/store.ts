@@ -1,3 +1,5 @@
+import { VIEWED_HISTORY_ENABLED } from './offline/availability'
+import { viewedHistory } from './offline/viewed'
 import { createStore } from 'zustand/vanilla'
 import { client } from './client/client'
 import { AccountSession } from './client/session'
@@ -583,6 +585,7 @@ export function createChatStore(acct: AccountSession) {
       ...e2eeHub.actions,
 
       applyWsEvent: ev => {
+        if (VIEWED_HISTORY_ENABLED) viewedHistory(acct)?.event(ev)
         forgetLocated(acct, ev)
         forgetPlaceLocations(acct, ev)
         const room = eventRoom(ev)

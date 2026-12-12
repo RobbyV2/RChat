@@ -28,8 +28,14 @@ function wait(clock: Time, ms: number, signal: AbortSignal) {
 }
 
 export function samePicks(a: Selection, b: Selection | null) {
-  return b !== null && a.scope === b.scope && a.all === b.all &&
-    a.ids === b.ids && a.authors === b.authors && a.except === b.except
+  return (
+    b !== null &&
+    a.scope === b.scope &&
+    a.all === b.all &&
+    a.ids === b.ids &&
+    a.authors === b.authors &&
+    a.except === b.except
+  )
 }
 
 // Only a hosted selection can open a history request. Never infer a DM from an unknown key.
@@ -38,12 +44,15 @@ function history(scope: string) {
   if (!match || !Number.isSafeInteger(Number(match[2]))) throw new Error('Invalid selection')
   const kind = match[1]
   const id = Number(match[2])
-  const op = kind === 'c' ? ops.channel_messages : kind === 'd' ? ops.dm_messages : ops.thread_messages
+  const op =
+    kind === 'c' ? ops.channel_messages : kind === 'd' ? ops.dm_messages : ops.thread_messages
   const matches = (row: Message) =>
-    kind === 't' ? row.thread_root_id === id :
-      row.thread_root_id === null && (kind === 'd'
-        ? row.dm_id === id && row.channel_id === null
-        : row.channel_id === id && row.dm_id === null)
+    kind === 't'
+      ? row.thread_root_id === id
+      : row.thread_root_id === null &&
+        (kind === 'd'
+          ? row.dm_id === id && row.channel_id === null
+          : row.channel_id === id && row.dm_id === null)
   return { id, op, matches }
 }
 
@@ -61,9 +70,15 @@ export async function* selectedPages(
   const check = () => {
     const s = account.store.getState()
     if (
-      signal.aborted || !username || s.guest || origin !== account.conn.origin ||
-      username !== s.me?.username || !samePicks(selection, s.selection) || !visible()
-    ) throw new Ended('The selection changed')
+      signal.aborted ||
+      !username ||
+      s.guest ||
+      origin !== account.conn.origin ||
+      username !== s.me?.username ||
+      !samePicks(selection, s.selection) ||
+      !visible()
+    )
+      throw new Ended('The selection changed')
   }
   let after = 0
   let scanned = 0
@@ -79,7 +94,11 @@ export async function* selectedPages(
         check()
         const { status, retryAfter } = refusalOf(error)
         if (status !== 429 || tries >= 5 || (retryAfter ?? 0) > 60) throw error
-        await wait(account.time, retryAfter ? retryAfter * 1000 : exportBackoff.ms * 2 ** tries, signal)
+        await wait(
+          account.time,
+          retryAfter ? retryAfter * 1000 : exportBackoff.ms * 2 ** tries,
+          signal
+        )
       }
     }
     check()

@@ -214,8 +214,10 @@ export interface Entry {
 }
 
 export type ReadAt = (start: number, end: number) => Promise<Uint8Array>
-export const blobReader = (file: Blob): ReadAt => async (start, end) =>
-  new Uint8Array(await file.slice(start, end).arrayBuffer())
+export const blobReader =
+  (file: Blob): ReadAt =>
+  async (start, end) =>
+    new Uint8Array(await file.slice(start, end).arrayBuffer())
 
 function valid(ok: boolean): asserts ok {
   if (!ok) throw new Error('Invalid archive')

@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test'
-import { readableArchive, readableRow, type MessageChoice, type ReadableOrigin } from '../offline/readable'
+import {
+  readableArchive,
+  readableRow,
+  type MessageChoice,
+  type ReadableOrigin,
+} from '../offline/readable'
 import { blobReader, entryChunks, readZip } from '../offline/zip'
 import { samePicks } from '../selection_pages'
 import { emptySelection, selectAll, toggle } from '../selection'
@@ -20,12 +25,24 @@ test('no signed material, timer, hidden quote or unknown author field reaches a 
     content: 'outer',
     author: Object.assign(user('bob'), { is_site_admin: true }),
     e2ee: {
-      group: 'group', sender_leaf: 1, epoch: 1, device: 'one', env: 'ciphertext',
-      timer: 0, expires_at: null, media: null, frank: 'frank',
+      group: 'group',
+      sender_leaf: 1,
+      epoch: 1,
+      device: 'one',
+      env: 'ciphertext',
+      timer: 0,
+      expires_at: null,
+      media: null,
+      frank: 'frank',
     },
     reply_to: {
-      id: 99, content: 'hidden quote', author: null, has_media: false,
-      deleted: false, forward: null, mention: false,
+      id: 99,
+      content: 'hidden quote',
+      author: null,
+      has_media: false,
+      deleted: false,
+      forward: null,
+      mention: false,
     },
   })
   const choice = { message, id: message.id, opened: { text: 'opened' } }
@@ -33,7 +50,7 @@ test('no signed material, timer, hidden quote or unknown author field reaches a 
   expect(readableRow(choice, false)).toBeNull()
   const row = readableRow(choice, true)
   expect(row?.content).toBe('opened')
-  expect(JSON.stringify(row)).not.toMatch(/outer|ciphertext|site_admin|frank|hidden quote|99/)
+  expect(/outer|ciphertext|site_admin|frank|hidden quote|99/.test(JSON.stringify(row))).toBe(false)
   message.e2ee!.timer = 10
   expect(readableRow(choice, true)).toBeNull()
   expect(readableRow({ id: 'event', message: msg(1) }, false)).toBeNull()
@@ -47,9 +64,18 @@ test('large selections have linked static pages and escaped names and text', asy
       yield { id: i, message: msg(i, { content: '</p>\n<script>alert("hi")</script>' }) }
     yield { id: 502, message: msg(502, { expires_at: 9000, content: 'temporary' }) }
   }
-  const result = await readableArchive(async bytes => { chunks.push(bytes.slice()) }, {
-    origin, title: '<img src=x>', rows: rows(), now: Date.UTC(2026, 1, 2), encrypted: false,
-  })
+  const result = await readableArchive(
+    async bytes => {
+      chunks.push(bytes.slice())
+    },
+    {
+      origin,
+      title: '<img src=x>',
+      rows: rows(),
+      now: Date.UTC(2026, 1, 2),
+      encrypted: false,
+    }
+  )
   expect(result.count).toBe(501)
   expect(result.omitted).toBe(1)
   const file = new Blob(chunks)
@@ -57,12 +83,15 @@ test('large selections have linked static pages and escaped names and text', asy
   const entries = await readZip(read, file.size)
   const text = async (suffix: string) => {
     const pieces: BlobPart[] = []
-    for await (const bytes of entryChunks(read, entries.find(e => e.name.endsWith(suffix))!))
+    for await (const bytes of entryChunks(
+      read,
+      entries.find(e => e.name.endsWith(suffix))!
+    ))
       pieces.push(bytes.slice())
     return new Blob(pieces).text()
   }
   const first = await text('0001.html')
-  expect(first).not.toMatch(/<script|<img/)
+  expect(/<script|<img/.test(first)).toBe(false)
   expect(first).toContain("default-src 'none'")
   expect(first).toContain('messages-0002.html')
   expect(first).toContain('&lt;script&gt;')

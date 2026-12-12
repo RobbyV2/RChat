@@ -83,6 +83,8 @@ import { canEditDisplayName } from '../lib/display_name'
 import { ColorField } from './color_field'
 import { InstanceDetails, useInstanceLabel } from './instance_badge'
 import { UserAvatar } from './user_avatar'
+import { OfflineStorage } from './offline_storage'
+import { VIEWED_HISTORY_ENABLED } from '../lib/offline/availability'
 import { SnippetSettings } from './snippets'
 import { SNIPPETS_ENABLED } from '../lib/personal/availability'
 import { AnimationsSetting } from './animations_setting'
@@ -889,6 +891,11 @@ function ChatSection() {
           <SpoilersChoice />
         </PageRow>
         <RepliesChoice />
+        {VIEWED_HISTORY_ENABLED && (
+          <PageRow id="user_offline">
+            <OfflineStorage />
+          </PageRow>
+        )}
         {SNIPPETS_ENABLED && (
           <PageRow id="user_snippets">
             <SnippetSettings />
