@@ -16,7 +16,6 @@ import { DmLock } from './e2ee/dm_lock'
 import { DmTimerButton } from './disappearing'
 import { isHosted } from '../lib/place/place'
 import { useCountdown } from '../lib/countdown'
-import { BLOCKED } from '../lib/scheduled'
 import { Dialog, fieldCls } from './ui'
 import { SITE_FILTER_NOTE } from '../lib/home'
 import { useHome } from '../lib/home_store'
@@ -27,7 +26,7 @@ import { ForwardBar, LinkClipBar, useForwardClip } from './forwards'
 import { ComposerField } from './composer_field'
 import { AttachButton, ComposerFiles, pastedFiles } from './composer_files'
 import { useCompose } from '../lib/place/use_composer'
-import type { Compose, ComposerList, CreatePollTarget, WriteTo } from '../lib/place/composer'
+import type { Compose, ComposerList, CreatePollTarget, ScheduleSelection, WriteTo } from '../lib/place/composer'
 import { CreatePollDialog } from './poll_dialog'
 import { RelayPicker } from './relay_settings'
 import type { RelayChoice } from '../lib/relays'
@@ -181,7 +180,12 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const [expiryOpen, setExpiryOpen] = useState(false)
   const [pollOpen, setPollOpen] = useState<CreatePollTarget | null>(null)
   const session = account.lifetime.sessionMark()
-  const [laterOpen, setLaterOpen] = useState<{ compose: Compose; key: string; session: AbortSignal } | null>(null)
+  const [laterOpen, setLaterOpen] = useState<{
+    compose: Compose
+    key: string
+    session: AbortSignal
+    save: ScheduleSelection
+  } | null>(null)
   const picking = laterOpen?.compose === compose && laterOpen.key === key &&
     laterOpen.session === session && !session.aborted && later.enabled && !shut
   useEffect(() => {
@@ -207,7 +211,10 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   if (shut) return <ComposerGate compose={compose} list={list} />
   if (key === null) return null
   const draft = () =>
-    compose.laterDraft({ pick: () => setLaterOpen({ compose, key, session }), busy: pollOpen !== null })
+    compose.laterDraft({
+      pick: save => setLaterOpen({ compose, key, session, save }),
+      busy: pollOpen !== null,
+    })
 
   const hidden = say.hiding && to.hidden !== null
   const insertLink = (href: string) =>
@@ -240,10 +247,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
           side={later.side}
           onClose={() => setLaterOpen(null)}
           onPick={async at => {
-            const now = draft()
-            if (session.aborted || !now || now.place !== key) return BLOCKED.changed
-            if (now.blocked) return now.blocked
-            const e = await compose.scheduleAt(at)
+            const e = await laterOpen.save(at)
             if (!e) setLaterOpen(open => open === laterOpen ? null : open)
             return e
           }}

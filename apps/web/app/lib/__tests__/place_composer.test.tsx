@@ -9,7 +9,9 @@ import {
   attachDraftText,
   hasAttachmentSlot,
   composer,
+  type Compose,
   type ComposerList,
+  type ScheduleSelection,
 } from '../place/composer'
 import { featureAt, isUnsupported } from '../place/feature'
 import { PlaceProvider } from '../place/react'
@@ -825,6 +827,31 @@ placeContract(composer, (kind, world) => {
     return main
   }
 
+  // Exercise the same draft binding a custom time receives.
+  const openCalendar = (compose: Compose): ScheduleSelection => {
+    const selections: ScheduleSelection[] = []
+    const draft = compose.laterDraft({ pick: save => selections.push(save), busy: false })
+    if (!draft) throw new Error('Missing draft')
+    if (draft.blocked) return async () => draft.blocked
+    draft.pick()
+    if (selections.length !== 1) throw new Error('Missing calendar')
+    return selections[0]
+  }
+
+  test('a custom date belongs to the selected draft even when still in the same list', async () => {
+    const main = canSchedule()
+    const { account, app } = world().ann
+    const save = openCalendar(main)
+    const drafts = { [mainKey()]: 'a different message' }
+    if (app) app.useP2p.setState({ drafts })
+    else account.store.setState({ drafts })
+    expect(await save(9000)).toBe(BLOCKED.changed)
+    expect(main.getText()).toBe('a different message')
+    const next = openCalendar(main)
+    main.setEmbeds([{ title: 'Other card' }])
+    expect(await next(9000)).toBe(BLOCKED.changed)
+  })
+
   test('saved menu actions cannot jump to a replacement destination', async () => {
     const main = canSchedule()
     const { account, app } = world().ann
@@ -850,13 +877,14 @@ placeContract(composer, (kind, world) => {
     const main = canSchedule()
     const { account, app } = world().ann
     let opened = false
+    const save = openCalendar(main)
     const draft = main.laterDraft({ pick: () => { opened = true }, busy: false })
     expect(draft?.blocked).toBeNull()
     if (app) Object.assign(app.p2pScheduled, { here: () => false })
     else account.store.setState(s => ({ settings: { ...s.settings, scheduled_messages: false } }))
     draft?.pick()
     expect(opened).toBe(false)
-    expect(await main.scheduleAt(9000)).toBe(BLOCKED.off)
+    expect(await save(9000)).toBe(BLOCKED.off)
     expect(main.getText()).toBe('see you at noon')
   })
 
@@ -877,21 +905,21 @@ placeContract(composer, (kind, world) => {
       },
     })
     write(invite)
-    await main.scheduleAt(9000)
+    await openCalendar(main)(9000)
     const stale = store.getState().confirm!
     write(invite + ' updated')
     stale.action('')
     await Promise.resolve()
     expect(warnings).toContain(BLOCKED.changed)
     expect(writes).toHaveLength(0)
-    await main.scheduleAt(10000)
+    await openCalendar(main)(10000)
     const replaced = store.getState().confirm!
-    await main.scheduleAt(11000)
+    await openCalendar(main)(11000)
     const latest = store.getState().confirm!
     replaced.action('')
     latest.action('')
     latest.action('')
-    expect(await main.scheduleAt(11000)).toBe(BLOCKED.saving)
+    expect(await openCalendar(main)(11000)).toBe(BLOCKED.saving)
     expect(writes).toEqual([11000])
     saving.resolve(null)
     await saving.promise
@@ -922,7 +950,7 @@ placeContract(composer, (kind, world) => {
     expect(later.side).toBe(hosted ? 'hosted' : 'device')
     expect(later.ops?.side).toBe(later.side)
     expect(later.notice).toBe(hosted ? `scheduled:${key}` : null)
-    expect(await main.scheduleAt(9_000)).toBeNull()
+    expect(await openCalendar(main)(9_000)).toBeNull()
     expect(calls).toEqual([
       hosted ? ['later', key, 9_000] : ['later', key, 9_000, 'see you at noon'],
     ])
@@ -996,22 +1024,22 @@ placeContract(composer, (kind, world) => {
     const first = [{ title: 'First' }]
     const next = [{ title: 'Next' }]
     here.setEmbeds(first)
-    const wait = here.scheduleAt(9_000)
+    const wait = openCalendar(here)(9_000)
     here.setEmbeds(next)
-    expect(await here.scheduleAt(9_000)).toBe(BLOCKED.saving)
+    expect(await openCalendar(here)(9_000)).toBe(BLOCKED.saving)
     await Promise.resolve()
     expect(requests).toEqual([first])
     replies.shift()!(null)
     expect(await wait).toBeNull()
     expect(here.embeds.get().held).toEqual(next)
 
-    const refused = here.scheduleAt(10_000)
+    const refused = openCalendar(here)(10_000)
     await Promise.resolve()
     replies.shift()!('Try again')
     expect(await refused).toBe('Try again')
     expect(here.embeds.get().held).toEqual(next)
 
-    const saved = here.scheduleAt(11_000)
+    const saved = openCalendar(here)(11_000)
     await Promise.resolve()
     replies.shift()!(null)
     expect(await saved).toBeNull()
@@ -1037,11 +1065,11 @@ placeContract(composer, (kind, world) => {
         return null
       },
     })
-    const request = here.scheduleAt(9000)
+    const request = openCalendar(here)(9000)
     replace()
     expect(await request).toBe(BLOCKED.changed)
     expect(saved).toBe(0)
-    expect(await here.scheduleAt(9000)).toBeNull()
+    expect(await openCalendar(here)(9000)).toBeNull()
     expect(saved).toBe(1)
     expect(clear).toBe(0)
   })
@@ -1068,7 +1096,7 @@ placeContract(composer, (kind, world) => {
       : 'Threads are turned off on this site.'
     expect(thread.gate.get().then).toEqual({ kind: 'threadsOff', line })
     expect(drawn(thread)).toContain(line)
-    expect(await thread.scheduleAt(9000)).toBe(line)
+    expect(await openCalendar(thread)(9000)).toBe(line)
     const drafts = () => ann.app?.useP2p.getState().drafts ?? ann.account.store.getState().drafts
     const before = drafts()
     expect(Object.values(before)).toContain('in the thread')

@@ -220,10 +220,13 @@ const keptTypers = (read: () => Typers) => {
   }
 }
 
+// Bound when the picker opens. It cannot be used to schedule a replacement draft.
+export type ScheduleSelection = (at: number) => Promise<string | null>
+
 // What the screen around a composer gives Send later.
 export interface LaterUi {
   // Opens the date and time picker.
-  pick: () => void
+  pick: (save: ScheduleSelection) => void
   // Something is being added to the draft that Send later cannot take.
   busy: boolean
 }
@@ -455,8 +458,6 @@ export interface Compose {
   sendKept: (seconds: number | null, relay: RelayChoice) => void
   later: Live<LaterState>
   fetchLater: () => void
-  // Schedules the draft as written for `at`; null, or why it was refused.
-  scheduleAt: (at: number) => Promise<string | null>
   // The draft as Send later reads it when one of its rows runs.
   laterDraft: (ui: LaterUi) => ComposerDraft | null
   getText: () => string
