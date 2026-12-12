@@ -1,3 +1,5 @@
+#[cfg(desktop)]
+mod capture;
 mod files;
 mod links;
 #[cfg(target_os = "linux")]
@@ -69,6 +71,8 @@ struct Shell {
     reported: Mutex<tray::Reported>,
     #[cfg(desktop)]
     update: Mutex<Option<tauri_plugin_updater::Update>>,
+    #[cfg(desktop)]
+    program_picker: Mutex<()>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -94,6 +98,8 @@ impl Shell {
             reported: Mutex::default(),
             #[cfg(desktop)]
             update: Mutex::new(None),
+            #[cfg(desktop)]
+            program_picker: Mutex::new(()),
         }
     }
 
@@ -108,8 +114,10 @@ impl Shell {
         change: impl FnOnce(&mut Settings) -> Result<T, String>,
     ) -> Result<T, String> {
         let mut current = lock(&self.settings);
-        let changed = change(&mut current)?;
-        settings::save(&self.dir, &current).map_err(|e| plain(e, "Could not save settings"))?;
+        let mut next = current.clone();
+        let changed = change(&mut next)?;
+        settings::save(&self.dir, &next).map_err(|e| plain(e, "Could not save settings"))?;
+        *current = next;
         Ok(changed)
     }
 }
@@ -615,14 +623,6 @@ mod desktop {
         pub notes: Option<String>,
     }
 
-    // Whether OBS or XSplit runs now, for streamer mode while the page follows them.
-    #[tauri::command]
-    pub async fn capture_running() -> bool {
-        tauri::async_runtime::spawn_blocking(rchat_desktop_core::capture::capture_running)
-            .await
-            .unwrap_or(false)
-    }
-
     #[tauri::command]
     pub fn autostart(app: AppHandle) -> bool {
         app.autolaunch().is_enabled().unwrap_or(false)
@@ -863,7 +863,13 @@ pub fn run() {
             screen_start,
             screen_stop,
             #[cfg(desktop)]
-            desktop::capture_running,
+            capture::capture_running,
+            #[cfg(desktop)]
+            capture::capture_programs,
+            #[cfg(desktop)]
+            capture::set_capture_programs,
+            #[cfg(desktop)]
+            capture::running_programs,
             #[cfg(desktop)]
             desktop::autostart,
             #[cfg(desktop)]

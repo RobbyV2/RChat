@@ -302,6 +302,8 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'obs',
         'xsplit',
         'screen capture',
+        'streamer mode',
+        'running programs',
       ],
       desktop: true,
     },

@@ -1,3 +1,4 @@
+use crate::capture::Programs;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -198,6 +199,7 @@ impl ServerSettings {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
+    pub capture_programs: Programs,
     pub minimize_to_tray: bool,
     pub mute_notifications: bool,
     pub auto_update: bool,
@@ -212,6 +214,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            capture_programs: Programs::default(),
             minimize_to_tray: true,
             mute_notifications: false,
             auto_update: false,
@@ -284,6 +287,7 @@ pub fn parse(raw: &str) -> Settings {
 
 fn parse_over(raw: &str, base: Settings) -> Settings {
     let Settings {
+        capture_programs,
         minimize_to_tray,
         mute_notifications,
         auto_update,
@@ -303,6 +307,7 @@ fn parse_over(raw: &str, base: Settings) -> Settings {
         pick(fields, "minimize_to_tray", minimize_to_tray)
     };
     Settings {
+        capture_programs: pick(fields, "capture_programs", capture_programs),
         minimize_to_tray,
         mute_notifications: pick(fields, "mute_notifications", mute_notifications),
         auto_update: pick(fields, "auto_update", auto_update),
@@ -319,6 +324,7 @@ fn parse_over(raw: &str, base: Settings) -> Settings {
 // opened, which would otherwise undo what the shell wrote since.
 pub fn from_page(current: &Settings, sent: Settings) -> Settings {
     let Settings {
+        capture_programs: _,
         minimize_to_tray,
         mute_notifications: _,
         auto_update,
@@ -335,6 +341,7 @@ pub fn from_page(current: &Settings, sent: Settings) -> Settings {
         resume_window: _,
     } = sent;
     Settings {
+        capture_programs: current.capture_programs.clone(),
         minimize_to_tray,
         mute_notifications: current.mute_notifications,
         auto_update,
@@ -368,6 +375,9 @@ pub fn for_page(settings: &Settings) -> Value {
         ..settings.clone()
     };
     let mut page = serde_json::to_value(blank).unwrap_or_default();
+    if let Some(fields) = page.as_object_mut() {
+        fields.remove("capture_programs");
+    }
     if let Some(server) = page.get_mut("server").and_then(Value::as_object_mut) {
         for (flag, secret) in [("database_url_set", database_url), ("extra_set", extra)] {
             server.insert(flag.into(), Value::Bool(!secret.trim().is_empty()));
@@ -418,6 +428,7 @@ mod tests {
 
     fn custom() -> Settings {
         Settings {
+            capture_programs: Programs::default(),
             minimize_to_tray: false,
             mute_notifications: true,
             auto_update: true,
@@ -457,6 +468,7 @@ mod tests {
         assert_eq!(
             Settings::default(),
             Settings {
+                capture_programs: Programs::default(),
                 minimize_to_tray: true,
                 mute_notifications: false,
                 auto_update: false,
@@ -771,6 +783,16 @@ mod tests {
         let text = saved("unchanged", &Settings::default());
         assert_eq!(json(&text), serde_json::json!({"version": 2}));
         assert_eq!(parse(&text), Settings::default());
+    }
+
+    #[test]
+    fn program_names_stay_out_of_ordinary_settings_reads_and_writes() {
+        let chosen = parse(r#"{"version":2,"capture_programs":["Recorder"]}"#);
+        assert_ne!(chosen.capture_programs, Programs::default());
+        assert_eq!(parse(&saved("capture", &chosen)), chosen);
+        assert!(for_page(&chosen).get("capture_programs").is_none());
+        assert_eq!(from_page(&chosen, Settings::default()), chosen);
+        assert_eq!(parse(r#"{"version":2,"capture_programs":["/bin/x"]}"#), Settings::default());
     }
 
     #[test]

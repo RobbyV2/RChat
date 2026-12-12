@@ -1,6 +1,14 @@
 // The Tauri shell (desktop and mobile). It defines `window.__RCHAT_DESKTOP__` before the page
 // loads; the web build never has it. Calls go through `invoke` so tests can pass a fake.
 
+import {
+  captureSelection,
+  runningChoices,
+  type CaptureSelection,
+  type ProgramName,
+  type RunningChoices,
+} from '../capture_programs'
+
 export type DesktopOs = 'windows' | 'macos' | 'linux'
 export type MobileOs = 'android' | 'ios'
 export type ShellOs = DesktopOs | MobileOs
@@ -134,8 +142,10 @@ export interface Shell {
   installUpdate: () => Promise<void>
   takeLinks: (batch?: number) => Promise<string[]>
   openExternal: (url: string) => Promise<void>
-  // Whether OBS or XSplit runs on this computer now.
   captureRunning: () => Promise<boolean>
+  capturePrograms: () => Promise<CaptureSelection>
+  setCapturePrograms: (programs: readonly ProgramName[]) => Promise<boolean>
+  runningPrograms: () => Promise<RunningChoices | null>
 }
 
 export const shellOf = (call: Invoke): Shell => ({
@@ -147,7 +157,22 @@ export const shellOf = (call: Invoke): Shell => ({
   installUpdate: () => call('update_install'),
   takeLinks: batch => call('take_deep_links', batch === undefined ? undefined : { batch }),
   openExternal: url => call('open_external', { url }),
-  captureRunning: () => call('capture_running'),
+  captureRunning: async () => {
+    const match = await call<unknown>('capture_running')
+    if (typeof match !== 'boolean') throw new Error('Could not check programs')
+    return match
+  },
+  capturePrograms: async () => {
+    const found = captureSelection.parse(await call('capture_programs'))
+    if (!found.ok) throw new Error('Could not read saved programs')
+    return found.value
+  },
+  setCapturePrograms: programs => call('set_capture_programs', { programs }),
+  runningPrograms: async () => {
+    const found = runningChoices.parse(await call('running_programs'))
+    if (!found.ok) throw new Error('Could not list programs')
+    return found.value
+  },
 })
 
 export const shell = shellOf(invoke)

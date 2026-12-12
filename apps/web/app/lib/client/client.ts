@@ -80,6 +80,7 @@ function createClient() {
     },
     theme: 'dark' as Theme,
     streamer: false,
+    streamerRevision: 0,
     avatarMode: 'pictures' as AvatarMode,
     animateMode: 'hover' as AnimateMode,
     setTheme(theme: Theme) {
@@ -88,6 +89,7 @@ function createClient() {
       for (const account of live) account.store.setState({ theme })
     },
     setStreamer(streamer: boolean) {
+      device.streamerRevision++
       device.streamer = streamer
       writeLocal(STREAMER_KEY, streamer ? '1' : '0')
       if (typeof document !== 'undefined') document.body.classList.toggle('streamer-mode', streamer)
