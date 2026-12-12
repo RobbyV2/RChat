@@ -18,6 +18,8 @@ fn main() {
         "screen_start",
         "screen_stop",
         "config_pending",
+        "take_menu_section",
+        "app_menu",
         "config_preview",
         "config_chunk",
         "config_dismiss",

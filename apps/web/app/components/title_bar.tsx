@@ -1,6 +1,9 @@
 'use client'
 
+import { Menu } from 'lucide-react'
 import { useEffect, useLayoutEffect, useState } from 'react'
+import { client } from '../lib/client/client'
+import { shell, shellError } from '../lib/platform/desktop'
 import { desktopInfo, inShell, type DesktopOs } from '../lib/platform'
 import { Inset } from './layout'
 import { WindowButton } from './controls'
@@ -48,6 +51,31 @@ function useMaximized(win: Win | null) {
     }
   }, [win])
   return maximized
+}
+
+function AppMenu({ linux }: { linux: boolean }) {
+  const open = (button: HTMLButtonElement) => {
+    void shell.appMenu(button.getBoundingClientRect()).catch(e => {
+      client.shown().store.getState().showToast(shellError(e))
+    })
+  }
+  return (
+    <Inset row pad="none" place={linux ? 'absolute inset-y-0 left-0' : 'h-full shrink-0'}>
+      <WindowButton
+        kind="bar"
+        label="App menu"
+        aria-haspopup="menu"
+        onClick={event => open(event.currentTarget)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowDown') return
+          event.preventDefault()
+          open(event.currentTarget)
+        }}
+      >
+        <Menu aria-hidden size={16} className="pointer-events-none" />
+      </WindowButton>
+    </Inset>
+  )
 }
 
 function Controls({ os, win }: { os: DesktopOs; win: Win | null }) {
@@ -122,6 +150,7 @@ export default function TitleBar() {
       data-tauri-drag-region
       className="fixed inset-x-0 top-0 z-chrome flex h-titlebar items-center bg-surface-container-lowest text-xs text-on-surface-variant select-none"
     >
+      {!mac && win && <AppMenu linux={os === 'linux'} />}
       {os === 'windows' ? (
         <Inset data-tauri-drag-region row pad="md" inset="sides" gap="sm" place="min-w-0 flex-1">
           <img src="/rchat_r.png" alt="" className="pointer-events-none size-4" />

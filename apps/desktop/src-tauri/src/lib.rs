@@ -1,6 +1,8 @@
 #[cfg(desktop)]
 mod activation;
 #[cfg(desktop)]
+mod app_menu;
+#[cfg(desktop)]
 mod capture;
 mod files;
 #[cfg(desktop)]
@@ -78,6 +80,8 @@ struct Shell {
     #[cfg(desktop)]
     documents: Mutex<activation::Documents>,
     #[cfg(desktop)]
+    menu_section: Mutex<Option<app_menu::Section>>,
+    #[cfg(desktop)]
     voice: Mutex<voice_shortcuts::CallShortcuts>,
     #[cfg(desktop)]
     streaming: Mutex<rchat_desktop_core::streaming::Streaming>,
@@ -108,6 +112,8 @@ impl Shell {
             saves: files::Saves::default(),
             #[cfg(desktop)]
             documents: Mutex::default(),
+            #[cfg(desktop)]
+            menu_section: Mutex::default(),
             #[cfg(desktop)]
             voice: Mutex::default(),
             #[cfg(desktop)]
@@ -838,6 +844,10 @@ pub fn run() {
             #[cfg(desktop)]
             activation::config_pending,
             #[cfg(desktop)]
+            app_menu::take_menu_section,
+            #[cfg(any(windows, target_os = "linux"))]
+            app_menu::app_menu,
+            #[cfg(desktop)]
             activation::config_preview,
             #[cfg(desktop)]
             activation::config_chunk,
@@ -935,6 +945,7 @@ pub fn run() {
             smoke::own_server(&handle);
             #[cfg(desktop)]
             {
+                app_menu::init(&handle)?;
                 let tray = desktop::tray_now_or_later(&handle);
                 let plan = desktop::plan(&handle, tray);
                 if plan.webview {

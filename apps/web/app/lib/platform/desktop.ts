@@ -142,6 +142,7 @@ export interface Shell {
   settings: () => Promise<ShellSettings>
   // Only close behavior and update preferences belong to this command.
   setSettings: (next: ShellSettings) => Promise<void>
+  appMenu: (at: Pick<DOMRect, 'left' | 'bottom'>) => Promise<void>
   trayPreferences: () => Promise<TrayPreferences>
   muteNotifications: (on: boolean) => Promise<void>
   autostart: () => Promise<boolean>
@@ -160,6 +161,10 @@ export interface Shell {
 export const shellOf = (call: Invoke): Shell => ({
   settings: () => call('desktop_settings'),
   setSettings: settings => call('set_desktop_settings', { settings }),
+  appMenu: ({ left, bottom }) => call('app_menu', {
+    x: Math.max(0, Math.round(left)),
+    y: Math.max(0, Math.round(bottom)),
+  }),
   trayPreferences: () => call('tray_preferences'),
   muteNotifications: on => call('set_mute_notifications', { on }),
   autostart: () => call('autostart'),
@@ -188,6 +193,32 @@ export const shellOf = (call: Invoke): Shell => ({
 })
 
 export const shell = shellOf(invoke)
+
+type MenuSection = 'desktop' | 'sync' | 'information'
+
+// Drain the native choice after subscribing. No menu event payload can open a dialog.
+export function watchMenuSections(
+  open: (section: MenuSection) => void,
+  register = listen,
+  call = invoke
+) {
+  let live = true
+  let pending = Promise.resolve()
+  const read = () => {
+    pending = pending.then(async () => {
+      if (!live) return
+      const section = await call('take_menu_section')
+      if (live && (section === 'desktop' || section === 'sync' || section === 'information'))
+        open(section)
+    }).catch(() => {})
+  }
+  const off = register('menu-section', read)
+  void off.then(read, () => {})
+  return () => {
+    live = false
+    void off.then(stop => stop(), () => {})
+  }
+}
 
 // Subscribe first, then hydrate. A fast startup check can finish before listeners attach.
 // Both IPC results and events carry a monotonic revision, including progress reports.

@@ -7,7 +7,7 @@ import type { AccountSession } from '../lib/client/session'
 import { readIntent, deliverReturn } from '../lib/sso'
 import { deepLinkTarget, confirmGate, openDeepLink, type LinkEnv } from '../lib/deep_links'
 import { inShell, mobileOs } from '../lib/platform'
-import { desktopInfo, listen, shell, watchUpdates } from '../lib/platform/desktop'
+import { desktopInfo, listen, shell, watchMenuSections, watchUpdates } from '../lib/platform/desktop'
 import { watchConfigFile } from '../lib/platform/desktop_files'
 import { Button } from './controls'
 import { Row, Stack } from './layout'
@@ -132,13 +132,22 @@ export default function DesktopBridge() {
         page.openDialog({ kind: 'settings', section: 'sync' })
       }
     })
+    const offMenu = desktopInfo() && watchMenuSections(section => {
+      const page = client.shown().store.getState()
+      // A native menu can still be reached while a confirmation or unsaved form is open.
+      if (page.activeDialog || pending) {
+        page.showToast('Close the current dialog before opening another section.')
+        return
+      }
+      page.openDialog({ kind: 'settings', section })
+    })
     let announced: string | undefined
     const offUpdate = desktopInfo() && watchUpdates(state => {
       if (state.phase !== 'available' || state.error || announced === state.offer.version) return
       announced = state.offer.version
       const page = client.shown().store.getState()
       if (page.activeDialog?.kind !== 'settings')
-        page.showToast(`Version ${announced} is available. Download it in Settings.`)
+        page.showToast(`Version ${announced} is available. Go to Settings → Desktop app to download it.`)
     }, () => {})
     return () => {
       live = false
@@ -148,6 +157,7 @@ export default function DesktopBridge() {
         () => {}
       )
       offUpdate?.()
+      offMenu?.()
       offFile?.()
     }
   }, [])

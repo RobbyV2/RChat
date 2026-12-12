@@ -30,6 +30,7 @@
     "allow-open-external",
     "allow-take-deep-links",
     "allow-config-pending",
+    "allow-take-menu-section",
     "allow-config-preview",
     "allow-config-chunk",
     "allow-config-dismiss",

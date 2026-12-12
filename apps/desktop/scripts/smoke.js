@@ -125,8 +125,10 @@
         bar
       )
     })
-    if (info.os !== 'macos')
+    if (info.os !== 'macos') {
       await wait('window buttons', () => titleBar.querySelector('button[aria-label="Close"]'))
+      await wait('application menu', () => titleBar.querySelector('button[aria-label="App menu"]'))
+    }
 
     const settings = await wait('chat settings button', settingsButton)
 
