@@ -25,6 +25,7 @@ members = [
   "crates/perms",
   "crates/picture-wasm",
   "crates/place",
+  "crates/placement",
   "crates/pow",
   "crates/pow-wasm",
   "crates/profanity",

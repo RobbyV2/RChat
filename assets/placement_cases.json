@@ -1,0 +1,66 @@
+[
+  {
+    "class": "attachment",
+    "p2p": false,
+    "level": "plain",
+    "wanted": null,
+    "store": "instance",
+    "key": null
+  },
+  {
+    "class": "attachment",
+    "p2p": true,
+    "level": "plain",
+    "wanted": null,
+    "store": "peers",
+    "key": null
+  },
+  {
+    "class": "attachment",
+    "p2p": true,
+    "level": "plain",
+    "wanted": "ipfs",
+    "store": "ipfs",
+    "key": "envelope"
+  },
+  {
+    "class": "attachment",
+    "p2p": false,
+    "level": "sealed",
+    "wanted": "ipfs",
+    "store": "ipfs",
+    "key": "instance"
+  },
+  {
+    "class": "voice_message",
+    "p2p": false,
+    "level": "end_to_end",
+    "wanted": "own",
+    "store": "own",
+    "key": "envelope"
+  },
+  {
+    "class": "member_picture",
+    "p2p": true,
+    "level": "sealed",
+    "wanted": "own",
+    "store": "own",
+    "key": "envelope"
+  },
+  {
+    "class": "backup",
+    "p2p": false,
+    "level": "plain",
+    "wanted": "ipfs",
+    "store": "ipfs",
+    "key": "instance"
+  },
+  {
+    "class": "client_build",
+    "p2p": false,
+    "level": "plain",
+    "wanted": null,
+    "store": "ipfs",
+    "key": null
+  }
+]
