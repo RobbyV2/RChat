@@ -339,7 +339,7 @@ select :is(option, optgroup) {
   background-color: var(--app-field-surface);
 }
 
-select option:checked {
+select option:enabled:checked {
   color: HighlightText;
   background-color: Highlight;
 }

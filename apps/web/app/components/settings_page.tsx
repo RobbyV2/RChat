@@ -197,7 +197,7 @@ function SettingsSearch({
             }}
             placeholder="Search settings"
             aria-label="Search settings"
-            className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:h-9 md:text-sm [&::-webkit-search-cancel-button]:hidden"
+            className="app-target h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:h-9 md:text-sm [&::-webkit-search-cancel-button]:hidden"
           />
           {query !== '' ? (
             <IconButton

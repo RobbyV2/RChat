@@ -553,7 +553,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
             aria-label="Search or run a command"
             placeholder="Search, or type > for commands"
             data-palette-input
-            className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant"
+            className="app-target h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant"
           />
         </Row>
       </Inset>

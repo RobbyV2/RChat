@@ -119,7 +119,7 @@ export const measure = (page: Page) =>
           bottom: neg(cs.marginBottom),
         },
       })
-      if (coarse && el instanceof HTMLElement && el.matches('.app-target')) {
+      if (coarse && el instanceof HTMLElement && el.matches('.app-target:not(input, textarea, select)')) {
         audit.push({
           label,
           surface: false,
@@ -156,7 +156,7 @@ export const measure = (page: Page) =>
             placeholder,
             option: choice ? { ink: choice.ink, paper: choice.paper } : undefined,
             select: select ? { opaque, scheme: cs.colorScheme, expected } : undefined,
-            touch: coarse && (select || el.matches('.app-field, .edge-outline, .edge-error'))
+            touch: coarse && (select || el.matches('.app-target, .app-field, .edge-outline, .edge-error'))
               ? { width: el.offsetWidth, height: el.offsetHeight, font: parseFloat(cs.fontSize) }
               : undefined,
           },

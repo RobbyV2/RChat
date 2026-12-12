@@ -309,6 +309,15 @@ try {
     const active = list.getByRole('option', { selected: true })
     await field.waitFor()
     assert(await field.evaluate(node => node === document.activeElement))
+    if (viewport === PHONE) {
+      await page.evaluate(() => document.documentElement.style.setProperty('--app-zoom', '0.8'))
+      const { audit } = await measure(page)
+      const search = audit.filter(node => node.field && node.label.startsWith('input[combobox]'))
+      assert.equal(search.length, 1)
+      assert(search[0].field?.touch)
+      assert.deepEqual(auditIssues(search).map(describeAudit), [])
+      await page.evaluate(() => document.documentElement.style.removeProperty('--app-zoom'))
+    }
     await field.fill('appearance')
     assert.equal(await page.locator('[role=listbox][aria-label="Search results"]').count(), 1)
     assert.equal(await list.getAttribute('id'), await field.getAttribute('aria-controls'))
