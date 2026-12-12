@@ -1,57 +1,87 @@
-import { useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { EmojiPicker } from '../../../components/emoji_picker'
-import { Button } from '../../../components/controls'
+import { Composer } from '../../../components/composer'
+import { ContextMenu } from '../../../components/context_menu'
+import type { ScheduleReq } from '../../api'
 import { client } from '../../client/client'
-import type { PickerTab } from '../../display'
-import { openGifLibrary } from '../../gif_library'
+import { P2pProvider } from '../../client/p2p_react'
+import { AccountProvider } from '../../client/react'
+import { withLocal } from '../../e2ee/dm_mode'
+import { loadPermissionRules } from '../../perms_load'
+import { HostedDm } from '../../place/place'
+import { PlaceProvider } from '../../place/react'
+import type { DmSummary, ScheduledMessage } from '../../types'
+import { reader } from './reader'
 
+// Use real draft storage, file selection, attachment cards, schedule submission
+// and menu ownership. The only delivery endpoints are these local recorders.
+await loadPermissionRules()
 const account = client.shown()
-account.store.setState({ guest: false, me: { username: 'reader', servers: [] } as never })
-const library = openGifLibrary(account, null)!
+const other = { ...reader, username: 'bob', display_name: 'Bob' }
+const dm: DmSummary = {
+  id: 2, other, is_self: false, friend: true, closed: false,
+  last_message_at: null, last_message_id: null,
+  seal: { on: false, forced: false, own: false, server_forced: false },
+}
+const place = HostedDm.open(account, dm.id)
 const asked: string[] = []
+const evidence = document.body.dataset
 const page = async (q: string) => {
   asked.push(q)
-  document.body.dataset.queries = JSON.stringify(asked)
+  evidence.queries = JSON.stringify(asked)
   return { items: [], next: null }
 }
 Object.assign(account.api, {
   searchGifs: page,
   trendingGifs: () => page(''),
+  uploadMedia: async (file: File) => {
+    evidence.uploaded = JSON.stringify([file.name, file.type, file.size])
+    return { id: 'media' }
+  },
+  createScheduled: async (req: ScheduleReq): Promise<ScheduledMessage> => {
+    evidence.scheduled = JSON.stringify(req)
+    return {
+      id: 3, scope: 'd2', channel_id: null, dm_id: dm.id, thread_root_id: null,
+      reply_to: null, mention_reply: true, content: req.content, poll: null,
+      at: req.at, next_at: req.at, status: 'waiting', error: null, place: null,
+      created_at: 1, updated_at: 1,
+      media: req.media_id
+        ? { id: req.media_id, filename: 'animation.gif', spoiler: !!req.media_spoiler, alt: null }
+        : null,
+    }
+  },
 })
+account.store.setState(s => ({
+  guest: false, me: reader, dms: [dm], view: { kind: 'dm', dmId: dm.id },
+  settings: {
+    ...s.settings, asset_uploads: true, p2p_attachments: false, scheduled_messages: true,
+    gifs: new URLSearchParams(location.search).has('online'),
+  },
+  noteTyping: () => {},
+  loadScheduled: async () => {},
+  sendMessage: (text: string) => { evidence.sent = text },
+}))
 
-function Fixture() {
-  const trigger = useRef<HTMLButtonElement>(null)
-  const [tab, setTab] = useState<PickerTab | null>(null)
-  const [file, setFile] = useState('')
-  return (
-    <>
-      <Button ref={trigger} onClick={() => setTab('gifs')}>Open GIFs</Button>
-      <output>{file}</output>
-      {tab && (
-        <EmojiPicker
-          anchor={trigger.current}
-          tabs={{
-            selected: tab,
-            select: setTab,
-            local: {
-              library,
-              canAttach: true,
-              attach: async (id, live) => {
-                const picked = await library.attachment(id)
-                if (!live()) return false
-                setFile(picked.name)
-                await library.used(id)
-                return true
-              },
-            },
-            online: { instant: false, pick: url => { setFile(url); return true } },
-          }}
-          onClose={() => setTab(null)}
-          onPick={() => {}}
-        />
-      )}
-    </>
-  )
+const controls = {
+  replace: (text: string) => account.store.getState().setDraft('d2', text),
+  scheduling: (on: boolean) => account.store.setState(s => ({
+    settings: { ...s.settings, scheduled_messages: on },
+  })),
+  encrypt: () => account.store.setState(s => ({
+    e2ee: { ...s.e2ee, modes: withLocal(s.e2ee.modes, dm.id, { encrypt: true, ever: true }) },
+  })),
 }
-createRoot(document.body.appendChild(document.createElement('main'))).render(<Fixture />)
+declare global {
+  interface Window { composerFixture: typeof controls }
+}
+window.composerFixture = controls
+
+createRoot(document.body.appendChild(document.createElement('main'))).render(
+  <AccountProvider session={account}>
+    <P2pProvider identity={null}>
+      <PlaceProvider place={place}>
+        <Composer />
+        <ContextMenu />
+      </PlaceProvider>
+    </P2pProvider>
+  </AccountProvider>
+)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright-core'
+import { chromium, type Locator } from 'playwright-core'
 
 const entry = fileURLToPath(
   new URL('../apps/web/app/lib/__tests__/browser/gif_picker.tsx', import.meta.url)
@@ -30,6 +30,10 @@ try {
     page.on('pageerror', error => errors.push(error))
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
+      if (url.origin !== 'https://picker.test') {
+        requests.push(url.origin)
+        return route.abort()
+      }
       if (url.pathname === '/')
         return route.fulfill({
           contentType: 'text/html',
@@ -37,24 +41,70 @@ try {
         })
       if (url.pathname === '/fixture.js')
         return route.fulfill({ contentType: 'application/javascript', body: js })
+      if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
+        return route.fulfill({
+          path: fileURLToPath(new URL('../apps/web/public' + url.pathname, import.meta.url)),
+          contentType: url.pathname.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',
+        })
       requests.push(url.href)
       return route.abort()
     })
     await page.goto('https://picker.test/')
     const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
     const queries = () => page.locator('body').getAttribute('data-queries')
-    await click('Open GIFs')
+    const field = page.locator('[data-composer=hosted]')
+    const calendar = page.locator('[data-send-later]')
+    const picker = page.locator('[data-expression-picker]')
+    const send = page.locator('[data-send-button]')
+    const menu = page.getByRole('menu')
+    const emoji = page.getByLabel('Search emoji', { exact: true })
     const search = page.getByRole('searchbox', { name: 'Search my GIFs' })
+    const file = page.locator('[data-pending-file]')
+    const time = page.locator('[data-send-later-time]')
+    const exit = async (el: Locator) => {
+      await page.keyboard.press('Escape')
+      await el.waitFor({ state: 'hidden' })
+    }
+    const secondary = async (button: Locator, opened: Locator) => {
+      if (!hasTouch) {
+        await button.click({ button: 'right' })
+        return opened.waitFor()
+      }
+      await button.scrollIntoViewIfNeeded()
+      const box = await button.boundingBox()
+      assert.ok(box)
+      const touch = await page.context().newCDPSession(page)
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+      })
+      try {
+        await opened.waitFor()
+      } finally {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await touch.detach()
+      }
+    }
+    await field.waitFor()
+    assert.equal(await picker.count(), 1)
+    assert.equal(await picker.getAttribute('data-expression-picker'), 'gifs')
+    await calendar.click()
+    await menu.getByText('Type a message first').first().waitFor()
+    assert.equal(await calendar.getAttribute('aria-expanded'), 'true')
+    assert.equal(await menu.getByRole('menuitem', { disabled: true }).count(), 4)
+    await exit(menu)
+    await click('GIFs')
     const afterSave = hasTouch ? page.getByRole('button', { name: 'Import GIFs' }) : search
     await search.waitFor()
     if (hasTouch) assert.equal(await search.evaluate(el => el === document.activeElement), false)
-    await page.locator('input[type=file]').setInputFiles([
+    assert.equal(await page.getByRole('button', { name: 'Online' }).count(), 0)
+    await page.locator('input[type=file][accept*="image/gif"]').setInputFiles([
       { name: 'Private-dance.gif', mimeType: 'image/gif', buffer: gif },
       { name: 'duplicate.gif', mimeType: 'image/gif', buffer: gif },
       { name: 'bad.gif', mimeType: 'image/gif', buffer: Buffer.from('no') },
     ])
     await page.getByText('Imported 1 GIF. 1 already in My GIFs. Skipped 1.').waitFor()
-    assert.equal(await page.locator('output').textContent(), '')
+    assert.equal(await file.count(), 0)
     await search.fill('private')
     await click('Manage Private dance')
     await page.getByRole('switch', { name: 'Favorite' }).click()
@@ -65,10 +115,56 @@ try {
     await click('Show all GIFs')
     await page.getByRole('radio', { name: 'Favorites' }).click()
     await click('Attach Hello')
-    await page.getByText('animation.gif', { exact: true }).waitFor()
+    await file.getByText('animation.gif', { exact: true }).waitFor()
+    assert.equal(await field.inputValue(), '')
+    assert.equal(await picker.getAttribute('data-expression-picker'), 'emoji')
     assert.equal(await queries(), null)
-    await page.reload()
-    await click('Open GIFs')
+    await secondary(picker, search)
+    await page.getByText('Remove a file from the draft to attach a GIF.').waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Attach Hello' }).isDisabled(), true)
+    await exit(search)
+    await field.fill('See you soon')
+    await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 7))
+    await click('Emoji')
+    await emoji.waitFor()
+    await emoji.fill('grinning face')
+    await page.locator('[data-cell]').filter({ hasText: '😀' }).first().click()
+    assert.equal(await field.inputValue(), 'See 😀 soon')
+    await secondary(send, menu)
+    await exit(menu)
+    assert.equal(await page.locator('body').getAttribute('data-sent'), null)
+    assert.equal(await page.locator('body').getAttribute('data-uploaded'), null)
+    await field.press('Control+Shift+Enter')
+    await menu.getByText('Pick a date and time').click()
+    await time.waitFor()
+    await page.evaluate(() => window.composerFixture.replace('New text'))
+    await click('Schedule')
+    await page.getByText('The draft or conversation changed. Open Send later again.').waitFor()
+    await click('Cancel')
+    assert.equal(await page.locator('body').getAttribute('data-scheduled'), null)
+    await calendar.press('ArrowDown')
+    await menu.getByText('In 1 hour', { exact: true }).click()
+    await page.locator('[data-scheduled-chip]').waitFor()
+    const result = await page.evaluate(() => ({ ...document.body.dataset }))
+    assert.equal(result.sent, undefined)
+    assert.deepEqual(JSON.parse(result.uploaded!), ['animation.gif', 'image/gif', gif.length])
+    const scheduled = JSON.parse(result.scheduled!)
+    assert.equal(scheduled.dm_id, 2)
+    assert.equal(scheduled.content, 'New text')
+    assert.equal(scheduled.media_id, 'media')
+    assert.equal(result.scheduled!.includes('Hello'), false)
+    assert.equal(await file.count(), 0)
+    assert.equal(await field.inputValue(), '')
+    await page.evaluate(() => window.composerFixture.scheduling(false))
+    await calendar.waitFor({ state: 'hidden' })
+    await page.locator('[data-scheduled-chip]').waitFor()
+    await page.evaluate(() => window.composerFixture.scheduling(true))
+    await calendar.waitFor()
+    await page.evaluate(() => window.composerFixture.encrypt())
+    await calendar.waitFor({ state: 'hidden' })
+    assert.equal(await queries(), null)
+    await page.goto('https://picker.test/?online')
+    await click('GIFs')
     await page.getByRole('radio', { name: 'Recent' }).click()
     await page.getByRole('button', { name: 'Attach Hello' }).waitFor()
     await search.fill('private phrase')
