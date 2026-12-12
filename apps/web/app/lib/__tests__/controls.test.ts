@@ -282,6 +282,9 @@ describe('placement', () => {
       'inline-flex look absolute top-2 right-2'
     )
     expect(placed('flex', 'look', 'md:hidden')).toBe('flex look md:hidden')
+    const hidden = placed('flex', sideRowButtonLook('plain'), 'hidden md:flex')
+    expect(classes(hidden)).not.toContain('flex')
+    has(hidden, 'hidden', 'md:flex')
   })
 
   test('a look takes any class but spacing, flow and arbitrary values', () => {
@@ -386,7 +389,8 @@ describe('edges', () => {
 
   test('outlined chips and fields draw their outline as an edge', () => {
     has(chipLook(false), 'edge-outline')
-    has(fieldLook, 'edge-outline', 'focus:edge-primary')
+    has(fieldLook, 'app-field', 'edge-outline', 'focus:edge-primary')
+    expect(classes(fieldLook)).not.toContain('bg-transparent')
     has(fieldEdge(true), 'edge-error')
     expect(classes(fieldLook)).not.toContain('border')
   })

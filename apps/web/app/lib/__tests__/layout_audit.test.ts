@@ -141,6 +141,20 @@ test('a touch field has room to tap and read without zooming', () => {
     expect(issues.map(i => i.kind)).toEqual(['field-touch'])
 })
 
+test('a readable select face does not hide a white-on-white option or placeholder', () => {
+  const issues = auditIssues([node({
+    label: 'field',
+    field: {
+      ink: [240, 240, 240],
+      paper: [24, 24, 24],
+      placeholder: [65, 65, 65],
+      option: { ink: [250, 250, 250], paper: [255, 255, 255] },
+    },
+  })])
+  expect(issues.map(issue => issue.label)).toEqual(['field placeholder', 'field option'])
+  expect(issues.every(issue => issue.kind === 'field-contrast')).toBe(true)
+})
+
 test('a control needs a full hit box in both dimensions even when text zoom is low', () => {
   const target = (width: number, height: number) => auditIssues([node({ target: { width, height } })])
   expect(target(44, 44)).toEqual([])

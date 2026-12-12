@@ -34,6 +34,13 @@ export const measure = (page: Page) =>
       const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data
       return [r, g, b]
     }
+    const inkOnPaper = (style: CSSStyleDeclaration) => {
+      const fill = style.getPropertyValue('-webkit-text-fill-color')
+      pixel.globalAlpha = style.opacity ? Number(style.opacity) : 1
+      paint(fill && fill !== 'currentcolor' ? fill : style.color)
+      pixel.globalAlpha = 1
+      return readPixel()
+    }
     const fieldColors = (el: Element, style: CSSStyleDeclaration) => {
       pixel.clearRect(0, 0, 1, 1)
       paint(style.backgroundColor)
@@ -45,28 +52,25 @@ export const measure = (page: Page) =>
         pixel.globalCompositeOperation = 'source-over'
       }
       const paper = readPixel()
-      paint(style.color)
-      return { ink: readPixel(), paper, opaque }
+      const pixels = pixel.getImageData(0, 0, 1, 1)
+      const ink = inkOnPaper(style)
+      let placeholder
+      if (el.matches('input[placeholder], textarea[placeholder]')) {
+        pixel.putImageData(pixels, 0, 0)
+        placeholder = inkOnPaper(getComputedStyle(el, '::placeholder'))
+      }
+      return { ink, paper, placeholder, opaque }
     }
     const ownText = (el: Element) =>
-      [...el.childNodes]
-        .filter(n => n.nodeType === 3)
-        .map(n => (n.textContent ?? '').trim())
-        .join(' ')
-        .trim()
+      !el.matches('textarea, select, option, optgroup') &&
+      [...el.childNodes].some(n => n.nodeType === 3 && !!n.textContent?.trim())
+    // Labels leave the browser and may end up in logs. Use the DOM position and
+    // structural markers, never titles, field contents or an ancestor's innerText.
     const describe = (el: Element) => {
       const tag = el.tagName.toLowerCase()
       const role = el.getAttribute('role')
-      const name =
-        el.getAttribute('aria-label') ||
-        el.getAttribute('title') ||
-        el.getAttribute('placeholder') ||
-        ''
-      const t = ((el as HTMLElement).innerText || el.textContent || '')
-        .trim()
-        .replace(/\s+/g, ' ')
-        .slice(0, 30)
-      return `${tag}${role ? `[${role}]` : ''}${name ? `(${name.slice(0, 40)})` : ''}${t ? ` "${t}"` : ''}`
+      const mark = el.getAttributeNames().find(name => name.startsWith('data-'))
+      return `${tag}${role ? `[${role}]` : ''}${mark ? `[${mark}]` : ''} #${ids.get(el) ?? layout.length}`
     }
     const visible = (el: Element) =>
       el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
@@ -117,7 +121,7 @@ export const measure = (page: Page) =>
       })
       if (coarse && el instanceof HTMLElement && el.matches('.app-target')) {
         audit.push({
-          label: el.tagName.toLowerCase() + ' #' + layout.length,
+          label,
           surface: false,
           padding: { top: 0, right: 0, bottom: 0, left: 0 },
           gap: null,
@@ -132,14 +136,16 @@ export const measure = (page: Page) =>
             ['text', 'number', 'password', 'email', 'search', 'url', 'tel', 'date', 'time', 'datetime-local'].includes(el.type))) &&
         !el.matches(':disabled')
       ) {
-        const { ink, paper, opaque } = fieldColors(el, cs)
+        const { ink, paper, opaque, placeholder } = fieldColors(el, cs)
         const select = el instanceof HTMLSelectElement
+        const option = select ? el.querySelector('option:enabled:not(:checked)') : null
+        const choice = option && fieldColors(option, getComputedStyle(option))
         const expected =
           document.documentElement.dataset.theme === 'light' && !el.closest('.stage')
             ? 'light'
             : 'dark'
         audit.push({
-          label: el.tagName.toLowerCase() + ' #' + layout.length,
+          label,
           surface: false,
           padding: { top: 0, right: 0, bottom: 0, left: 0 },
           gap: null,
@@ -147,8 +153,10 @@ export const measure = (page: Page) =>
           field: {
             ink,
             paper,
+            placeholder,
+            option: choice ? { ink: choice.ink, paper: choice.paper } : undefined,
             select: select ? { opaque, scheme: cs.colorScheme, expected } : undefined,
-            touch: coarse && (select || el.matches('.edge-outline, .edge-error'))
+            touch: coarse && (select || el.matches('.app-field, .edge-outline, .edge-error'))
               ? { width: el.offsetWidth, height: el.offsetHeight, font: parseFloat(cs.fontSize) }
               : undefined,
           },

@@ -248,7 +248,7 @@ const BUTTON_SIZE: Record<ButtonSize, string> = {
 // A text field, a select or a text area: its shape, 44 px high on a coarse pointer, and its edge,
 // in the error color while what it holds is wrong.
 export const fieldShapeLook =
-  'min-w-0 flex-1 rounded-xl bg-transparent px-3 py-2 text-base outline-none placeholder:text-on-surface-variant md:text-sm pointer-coarse:min-h-11'
+  'app-field min-w-0 flex-1 rounded-xl px-3 py-2 text-base outline-none md:text-sm'
 export const fieldEdge = (wrong: boolean) =>
   wrong ? 'edge-error' : 'edge-outline focus:edge-primary'
 export const fieldLook = `${fieldShapeLook} ${fieldEdge(false)}`
@@ -337,7 +337,7 @@ export const rowLook = (tone: RowTone, variant: RowVariant = 'plain') =>
 
 // A row of the channel sidebar (a channel, a voice channel, a link): inset from the sidebar's sides.
 const sideRowLook =
-  'app-target mx-2 flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm'
+  'app-target mx-2 min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm'
 
 // The text field of a composer: it grows with its lines up to a height, inside the composer's
 // own frame.

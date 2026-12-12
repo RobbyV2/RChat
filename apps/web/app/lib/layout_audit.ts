@@ -37,6 +37,8 @@ export interface AuditNode {
   field?: {
     ink: Rgb
     paper: Rgb
+    placeholder?: Rgb
+    option?: { ink: Rgb; paper: Rgb }
     // A transparent native select can paint a face the computed style doesn't describe.
     select?: { opaque: boolean; scheme: string; expected: 'dark' | 'light' }
     touch?: { width: number; height: number; font: number }
@@ -87,9 +89,14 @@ export function auditIssues(nodes: AuditNode[], tolerance = 0.5): AuditIssue[] {
     if (n.target && (n.target.width < 44 || n.target.height < 44))
       out.push({ kind: 'control-touch', label: n.label, ...n.target })
     if (n.field) {
-      const { ink, paper, select, touch } = n.field
-      const ratio = contrast(ink, paper)
-      if (ratio < 4.5) out.push({ kind: 'field-contrast', label: n.label, ratio })
+      const { ink, paper, select, touch, placeholder, option } = n.field
+      const readable = (label: string, text: Rgb, background: Rgb) => {
+        const ratio = contrast(text, background)
+        if (ratio < 4.5) out.push({ kind: 'field-contrast', label, ratio })
+      }
+      readable(n.label, ink, paper)
+      if (placeholder) readable(n.label + ' placeholder', placeholder, paper)
+      if (option) readable(n.label + ' option', option.ink, option.paper)
       if (select && (!select.opaque || select.scheme !== select.expected))
         out.push({ kind: 'select-surface', label: n.label, ...select })
       if (touch && (touch.width < 44 || touch.height < 44 || touch.font < 16))

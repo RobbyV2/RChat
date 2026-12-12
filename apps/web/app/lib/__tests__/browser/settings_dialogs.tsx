@@ -7,8 +7,10 @@ import WebhooksDialog from '../../../components/webhooks_dialog'
 import AuditLogDialog from '../../../components/audit_log'
 import { MotionHost } from '../../../components/motion_host'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
-import { Dialog, Sheet } from '../../../components/ui'
+import { Dialog, Sheet, smallFieldCls } from '../../../components/ui'
 import { Button, RadioRow } from '../../../components/controls'
+import { NameArea, NameInput, NameSelect } from '../../../components/name'
+import { Stack, Surface } from '../../../components/layout'
 import { client } from '../../client/client'
 import { AccountProvider } from '../../client/react'
 import type { ServerView } from '../../p2p/server'
@@ -236,6 +238,31 @@ const openP2p = () => {
 if (scene === 'p2p') openP2p()
 Object.assign(window, { fixture: { shown, identity, openP2p } })
 
+function Fields() {
+  const options = (
+    <>
+      <option>Private example name</option>
+      <option>Private alternate name</option>
+      <option disabled>Unavailable</option>
+    </>
+  )
+  return (
+    <Dialog title="Field samples" onClose={() => {}}>
+      <Stack gap="md">
+        <NameSelect aria-label="Standard">{options}</NameSelect>
+        <NameSelect aria-label="Compact" className={smallFieldCls}>{options}</NameSelect>
+        <NameSelect aria-label="Unavailable" disabled>{options}</NameSelect>
+        <Surface tone="plain" pad="sm" look="stage">
+          <NameSelect aria-label="Dark stage" className="bg-transparent">{options}</NameSelect>
+        </Surface>
+        <NameInput aria-label="Member" placeholder="Private placeholder" />
+        <NameArea aria-label="Notes" defaultValue="Private notes" rows={3} />
+        <Button place="w-full">Continue</Button>
+      </Stack>
+    </Dialog>
+  )
+}
+
 function Nested() {
   const [closed, setClosed] = useState(false)
   const [inner, setInner] = useState(false)
@@ -296,5 +323,6 @@ root.render(
     <AuditLogDialog />
     <P2pDialogs />
     {scene === 'nested' && <Nested />}
+    {scene === 'fields' && <Fields />}
   </AccountProvider>
 )

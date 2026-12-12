@@ -280,6 +280,7 @@ html {
   --app-message-text: 0.875rem;
   --app-message-line: calc(var(--app-message-text) * 1.625);
   --app-message-group-gap: var(--space-xs);
+  --app-touch-size: max(44px, 2.75rem);
 }
 
 @utility text-message {
@@ -302,10 +303,28 @@ body {
 /* Native controls use the scheme of their own surface, including a dark call in a light page.
    A transparent menulist can still get an opaque system face under the app's text. */
 @layer base {
-  select {
+  select,
+  :is(input, textarea).app-field {
     color: var(--color-on-surface);
     background-color: var(--app-field-surface);
     max-inline-size: 100%;
+    caret-color: currentColor;
+  }
+
+  select {
+    text-overflow: ellipsis;
+  }
+
+  :is(input, textarea)::placeholder {
+    color: var(--color-on-surface-variant);
+    opacity: 1;
+  }
+
+  /* Taller editors keep their own minimum. */
+  @media (pointer: coarse) {
+    textarea:is(.app-field, .edge-outline, .edge-error) {
+      min-block-size: var(--app-touch-size);
+    }
   }
 }
 
@@ -313,11 +332,6 @@ body {
     .bg-surface-container-high, .bg-surface-container-low
   ) {
   background-color: var(--app-field-surface);
-}
-
-:is(input, textarea):is(.edge-outline, .edge-error)::placeholder {
-  color: var(--color-on-surface-variant);
-  opacity: 1;
 }
 
 select :is(option, optgroup) {
@@ -341,6 +355,7 @@ select :is(option, optgroup):disabled {
 :is(select, input, textarea):disabled:is(.edge-outline, .edge-error) {
   opacity: 1;
   color: var(--color-on-surface-variant);
+  -webkit-text-fill-color: currentColor;
   background-color: var(--color-surface-container);
   border-color: var(--color-outline-variant);
   box-shadow: none;
@@ -350,21 +365,6 @@ select :is(option, optgroup):disabled {
 select:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
-}
-
-@media (pointer: coarse) {
-  :is(textarea, input):is(.edge-outline, .edge-error),
-  select {
-    min-block-size: max(44px, 2.75rem);
-    font-size: max(16px, 1rem);
-  }
-}
-
-@media (forced-colors: active) {
-  :is(select, input, textarea):focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
-  }
 }
 
 /* The fill changes beneath the label so contrast and icons stay intact. */
@@ -395,9 +395,10 @@ select:focus-visible {
 
 @media (pointer: coarse) {
   /* App zoom can make a rem smaller than 16px. Keep real hit boxes independent of it. */
-  .app-target {
-    min-inline-size: max(44px, 2.75rem);
-    min-block-size: max(44px, 2.75rem);
+  .app-target,
+  select,
+  input:is(.app-field, .edge-outline, .edge-error) {
+    min-block-size: var(--app-touch-size);
   }
 
   .app-target.min-h-12 {
@@ -408,14 +409,37 @@ select:focus-visible {
     min-block-size: max(44px, 3.25rem);
   }
 
-  :is(input, textarea, select):is(select, .edge-outline, .edge-error):not(
+  :is(input, textarea):is(.app-field, .edge-outline, .edge-error),
+  select {
+    font-size: max(16px, 1rem);
+  }
+
+  .app-target,
+  :is(input, textarea, select):is(select, .app-field, .edge-outline, .edge-error):not(
       .min-w-fit, .min-w-32, .min-w-36, .min-w-40, .min-w-48
     ) {
-    min-inline-size: max(44px, 2.75rem);
+    min-inline-size: var(--app-touch-size);
   }
 }
 
 @media (forced-colors: active) {
+  :is(select, input, textarea):is(select, .app-field, .edge-outline, .edge-error) {
+    forced-color-adjust: auto;
+    border: 1px solid ButtonText;
+    background-color: Field;
+    color: FieldText;
+  }
+
+  :is(select, input, textarea):is(select, .app-field, .edge-outline, .edge-error):disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  :is(select, input, textarea):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
   .app-control:focus-visible,
   :is(button, a, summary, [tabindex]):focus-visible {
     outline: 2px solid Highlight;
@@ -717,13 +741,14 @@ select:focus-visible {
 /* Only compact actions compress. The label and keyline of a full row stay put. Keyboard
    activation is immediate, and disabled, selected and pressed states keep their full contrast. */
 :root[data-motion-slots~='press'] [data-motion~='press']:not(
-    :disabled, [aria-disabled='true'], [data-motion-none] *, [data-motion-only] *
+    .w-full, .flex-1, :disabled, [aria-disabled='true'], [data-motion-none] *, [data-motion-only] *
   ) {
   transition: scale var(--motion-short) var(--motion-standard);
 }
 
 :root[data-motion-slots~='press'] [data-motion~='press']:active:not(
-    :focus-visible, :disabled, [aria-disabled='true'], [data-motion-none] *, [data-motion-only] *
+    .w-full, .flex-1, :focus-visible, :disabled, [aria-disabled='true'],
+    [data-motion-none] *, [data-motion-only] *
   ) {
   scale: var(--motion-press);
 }

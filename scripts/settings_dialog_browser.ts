@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, type Browser, type Page } from 'playwright-core'
+import { measure } from './layout_audit_measure'
+import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
+import { schemeFor } from '../apps/web/app/lib/theme/scheme'
 
 const local = (path: string) => fileURLToPath(new URL('../' + path, import.meta.url))
 const bundle = await Bun.build({
@@ -78,6 +81,45 @@ const flashes = (page: Page, row: string) =>
 
 const browser = await chromium.launch()
 try {
+  for (const viewport of [PHONE, DESKTOP]) {
+    const { page, errors } = await open(browser, 'fields', { viewport })
+    const select = page.getByRole('combobox', { name: 'Standard' })
+    await select.waitFor()
+    for (const mode of ['dark', 'light', 'black'] as const) {
+      const scheme = mode === 'light' ? 'light' : 'dark'
+      await page.emulateMedia({ colorScheme: scheme === 'light' ? 'dark' : 'light' })
+      const colors = schemeFor('#007c77', mode)
+      await page.evaluate(({ scheme, colors }) => {
+        const root = document.documentElement
+        root.dataset.theme = scheme
+        for (const [key, value] of Object.entries(colors))
+          root.style.setProperty('--color-' + key, value)
+      }, { scheme, colors })
+      for (const zoom of [0.8, 1, 1.4]) {
+        await page.evaluate(scale => document.documentElement.style.setProperty('--app-zoom', String(scale)), zoom)
+        const { audit, layout } = await measure(page)
+        const fields = audit.filter(node => node.field)
+        assert.equal(fields.filter(node => node.field?.select).length, 3)
+        assert.equal(fields.filter(node => node.field?.option).length, 3)
+        assert(fields.some(node => node.field?.placeholder))
+        assert.deepEqual(auditIssues(fields).map(describeAudit), [])
+        assert(!JSON.stringify({ audit, layout }).includes('Private'))
+        assert.equal(await page.getByLabel('Unavailable', { exact: true }).evaluate(
+          el => getComputedStyle(el).opacity
+        ), '1')
+      }
+    }
+    await page.emulateMedia({ forcedColors: 'active' })
+    await page.keyboard.press('Tab')
+    await select.focus()
+    assert(await select.evaluate(el => {
+      const style = getComputedStyle(el)
+      return style.forcedColorAdjust === 'auto' && parseFloat(style.outlineWidth) >= 2
+    }))
+    await page.close()
+    assert.deepEqual(errors, [])
+  }
+
   {
     // A fresh account follows live device changes until a manual override.
     const { page, errors } = await open(browser, 'settings/general', { device: true })
