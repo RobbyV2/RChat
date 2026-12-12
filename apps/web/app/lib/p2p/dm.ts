@@ -1364,12 +1364,19 @@ export class Dms {
     if (!v.ok) throw new DmError(INVALID_TEXT[v.why] ?? "Couldn't send the message")
     let res: Inserted
     try {
-      res = await insertEvent(this.db, id, v.wire, now, {
-        me: this.me,
-        peer: rec.peer,
-        lim: this.dag,
-        own: true,
-      }, this.local.inbox)
+      res = await insertEvent(
+        this.db,
+        id,
+        v.wire,
+        now,
+        {
+          me: this.me,
+          peer: rec.peer,
+          lim: this.dag,
+          own: true,
+        },
+        this.local.inbox
+      )
       if (res.status === 'new')
         await this.db.put('outbox', { id, room, created: now, deliveredTo: [] })
     } catch (e) {
@@ -1822,7 +1829,7 @@ export class Dms {
   // Pings marked read one by one (the inbox): off the counter (a thread's, for pings on its
   // replies), the read position stays.
   async unping(room: string, n: number, thread: string | null = null) {
-    await this.deps.store.updateRoom(room, cur => cur ? lessDmPings(cur, n, thread) : null)
+    await this.deps.store.updateRoom(room, cur => (cur ? lessDmPings(cur, n, thread) : null))
     this.changed(room)
   }
 

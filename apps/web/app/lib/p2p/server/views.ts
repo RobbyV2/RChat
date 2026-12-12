@@ -445,14 +445,18 @@ export async function inboxDisplay(cx: ServerCtx, pings: readonly PingRec[]): Pr
   }
   const display = new Map<PingRec, { edit: string | null; automated: boolean }>()
   for (const [room, items] of rooms) {
-    const live = () => cx.rooms.has(room) && !cx.frozen(room) &&
-      membershipOf(cx.sumOf(room), cx.me) === 'join'
+    const live = () =>
+      cx.rooms.has(room) && !cx.frozen(room) && membershipOf(cx.sumOf(room), cx.me) === 'join'
     if (!live()) continue
-    const target = (p: PingRec) => p.kind === 'reaction' ? p.target : p.id
-    const ids = [...new Set(items.flatMap(p => {
-      const id = target(p)
-      return id && p.ch && cx.canViewCh(room, p.ch) ? [id] : []
-    }))]
+    const target = (p: PingRec) => (p.kind === 'reaction' ? p.target : p.id)
+    const ids = [
+      ...new Set(
+        items.flatMap(p => {
+          const id = target(p)
+          return id && p.ch && cx.canViewCh(room, p.ch) ? [id] : []
+        })
+      ),
+    ]
     if (!ids.length) continue
     const shown = await cx.host.display(room, ids)
     if (!live()) continue
@@ -462,8 +466,11 @@ export async function inboxDisplay(cx: ServerCtx, pings: readonly PingRec[]): Pr
       if (!id || !p.ch || !cx.canViewCh(room, p.ch)) continue
       const sh = byId.get(id)
       if (!sh || sh.hidden || sh.follow) continue
-      if (p.kind === 'reaction' && !sh.reactions.some(r =>
-        r.id === p.id && r.a === p.actor && r.key === p.emoji)) continue
+      if (
+        p.kind === 'reaction' &&
+        !sh.reactions.some(r => r.id === p.id && r.a === p.actor && r.key === p.emoji)
+      )
+        continue
       display.set(p, { edit: sh.edit, automated: !!sh.hook || !!sh.guest })
     }
   }

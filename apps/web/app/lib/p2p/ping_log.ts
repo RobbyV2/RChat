@@ -45,7 +45,9 @@ const storedPings = async (s: P2pStore) => {
   // Read the matching counter positions and log from the same database snapshot.
   const tx = s.db.transaction(['rooms', 'meta'])
   const [raw, rooms] = await Promise.all([
-    tx.objectStore('meta').get(PING_LOG), tx.objectStore('rooms').getAll(), tx.done,
+    tx.objectStore('meta').get(PING_LOG),
+    tx.objectStore('rooms').getAll(),
+    tx.done,
   ])
   return { list: parseLog(raw), readSeq: readSeqs(rooms) }
 }
@@ -56,42 +58,81 @@ export const readPings = async (s: P2pStore) => {
   return { list: await openPings(s.sealing, list), readSeq }
 }
 
-// The message a ping shows (for a reaction, the message reacted to), while it is there.
-const shownMessage = async (
-  s: P2pStore, p: PingRec, now: () => number, display?: PingDisplay
-) => {
-  const room = display?.get(p)
-  if (p.ch !== null && !room) return null
+// Verify the stored target independently of how a tab is allowed to display it.
+const storedTarget = async (s: P2pStore, p: PingRec, now: () => number) => {
   const id = p.kind === 'reaction' ? p.target : p.id
   const rec = id ? await s.event(id) : undefined
   if (
-    !rec || rec.room !== p.room || (rec.chan ?? null) !== p.ch ||
-    rec.type !== 'msg' || rec.redacted || rec.unreadable || rec.purged ||
+    !rec ||
+    rec.room !== p.room ||
+    (rec.chan ?? null) !== p.ch ||
+    rec.type !== 'msg' ||
+    rec.redacted ||
+    rec.unreadable ||
+    rec.purged ||
     (rec.thread ?? null) !== (p.thread ?? null) ||
     (p.kind !== 'reaction' && rec.sender !== p.actor)
-  ) return null
+  )
+    return null
   const end = expiryMsOf(rec)
   if (end !== null && end <= now()) return null
   if (p.kind === 'reaction') {
     const reaction = await s.event(p.id)
-    if (!reaction || reaction.room !== p.room || reaction.type !== 'react' ||
-        reaction.target !== id || reaction.sender !== p.actor || reaction.unreadable ||
-        reaction.redacted || reaction.purged) return null
+    if (
+      !reaction ||
+      reaction.room !== p.room ||
+      reaction.type !== 'react' ||
+      reaction.target !== id ||
+      reaction.sender !== p.actor ||
+      reaction.unreadable ||
+      reaction.redacted ||
+      reaction.purged
+    )
+      return null
   }
   const c = rec.wire.c as MsgContent | null
   if (!c) return null
+  return { rec, c, end }
+}
+
+// A reader has the last committed channel counters and membership but no live room
+// evaluator. It can retain a badge without authorizing any text or external action.
+export const readerHasTarget = async (s: P2pStore, p: PingRec) =>
+  p.ch !== null && (await storedTarget(s, p, wallTime)) !== null
+
+// The message a ping shows (for a reaction, the message reacted to), while it is there.
+const shownMessage = async (s: P2pStore, p: PingRec, now: () => number, display?: PingDisplay) => {
+  const room = display?.get(p)
+  if (p.ch !== null && !room) return null
+  const stored = await storedTarget(s, p, now)
+  if (!stored) return null
+  const { rec, c, end } = stored
   if (room) {
     const edit = room.edit && !c.fwd && !c.poll ? await s.event(room.edit) : null
-    if (room.edit && !c.fwd && !c.poll && (
-      !edit || edit.room !== rec.room || edit.target !== rec.id || edit.type !== 'edit' ||
-      edit.sender !== rec.sender || edit.unreadable || edit.purged || edit.redacted || !edit.wire.c
-    )) return null
+    if (
+      room.edit &&
+      !c.fwd &&
+      !c.poll &&
+      (!edit ||
+        edit.room !== rec.room ||
+        edit.target !== rec.id ||
+        edit.type !== 'edit' ||
+        edit.sender !== rec.sender ||
+        edit.unreadable ||
+        edit.purged ||
+        edit.redacted ||
+        !edit.wire.c)
+    )
+      return null
     return { c, edit, end, automated: room.automated }
   }
   const related = await s.db.getAllFromIndex('events', 'room_target', [p.room, rec.id])
   if (isRedactedBy(rec, related)) return null
-  if (p.kind === 'reaction' && !reactionsOf(related, rec.sender).some(r =>
-    r.key === p.emoji && r.by.includes(p.actor))) return null
+  if (
+    p.kind === 'reaction' &&
+    !reactionsOf(related, rec.sender).some(r => r.key === p.emoji && r.by.includes(p.actor))
+  )
+    return null
   return { c, end, edit: c.fwd || c.poll ? null : editOf(rec, related), automated: false }
 }
 
@@ -107,7 +148,10 @@ export const pingAlive = async (s: P2pStore, p: PingRec, now = wallTime, display
 
 // What a ping shows: its message as last edited; null once that message is gone or hidden.
 export const pingText = async (
-  s: P2pStore, p: PingRec, now = wallTime, display?: PingDisplay
+  s: P2pStore,
+  p: PingRec,
+  now = wallTime,
+  display?: PingDisplay
 ): Promise<PingText | null> => {
   try {
     const shown = await shownMessage(s, p, now, display)
@@ -211,7 +255,9 @@ export class PingLog {
     if (!ids.length || this.stopped) return 0
     const { store } = this.deps
     const want = new Set(ids)
-    const rows = parseLog(await store.meta<unknown>(PING_LOG)).filter(p => want.has(p.id) && !p.seen)
+    const rows = parseLog(await store.meta<unknown>(PING_LOG)).filter(
+      p => want.has(p.id) && !p.seen
+    )
     const opened = new Map((await openPings(store.sealing, rows)).map(p => [p.id, p]))
     if (!opened.size || this.stopped) return 0
     const updated = new Map<string, RoomRecord>()
@@ -228,16 +274,28 @@ export class PingLog {
       const seen = new Set<string>()
       for (const row of list) {
         const p = opened.get(row.id)
-        if (!p || p.room !== row.room || p.ch !== row.ch || p.thread !== row.thread ||
-            p.actor !== row.actor || p.seq !== row.seq || !pingUnread(row, readSeq)) continue
+        if (
+          !p ||
+          p.room !== row.room ||
+          p.ch !== row.ch ||
+          p.thread !== row.thread ||
+          p.actor !== row.actor ||
+          p.seq !== row.seq ||
+          !pingUnread(row, readSeq)
+        )
+          continue
         const room = updated.get(p.room) ?? records.get(p.room)
-        if (!room || (p.ch === null ? room.kind !== 'dm' || room.peer !== p.actor : room.kind !== 'server'))
+        if (
+          !room ||
+          (p.ch === null ? room.kind !== 'dm' || room.peer !== p.actor : room.kind !== 'server')
+        )
           continue
         seen.add(p.id)
         if (p.uncounted) continue
-        const next = p.ch === null
-          ? lessDmPings(room, 1, p.thread ?? null)
-          : lessChannelPings(room, p.ch, 1, p.thread ?? null)
+        const next =
+          p.ch === null
+            ? lessDmPings(room, 1, p.thread ?? null)
+            : lessChannelPings(room, p.ch, 1, p.thread ?? null)
         if (next) updated.set(room.id, next)
       }
       if (!seen.size) return 0

@@ -787,7 +787,7 @@ describe('thread pings in the inbox', () => {
       ['r/c', 1],
     ])
     expect(parseLog(logValue([p]))[0].thread).toBe('t')
-    expect(parseLog({ v: 1, list: [{ ...p, thread: 7 }] })[0].thread).toBeNull()
+    expect(parseLog({ v: 1, list: [{ ...p, thread: 7 }] })).toEqual([])
   })
 })
 

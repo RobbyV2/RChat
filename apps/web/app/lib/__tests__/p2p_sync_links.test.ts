@@ -111,10 +111,14 @@ test('an ack on an open link counts for our pushes when the peer may not talk ab
 test('delivery waits for admitted arrivals, and an observer failure cannot lose the ack', async () => {
   const order: string[] = []
   let finish!: () => void
-  const writing = new Promise<void>(resolve => { finish = resolve })
+  const writing = new Promise<void>(resolve => {
+    finish = resolve
+  })
   const peer = session('peer')
   peer.s.useful = () => {}
-  peer.s.send = async message => { if (message.t === 'ack') order.push('ack') }
+  peer.s.send = async message => {
+    if (message.t === 'ack') order.push('ack')
+  }
   const s = sync(() => {}, {
     allowed: () => true,
     check: async () => ({ ok: true, id: E1, wire: { ev: { prev: [] } } as never, revoked: false }),

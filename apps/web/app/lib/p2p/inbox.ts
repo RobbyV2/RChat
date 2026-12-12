@@ -1,4 +1,11 @@
-import { DM_PLACE, P2P_INBOX, peerEntryKey, type InboxEntry, type InboxPlace, type InboxView } from '../inbox'
+import {
+  DM_PLACE,
+  P2P_INBOX,
+  peerEntryKey,
+  type InboxEntry,
+  type InboxPlace,
+  type InboxView,
+} from '../inbox'
 import type { GroupKind, InboxFilter } from '../types'
 import { addressedGroups, readGroups, type PeerGroups } from './group_mentions'
 import type { ChanCounts, RoomRecord } from './db'
@@ -89,8 +96,12 @@ const recOf = (x: unknown): PingRow | null => {
   const seq = num(o.seq)
   if (!id || !room || !actor || at === null || seq === null) return null
   // An invalid channel or thread must not silently retarget a record to a DM or main chat.
-  if ((o.ch != null && !text(o.ch)) || (o.thread != null && !text(o.thread)) ||
-      (o.target != null && !text(o.target))) return null
+  if (
+    (o.ch != null && !text(o.ch)) ||
+    (o.thread != null && !text(o.thread)) ||
+    (o.target != null && !text(o.target))
+  )
+    return null
   const base: PingBase = {
     id,
     room,
@@ -186,7 +197,12 @@ export const lessDmPings = (room: RoomRecord, n: number, thread: string | null) 
     : null
 }
 
-export const lessChannelPings = (room: RoomRecord, ch: string, n: number, thread: string | null) => {
+export const lessChannelPings = (
+  room: RoomRecord,
+  ch: string,
+  n: number,
+  thread: string | null
+) => {
   const old = room.chans?.[ch]
   if (!old?.pings || (thread && !old.threads?.[thread])) return null
   return { ...room, chans: { ...room.chans, [ch]: lessPings(old, n, thread) } }
@@ -331,10 +347,13 @@ export const pingPlace = (p: PingRec, w: PingWorld): InboxPlace => {
 
 // A room's current display decision for exactly one notification. The event record
 // itself does not establish visibility, the winning edit, or which reactions still show.
-export type PingDisplay = ReadonlyMap<PingRec, {
-  edit: string | null
-  automated: boolean
-}>
+export type PingDisplay = ReadonlyMap<
+  PingRec,
+  {
+    edit: string | null
+    automated: boolean
+  }
+>
 
 export interface PingText {
   edit?: string
@@ -355,7 +374,7 @@ export const pingEntry = (
   key: peerEntryKey(adapter, p.id),
   adapter,
   conversation: JSON.stringify([p.room, p.ch, p.thread ?? null]),
-  message: p.kind === 'reaction' ? p.target ?? p.id : p.id,
+  message: p.kind === 'reaction' ? (p.target ?? p.id) : p.id,
   ...(shown.edit ? { edit: shown.edit } : {}),
   inThread: !!p.thread,
   id: p.seq,

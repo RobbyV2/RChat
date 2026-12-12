@@ -198,7 +198,7 @@ describe('conversation threads', () => {
   })
 
   test('thread replies count in their thread: reading the conversation, then the thread', async () => {
-    const { clock, a, b, room } = await pair()
+    const { a, b, room } = await pair()
     const log = new PingLog({
       store: a.store,
       dms: a.dms,
@@ -337,7 +337,7 @@ describe('conversation threads', () => {
   })
 
   test('a thread ping whose reply is deleted comes off when the conversation is read', async () => {
-    const { clock, a, b, room } = await pair()
+    const { a, b, room } = await pair()
     const log = new PingLog({
       store: a.store,
       dms: a.dms,

@@ -127,7 +127,7 @@ describe('the P2P ping log against real conversations', () => {
     expect((await b.store.room(room))?.pings).toBe(1)
   })
 
-  test('an expired message is hidden while its scheduled deletion is still pending', async () => {
+  test('an expired message stays hidden while its scheduled deletion is pending', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
     const a = await makeMember(hub, 'Alice', clock)
@@ -149,15 +149,32 @@ describe('the P2P ping log against real conversations', () => {
     const before = await b.store.room(room)
     await b.store.sealing.setRoom(room, true)
     const box = b.store.sealing.box
-    b.store.sealing.box = async () => { throw new Error('failed seal') }
+    b.store.sealing.box = async () => {
+      throw new Error('failed seal')
+    }
     try {
       const ping: PingRec = {
-        id: 'event', room, ch: general(b, room), kind: 'mention', actor: 'sender',
-        at: clock.now(), seq: 1, emoji: null, target: null, seen: false,
+        id: 'event',
+        room,
+        ch: general(b, room),
+        kind: 'mention',
+        actor: 'sender',
+        at: clock.now(),
+        seq: 1,
+        emoji: null,
+        target: null,
+        seen: false,
       }
-      await expect(countWithPings(
-        b.store, room, r => ({ ...r, pings: r.pings + 1 }), [ping], clock.now(), LOCAL.inbox
-      )).rejects.toThrow('failed seal')
+      await expect(
+        countWithPings(
+          b.store,
+          room,
+          r => ({ ...r, pings: r.pings + 1 }),
+          [ping],
+          clock.now(),
+          LOCAL.inbox
+        )
+      ).rejects.toThrow('failed seal')
       expect(await b.store.room(room)).toEqual(before)
       expect(await stored(b)).toEqual([])
     } finally {
@@ -178,12 +195,14 @@ describe('the P2P ping log against real conversations', () => {
     const [p] = await stored(b)
     const text = async () => pingText(b.store, p, clock.now, await b.servers.inboxDisplay([p]))
     expect(await pingText(b.store, p, clock.now)).toBeNull()
-    expect(await pingText(b.store, { ...p }, clock.now, await b.servers.inboxDisplay([p]))).toBeNull()
+    expect(
+      await pingText(b.store, { ...p }, clock.now, await b.servers.inboxDisplay([p]))
+    ).toBeNull()
     expect((await text())?.content).toBe('hey @Bob')
     await a.servers.edit(room, id, 'see you soon')
     await pump(clock, async () => (await text())?.content === 'see you soon', 'edit visible')
     await a.servers.redact(room, id)
-    await pump(clock, async () => await text() === null, 'mention no longer visible')
+    await pump(clock, async () => (await text()) === null, 'mention no longer visible')
   })
 
   test('server channel pings come off the channel counter', async () => {

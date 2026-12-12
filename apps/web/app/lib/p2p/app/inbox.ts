@@ -8,7 +8,7 @@ import { textHash, vouchedFiles, type HeldOriginal } from '../../forward_pill'
 import type { UserRef } from '../../types'
 import { editOf, loadMessages, messageActs, viewOf, type P2pMessage } from '../dm'
 import type { PingDisplay, PingRec, PingText } from '../inbox'
-import { pingAlive, pingText, readPings } from '../ping_log'
+import { pingAlive, pingText, readerHasTarget, readPings } from '../ping_log'
 import type { P2pState } from './store'
 import type { P2pParts } from './scope'
 import { time } from '../../platform/time'
@@ -29,7 +29,9 @@ export function createInboxPart(
   const p2pPings = {
     onEdit(listener: (targets: ReadonlySet<string>) => void) {
       edits.add(listener)
-      return () => { edits.delete(listener) }
+      return () => {
+        edits.delete(listener)
+      }
     },
 
     // The noted pings and the read positions, from the running node's database or the stored one.
@@ -43,9 +45,10 @@ export function createInboxPart(
 
     async display(pings: readonly PingRec[]): Promise<PingDisplay> {
       const servers = state.servers
-      if (!servers) return new Map()
-      const rows = pings.filter(p => p.ch !== null &&
-        parts.viewing.peerVisible(useP2p.getState(), p.room, p.ch))
+      if (!servers || useP2p.getState().reader) return new Map()
+      const rows = pings.filter(
+        p => p.ch !== null && parts.viewing.peerVisible(useP2p.getState(), p.room, p.ch)
+      )
       if (!rows.length) return new Map()
       const allowed = await servers.inboxDisplay(rows)
       return servers === state.servers ? allowed : new Map()
@@ -53,14 +56,42 @@ export function createInboxPart(
 
     async text(p: PingRec, display: PingDisplay): Promise<PingText | null> {
       const s = parts.dms.dbNow()
-      if (p.ch && !parts.viewing.peerVisible(useP2p.getState(), p.room, p.ch)) return null
-      return s ? pingText(s, p, undefined, display) : null
+      if (!s) return null
+      const servers = state.servers
+      const visible = () => {
+        const view = useP2p.getState()
+        return (
+          p.ch === null ||
+          (servers &&
+            servers === state.servers &&
+            !view.reader &&
+            parts.viewing.peerVisible(view, p.room, p.ch))
+        )
+      }
+      if (!visible()) return null
+      const text = await pingText(s, p, undefined, display)
+      return parts.dms.dbNow() === s && visible() ? text : null
     },
 
     async alive(p: PingRec, display: PingDisplay) {
       const s = parts.dms.dbNow()
-      if (p.ch && !parts.viewing.peerVisible(useP2p.getState(), p.room, p.ch)) return false
-      return s ? pingAlive(s, p, undefined, display) : false
+      if (!s) return false
+      if (p.ch !== null) {
+        const view = useP2p.getState()
+        if (!parts.viewing.peerVisible(view, p.room, p.ch)) return false
+        const reader = state.reader
+        if (view.reader && reader?.store === s && reader.me === view.me) {
+          const room = view.servers[p.room]
+          if (
+            room?.me !== 'join' ||
+            room.awaitingAcl ||
+            !room.channels.some(c => c.id === p.ch && !c.gone)
+          )
+            return false
+          return (await readerHasTarget(s, p)) && state.reader === reader
+        }
+      }
+      return pingAlive(s, p, undefined, display)
     },
 
     // Marks pings read. Only the tab that runs P2P writes.
@@ -313,8 +344,7 @@ export function createInboxPart(
   const heldTouched = (targets: string[]) => {
     const changed = new Set(targets)
     for (const listener of edits) listener(changed)
-    for (const [ev, entry] of held)
-      if (entry.watch.some(id => changed.has(id))) void readAgain(ev)
+    for (const [ev, entry] of held) if (entry.watch.some(id => changed.has(id))) void readAgain(ev)
   }
 
   const onHeld = (fn: () => void) => {

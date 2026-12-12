@@ -816,30 +816,37 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
       })
   }
   if (counts.size)
-    await cx.updateRoom(room, cur => {
-      const chans = Object.assign(Object.create(null) as Record<string, ChanCounts>, cur.chans)
-      for (const [ch, n] of counts) {
-        const old = Object.hasOwn(chans, ch) ? chans[ch] : { unread: 0, pings: 0, readSeq: 0 }
-        const next: ChanCounts = {
-          ...old,
-          unread: old.unread + n.unread,
-          pings: old.pings + n.pings,
+    await cx.updateRoom(
+      room,
+      cur => {
+        const chans = Object.assign(Object.create(null) as Record<string, ChanCounts>, cur.chans)
+        for (const [ch, n] of counts) {
+          const old = Object.hasOwn(chans, ch) ? chans[ch] : { unread: 0, pings: 0, readSeq: 0 }
+          const next: ChanCounts = {
+            ...old,
+            unread: old.unread + n.unread,
+            pings: old.pings + n.pings,
+          }
+          if (n.threads) {
+            const threads = Object.assign(
+              Object.create(null) as Record<string, number>,
+              old.threads
+            )
+            for (const [t, k] of Object.entries(n.threads))
+              threads[t] = (Object.hasOwn(threads, t) ? threads[t] : 0) + k
+            next.threads = threads
+          }
+          chans[ch] = next
         }
-        if (n.threads) {
-          const threads = Object.assign(Object.create(null) as Record<string, number>, old.threads)
-          for (const [t, k] of Object.entries(n.threads))
-            threads[t] = (Object.hasOwn(threads, t) ? threads[t] : 0) + k
-          next.threads = threads
-        }
-        chans[ch] = next
-      }
-      return { ...cur, chans }
-    }, arrivals.flatMap(a => {
-      if ((!a.ping && !a.groups) || cx.deps.listPing?.(room, a.ch) === false) return []
-      return [pingOf(
-        room, a.ch, a.ping ?? 'role', a.rec, a.thread, a.groups, !countedInRoom(a.groups)
-      )]
-    }))
+        return { ...cur, chans }
+      },
+      arrivals.flatMap(a => {
+        if ((!a.ping && !a.groups) || cx.deps.listPing?.(room, a.ch) === false) return []
+        return [
+          pingOf(room, a.ch, a.ping ?? 'role', a.rec, a.thread, a.groups, !countedInRoom(a.groups)),
+        ]
+      })
+    )
   for (const a of arrivals) for (const fn of cx.arriveFns) fn(a)
   cx.changed(room)
 }

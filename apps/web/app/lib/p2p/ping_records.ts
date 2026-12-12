@@ -77,9 +77,8 @@ export async function appendPings(
   limits: InboxLimits
 ) {
   if (!add.length) return
-  const rows = sealing && add.some(p => sealing.on(p.room))
-    ? await during(meta, sealPings(sealing, add))
-    : add
+  const rows =
+    sealing && add.some(p => sealing.on(p.room)) ? await during(meta, sealPings(sealing, add)) : add
   const old = parseLog(await meta.get(PING_LOG))
   await meta.put(logValue(addPings<PingRow>(old, rows, now, limits)), PING_LOG)
 }
@@ -115,7 +114,7 @@ export async function countWithPings(
   now: number,
   limits: InboxLimits
 ) {
-  if (!pings.length) return store.updateRoom(room, cur => cur ? count(cur) : null)
+  if (!pings.length) return store.updateRoom(room, cur => (cur ? count(cur) : null))
   return writeInbox(store, async tx => {
     const rooms = tx.objectStore('rooms')
     const current = await rooms.get(room)

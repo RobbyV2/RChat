@@ -1,15 +1,18 @@
 import { expect, test } from 'bun:test'
 import { Hub, ManualClock } from './p2p_net'
-import { general, joinWithCode, makeMember, pump, signed, eventually, limits } from './p2p_server_net'
+import {
+  general,
+  joinWithCode,
+  makeMember,
+  pump,
+  signed,
+  eventually,
+  limits,
+} from './p2p_server_net'
 import type { CoreV2 } from '../p2p/event_v2'
 import type { ServerArrival } from '../p2p/server/types'
 import { LIMITS } from '../p2p/content'
-import {
-  groupRows,
-  groupTargets,
-  shownGroups,
-  signedRoles,
-} from '../p2p/group_mentions'
+import { groupRows, groupTargets, shownGroups, signedRoles } from '../p2p/group_mentions'
 import { groupPillKeys } from '../group_pings'
 import { listedIn } from '../p2p/inbox_source'
 import { PING_LOG, pingEntry, type PingRec, type PingWorld } from '../p2p/inbox'

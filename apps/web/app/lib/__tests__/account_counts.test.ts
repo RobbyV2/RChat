@@ -320,6 +320,7 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     onWrite: () => data.postMessage({ inbox: true }),
   })
   const stop = startAccountCounts(a)
+  const stopChanges = bob.servers.onChange(room => data.postMessage({ room }))
   try {
     const room = await alice.servers.create('Pings')
     const ch = general(alice, room)
@@ -327,7 +328,6 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     bob.servers.onArrive(x => {
       if (x.ping || x.groups) log.committed()
     })
-    bob.servers.onChange(room => data.postMessage({ room }))
     const mention = async () => {
       await alice.servers.send(room, { ch, body: 'hey @Bob' })
       await pump(clock, () => bob.servers.view(room)?.chans[ch]?.pings === 1, 'mention arrival')
@@ -352,6 +352,12 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     expect(resumeCounts.every(n => n === 1)).toBe(true)
     restoreLocks()
     expect(peer.useP2p.getState().reader).toBe(true)
+    const notice = (await peer.p2pPings.read())!.list[0]
+    const decisions = await peer.p2pPings.display([notice])
+    expect(decisions.size).toBe(0)
+    expect(await peer.p2pPings.text(notice, decisions)).toBeNull()
+    const stale = new Map([[notice, { edit: null, automated: false }]])
+    expect(await peer.p2pPings.text(notice, stale)).toBeNull()
     expect(adapter.count!()).toBe(1)
     expect(a.counts.value()).toBe(1)
     await bob.servers.markRead(room, ch)
@@ -382,6 +388,7 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
   } finally {
     stop()
     log.stop()
+    stopChanges()
     data.close()
     bob.store.close()
     alice.store.close()

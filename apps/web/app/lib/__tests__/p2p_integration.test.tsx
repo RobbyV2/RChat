@@ -1997,6 +1997,7 @@ describe('P2P inbox in the app', () => {
       { rooms: { [ROOM]: { ...base.rooms[ROOM], seq: 5 } } },
       { contacts: [contact(ALICE, 'Alice', 'blocked')] },
       { pingLog: 1 },
+      { reader: !base.reader },
     ]
     for (const over of changed) expect(pingInputsChanged({ ...base, ...over }, base)).toBe(true)
   })

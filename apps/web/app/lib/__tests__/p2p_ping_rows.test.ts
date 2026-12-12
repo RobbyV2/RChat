@@ -99,9 +99,10 @@ describe('stored ping rows', () => {
           expect(stores).toEqual(['rooms', 'meta'])
           return {
             done: Promise.resolve(),
-            objectStore: (name: string) => name === 'meta'
-              ? { get: async () => logValue([inThread]) }
-              : { getAll: async () => [] },
+            objectStore: (name: string) =>
+              name === 'meta'
+                ? { get: async () => logValue([inThread]) }
+                : { getAll: async () => [] },
           }
         },
       },
