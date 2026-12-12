@@ -117,7 +117,9 @@ async fn reaction_event(
     let scope = target.message().scope();
     let line = target.line();
     let count = store::emoji_count(conn, target.message().key(), emoji).await?;
-    if line.post() && let Some(channel) = scope.channel_id() {
+    if line.post()
+        && let Some(channel) = scope.channel_id()
+    {
         Box::pin(crate::automations::produce::reaction(
             conn,
             state,
@@ -944,7 +946,9 @@ mod tests {
         assert!(guest.reaction_target().is_err());
         let alice = mem_user("alice", false);
         let orphan = post(db, None, None, None, "alice").await;
-        let isolated = resolve_message(db, orphan, Some(&alice), &Proof::none()).await.unwrap();
+        let isolated = resolve_message(db, orphan, Some(&alice), &Proof::none())
+            .await
+            .unwrap();
         assert!(isolated.reaction_target().is_err());
         let dm = id_of(
             db,
@@ -952,17 +956,27 @@ mod tests {
         )
         .await;
         let mixed = post(db, Some(cid), Some(dm), None, "alice").await;
-        assert_eq!(status(react(&state, "bob", mixed, "👍").await), Some(StatusCode::NOT_FOUND));
+        assert_eq!(
+            status(react(&state, "bob", mixed, "👍").await),
+            Some(StatusCode::NOT_FOUND)
+        );
         react(&state, "bob", id, "👍").await.unwrap();
         unreact(&state, "alice", id, "👍").await.unwrap();
-        assert_eq!(reactors(&state, Some("alice"), id, "👍").await.unwrap(), ["bob"]);
-        let resolved = resolve_message(db, id, Some(&alice), &Proof::none()).await.unwrap();
+        assert_eq!(
+            reactors(&state, Some("alice"), id, "👍").await.unwrap(),
+            ["bob"]
+        );
+        let resolved = resolve_message(db, id, Some(&alice), &Proof::none())
+            .await
+            .unwrap();
         let switches = resolved.switches(&crate::api::Settings::cached(db).await);
         let right = resolved.react_right(db, &switches).await.unwrap();
         exec(db, &format!("DELETE FROM messages WHERE id = {id}")).await;
         let mut tx = db.begin().await.unwrap();
         assert_eq!(
-            store::react(db, &mut tx, &right, "👍", now_ms(), REACTIONS_MAX).await.unwrap(),
+            store::react(db, &mut tx, &right, "👍", now_ms(), REACTIONS_MAX)
+                .await
+                .unwrap(),
             None,
             "deleted after resolution"
         );
@@ -979,7 +993,11 @@ mod tests {
             "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob') RETURNING id",
         )
         .await;
-        exec(db, "UPDATE servers SET members_visible = 0 WHERE name = 'rchat'").await;
+        exec(
+            db,
+            "UPDATE servers SET members_visible = 0 WHERE name = 'rchat'",
+        )
+        .await;
         for (kind, actor, direct) in [
             ("join", "alice", false),
             ("leave", "alice", false),
@@ -1007,7 +1025,10 @@ mod tests {
                 summary(&state, Some("bob"), id).await,
                 vec![("🎉".to_string(), 1, true)]
             );
-            assert_eq!(reactors(&state, Some("alice"), id, "🎉").await.unwrap(), ["bob"]);
+            assert_eq!(
+                reactors(&state, Some("alice"), id, "🎉").await.unwrap(),
+                ["bob"]
+            );
             if direct || matches!(kind, "join" | "leave") {
                 for answer in [
                     react(&state, "nina", id, "🎉").await,

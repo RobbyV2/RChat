@@ -625,7 +625,11 @@ async function withLineReactions(
   )
   if (!ids.length) return rows
   const marks = await getEvents(cx.db, room, ids)
-  const mine = await inMyHistory(cx, room, marks.map(m => m.id))
+  const mine = await inMyHistory(
+    cx,
+    room,
+    marks.map(m => m.id)
+  )
   const grouped = new Map<string, EventRecord[]>()
   marks.forEach((mark, i) => {
     if (!mine[i] || !mark.target || !visible.has(mark.target)) return

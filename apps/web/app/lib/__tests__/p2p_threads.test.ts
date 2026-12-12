@@ -851,13 +851,17 @@ describe('reactions on system lines', () => {
 
   test('the original join limits later reaction delivery, including by id', async () => {
     const { clock, hub, a, room, ch } = await solo()
-    const old = (await a.servers.loadChannel(room, ch)).messages.find(m => m.system?.kind === 'join')!
+    const old = (await a.servers.loadChannel(room, ch)).messages.find(
+      m => m.system?.kind === 'join'
+    )!
     await a.servers.setHistory(room, 'joined')
     const b = await makeMember(hub, 'Bob', clock)
     await joinWithCode(clock, a, room, b)
     const mark = await a.servers.react(room, old.id, '🙌', true)
     const link = a.servers.sync.linksOf(room).find(l => l.ik === b.node.ik)!
-    const server = a.servers as unknown as { getFor: (l: unknown, ids: string[]) => Promise<unknown[]> }
+    const server = a.servers as unknown as {
+      getFor: (l: unknown, ids: string[]) => Promise<unknown[]>
+    }
     expect(await server.getFor(link, [mark])).toEqual([])
     expect(await failure(b.servers.react(room, old.id, '👍', true))).toBe('Message not found')
     expect((await b.servers.loadChannel(room, ch)).messages.some(m => m.id === old.id)).toBe(false)
@@ -882,7 +886,9 @@ describe('reactions on system lines', () => {
     }
     const off = await a.servers.pin(room, post, false)
     expect(await failure(a.servers.react(room, off, '👋', true))).toBe('Message not found')
-    expect(await failure(a.servers.react(room, post + ':welcome', '👋', true))).toBe('Message not found')
+    expect(await failure(a.servers.react(room, post + ':welcome', '👋', true))).toBe(
+      'Message not found'
+    )
   }, 60_000)
 })
 

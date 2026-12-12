@@ -1118,7 +1118,11 @@ async fn reactions_to_membership_lines_follow_the_roster_and_the_history_floor()
     for (name, joined) in [("alice", 1), ("bob", 1), ("erin", 100)] {
         add_member(db, "rchat", name, 0, 0, joined).await;
     }
-    exec(db, "UPDATE servers SET public_read = 1, members_visible = 0 WHERE name = 'rchat'").await;
+    exec(
+        db,
+        "UPDATE servers SET public_read = 1, members_visible = 0 WHERE name = 'rchat'",
+    )
+    .await;
     sqlx::query("INSERT INTO channel_perms(channel_id, subject, can_view, can_send, can_read_history) VALUES($1, 'u:erin', 1, 1, 0)")
         .bind(cid)
         .execute(db)
@@ -1167,7 +1171,11 @@ async fn reactions_to_membership_lines_follow_the_roster_and_the_history_floor()
                 (&mut guest, outside),
             ] {
                 for event in [&ev, &replay] {
-                    assert_eq!(on_event(&state, 1, access, event).await, Some(expected), "{kind}");
+                    assert_eq!(
+                        on_event(&state, 1, access, event).await,
+                        Some(expected),
+                        "{kind}"
+                    );
                 }
             }
             let unknown = serde_json::from_value(wire).unwrap();

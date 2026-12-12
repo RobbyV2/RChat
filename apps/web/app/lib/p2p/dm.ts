@@ -1804,8 +1804,7 @@ export class Dms {
   async react(w: DmRoom, target: string, key: string, on: boolean) {
     const room = await this.live(w)
     const r = await this.db.get('events', target)
-    if (!r || r.room !== room || r.redacted || r.unreadable)
-      throw new DmError('Message not found')
+    if (!r || r.room !== room || r.redacted || r.unreadable) throw new DmError('Message not found')
     if (on) this.allowFeature('reactions')
     const marks = await related(this.db, room, target)
     const row = await visibleRow(this.db, r, marks, this.me, '', new Map(), this.dag.walk)
@@ -1815,8 +1814,12 @@ export class Dms {
     if (on && reactionsFullFor(row.reactions, key)) throw new DmError(FULL_TITLE)
     const last = pick(marks, m => {
       const previous = (m.wire.c as ReactContent | null)?.key
-      return m.sender === this.me && m.type === type && typeof previous === 'string' &&
+      return (
+        m.sender === this.me &&
+        m.type === type &&
+        typeof previous === 'string' &&
         sameEmoji(previous, key)
+      )
     })
     return this.create(room, type, { target, key, on }, last?.effTs)
   }

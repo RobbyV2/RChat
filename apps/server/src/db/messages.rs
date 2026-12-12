@@ -5,7 +5,8 @@ use sqlx::any::AnyRow;
 
 use crate::api::access::keys::{ChannelKey, DmKey, MessageKey};
 use crate::api::access::{
-    DeleteRight, EditRight, HistoryFloor, PinRight, ReactRight, ReactionTarget, UnpinRight, VoteRight,
+    DeleteRight, EditRight, HistoryFloor, PinRight, ReactRight, ReactionTarget, UnpinRight,
+    VoteRight,
 };
 use crate::api::polls::BallotKey;
 use crate::db::{Db, LIVE_MESSAGE};
@@ -182,7 +183,13 @@ pub(crate) async fn react(
     .bind(emoji)
     .fetch_optional(conn)
     .await?;
-    Ok(existing.map(|n| if n == 0 { Reacted::Full } else { Reacted::Already }))
+    Ok(existing.map(|n| {
+        if n == 0 {
+            Reacted::Full
+        } else {
+            Reacted::Already
+        }
+    }))
 }
 
 /// Take back only the viewer's reaction. False when there was none.

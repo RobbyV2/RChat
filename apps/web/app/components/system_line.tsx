@@ -36,9 +36,11 @@ export function LineInset({
 }) {
   const ref = useRef<HTMLElement>(null)
   const { openReactPicker } = useChat()
-  const menu = onMenu ?? (reactions?.canReact && !reactionsFull(reactions.m)
-    ? () => openReactPicker(reactions.m, ref.current)
-    : undefined)
+  const menu =
+    onMenu ??
+    (reactions?.canReact && !reactionsFull(reactions.m)
+      ? () => openReactPicker(reactions.m, ref.current)
+      : undefined)
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     const row = e.currentTarget
     if (row !== e.target) return
@@ -86,9 +88,7 @@ export function LineInset({
           />
         )}
       </Stack>
-      {reactions?.canReact && !reactions.m.reactions?.length && (
-        <AddReactionChip m={reactions.m} />
-      )}
+      {reactions?.canReact && !reactions.m.reactions?.length && <AddReactionChip m={reactions.m} />}
     </Inset>
   )
 }

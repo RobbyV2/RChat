@@ -189,9 +189,10 @@ pub(super) async fn on_event(
             _ => None,
         };
         if deliver && let Some(at) = origin {
-            deliver = access.floor(state, server, cid).await.is_some_and(|floor| {
-                floor.is_none_or(|floor| at.is_some_and(|at| at >= floor))
-            });
+            deliver = access
+                .floor(state, server, cid)
+                .await
+                .is_some_and(|floor| floor.is_none_or(|floor| at.is_some_and(|at| at >= floor)));
         }
     }
     // Someone without read history of a channel reads a thread only when its root is from

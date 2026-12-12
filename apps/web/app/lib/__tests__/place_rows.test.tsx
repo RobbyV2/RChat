@@ -191,13 +191,27 @@ test('local lines never become posts or offer public activity', () => {
     thread: false,
     acts: true,
     held: CAN_ALL,
-    features: { react: true, pin: true, edit: true, thread: true, reply: true, forward: true, poll: true },
+    features: {
+      react: true,
+      pin: true,
+      edit: true,
+      thread: true,
+      reply: true,
+      forward: true,
+      poll: true,
+    },
   }
   const notice = said('event', 'A', { system: { kind: 'join', ik: 'A' } })
   const flags = (p: P2pMessage) => peerFlags(p, where, { timedOut: false })
   expect(flags(notice)).toMatchObject({
-    canReact: true, canUnreact: true, canEdit: false, canPin: false, canDelete: false,
-    canForward: false, canReply: false, thread: null,
+    canReact: true,
+    canUnreact: true,
+    canEdit: false,
+    canPin: false,
+    canDelete: false,
+    canForward: false,
+    canReply: false,
+    thread: null,
   })
   for (const line of [
     said('call:here', 'B', { call: { id: 'here', video: false, outcome: 'missed', local: true } }),
@@ -208,8 +222,9 @@ test('local lines never become posts or offer public activity', () => {
   ])
     expect(flags(line)).toMatchObject({ canReact: false, canUnreact: false })
   expect(peerFlags(notice, where, { timedOut: true }).canReact).toBe(false)
-  expect(peerFlags(notice, { ...where, held: { ...CAN_ALL, react: false } }, { timedOut: false }))
-    .toMatchObject({ canReact: false, canUnreact: true })
+  expect(
+    peerFlags(notice, { ...where, held: { ...CAN_ALL, react: false } }, { timedOut: false })
+  ).toMatchObject({ canReact: false, canUnreact: true })
 })
 
 placeContract(rows, (kind, world) => {
@@ -220,9 +235,12 @@ placeContract(rows, (kind, world) => {
     const { rows, own } = seat(world(), 'main')
     const { account, app, place } = world().ann
     const render = (kind: string, reacts: boolean, canReact: boolean) => {
-      const m = { ...own, kind, content: 'on', reactions: reacts
-        ? [{ emoji: '🎉', count: 1, me: false, first_at: 2 }]
-        : [] }
+      const m = {
+        ...own,
+        kind,
+        content: 'on',
+        reactions: reacts ? [{ emoji: '🎉', count: 1, me: false, first_at: 2 }] : [],
+      }
       return renderToStaticMarkup(
         <AccountProvider session={account}>
           <P2pProvider identity={app}>
@@ -243,9 +261,10 @@ placeContract(rows, (kind, world) => {
         </AccountProvider>
       )
     }
-    const lines = kind === 'hostedServer' || kind === 'p2pRoom'
-      ? ['join', 'leave', 'pin', 'storage']
-      : ['pin', 'storage']
+    const lines =
+      kind === 'hostedServer' || kind === 'p2pRoom'
+        ? ['join', 'leave', 'pin', 'storage']
+        : ['pin', 'storage']
     for (const line of lines) {
       const full = render(line, true, true)
       expect(full).toContain(`data-system="${line}"`)

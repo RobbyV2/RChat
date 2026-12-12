@@ -1365,8 +1365,7 @@ export class AclRoom {
         !fe.isVoidI(g) &&
         rem.every(r => !fe.inS(r) || !fe.isEffI(r) || ix.before(r, g))
     )
-    const aclInHistory = (i: number) =>
-      ix.ev[i].a === X || joins.some(g => g === i || ix.has(i, g))
+    const aclInHistory = (i: number) => ix.ev[i].a === X || joins.some(g => g === i || ix.has(i, g))
     return ids.map(id => {
       const m = v.byIdOf(id)
       if (!m) {

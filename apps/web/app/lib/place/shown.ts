@@ -188,7 +188,13 @@ const model = (
     () => {
       const s = state()
       const thread = place.list === 'thread' ? s.thread : null
-      return [messages(), who(), s.me, (thread ?? s.chat)?.ch ?? null, thread?.root ?? null] as const
+      return [
+        messages(),
+        who(),
+        s.me,
+        (thread ?? s.chat)?.ch ?? null,
+        thread?.root ?? null,
+      ] as const
     },
     ([list, named, me, ch, root]): Shown => {
       const num = numbering(list)

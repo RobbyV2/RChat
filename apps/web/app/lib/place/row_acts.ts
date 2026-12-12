@@ -354,7 +354,8 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
       extras: m => {
         let rows: ContextMenuItem[] = []
         withStored(m, (p, draft) => {
-          if (!p.system && !p.call) rows = actionRows(PEER_EXTRAS, target(p, m, draft), account, app)
+          if (!p.system && !p.call)
+            rows = actionRows(PEER_EXTRAS, target(p, m, draft), account, app)
         })
         return rows
       },

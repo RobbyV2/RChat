@@ -3129,7 +3129,10 @@ impl<'a> ReactRight<'a> {
 
     /// Only the running automation can supply its identity, on a post in its own
     /// server and through the member whose access was resolved for this message.
-    pub(super) fn for_run(mut self, run: &crate::automations::exec::Run<'_>) -> Result<Self, ApiError> {
+    pub(super) fn for_run(
+        mut self,
+        run: &crate::automations::exec::Run<'_>,
+    ) -> Result<Self, ApiError> {
         if !self.target.line.post()
             || self.target.message.scope.server() != Some(run.server)
             || self.target.viewer.username != run.acts.owner()

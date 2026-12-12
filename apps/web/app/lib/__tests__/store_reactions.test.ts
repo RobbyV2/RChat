@@ -74,7 +74,14 @@ afterEach(() => {
 
 describe('reaction events', () => {
   test('answering and ending a call retain its reactions and accept subsequent removals', () => {
-    const call = { from: 'alice', answered_at: null, ended_at: null, outcome: null, p2p: false, video: false }
+    const call = {
+      from: 'alice',
+      answered_at: null,
+      ended_at: null,
+      outcome: null,
+      p2p: false,
+      video: false,
+    }
     const row = msg(10, { dm_id: 4, channel_id: null, kind: 'call', call })
     useStore.setState({ messages: { d4: [row] }, view: { kind: 'dm', dmId: 4 } })
     const change = (type: 'reaction_added' | 'reaction_removed') =>

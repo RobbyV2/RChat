@@ -20,13 +20,22 @@ export const ListedRow = memo(function ListedRow(
     pinned?: string | null
   }
 ) {
-  const { m, event, divider, on, hidden, pinned = null, local = false, canReact, canUnreact } = props
+  const {
+    m,
+    event,
+    divider,
+    on,
+    hidden,
+    pinned = null,
+    local = false,
+    canReact,
+    canUnreact,
+  } = props
   if (hidden === 'removed') return <RemovedRow m={m} divider={divider} />
   if (hidden === 'slow') return <SlowHiddenRow m={m} divider={divider} />
   const mark = divider && unreadDivider
   const line = { m, event, divider: mark, canReact, canUnreact }
-  if (m.kind === 'pin')
-    return <PinNotice {...line} target={pinned} onMenu={on.menu} />
+  if (m.kind === 'pin') return <PinNotice {...line} target={pinned} onMenu={on.menu} />
   if (isSystem(m)) return <SystemNotice {...line} onMenu={local ? undefined : on.menu} />
   if (m.kind === 'automation') return <AutomationNotice m={m} divider={mark} />
   if (m.kind === 'call') return <CallRow {...line} />
