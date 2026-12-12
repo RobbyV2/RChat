@@ -248,3 +248,44 @@ fn the_guards_forget_networks_hosts_and_accounts_that_went_quiet() {
     look.sweep(T0 + 3600);
     assert_eq!(look.tracked(), 0);
 }
+
+#[test]
+fn refused_strangers_allocate_no_state() {
+    let mut keys = KeyFetchGuard::default();
+    let mut look = LookupGuard::default();
+    for i in 0..key_fetch::PRESSURE_AT {
+        let name = format!("h{i}");
+        assert_eq!(
+            keys.may_fetch(&name, &name, true, false, false, T0),
+            Fetch::Ok
+        );
+    }
+    for i in 0..lookup_new_hosts::PER_MINUTE {
+        assert!(look.may_contact("new", &format!("guest{i}"), false, T0));
+    }
+    let before = (keys.tracked(), look.tracked());
+    for i in 0..1000 {
+        let name = format!("unknown-{i}");
+        assert_eq!(
+            keys.may_fetch(&name, &name, true, false, false, T0),
+            Fetch::StampNeeded
+        );
+        assert_eq!(
+            keys.may_fetch(&name, &name, false, true, true, T0),
+            Fetch::Busy
+        );
+        assert!(!look.may_contact("new", &name, false, T0));
+    }
+    assert_eq!((keys.tracked(), look.tracked()), before);
+    assert!(look.may_contact("new", "ok", false, i64::MAX));
+    assert_eq!(look.tracked(), 1);
+    assert_eq!(
+        keys.may_fetch("ok", "ok", true, false, false, i64::MAX),
+        Fetch::Ok
+    );
+    assert_eq!(keys.tracked(), 2);
+    assert_eq!(
+        keys.may_fetch("ok", "ok", true, false, false, i64::MIN),
+        Fetch::Busy
+    );
+}

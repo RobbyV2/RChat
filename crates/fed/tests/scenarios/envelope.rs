@@ -752,3 +752,28 @@ fn replay_rows_are_kept_past_exp_by_the_database_clock() {
     seen.sweep(NOW + 61 + limits::call::JTI_KEEP);
     assert_eq!(seen.len(), 0);
 }
+
+#[tokio::test]
+async fn the_service_gets_the_authenticated_origin_and_exact_bytes() {
+    let mut ctx = Ctx::new();
+    let auth = signed(&a(), METHOD, NOW);
+    let call = rchat_fed::call::verify_call(Some(&auth), METHOD, &BODY, &mut ctx)
+        .await
+        .unwrap();
+    assert_eq!(call.issuer().authority(), "a.example");
+    assert_eq!(call.head().method, METHOD);
+    assert_eq!(call.body(), BODY);
+    assert!(matches!(
+        rchat_fed::call::verify_call(Some(&auth), METHOD, &BODY, &mut ctx).await,
+        Err(CallError::Replay)
+    ));
+}
+
+#[test]
+fn qualified_names_keep_ports_and_reject_address_aliases() {
+    let origin = Origin::accept("https://a.example:9443", &Ports::Any).unwrap();
+    assert_eq!(origin.authority(), "a.example:9443");
+    for alias in ["0x7f000001", "127.0x1", "1.2.3.0x"] {
+        assert!(!valid_host(alias));
+    }
+}

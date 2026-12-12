@@ -46,7 +46,7 @@ pub mod hello {
     pub const BUDGETS_MAX: usize = 32;
     pub const POLICY_MAX: usize = 64;
     pub const TEXT_MAX: usize = 64;
-    pub const ORIGIN_MAX: usize = 8 + 253;
+    pub const ORIGIN_MAX: usize = "https://".len() + 253 + ":65535".len();
     /// A signature of the instances' suite, with its suite id.
     pub const SIG_BYTES: usize = 1 + 64 + 3309;
     pub const SUITES_MAX: usize = 8;

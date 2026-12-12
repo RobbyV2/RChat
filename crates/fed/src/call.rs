@@ -65,7 +65,7 @@ pub fn sign_call(signer: &Signer, call: &Call) -> Signed {
         aud: aud.to_string(),
         method: method.to_string(),
         iat: *now,
-        exp: now + LIFE_MAX,
+        exp: now.saturating_add(LIFE_MAX),
         jti: jti.to_vec(),
         body_sha256: Sha256::digest(body).to_vec(),
         body_len: body.len() as u64,
@@ -117,6 +117,33 @@ impl Origin {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Database key and qualified-name suffix, including any non-default port.
+    pub fn authority(&self) -> &str {
+        &self.0["https://".len()..]
+    }
+}
+
+/// A signature, audience, replay claim and call key checked together. Keep the exact
+/// authenticated bytes attached when dispatching to a service.
+pub struct VerifiedCall<'a> {
+    issuer: Origin,
+    head: CallHead,
+    body: &'a [u8],
+}
+
+impl<'a> VerifiedCall<'a> {
+    pub fn issuer(&self) -> &Origin {
+        &self.issuer
+    }
+
+    pub fn head(&self) -> &CallHead {
+        &self.head
+    }
+
+    pub fn body(&self) -> &'a [u8] {
+        self.body
     }
 }
 
@@ -187,7 +214,13 @@ pub fn valid_host(host: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     };
-    let numeric = |label: &str| label.bytes().all(|b| b.is_ascii_digit());
+    // A URL parser can interpret a final hexadecimal label as an IPv4 number.
+    let numeric = |label: &str| {
+        label.bytes().all(|b| b.is_ascii_digit())
+            || label
+                .strip_prefix("0x")
+                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
     host.len() <= 253 && host.split('.').all(label) && !host.rsplit('.').next().is_some_and(numeric)
 }
 
@@ -232,6 +265,17 @@ pub async fn check_call<C: CheckContext>(
     body: &[u8],
     c: &mut C,
 ) -> Result<CallHead, CallError> {
+    verify_call(authorization, path, body, c)
+        .await
+        .map(|call| call.head)
+}
+
+pub async fn verify_call<'a, C: CheckContext>(
+    authorization: Option<&str>,
+    path: &str,
+    body: &'a [u8],
+    c: &mut C,
+) -> Result<VerifiedCall<'a>, CallError> {
     let (head_bytes, sig) = parts(authorization).ok_or(CallError::Header)?;
     let head = CallHead::decode(head_bytes.as_slice()).map_err(|_| CallError::Header)?;
     let iss = Origin::accept(&head.iss, c.ports())?;
@@ -291,7 +335,11 @@ pub async fn check_call<C: CheckContext>(
     match call_kids {
         None => Err(CallError::HelloNeeded),
         Some(kids) if !kids.contains(&head.kid) => Err(CallError::NotCallKey),
-        Some(_) => Ok(head),
+        Some(_) => Ok(VerifiedCall {
+            issuer: iss,
+            head,
+            body,
+        }),
     }
 }
 
@@ -311,7 +359,8 @@ impl MemorySeen {
     }
 
     pub fn sweep(&mut self, db_now: i64) {
-        self.rows.retain(|_, exp| *exp + JTI_KEEP >= db_now);
+        self.rows
+            .retain(|_, exp| exp.saturating_add(JTI_KEEP) >= db_now);
     }
 
     pub fn len(&self) -> usize {

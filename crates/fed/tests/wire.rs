@@ -345,7 +345,7 @@ mod ranges {
         assert!(!request(|h| h.software = long()).in_range());
         assert!(!request(|h| h.version = long()).in_range());
         assert!(!request(|h| h.instance_id = long()).in_range());
-        assert!(!request(|h| h.origin = format!("https://{}", "a".repeat(254))).in_range());
+        assert!(!request(|h| h.origin = format!("https://{}:65535", "a".repeat(254))).in_range());
         assert!(!request(|h| h.features[3].name = long()).in_range());
         assert!(!request(|h| h.call_kids[15] = long()).in_range());
         assert!(!request(|h| h.endorsements[0].new_kid = long()).in_range());
