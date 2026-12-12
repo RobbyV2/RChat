@@ -1,26 +1,39 @@
-// Read only the public release artifacts. The updater uses the same two Minisign signatures:
-// Ed25519 over BLAKE2b-512 of the package, then over the signature and its trusted comment.
+// Release verification uses only public files. The updater checks the same two
+// Minisign signatures, over the package digest and the signature with its trusted comment.
 import { createHash, createPublicKey, verify } from 'node:crypto'
-import { createReadStream, readFileSync, statSync } from 'node:fs'
+import { createReadStream, lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { updateTargets } from './update_targets.mjs'
 
 const decode = (encoded, size) => {
+  if (typeof encoded !== 'string' || !encoded || encoded.length > 8192)
+    throw new Error('Invalid updater key or signature')
   const bytes = Buffer.from(encoded, 'base64')
   if ((size !== undefined && bytes.length !== size) || bytes.toString('base64') !== encoded)
     throw new Error('Invalid updater key or signature encoding')
   return bytes
 }
 
-const lines = text => decode(text.trim()).toString('utf8').trimEnd().split(/\r?\n/)
+const lines = (text, count) => {
+  const parts = decode(text.trim()).toString('utf8').trimEnd().split(/\r?\n/)
+  if (parts.length !== count) throw new Error('Invalid updater key or signature layout')
+  return parts
+}
+
+const fileSize = (path, limit) => {
+  const file = lstatSync(path)
+  if (!file.isFile() || !file.size || file.size > limit) throw new Error(`Invalid release file: ${path}`)
+  return file.size
+}
 
 export async function verifyPackage(path, signature, pubkey, version, signedName) {
-  const key = decode(lines(pubkey)[1], 42)
-  const [, packet, comment, seal] = lines(signature)
+  const key = decode(lines(pubkey, 2)[1], 42)
+  const [, packet, comment, seal] = lines(signature, 4)
   const signed = decode(packet, 74)
   if (
-    key.toString('ascii', 0, 2) !== 'Ed' ||
-    signed.toString('ascii', 0, 2) !== 'ED' ||
+    !['Ed', 'ED'].includes(key.toString('latin1', 0, 2)) ||
+    signed.toString('latin1', 0, 2) !== 'ED' ||
     !signed.subarray(2, 10).equals(key.subarray(2, 10))
   ) throw new Error(`Unexpected updater key or algorithm for ${signedName}`)
 
@@ -30,42 +43,73 @@ export async function verifyPackage(path, signature, pubkey, version, signedName
     type: 'spki',
   })
   const sig = signed.subarray(10)
-  const trusted = Buffer.from(comment.slice('trusted comment: '.length))
+  const trusted = comment.slice('trusted comment: '.length)
+  const [timestamp, file, release, ...extra] = trusted.split('\t')
   if (
     !comment.startsWith('trusted comment: ') ||
-    !verify(null, Buffer.concat([sig, trusted]), publicKey, decode(seal, 64)) ||
-    !trusted.toString().endsWith(`\tfile:${signedName}\tversion:${version}`) ||
-    trusted.toString().split('\t').length !== 3
+    !verify(null, Buffer.concat([sig, Buffer.from(trusted)]), publicKey, decode(seal, 64)) ||
+    !/^timestamp:\d+$/.test(timestamp) || file !== `file:${signedName}` ||
+    release !== `version:${version}` || extra.length
   ) throw new Error(`Invalid signed filename or version for ${signedName}`)
 
-  const { size } = statSync(path)
-  if (!size || size > 512 * 1024 * 1024) throw new Error(`Invalid package size for ${signedName}`)
+  const size = fileSize(path, 512 * 1024 * 1024)
+  let read = 0
   const hash = createHash('blake2b512')
-  for await (const chunk of createReadStream(path)) hash.update(chunk)
-  if (!verify(null, hash.digest(), publicKey, sig))
+  for await (const chunk of createReadStream(path)) {
+    read += chunk.length
+    if (read > size) throw new Error(`Changed during verification: ${signedName}`)
+    hash.update(chunk)
+  }
+  if (read !== size || !verify(null, hash.digest(), publicKey, sig))
     throw new Error(`Invalid package signature for ${signedName}`)
 }
 
-export async function verifyManifest(dir, pubkey, version) {
-  const raw = readFileSync(join(dir, 'latest.json'))
-  if (raw.length > 128 * 1024) throw new Error('Updater manifest too large')
-  const manifest = JSON.parse(raw.toString('utf8'))
-  if (manifest.version !== version || !pubkey) throw new Error('Missing updater version or public key')
-  const seen = new Map()
-  for (const { url, signature } of Object.values(manifest.platforms)) {
-    const name = new URL(url).pathname.split('/').pop()
-    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]+$/.test(name)) throw new Error('Invalid asset name')
-    if (seen.has(name)) {
-      if (seen.get(name) !== signature) throw new Error(`Conflicting signatures for ${name}`)
-      continue
+// Build paths from the release contract, never from a URL in a manifest. Older client
+// aliases have to name the same URL and signature as the exact installer target.
+export function packagesFor(manifest, { repo, tag, version }) {
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) || manifest.version !== version)
+    throw new Error('Invalid updater version')
+  const weekly = /-weekly\.(\d{4})(\d{2})(\d{2})$/.exec(version)
+  const expected = weekly ? `weekly-${weekly[1]}-${weekly[2]}-${weekly[3]}` : version
+  if (!/^[\w-]+\/[\w-][\w.-]*$/.test(repo) || tag !== expected)
+    throw new Error('Invalid updater repository or tag')
+  const pending = new Set(Object.keys(manifest.platforms))
+  const packages = []
+  for (const [name, targets] of Object.entries(updateTargets(version))) {
+    const url = `https://github.com/${repo}/releases/download/${tag}/${name}`
+    const signature = manifest.platforms[targets[0]]?.signature
+    for (const target of targets) {
+      const item = manifest.platforms[target]
+      if (
+        !pending.delete(target) || item?.url !== url ||
+        typeof signature !== 'string' || !signature || item.signature !== signature
+      ) throw new Error(`Invalid updater target: ${target}`)
     }
-    const signedName = name.endsWith('.app.tar.gz') ? 'RChat.app.tar.gz' : name
-    await verifyPackage(join(dir, name), signature, pubkey, version, signedName)
-    seen.set(name, signature)
+    packages.push({ name, signature })
   }
-  if (!seen.size) throw new Error('Empty updater manifest')
+  if (pending.size) throw new Error('Unexpected updater targets')
+  return packages
+}
+
+export async function verifyManifest(dir, pubkey, release) {
+  const path = join(dir, 'latest.json')
+  fileSize(path, 128 * 1024)
+  const manifest = JSON.parse(readFileSync(path, 'utf8'))
+  if (!pubkey) throw new Error('Missing updater public key')
+  for (const { name, signature } of packagesFor(manifest, release)) {
+    const sidecar = join(dir, name + '.sig')
+    fileSize(sidecar, 8192)
+    if (readFileSync(sidecar, 'utf8').trim() !== signature)
+      throw new Error(`Mismatched signature file: ${name}`)
+    const signedName = name.endsWith('.app.tar.gz') ? 'RChat.app.tar.gz' : name
+    await verifyPackage(join(dir, name), signature, pubkey, release.version, signedName)
+  }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  await verifyManifest(process.argv[2], process.env.UPDATER_PUBKEY, process.env.VERSION)
+  await verifyManifest(process.argv[2], process.env.UPDATER_PUBKEY, {
+    repo: process.env.GITHUB_REPOSITORY,
+    tag: process.env.TAG,
+    version: process.env.VERSION,
+  })
 }

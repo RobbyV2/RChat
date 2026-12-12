@@ -11,9 +11,12 @@
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { updateTargets } from './update_targets.mjs'
+
+export { updateTargets }
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -131,20 +134,6 @@ export const tauriConfig = ({
 }
 
 type Platform = { signature: string; url: string }
-
-// An installer has one canonical name and a closed set of targets. Older clients may
-// request an OS default. Never silently substitute a different Windows installer or a
-// package-managed Linux binary for a missing artifact.
-export const updateTargets = (v: string): Record<string, string[]> => ({
-  [`RChat_${v}_universal.app.tar.gz`]: [
-    'darwin-aarch64', 'darwin-aarch64-app', 'darwin-x86_64', 'darwin-x86_64-app',
-  ],
-  [`RChat_${v}_x64-setup.exe`]: ['windows-x86_64', 'windows-x86_64-nsis'],
-  [`RChat_${v}_x64_en-US.msi`]: ['windows-x86_64-msi'],
-  [`rchat_${v}_amd64.AppImage`]: ['linux-x86_64', 'linux-x86_64-appimage'],
-  [`rchat_${v}_amd64.deb`]: ['linux-x86_64-deb'],
-  ...(!v.includes('-') ? { [`rchat-${v}-1.x86_64.rpm`]: ['linux-x86_64-rpm'] } : {}),
-})
 
 export const updaterManifest = (
   files: { name: string; signature: string }[],
@@ -401,7 +390,8 @@ const main = (args: string[]) => {
       .filter(name => name.endsWith('.sig'))
       .map(file => {
         const name = file.slice(0, -4)
-        if (!statSync(join(dist, name)).isFile() || statSync(join(dist, file)).size > 8192)
+        const sig = lstatSync(join(dist, file))
+        if (!sig.isFile() || sig.size > 8192 || !lstatSync(join(dist, name)).isFile())
           throw new Error(`Invalid signed artifact: ${name}`)
         return { name, signature: readFileSync(join(dist, file), 'utf8') }
       })

@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { BUILDS } from './build_stamp'
+import { packagesFor, verifyPackage } from './verify_updates.mjs'
 import {
   TEMPLATES,
   altstoreSource,
@@ -336,6 +337,36 @@ describe('updater manifest', () => {
     expect(platforms['windows-x86_64'].url).toBe(
       'https://x/d/weekly-2026-11-16/RChat_0.3.1-weekly.20261116_x64-setup.exe'
     )
+  })
+
+  test('publication independently binds every exact target and default alias to this release', () => {
+    const release = { repo: 'RobbyV2/RChat', version: opts.version, tag: opts.version }
+    const base = `https://github.com/${release.repo}/releases/download/${release.tag}/`
+    const manifest = updaterManifest(files, { ...opts, base })
+    expect(packagesFor(manifest, release).map(p => p.name).sort()).toEqual(files.map(f => f.name).sort())
+    const target = 'windows-x86_64'
+    const original = manifest.platforms[target]
+    for (const patch of [
+      { url: 'file:///tmp/package.exe' },
+      { url: original.url.replace('RobbyV2', 'somebody') },
+      { url: original.url.replace('/0.3.0/', '/0.2.0/') },
+      { url: manifest.platforms['windows-x86_64-msi'].url },
+      { signature: 'different alias' },
+    ]) {
+      const platforms = { ...manifest.platforms, [target]: { ...original, ...patch } }
+      expect(() => packagesFor({ ...manifest, platforms }, release)).toThrow(target)
+    }
+    const extra = { ...manifest.platforms, unexpected: original }
+    expect(() => packagesFor({ ...manifest, platforms: extra }, release)).toThrow('Unexpected')
+    expect(() => packagesFor({ ...manifest, platforms: {} }, release)).toThrow('Invalid updater target')
+    expect(() => packagesFor(manifest, { ...release, tag: 'weekly' })).toThrow('tag')
+  })
+
+  test('invalid public material fails before accessing a package', async () => {
+    for (const encoded of ['', '!', 'abcd', 'A'.repeat(8193)]) {
+      await expect(verifyPackage('unused', encoded, encoded, opts.version, files[0].name))
+        .rejects.toThrow('Invalid updater')
+    }
   })
 
   test('the publish job verifies each signed package before uploading', () => {
