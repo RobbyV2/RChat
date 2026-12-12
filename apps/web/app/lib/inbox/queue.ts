@@ -97,7 +97,7 @@ export const sameScope = (a: Proposal, b: Proposal) =>
   a.rule === b.rule && a.adapter === b.adapter && a.identity === b.identity && a.label === b.label && a.inThread === b.inThread &&
   a.conversation === b.conversation && a.actor.username === b.actor.username &&
   a.actor.display_name === b.actor.display_name && a.kind === b.kind && a.plugin === b.plugin &&
-  a.protection === b.protection && a.action.kind === b.action.kind && a.action.value === b.action.value &&
+  a.protection === b.protection && a.action.once === b.action.once && a.action.kind === b.action.kind && a.action.value === b.action.value &&
   JSON.stringify(a.where) === JSON.stringify(b.where)
 
 export const repeatable = (job: Proposal) =>
@@ -256,6 +256,7 @@ export function createQueue(time: Time, io: QueueIO) {
     seen.set(key, time.elapsed() + LIMITS.reviewMs)
     if (p.action.kind === 'queue' && snapshot.pending.some(j =>
       j.action.kind === 'queue' && fold(j.action.value) === fold(p.action.value))) return
+    if (p.action.once && snapshot.pending.some(j => sameScope(j, p))) return
     if (snapshot.pending.length >= LIMITS.pending) return missed()
     const job = Object.freeze({
       ...p, id: ++serial,

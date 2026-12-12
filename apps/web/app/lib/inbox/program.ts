@@ -61,7 +61,7 @@ export const ACTIONS = {
 } as const
 export type ActionName = keyof typeof ACTIONS
 export type JobKind = 'queue' | 'send' | 'webhook' | 'plugin'
-export type JobAction = { kind: JobKind; value: string }
+export type JobAction = { kind: JobKind; value: string; once?: true }
 export type RuleAction = JobAction | { kind: Exclude<ActionName, JobKind>; value: string }
 
 export interface Condition {
@@ -89,8 +89,13 @@ export const choicesOf = (field: Field): readonly string[] | undefined =>
 
 export const fold = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
 
+// Webhook credentials belong only in the ephemeral approval control. A pasted address
+// must not survive in a rule, even if it was entered as a condition or a folder name.
+const sensitive = (s: string) =>
+  hasInviteCode(s) || /:\/\/|(?:^|\s)bearer\s+\S+|\b(?:password|token|secret|api[_-]?key)\s*[=:]\s*\S+/iu.test(fold(s))
+
 const plain = (s: string, max: number) =>
-  s.length > 0 && s.length <= max && s.trim() === s && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(s)
+  s.length > 0 && s.length <= max && s.trim() === s && !sensitive(s) && !!fold(s) && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(s)
 
 export const validName = (name: string) => plain(name, LIMITS.name)
 export const validFolder = (name: string) =>
@@ -103,11 +108,11 @@ export const pluginAction = (text: string) =>
   !text.startsWith('core.')
 
 function actionIssue(kind: ActionName, value: string) {
+  if (sensitive(value)) return 'Remove addresses, credentials and invitation codes.'
   if (kind === 'send') {
     if (!plain(value, LIMITS.message)) return 'Enter up to 500 characters on one line.'
-    if (hasInviteCode(value)) return 'Remove the invitation code.'
     const text = fold(value)
-    if (/[@]|:\/\/|^\/|\bwww\.|\$\{|\{\{/u.test(text))
+    if (/@|^\/|\bwww\.|\$\{|\{\{|\b(?:mailto|javascript|data):|(?:^|[^\p{L}\p{N}])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}\b/iu.test(text))
       return 'Use plain text without mentions, commands, links or variables.'
   }
   if (kind === 'file' && !validFolder(value)) return 'Choose a new folder name of up to 40 characters.'
@@ -175,6 +180,7 @@ export function parseRule(script: string): ParsedRule {
       if (!field || !Object.hasOwn(FIELDS, field)) return fail(n, 'Choose a condition or write then.')
       const f = field as Field
       const choices = choicesOf(f)
+      if (values.some(sensitive)) return fail(n, 'Use a plain phrase or domain without credentials or an address.')
       if (!values.length || values.length > LIMITS.values || values.some(v => !plain(v, LIMITS.value)))
         return fail(n, 'Enter 1 to 12 values of up to 100 characters each.')
       if (choices && values.some(v => !choices.includes(v)))
@@ -182,17 +188,23 @@ export function parseRule(script: string): ParsedRule {
       conditions.push({ field: f, not, values })
     } else {
       if (actions.length >= LIMITS.actions) return fail(n, 'Use up to 8 actions.')
-      const [name, value = ''] = tokens
+      const once = tokens[0] === 'once'
+      const parts = once ? tokens.slice(1) : tokens
+      const [name, value = ''] = parts
       if (!Object.hasOwn(ACTIONS, name)) return fail(n, 'Choose an action from the list.')
       const kind = name as ActionName
-      if (tokens.length !== (withValue(kind) ? 2 : 1))
+      if (once && kind !== 'send' && kind !== 'plugin' && kind !== 'webhook')
+        return fail(n, 'Use once with send, plugin or webhook.')
+      if (parts.length !== (withValue(kind) ? 2 : 1))
         return fail(n, withValue(kind) ? 'Add one value. Put phrases in double quotes.' : 'Remove the extra value.')
       const issue = actionIssue(kind, value)
       if (issue) return fail(n, issue)
       if (actions.some(a => a.kind === kind && a.value === value))
         return fail(n, 'Remove the duplicate action.')
       if (actions.some(a => a.kind === 'stop')) return fail(n, 'Put stop on the last line.')
-      actions.push({ kind, value })
+      if (once && (kind === 'send' || kind === 'plugin' || kind === 'webhook'))
+        actions.push({ kind, value, once: true })
+      else actions.push({ kind, value })
     }
   }
   if (!then || !actions.length) return fail(lines.length, 'Add then and at least one action.')
@@ -208,7 +220,10 @@ export const writeRule = (program: Program) =>
       [c.not ? 'not ' + c.field : c.field, ...c.values.map(quoted)].join(' ')
     ),
     'then',
-    ...program.actions.map(a => withValue(a.kind) ? a.kind + ' ' + quoted(a.value) : a.kind),
+    ...program.actions.map(a => [
+      ...(isJob(a) && a.once ? ['once'] : []), a.kind,
+      ...(withValue(a.kind) ? [quoted(a.value)] : []),
+    ].join(' ')),
   ].join('\n')
 
 export const newRule = (): Program => ({

@@ -16,10 +16,15 @@ export interface Filter {
 }
 export const clearFilter = (): Filter => ({ search: '', kind: null, source: null, place: null })
 
+const prepare = (program: Program): Program => ({
+  ...program,
+  conditions: program.conditions.map(c => ({ ...c, values: c.values.map(fold) })),
+})
+
 export const compile = (rules: Rule[]): Compiled[] => rules.flatMap(rule => {
   const parsed = parseRule(rule.code)
   if (!parsed.ok) throw new Error('Invalid inbox rule')
-  return rule.enabled ? [{ ...rule, program: parsed.program }] : []
+  return rule.enabled ? [{ ...rule, program: prepare(parsed.program) }] : []
 })
 
 export const isPeer = (e: Pick<InboxEntry, 'adapter'>) => e.adapter === 'p2p' || e.adapter.startsWith('p2p:')
@@ -37,7 +42,7 @@ export function factsOf(e: InboxEntry) {
     .map(p => p.spoiler ? ' ' : p.text).join(''))
   const links = text.match(hasUrl)?.length ?? 0
   const file = !e.mediaSpoiler && e.media ? fold(e.media.slice(0, 256)) : ''
-  const sender = fold(e.actor.display_name ?? '')
+  const sender = fold(e.actor.display_name?.slice(0, 256) ?? '')
   const username = isPeer(e) ? '' : fold(e.actor.username)
   const server = channel ? fold(channel.serverName) : ''
   const name = channel ? fold(channel.channel) : ''
@@ -47,15 +52,14 @@ export function factsOf(e: InboxEntry) {
     place: e.inThread || channel?.thread ? 'thread' : channel ? 'channel' : direct(e) ? 'dm' : 'friends',
     status: e.unread ? 'unread' : 'read',
     sender, username, server, channel: name, text, links,
-    has: [links && 'link', file && 'file', e.role && 'role', e.emoji && 'emoji'].filter(Boolean),
-    search: [sender, username, server, name, text, file, e.kind, e.emoji, e.role].join(' '),
+    has: [links ? 'link' : '', file ? 'file' : '', e.role ? 'role' : '', e.emoji ? 'emoji' : ''].filter(Boolean),
+    search: [sender, username, server, name, text, file, e.kind, e.emoji, fold(e.role ?? '')].join(' '),
   }
 }
 export type Facts = ReturnType<typeof factsOf>
 
 function satisfiesCondition(facts: Facts, c: Condition) {
-  const found = c.values.some(value => {
-    const v = fold(value)
+  const found = c.values.some(v => {
     if (c.field === 'text') return facts.text.includes(v)
     if (c.field === 'starts') return facts.text.startsWith(v)
     if (c.field === 'has') return facts.has.includes(v)
@@ -64,10 +68,12 @@ function satisfiesCondition(facts: Facts, c: Condition) {
   return c.not ? !found : found
 }
 
-export const matches = (facts: Facts, program: Program) =>
+const testProgram = (facts: Facts, program: Program) =>
   program.match === 'all'
     ? program.conditions.every(c => satisfiesCondition(facts, c))
     : program.conditions.some(c => satisfiesCondition(facts, c))
+
+export const matches = (facts: Facts, program: Program) => testProgram(facts, prepare(program))
 
 export interface Letter {
   entry: InboxEntry
@@ -103,6 +109,7 @@ export function classify(
   return [...entries].sort((a, b) => compareEntries(b, a)).map(entry => {
     const facts = visible(entry) ? factsOf(entry) : null
     const spam = facts && prefs.antispam ? suspicious(entry, facts, repeats) : null
+    let quarantined = !!spam
     let folder: Folder = spam ? 'spam' : 'inbox'
     let reason = spam
     let star = false
@@ -110,13 +117,14 @@ export function classify(
     const applied: string[] = []
     if (facts) {
       apply: for (const rule of rules) {
-        if (!matches(facts, rule.program)) continue
+        if (!testProgram(facts, rule.program)) continue
         applied.push(rule.id)
         for (const action of rule.program.actions) {
           if (action.kind === 'stop') break apply
           if (action.kind === 'star') star = true
           else if (isJob(action)) effects.push({ rule, action })
-          else if (action.kind === 'keep' || !spam) {
+          else if (action.kind === 'keep' || folder !== 'spam') {
+            if (action.kind === 'spam') quarantined = true
             reason = rule.name
             folder = action.kind === 'file' ? `folder:${action.value}` :
               action.kind === 'keep' ? 'inbox' : action.kind === 'spam' ? 'spam' : 'archive'
@@ -130,8 +138,8 @@ export function classify(
       reason = null
     }
     return {
-      entry, facts, folder, star: mark?.star ?? star, manual: !!mark, reason,
-      applied, effects: spam || folder === 'spam' ? [] : effects,
+      entry, facts, folder, star: mark?.star ?? star, manual: !!mark?.folder, reason,
+      applied, effects: quarantined || folder === 'spam' ? [] : effects,
     }
   }).reverse()
 }
@@ -164,7 +172,9 @@ export function select(letters: Letter[], box: Box, filter: Filter, order: Order
   const words = fold(filter.search.slice(0, 256)).split(' ').filter(Boolean)
   return letters.filter(letter => {
     const { entry: e, facts } = letter
-    return inBox(letter, box) && (!filter.kind || filter.kind === kindOf(e)) &&
+    return inBox(letter, box) &&
+      (!words.length || letter.folder !== 'spam' || box === 'spam') &&
+      (!filter.kind || filter.kind === kindOf(e)) &&
       (!filter.source || filter.source === (isPeer(e) ? 'peer' : 'hosted')) &&
       (!filter.place || filter.place === placeKey(e)) &&
       words.every(w => facts?.search.includes(w))

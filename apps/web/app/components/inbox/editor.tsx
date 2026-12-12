@@ -118,6 +118,11 @@ function ActionValue({ action, change }: { action: RuleAction; change(action: Ru
         </Stack>
       )}
       {notes[kind] && <Hint>{notes[kind]}</Hint>}
+      {isJob(action) && kind !== 'queue' && (
+        <CheckRow label="Keep one pending match" checked={!!action.once}
+          line="Ignore further matches of this type from the same sender in this conversation while one is waiting."
+          onChange={once => change(once ? { ...action, once: true } : { kind: action.kind, value: action.value })} />
+      )}
     </>
   )
 }
@@ -223,6 +228,7 @@ export function CodeEditor({ code, change }: { code: string; change(code: string
               <code>{kind}{withValue(kind) ? ' "value"' : ''}</code> · {ACTIONS[kind]}
             </Hint>
           ))}
+          <Hint>Write <code>once send "On it."</code> to keep one pending match from a sender in a conversation. You can also use <code>once</code> with webhook and plugin.</Hint>
           <Hint>Use literal text. This language cannot run JavaScript, import data or insert message variables. Use a name for webhooks and a namespaced ID for plugins.</Hint>
         </Stack>
       </details>

@@ -53,6 +53,22 @@ describe('Review queue', () => {
     expect(sent).toEqual([])
   })
 
+  test('once coalesces waiting automations without merging identities or senders', () => {
+    const { q } = fixture()
+    const action = { kind: 'send', value: 'On it.', once: true } as const
+    q.offer(offer('first', { action }))
+    q.offer(offer('duplicate', { action }))
+    q.offer(offer('other-sender', { action, actor: user('bev') }))
+    q.offer(offer('other-identity', { action, identity: 'another' }))
+    q.offer(offer('other-conversation', { action, conversation: 'd9' }))
+    expect(q.get().pending.map(j => j.key)).toEqual([
+      'first', 'other-sender', 'other-identity', 'other-conversation',
+    ])
+    q.dismiss(1)
+    q.offer(offer('next', { action }))
+    expect(q.get().pending.at(-1)?.key).toBe('next')
+  })
+
   test('a grant never authorizes a different sender, identity, place, action or protection', async () => {
     const { q, clock, sent } = fixture()
     q.offer(offer())

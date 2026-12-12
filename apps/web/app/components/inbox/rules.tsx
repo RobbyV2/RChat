@@ -175,7 +175,7 @@ export function Rules({ letters, from, close }: {
           onClick={() => setEditing(fresh())}>New rule</Button>
       </Row>
       <Hint>
-        Rules run in order. The last move wins and manual changes take priority. Editing the rules or spam filter clears pending actions and permissions.
+        Rules run in order. Manual moves take priority. Only Keep in inbox or a manual move overrides Spam. Suspected spam can’t trigger actions. Changing rules or marking spam clears pending actions and permissions.
       </Hint>
       {!rules.length && <Hint>Start with a sender or a phrase. Star important replies, file updates or queue a task.</Hint>}
       {rules.map((rule, i) => {

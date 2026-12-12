@@ -32,8 +32,8 @@ sender "Léon" "O\"Brien"
 starts "two words"
 then
 send "I will take a look."
-webhook alerts
-plugin calendar.remind
+once webhook alerts
+once plugin calendar.remind
 queue "Check release"
 stop`
     const program = valid(script)
@@ -48,10 +48,11 @@ stop`
       'send "@here"', 'send "＠everyone"', 'send "/command"', 'send "a\\nb"',
       'send "https://example.org"', 'send "{{secret}}"', 'send "hello" extra',
       'webhook "https://example.org/token"', 'plugin core.send', 'plugin constructor',
-      'star\nstar', 'file Inbox', 'stop\nspam', 'eval "window"', 'constructor',
+      'once star', 'once queue Task', 'send "example.com/path"', 'send "token=secret"',
+      'file "https://example.org/path"', 'queue "Bearer hidden"', 'star\nstar', 'file Inbox', 'stop\nspam', 'eval "window"', 'constructor',
     ]) expect(parseRule('all\nsource hosted\nthen\n' + action).ok).toBe(false)
     for (const condition of [
-      'text "unclosed', 'not kind update', 'source peer unknown', 'kind', 'x hello',
+      'text "https://example.com/hook"', 'sender "secret=private"', 'text "unclosed', 'not kind update', 'source peer unknown', 'kind', 'x hello',
       'text ' + Array(13).fill('hi').join(' '), 'text "hi"x', '__proto__ here',
     ]) {
       const parsed = parseRule('all\n' + condition + '\nthen\nstar')
@@ -99,6 +100,23 @@ describe('Local mailboxes', () => {
     expect(spam.every(l => !l.effects.length && l.entry.unread)).toBe(true)
     expect(select(mail, 'all', clearFilter(), 'recent')).toHaveLength(6)
     expect(select(mail, 'starred', clearFilter(), 'recent')).toHaveLength(4)
+  })
+
+  test('spam suppresses external effects even after filing and deliberate recovery', () => {
+    const e = entry(1)
+    const p = { ...defaults(), rules: [
+      rule('all\nkind mention\nthen\nspam'),
+      rule('all\nkind mention\nthen\narchive\nsend "Hello"', 'archive'),
+    ] }
+    const letters = classify([e], p, visible)
+    expect(letters[0].folder).toBe('spam')
+    expect(letters[0].effects).toEqual([])
+    const filter = { ...clearFilter(), search: 'release' }
+    expect(select(letters, 'all', filter, 'recent')).toEqual([])
+    expect(select(letters, 'spam', filter, 'recent')).toEqual(letters)
+    const restored = classify([e], withMark(p, e.key, { folder: 'inbox' }), visible)
+    expect(restored[0].folder).toBe('inbox')
+    expect(restored[0].effects).toEqual([])
   })
 
   test('filters compose across devices without confusing sites with identical names', () => {
