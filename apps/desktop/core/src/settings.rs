@@ -319,42 +319,14 @@ fn parse_over(raw: &str, base: Settings) -> Settings {
     }
 }
 
-// What the page sent, without the fields that belong to the shell: the tray's Mute, the server
-// setup, the resume flags and the login entry. The page sends back the whole copy it read when it
-// opened, which would otherwise undo what the shell wrote since.
+// Only these preferences belong to the ordinary page save. In particular a stale copy
+// cannot change login behavior or restore programs, server secrets or one-shot flags.
 pub fn from_page(current: &Settings, sent: Settings) -> Settings {
-    let Settings {
-        capture_programs: _,
-        minimize_to_tray,
-        mute_notifications: _,
-        auto_update,
-        channel,
-        boot:
-            Boot {
-                on: _,
-                client,
-                hidden,
-                server,
-            },
-        server: _,
-        resume_server: _,
-        resume_window: _,
-    } = sent;
     Settings {
-        capture_programs: current.capture_programs.clone(),
-        minimize_to_tray,
-        mute_notifications: current.mute_notifications,
-        auto_update,
-        channel,
-        boot: Boot {
-            on: current.boot.on,
-            client,
-            hidden,
-            server,
-        },
-        server: current.server.clone(),
-        resume_server: current.resume_server,
-        resume_window: current.resume_window,
+        minimize_to_tray: sent.minimize_to_tray,
+        auto_update: sent.auto_update,
+        channel: sent.channel,
+        ..current.clone()
     }
 }
 
@@ -906,16 +878,9 @@ mod tests {
             from_page(&current, sent.clone()),
             Settings {
                 minimize_to_tray: sent.minimize_to_tray,
-                mute_notifications: current.mute_notifications,
                 auto_update: sent.auto_update,
                 channel: sent.channel,
-                boot: Boot {
-                    on: current.boot.on,
-                    ..sent.boot
-                },
-                server: current.server.clone(),
-                resume_server: current.resume_server,
-                resume_window: current.resume_window,
+                ..current.clone()
             }
         );
         assert_eq!(from_page(&sent, sent.clone()), sent);
@@ -960,7 +925,9 @@ mod tests {
             Settings {
                 boot: Boot {
                     on: false,
-                    ..current.boot
+                    client: true,
+                    server: false,
+                    hidden: true,
                 },
                 ..current.clone()
             },

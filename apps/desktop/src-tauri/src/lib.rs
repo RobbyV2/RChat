@@ -3,6 +3,8 @@ mod activation;
 #[cfg(desktop)]
 mod capture;
 mod files;
+#[cfg(desktop)]
+mod integration;
 mod links;
 #[cfg(target_os = "linux")]
 mod linux_media;
@@ -87,6 +89,10 @@ struct Shell {
     reported: Mutex<tray::Reported>,
     #[cfg(desktop)]
     program_picker: Mutex<()>,
+    #[cfg(desktop)]
+    integration: Mutex<()>,
+    #[cfg(desktop)]
+    opening: Mutex<()>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -114,6 +120,10 @@ impl Shell {
             reported: Mutex::default(),
             #[cfg(desktop)]
             program_picker: Mutex::new(()),
+            #[cfg(desktop)]
+            integration: Mutex::new(()),
+            #[cfg(desktop)]
+            opening: Mutex::new(()),
         }
     }
 
@@ -161,12 +171,44 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(MAIN)
 }
 
+#[cfg(desktop)]
+fn confirm_in_main(app: &AppHandle, question: &str, accept: &str) -> bool {
+    use tauri_plugin_dialog::MessageDialogButtons;
+    let Some(window) = main_window(app) else { return false };
+    window.is_visible().unwrap_or(false)
+        && window.is_focused().unwrap_or(false)
+        && app.dialog()
+            .message(question)
+            .parent(&window)
+            .buttons(MessageDialogButtons::OkCancelCustom(accept.into(), "Cancel".into()))
+            .blocking_show()
+        && window.is_visible().unwrap_or(false)
+}
+
+fn present(w: &WebviewWindow) {
+    #[cfg(desktop)]
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+}
+
 fn show_main(app: &AppHandle) {
-    if let Some(w) = main_window(app) {
-        #[cfg(desktop)]
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+    if let Some(window) = main_window(app) {
+        return present(&window);
+    }
+    // Server-only login starts without loading accounts. A second launch, a tray action or
+    // a link can all ask for the first window. Build once, outside the window event callback.
+    #[cfg(desktop)]
+    {
+        let app = app.clone();
+        let _opening = tauri::async_runtime::spawn_blocking(move || {
+            let shell = app.state::<Shell>();
+            let _guard = lock(&shell.opening);
+            match main_window(&app).map(Ok).unwrap_or_else(|| create_main(&app)) {
+                Ok(window) => present(&window),
+                Err(_) => app.dialog().message("Couldn’t open the app window.").show(|_| {}),
+            }
+        });
     }
 }
 
@@ -489,9 +531,7 @@ mod desktop {
     use rchat_desktop_core::close::{self, Close, Quit};
     use rchat_desktop_core::launch::{self, Launch, Plan};
     use rchat_desktop_core::tray_menu::Snapshot;
-    use tauri_plugin_autostart::ManagerExt;
     use tauri_plugin_dialog::MessageDialogButtons;
-
 
     const QUIT_QUESTION: &str =
         "Quit and stop your server? People connected to it are disconnected.";
@@ -509,7 +549,13 @@ mod desktop {
         let plan = if args().any(|a| a == launch::AFTER_UPDATE) {
             launch::after_update(&loaded, tray)
         } else {
-            launch::plan(Launch::from_args(args().filter_map(|a| a.into_string().ok())), &loaded, tray)
+            let requested = Launch::from_args(args().filter_map(|a| a.into_string().ok()));
+            let launch = if requested == Launch::LegacyHidden && integration::autostart(app.clone()).unwrap_or(false) {
+                Launch::Autostart
+            } else {
+                requested
+            };
+            launch::plan(launch, &loaded, tray)
         };
         if loaded.resume_server || loaded.resume_window {
             let cleared = shell.change(|current| {
@@ -570,7 +616,7 @@ mod desktop {
         let shell = app.state::<Shell>();
         let tray::Reported { unread, offline } = *lock(&shell.reported);
         let snapshot = Snapshot {
-            webview: true,
+            webview: main_window(app).is_some(),
             offline,
             muted: shell.settings().mute_notifications,
             server: server::tray_block(app),
@@ -648,22 +694,6 @@ mod desktop {
             eprintln!("tray menu: {e}");
         }
     }
-
-    #[tauri::command]
-    pub fn autostart(app: AppHandle) -> bool {
-        app.autolaunch().is_enabled().unwrap_or(false)
-    }
-
-    #[tauri::command]
-    pub fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
-        let launch = app.autolaunch();
-        let done = if on {
-            launch.enable()
-        } else {
-            launch.disable()
-        };
-        done.map_err(|e| plain(e, "Could not change start on login"))
-    }
 }
 
 fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -722,6 +752,13 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .build()?;
     #[cfg(target_os = "linux")]
     window.with_webview(move |view| linux_media::configure(&view.inner(), media_origin))?;
+    #[cfg(desktop)]
+    {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let _ = tray::update(&handle, |state| state.webview = true);
+        });
+    }
     Ok(window)
 }
 
@@ -765,10 +802,6 @@ pub fn run() {
                     .build(),
             )
             .plugin(tauri_plugin_updater::Builder::new().build())
-            .plugin(tauri_plugin_autostart::init(
-                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-                Some(vec!["--hidden"]),
-            ))
     };
     #[cfg(mobile)]
     let builder = builder
@@ -818,9 +851,11 @@ pub fn run() {
             #[cfg(desktop)]
             capture::running_programs,
             #[cfg(desktop)]
-            desktop::autostart,
+            integration::autostart,
             #[cfg(desktop)]
-            desktop::set_autostart,
+            integration::set_autostart,
+            #[cfg(target_os = "linux")]
+            integration::appimage_menu,
             #[cfg(desktop)]
             updates::update_status,
             #[cfg(desktop)]
@@ -894,23 +929,21 @@ pub fn run() {
             #[cfg(all(desktop, feature = "server", feature = "smoke"))]
             smoke::own_server(&handle);
             #[cfg(desktop)]
-            let (show, with_server) = {
+            {
                 let tray = desktop::tray_now_or_later(&handle);
                 let plan = desktop::plan(&handle, tray);
-                // A start without a window still gets a hidden one while there is a tray to
-                // open it from.
-                (plan.show || !(plan.webview || tray), plan.server)
-            };
+                if plan.webview {
+                    let window = create_main(&handle)?;
+                    if plan.show {
+                        window.show()?;
+                    }
+                }
+                if plan.server {
+                    server::start_later(&handle);
+                }
+            }
             #[cfg(mobile)]
-            let show = true;
-            let window = create_main(&handle)?;
-            if show {
-                window.show()?;
-            }
-            #[cfg(desktop)]
-            if with_server {
-                server::start_later(&handle);
-            }
+            create_main(&handle)?.show()?;
             #[cfg(desktop)]
             {
                 // Unlike a generic deep-link event, a file activation never sends a path

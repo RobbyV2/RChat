@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "appimage",
+  "description": "Opt in to an application menu entry for this AppImage.",
+  "windows": ["main"],
+  "platforms": ["linux"],
+  "permissions": ["allow-appimage-menu"]
+}

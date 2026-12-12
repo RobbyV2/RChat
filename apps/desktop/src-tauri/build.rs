@@ -27,6 +27,7 @@ fn main() {
         "running_programs",
         "autostart",
         "set_autostart",
+        "appimage_menu",
         "update_status",
         "update_action",
         "set_tray_state",

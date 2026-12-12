@@ -135,11 +135,11 @@ const readUpdate = (value: unknown): UpdateStatus => {
 
 export interface Shell {
   settings: () => Promise<ShellSettings>
-  // The shell keeps `server`, `resume_server`, `resume_window` and `boot.on` as they are,
-  // whatever is sent.
+  // Only close behavior and update preferences belong to this command.
   setSettings: (next: ShellSettings) => Promise<void>
   autostart: () => Promise<boolean>
-  setAutostart: (on: boolean) => Promise<void>
+  setAutostart: (on: boolean, choices?: BootSettings) => Promise<boolean | null>
+  appImageMenu: (on?: boolean) => Promise<boolean | null>
   updateStatus: () => Promise<UpdateStatus>
   update: (token: number, action: UpdateAction) => Promise<UpdateStatus>
   takeLinks: (batch?: number) => Promise<string[]>
@@ -154,7 +154,8 @@ export const shellOf = (call: Invoke): Shell => ({
   settings: () => call('desktop_settings'),
   setSettings: settings => call('set_desktop_settings', { settings }),
   autostart: () => call('autostart'),
-  setAutostart: on => call('set_autostart', { on }),
+  setAutostart: (on, choices) => call('set_autostart', choices ? { on, choices } : { on }),
+  appImageMenu: on => call('appimage_menu', { on: on ?? null }),
   updateStatus: async () => readUpdate(await call('update_status')),
   update: async (token, action) => readUpdate(await call('update_action', { token, action })),
   takeLinks: batch => call('take_deep_links', batch === undefined ? undefined : { batch }),

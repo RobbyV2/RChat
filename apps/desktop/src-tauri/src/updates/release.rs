@@ -79,11 +79,7 @@ impl Installer {
 
 #[cfg(target_os = "linux")]
 fn image_path(app: &AppHandle) -> bool {
-    use tauri::Manager;
-    app.env().appimage.is_some_and(|name| {
-        let path = std::path::Path::new(&name);
-        path.is_absolute() && path.symlink_metadata().is_ok_and(|m| m.is_file())
-    })
+    crate::integration::appimage(app).is_some()
 }
 
 #[cfg(not(target_os = "linux"))]

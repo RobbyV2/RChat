@@ -1,13 +1,12 @@
 // Only the OS can supply a path. The page gets an expiring number and can ask the user
 // for a preview of that one file. Nothing in a URL can select a local file.
-use crate::{MAIN, Shell, lock, main_window, push_links, show_main};
+use crate::{MAIN, Shell, confirm_in_main, lock, push_links, show_main};
 use rchat_desktop_core::launch::Launch;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use url::Url;
 
 const LIMIT: u64 = 256 * 1024 * 1024;
@@ -30,7 +29,7 @@ struct Document {
 
 enum Stage {
     Waiting(PathBuf),
-    Asking,
+    Busy,
     Reading { file: File, left: u64 },
 }
 
@@ -176,52 +175,72 @@ pub fn config_dismiss(shell: State<'_, Shell>, id: u64) {
 
 #[tauri::command]
 pub async fn config_preview(app: AppHandle, id: u64) -> Result<Option<u64>, &'static str> {
-    let shell = app.state::<Shell>();
-    let visible = || main_window(&app).is_some_and(|w| w.is_visible().unwrap_or(false));
-    if !visible() {
-        return Err(EXPIRED);
-    }
-    let path = {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shell = app.state::<Shell>();
+        let path = {
+            let mut docs = lock(&shell.documents);
+            let stage = docs.stage(id)?;
+            let Stage::Waiting(path) = stage else { return Err(EXPIRED) };
+            let path = path.clone();
+            *stage = Stage::Busy;
+            path
+        };
+        let name = path.file_name().and_then(|name| name.to_str())
+            .filter(|name| name.len() <= 96 && name.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)))
+            .unwrap_or("this .rchat file");
+        let question = format!("Read {name} to preview its settings? You’ll choose what to apply.");
+        if !confirm_in_main(&app, &question, "Preview") {
+            lock(&shell.documents).discard(id);
+            return Ok(None);
+        }
+        // Reload, dismissal or a newer activation can revoke the grant during any blocking step.
+        lock(&shell.documents).stage(id)?;
+        let opened = open_export(&path);
         let mut docs = lock(&shell.documents);
         let stage = docs.stage(id)?;
-        let Stage::Waiting(path) = stage else { return Err(EXPIRED) };
-        let path = path.clone();
-        *stage = Stage::Asking;
-        path
-    };
-    let name = path.file_name().and_then(|name| name.to_str())
-        .filter(|name| name.len() <= 96 && name.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)))
-        .unwrap_or("this .rchat file");
-    let accepted = app.dialog()
-        .message(format!("Read {name} to preview its settings? You’ll choose what to apply."))
-        .buttons(MessageDialogButtons::OkCancelCustom("Preview".into(), "Cancel".into()))
-        .blocking_show();
-    if !accepted || !visible() {
-        lock(&shell.documents).discard(id);
-        return Ok(None);
-    }
-    let mut docs = lock(&shell.documents);
-    let stage = docs.stage(id)?;
-    let (file, left) = open_export(&path)?;
-    *stage = Stage::Reading { file, left };
-    Ok(Some(left))
+        match opened {
+            Ok((file, left)) => {
+                *stage = Stage::Reading { file, left };
+                Ok(Some(left))
+            }
+            Err(error) => {
+                docs.discard(id);
+                Err(error)
+            }
+        }
+    }).await.map_err(|_| FAILED)?
 }
 
 #[tauri::command]
 pub async fn config_chunk(app: AppHandle, id: u64) -> Result<Response, &'static str> {
-    let shell = app.state::<Shell>();
-    let mut docs = lock(&shell.documents);
-    let Stage::Reading { file, left } = docs.stage(id)? else { return Err(EXPIRED) };
-    let mut chunk = vec![0; (*left).min(CHUNK) as usize];
-    if file.read_exact(&mut chunk).is_err() {
-        docs.discard(id);
-        return Err(FAILED);
-    }
-    *left -= chunk.len() as u64;
-    if *left == 0 {
-        docs.discard(id);
-    }
-    Ok(Response::new(chunk))
+    tauri::async_runtime::spawn_blocking(move || {
+        let shell = app.state::<Shell>();
+        let (mut file, left) = {
+            let mut docs = lock(&shell.documents);
+            let stage = docs.stage(id)?;
+            if !matches!(stage, Stage::Reading { .. }) {
+                return Err(EXPIRED);
+            }
+            let Stage::Reading { file, left } = std::mem::replace(stage, Stage::Busy)
+                else { return Err(EXPIRED) };
+            (file, left)
+        };
+        let mut chunk = vec![0; left.min(CHUNK) as usize];
+        let read = file.read_exact(&mut chunk);
+        let mut docs = lock(&shell.documents);
+        let stage = docs.stage(id)?;
+        if read.is_err() {
+            docs.discard(id);
+            return Err(FAILED);
+        }
+        let left = left - chunk.len() as u64;
+        if left == 0 {
+            docs.discard(id);
+        } else {
+            *stage = Stage::Reading { file, left };
+        }
+        Ok(Response::new(chunk))
+    }).await.map_err(|_| FAILED)?
 }
 
 #[cfg(test)]
@@ -264,7 +283,7 @@ mod tests {
         docs.discard(old);
         docs.reload();
         assert!(docs.stage(old).is_err());
-        *docs.stage(new).unwrap() = Stage::Asking;
+        *docs.stage(new).unwrap() = Stage::Busy;
         docs.reload();
         assert!(docs.stage(new).is_err());
     }
