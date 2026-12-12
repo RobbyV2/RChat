@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Covered } from './covered'
 import { listenForTooltips, placeTooltip, type TipSide } from '../lib/tooltip'
 import { tooltipText } from '../lib/controls'
 import { plays } from '../lib/motion/play'
@@ -96,10 +97,10 @@ function Card({ anchor, side, content, heading }: Target & Pick<TipProps, 'conte
       data-no-copy=""
       className="app-tooltip"
     >
-      <div className={named ? 'app-tooltip-body streamer' : 'app-tooltip-body'} dir="auto">
+      <Covered as="div" what="title" on={named} look="app-tooltip-body" dir="auto">
         {heading && <strong>{heading}</strong>}
         {content}
-      </div>
+      </Covered>
     </div>,
     anchor.closest('dialog[open]') ?? doc.fullscreenElement ?? doc.body
   )

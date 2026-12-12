@@ -505,7 +505,7 @@ export function LinkButton<
 }
 
 type ChipAction =
-  | { as: 'button'; on?: never; radio?: never }
+  | { as: 'action'; on?: never; radio?: never }
   | { as?: 'toggle' | 'radio' | 'switch' | 'tab'; on: boolean; radio?: boolean }
 
 // A choice or an action under a message. Only choices carry a selection state.
@@ -546,7 +546,7 @@ export function Chip<
       {...rest}
       ref={ref}
       aria-label={label}
-      role={as === 'toggle' || as === 'button' ? undefined : as}
+      role={as === 'toggle' || as === 'action' ? undefined : as}
       aria-checked={as === 'radio' || as === 'switch' ? on : undefined}
       aria-selected={as === 'tab' ? on : undefined}
       aria-pressed={as === 'toggle' ? on : undefined}

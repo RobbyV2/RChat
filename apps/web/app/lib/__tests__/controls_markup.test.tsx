@@ -51,7 +51,7 @@ test('row hints use the shared tooltip and a wrapping tooltip takes precedence',
     <SideRow key="side" title="Details">Read</SideRow>,
     <LinkButton key="link" title="Details">Read</LinkButton>,
     <CardButton key="card" title="Details">Read</CardButton>,
-    <Chip key="chip" as="button" title="Details">Read</Chip>,
+    <Chip key="chip" as="action" title="Details">Read</Chip>,
     <SwitchRow key="switch" title="Details" checked label="Read" />,
     <CheckRow key="check" title="Details" checked label="Read" onChange={() => {}} />,
   ]) {
@@ -290,7 +290,7 @@ describe('keyboard entry into choices', () => {
       <Choice label="Policy" value={null} options={options} note="Follows the site" onChange={() => {}} />
     )
     const hint = attr(html, 'aria-describedby')
-    expect(hint).toBeTruthy()
+    expect(!!hint).toBe(true)
     expect(html).toContain(`<p id="${hint}"`)
     expect(html).toContain('aria-checked="true"')
     expect(html).not.toContain('disabled=""')

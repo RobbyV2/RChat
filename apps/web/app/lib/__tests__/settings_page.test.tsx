@@ -175,7 +175,7 @@ test('settings search has one field and no inactive list for assistive tech to b
   expect(html).toContain('aria-keyshortcuts="/"')
   expect(html).not.toContain('role="listbox"')
   expect(html).not.toContain('aria-activedescendant')
-  expect(html).toMatch(/id="row-name"[^>]+tabindex="-1"/)
+  expect(/id="row-name"[^>]+tabindex="-1"/.test(html)).toBe(true)
 })
 
 const grouped: PageSection[] = [
@@ -274,7 +274,7 @@ test('the shown section lists its parts under it in the nav, with a fold button'
 test('a section with one part, or no outline, lists no parts', () => {
   expect(groupedPage('three')).not.toContain('data-settings-part')
   expect(page('general')).not.toContain('data-settings-part')
-  expect(groupedPage('three')).not.toMatch(/<button[^>]+aria-expanded=/)
+  expect(/<button[^>]+aria-expanded=/.test(groupedPage('three'))).toBe(false)
 })
 
 test('the actor shows beside the section name', () => {

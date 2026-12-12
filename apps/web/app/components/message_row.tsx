@@ -516,10 +516,10 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       {chip && m.reply_count > 0 && (
         <div className="msg-part">
           <Chip
-            as="button"
+            as="action"
             variant="reaction"
             icon={MessageSquareText}
-            {...tooltipText('Open thread')}
+            title="Open thread"
             data-thread-chip
             onClick={() => on.thread(m)}
           >

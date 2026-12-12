@@ -109,7 +109,7 @@ describe('the engine is there only while animations are on', () => {
     expect(playerNow()).toBeNull()
   })
 
-  test('an unavailable optional engine leaves the interface still', async () => {
+  test('an unavailable optional engine leaves the interface at rest', async () => {
     await applyMotion(ANIM_DEFAULT, false, () => Promise.reject(new Error('offline')))
     expect(playerNow()).toBeNull()
   })

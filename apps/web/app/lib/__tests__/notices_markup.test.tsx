@@ -35,7 +35,7 @@ describe('a notice', () => {
     expect(waiting).toContain('disabled=""')
     expect(waiting).toContain('Try again in 30 s')
     const line = waiting.match(/<p id="([^"]+)" role="status"[^>]*>x<\/p>/)
-    expect(line?.[1]).toBeTruthy()
+    expect(!!line?.[1]).toBe(true)
     expect(waiting).toContain(`aria-describedby="${line?.[1]}"`)
     expect(waiting.indexOf('</p>')).toBeLessThan(waiting.indexOf('Try again in'))
     clock.advance(30_000)

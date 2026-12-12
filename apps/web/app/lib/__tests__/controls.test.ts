@@ -227,8 +227,11 @@ describe('the other controls', () => {
 
   test('each reaches 44 px on a coarse pointer', () => {
     const css = readFileSync(fileURLToPath(new URL('../../globals.css', import.meta.url)), 'utf8')
-    expect(css).toContain('min-inline-size: max(44px, 2.75rem)')
-    expect(css).toContain('min-block-size: max(44px, 2.75rem)')
+    expect(css).toContain('--app-touch-size: max(44px, 2.75rem)')
+    for (const axis of ['inline', 'block']) {
+      const declarations = new RegExp('\\.app-target,[^{]+\\{[^}]*min-' + axis + '-size: var\\(--app-touch-size\\)')
+      expect(declarations.test(css)).toBe(true)
+    }
     for (const variant of ['plain', 'card', 'menu', 'menu-touch'] as const)
       has(rowLook('plain', variant), 'app-target', '-outline-offset-2')
     has(tileLook('idle'), 'size-12', 'app-target')

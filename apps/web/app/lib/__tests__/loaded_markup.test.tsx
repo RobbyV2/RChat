@@ -142,7 +142,7 @@ describe('a load on screen', () => {
 })
 
 describe('a load over what the screen already knows', () => {
-  test('a null result still replaces the known value', () => {
+  test('a null result replaces the known value', () => {
     const time = clock()
     const loaded = load<number | null>(time, make => make.ready(null))
     const html = renderToStaticMarkup(

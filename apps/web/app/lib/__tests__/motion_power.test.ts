@@ -67,7 +67,7 @@ describe('live device policy', () => {
     stop()
   })
 
-  test('a capped display stays still until a fresh foreground sample', () => {
+  test('a capped display suppresses motion until a fresh foreground sample', () => {
     const { page, clock } = device()
     let gap = 34
     const power = motionPowerSource(() => ({ page }), {

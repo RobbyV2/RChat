@@ -52,7 +52,7 @@ describe('a message row', () => {
     const action = chip.match(/<button[^>]*data-thread-chip[^>]*>/)?.[0] ?? ''
     expect(action).toContain(`class="inline-flex ${chipLook(false, 'reaction')}"`)
     expect(action).toContain('data-tooltip="Open thread"')
-    expect(action).not.toMatch(/aria-(pressed|checked|selected)=/)
+    expect(/aria-(pressed|checked|selected)=/.test(action)).toBe(false)
     expect(chip).toContain('2 replies')
   })
 

@@ -305,7 +305,9 @@ test('the reset dialog lists each part, the lock choices, a reason and the name 
 
 test('the Server profiles choice marks the mode in use and can be read-only', () => {
   const html = render(<ProfilesModeField mode="no_names" onChange={async () => {}} />)
-  expect(html).toContain('aria-checked="true" class')
+  const selected = html.match(/<button[^>]*aria-checked="true"[^>]*>/)?.[0] ?? ''
+  expect(selected).toContain('role="radio"')
+  expect(selected).toContain('tabindex="0"')
   expect(html.match(/aria-checked="true"/g)?.length).toBe(1)
   expect(/aria-checked="true"[^>]*><span[^>]*>Everything but names</.test(html)).toBe(true)
   expect(html).toContain('>Everything<')
