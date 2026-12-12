@@ -29,6 +29,7 @@ members = [
   "crates/pow-wasm",
   "crates/profanity",
   "crates/reports",
+  "crates/route",
   "crates/settings",
   "crates/wasm",
 ]

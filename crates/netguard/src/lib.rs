@@ -130,7 +130,7 @@ fn inner(ip: IpAddr) -> IpAddr {
     }
 }
 
-fn local(ip: IpAddr) -> bool {
+pub fn local(ip: IpAddr) -> bool {
     let ip = inner(ip);
     ip.is_loopback() || ip.is_unspecified()
 }
