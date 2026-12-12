@@ -122,6 +122,7 @@ function mirror(
 
 export interface PluginGrants {
   readonly plugins: readonly ServicePackage[]
+  readonly platform: GrantHost['platform']['kind']
   readonly scope: ServiceScope
   readonly signal: AbortSignal
   // The lifetime of the *exact* permissions reviewed for the connected group.
@@ -206,6 +207,7 @@ export function permissionDesk(host: GrantHost) {
     }
     const session: PluginGrants = {
       plugins,
+      platform: platform.kind,
       scope,
       signal,
       stop,

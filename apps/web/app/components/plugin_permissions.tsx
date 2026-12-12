@@ -9,7 +9,7 @@ import { Row, Stack } from './layout'
 import { protectedPrompts } from './protected_prompt'
 import { Masked, TopDialog } from './ui'
 
-function Origin({ plugin }: { plugin: ServicePackage }) {
+export function PluginOrigin({ plugin }: { plugin: ServicePackage }) {
   const signer = plugin.signer
   return (
     <Stack gap="2xs">
@@ -62,7 +62,7 @@ function Review({ question, fullAccess }: { question: GrantPrompt; fullAccess: b
           {connect ? 'Connect plugins?' : 'Allow more access?'}
         </h2>
         <Stack gap="lg" place="min-h-0 overflow-y-auto overscroll-contain">
-          <Origin plugin={main} />
+          <PluginOrigin plugin={main} />
           <Stack gap="xs">
             <p className="text-sm text-on-surface-variant">
               Only for {target} during this session.
@@ -84,7 +84,7 @@ function Review({ question, fullAccess }: { question: GrantPrompt; fullAccess: b
             const checks = permissions.filter(p => p.risk === 'C')
             return (
               <Stack as="section" gap="sm" key={plugin.id}>
-                {plugin !== main && <Origin plugin={plugin} />}
+                {plugin !== main && <PluginOrigin plugin={plugin} />}
                 {checks.length > 0 && (
                   <Stack as="fieldset" gap="xs">
                     <legend className="text-sm font-medium">Needs your OK</legend>
@@ -117,7 +117,7 @@ function Review({ question, fullAccess }: { question: GrantPrompt; fullAccess: b
             )
           })}
           {!connect &&
-            question.peers.filter(p => p !== main).map(p => <Origin key={p.id} plugin={p} />)}
+            question.peers.filter(p => p !== main).map(p => <PluginOrigin key={p.id} plugin={p} />)}
           <p className="text-sm text-on-surface-variant">
             {fullAccess ? FULL_ACCESS_NOTE : SANDBOX_NOTE} Only allow plugins you trust.
           </p>
