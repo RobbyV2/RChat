@@ -18,7 +18,7 @@ import { VOICE_CHANNEL_FULL } from '../../voice_capacity'
 import { sessionStore, shareOrigin } from '../../instances'
 import { probeAddress } from '../../ice'
 import { keepAsker } from '../keep'
-import { dbName, P2pStore, removeP2pDb } from '../db'
+import { dbName, P2pStore } from '../db'
 import { dropSealed } from '../sealed_drop'
 import { resumeEarlier } from '../seal_earlier'
 import { replacing, resumeRekey } from '../device_rekey'
@@ -928,7 +928,7 @@ export function createAccountPart(
     // Deletes the identity, contacts and everything else P2P from this browser, also while the
     // instance has P2P off and nothing runs. False when it failed.
     async removeData(username = useP2p.getState().account): Promise<boolean> {
-      const running = useP2p.getState().account
+      const { account: running, me, ik } = useP2p.getState()
       if (!username || !scope.current(username) || (running !== null && running !== username))
         return false
       void activeWakes?.withdraw(true).catch(() => {})
@@ -941,7 +941,7 @@ export function createAccountPart(
       writeOn(username, false)
       let ok = true
       try {
-        await removeP2pDb(name)
+        await owner.identities.removeStorage(username, scope.localId, name, me ?? ik)
       } catch {
         ok = false
         // While P2P is off the flag is what offers removing the data again; while on, it would

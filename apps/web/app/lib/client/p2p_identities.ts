@@ -16,6 +16,7 @@ import { startP2pListings } from '../p2p/listing_refresh'
 import { startP2pHooks } from '../p2p/hook_keeper'
 import { startP2pOutHooks } from '../p2p/out_hook_keeper'
 import { removeP2pDb } from '../p2p/db'
+import { removePeerGifs } from '../gif_library'
 import { built } from '../place/live'
 import { viewKey } from '../view'
 import type { AccountSession } from './session'
@@ -183,6 +184,7 @@ export class P2pIdentities {
       if (!db || !parseOn(enabled)) return []
       let claimed = false
       const removed = () => this.dataRemoved(username, id)
+      const erase = () => this.removeStorage(username, id, db, null)
       return [
         {
           id,
@@ -199,7 +201,7 @@ export class P2pIdentities {
             if (!writeLocal(flag, deleting)) return false
             claimed = true
             try {
-              await removeP2pDb(db)
+              await erase()
               if (readLocal(flag) !== deleting) return true
               if (!writeLocal(flag, null)) return false
               if (id !== 'main')
@@ -214,6 +216,16 @@ export class P2pIdentities {
         },
       ]
     })
+  }
+
+  // Pin the profile key before awaiting deletion. Even a parked identity can have
+  // personal GIFs in its own store, which must not follow a reused identity slot.
+  async removeStorage(username: string, localId: string, db: string, currentKey: string | null) {
+    const { origin } = this.account.conn
+    const ik = currentKey ??
+      identityRecords(client.book.getState(), origin, username)?.find(i => i.local === localId)?.ik
+    await removeP2pDb(db)
+    if (ik) await removePeerGifs(origin, username, localId, ik)
   }
 
   dataRemoved(username: string, localId: string) {

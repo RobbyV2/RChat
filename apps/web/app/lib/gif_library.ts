@@ -185,6 +185,17 @@ export async function importGifs(library: GifLibrary, files: ArrayLike<File>, li
   return { added, known, skipped, reason }
 }
 
+const libraryName = (origin: string, who: string, slot: string | null, ik: string | null) =>
+  `rchat_gif_library:${JSON.stringify([origin, who, slot, ik])}`
+
+export const removePeerGifs = (
+  origin: string,
+  who: string,
+  slot: string,
+  ik: string,
+  store: RecordStore = webRecords
+) => store.remove(libraryName(origin, who, slot, ik))
+
 // An identity shares a library between its rooms and DMs, separate from hosted conversations.
 // Include the exact origin and identity key so even a reused local slot starts empty.
 export function openGifLibrary(
@@ -199,8 +210,7 @@ export function openGifLibrary(
   const who = me.username
   const origin = account.conn.origin
   const mark = account.lifetime.sessionMark()
-  const key = JSON.stringify([origin, who, app?.localId ?? null, ik])
-  const table = store.open<SavedGif>(`rchat_gif_library:${key}`)
+  const table = store.open<SavedGif>(libraryName(origin, who, app?.localId ?? null, ik))
   const active = () => {
     const owner = account.store.getState()
     if (

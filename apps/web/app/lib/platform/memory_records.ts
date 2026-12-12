@@ -44,6 +44,9 @@ export const memoryRecords = (): RecordStore => {
       tables.set(name, rows)
       return table(rows)
     },
-    remove: async name => void tables.delete(name),
+    remove: async name => {
+      tables.get(name)?.clear()
+      tables.delete(name)
+    },
   }
 }

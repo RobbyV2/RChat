@@ -6,6 +6,7 @@ import {
   gifProblem,
   importGifs,
   openGifLibrary,
+  removePeerGifs,
 } from '../gif_library'
 import { completeGif, gifFrames } from '../sniff'
 import { memoryRecords } from '../platform/memory_records'
@@ -176,6 +177,26 @@ describe('local GIF files', () => {
     const [saved] = await raw.list()
     await raw.put([Object.assign({}, saved, { blob: new Blob([gif(2)], { type: 'image/gif' }) })])
     await expect(mine.attachment(saved.id)).rejects.toThrow('unavailable')
+  })
+
+  test('removing a P2P profile leaves hosted and other identity libraries alone', async () => {
+    const store = memoryRecords()
+    const ann = testAccount('ann')
+    const app = createPeerFixture(ann, 'ann')
+    const hosted = openGifLibrary(ann, null, store)!
+    app.useP2p.setState({ me: 'A' })
+    const first = openGifLibrary(ann, app, store)!
+    await first.add(file())
+    await hosted.add(file())
+    app.useP2p.setState({ me: 'B' })
+    const next = openGifLibrary(ann, app, store)!
+    await next.add(file())
+    await removePeerGifs(ann.conn.origin, 'ann', app.localId, 'A', store)
+    expect((await next.list()).items).toHaveLength(1)
+    expect((await hosted.list()).items).toHaveLength(1)
+    app.useP2p.setState({ me: 'A' })
+    expect((await openGifLibrary(ann, app, store)!.list()).items).toHaveLength(0)
+    expect((await first.list()).items).toHaveLength(0)
   })
 
   test('the origin, account, P2P identity and session are independent boundaries', async () => {
