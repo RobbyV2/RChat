@@ -1,7 +1,7 @@
 // Run with bun scripts/community_browser.ts [base url] against a fresh instance (it registers its
 // own accounts; the first becomes the site admin) and Playwright Chromium installed. Walks the
 // community features with three accounts and two P2P identities, on a desktop and a phone, in the
-// dark and the light theme: onboarding with a waiting room and approval, a word filter and a log
+// dark and light themes. Covers system reactions, message deadlines, onboarding with a waiting room and approval, a word filter and a log
 // card, a role panel, a server command, tickets, reminders, and an automation that a P2P member's
 // device runs. Fails on a missed step, a page error or a page wider than its screen.
 // CHECKS=a,b runs only those checks. SHOTS=<dir> keeps a screenshot of each step.
@@ -157,6 +157,76 @@ const automation = async (n: string, body: unknown) => {
 const KICK = 4
 
 const CHECKS: Record<string, () => Promise<void>> = {
+  'timers-and-reactions': async () => {
+    const { n, general } = await server('timers', bob)
+    const short = await role(n, 'Short messages')
+    await api(
+      'POST',
+      `/servers/${n}/roles/${short.id}/assign`,
+      { username: bob.username },
+      alice.token
+    )
+    const owner = await at(alice, 'desktop', 'dark', n, general)
+    const join = owner.locator('[data-system="join"]').last()
+    await join.focus()
+    await owner.keyboard.press('=')
+    const picker = owner.getByRole('dialog', { name: 'Add reaction' })
+    await picker.locator('[data-cell]').first().click()
+    const chip = join.locator('[data-reaction]').first()
+    await chip.waitFor()
+    const emoji = await chip.getAttribute('data-reaction')
+    must(!!emoji, 'keyboard reaction on a join')
+    await looked(owner, 'join-desktop-dark')
+    await serverSettings(owner, 'channels')
+    const channel = owner.getByLabel('Messages in this channel', { exact: true }).first()
+    await channel.selectOption('3600')
+    const saved = async (kind: 'channels' | 'roles', id: number, seconds: number) =>
+      until(async () => {
+        const detail = await api('GET', `/servers/${n}`, undefined, alice.token)
+        return detail[kind].some(
+          (item: { id: number; disappear_seconds?: number }) =>
+            item.id === id && item.disappear_seconds === seconds
+        )
+      })
+    must(await saved('channels', general, 3600), 'channel timer saved')
+    await looked(owner, 'channel-timer-desktop-dark')
+    await owner.locator('[data-settings-section="roles"]:visible').first().click()
+    const memberRole = owner.getByLabel('Messages sent by members of this role', { exact: true })
+    await memberRole.selectOption('300')
+    must(await saved('roles', short.id, 300), 'role timer saved')
+    await looked(owner, 'role-timer-desktop-dark')
+    await owner.keyboard.press('Escape')
+    await owner.locator('[data-post-timer="3600"]:visible').first().waitFor()
+    const member = await at(bob, 'phone', 'light', n, general)
+    await member.locator('[data-post-timer="300"]:visible').first().waitFor()
+    const same = member.locator('[data-system="join"]').last().locator('[data-reaction]').first()
+    must((await same.getAttribute('data-reaction')) === emoji, 'join reaction after a fresh login')
+    await same.tap()
+    must(
+      await until(async () => (await chip.textContent())?.includes('2') === true),
+      'reaction reaches the owner'
+    )
+    await looked(member, 'join-phone-light')
+    await same.tap()
+    must(
+      await until(async () => (await chip.textContent())?.includes('1') === true),
+      'reaction withdrawal'
+    )
+    await send(member, 'A short message')
+    must(
+      await until(async () => {
+        const list = await api('GET', `/channels/${general}/messages`, undefined, alice.token)
+        return list.some(
+          (m: { content: string; created_at: number; expires_at?: number }) =>
+            m.content === 'A short message' && m.expires_at === m.created_at + 300
+        )
+      }),
+      'the accepted message uses the shorter sender timer'
+    )
+    await close(member)
+    await close(owner)
+  },
+
   onboarding: async () => {
     const { n } = await server('gate', carol)
     const room = await api('POST', `/servers/${n}/channels`, { name: 'waiting-room' }, alice.token)
