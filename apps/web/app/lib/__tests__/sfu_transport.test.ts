@@ -7,6 +7,7 @@ import {
   SfuClient,
   sfuLink,
   type SocketLike,
+  type SfuKeys,
 } from '../sfu/client'
 import { drain } from './fixtures'
 import { testClock } from './helpers/test_clock'
@@ -120,6 +121,72 @@ describe('media server transport', () => {
     track('mic')
     send({ type: 'peer', sid: 2, user: 'ana' })
     expect(tracks).toEqual(['ana mic'])
+    link.leave()
+  })
+
+  test('signed publisher withdrawal, return and movement update live peer tracks', () => {
+    const names = new Map<string, string>()
+    const log: string[] = []
+    let track!: Parameters<SfuClient['onTrack']>[0]
+    let peer!: Parameters<SfuClient['onPeer']>[0]
+    let gone!: Parameters<SfuClient['onGone']>[0]
+    const client = {
+      onTrack: (cb: typeof track) => { track = cb },
+      onPeer: (cb: typeof peer) => { peer = cb },
+      onGone: (cb: typeof gone) => { gone = cb },
+      onEnd: () => {},
+    } as unknown as SfuClient
+    const link = sfuLink(client, { kind: 'p2p', rid: 'room' }, {
+      track: (name, t) => log.push(name + ' ' + t.id),
+      gone: name => log.push('gone ' + name),
+      ended: () => {},
+    }, { userOf: sid => names.get(sid) ?? null, keys: {} as SfuKeys })
+    peer('1', 'wrong')
+    track('1', { id: 'mic' } as MediaStreamTrack, 'audio')
+    track('1', { id: 'cam' } as MediaStreamTrack, 'camera')
+    expect(log).toEqual([])
+    names.set('1', 'ana')
+    link.refresh()
+    link.refresh()
+    names.clear()
+    link.refresh()
+    expect(log).toEqual(['ana mic', 'ana cam', 'gone ana'])
+    names.set('1', 'ana')
+    link.refresh()
+    track('2', { id: 'new' } as MediaStreamTrack, 'audio')
+    names.clear()
+    names.set('2', 'ana')
+    link.refresh()
+    gone('1')
+    expect(log.slice(3)).toEqual(['ana mic', 'ana cam', 'gone ana', 'ana new'])
+    names.clear()
+    gone('2')
+    expect(log.at(-1)).toBe('gone ana')
+  })
+
+  test('a hosted track can precede admission and lose it without another peer message', async () => {
+    const { client, state, answer, peer, send } = relay()
+    let allowed = false
+    const log: string[] = []
+    const link = sfuLink(client, target, {
+      accepts: () => allowed,
+      track: name => log.push(name),
+      gone: name => log.push('gone ' + name),
+      ended: () => {},
+    })
+    const joined = link.join({ kind: 'audio', stop: () => {} } as MediaStreamTrack)
+    state('connected')
+    await answer()
+    await joined
+    send({ type: 'peer', sid: 2, user: 'ana' })
+    peer.ontrack?.({ track: { kind: 'audio' }, streams: [{ id: '2' }] })
+    expect(log).toEqual([])
+    allowed = true
+    link.refresh()
+    allowed = false
+    link.refresh()
+    send({ type: 'gone', sid: 2 })
+    expect(log).toEqual(['ana', 'gone ana'])
     link.leave()
   })
 

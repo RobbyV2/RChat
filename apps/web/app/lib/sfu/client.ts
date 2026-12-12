@@ -432,7 +432,7 @@ export interface SfuLink {
   send(source: VideoSource, track: MediaStreamTrack | null, tune?: SenderTune): Promise<void>
   // The video the call shows now; the server sends only that.
   show(wishes: VideoWishes): void
-  // Names tracks whose participant became known since they arrived.
+  // Applies new, withdrawn and conflicting publisher identities to live tracks.
   refresh(): void
   // The stats of the connection to the server; null before it is up.
   stats?(): Promise<Iterable<unknown> | null>
@@ -441,6 +441,8 @@ export interface SfuLink {
 // What the media server tells a call: someone's microphone, camera or screen arrived, someone
 // left, or the server is gone.
 export interface SfuEvents {
+  // Called again on a roster change, including for tracks that arrived early.
+  accepts?(user: string): boolean
   track(user: string, t: MediaStreamTrack, source: FrameSource): void
   gone(user: string): void
   ended(): void
@@ -475,18 +477,28 @@ export function sfuLink(
   opts: SfuLinkOptions = {}
 ): SfuLink {
   const users = new Map<string, string>()
-  const waiting = new Map<string, [MediaStreamTrack, FrameSource][]>()
-  const seen = new Set<string>()
+  // Keep one current track per source even after delivery. A signed publisher
+  // can disappear or move to another device without a server 'gone' frame.
+  const publishers = new Map<string, {
+    user: string | null
+    tracks: Map<FrameSource, MediaStreamTrack>
+  }>()
+  const owner = new Map<string, string>()
   const observe = (sid: string) => {
-    if (seen.has(sid)) return true
-    if (seen.size >= VOICE_USER_LIMIT_MAX) return false
-    seen.add(sid)
-    return true
+    let p = publishers.get(sid)
+    if (!p && publishers.size < VOICE_USER_LIMIT_MAX) {
+      p = { user: null, tracks: new Map() }
+      publishers.set(sid, p)
+    }
+    return p
   }
   // A peer call names its publishers only through signed device announcements.
   // A server-provided name must never override a missing or conflicting claim.
-  const named = (sid: string) =>
-    target.kind === 'p2p' ? opts.userOf?.(sid) ?? null : users.get(sid) ?? null
+  const named = (sid: string) => {
+    if (!publishers.has(sid)) return null
+    const user = target.kind === 'p2p' ? opts.userOf?.(sid) : users.get(sid)
+    return user && events.accepts?.(user) !== false ? user : null
+  }
   const seal = opts.seal
   const rotations = new Set<Cancel>()
   // The sender keys a join takes at once (audio, camera and screen).
@@ -517,8 +529,7 @@ export function sfuLink(
       return
     }
     const want: Layers['want'] = []
-    for (const sid of seen) {
-      const user = named(sid)
+    for (const [sid, { user }] of publishers) {
       if (user === null) continue
       const q = wishes.cameras.get(user)
       if (q !== undefined && q !== 'off') want.push({ sid: Number(sid), q })
@@ -533,49 +544,67 @@ export function sfuLink(
     sentAt = time().elapsed()
     client.layers(frame)
   }
-  const flush = (sid: string) => {
+  const withdraw = (sid: string) => {
+    const p = publishers.get(sid)
+    if (!p?.user) return
+    const user = p.user
+    p.user = null
+    if (owner.get(user) !== sid) return
+    owner.delete(user)
+    events.gone(user)
+  }
+  const flush = (sid: string, changed?: FrameSource) => {
+    const p = publishers.get(sid)
+    if (!p) return
     const user = named(sid)
-    const held = waiting.get(sid)
-    if (!user || !held) return
-    waiting.delete(sid)
-    for (const [t, source] of held)
-      if (t.readyState !== 'ended') events.track(user, t, source)
+    if (user === p.user && changed === undefined) return
+    if (user !== p.user) {
+      withdraw(sid)
+      if (!user) return
+      const previous = owner.get(user)
+      if (previous !== undefined) {
+        users.delete(previous)
+        withdraw(previous)
+      }
+      p.user = user
+      owner.set(user, sid)
+      changed = undefined
+    }
+    if (!user) return
+    for (const [source, t] of p.tracks) {
+      if (t.readyState === 'ended') p.tracks.delete(source)
+      else if (changed === undefined || source === changed) events.track(user, t, source)
+    }
   }
   client.onPeer((sid, user) => {
-    if (!observe(sid)) return
-    if (user !== null) {
-      users.set(sid, user)
-      flush(sid)
+    const p = observe(sid)
+    if (!p) return
+    if (target.kind !== 'p2p') {
+      if (user === null) users.delete(sid)
+      else users.set(sid, user)
     }
+    flush(sid)
     tell()
   })
   client.onTrack((sid, t, source) => {
-    if (!observe(sid)) return
-    const user = named(sid)
-    if (user) events.track(user, t, source)
-    else {
-      // At most one pending track per source. An older one may already be retired
-      // by the time a signed device announcement or hosted name arrives.
-      const held = (waiting.get(sid) ?? []).filter(([, kind]) => kind !== source)
-      held.push([t, source])
-      waiting.set(sid, held)
-    }
+    const p = observe(sid)
+    if (!p || t.readyState === 'ended' || p.tracks.get(source) === t) return
+    p.tracks.set(source, t)
+    flush(sid, source)
     tell()
   })
   client.onGone(sid => {
-    seen.delete(sid)
-    waiting.delete(sid)
-    const user = named(sid)
+    withdraw(sid)
+    publishers.delete(sid)
     users.delete(sid)
-    if (user) events.gone(user)
     tell()
   })
   client.onEnd(end => {
     ended = true
     up = false
-    waiting.clear()
+    publishers.clear()
+    owner.clear()
     users.clear()
-    seen.clear()
     wishes = null
     for (const release of rotations) release()
     rotations.clear()
@@ -610,7 +639,7 @@ export function sfuLink(
     leave: () => client.leave(),
     stats: () => client.stats(),
     refresh: () => {
-      for (const sid of [...waiting.keys()]) flush(sid)
+      for (const sid of publishers.keys()) flush(sid)
       tell()
     },
     send: (source, track, tune) => client.send(source, track, tune),

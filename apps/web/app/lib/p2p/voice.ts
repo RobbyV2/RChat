@@ -214,7 +214,7 @@ export const readVoiceSfu = (x: unknown): VoiceSfu | null => {
   if (!isRecord(x) || !isHost(x.host) || !isSig(x.sig)) return null
   const { host, rid, sid, sig } = x
   if (rid !== undefined && !isRid(rid)) return null
-  if (sid !== undefined && !(Number.isSafeInteger(sid) && (sid as number) >= 0)) return null
+  if (sid !== undefined && !(Number.isSafeInteger(sid) && (sid as number) > 0)) return null
   return {
     host,
     ...(rid !== undefined ? { rid } : {}),

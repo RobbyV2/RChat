@@ -1675,6 +1675,29 @@ describe('the media server', () => {
     expect(lone.links).toHaveLength(0)
   })
 
+  test('a withdrawn peer resumes mesh immediately and ignores late relay tracks', async () => {
+    const allowed = new Set(['bob', 'carol'])
+    const { alice, servers } = await call(2, { peerOk: (_t, user) => allowed.has(user) })
+    const [link] = servers[0].links
+    const incoming = (user: string) =>
+      link.events.track(user, new FakeTrack('audio') as unknown as MediaStreamTrack, 'audio')
+    incoming('bob')
+    incoming('carol')
+    await settle()
+    expect(alice.transport()).toBe('sfu')
+    allowed.delete('bob')
+    alice.refreshTransport()
+    incoming('bob')
+    await settle()
+    expect(alice.transport()).toBe('hybrid')
+    expect(micTo(alice, 'bob')).toBe(local(alice))
+    expect(micTo(alice, 'carol')).toBeNull()
+    allowed.clear()
+    alice.refreshTransport()
+    expect(link.left).toBe(true)
+    expect(alice.transport()).toBe('mesh')
+  })
+
   test('a new call on the server moves the link there', async () => {
     let session = 'one'
     const { alice, servers } = await call(2, { session: () => session })

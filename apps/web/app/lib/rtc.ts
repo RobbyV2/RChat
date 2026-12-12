@@ -604,18 +604,23 @@ export class RtcManager {
       this.hold.reset()
       return
     }
+    const peersOk: boolean[] = []
+    for (const peer of this.peers.values()) {
+      const available = this.relayPeer(plan, target, peer.user)
+      peersOk.push(available)
+      if (!available && this.server) this.forgetPublisher(this.server, peer.user)
+    }
+    if (!peersOk.some(Boolean) && this.server) {
+      this.dropServer()
+      this.hold.reset()
+      return
+    }
     const want =
       transportFor({
         count: this.peers.size + 1,
         at: plan.at(),
         sfu: true,
-        // Both sides seal with the call's own keys, or neither does, once the other side said.
-        peersOk: [...this.peers.values()].map(
-          p =>
-            (plan.peerOk?.(target, p.user) ?? true) &&
-            p.keyed !== null &&
-            this.sealsOwn() === p.keyed
-        ),
+        peersOk,
         e2ee: encryption,
         e2eeOk: supported,
       }) !== 'mesh'
@@ -632,24 +637,36 @@ export class RtcManager {
     if (wake !== null && !this.holdWake) this.holdWake = time().after(wake - now, () => this.route())
   }
 
+  // A relay track can precede its roster entry, outlive a permission, or belong
+  // to a link that negotiated different encryption. None replaces a mesh leg.
+  private relayPeer(plan: SfuPlan, target: RtcTarget, user: string) {
+    const peer = this.peers.get(user)
+    return !!peer && peer.keyed !== null && this.sealsOwn() === peer.keyed &&
+      (plan.peerOk?.(target, user) ?? true)
+  }
+
+  private forgetPublisher(server: ServerLink, user: string) {
+    const had = server.video.delete(user)
+    if (!server.tracks.delete(user) && !had) return
+    if (server.up) this.reroute(user)
+  }
+
   private openServer(plan: SfuPlan, target: RtcTarget) {
     const mic = this.inputs?.relayMic()
     if (!mic) return
     let server: ServerLink | null = null
     const live = () => server !== null && this.server === server && this.target === target
     const events: SfuEvents = {
+      accepts: user => live() && this.relayPeer(plan, target, user),
       track: (user, t, source) => {
-        if (!live() || !server) return
+        if (!live() || !server || !this.relayPeer(plan, target, user)) return
         if (source === 'audio') server.tracks.set(user, t)
         else if (source === 'screen_audio') return
         else server.video.set(user, { ...server.video.get(user), [source]: t })
         if (server.up) this.reroute(user)
       },
       gone: user => {
-        if (!live() || !server) return
-        const had = server.video.delete(user)
-        if (!server.tracks.delete(user) && !had) return
-        if (server.up) this.reroute(user)
+        if (live() && server) this.forgetPublisher(server, user)
       },
       ended: () => {
         if (live()) this.serverFailed()
