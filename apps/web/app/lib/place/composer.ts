@@ -57,7 +57,8 @@ import {
 import { clipAllowed, clipSourceNames, peerClipFiles, peerClipMessage } from '../forward_viewing'
 import { identityScopeKey } from '../p2p/app/host'
 import { defineFeature } from './feature'
-import { dmLockOf, dmSendOf } from '../slices/e2ee'
+import { dmDelivery, dmLockOf } from '../slices/e2ee'
+import { hostedSchedule } from '../hosted_schedule'
 import { built, type Live } from './live'
 import { gateOpen, sendLater } from './send_later'
 import { looksAt } from './looks'
@@ -166,7 +167,7 @@ const keptTo = (read: () => WriteTo) => {
 export interface LaterState {
   side: ScheduledSide
   // Waiting messages stay visible after scheduling is turned off.
-  enabled: boolean
+  stop: string | null
   items: ScheduledItem[]
   // What a row of the list can do; null where nothing can be scheduled.
   ops: ScheduledOps | null
@@ -882,8 +883,8 @@ const hosted = (account: AccountSession): Composer => {
       }
       const v = s.view
       const dm = list !== 'thread' && v?.kind === 'dm' ? s.dms.find(d => d.id === v.dmId) : null
-      if (!dm || dm.is_self || s.guest) return go(false)
-      const out = dmSendOf(s, dm, dmLockOf(s, dm.id).encrypt, s.pending[key]?.mode === 'p2p')
+      if (!dm) return go(false)
+      const out = dmDelivery(s, dm, s.pending[key]?.mode === 'p2p')
       if ('hold' in out)
         return s.e2eeHold({
           dm: dm.id,
@@ -907,12 +908,12 @@ const hosted = (account: AccountSession): Composer => {
             s.settings.scheduled_messages ||
               !!(s.scheduled.counts?.waiting || s.scheduled.counts?.failed),
             key,
-            draftSwitches(s, key).part('scheduled_messages') !== null,
+            hostedSchedule(s, key).stop,
           ] as const
         },
-        ([items, max, fetched, key, enabled]): LaterState => ({
+        ([items, max, fetched, key, stop]): LaterState => ({
           side: 'hosted',
-          enabled,
+          stop,
           items: Object.values(items),
           ops: {
             side: 'hosted',
@@ -1640,7 +1641,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         },
         ([items, enabled]): LaterState => ({
           side: 'device',
-          enabled,
+          stop: enabled ? null : BLOCKED.off,
           items,
           ops: deviceOps,
           fetched: false,

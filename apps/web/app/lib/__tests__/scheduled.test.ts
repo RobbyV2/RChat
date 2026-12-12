@@ -331,7 +331,7 @@ describe('hosted rows', () => {
 })
 
 describe('send later on a draft', () => {
-  const base = { text: 'hi', rich: false, tooLong: false, on: true, cap: 100, waiting: 0 }
+  const base = { text: 'hi', rich: false, tooLong: false, stop: null, cap: 100, waiting: 0 }
   test('each reason, in order', () => {
     expect(laterBlocked(base)).toBeNull()
     expect(laterBlocked({ ...base, rich: true, text: '' })).toBe(BLOCKED.text)
@@ -340,7 +340,7 @@ describe('send later on a draft', () => {
     expect(laterBlocked({ ...base, text: '', cards: true, canEmbed: true })).toBeNull()
     expect(laterBlocked({ ...base, cards: true, canEmbed: false })).toBe(BLOCKED.cards)
     expect(laterBlocked({ ...base, tooLong: true })).toBe(BLOCKED.long)
-    expect(laterBlocked({ ...base, on: false })).toBe(BLOCKED.off)
+    expect(laterBlocked({ ...base, stop: BLOCKED.off })).toBe(BLOCKED.off)
     expect(laterBlocked({ ...base, waiting: 100 })).toBe('You have 100 waiting')
     expect(laterBlocked({ ...base, cap: 0, waiting: 5000 })).toBeNull()
   })

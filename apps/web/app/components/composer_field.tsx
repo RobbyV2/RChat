@@ -153,7 +153,7 @@ export function ComposerField({
   const ownRef = useRef<HTMLTextAreaElement>(null)
   const sel = useRef({ start: 0, end: 0 })
   const sendLater = useSendLater(later, compose, key)
-  const scheduling = useLive(compose.later).enabled
+  const scheduling = useLive(compose.later).stop === null
   const library = files.library
   const gifs = !!library || cards.gifs
   const forwarding = useStore(s => !!s.forwardClip)

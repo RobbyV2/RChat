@@ -25,6 +25,7 @@ import { useFileDrop } from '../../components/file_drop'
 import { openGifLibrary } from '../gif_library'
 import { memoryRecords } from '../platform/memory_records'
 import { BLOCKED } from '../scheduled'
+import { withLocal } from '../e2ee/dm_mode'
 import { ComposerGate } from '../../components/composer_gate'
 import { Composer } from '../../components/composer'
 import { ComposerStatus } from '../../components/typing_indicator'
@@ -981,7 +982,7 @@ placeContract(composer, (kind, world) => {
         Object.assign(app.useP2p.getInitialState(), app.useP2p.getState())
       }
       Object.assign(account.store.getInitialState(), account.store.getState())
-      expect(main.later.get().enabled).toBe(enabled)
+      expect(main.later.get().stop === null).toBe(enabled)
       return renderToStaticMarkup(
         <AccountProvider session={account}>
           <P2pProvider identity={app}>
@@ -1002,6 +1003,18 @@ placeContract(composer, (kind, world) => {
     }
     expect(show(true)).toContain('aria-label="Send later"')
     expect(show(false)).not.toContain('data-send-later')
+  })
+
+  if (kind === 'hostedDm') test('a held DM cannot be scheduled by an open picker', async () => {
+    const main = canSchedule()
+    const { ann, dmId } = world()
+    const save = openCalendar(main)
+    ann.account.store.setState(s => ({
+      e2ee: { ...s.e2ee, modes: withLocal(s.e2ee.modes, dmId, { encrypt: true, ever: true }) },
+    }))
+    expect(main.later.get().stop).toBe(BLOCKED.encrypted)
+    expect(await save(9_000)).toBe(BLOCKED.encrypted)
+    expect(main.getText()).toBe('see you at noon')
   })
 
   test('scheduling saves just the selected cards and preserves changes made while it waits', async () => {

@@ -41,7 +41,7 @@ export function sendLater(d: Destination): Pick<Compose, 'laterDraft'> {
   const read = (busy: boolean) => {
     const { key, text, max } = d.state()
     if (key === null) return null
-    const { side, enabled } = d.later()
+    const { side, stop } = d.later()
     const gate = d.gate()
     const st = account.store.getState()
     const { held: cards, can } = d.embeds()
@@ -59,7 +59,7 @@ export function sendLater(d: Destination): Pick<Compose, 'laterDraft'> {
           canEmbed: can,
           files: files.held.length > 0,
           tooLong: charCount(text) > max || d.oversize(text),
-          on: enabled,
+          stop,
           cap: hosted ? limitsOf(st.instance).scheduled_per_account : 0,
           waiting: hosted ? st.scheduled.counts?.waiting ?? 0 : 0,
         })
@@ -104,7 +104,7 @@ export function sendLater(d: Destination): Pick<Compose, 'laterDraft'> {
       return null
     }
     const current = () => !session.aborted && d.state().key === draft.key &&
-      gateOpen(d.gate(), account.time.now()) && d.later().enabled &&
+      gateOpen(d.gate(), account.time.now()) && d.later().stop === null &&
       (!draft.attachments.length || (d.files().add !== null && !d.files().stuck)) &&
       (!draft.cards.length || d.embeds().can)
     saving.set(draft.key, session)

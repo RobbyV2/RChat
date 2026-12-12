@@ -13,14 +13,17 @@ import type { RChatState } from './store_types'
 import type { Message, Poll, WsEvent } from './types'
 import type { Cancel } from './clock'
 import { preparePoll } from './p2p/polls'
-import { dmLockOf, dmSendOf } from './slices/e2ee'
+import { dmDelivery, dmLockOf } from './slices/e2ee'
 
 // Where a new poll goes.
 export type PollTarget =
   { kind: 'channel'; id: number } | { kind: 'dm'; id: number } | { kind: 'thread'; id: number }
 
+export const pollDraftKey = (target: PollTarget) =>
+  (target.kind === 'channel' ? 'c' : target.kind === 'dm' ? 'd' : 't') + target.id
+
 export const pollTargetSwitches = (s: RChatState, target: PollTarget) =>
-  draftSwitches(s, (target.kind === 'channel' ? 'c' : target.kind === 'dm' ? 'd' : 't') + target.id)
+  draftSwitches(s, pollDraftKey(target))
 
 export const pollStop = (switches: Switches) => {
   const value = switches.on('polls')
@@ -34,8 +37,8 @@ export const pollOpenHere = (s: RChatState, m: Message) =>
 // Whether a new poll in DM `id` goes out encrypted, or asks first.
 export const dmPollSealed = (s: RChatState, id: number) => {
   const dm = s.dms.find(x => x.id === id)
-  if (!dm || dm.is_self || s.guest) return false
-  const out = dmSendOf(s, dm, dmLockOf(s, id).encrypt)
+  if (!dm) return false
+  const out = dmDelivery(s, dm)
   return 'hold' in out || out.send === 'encrypted'
 }
 
@@ -99,7 +102,9 @@ export const pollsSlice = (d: PollsDeps) => {
       return null
     }
     const dm = s.dms.find(x => x.id === id)
-    if (!dm || !dmPollSealed(s, id)) return plain()
+    if (!dm) return plain()
+    const out = dmDelivery(s, dm)
+    if ('send' in out && out.send === 'plain') return plain()
     const sealed = async () => {
       const { question, def } = preparePoll(
         { ...req, anonymous: false, allow_add: false },
@@ -110,7 +115,6 @@ export const pollsSlice = (d: PollsDeps) => {
         .e2eeSendDm(id, question, null, e2ee => api.sendDmMessage(id, '', { e2ee }), { poll: def })
       return null
     }
-    const out = dmSendOf(s, dm, dmLockOf(s, id).encrypt)
     if ('hold' in out) {
       const answer = await new Promise<'plain' | 'encrypted' | null>(done =>
         s.e2eeHold({

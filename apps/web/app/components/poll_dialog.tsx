@@ -16,7 +16,8 @@ import {
   writtenKind,
   type PollDraft,
 } from '../lib/polls'
-import { dmPollSealed, pollStop, pollTargetSwitches, type PollTarget } from '../lib/polls_store'
+import { dmPollSealed, pollDraftKey, pollStop, pollTargetSwitches, type PollTarget } from '../lib/polls_store'
+import { hostedSchedule } from '../lib/hosted_schedule'
 import { SEALED_POLL_PRIVACY } from '../lib/e2ee/polls'
 import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
@@ -125,16 +126,14 @@ function HostedCreate({ target, onClose }: { target: PollTarget; onClose: () => 
   const createPoll = useStore(s => s.createPoll)
   const schedulePoll = useStore(s => s.schedulePoll)
   const stopped = useStore(s => pollStop(pollTargetSwitches(s, target)))
-  const canSchedule = useStore(
-    s => pollTargetSwitches(s, target).part('scheduled_messages') !== null
-  )
+  const canSchedule = useStore(s => hostedSchedule(s, pollDraftKey(target)).stop === null)
   const sealed = useStore(s => target.kind === 'dm' && dmPollSealed(s, target.id))
   return (
     <PollForm
       onClose={onClose}
       stopped={stopped}
       create={req => createPoll(target, req)}
-      schedule={canSchedule && !sealed ? (req, at) => schedulePoll(target, req, at) : undefined}
+      schedule={canSchedule ? (req, at) => schedulePoll(target, req, at) : undefined}
       privacy={sealed ? SEALED_POLL_PRIVACY : undefined}
       fixedOptions={sealed}
     />

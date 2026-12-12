@@ -328,6 +328,7 @@ export interface ScheduledOps {
 export const BLOCKED = {
   changed: 'The draft or conversation changed. Open Send later again.',
   closed: "You can't send messages here right now.",
+  encrypted: 'This site cannot schedule end-to-end encrypted messages.',
   files: 'Check the attached files and try again.',
   saving: 'This message is being scheduled.',
   failed: 'Could not schedule this message. Try again.',
@@ -349,7 +350,7 @@ export const laterBlocked = (d: {
   cards?: boolean
   canEmbed?: boolean
   tooLong: boolean
-  on: boolean
+  stop: string | null
   cap: number
   waiting: number
 }): string | null => {
@@ -357,7 +358,7 @@ export const laterBlocked = (d: {
   if (d.cards && d.canEmbed === false) return BLOCKED.cards
   if (!d.text.trim() && !d.files && !d.cards) return BLOCKED.empty
   if (d.tooLong) return BLOCKED.long
-  if (!d.on) return BLOCKED.off
+  if (d.stop) return d.stop
   if (d.cap > 0 && d.waiting >= d.cap) return BLOCKED.full(d.cap)
   return null
 }

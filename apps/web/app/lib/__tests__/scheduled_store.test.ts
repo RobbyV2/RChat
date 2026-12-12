@@ -5,7 +5,9 @@ import type { AccountSession } from '../client/session'
 import { hostedTarget, scheduledInitial, scheduledSlice } from '../scheduled_store'
 import { useStore } from '../store'
 import type { RChatState } from '../store_types'
-import { me, msg, serverDetail, textChannel } from './fixtures'
+import { dmWith, me, msg, serverDetail, textChannel, user } from './fixtures'
+import { BLOCKED } from '../scheduled'
+import { withLocal } from '../e2ee/dm_mode'
 import type { ScheduledMessage, ScheduledPage, WsEvent } from '../types'
 
 const row = (over: Partial<ScheduledMessage> = {}): ScheduledMessage => ({
@@ -49,6 +51,8 @@ const rig = () => {
   let state: RChatState = {
     ...useStore.getInitialState(),
     me: me('alice'),
+    guest: false,
+    settings: { ...useStore.getInitialState().settings, scheduled_messages: true },
     drafts: { c3: 'see you' },
     pending: {},
     instance: null,
@@ -133,6 +137,48 @@ describe('hosted scheduled messages', () => {
     expect(hostedTarget('d4')).toEqual({ dm_id: 4 })
     expect(hostedTarget('t5')).toEqual({ thread_root_id: 5 })
     expect(hostedTarget('room/ch')).toBeNull()
+    for (const key of ['c0', 'd01', 'd-2', 't9007199254740993']) expect(hostedTarget(key)).toBeNull()
+  })
+
+  test('no hosted plaintext or file can bypass a held DM, including a thread or poll', async () => {
+    const r = rig()
+    const dm = dmWith(4, user('bob'))
+    const { e2ee } = r.get()
+    const modes = withLocal(e2ee.modes, dm.id, { ever: true, encrypt: true })
+    const file = new File(['x'], 'animation.gif', { type: 'image/gif' })
+    r.set({
+      dms: [dm],
+      e2ee: { ...e2ee, modes },
+      panel: { kind: 'thread', root: msg(7, { channel_id: null, dm_id: dm.id }) },
+      drafts: { d4: 'private', t7: 'private thread' },
+      pending: { d4: { file, spoiler: false, mode: 'server', scope: 'd4' } },
+    })
+    const a = r.slice.actions
+    const poll = { question: 'Lunch?', options: [{ text: 'Yes' }, { text: 'No' }] } as PollReq
+    for (const key of ['d4', 't7']) expect(await a.scheduleDraft(key, 2_000_000)).toBe(BLOCKED.encrypted)
+    for (const target of [{ kind: 'dm', id: 4 }, { kind: 'thread', id: 7 }] as const)
+      expect(await a.schedulePoll(target, poll, 2_000_000)).toBe(BLOCKED.encrypted)
+    expect(r.calls.uploaded).toEqual([])
+    expect(r.calls.created).toEqual([])
+    expect(r.get().drafts.d4).toBe('private')
+    expect(r.get().pending.d4?.file).toBe(file)
+  })
+
+  test('a plain send decision expires while its file uploads', async () => {
+    const r = rig()
+    const { e2ee } = r.get()
+    const file = new File(['x'], 'animation.gif', { type: 'image/gif' })
+    r.set({
+      dms: [dmWith(4, user('bob'))],
+      drafts: { d4: 'original' },
+      pending: { d4: { file, spoiler: false, mode: 'server', scope: 'd4' } },
+    })
+    const request = r.slice.actions.scheduleDraft('d4', 2_000_000)
+    r.set({ e2ee: { ...e2ee, modes: withLocal(e2ee.modes, 4, { encrypt: true, ever: true }) } })
+    expect(await request).toBe(BLOCKED.encrypted)
+    expect(r.calls.uploaded).toHaveLength(1)
+    expect(r.calls.created).toEqual([])
+    expect(r.get().drafts.d4).toBe('original')
   })
 
   test('a place loads once, 50 a page with its cursor', async () => {

@@ -6,10 +6,11 @@ import type { AccountSession } from './client/session'
 // actions and the `scheduled_updated` and `scheduled_removed` events, kept apart from store.ts.
 
 import { altToSend } from './alt_text'
-import type { PollReq, ScheduleReq } from './api'
+import type { PollReq } from './api'
 import { uploadPlace } from './attachments'
 import { limitsOf, tooLargeText } from './instance_limits'
-import { pollTargetSwitches, pollStop, type PollTarget } from './polls_store'
+import { pollDraftKey, pollTargetSwitches, pollStop, type PollTarget } from './polls_store'
+import { hostedSchedule, hostedTarget } from './hosted_schedule'
 import { wireEmbed } from './rich_embeds'
 import type { Cancel } from './clock'
 import {
@@ -47,15 +48,7 @@ export const scheduledInitial = () => ({
   scheduled: { items: {}, pages: {}, counts: null } as HostedScheduled,
 })
 
-// The API place of a hosted draft key: `c<channel>`, `d<dm>` or `t<root>`.
-export const hostedTarget = (
-  key: string
-): Pick<ScheduleReq, 'channel_id' | 'dm_id' | 'thread_root_id'> | null => {
-  const m = /^([cdt])(\d+)$/.exec(key)
-  if (!m) return null
-  const id = Number(m[2])
-  return m[1] === 'c' ? { channel_id: id } : m[1] === 'd' ? { dm_id: id } : { thread_root_id: id }
-}
+export { hostedTarget }
 
 const idOf = (key: string) => Number(key.slice(2))
 
@@ -168,17 +161,21 @@ export const scheduledSlice = (d: ScheduledDeps) => {
       embeds: readonly RichEmbed[] = [],
       current?: () => boolean
     ): Promise<string | null> => {
-      const place = hostedTarget(key)
       const s = get()
+      const { place, stop } = hostedSchedule(s, key)
+      if (!place) return stop
+      if (current && !current()) return BLOCKED.changed
       const raw = s.drafts[key] ?? ''
       const content = shape(raw)
       const reply = s.replying[key]
       const pending = s.pending[key]
-      if (!place || pending?.mode === 'p2p') return 'Not available here'
+      if (pending?.mode === 'p2p') return 'Not available here'
       try {
         const session = sessionMark()
         const media = pending ? await live(uploaded(pending)) : {}
         if (session !== sessionMark()) return 'This account has changed.'
+        const refusal = hostedSchedule(get(), key).stop
+        if (refusal) return refusal
         if (current && !current()) return BLOCKED.changed
         const row = await live(api.createScheduled({
           ...place,
@@ -208,19 +205,17 @@ export const scheduledSlice = (d: ScheduledDeps) => {
     schedulePoll: async (target: PollTarget, poll: PollReq, at: number): Promise<string | null> => {
       const stopped = pollStop(pollTargetSwitches(get(), target))
       if (stopped) return stopped
+      const { place, stop } = hostedSchedule(get(), pollDraftKey(target))
+      if (!place) return stop
+      const session = sessionMark()
       return run(async () => {
-        const place =
-          target.kind === 'channel'
-            ? { channel_id: target.id }
-            : target.kind === 'dm'
-              ? { dm_id: target.id }
-              : { thread_root_id: target.id }
         const row = await api.createScheduled({
           ...place,
           content: '',
           poll,
           at: Math.ceil(at / 1000),
         })
+        if (session !== sessionMark()) return
         patch(h => ({ ...h, items: { ...h.items, [hostedKey(row.id)]: fromHosted(row) } }))
         d.toast(`Scheduled for ${whenText(at, acct.time.now())}`)
       })

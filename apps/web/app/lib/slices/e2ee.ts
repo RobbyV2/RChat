@@ -455,6 +455,12 @@ export const dmSendOf = (s: RChatState, dm: DmSummary, want: boolean, file = fal
 
 export const dmLockOf = (s: RChatState, dm: number) => localOf(s.e2ee.modes, dm)
 
+// The current lock and directory decide for the composer, polls and hosted scheduling alike.
+export const dmDelivery = (s: RChatState, dm: DmSummary, peerFile = false) =>
+  dm.is_self || s.guest
+    ? { send: 'plain' as const }
+    : dmSendOf(s, dm, dmLockOf(s, dm.id).encrypt, peerFile)
+
 // An open DM needs a directory read before its first encrypted group can deliver device events.
 export function watchDmPeer(
   acct: Pick<AccountSession, 'store' | 'time'>,

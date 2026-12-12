@@ -187,7 +187,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
     save: ScheduleSelection
   } | null>(null)
   const picking = laterOpen?.compose === compose && laterOpen.key === key &&
-    laterOpen.session === session && !session.aborted && later.enabled && !shut
+    laterOpen.session === session && !session.aborted && later.stop === null && !shut
   useEffect(() => {
     if (laterOpen && !picking) setLaterOpen(null)
   }, [laterOpen, picking])
