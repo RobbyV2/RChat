@@ -3,6 +3,7 @@
 //! valid code can never reset an entire network's failure allowance.
 
 use rchat_crypto::{Error, hash, random};
+use rchat_netguard::network::Network;
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use zeroize::Zeroizing;
@@ -79,23 +80,19 @@ impl Throttle {
     }
 
     fn peer(&self, address: IpAddr) -> Peer {
-        let bucket = |bytes: &[u8]| {
+        let network = Network::from(address);
+        let bucket = |scope: &[u8], ip: IpAddr| {
+            let text = ip.to_string();
             let digest = hash::hmac(
                 hash::Hash::Sha256,
                 &self.secret[..],
-                &[b"regcode:\0", bytes],
+                &[b"regcode:\0", scope, b"\0", text.as_bytes()],
             );
             digest[..16].try_into().expect("bucket prefix")
         };
-        match address.to_canonical() {
-            IpAddr::V4(v4) => Peer {
-                address: bucket(&v4.octets()),
-                network: bucket(&v4.octets()[..3]),
-            },
-            IpAddr::V6(v6) => Peer {
-                address: bucket(&v6.octets()[..8]),
-                network: bucket(&v6.octets()[..6]),
-            },
+        Peer {
+            address: bucket(b"group", network.group()),
+            network: bucket(b"wide", network.wide()),
         }
     }
 

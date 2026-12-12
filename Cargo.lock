@@ -6556,6 +6556,7 @@ dependencies = [
  "memorable-wordlist",
  "rchat-crypto",
  "rchat-identity",
+ "rchat-netguard",
  "rchat-settings",
  "serde",
  "serde_json",
