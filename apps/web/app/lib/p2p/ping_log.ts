@@ -1,5 +1,5 @@
 import type { P2pStore, RoomRecord } from './db'
-import { editOf, expiryMsOf } from './dm'
+import { editOf, expiryMsOf, isRedactedBy, reactionsOf } from './dm'
 import type { EditContent, MsgContent } from './content'
 import {
   lessChannelPings,
@@ -12,6 +12,7 @@ import {
   PING_LOG,
   readSeqs,
   whatOf,
+  type PingDisplay,
   type PingRec,
   type PingRow,
   type InboxLimits,
@@ -52,18 +53,21 @@ export const readPings = async (s: P2pStore) => {
 }
 
 // The message a ping shows (for a reaction, the message reacted to), while it is there.
-const shownMessage = async (s: P2pStore, p: PingRec, now: () => number) => {
+const shownMessage = async (
+  s: P2pStore, p: PingRec, now: () => number, display?: PingDisplay
+) => {
+  const room = display?.get(p)
+  if (p.ch !== null && !room) return null
   const id = p.kind === 'reaction' ? p.target : p.id
   const rec = id ? await s.event(id) : undefined
   if (
     !rec || rec.room !== p.room || (rec.chan ?? null) !== p.ch ||
-    rec.type !== 'msg' || rec.redacted || rec.unreadable ||
+    rec.type !== 'msg' || rec.redacted || rec.unreadable || rec.purged ||
+    (rec.thread ?? null) !== (p.thread ?? null) ||
     (p.kind !== 'reaction' && rec.sender !== p.actor)
   ) return null
-  if (p.ch === null) {
-    const end = expiryMsOf(rec)
-    if (end !== null && end <= now()) return null
-  }
+  const end = expiryMsOf(rec)
+  if (end !== null && end <= now()) return null
   if (p.kind === 'reaction') {
     const reaction = await s.event(p.id)
     if (!reaction || reaction.room !== p.room || reaction.type !== 'react' ||
@@ -71,34 +75,48 @@ const shownMessage = async (s: P2pStore, p: PingRec, now: () => number) => {
         reaction.redacted || reaction.purged) return null
   }
   const c = rec.wire.c as MsgContent | null
-  return c && !rec.purged ? { rec, c } : null
+  if (!c) return null
+  if (room) {
+    const edit = room.edit && !c.fwd && !c.poll ? await s.event(room.edit) : null
+    if (room.edit && !c.fwd && !c.poll && (
+      !edit || edit.room !== rec.room || edit.target !== rec.id || edit.type !== 'edit' ||
+      edit.sender !== rec.sender || edit.unreadable || edit.purged || edit.redacted || !edit.wire.c
+    )) return null
+    return { c, edit, end, automated: room.automated }
+  }
+  const related = await s.db.getAllFromIndex('events', 'room_target', [p.room, rec.id])
+  if (isRedactedBy(rec, related)) return null
+  if (p.kind === 'reaction' && !reactionsOf(related, rec.sender).some(r =>
+    r.key === p.emoji && r.by.includes(p.actor))) return null
+  return { c, end, edit: c.fwd || c.poll ? null : editOf(rec, related), automated: false }
 }
 
 const wallTime = () => time().now()
 
-export const pingAlive = async (s: P2pStore, p: PingRec, now = wallTime) => {
+export const pingAlive = async (s: P2pStore, p: PingRec, now = wallTime, display?: PingDisplay) => {
   try {
-    return (await shownMessage(s, p, now)) !== null
+    return (await shownMessage(s, p, now, display)) !== null
   } catch {
     return false
   }
 }
 
 // What a ping shows: its message as last edited; null once that message is gone or hidden.
-export const pingText = async (s: P2pStore, p: PingRec, now = wallTime): Promise<PingText | null> => {
+export const pingText = async (
+  s: P2pStore, p: PingRec, now = wallTime, display?: PingDisplay
+): Promise<PingText | null> => {
   try {
-    const shown = await shownMessage(s, p, now)
+    const shown = await shownMessage(s, p, now, display)
     if (!shown) return null
-    const { rec, c } = shown
-    const id = rec.id
-    const rel = c.fwd ? [] : await s.db.getAllFromIndex('events', 'room_target', [p.room, id])
-    const edit = c.fwd ? null : editOf(rec, rel)
+    const { c, edit, automated, end } = shown
+    if (end !== null && end <= now()) return null
     const att = c.fwd?.att ?? c.att ?? []
     return {
       content: edit ? (edit.wire.c as EditContent).body : (c.fwd?.body ?? c.body),
       media: att[0]?.name ?? null,
       mediaSpoiler: att[0]?.spoiler === true,
-      ...(c.hook !== undefined || c.via !== undefined ? { automated: true } : {}),
+      ...(end !== null ? { expiresAtMs: end } : {}),
+      ...(automated || c.hook !== undefined || c.via !== undefined ? { automated: true } : {}),
     }
   } catch {
     return null

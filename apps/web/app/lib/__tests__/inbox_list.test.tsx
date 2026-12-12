@@ -261,6 +261,23 @@ describe('the inbox list', () => {
     expect(requests).toBe(2)
   })
 
+  test('a timed preview expires while the inbox stays open, without polling', async () => {
+    const clock = new ManualTime()
+    const timed = { ...entry('a', 1, 10), expiresAtMs: clock.now() + 3000 }
+    const a = source('a', async () => ({ entries: [timed], next: null }))
+    const loads = inboxLoads(clock, [a.adapter], DEFAULT_VIEW, () => true)
+    const stop = loads.start()
+    await settle()
+    clock.advance(2999)
+    expect(loads.entries.get()).toEqual([timed])
+    clock.advance(1)
+    expect(loads.entries.get()).toEqual([])
+    loads.read(timed)
+    expect(a.marked).toEqual([])
+    stop()
+    expect(clock.pending).toBe(0)
+  })
+
   test('suppresses repeated cursors and bounds automatic empty pages', async () => {
     let calls = 0
     const a = source('a', async () => ({ entries: [], next: String(++calls) }))

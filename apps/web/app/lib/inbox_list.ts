@@ -69,14 +69,24 @@ export const inboxLoads = (
     failure: null,
   }
   let running = false
+  let expire: Cancel | null = null
   let markedUntil = 0
   let marking = false
   let markFailed = false
   const live = () => running && current()
+  const listed = (entry: InboxEntry) => (entry.expiresAtMs === undefined || entry.expiresAtMs > time.now()) &&
+    byId.get(entry.adapter)?.canList?.(entry) !== false
   const put = (next: Record<string, SourceState>) => {
     sources = next
+    const entries = mergeEntries(sources).filter(listed)
+    expire?.()
+    let at = Infinity
+    for (const e of entries) if (e.expiresAtMs !== undefined) at = Math.min(at, e.expiresAtMs)
+    expire = at === Infinity ? null : time.after(Math.max(1, Math.min(at - time.now(), 86_400_000)), () => {
+      if (live()) put(sources)
+    })
     shown = {
-      entries: mergeEntries(sources).filter(e => byId.get(e.adapter)?.canList?.(e) !== false),
+      entries,
       more: hasMore(sources),
       loadingMore: Object.values(sources).some(s => s.loading),
       failure: failures.values().next().value ?? null,
@@ -152,7 +162,7 @@ export const inboxLoads = (
   }
   const readable = (e: InboxEntry) => {
     const adapter = byId.get(e.adapter)
-    return !!adapter && adapter.canList?.(e) !== false && adapter.canPreview?.(e) !== false
+    return !!adapter && listed(e) && adapter.canPreview?.(e) !== false
   }
   const canMarkAll = () => !failures.size &&
     Object.values(sources).every(s => s.entries.every(readable))
@@ -240,6 +250,8 @@ export const inboxLoads = (
         running = false
         for (const off of offs) off?.()
         for (const stop of pending.values()) stop()
+        expire?.()
+        expire = null
         pending.clear()
         again.clear()
         requests.clear()
@@ -250,7 +262,7 @@ export const inboxLoads = (
     loadMore,
     open: (entry, onClose) => {
       const adapter = byId.get(entry.adapter)
-      if (!adapter || !live() || !shown.entries.includes(entry) || adapter.canList?.(entry) === false) return
+      if (!adapter || !live() || !shown.entries.includes(entry) || !listed(entry)) return
       read(entry)
       onClose?.(true)
       return adapter.open(entry)

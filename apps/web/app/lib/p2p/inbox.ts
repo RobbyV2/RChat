@@ -331,7 +331,15 @@ export const pingPlace = (p: PingRec, w: PingWorld): InboxPlace => {
   }
 }
 
+// A room's current display decision for exactly one notification. The event record
+// itself does not establish visibility, the winning edit, or which reactions still show.
+export type PingDisplay = ReadonlyMap<PingRec, {
+  edit: string | null
+  automated: boolean
+}>
+
 export interface PingText {
+  expiresAtMs?: number
   automated?: boolean
   content: string | null
   media: string | null
@@ -348,7 +356,7 @@ export const pingEntry = (
   key: peerEntryKey(adapter, p.id),
   adapter,
   conversation: JSON.stringify([p.room, p.ch, p.thread ?? null]),
-  message: p.target ?? p.id,
+  message: p.kind === 'reaction' ? p.target ?? p.id : p.id,
   inThread: !!p.thread,
   id: p.seq,
   created_at: Math.floor(p.at / 1000),
@@ -375,6 +383,7 @@ export const pingEntry = (
   media: shown.media,
   mediaSpoiler: shown.mediaSpoiler,
   ...(shown.automated ? { automated: true } : {}),
+  ...(shown.expiresAtMs !== undefined ? { expiresAtMs: shown.expiresAtMs } : {}),
   order: p.at,
   raw: p,
 })

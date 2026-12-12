@@ -24,6 +24,7 @@ import {
   pingInView,
   pingUnread,
   pingVisible,
+  type PingDisplay,
   type PingRec,
   type PingWorld,
 } from './inbox'
@@ -62,11 +63,31 @@ export const listedIn =
     groupListed(p, w, prefs, view.unread) &&
     (!view.unread || (pingUnread(p, w.readSeq) && pingNotifies(prefs, p)))
 
-// Whether each ping's message was still there, by the room's stored content then.
-type Checked = Map<string, { seq: number; ok: boolean }>
+// Keep both worker replies and simultaneous database reads bounded even with a large
+// user-selected log. A display decision is consumed only with its original records.
+async function inspectPings<T>(
+  app: P2pApp,
+  rows: readonly PingRec[],
+  read: (p: PingRec, display: PingDisplay) => Promise<T>
+) {
+  const out: T[] = []
+  const batch = 48
+  const mark = app.owner.lifetime.sessionMark()
+  const me = app.useP2p.getState().me
+  for (let at = 0; at < rows.length; at += batch) {
+    if (mark.aborted || app.useP2p.getState().me !== me || !app.isCurrent()) return []
+    const page = rows.slice(at, at + batch)
+    const display = await app.p2pPings.display(page)
+    out.push(...await Promise.all(page.map(p => read(p, display))))
+  }
+  return out
+}
+
+// Expiring a stored DM reduces its byte count without advancing its arrival sequence.
+type Checked = Map<string, { seq: number; bytes?: number; ok: boolean }>
 
 // Unread pings the list can show, by counter (`{room}` or `{room}/{channel}`).
-const listedActivity = async (checked: Checked = new Map(), app: P2pApp) => {
+const listedActivity = async (checked: Checked, app: P2pApp) => {
   const { p2pPings, useP2p } = app
   const snap = await p2pPings.read()
   const st = useP2p.getState()
@@ -81,20 +102,22 @@ const listedActivity = async (checked: Checked = new Map(), app: P2pApp) => {
   const prefs = app.owner.store.getState().notifyPrefs
   const unread = snap.list.filter(p => pingUnread(p, w.readSeq))
   const rows = unread.filter(p => pingVisible(p, w) && groupListed(p, w, prefs, true))
-  const seqOf = (room: string) => st.rooms[room]?.seq ?? st.servers[room]?.seq ?? -1
-  const next = new Map<string, { seq: number; ok: boolean }>()
-  const ok = await Promise.all(
-    rows.map(async p => {
-      const seq = seqOf(p.room)
-      const was = checked.get(p.id)
-      const now = was && was.seq === seq ? was.ok : await p2pPings.alive(p)
-      next.set(p.id, { seq, ok: now })
-      return now
-    })
-  )
-  checked.clear()
-  for (const [id, value] of next) checked.set(id, value)
-  const live = rows.filter((_, i) => ok[i])
+  const next: Checked = new Map()
+  const missing: PingRec[] = []
+  for (const p of rows) {
+    const seq = st.rooms[p.room]?.seq ?? st.servers[p.room]?.seq ?? -1
+    const bytes = st.rooms[p.room]?.bytes
+    const was = checked.get(p.id)
+    if (was && was.seq === seq && was.bytes === bytes) next.set(p.id, was)
+    else {
+      missing.push(p)
+      next.set(p.id, { seq, bytes, ok: false })
+    }
+  }
+  const ok = await inspectPings(app, missing, p2pPings.alive)
+  if (ok.length !== missing.length) return null
+  missing.forEach((p, i) => { next.get(p.id)!.ok = ok[i] })
+  const live = rows.filter(p => next.get(p.id)?.ok)
   const addressed = new Set(live.map(p => p.id))
   const changes = new Map<string, number>()
   for (const p of unread) {
@@ -107,6 +130,7 @@ const listedActivity = async (checked: Checked = new Map(), app: P2pApp) => {
     else changes.delete(key)
   }
   return {
+    checked: next,
     by: byCounter(live),
     mentions: new Set(
       live
@@ -116,9 +140,6 @@ const listedActivity = async (checked: Checked = new Map(), app: P2pApp) => {
     changes,
   }
 }
-
-export const listedPings = async (checked: Checked = new Map(), app: P2pApp) =>
-  (await listedActivity(checked, app))?.by ?? null
 
 const emptyMentions: ReadonlySet<string> = new Set()
 const createListedPings = () =>
@@ -167,7 +188,7 @@ export const p2pPingCount = (
 const inputsOf = {
   rooms: (st: P2pState) =>
     Object.values(st.rooms)
-      .map(r => `${r.id}:${r.peer}:${r.seq}:${r.pings}:${r.unread}`)
+      .map(r => `${r.id}:${r.peer}:${r.seq}:${r.bytes}:${r.pings}:${r.unread}`)
       .join(),
   servers: (st: P2pState) =>
     Object.values(st.servers)
@@ -221,6 +242,7 @@ export const startP2pPings = (account: AccountSession, app: P2pApp, delay?: numb
           current === account.lifetime.sessionMark() &&
           loaded === useP2p.getState().countsLoaded
         ) {
+          checked = activity?.checked ?? new Map()
           setGroupCounts(useP2p, activity?.changes ?? new Map())
           listed.setState({
             by: activity?.by ?? new Map(),
@@ -238,7 +260,13 @@ export const startP2pPings = (account: AccountSession, app: P2pApp, delay?: numb
     if (!timer) timer = time().after(delay ?? p2p.limits().inbox.recountMs, recount)
   }
   const off = useP2p.subscribe((st, prev) => {
+    if (st.countsLoaded !== prev.countsLoaded || st.me !== prev.me) checked = new Map()
     if ((st.countsLoaded || prev.countsLoaded) && pingInputsChanged(st, prev)) changed()
+  })
+  const offViewing = account.viewing.useViewing.subscribe((s, prev) => {
+    if (s.revision === prev.revision) return
+    checked = new Map()
+    changed()
   })
   const offPrefs = account.store.subscribe((s, prev) => {
     if (s.notifyPrefs !== prev.notifyPrefs) changed()
@@ -249,6 +277,7 @@ export const startP2pPings = (account: AccountSession, app: P2pApp, delay?: numb
     stopped = true
     off()
     offPrefs()
+    offViewing()
     setGroupCounts(useP2p, new Map())
     timer?.()
     run += 1
@@ -283,7 +312,9 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
     return room?.me === 'join' && !room.awaitingAcl &&
       (!p.groups || pingGroups(p, st).length > 0) && room.channels.some(c => c.id === p.ch && !c.gone) && app.peerVisible(st, p.room, p.ch)
   }
-  const preview = (entry: InboxEntry) => active() && owns(entry) && allowedPing(entry.raw as PingRec)
+  const preview = (entry: InboxEntry) => active() && owns(entry) &&
+    (entry.expiresAtMs === undefined || entry.expiresAtMs > account.time.now()) &&
+    allowedPing(entry.raw as PingRec)
   return {
     id,
     canList: preview,
@@ -307,7 +338,7 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
       const prefs = account.store.getState().notifyPrefs
       const list = snap.list.filter(listedIn(view, w, prefs)).sort(newerFirst)
       const { page, next } = pagePings(list, cursor, p2p.limits().inbox.pageSize)
-      const texts = await Promise.all(page.map(p => p2pPings.text(p)))
+      const texts = await inspectPings(app, page, p2pPings.text)
       const latest = useP2p.getState()
       if (!active() || mark !== account.lifetime.sessionMark() || !latest.enabled || latest.me !== st.me)
         return { entries: [], next: null }

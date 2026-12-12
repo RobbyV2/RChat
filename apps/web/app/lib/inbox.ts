@@ -26,6 +26,7 @@ export interface InboxEntry {
   message?: string
   // A local opaque reference to a sender on one specific peer identity.
   peerSender?: string
+  expiresAtMs?: number
   automated?: boolean
   inThread?: boolean
   id: number

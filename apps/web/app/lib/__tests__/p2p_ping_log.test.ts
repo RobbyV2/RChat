@@ -165,6 +165,27 @@ describe('the P2P ping log against real conversations', () => {
     }
   })
 
+  test('room previews require the current room decision and follow accepted edits and removals', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Inbox')
+    const ch = general(a, room)
+    await joinWithCode(clock, a, room, b)
+    const id = await a.servers.send(room, { ch, body: 'hey @Bob' })
+    await pump(clock, async () => (await stored(b)).some(p => p.id === id), 'mention')
+    const [p] = await stored(b)
+    const text = async () => pingText(b.store, p, clock.now, await b.servers.inboxDisplay([p]))
+    expect(await pingText(b.store, p, clock.now)).toBeNull()
+    expect(await pingText(b.store, { ...p }, clock.now, await b.servers.inboxDisplay([p]))).toBeNull()
+    expect((await text())?.content).toBe('hey @Bob')
+    await a.servers.edit(room, id, 'see you soon')
+    await pump(clock, async () => (await text())?.content === 'see you soon', 'edit visible')
+    await a.servers.redact(room, id)
+    await pump(clock, async () => await text() === null, 'mention no longer visible')
+  })
+
   test('server channel pings come off the channel counter', async () => {
     const clock = new ManualClock()
     const hub = new Hub()

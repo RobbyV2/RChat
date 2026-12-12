@@ -2466,6 +2466,10 @@ export class Servers {
     return messages.threadCounts(ctx(this), room, ch)
   }
 
+  inboxDisplay(pings: readonly PingRec[]) {
+    return views.inboxDisplay(ctx(this), pings)
+  }
+
   private livePings(room: string, pings: readonly { id: string; thread: string }[]) {
     return messages.livePings(ctx(this), room, pings)
   }

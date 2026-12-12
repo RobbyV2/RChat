@@ -25,6 +25,7 @@ import { roomLock, shownRoomProfile } from '../../profile_reset'
 import { identityPic } from '../../profile_fields'
 import { storeRegister } from '../../sealing'
 import type { Shown } from '../acl_room'
+import type { PingDisplay, PingRec } from '../inbox'
 import { getEvents } from '../dag'
 import { serverWire, type EventRecord, type OutboxRecord, type RoomRecord } from '../db'
 import { reactionsOf, type P2pMessage } from '../dm'
@@ -430,6 +431,43 @@ export function separatorViews(s: Summary): SeparatorView[] {
 export function canViewCh(cx: ServerCtx, room: string, ch: string) {
   const s = cx.sumOf(room)
   return (channelPermsOf(s, cx.me, ch) & P.ViewChannel) !== 0
+}
+
+// Read the same decisions used by rows(), without marking anything viewed, requesting
+// evicted bodies, or looking up embeds. Batch by room, even when counting a full inbox.
+export async function inboxDisplay(cx: ServerCtx, pings: readonly PingRec[]): Promise<PingDisplay> {
+  const rooms = new Map<string, PingRec[]>()
+  for (const p of pings) {
+    if (p.ch === null) continue
+    const group = rooms.get(p.room) ?? []
+    group.push(p)
+    rooms.set(p.room, group)
+  }
+  const display = new Map<PingRec, { edit: string | null; automated: boolean }>()
+  for (const [room, items] of rooms) {
+    const live = () => cx.rooms.has(room) && !cx.frozen(room) &&
+      membershipOf(cx.sumOf(room), cx.me) === 'join'
+    if (!live()) continue
+    const target = (p: PingRec) => p.kind === 'reaction' ? p.target : p.id
+    const ids = [...new Set(items.flatMap(p => {
+      const id = target(p)
+      return id && p.ch && cx.canViewCh(room, p.ch) ? [id] : []
+    }))]
+    if (!ids.length) continue
+    const shown = await cx.host.display(room, ids)
+    if (!live()) continue
+    const byId = new Map(ids.map((id, i) => [id, shown[i]]))
+    for (const p of items) {
+      const id = target(p)
+      if (!id || !p.ch || !cx.canViewCh(room, p.ch)) continue
+      const sh = byId.get(id)
+      if (!sh || sh.hidden || sh.follow) continue
+      if (p.kind === 'reaction' && !sh.reactions.some(r =>
+        r.id === p.id && r.a === p.actor && r.key === p.emoji)) continue
+      display.set(p, { edit: sh.edit, automated: !!sh.hook || !!sh.guest })
+    }
+  }
+  return display
 }
 
 export function online(cx: ServerCtx, room: string) {
