@@ -7,6 +7,7 @@
 pub mod admins;
 pub mod catalog;
 pub mod decide;
+pub mod registration;
 pub mod resolve;
 pub mod signon;
 

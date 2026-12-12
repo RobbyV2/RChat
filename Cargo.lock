@@ -6553,10 +6553,13 @@ dependencies = [
 name = "rchat-access-policy"
 version = "0.9.0"
 dependencies = [
+ "memorable-wordlist",
+ "rchat-crypto",
  "rchat-identity",
  "rchat-settings",
  "serde",
  "serde_json",
+ "zeroize",
 ]
 
 [[package]]
