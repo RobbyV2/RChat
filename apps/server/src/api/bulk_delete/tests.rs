@@ -1160,18 +1160,9 @@ async fn the_newest_counted_id_is_a_message_the_caller_can_read() {
 async fn a_closed_database_keeps_no_job_marked_as_running() {
     let (state, path) = temp_state("bulk_forget").await;
     let (other, other_path) = temp_state("bulk_forget_other").await;
-    let marked = |db: &Db, id: i64| {
-        RUNNING
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .contains(&running_key(db, id))
-    };
-    for (db, id) in [(&state.db, 7), (&state.db, 71), (&other.db, 7)] {
-        RUNNING
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(running_key(db, id));
-    }
+    let marked = |db: &Db, id: i64| RUNNING.enter(running_key(db, id)).is_none();
+    let _guards = [(&state.db, 7), (&state.db, 71), (&other.db, 7)]
+        .map(|(db, id)| RUNNING.enter(running_key(db, id)).expect("first runner"));
     forget(&state.db);
     assert!(!marked(&state.db, 7) && !marked(&state.db, 71));
     assert!(marked(&other.db, 7), "another database keeps its own");

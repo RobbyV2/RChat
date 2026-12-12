@@ -208,20 +208,13 @@ async fn save(db: &Db, was: &str, next: &Rotation) -> Result<bool, ApiError> {
     )
 }
 
-/// Rotates the data keys of `purposes` and runs the job in the background.
-pub async fn start(state: &AppState, purposes: &[Purpose]) -> Result<Rotation, ApiError> {
-    let rotation = begin(state, purposes).await?;
-    spawn(state);
-    Ok(rotation)
-}
-
 /// Rotates the data keys of `purposes` and starts the job's pass, or, for purposes a rotation
 /// already replaces, starts it again. A purpose with no data key yet is left out.
 pub async fn begin(state: &AppState, purposes: &[Purpose]) -> Result<Rotation, ApiError> {
     begin_by(state, purposes, None).await
 }
 
-/// `start` for the site administrator `actor`: the audit entry is stored with the rotation's
+/// Starts a rotation for the site administrator `actor`. The audit entry is stored with the
 /// pass, both or neither.
 pub async fn start_by(
     state: &AppState,

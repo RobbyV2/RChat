@@ -1066,5 +1066,8 @@ fn a_confirmation_is_for_one_direction() {
     assert_eq!(seal.context(), "seal:*");
     assert_eq!(unseal.context(), "unseal:*");
     let server = Target::parse("s:home").expect("target");
-    assert_eq!(super::confirms(&server, Direction::Unseal).context(), "unseal:s:home");
+    assert_eq!(
+        super::confirms(&server, Direction::Unseal).context(),
+        "unseal:s:home"
+    );
 }
