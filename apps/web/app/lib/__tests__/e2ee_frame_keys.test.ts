@@ -26,9 +26,8 @@ import { openStore, readExports, wipe, localKeys } from '../e2ee/storage'
 import { E2EE_MODULE, type E2eeWasm } from '../e2ee/wasm'
 import { openFrame, parseFrame, sealFrame } from '../sfu/e2ee'
 import type { FrameKeys, FrameSource, SenderKeys } from '../sfu/keys'
-import { flush } from '../clock'
+import { flush, ManualTime } from '../clock'
 import { built } from './helpers/perms'
-import { testClock } from './helpers/test_clock'
 
 const vector = JSON.parse(
   readFileSync(
@@ -107,6 +106,7 @@ describe('call key derivations', () => {
 // A worker stand-in over the real derivations, with call roots per group and epoch. It keeps
 // each key's bytes so tests can compare keys.
 const fakeWorker = () => {
+  const clock = new ManualTime()
   const roots = new Map<string, Map<number, Uint8Array>>()
   const states = new Map<string, CallEpochs>()
   const raw = new WeakMap<CryptoKey, string>()
@@ -159,6 +159,7 @@ const fakeWorker = () => {
   }
   return {
     mls,
+    clock,
     raw,
     set,
     asked: () => asked,
@@ -172,6 +173,7 @@ const fakeWorker = () => {
     },
     env: (extra: { onUnverified?: (leaf: number) => void } = {}) => ({
       mls,
+      clock,
       onEpoch: (cb: (gid: string) => void) => (subs.add(cb), () => subs.delete(cb)),
       ...extra,
     }),
@@ -201,8 +203,8 @@ const transform = (keys: SenderKeys) => {
 
 describe('the MLS call key provider', () => {
   test('sender_after_rotation_never_shares_key_and_counter', async () => {
-    const clock = testClock()
     const w = fakeWorker()
+    const { clock } = w
     w.set(G, 300, LEAVES)
     const call = { scope: 'c:42' as const, group: G, callId: CALL_ID, modeSeq: 0 }
     const pairs: [string, bigint][] = []
@@ -277,8 +279,8 @@ describe('the MLS call key provider', () => {
   })
 
   test('get opens own frames across a rotation and the grace window, and not unknown leaves', async () => {
-    const clock = testClock()
     const w = fakeWorker()
+    const { clock } = w
     w.set(G, 300, LEAVES)
     const sender = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 0 }, w.env())
     const receiver = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 0 }, w.env())
@@ -312,8 +314,8 @@ describe('the MLS call key provider', () => {
   })
 
   test('late_lower_mode_seq_changes_nothing, and an unconfirmed move keeps the previous mode', async () => {
-    const clock = testClock()
     const w = fakeWorker()
+    const { clock } = w
     w.set(G, 300, LEAVES)
     const p = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 3 }, w.env())
     await p.ready()
@@ -352,8 +354,8 @@ describe('the MLS call key provider', () => {
   })
 
   test('a retired sender stops reserving a key on each mode change', async () => {
-    const clock = testClock()
     const w = fakeWorker()
+    const { clock } = w
     w.set(G, 300, LEAVES)
     const p = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 0 }, w.env())
     await p.ready()
@@ -374,8 +376,8 @@ describe('the MLS call key provider', () => {
   })
 
   test('quiet receivers lose an old epoch on time and wake for a newly derived key', async () => {
-    const clock = testClock()
     const w = fakeWorker()
+    const { clock } = w
     w.set(G, 300, LEAVES)
     const p = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 0 }, w.env())
     await p.ready()
@@ -439,7 +441,6 @@ describe('the MLS call key provider', () => {
   })
 
   test('instance_flood_bounded', async () => {
-    testClock()
     const w = fakeWorker()
     w.set(G, 300, LEAVES)
     const flagged: number[] = []
@@ -482,8 +483,8 @@ describe('the MLS call key provider', () => {
   })
 
   test('get_during_group_move searches both groups', async () => {
-    const clock = testClock()
     const w = fakeWorker()
+    const { clock } = w
     const H = 'bb'.repeat(16)
     w.set(G, 300, LEAVES)
     w.set(H, 44, [

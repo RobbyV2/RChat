@@ -13,6 +13,7 @@ import {
   type SenderKeys,
 } from '../sfu/keys'
 import { time } from '../platform/time'
+import type { Time } from '../clock'
 
 export const FRAME_KEY_GRACE_MS = 10_000
 export const SWITCH_DELAY_MS = 1_000
@@ -93,7 +94,7 @@ export interface CallMls {
 
 export interface CallEnv {
   mls: CallMls
-  now?: () => number
+  clock?: Pick<Time, 'elapsed' | 'after'>
   random?: (n: number) => Uint8Array
   // A leaf past the instance bounds, or media under another account's leaf: "Media from NAME
   // can't be verified" for 10 s.
@@ -157,7 +158,8 @@ export function mlsCallKeys(
   call: { scope: Scope; group: string; callId: string; modeSeq: number },
   env: CallEnv
 ): CallKeys {
-  const now = env.now ?? (() => time().elapsed())
+  const clock = env.clock ?? time()
+  const now = () => clock.elapsed()
   const random = env.random ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)))
   let disposed = false
   let modeSeq = call.modeSeq
@@ -330,7 +332,7 @@ export function mlsCallKeys(
       ...held.map(h => h.until ?? Infinity)
     )
     expiry = Number.isFinite(next)
-      ? time().after(next - t, () => {
+      ? clock.after(next - t, () => {
           prune()
           rotated()
         })
@@ -426,7 +428,7 @@ export function mlsCallKeys(
       if (!own) switchTo(next)
       else {
         target = next
-        switchTimer = time().after(SWITCH_DELAY_MS, () => {
+        switchTimer = clock.after(SWITCH_DELAY_MS, () => {
           switchTimer = null
           switchTo(next)
           void sendKeys().catch(() => {})
