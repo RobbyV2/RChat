@@ -563,3 +563,20 @@ fn a_name_with_a_hundred_labels_is_matched_by_its_last_few() {
     assert_eq!(registrable(&unknown, List::Full), "host.internal");
     assert!((3..=8).contains(&psl::depth()), "{}", psl::depth());
 }
+
+#[test]
+fn relay_and_replication_do_not_reduce_letter_budgets() {
+    let all = BTreeMap::from([
+        (Service::Servers, 120_000),
+        (Service::Rooms, 6_000),
+        (Service::Letters, 200),
+        (Service::Profiles, 100),
+    ]);
+    assert!(budgets_fit(300, &all));
+    assert!(!budgets_fit(299, &all));
+    let fitted = fit_budgets(150, &all);
+    assert_eq!(fitted[&Service::Servers], 120_000);
+    assert_eq!(fitted[&Service::Rooms], 6_000);
+    assert_eq!(fitted[&Service::Letters], 100);
+    assert_eq!(fitted[&Service::Profiles], 50);
+}

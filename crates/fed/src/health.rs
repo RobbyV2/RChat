@@ -523,6 +523,7 @@ fn hello_ok(prev: &Host, e: &HelloOk, now: i64, ours: &Caps) -> Host {
     ok(&mut h, now);
     let used = Service::ALL
         .iter()
+        .filter(|s| s.listed_by(ours))
         .all(|s| service_use(s.needs(), ours, caps).is_ok());
     let refused = policy.values().any(|p| *p == TheirPolicy::Refused);
     h.next_hello = now
@@ -820,6 +821,9 @@ pub fn gate(
             return no(Why::Hello, None);
         }
     }
+    if !svc.listed_by(ours) {
+        return no(Why::Version, None);
+    }
     let newer = dir == Dir::In && hello_rev.is_some_and(|rev| rev > h.hello_rev);
     if let Some(caps) = &h.caps
         && !newer
@@ -928,6 +932,8 @@ fn label(svc: Service) -> &'static str {
         Service::Profiles => "profiles",
         Service::Reports => "reports",
         Service::Directory => "server search",
+        Service::Servers => "servers",
+        Service::Rooms => "shared servers",
     }
 }
 
@@ -970,6 +976,7 @@ fn levels_of(caps: &Caps, svc: Service) -> String {
 pub fn view(h: &Host, ours: &Caps, now: i64) -> View {
     let services: Vec<ServiceGates> = Service::ALL
         .into_iter()
+        .filter(|service| service.listed_by(ours))
         .map(|service| ServiceGates {
             service,
             inbound: gate(h, ours, service, Dir::In, now, None),

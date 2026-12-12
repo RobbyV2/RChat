@@ -7,7 +7,7 @@ use rchat_fed::negotiate::Caps;
 pub const T0: i64 = 1_800_000_000;
 
 pub fn ours() -> Caps {
-    levels::ours("0.9.0", false).unwrap()
+    levels::with_servers("0.9.0", false, levels::ServerSupport::Shared).unwrap()
 }
 
 pub fn v080() -> Caps {

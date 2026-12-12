@@ -87,6 +87,20 @@ const SERVICES: Record<string, string[]> = {
   LettersService: ['Deliver', 'PutObjects', 'Pull', 'PullFile', 'GetKey'],
   ProfilesService: ['Get', 'Avatar'],
   ReportsService: ['Forward'],
+  ServersService: ['Join', 'Leave', 'Call', 'Upload', 'Media', 'Realtime', 'People', 'Bind'],
+  ServerEventsService: ['Push', 'Notice'],
+  RoomsService: [
+    'Offer',
+    'Heads',
+    'Want',
+    'Push',
+    'Content',
+    'File',
+    'Checkpoint',
+    'Realtime',
+    'Custody',
+    'Leave',
+  ],
 }
 
 type Image = {
@@ -111,7 +125,9 @@ describe('instance protocol schema', () => {
     expect(readdirSync(proto).sort()).toEqual(
       [...(existsSync(baselines) ? ['baseline'] : []), 'buf.gen.yaml', 'buf.yaml', 'rchat'].sort()
     )
-    expect(readdirSync(pkg).sort()).toEqual(['apps.proto', ...Object.keys(FIRST_VERSION)].sort())
+    expect(readdirSync(pkg).sort()).toEqual(
+      ['apps.proto', 'servers.proto', 'rooms.proto', ...Object.keys(FIRST_VERSION)].sort()
+    )
   })
 
   test('buf lint passes with the STANDARD rules', () => {

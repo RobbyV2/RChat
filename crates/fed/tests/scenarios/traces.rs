@@ -8,8 +8,8 @@ use rchat_fed::levels::Service;
 use rchat_fed::negotiate::{Caps, Level};
 use serde_json::Value;
 
-use crate::random::{Rng, first_contact, random_event};
-use crate::support::{T0, ours};
+use crate::random::{Rng, first_contact, trace_event};
+use crate::support::T0;
 
 fn text(v: &Value) -> String {
     v.as_str().unwrap().to_string()
@@ -168,7 +168,7 @@ fn traces() -> Vec<Value> {
 
 #[test]
 fn the_health_traces_replay_step_by_step_with_equal_states_gates_notices_and_keys() {
-    let ours = ours();
+    let ours = rchat_fed::levels::ours("0.9.0", false).unwrap();
     let traces = traces();
     assert_eq!(traces.len(), 16);
     let mut steps = 0;
@@ -220,7 +220,7 @@ fn the_random_generator_gives_the_events_and_times_of_the_models_traces() {
             now += r.advance();
             assert_eq!(now, expected["t"].as_i64().unwrap(), "seed {seed} step {i}");
             assert_eq!(
-                random_event(&mut r, now),
+                trace_event(&mut r, now),
                 event(&expected["e"]),
                 "seed {seed} step {i}"
             );

@@ -10,10 +10,23 @@ pub enum Service {
     Profiles,
     Reports,
     Directory,
+    Servers,
+    Rooms,
+}
+
+/// Which handlers a build includes. Policy may still refuse a service it speaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServerSupport {
+    #[default]
+    None,
+    Relay,
+    Shared,
+    SharedSealed,
 }
 
 pub const MAJORS: [u32; 1] = [1];
 pub const SEALED: &str = "letters.sealed";
+pub const ROOMS_SEALED: &str = "rooms.sealed";
 pub const RESERVED: [&str; 2] = ["apps", "moves"];
 
 const PACKAGE: &str = "/rchat.fed.v1.";
@@ -24,10 +37,18 @@ const SINCE_0_8_0: [Service; 4] = [
     Service::LetterKeys,
 ];
 const FEATURES_0_8_0: [&str; 5] = ["core", "letters", "letters.files", "letters.keys", SEALED];
-const FEATURES_0_9_0: [&str; 4] = ["invites", "profiles", "reports", "directory"];
+const FEATURES_0_9_0: [&str; 7] = [
+    "invites",
+    "profiles",
+    "reports",
+    "directory",
+    "servers",
+    "rooms",
+    ROOMS_SEALED,
+];
 
 impl Service {
-    pub const ALL: [Service; 8] = [
+    pub const ALL: [Service; 10] = [
         Service::Core,
         Service::Letters,
         Service::LetterFiles,
@@ -36,6 +57,8 @@ impl Service {
         Service::Profiles,
         Service::Reports,
         Service::Directory,
+        Service::Servers,
+        Service::Rooms,
     ];
 
     pub fn name(self) -> &'static str {
@@ -48,6 +71,8 @@ impl Service {
             Service::Profiles => "profiles",
             Service::Reports => "reports",
             Service::Directory => "directory",
+            Service::Servers => "servers",
+            Service::Rooms => "rooms",
         }
     }
 
@@ -65,7 +90,19 @@ impl Service {
             Service::Profiles => &["core", "profiles"],
             Service::Reports => &["core", "reports"],
             Service::Directory => &["core", "directory"],
+            Service::Servers => &["core", "servers"],
+            Service::Rooms => &["core", "rooms"],
         }
+    }
+
+    pub fn listed_by(self, caps: &Caps) -> bool {
+        self.needs()
+            .iter()
+            .all(|feature| caps.feature(feature).is_some())
+    }
+
+    pub fn separate_budget(self) -> bool {
+        matches!(self, Service::Servers | Service::Rooms)
     }
 
     pub fn of_method(path: &str) -> Option<Service> {
@@ -79,6 +116,16 @@ impl Service {
             ("ProfilesService", "Get" | "Avatar") => Some(Service::Profiles),
             ("ReportsService", "Forward") => Some(Service::Reports),
             ("DirectoryService", "Search") => Some(Service::Directory),
+            (
+                "ServersService",
+                "Join" | "Leave" | "Call" | "Upload" | "Media" | "Realtime" | "People" | "Bind",
+            )
+            | ("ServerEventsService", "Push" | "Notice") => Some(Service::Servers),
+            (
+                "RoomsService",
+                "Offer" | "Heads" | "Want" | "Push" | "Content" | "File" | "Checkpoint"
+                | "Realtime" | "Custody" | "Leave",
+            ) => Some(Service::Rooms),
             (_, _) => None,
         }
     }
@@ -124,8 +171,18 @@ fn named(release: &str) -> Option<Release> {
 }
 
 pub fn ours(release: &str, sealed: bool) -> Option<Caps> {
+    with_servers(release, sealed, ServerSupport::None)
+}
+
+pub fn with_servers(release: &str, sealed: bool, servers: ServerSupport) -> Option<Caps> {
     let mut caps = named(release)?.caps;
-    caps.features.retain(|f| sealed || f.name != SEALED);
+    caps.features.retain(|f| match f.name.as_str() {
+        SEALED => sealed,
+        "servers" => servers != ServerSupport::None,
+        "rooms" => matches!(servers, ServerSupport::Shared | ServerSupport::SharedSealed),
+        ROOMS_SEALED => servers == ServerSupport::SharedSealed,
+        _ => true,
+    });
     Some(caps)
 }
 

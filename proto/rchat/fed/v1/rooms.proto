@@ -1,0 +1,154 @@
+syntax = "proto3";
+
+package rchat.fed.v1;
+
+// A holder talks only to the room's partners, apart from an offer to hold it.
+// Preserve each signed event as received, including unknown fields.
+service RoomsService {
+  rpc Offer(OfferRequest) returns (OfferResponse);
+  rpc Heads(HeadsRequest) returns (HeadsResponse);
+  rpc Want(WantRequest) returns (WantResponse);
+  rpc Push(RoomsServicePushRequest) returns (RoomsServicePushResponse);
+  rpc Content(ContentRequest) returns (ContentResponse);
+  rpc File(FileRequest) returns (FileResponse);
+  rpc Checkpoint(CheckpointRequest) returns (CheckpointResponse);
+  rpc Realtime(RoomsServiceRealtimeRequest) returns (RoomsServiceRealtimeResponse);
+  rpc Custody(CustodyRequest) returns (CustodyResponse);
+  rpc Leave(RoomsServiceLeaveRequest) returns (RoomsServiceLeaveResponse);
+}
+
+message OfferRequest {
+  bytes room = 1;
+  bytes genesis = 2;
+  bytes server = 3;
+  uint32 members = 4;
+  uint32 acl_events = 5;
+  uint64 bytes_estimate = 6;
+}
+
+message OfferResponse {
+  bool accepted = 1;
+  string reason = 2;
+}
+
+message HeadsRequest {
+  bytes room = 1;
+  repeated bytes acl = 2;
+  repeated bytes content = 3;
+  uint64 acl_count = 4;
+}
+
+message HeadsResponse {
+  bool found = 1;
+  repeated bytes acl = 2;
+  repeated bytes content = 3;
+  uint64 acl_count = 4;
+}
+
+message WantRequest {
+  bytes room = 1;
+  repeated bytes ids = 2;
+}
+
+message WantResponse {
+  bool found = 1;
+  repeated bytes events = 2;
+}
+
+message RoomsServicePushRequest {
+  bytes room = 1;
+  repeated bytes events = 2;
+}
+
+message RoomsServicePushResponse {
+  repeated bytes stored = 1;
+  repeated bytes later = 2;
+  repeated bytes refused = 3;
+  bool found = 4;
+}
+
+message ContentRequest {
+  bytes room = 1;
+  string channel = 2;
+  bytes before = 3;
+  uint32 limit = 4;
+}
+
+message ContentResponse {
+  bool found = 1;
+  repeated bytes events = 2;
+  bytes before = 3;
+}
+
+message FileRequest {
+  bytes room = 1;
+  bytes sha256 = 2;
+  uint64 offset = 3;
+  uint32 max = 4;
+}
+
+message FileResponse {
+  bool found = 1;
+  bytes data = 2;
+  uint64 size = 3;
+  bool eof = 4;
+}
+
+message CheckpointRequest {
+  bytes room = 1;
+  bytes frontier = 2;
+  uint32 part = 3;
+}
+
+message CheckpointResponse {
+  bool found = 1;
+  bytes frontier = 2;
+  bytes data = 3;
+  bool last = 4;
+}
+
+message RoomsServiceRealtimeRequest {
+  bytes room = 1;
+  repeated bytes frames = 2;
+}
+
+message RoomsServiceRealtimeResponse {
+  bool found = 1;
+}
+
+enum CustodyStep {
+  CUSTODY_STEP_UNSPECIFIED = 0;
+  CUSTODY_STEP_PROPOSE = 1;
+  CUSTODY_STEP_CONFIRM = 2;
+}
+
+message CustodyRequest {
+  bytes room = 1;
+  bytes ik = 2;
+  CustodyStep step = 3;
+  // Public keys only.
+  bytes keys = 4;
+  bytes record = 5;
+  bytes sig = 6;
+}
+
+message CustodyResponse {
+  bool found = 1;
+  bytes record = 2;
+  bytes sig = 3;
+}
+
+enum LeaveReason {
+  LEAVE_REASON_UNSPECIFIED = 0;
+  LEAVE_REASON_STOPPED = 1;
+  LEAVE_REASON_DROPPED_ACK = 2;
+}
+
+message RoomsServiceLeaveRequest {
+  bytes room = 1;
+  LeaveReason why = 2;
+}
+
+message RoomsServiceLeaveResponse {
+  bool found = 1;
+}

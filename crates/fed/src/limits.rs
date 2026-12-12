@@ -94,6 +94,34 @@ pub const HOLD_MAX: i64 = 3600;
 pub const NOTICE_MAX: usize = 200;
 pub const BLOB_MAX: usize = 256 * 1024;
 
+pub mod relay {
+    pub const BODY: usize = 2 * 1024 * 1024;
+    pub const ACCOUNT: usize = 100;
+    pub const SERVER: usize = 100;
+    pub const SECRET: usize = 4096;
+    pub const PATH_PARAMS: usize = 16;
+    pub const PATH_VALUE: usize = 1024;
+    pub const QUERY: usize = 8192;
+    pub const OPERATION: usize = 128;
+    pub const ONCE: usize = 16;
+    pub const UPLOAD: usize = 256;
+    pub const FILENAME: usize = 1024;
+    pub const MIME: usize = 256;
+    pub const FRAMES: usize = 64;
+    pub const FRAME: usize = 64 * 1024;
+    pub const PEOPLE: usize = 50;
+    pub const BINDING: usize = 16 * 1024;
+    pub const CONN: usize = 8;
+    pub const STREAM: usize = 16;
+    pub const ITEMS: usize = 256;
+    pub const TO: usize = 1024;
+    pub const BATCH: usize = 1024 * 1024;
+    pub const NOTICE: usize = 1024;
+    pub const EVENTS: usize = 500;
+    pub const ROOM_ID: usize = 32;
+    pub const CUSTODY: usize = 64 * 1024;
+}
+
 pub mod ranges {
     pub const NAME_MAX: usize = 64;
     pub const USERNAMES_MAX: usize = 50;

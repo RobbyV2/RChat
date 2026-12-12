@@ -39,18 +39,33 @@ pub fn fair_shares(cap: f64, demands: &[f64]) -> Vec<f64> {
     out
 }
 
+fn shared_cost(budgets: &BTreeMap<Service, u32>) -> u64 {
+    budgets
+        .iter()
+        .filter(|(svc, _)| !svc.separate_budget())
+        .map(|(_, v)| u64::from(*v))
+        .sum()
+}
+
 pub fn budgets_fit(total: u32, budgets: &BTreeMap<Service, u32>) -> bool {
-    budgets.values().map(|v| u64::from(*v)).sum::<u64>() <= u64::from(total)
+    shared_cost(budgets) <= u64::from(total)
 }
 
 pub fn fit_budgets(total: u32, budgets: &BTreeMap<Service, u32>) -> BTreeMap<Service, u32> {
-    let sum: u64 = budgets.values().map(|v| u64::from(*v)).sum();
+    let sum = shared_cost(budgets);
     if sum <= u64::from(total) {
         return budgets.clone();
     }
     budgets
         .iter()
-        .map(|(svc, v)| (*svc, (u64::from(*v) * u64::from(total) / sum) as u32))
+        .map(|(svc, v)| {
+            let calls = if svc.separate_budget() {
+                *v
+            } else {
+                (u64::from(*v) * u64::from(total) / sum) as u32
+            };
+            (*svc, calls)
+        })
         .collect()
 }
 

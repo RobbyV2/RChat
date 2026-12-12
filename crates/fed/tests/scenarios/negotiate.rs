@@ -149,7 +149,10 @@ fn the_release_table_lists_its_features_with_sealed_letters() {
             "invites",
             "profiles",
             "reports",
-            "directory"
+            "directory",
+            "servers",
+            "rooms",
+            "rooms.sealed"
         ]
     );
     for release in &table {
@@ -181,8 +184,8 @@ fn the_release_table_lists_its_features_with_sealed_letters() {
 
 #[test]
 fn sealed_letters_are_listed_only_by_an_instance_that_ships_them_and_no_service_needs_them() {
-    let plain = levels::ours("0.9.0", false).unwrap();
-    let sealed = levels::ours("0.9.0", true).unwrap();
+    let plain = levels::with_servers("0.9.0", false, levels::ServerSupport::Shared).unwrap();
+    let sealed = levels::with_servers("0.9.0", true, levels::ServerSupport::Shared).unwrap();
     assert!(!plain.features.iter().any(|f| f.name == levels::SEALED));
     assert_eq!(
         sealed
@@ -245,7 +248,7 @@ fn every_method_in_the_schema_belongs_to_one_service_of_the_table() {
         }
     }
     assert_eq!(empty, ["AppsService"]);
-    assert_eq!(methods.len(), 12);
+    assert_eq!(methods.len(), 32);
     let of = |path: &str| Service::of_method(path);
     for path in &methods {
         assert!(of(path).is_some(), "{path}");
@@ -285,6 +288,16 @@ fn every_method_in_the_schema_belongs_to_one_service_of_the_table() {
         Some(Service::Directory)
     );
     assert_eq!(of("/rchat.fed.v1.AppsService/Open"), None);
+    assert_eq!(
+        of("/rchat.fed.v1.ServerEventsService/Push"),
+        Some(Service::Servers)
+    );
+    assert_eq!(
+        of("/rchat.fed.v1.ServersService/Call"),
+        Some(Service::Servers)
+    );
+    assert_eq!(of("/rchat.fed.v1.RoomsService/Push"), Some(Service::Rooms));
+    assert_eq!(of("/rchat.fed.v1.RoomsService/Call"), None);
     assert_eq!(of("/rchat.fed.v1.LettersService/Nope"), None);
     assert_eq!(
         Service::ALL
@@ -644,4 +657,25 @@ fn an_instance_lists_and_serves_what_its_own_release_speaks() {
         assert!(service_use(service.needs(), &new, &old).is_ok());
     }
     assert!(service_use(Service::Invites.needs(), &new, &old).is_err());
+}
+
+#[test]
+fn servers_and_sealed_copies_require_explicit_support() {
+    use levels::ServerSupport::{Relay, Shared, SharedSealed};
+    let plain = levels::ours("0.9.0", true).unwrap();
+    let old = levels::with_servers("0.8.0", true, SharedSealed).unwrap();
+    assert!(!Service::Servers.listed_by(&old));
+    assert!(!Service::Servers.listed_by(&plain));
+    let relay = levels::with_servers("0.9.0", false, Relay).unwrap();
+    let shared = levels::with_servers("0.9.0", true, Shared).unwrap();
+    let sealed = levels::with_servers("0.9.0", false, SharedSealed).unwrap();
+    assert!(Service::Servers.listed_by(&relay));
+    assert!(!Service::Rooms.listed_by(&relay));
+    assert!(Service::Rooms.listed_by(&shared));
+    assert!(Service::Rooms.listed_by(&sealed));
+    assert!(shared.feature(levels::ROOMS_SEALED).is_none());
+    assert!(sealed.feature(levels::ROOMS_SEALED).is_some());
+    assert!(!levels::lists_sealed(&sealed));
+    assert!(service_use(Service::Rooms.needs(), &shared, &relay).is_err());
+    assert!(service_use(Service::Servers.needs(), &shared, &relay).is_ok());
 }

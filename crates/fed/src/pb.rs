@@ -1,5 +1,7 @@
 use std::fmt;
 
+pub(crate) mod relay;
+
 use crate::limits::hello::{
     BUDGETS_MAX, CALL_KIDS_MAX, ENDORSEMENTS_MAX, FEATURES_MAX, MAJORS_MAX, ORIGIN_MAX, POLICY_MAX,
     SIG_BYTES, SUITES_MAX, TEXT_MAX,
@@ -25,14 +27,51 @@ pub fn decode<M: prost::Message + Default>(body: &[u8], max: usize) -> Result<M,
 }
 
 pub trait Ranged {
+    /// Tag and count of each repeated input, before allocating the decoded vectors.
+    const REPEATED: &'static [(u32, usize)] = &[];
+
+    fn check_child(_tag: u32, _body: &[u8]) -> Result<(), Malformed> {
+        Ok(())
+    }
+
     fn in_range(&self) -> bool;
+}
+
+fn check_counts<M: Ranged>(mut wire: &[u8]) -> Result<(), Malformed> {
+    use prost::encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field};
+    if M::REPEATED.is_empty() {
+        return Ok(());
+    }
+    let mut remaining = M::REPEATED.to_vec();
+    while !wire.is_empty() {
+        let (tag, kind) = decode_key(&mut wire).map_err(|_| Malformed::Decode)?;
+        if let Some((_, left)) = remaining.iter_mut().find(|(field, _)| *field == tag) {
+            *left = left.checked_sub(1).ok_or(Malformed::Range)?;
+            if kind != WireType::LengthDelimited {
+                return Err(Malformed::Decode);
+            }
+            let size = decode_varint(&mut wire).map_err(|_| Malformed::Decode)?;
+            let size = usize::try_from(size).map_err(|_| Malformed::TooLarge)?;
+            let (child, rest) = wire.split_at_checked(size).ok_or(Malformed::Decode)?;
+            M::check_child(tag, child)?;
+            wire = rest;
+        } else {
+            skip_field(kind, tag, &mut wire, DecodeContext::default())
+                .map_err(|_| Malformed::Decode)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn decode_ranged<M: prost::Message + Default + Ranged>(
     body: &[u8],
     max: usize,
 ) -> Result<M, Malformed> {
-    let message: M = decode(body, max)?;
+    if body.len() > max {
+        return Err(Malformed::TooLarge);
+    }
+    check_counts::<M>(body)?;
+    let message = M::decode(body).map_err(|_| Malformed::Decode)?;
     match message.in_range() {
         true => Ok(message),
         false => Err(Malformed::Range),
@@ -98,6 +137,8 @@ impl Ranged for HelloAnswer {
 }
 
 impl Ranged for GetRequest {
+    const REPEATED: &'static [(u32, usize)] = &[(1, USERNAMES_MAX)];
+
     fn in_range(&self) -> bool {
         self.usernames.len() <= USERNAMES_MAX
     }
@@ -122,6 +163,13 @@ impl Ranged for AvatarRequest {
 }
 
 impl Ranged for ForwardRequest {
+    const REPEATED: &'static [(u32, usize)] = &[
+        (5, REPORT_IDS_MAX),
+        (6, REPORT_IDS_MAX),
+        (7, REPORT_IDS_MAX),
+        (9, REPORT_IDS_MAX),
+    ];
+
     fn in_range(&self) -> bool {
         self.message_ids.len() <= REPORT_IDS_MAX
             && self.annotation_ids.len() <= REPORT_IDS_MAX

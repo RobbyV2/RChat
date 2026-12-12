@@ -100,7 +100,36 @@ fn random_hello(r: &mut Rng, svc: Service, now: i64) -> HelloOk {
 }
 
 pub fn random_event(r: &mut Rng, now: i64) -> Event {
-    let svc = r.pick(&Service::ALL);
+    event_for(r, now, &Service::ALL)
+}
+
+/// The signed trace fixture uses the eight services and feature list of its own schema.
+pub fn trace_event(r: &mut Rng, now: i64) -> Event {
+    let mut e = event_for(
+        r,
+        now,
+        &[
+            Service::Core,
+            Service::Letters,
+            Service::LetterFiles,
+            Service::LetterKeys,
+            Service::Invites,
+            Service::Profiles,
+            Service::Reports,
+            Service::Directory,
+        ],
+    );
+    if let Event::HelloOk(hello) = &mut e {
+        hello
+            .caps
+            .features
+            .retain(|f| !matches!(f.name.as_str(), "servers" | "rooms"));
+    }
+    e
+}
+
+fn event_for(r: &mut Rng, now: i64, services: &[Service]) -> Event {
+    let svc = r.pick(services);
     let kid = r.pick(&KIDS).to_string();
     match r.below(18) {
         0 | 1 => Event::HelloOk(Box::new(random_hello(r, svc, now))),

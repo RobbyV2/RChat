@@ -1,0 +1,207 @@
+syntax = "proto3";
+
+package rchat.fed.v1;
+
+// A member's instance calls a holder. Every username is local to the authenticated
+// calling instance. A server name is opaque even when it contains an @.
+service ServersService {
+  rpc Join(JoinRequest) returns (JoinResponse);
+  rpc Leave(LeaveRequest) returns (LeaveResponse);
+  rpc Call(CallRequest) returns (CallResponse);
+  rpc Upload(UploadRequest) returns (UploadResponse);
+  rpc Media(MediaRequest) returns (MediaResponse);
+  rpc Realtime(RealtimeRequest) returns (RealtimeResponse);
+  rpc People(PeopleRequest) returns (PeopleResponse);
+  rpc Bind(BindRequest) returns (BindResponse);
+}
+
+// The holder answers over a single ordered stream to each member instance.
+// Durable notices travel separately and survive a stream reset.
+service ServerEventsService {
+  rpc Push(PushRequest) returns (PushResponse);
+  rpc Notice(NoticeRequest) returns (NoticeResponse);
+}
+
+message Person {
+  string username = 1;
+  string display_name = 2;
+  bytes avatar_sha256 = 3;
+  optional uint32 identicon_bg = 4;
+  int64 updated_at = 5;
+}
+
+message JoinRequest {
+  string server = 1;
+  string username = 2;
+  Person person = 3;
+  oneof how {
+    string code = 4;
+    bytes password = 5;
+    bool open = 6;
+  }
+}
+
+enum JoinOutcome {
+  JOIN_OUTCOME_UNSPECIFIED = 0;
+  JOIN_OUTCOME_JOINED = 1;
+  JOIN_OUTCOME_REQUESTED = 2;
+  JOIN_OUTCOME_REFUSED = 3;
+}
+
+message JoinResponse {
+  JoinOutcome outcome = 1;
+  string reason = 2;
+  bytes server = 3;
+  bytes bind_ik = 4;
+}
+
+message LeaveRequest {
+  string server = 1;
+  string username = 2;
+  bool deleted = 3;
+}
+
+message LeaveResponse {}
+
+message CallRequest {
+  string username = 1;
+  // A relayable operation id. Never a URL.
+  string operation = 2;
+  map<string, string> path = 3;
+  string query = 4;
+  bytes body = 5;
+  // 16 random bytes for a write, stable across retries.
+  bytes once = 6;
+}
+
+message CallResponse {
+  uint32 status = 1;
+  bytes body = 2;
+  // Only Content-Type and Retry-After.
+  map<string, string> headers = 3;
+}
+
+message UploadRequest {
+  string username = 1;
+  string server = 2;
+  bytes upload = 3;
+  uint64 offset = 4;
+  bytes data = 5;
+  bool last = 6;
+  string name = 7;
+  uint64 size = 8;
+  string mime = 9;
+}
+
+message UploadResponse {
+  bytes upload = 1;
+  optional int64 media = 2;
+}
+
+message MediaRequest {
+  string username = 1;
+  int64 media = 2;
+  uint64 offset = 3;
+  // Zero checks access without downloading the file.
+  uint32 max = 4;
+}
+
+message MediaResponse {
+  bytes data = 1;
+  uint64 size = 2;
+  string mime = 3;
+  bytes sha256 = 4;
+  bool eof = 5;
+}
+
+message Frame {
+  string username = 1;
+  // Eight random bytes per socket and holder.
+  bytes conn = 2;
+  bytes msg = 3;
+}
+
+message RealtimeRequest {
+  repeated Frame frames = 1;
+}
+
+message FrameRefusal {
+  uint32 index = 1;
+  string reason = 2;
+}
+
+message RealtimeResponse {
+  repeated FrameRefusal refused = 1;
+}
+
+enum PresenceStatus {
+  PRESENCE_STATUS_UNSPECIFIED = 0;
+  PRESENCE_STATUS_ONLINE = 1;
+  PRESENCE_STATUS_IDLE = 2;
+  PRESENCE_STATUS_DND = 3;
+  PRESENCE_STATUS_OFFLINE = 4;
+}
+
+message Presence {
+  string username = 1;
+  PresenceStatus status = 2;
+  int64 at = 3;
+}
+
+message PeopleRequest {
+  repeated Person people = 1;
+  repeated Presence presence = 2;
+}
+
+message PeopleResponse {}
+
+message BindRequest {
+  string server = 1;
+  string username = 2;
+  bytes binding = 3;
+}
+
+message BindResponse {}
+
+message Item {
+  uint64 seq = 1;
+  bytes event = 2;
+  repeated bytes to = 3;
+}
+
+message PushRequest {
+  bytes stream = 1;
+  uint64 epoch = 2;
+  repeated Item items = 3;
+  bool resync = 4;
+}
+
+message PushResponse {
+  uint64 acked = 1;
+  bool unknown_epoch = 2;
+}
+
+enum NoticeKind {
+  NOTICE_KIND_UNSPECIFIED = 0;
+  NOTICE_KIND_REMOVED = 1;
+  NOTICE_KIND_BANNED = 2;
+  NOTICE_KIND_HOST_BANNED = 3;
+  NOTICE_KIND_UNBANNED = 4;
+  NOTICE_KIND_SERVER_DELETED = 5;
+  NOTICE_KIND_PING = 6;
+}
+
+message NoticeRequest {
+  string server = 1;
+  string username = 2;
+  NoticeKind kind = 3;
+  // A PingDetail for a ping. No message text.
+  bytes detail = 4;
+}
+
+message PingDetail {
+  int64 channel = 1;
+  int64 message = 2;
+}
+
+message NoticeResponse {}

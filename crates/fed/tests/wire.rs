@@ -473,3 +473,82 @@ mod secrets {
         assert!(hidden(format!("{chunk:?}")).contains("last: true"));
     }
 }
+
+#[test]
+fn relay_rejects_repeated_field_floods_before_decoding_the_last_item() {
+    use rchat_fed::limits::relay;
+    let mut items = field(3, &[]).repeat(relay::ITEMS);
+    // The last item and connection each have a malformed length after the key.
+    items.push(0x1a);
+    assert_eq!(
+        pb::decode_ranged::<pb::PushRequest>(&items, relay::BATCH).err(),
+        Some(Malformed::Range)
+    );
+    let recipients = field(3, &[0; 8]).repeat(relay::TO + 1);
+    assert_eq!(
+        pb::decode_ranged::<pb::PushRequest>(&field(3, &recipients), relay::BATCH).err(),
+        Some(Malformed::Range)
+    );
+    assert_eq!(
+        pb::decode_ranged::<pb::PeopleRequest>(&field(1, &[]).repeat(51), relay::BODY).err(),
+        Some(Malformed::Range)
+    );
+}
+
+#[test]
+fn a_future_room_field_is_ignored_and_the_event_stays_byte_exact() {
+    use rchat_fed::limits::relay;
+    let body = pb::RoomsServicePushRequest {
+        room: vec![7; relay::ROOM_ID],
+        events: vec![b"opaque event bytes".to_vec()],
+    };
+    let received = with_new_fields(&body.encode_to_vec());
+    let decoded = pb::decode_ranged::<pb::RoomsServicePushRequest>(&received, relay::BODY).unwrap();
+    assert_eq!(decoded.events, body.events);
+    let huge = pb::RoomsServicePushRequest {
+        events: vec![vec![7]; relay::EVENTS + 1],
+        ..body
+    };
+    assert_eq!(
+        pb::decode_ranged::<pb::RoomsServicePushRequest>(&huge.encode_to_vec(), relay::BODY).err(),
+        Some(Malformed::Range)
+    );
+}
+
+#[test]
+fn the_relay_does_not_forward_headers_or_ambiguous_file_lengths() {
+    use pb::Ranged;
+    let mut reply = pb::CallResponse {
+        status: 429,
+        ..Default::default()
+    };
+    reply.headers.insert("retry-after".into(), "60".into());
+    assert!(reply.in_range());
+    for (name, value) in [
+        ("retry-after", "4\r\nx: y"),
+        ("set-cookie", "account=abc"),
+        ("content-type", "text/html"),
+        ("location", "https://a.example"),
+    ] {
+        let mut bad = reply.clone();
+        bad.headers.insert(name.into(), value.into());
+        assert!(!bad.in_range());
+    }
+    let mut chunk = pb::UploadRequest {
+        username: "alex".into(),
+        server: "flowers@home".into(),
+        data: vec![0; 4],
+        size: 4,
+        last: true,
+        ..Default::default()
+    };
+    assert!(chunk.in_range());
+    chunk.size = u64::MAX;
+    chunk.offset = u64::MAX - 3;
+    chunk.upload = vec![1; 32];
+    assert!(!chunk.in_range());
+    chunk.offset -= 1;
+    assert!(chunk.in_range());
+    chunk.username.push_str("@other.example");
+    assert!(!chunk.in_range());
+}
