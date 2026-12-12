@@ -1,5 +1,6 @@
 import type { Clock } from '../clock'
 import { randomHex } from '../bytes'
+import { askHost, type HostChoice } from '../packages/decision'
 import { conflict, invalidLine, Refused } from '../refusal'
 import { isInspected, type ServicePackage } from './package'
 import { lines, type PermLine } from './perm_text'
@@ -17,17 +18,13 @@ export interface GrantItem {
   readonly permissions: readonly PermLine[]
 }
 
-export interface GrantPrompt {
-  readonly id: string
+export interface GrantPrompt extends HostChoice {
   readonly kind: 'connect' | 'request'
   readonly scope: ServiceScope['kind']
   readonly requestedBy: ServicePackage
   readonly peers: readonly ServicePackage[]
   readonly items: readonly GrantItem[]
   readonly combined: string | null
-  readonly signal: AbortSignal
-  accept(checked: readonly string[]): boolean
-  cancel(): void
 }
 
 export interface GrantHost {
@@ -80,39 +77,7 @@ function decision(host: GrantHost, fields: PromptFields, stop: AbortSignal): Pro
       item.permissions.filter(p => p.risk === 'C').map(p => confirmationKey(item.plugin, p.perm))
     )
   )
-  const life = new AbortController()
-  return new Promise(resolve => {
-    let settled = false
-    const finish = (ok: boolean) => {
-      if (settled) return
-      settled = true
-      stop.removeEventListener('abort', cancel)
-      life.abort()
-      resolve(ok && !stop.aborted)
-    }
-    const cancel = () => finish(false)
-    if (stop.aborted) return cancel()
-    stop.addEventListener('abort', cancel, { once: true })
-    try {
-      host.present(
-        Object.freeze({
-          ...fields,
-          id: randomHex(16),
-          scope: host.scope.kind,
-          signal: life.signal,
-          cancel,
-          accept(checked: readonly string[]) {
-            if (settled || stop.aborted || [...checks].some(key => !checked.includes(key)))
-              return false
-            finish(true)
-            return true
-          },
-        })
-      )
-    } catch {
-      cancel()
-    }
-  })
+  return askHost(q => host.present(q), { ...fields, scope: host.scope.kind }, stop, checks)
 }
 
 const promptItems = (grants: Map<ServicePackage, readonly string[]>) =>
@@ -133,6 +98,7 @@ const active = new WeakSet<object>()
 
 export interface PluginGrants {
   readonly plugins: readonly ServicePackage[]
+  readonly scope: ServiceScope
   readonly signal: AbortSignal
   has(plugin: ServicePackage, perm: string): boolean
   gesture(plugin: ServicePackage, handler: string): { token: string; end(): void } | null
@@ -207,6 +173,7 @@ export function permissionDesk(host: GrantHost) {
     }
     const session: PluginGrants = {
       plugins,
+      scope,
       signal,
       stop,
       has(plugin, perm) {
