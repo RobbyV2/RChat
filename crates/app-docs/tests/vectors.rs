@@ -608,3 +608,34 @@ fn bytes_bent_at_random_never_stop_the_process() {
     );
     assert!(taken > rounds / 20 && refused > rounds / 2);
 }
+
+#[test]
+fn editor_writes_cannot_leave_a_gap_or_a_pending_deletion() {
+    use rchat_app_docs::EditError;
+    let v = vectors();
+    let updates = bins(&v["pending"]["updates"]);
+    let room = 1024;
+    let mut doc = Document::new();
+    assert_eq!(doc.with_edit(&updates[3], room).err(), Some(EditError::Gap));
+    doc = doc.with_edit(&updates[0], room).unwrap();
+    assert_eq!(doc.plain_text("body").unwrap(), "one ");
+    let before = doc.compact().unwrap();
+    assert_eq!(doc.with_edit(&updates[2], room).err(), Some(EditError::Gap));
+    assert_eq!(doc.with_edit(&updates[1], 1).err(), Some(EditError::Full));
+    assert_eq!(
+        doc.with_edit(&[0, 0, 1], room).err(),
+        Some(EditError::Invalid)
+    );
+    assert_eq!(doc.compact().unwrap(), before);
+    let mut waiting = Document::load([&updates[0], &updates[2]]).unwrap();
+    assert_eq!(
+        waiting.with_edit(&updates[1], room).err(),
+        Some(EditError::Gap)
+    );
+    waiting.apply(&updates[1]).unwrap();
+    assert_eq!(waiting.plain_text("body").unwrap(), "one two three ");
+    for update in &updates[1..] {
+        doc = doc.with_edit(update, room).unwrap();
+    }
+    assert_eq!(doc.compact().unwrap(), bin(&v["pending"]["state"]));
+}

@@ -1,6 +1,6 @@
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use yrs::updates::decoder::Decode;
+use yrs::updates::decoder::{Decode, Decoder, DecoderV1};
 use yrs::updates::encoder::Encode;
 use yrs::{Doc, GetString, ReadTxn, StateVector, Transact, Update};
 
@@ -26,6 +26,15 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// An edit from a single ordered document session, before it enters the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditError {
+    Invalid,
+    Gap,
+    Full,
+    Reload,
+}
+
 // The CRDT library panics on some bytes it should refuse. A panic never leaves this crate.
 fn guard<T>(f: impl FnOnce() -> T) -> Option<T> {
     catch_unwind(AssertUnwindSafe(f)).ok()
@@ -34,10 +43,24 @@ fn guard<T>(f: impl FnOnce() -> T) -> Option<T> {
 // An update is taken only when its own encoding reads back: one that does not can wait inside a
 // document for what it builds on, and then no state of that document can be encoded.
 fn decode(bytes: &[u8]) -> Result<Update, Error> {
+    decode_update(bytes, false)
+}
+
+fn decode_update(bytes: &[u8], exact: bool) -> Result<Update, Error> {
     if !plausible(bytes) {
         return Err(Error::Update);
     }
-    let read = |bytes: &[u8]| guard(|| Update::decode_v1(bytes).ok()).flatten();
+    let read = |bytes: &[u8]| {
+        guard(|| {
+            let mut input = DecoderV1::from(bytes);
+            let update = Update::decode(&mut input).ok()?;
+            if exact && !input.read_to_end().ok()?.is_empty() {
+                return None;
+            }
+            Some(update)
+        })
+        .flatten()
+    };
     let update = read(bytes).ok_or(Error::Update)?;
     let again = guard(|| update.encode_v1()).ok_or(Error::Update)?;
     read(&again).map(|_| update).ok_or(Error::Update)
@@ -117,7 +140,10 @@ impl Document {
         if self.broken {
             return Err(Error::Broken);
         }
-        let update = decode(update)?;
+        self.integrate(decode(update)?)
+    }
+
+    fn integrate(&mut self, update: Update) -> Result<(), Error> {
         match guard(|| self.doc.transact_mut().apply_update(update)) {
             Some(Ok(())) => Ok(()),
             Some(Err(_)) | None => {
@@ -125,6 +151,49 @@ impl Document {
                 Err(Error::Broken)
             }
         }
+    }
+
+    fn settled(&self) -> Result<bool, EditError> {
+        self.read(|doc| {
+            let txn = doc.transact();
+            let store = txn.store();
+            store.pending_update().is_none() && store.pending_ds().is_none()
+        })
+        .map_err(|_| EditError::Reload)
+    }
+
+    /// Stage one editor update, without changing the visible state. A successful
+    /// result may replace it once the write is accepted. A refused edit, including
+    /// a delete that refers to a missing block, can never resurface on a later edit.
+    /// For the unordered replication log use `apply`, which can hold pending blocks.
+    pub fn with_edit(&self, bytes: &[u8], max_content: usize) -> Result<Self, EditError> {
+        if bytes.len() > 1024 * 1024 {
+            return Err(EditError::Full);
+        }
+        if !self.settled()? {
+            return Err(EditError::Gap);
+        }
+        let update = decode_update(bytes, true).map_err(|_| EditError::Invalid)?;
+        let continues = self
+            .read(|doc| {
+                let held = doc.transact().state_vector();
+                let from = update.state_vector_lower();
+                from.iter().all(|(id, clock)| *clock <= held.get(id))
+            })
+            .map_err(|_| EditError::Reload)?;
+        if !continues {
+            return Err(EditError::Gap);
+        }
+        let base = self.compact().map_err(|_| EditError::Reload)?;
+        let mut next = Self::load([base]).map_err(|_| EditError::Reload)?;
+        next.integrate(update).map_err(|_| EditError::Invalid)?;
+        if !next.settled()? {
+            return Err(EditError::Gap);
+        }
+        if next.size().map_err(|_| EditError::Invalid)? > max_content {
+            return Err(EditError::Full);
+        }
+        Ok(next)
     }
 
     /// The whole document as one update the client library reads. Storing it in place of the
