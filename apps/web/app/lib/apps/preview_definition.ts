@@ -1,8 +1,8 @@
 import { VIEW_LIMITS } from './ui/catalog'
 import type { Node, On } from './ui/types'
 import { validatePages } from './ui/validate'
-import { anything, parseJson, str } from '../schema'
-import { safeKey } from '../packages/value'
+import { parseJson, str } from '../schema'
+import { readDocument, safeKey } from '../packages/value'
 
 type Step = Extract<On, { op: 'open' | 'close' }>
 export interface PreviewAction {
@@ -83,9 +83,12 @@ export function previewTransition(
 
 export function readPreview(source: string): PreviewDefinition {
   if (source.length > VIEW_LIMITS.chars) return fail('This definition is too large.')
-  const parsed = parseJson(source, anything)
-  if (!parsed.ok) return fail('This definition is not valid JSON.')
-  const doc = parsed.value
+  const doc = readDocument(source, VIEW_LIMITS.chars)
+  if (!doc) return fail('This definition is not valid JSON.')
+  return previewDocument(doc)
+}
+
+export function previewDocument(doc: Record<string, unknown>): PreviewDefinition {
   if (
     !object(doc) ||
     doc.format !== 1 ||

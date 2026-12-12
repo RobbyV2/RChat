@@ -26,7 +26,7 @@ export interface PreviewSource {
   name: string
   file?: File
   saved?: SavedPreview
-  read(): Promise<string>
+  read(signal?: AbortSignal): Promise<string | null>
 }
 
 const digest = process.env.NEXT_PUBLIC_FIELD_NOTES_DIGEST ?? ''
@@ -107,6 +107,15 @@ function createPreview(owner: AccountSession) {
   } = viewing
   const usePreview = create<PreviewState>(() => empty)
   let intent = 0
+  let preparing: AbortController | undefined
+
+  function nextIntent() {
+    const seq = ++intent
+    const previous = preparing
+    preparing = undefined
+    previous?.abort()
+    return seq
+  }
 
   let pendingPrompt: ReturnType<typeof useViewing.getState>['prompt'] = null
   function requestPreviewViewing(target: ViewingTarget, afterChoice?: (remember: boolean) => void) {
@@ -139,7 +148,7 @@ function createPreview(owner: AccountSession) {
     key: viewingKey(account, ['app', server, src.installation, src.publisher, src.revision], conn),
   })
   function closePreview() {
-    intent++
+    nextIntent()
     cancelPreviewViewing()
     store.getState().closeDialog()
     usePreview.setState({ dialog: null, values: {}, error: null })
@@ -218,7 +227,7 @@ function createPreview(owner: AccountSession) {
             prompt: f.label ?? f.name,
           })),
           run: async (_ctx, args) => {
-            const seq = ++intent
+            const seq = nextIntent()
             let remember = false
             if (!canView(app.target)) {
               if (
@@ -250,7 +259,7 @@ function createPreview(owner: AccountSession) {
       return
     const account = s.me.username
     let target = targetOf(account, server, source)
-    const seq = ++intent
+    const seq = nextIntent()
     const valid = () => {
       const now = store.getState()
       return (
@@ -298,10 +307,27 @@ function createPreview(owner: AccountSession) {
         body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
       } else {
         const currentApp = usePreview.getState().loaded
-        body =
-          source.saved && currentApp?.target.key === target.key && currentApp.fileBody !== undefined
-            ? currentApp.fileBody
-            : await source.read()
+        if (
+          source.saved &&
+          currentApp?.target.key === target.key &&
+          currentApp.fileBody !== undefined
+        ) {
+          body = currentApp.fileBody
+        } else {
+          const reading = new AbortController()
+          preparing = reading
+          const unsubscribe = useViewing.subscribe(() => {
+            if (!canView(target)) reading.abort()
+          })
+          try {
+            const text = await source.read(reading.signal)
+            if (text === null || reading.signal.aborted) return
+            body = text
+          } finally {
+            unsubscribe()
+            if (preparing === reading) preparing = undefined
+          }
+        }
         if (!valid() || !canView(target)) return
       }
       const definition = readPreview(body.replace(/^\uFEFF/, ''))
@@ -396,7 +422,7 @@ function createPreview(owner: AccountSession) {
   const offStore = store.subscribe((s, prev) => {
     const app = usePreview.getState().loaded
     if (app && (!previewPlace(s, app.server) || s.me?.username !== app.account)) {
-      intent++
+      nextIntent()
       cancelPreviewViewing(app.target)
       app.release()
       usePreview.setState(empty)
@@ -410,14 +436,14 @@ function createPreview(owner: AccountSession) {
         !previewPlace(s, prev.activeDialog.server))
     ) {
       cancelPreviewViewing()
-      intent++
+      nextIntent()
       leaveAppVisit()
     }
   })
 
   const offClient = client.subscribe(() => {
     if (client.live().includes(owner)) return
-    intent++
+    nextIntent()
     offClient()
     offStore()
     offViewing()
