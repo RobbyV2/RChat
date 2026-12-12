@@ -746,6 +746,43 @@ placeContract(composer, (kind, world) => {
     expect(main.laterDraft({ pick: () => {}, busy: true })?.blocked).not.toBeNull()
   })
 
+  test('the calendar follows the scheduling switch and stays visible with an empty draft', () => {
+    const main = seat(world(), [])
+    const { account, app, place } = world().ann
+    const show = (enabled: boolean) => {
+      if (app) Object.assign(app.p2pScheduled, { here: () => enabled })
+      account.store.setState(s => ({
+        settings: { ...s.settings, scheduled_messages: enabled },
+        drafts: {},
+      }))
+      if (app) {
+        app.useP2p.setState({ drafts: {} })
+        Object.assign(app.useP2p.getInitialState(), app.useP2p.getState())
+      }
+      Object.assign(account.store.getInitialState(), account.store.getState())
+      expect(main.later.get().enabled).toBe(enabled)
+      return renderToStaticMarkup(
+        <AccountProvider session={account}>
+          <P2pProvider identity={app}>
+            <PlaceProvider place={place}>
+              <ComposerField
+                compose={main}
+                listKey={null}
+                placeholder={unnamed('Message')}
+                slowLeft={0}
+                bar={null}
+                later={() => null}
+                onSend={() => {}}
+              />
+            </PlaceProvider>
+          </P2pProvider>
+        </AccountProvider>
+      )
+    }
+    expect(show(true)).toContain('aria-label="Send later"')
+    expect(show(false)).not.toContain('data-send-later')
+  })
+
   test('scheduling saves just the selected cards and preserves changes made while it waits', async () => {
     const here = seat(world(), [])
     const { ann } = world()

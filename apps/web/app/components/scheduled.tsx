@@ -9,8 +9,8 @@ import { OwnLoadNotice } from './own_load'
 import { Name } from './name'
 import { personCalled, serverCalled, notAName, labelWith, unnamed, type Said } from '../lib/names'
 import {
-  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,6 +21,7 @@ import { CalendarClock, Pencil, Play, RotateCcw, SendHorizontal, Trash2 } from '
 import { useAccount, useClock } from '../lib/client/react'
 import { useP2p, useP2pApp } from '../lib/client/p2p_react'
 import type { AccountSession } from '../lib/client/session'
+import type { Compose } from '../lib/place/composer'
 import { actionPress, openActionMenu, openChoiceMenu } from '../lib/actions/menu'
 import { registerAppActions } from '../lib/actions'
 import { setOpenComposer } from '../lib/actions/scheduled'
@@ -77,13 +78,32 @@ export const openLaterMenu = (
 
 // Send later at a composer: the draft its menu and the palette read, the Send button the menu
 // opens at, and the menu key.
-export const useSendLater = (read: () => ComposerDraft | null) => {
+export const useSendLater = (
+  read: () => ComposerDraft | null,
+  compose: Compose,
+  key: string | null
+) => {
   const acct = useAccount()
-  const latest = useRef(read)
-  useEffect(() => {
-    latest.current = read
-  })
-  const draft = useCallback(() => latest.current(), [])
+  // A menu can outlive the field it opened on. Never let it read a new destination's draft.
+  const current = useRef<{ scope: object; read: typeof read } | null>(null)
+  const scope = useMemo(() => {
+    return { compose, key, session: acct.lifetime.sessionMark() }
+  }, [acct, compose, key])
+  useLayoutEffect(() => {
+    current.current = { scope, read }
+    return () => {
+      current.current = null
+    }
+  }, [scope, read])
+  const draft = useMemo(
+    () => () =>
+      current.current?.scope === scope &&
+      !scope.session.aborted &&
+      scope.compose.state.get().key === scope.key
+        ? current.current.read()
+        : null,
+    [scope]
+  )
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => setOpenComposer(acct, draft), [acct, draft])
   return useMemo(
@@ -111,12 +131,14 @@ export function SendButton<const L extends string>({
   disabled,
   onSend,
   draft,
+  showLater = false,
   buttonRef,
 }: {
   title: Said<L>
   disabled: boolean
   onSend: () => void
   draft: () => ComposerDraft | null
+  showLater?: boolean
   buttonRef?: RefObject<HTMLButtonElement | null>
 }) {
   const acct = useAccount()
@@ -126,19 +148,31 @@ export function SendButton<const L extends string>({
     openActionMenu(x, y, composerTarget(draft), {}, acct)
   })
   return (
-    <IconButton
-      ref={buttonRef}
-      icon={SendHorizontal}
-      label="Send"
-      tooltip={fine ? labelWith`${unnamed(title)} (right-click to send later)` : title}
-      tone="filled"
-      tight
-      aria-haspopup="menu"
-      data-send-button
-      aria-disabled={disabled || undefined}
-      onClick={disabled ? undefined : onSend}
-      {...press}
-    />
+    <Row gap="2xs" place="ml-auto shrink-0" role="group" aria-label="Send options">
+      {showLater && (
+        <IconButton
+          icon={CalendarClock}
+          label="Send later"
+          aria-haspopup="menu"
+          aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
+          data-send-later
+          onClick={e => openLaterMenu(e.currentTarget, draft, acct)}
+          {...press}
+        />
+      )}
+      <IconButton
+        ref={buttonRef}
+        icon={SendHorizontal}
+        label="Send"
+        tooltip={fine && showLater ? labelWith`${unnamed(title)} (right-click to send later)` : title}
+        tone="filled"
+        aria-haspopup="menu"
+        data-send-button
+        aria-disabled={disabled || undefined}
+        onClick={disabled ? undefined : onSend}
+        {...press}
+      />
+    </Row>
   )
 }
 
@@ -403,7 +437,7 @@ export function ScheduledList({
         <CalendarClock size={20} className="text-on-surface-variant" />
         <p className="text-sm font-medium">Nothing scheduled</p>
         <p className="text-center text-xs text-on-surface-variant">
-          Right-click or long-press Send to send a message later.
+          Choose the calendar next to Send, or right-click or long-press Send.
         </p>
       </Surface>
     )
@@ -459,9 +493,13 @@ export function SendLaterDialog({
   const submit = async () => {
     if (at === null || problem || busy) return
     setBusy(true)
-    const e = await onPick(at)
-    setBusy(false)
-    setRefused(e)
+    try {
+      setRefused(await onPick(at))
+    } catch {
+      setRefused('Could not schedule this message. Try again.')
+    } finally {
+      setBusy(false)
+    }
   }
   return (
     <Dialog title="Send later" onClose={onClose} layer="confirm">
@@ -473,19 +511,23 @@ export function SendLaterDialog({
           void submit()
         }}
       >
-        <input
-          type="datetime-local"
-          aria-label="Date and time"
-          value={value}
-          min={localInput(now + PICK_MIN_MS)}
-          max={localInput(now + SCHEDULE_MAX_MS)}
-          onChange={e => {
-            setValue(e.target.value)
-            setRefused(null)
-          }}
-          data-send-later-time
-          className={`${fieldCls} w-full text-base`}
-        />
+        <Stack as="label" gap="xs" text="sm">
+          Date and time
+          <input
+            type="datetime-local"
+            aria-label="Date and time"
+            value={value}
+            min={localInput(now + PICK_MIN_MS)}
+            max={localInput(now + SCHEDULE_MAX_MS)}
+            onChange={e => {
+              setValue(e.target.value)
+              setRefused(null)
+            }}
+            disabled={busy}
+            data-send-later-time
+            className={`${fieldCls} w-full text-base`}
+          />
+        </Stack>
         <p className="text-sm text-on-surface-variant">
           {at !== null && !problem ? `Sends ${whenText(at, now)}` : 'Pick when it sends'}
           {` · ${zone}`}

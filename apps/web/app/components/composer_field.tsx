@@ -131,7 +131,8 @@ export function ComposerField({
   )
   const ownRef = useRef<HTMLTextAreaElement>(null)
   const sel = useRef({ start: 0, end: 0 })
-  const sendLater = useSendLater(later)
+  const sendLater = useSendLater(later, compose, key)
+  const scheduling = useLive(compose.later).enabled
   const pickerOpen =
     picker !== null && picker.key === key && (picker.tab === 'emoji' ? emojiButton : gifButton)
   useEffect(() => {
@@ -340,97 +341,104 @@ export function ComposerField({
       >
         <FormatToolbar open={formatting.selected} onFormat={formatting.apply} />
         {bar}
-        <Inset pad="md" inset="bar" gap="sm" row align="end" place="relative">
-          {assist.popups}
-          {tools}
-          <textarea
-            ref={setInput}
-            rows={1}
-            {...inputProps}
-            {...assist.textarea}
-            onFocus={() => {
-              setFocused(true)
-              sendLater.focused()
-            }}
-            onBlur={() => {
-              assist.textarea.onBlur()
-              setFocused(false)
-            }}
-            onKeyDown={e => {
-              if (assist.popupKey(e)) return
-              if (formatting.onKeyDown(e)) return
-              if (
-                e.key === 'ArrowUp' &&
-                !text &&
-                !e.shiftKey &&
-                !e.altKey &&
-                !e.metaKey &&
-                !e.ctrlKey &&
-                !composing(e) &&
-                compose.editLast()
-              ) {
-                e.preventDefault()
-                return
-              }
-              if (e.key === 'Escape' && !e.nativeEvent.isComposing && replying) {
-                e.preventDefault()
-                compose.cancelReply()
-                return
-              }
-              if (sendLater.key(e)) return
-              if (sendKey(e)) {
-                e.preventDefault()
-                if (forwardOnly) forwardButton.current?.click()
-                else onSend()
-              }
-            }}
-            onPaste={e => {
-              if (onPaste?.(e) || convertText(e.clipboardData.getData('text/plain'), true)) {
-                e.preventDefault()
-              }
-            }}
-            placeholder={placeholder}
-            className={composerTextLook}
-          />
-          {!offerFile && counter}
-          {cards.can && (
-            <EmbedButton
-              disabled={cards.held.length >= EMBEDS_MAX}
-              onClick={() => setBuilder('new')}
+        <Inset pad="md" inset="bar" place="relative">
+          <Row gap="xs" align="end" wrap lineGap="2xs">
+            {assist.popups}
+            {tools && (
+              <Row gap="md" wrap look="empty:hidden">
+                {tools}
+              </Row>
+            )}
+            <textarea
+              ref={setInput}
+              rows={1}
+              {...inputProps}
+              {...assist.textarea}
+              onFocus={() => {
+                setFocused(true)
+                sendLater.focused()
+              }}
+              onBlur={() => {
+                assist.textarea.onBlur()
+                setFocused(false)
+              }}
+              onKeyDown={e => {
+                if (assist.popupKey(e)) return
+                if (formatting.onKeyDown(e)) return
+                if (
+                  e.key === 'ArrowUp' &&
+                  !text &&
+                  !e.shiftKey &&
+                  !e.altKey &&
+                  !e.metaKey &&
+                  !e.ctrlKey &&
+                  !composing(e) &&
+                  compose.editLast()
+                ) {
+                  e.preventDefault()
+                  return
+                }
+                if (e.key === 'Escape' && !e.nativeEvent.isComposing && replying) {
+                  e.preventDefault()
+                  compose.cancelReply()
+                  return
+                }
+                if (sendLater.key(e)) return
+                if (sendKey(e)) {
+                  e.preventDefault()
+                  if (forwardOnly) forwardButton.current?.click()
+                  else onSend()
+                }
+              }}
+              onPaste={e => {
+                if (onPaste?.(e) || convertText(e.clipboardData.getData('text/plain'), true)) {
+                  e.preventDefault()
+                }
+              }}
+              placeholder={placeholder}
+              className={`${composerTextLook} @max-md:order-first @max-md:basis-full`}
             />
-          )}
-          {gifButton && (
-            <IconButton
-              glyph={<span className="text-xs font-semibold">GIF</span>}
-              label="GIFs"
-              tight
-              aria-haspopup="dialog"
-              aria-expanded={pickerOpen && picker.tab === 'gifs'}
-              onClick={e => openPicker('gifs', e.currentTarget)}
-            />
-          )}
-          {emojiButton && (
-            <IconButton
-              icon={Smile}
-              label="Emoji"
-              tight
-              aria-haspopup="dialog"
-              aria-expanded={pickerOpen && picker.tab === 'emoji'}
-              onPointerEnter={() => void loadEmojiData().catch(background('loading emoji failed'))}
-              onClick={e => openPicker('emoji', e.currentTarget)}
-            />
-          )}
-          {sendButton && !forwardOnly && (
-            <SendButton
-              buttonRef={sendLater.button}
-              title={
-                tooLong ? 'Message is too long' : waiting ? `Slow mode: ${clock(slowLeft)}` : 'Send'
-              }
-              disabled={tooLong || waiting || blocked}
-              onSend={onSend}
-              draft={sendLater.draft}
-            />
-          )}
+            {!offerFile && counter}
+            {cards.can && (
+              <EmbedButton
+                disabled={cards.held.length >= EMBEDS_MAX}
+                onClick={() => setBuilder('new')}
+              />
+            )}
+            {gifButton && (
+              <IconButton
+                glyph={<span className="text-xs font-semibold">GIF</span>}
+                label="GIFs"
+                tight
+                aria-haspopup="dialog"
+                aria-expanded={pickerOpen && picker.tab === 'gifs'}
+                onClick={e => openPicker('gifs', e.currentTarget)}
+              />
+            )}
+            {emojiButton && (
+              <IconButton
+                icon={Smile}
+                label="Emoji"
+                tight
+                aria-haspopup="dialog"
+                aria-expanded={pickerOpen && picker.tab === 'emoji'}
+                onPointerEnter={() => void loadEmojiData().catch(background('loading emoji failed'))}
+                onClick={e => openPicker('emoji', e.currentTarget)}
+              />
+            )}
+            {sendButton && !forwardOnly && (
+              <SendButton
+                showLater={scheduling}
+                buttonRef={sendLater.button}
+                title={
+                  tooLong ? 'Message is too long' : waiting ? `Slow mode: ${clock(slowLeft)}` : 'Send'
+                }
+                disabled={tooLong || waiting || blocked}
+                onSend={onSend}
+                draft={sendLater.draft}
+              />
+            )}
+          </Row>
         </Inset>
         {(offerFile || heldText) && (
           <Inset pad="sm" inset="bar" gap="sm" row justify="end">

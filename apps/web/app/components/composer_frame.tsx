@@ -10,7 +10,15 @@ type FrameProps = Pick<HTMLAttributes<HTMLElement>, 'role' | 'onMouseDown'> & {
 
 export function ComposerFrame({ children, ...props }: FrameProps) {
   return (
-    <Surface data-composer-box {...props} pad="none" tone="high" radius="hero" place="relative">
+    <Surface
+      data-composer-box
+      {...props}
+      pad="none"
+      tone="high"
+      radius="hero"
+      look="@container"
+      place="relative"
+    >
       {children}
     </Surface>
   )

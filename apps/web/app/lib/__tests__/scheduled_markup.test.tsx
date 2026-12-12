@@ -45,6 +45,7 @@ describe('scheduled markup', () => {
     expect(html).toContain('aria-label="Send"')
     expect(html).toContain('aria-haspopup="menu"')
     expect(html).toContain('data-long-press')
+    expect(html).not.toContain('data-send-later')
     const off = renderToStaticMarkup(
       <SendButton title="Message is too long" disabled onSend={() => {}} draft={() => null} />
     )
@@ -52,6 +53,24 @@ describe('scheduled markup', () => {
     expect(off).toContain('aria-disabled="true"')
     expect(off).toContain('data-long-press')
     expect(off).toContain('data-tooltip="Message is too long"')
+  })
+
+  test('Send later has its own menu button even while Send is waiting', () => {
+    const html = renderToStaticMarkup(
+      <SendButton
+        title="Slow mode"
+        disabled
+        showLater
+        onSend={() => {}}
+        draft={() => null}
+      />
+    )
+    expect(labelled(html, 'Send later')).toBe(true)
+    expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(2)
+    expect(html.match(/data-long-press/g)).toHaveLength(2)
+    expect(html.match(/aria-disabled="true"/g)).toHaveLength(1)
+    expect(html).toContain('aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"')
+    expect(html.indexOf('data-send-later')).toBeLessThan(html.indexOf('data-send-button'))
   })
 
   test('list rows label every button and name their place', () => {
@@ -87,7 +106,8 @@ describe('scheduled markup', () => {
   test('an empty list says how to schedule', () => {
     const html = renderToStaticMarkup(<ScheduledList items={[]} ops={ops} />)
     expect(html).toContain('Nothing scheduled')
-    expect(html).toContain('Right-click or long-press Send to send a message later.')
+    expect(html).toContain('calendar next to Send')
+    expect(html).toContain('right-click or long-press Send')
   })
 
   test('the chip counts its place only', () => {

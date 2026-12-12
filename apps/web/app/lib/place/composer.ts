@@ -162,6 +162,8 @@ const keptTo = (read: () => WriteTo) => {
 // The messages scheduled for later, as the chip above a composer and Send later read them.
 export interface LaterState {
   side: ScheduledSide
+  // Waiting messages stay visible after scheduling is turned off.
+  enabled: boolean
   items: ScheduledItem[]
   // What a row of the list can do; null where nothing can be scheduled.
   ops: ScheduledOps | null
@@ -851,10 +853,14 @@ const hosted = (account: AccountSession): Composer => {
             s.settings.scheduled_messages ||
               !!(s.scheduled.counts?.waiting || s.scheduled.counts?.failed),
             key,
+            hostedSwitches(s, s.view?.kind === 'channel' ? s.view.server : null).part(
+              'scheduled_messages'
+            ) !== null,
           ] as const
         },
-        ([items, max, fetched, key]): LaterState => ({
+        ([items, max, fetched, key, enabled]): LaterState => ({
           side: 'hosted',
+          enabled,
           items: Object.values(items),
           ops: {
             side: 'hosted',
@@ -870,6 +876,7 @@ const hosted = (account: AccountSession): Composer => {
           notice: key === null ? null : (`scheduled:${key}` as const),
         })
       )
+    const getLater = later(false)
     const scheduleAt = async (at: number): Promise<string | null> => {
       const off = threadOff()
       if (off !== null) return off
@@ -1074,7 +1081,7 @@ const hosted = (account: AccountSession): Composer => {
       },
       sendKept: (seconds, relay) => post(seconds, relay),
       later: {
-        get: later(false),
+        get: getLater,
         initial: later(true),
         subscribe: changed => store.subscribe(changed),
       },
@@ -1101,10 +1108,7 @@ const hosted = (account: AccountSession): Composer => {
             canEmbed: getEmbeds().can,
             files: !!st.pending[key],
             tooLong: charCount(text) > max,
-            on:
-              hostedSwitches(st, st.view?.kind === 'channel' ? st.view.server : null).part(
-                'scheduled_messages'
-              ) !== null,
+            on: getLater().enabled,
             cap: limitsOf(st.instance).scheduled_per_account,
             waiting: st.scheduled.counts?.waiting ?? 0,
           }),
@@ -1605,15 +1609,26 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
     }
     const later = (initial: boolean) =>
       built(
-        () => [(initial ? useP2p.getInitialState() : useP2p.getState()).scheduled] as const,
-        ([items]): LaterState => ({
+        () => {
+          const s = initial ? useP2p.getInitialState() : useP2p.getState()
+          const site = initial ? app.owner.store.getInitialState() : app.owner.store.getState()
+          return [
+            s.scheduled,
+            app.p2pScheduled.here() &&
+              (place.kind === 'p2pDm' ||
+                roomSwitches(s.servers[room], site.settings).part('scheduled_messages') !== null),
+          ] as const
+        },
+        ([items, enabled]): LaterState => ({
           side: 'device',
+          enabled,
           items,
           ops: deviceOps,
           fetched: false,
           notice: null,
         })
       )
+    const getLater = later(false)
     const scheduleAt = async (at: number) => {
       const off = threadOff()
       if (off !== null) return off
@@ -1937,9 +1952,9 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       },
       sendKept: () => {},
       later: {
-        get: later(false),
+        get: getLater,
         initial: later(true),
-        subscribe: changed => useP2p.subscribe(changed),
+        subscribe: both(useP2p.subscribe, app.owner.store.subscribe),
       },
       fetchLater: () => {},
       scheduleAt,
@@ -1963,12 +1978,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             canEmbed: getEmbeds().can,
             files: (st.attaching[key]?.length ?? 0) > 0,
             tooLong: charCount(text) > max || bodyTooLong(text),
-            on:
-              app.p2pScheduled.here() &&
-              (place.kind === 'p2pDm' ||
-                roomSwitches(st.servers[room], place.account.store.getState().settings).part(
-                  'scheduled_messages'
-                ) !== null),
+            on: getLater().enabled,
             cap: 0,
             waiting: 0,
           }),
