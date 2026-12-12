@@ -134,7 +134,13 @@ export async function peerClipMessage(account: AccountSession, clip: ForwardClip
   const room = source.kind === 'p2p' ? source.room : null
   const ch = source.kind === 'p2p' ? source.ch : null
   const row = await peer.messageAtLink(room, ch, ev).catch(() => undefined)
-  if (!row || !peer.isCurrent() || account.identities.get(source.identity) !== peer) return null
+  if (
+    !row ||
+    row.expiresAt !== undefined ||
+    !peer.isCurrent() ||
+    account.identities.get(source.identity) !== peer
+  )
+    return null
   return row
 }
 

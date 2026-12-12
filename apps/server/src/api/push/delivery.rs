@@ -494,7 +494,7 @@ async fn plain_preview(db: &Db, id: i64) -> Result<Option<(String, Option<i64>)>
          JOIN servers s ON s.name=c.server
          LEFT
          JOIN dms d ON d.id=m.dm_id
-         WHERE m.id=$1 AND m.body IS NULL AND m.media_spoiler=0
+         WHERE m.id=$1 AND m.expires_at IS NULL AND m.body IS NULL AND m.media_spoiler=0
          AND (m.fwd_origin IS NULL OR m.fwd_source_id IS NOT NULL) AND COALESCE(s.seal,0)=0 AND
          COALESCE(s.seal_forced,0)=0 AND COALESCE(d.seal,0)=0 AND {}=0",
         api::seal::SITE_SQL

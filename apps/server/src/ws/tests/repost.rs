@@ -325,6 +325,7 @@ async fn reposted_role_events_read_the_roles_as_they_are() {
         hoist: false,
         icon: None,
         color_names: true,
+        disappear_seconds: None,
     };
     let updated = |server: &str| WsEvent::RoleUpdated {
         server: s(server),

@@ -225,6 +225,16 @@ impl Stored<'_> {
             false,
         )
         .await?;
+        let expires_at = super::disappearing::accepted(
+            tx,
+            scope,
+            self.thread_root_id,
+            self.author,
+            None,
+            self.at,
+            None,
+        )
+        .await?;
         let parts = Parts::text(self.content.as_str());
         let stored = crate::api::seal::columns(writer.as_ref(), &parts);
         let reserved =
@@ -233,7 +243,7 @@ impl Stored<'_> {
         let (columns, values) = match reserved {
             Some(_) => (
                 ", id, body, grams",
-                format!(", $9, $10, {}", crate::api::seal::grams_value(11)),
+                format!(", $10, $11, {}", crate::api::seal::grams_value(12)),
             ),
             None => ("", String::new()),
         };
@@ -242,7 +252,7 @@ impl Stored<'_> {
             None => "",
         };
         let insert = format!(
-            "INSERT INTO messages(channel_id, thread_root_id, author, content, reply_to, created_at, no_previews{columns}){overriding} SELECT $1, $2, $3, $4, $5, $6, CASE WHEN c.text_only <> 0 OR NOT {embed} THEN 1 ELSE 0 END{values} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND s.name = $7 AND ($8 = 1 OR ({public})) AND COALESCE(s.password_hash, '') <> '!purging' AND c.kind = 'text' AND {room} AND {view} AND {send} AND ($2 IS NULL OR (({threads_on}) AND ({threads} OR EXISTS(SELECT 1 FROM messages tm WHERE tm.thread_root_id = $2)))) AND ($5 IS NULL OR ({replies_on})) AND s.guest_chat_opt_in = 1 AND (SELECT COUNT(*) FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled') AND value = '1') = 2 RETURNING id"
+            "INSERT INTO messages(channel_id, thread_root_id, author, content, reply_to, created_at, no_previews, expires_at{columns}){overriding} SELECT $1, $2, $3, $4, $5, $6, CASE WHEN c.text_only <> 0 OR NOT {embed} OR CAST($9 AS BIGINT) IS NOT NULL THEN 1 ELSE 0 END, $9{values} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND s.name = $7 AND ($8 = 1 OR ({public})) AND COALESCE(s.password_hash, '') <> '!purging' AND c.kind = 'text' AND {room} AND {view} AND {send} AND ($2 IS NULL OR (({threads_on}) AND ({threads} OR EXISTS(SELECT 1 FROM messages tm WHERE tm.thread_root_id = $2 AND (tm.expires_at IS NULL OR tm.expires_at > $6))))) AND ($5 IS NULL OR ({replies_on})) AND s.guest_chat_opt_in = 1 AND (SELECT COUNT(*) FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled') AND value = '1') = 2 RETURNING id"
         );
         let query = sqlx::query(sqlx::AssertSqlSafe(insert))
             .bind(self.channel)
@@ -252,7 +262,8 @@ impl Stored<'_> {
             .bind(self.reply_to)
             .bind(self.at)
             .bind(self.server)
-            .bind(i64::from(granted));
+            .bind(i64::from(granted))
+            .bind(expires_at);
         let query = match (reserved, &writer) {
             (Some(id), Some(writer)) => query
                 .bind(id)

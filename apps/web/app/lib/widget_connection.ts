@@ -15,6 +15,7 @@ import {
   type WidgetRoom,
   type WidgetRoomMetadata,
 } from './widgets'
+import { deadlineList } from './deadline_list'
 import { asVisitMessage } from './visit/room_visits'
 import { sameSecret, Secret, TO_REQUEST } from './secret'
 import { readToken, writeToken } from './client/credentials'
@@ -98,6 +99,11 @@ export class WidgetConnection {
   private stopped = false
   private sequence = 0
   private interval: Cancel | null = null
+  private deadlines = deadlineList(time(), () => {
+    if (this.stopped || !this.room) return
+    this.room = { ...this.room, messages: this.deadlines.live(this.room.messages) }
+    this.changed()
+  })
   private ice: RTCConfiguration = { iceServers: [] }
   readonly devices = new VoiceDevices(null)
   private readonly mic = deviceMic(micGate, () => this.devices)
@@ -241,7 +247,7 @@ export class WidgetConnection {
       this.draftChannel = channel
       if (this.heldDraft && this.heldDraft.channel !== channel) this.heldDraft = null
       if (!this.room || frameChannelKey(this.room) !== channel) this.linkCards = new Map()
-      this.room = room
+      this.room = { ...room, messages: this.deadlines.live(room.messages) }
       this.restoreWait(channel)
       this.rtc.setMediaChoices({
         cameraAllowed: room.video_off !== true,
@@ -339,6 +345,7 @@ export class WidgetConnection {
       this.draft = { text: '' }
       this.draftChannel = null
     }
+    this.deadlines.clear()
     this.room = null
     this.linkCards = new Map()
     this.closeSocket()
@@ -755,6 +762,7 @@ export class WidgetConnection {
   }
   destroy() {
     this.stopped = true
+    this.deadlines.clear()
     this.interval?.()
     this.rtc.onChange = () => {}
     this.closeSocket()

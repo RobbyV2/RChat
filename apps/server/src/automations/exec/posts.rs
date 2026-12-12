@@ -329,7 +329,7 @@ async fn message_of(run: &Run<'_>) -> sqlx::Result<Option<Triggering>> {
     let Some(id) = num(&run.ev.and_then(|e| e.message.clone())) else {
         return Ok(None);
     };
-    let row = sqlx::query("SELECT m.channel_id, m.thread_root_id FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND c.server = $2 AND m.kind IN ('user', 'poll')")
+    let row = sqlx::query("SELECT m.channel_id, m.thread_root_id FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND c.server = $2 AND m.kind IN ('user', 'poll') AND m.expires_at IS NULL")
         .bind(id)
         .bind(run.server)
         .fetch_optional(&run.state.db)

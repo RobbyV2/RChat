@@ -4,14 +4,10 @@
 import { hkdfExpand } from '../crypto/kdf'
 import { cat, lp, u32 } from './bytes'
 
-// The timers a message can carry, in seconds.
-export const TIMERS = [300, 3_600, 28_800, 86_400, 604_800, 2_592_000] as const
-export type Timer = (typeof TIMERS)[number]
+export { TIMERS, isTimer, type Timer } from '../message_timer'
 
 // How far a server time may run from a device's own.
 export const SLACK_SECS = 300
-
-export const isTimer = (n: number): n is Timer => (TIMERS as readonly number[]).includes(n)
 
 // The key of a timer's first window in an epoch.
 export const timerKey = (ephemeralRoot: Uint8Array, timer: number) =>

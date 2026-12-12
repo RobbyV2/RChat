@@ -19,7 +19,7 @@ export interface SyncRt {
   pendingBytes: number
   waits: Map<string, Set<string>>
   // Admitted events dated in the future, until local time reaches them.
-  held: Map<string, { wire: CheckedWire2; due: number }>
+  held: Map<string, { wire: CheckedWire2; due: number; receivedAt: number }>
   rejected: Set<string>
   // Invites (add ids, by inviter) another member posted: a tick posts a mark, so the invitee's
   // join has the acknowledgement of a third member it needs (W3(e)), while the invite is

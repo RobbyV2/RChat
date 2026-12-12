@@ -47,7 +47,7 @@ interface State {
   busy: Set<string>
   refusedAt: Map<string, number>
   verify: Map<string, Verify>
-  held: Map<string, { id: string; w: CheckedWire2 }[]>
+  held: Map<string, { id: string; w: CheckedWire2; receivedAt: number }[]>
   // A refuted checkpoint to report once we are a member, and until when it is offered again.
   report: Map<string, { signer: string; dev: string; first: string }>
   retry: Map<string, number>
@@ -82,10 +82,16 @@ export const verifyState = (cx: ServerCtx, room: string): Verify | null =>
 export const verifying = (cx: ServerCtx, room: string) => verifyState(cx, room) === 'verifying'
 
 // A refusal reached while verifying: offered again when verification ends.
-export const holdRefused = (cx: ServerCtx, room: string, id: string, w: CheckedWire2) => {
+export const holdRefused = (
+  cx: ServerCtx,
+  room: string,
+  id: string,
+  w: CheckedWire2,
+  receivedAt: number
+) => {
   const st = stateOf(cx)
   const list = st.held.get(room) ?? []
-  if (!list.some(h => h.id === id)) list.push({ id, w })
+  if (!list.some(h => h.id === id)) list.push({ id, w, receivedAt })
   st.held.set(room, list.slice(-cx.local.server.pendingEvents))
 }
 
@@ -165,7 +171,7 @@ async function adoptNow(cx: ServerCtx, room: string, json: string) {
     if (out.delta) await cx.applyDelta(room, out.delta)
     // Events parked for these parents go on.
     const rt = cx.ensureRt(room)
-    for (const id of out.ids) if (rt.waits.has(id)) await cx.release(room, id, cx.clock.now())
+    for (const id of out.ids) if (rt.waits.has(id)) await cx.release(room, id)
     cx.changed(room)
     return true
   })
@@ -182,7 +188,7 @@ async function recover(cx: ServerCtx, room: string) {
   st.refusedAt.set(room, cx.clock.now())
   await cx.locked(room, () => cx.reload(room)).catch(() => {})
   cx.changed(room)
-  for (const h of held) void cx.insert(room, h.id, h.w, cx.clock.now()).catch(() => {})
+  for (const h of held) void cx.insert(room, h.id, h.w, h.receivedAt).catch(() => {})
 }
 
 // Verification a step at a time, the page's requests to the evaluator going in between.
@@ -223,10 +229,15 @@ async function finish(
   if (delta) await cx.applyDelta(room, delta)
   cx.changed(room)
   const v = done.state
-  if (typeof v === 'object') st.report.set(room, v.mismatch)
+  if (typeof v === 'object') {
+    st.report.set(room, v.mismatch)
+    // Re-evaluate timers for provisional content against the verified ACL. Reload
+    // can shorten an existing deadline, never move it later.
+    await cx.reload(room)
+  }
   const held = st.held.get(room) ?? []
   st.held.delete(room)
-  for (const h of held) void cx.insert(room, h.id, h.w, cx.clock.now()).catch(() => {})
+  for (const h of held) void cx.insert(room, h.id, h.w, h.receivedAt).catch(() => {})
 }
 
 // Each tick: a refuted checkpoint reported once we are a member, and our own offered when due.

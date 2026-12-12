@@ -305,6 +305,11 @@ pub(crate) async fn finish_in(
         return Err(being_sent());
     }
     restart_file(tx, *id, message_id, t).await?;
+    sqlx::query("UPDATE scheduled_messages SET content = '', body = NULL, poll = NULL, embeds = NULL, media_id = NULL, media_name = NULL, media_alt = NULL WHERE id = $1 AND EXISTS (SELECT 1 FROM messages WHERE id = $2 AND expires_at IS NOT NULL)")
+        .bind(id)
+        .bind(message_id)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -334,12 +339,17 @@ async fn restart_file(
         .bind(&media)
         .execute(&mut **tx)
         .await?;
-    sqlx::query("UPDATE messages SET media_expires_at = media_expires_at + $1 WHERE id = $2 AND media_id = $3 AND media_expires_at IS NOT NULL")
-        .bind(waited)
-        .bind(message_id)
-        .bind(&media)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "UPDATE messages SET media_expires_at = CASE
+        WHEN expires_at IS NOT NULL AND media_expires_at + $1 > expires_at THEN expires_at
+        ELSE media_expires_at + $1 END
+        WHERE id = $2 AND media_id = $3 AND media_expires_at IS NOT NULL",
+    )
+    .bind(waited)
+    .bind(message_id)
+    .bind(&media)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -686,7 +696,7 @@ async fn file_name(
     username: &str,
 ) -> Result<String, ApiError> {
     let row =
-        sqlx::query("SELECT uploader, filename, seal_key, name_sealed FROM media WHERE id = $1")
+        sqlx::query("SELECT uploader, filename, seal_key, name_sealed FROM media WHERE id = $1 AND disappear_at IS NULL")
             .bind(id)
             .fetch_optional(&mut *conn)
             .await?

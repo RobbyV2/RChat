@@ -147,7 +147,7 @@ export function usePages<T>(
   run: (cursor: string | null, signal: AbortSignal) => Promise<Page<T>>,
   keyOf: (item: T) => Key,
   deps: readonly unknown[],
-  options?: PagesOptions
+  options?: PagesOptions<T>
 ): [Load<Pages<T>>, PagesSource<T>] {
   const source = useMemo(() => fromPages(time(), run, keyOf, options), deps)
   return [useLive(source), source]
@@ -180,7 +180,7 @@ export function useAccountPages<T>(
   name: (cursor: string | null, signal: AbortSignal) => Ask<Page<T>>,
   keyOf: (item: T) => Key,
   deps: readonly unknown[],
-  options?: PagesOptions
+  options?: PagesOptions<T>
 ): [Load<Pages<T>>, PagesSource<T>] {
   const [guarded, account, mark] = useAsked(name)
   return usePages(guarded, keyOf, [account, mark, ...deps], options)

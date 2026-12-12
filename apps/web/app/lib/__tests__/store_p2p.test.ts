@@ -1,11 +1,11 @@
-import { flush } from './helpers/test_clock'
+import { flush, testClock } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { home } from './home_instance'
 import { getHomeSession, attachModes, siteSettings, startMode, useStore } from '../store'
 import type { CallBinding } from '../p2p'
 import { DENIED_CALL } from '../relays'
 import type { CallRelays, MessageMedia, SiteSettings, VoiceMsg, WsEvent } from '../types'
-import { me, memoryStorage, msg, serverDetail, user } from './fixtures'
+import { me, memoryStorage, msg, result, serverDetail, user } from './fixtures'
 import { DEFAULT_FEATURES } from '../features'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
@@ -83,6 +83,49 @@ afterEach(() => {
 })
 
 describe('hosted P2P files follow their message', () => {
+  test('the acceptance deadline removes every displayed copy even with no mounted row', () => {
+    const clock = testClock(1_800_000_000_000)
+    const now = clock.now() / 1000
+    const root = msg(103, {
+      created_at: now,
+      expires_at: now + 300,
+      author: user('bob'),
+      media: hosted('gone', 'bob'),
+    })
+    const other = msg(102)
+    const child = msg(104, { created_at: now + 1, expires_at: now + 300, thread_root_id: root.id })
+    const { search, pins, replying, messages, panel } = st()
+    const { textPreviews } = getHomeSession()
+    textPreviews.keep('test', { text: 'private preview', cut: false }, 'gone')
+    try {
+      useStore.setState({
+        messages: { c1: [other, root], t103: [child] },
+        panel: { kind: 'thread', root },
+        pins: { key: 'c1', list: [root, other, msg(99)], failed: false },
+        replying: { c1: { message: root, mention: false } },
+        search: { ...search, results: [{ ...result(root.id, now), message: root }] },
+      })
+      expect(st().receivedAt(root.id)).toBe(now)
+      clock.advance(299_000)
+      useStore.setState({ messages: { c1: [other, { ...root, edited_at: now + 299 }] } })
+      expect(st().receivedAt(root.id)).toBe(now)
+      clock.advance(1000)
+      expect(st().messages.c1).toEqual([other])
+      expect(st().messages.t103).toBeUndefined()
+      expect(st().panel).toBeNull()
+      expect(st().pins?.list?.map(x => x.id)).toEqual([102, 99])
+      expect(st().replying.c1).toBeUndefined()
+      expect(st().search.results).toHaveLength(0)
+      expect(removed).toEqual(['gone'])
+      expect(textPreviews.get('test')).toBeUndefined()
+      // A request sent before the deadline finishes afterwards.
+      useStore.setState({ pins: { key: 'c1', list: [root, other], failed: false } })
+      expect(st().pins?.list).toEqual([other])
+    } finally {
+      useStore.setState({ search, pins, replying, messages, panel })
+    }
+  })
+
   test('deleting your own message stops hosting its file', async () => {
     await st().deleteMessage(10)
     await tick()

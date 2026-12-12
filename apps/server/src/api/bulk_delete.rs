@@ -21,7 +21,7 @@ use crate::api::budget::slow_down;
 use crate::api::messages::moderated;
 use crate::api::pings::{announce_counts, pinged_by};
 use crate::api::{ApiError, ApiErrorBody, Authed, allowed, placeholders};
-use crate::db::{Db, LIVE_AUTHOR, User, get_user, pool_key};
+use crate::db::{Db, LIVE_MESSAGE, User, get_user, pool_key};
 use crate::limits::bucket::{Keyed, Policy};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -625,7 +625,7 @@ struct Bounds {
 fn scoped_sql(place: &Place, bounds: &Bounds, select: &str, tail: &str) -> (String, i64) {
     let (cond, key) = place.condition();
     let mut sql = format!(
-        "SELECT {select} FROM messages m WHERE {cond} AND m.id <= $2 AND m.id > $3 AND {LIVE_AUTHOR}"
+        "SELECT {select} FROM messages m WHERE {cond} AND m.id <= $2 AND m.id > $3 AND {LIVE_MESSAGE}"
     );
     sql.push_str(" AND ");
     sql.push_str(&HistoryFloor::sql("m.created_at", "m.author", 4));
@@ -761,7 +761,7 @@ fn next_bind(bounds: &Bounds) -> usize {
 async fn newest(db: &Db, place: &Place, floor: &HistoryFloor) -> Result<i64, ApiError> {
     let (cond, key) = place.condition();
     let sql = format!(
-        "SELECT m.id FROM messages m WHERE {cond} AND {} AND {LIVE_AUTHOR} ORDER BY m.id DESC LIMIT 1",
+        "SELECT m.id FROM messages m WHERE {cond} AND {} AND {LIVE_MESSAGE} ORDER BY m.id DESC LIMIT 1",
         HistoryFloor::sql("m.created_at", "m.author", 2)
     );
     Ok(floor

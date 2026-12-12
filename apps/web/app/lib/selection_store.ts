@@ -318,10 +318,19 @@ export const selectionSlice = (d: SelectionDeps) => {
   }
   hooks.set(acct, { noteJob, dropDeleted: d.dropDeleted })
 
+  // Exports are durable archives. Apply the same rule to picked rows, peer
+  // selections and paged exports, including a message still visible at export time.
+  const exportable = (m: Message) => m.expires_at == null && !m.e2ee?.timer
+  const exportedText = (count: number, omitted: boolean) =>
+    count === 0 && omitted
+      ? 'Disappearing messages are left out of exports.'
+      : `Exported ${plural(count, 'message')}${omitted ? '. Disappearing messages were left out.' : ''}`
+
   const exportAll = async (sel: Selection, format: 'text' | 'json') => {
     const parts: BlobPart[] = []
     let after = 0
     let count = 0
+    let omitted = false
     let first = true
     const at = sessionMark()
     if (format === 'json')
@@ -339,7 +348,9 @@ export const selectionSlice = (d: SelectionDeps) => {
       }
       const page = await fetchAfter(sel.scope, after, at, visible)
       if (!visible()) throw new Ended('The view ended')
-      const kept = page.filter(m => isSelected(sel, m))
+      const selected = page.filter(m => isSelected(sel, m))
+      const kept = selected.filter(exportable)
+      omitted ||= kept.length !== selected.length
       if (kept.length) {
         const text =
           format === 'json'
@@ -354,7 +365,7 @@ export const selectionSlice = (d: SelectionDeps) => {
       after = Math.max(...page.map(m => m.id))
     }
     if (format === 'json') parts.push(']}')
-    return { blob: new Blob(parts, { type: mime(format) }), count }
+    return { blob: new Blob(parts, { type: mime(format) }), count, omitted }
   }
 
   const mime = (format: 'text' | 'json') =>
@@ -544,12 +555,18 @@ export const selectionSlice = (d: SelectionDeps) => {
         const ext = format === 'json' ? 'json' : 'txt'
         const src = source(sel.scope)
         if ((sel.all || sel.authors.size) && src.can.pages) {
-          const { blob, count } = await exportAll(sel, format)
-          sharing(acct).saveBlob(fileName(sel.scope, ext), blob)
-          d.toast(`Exported ${plural(count, 'message')}`)
+          const { blob, count, omitted } = await exportAll(sel, format)
+          if (count) sharing(acct).saveBlob(fileName(sel.scope, ext), blob)
+          d.toast(exportedText(count, omitted))
           return
         }
-        const list = picked()
+        const selected = picked()
+        const list = selected.filter(exportable)
+        const omitted = list.length !== selected.length
+        if (!list.length) {
+          d.toast(exportedText(0, omitted))
+          return
+        }
         const text =
           format === 'json'
             ? JSON.stringify({
@@ -560,7 +577,7 @@ export const selectionSlice = (d: SelectionDeps) => {
               })
             : plainText(list, stamp, src.handles)
         sharing(acct).saveFile(fileName(src.can.pages ? sel.scope : 'p2p', ext), text, mime(format))
-        d.toast(`Exported ${plural(list.length, 'message')}`)
+        d.toast(exportedText(list.length, omitted))
       }),
 
     cancelBulkJob: async (scope: string) => {

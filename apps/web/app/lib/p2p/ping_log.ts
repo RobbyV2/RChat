@@ -91,7 +91,7 @@ const storedTarget = async (s: P2pStore, p: PingRec, now: () => number) => {
       return null
   }
   const c = rec.wire.c as MsgContent | null
-  if (!c) return null
+  if (!c || rec.disappearAt !== undefined) return null
   return { rec, c, end }
 }
 

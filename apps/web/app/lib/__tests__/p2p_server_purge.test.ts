@@ -472,7 +472,7 @@ describe('eviction under pressure', () => {
 })
 
 describe('eviction details', () => {
-  type Purge = { purge: (room: string, ids: string[], evict?: boolean) => Promise<number> }
+  type Purge = { purge: (room: string, ids: string[], mode?: 'evict') => Promise<number> }
   const lifted = (fn: () => Promise<void>) =>
     withLimits(l => Object.assign(l.share, { room: 4, server: 4 }), fn)
 
@@ -578,7 +578,7 @@ describe('eviction details', () => {
           bob.push(m.id)
           expect(await deliver(a, room, m.wire, clock.now())).toBe('new')
         }
-        const purge = (ids: string[]) => (a.servers as unknown as Purge).purge(room, ids, true)
+        const purge = (ids: string[]) => (a.servers as unknown as Purge).purge(room, ids, 'evict')
         expect(await purge([mine, bob[0], bob[2], bob[3]])).toBe(4)
         await clock.advance(1_000)
         const has = async (h: string) => !!(await a.store.db.get('blobs', h))

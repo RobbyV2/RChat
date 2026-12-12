@@ -123,7 +123,7 @@ async fn message(
     id: i64,
     channel: i64,
 ) -> sqlx::Result<Option<Content>> {
-    let row = sqlx::query("SELECT m.content, m.body, m.author, m.kind, m.media_id, m.reply_to, m.thread_root_id, m.group_mentions, m.media_filename, m.media_alt, EXISTS(SELECT 1 FROM e2ee_bodies e WHERE e.message_id = m.id) FROM messages m WHERE m.id = $1 AND m.channel_id = $2")
+    let row = sqlx::query("SELECT m.content, m.body, m.author, m.kind, m.media_id, m.reply_to, m.thread_root_id, m.group_mentions, m.media_filename, m.media_alt, EXISTS(SELECT 1 FROM e2ee_bodies e WHERE e.message_id = m.id) FROM messages m WHERE m.id = $1 AND m.channel_id = $2 AND m.expires_at IS NULL")
         .bind(id)
         .bind(channel)
         .fetch_optional(&mut *conn)

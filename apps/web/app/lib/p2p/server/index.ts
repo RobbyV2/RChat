@@ -81,6 +81,7 @@ import {
   type Outgoing,
 } from './types'
 import { type Rt, type RtParts, syncPart, viewPart } from './rt'
+import { stopTimers } from './disappear'
 import * as views from './views'
 import * as memory from './memory_runs'
 import * as tickets from './ticket_ops'
@@ -496,7 +497,10 @@ export class Servers {
     this.stopped = true
     for (const t of this.lockTimers.values()) this.clock.clear(t)
     this.lockTimers.clear()
-    for (const rt of this.rts.values()) stopSeals(ctx(this), rt)
+    for (const rt of this.rts.values()) {
+      stopTimers(ctx(this), rt)
+      stopSeals(ctx(this), rt)
+    }
     this.voice.leave()
     this.followDelivery.stop()
     this.voice.stop()
@@ -523,7 +527,7 @@ export class Servers {
         const due = [...rt.held].filter(([, h]) => h.due <= now)
         for (const [id, h] of due) {
           rt.held.delete(id)
-          void this.insert(r.id, id, h.wire, now).catch(() => {})
+          void this.insert(r.id, id, h.wire, h.receivedAt).catch(() => {})
         }
       }
       void this.lapseRedeems(r.id).catch(() => {})
@@ -1160,8 +1164,8 @@ export class Servers {
     return storage.purgePass(ctx(this), room, pressure, only)
   }
 
-  private purge(room: string, ids: string[], evict = false, keepFiles = evict) {
-    return storage.purge(ctx(this), room, ids, evict, keepFiles)
+  private purge(room: string, ids: string[], mode?: storage.StoragePurge) {
+    return storage.purge(ctx(this), room, ids, mode)
   }
 
   private wantPass(room: string) {
@@ -1287,10 +1291,6 @@ export class Servers {
     return receive.batch(ctx(this), room)
   }
 
-  private decidePeer(room: string, id: string, w: CheckedWire2, now: number, b?: Arrivals) {
-    return receive.decidePeer(ctx(this), room, id, w, now, b)
-  }
-
   private wanted(room: string) {
     return receive.wanted(ctx(this), room)
   }
@@ -1314,27 +1314,8 @@ export class Servers {
     return receive.reject(ctx(this), room, id, why)
   }
 
-  private park(room: string, id: string, w: CheckedWire2, missing: string[]) {
-    return receive.park(ctx(this), room, id, w, missing)
-  }
-
-  private unpark(rt: Rt, id: string) {
-    return receive.unpark(ctx(this), rt, id)
-  }
-
-  private release(room: string, id: string, now: number, b?: Arrivals) {
-    return receive.release(ctx(this), room, id, now, b)
-  }
-
-  private decide(
-    room: string,
-    id: string,
-    w: CheckedWire2,
-    now: number,
-    retried = false,
-    b?: Arrivals
-  ): Promise<Inserted> {
-    return receive.decide(ctx(this), room, id, w, now, retried, b)
+  private release(room: string, id: string, b?: Arrivals) {
+    return receive.release(ctx(this), room, id, b)
   }
 
   private evictBelow(room: string, rec: EventRecord) {
@@ -1364,10 +1345,6 @@ export class Servers {
 
   private contentFull(room: string, w: CheckedWire2): Promise<'room' | 'total' | null> {
     return receive.contentFull(ctx(this), room, w)
-  }
-
-  private hold(room: string, id: string, w: CheckedWire2): Inserted {
-    return receive.hold(ctx(this), room, id, w)
   }
 
   private vouch(room: string, rt: Rt, now: number) {

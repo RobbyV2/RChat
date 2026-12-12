@@ -75,6 +75,34 @@ const inbox = (...adapters: InboxAdapter[]) =>
 const down = () => Promise.reject(new ApiError('Busy', 503))
 
 describe('the inbox list', () => {
+  test('a channel deadline hides the excerpt and retires the row before opening the next page', async () => {
+    const clock = new ManualTime(0)
+    const timed = entryOf('a', {
+      ...(entry('a', 1, 10).raw as InboxItem),
+      expires_at: 3,
+      media_filename: 'private.txt',
+    })
+    expect(timed.content).toBeNull()
+    expect(timed.media).toBeNull()
+    expect(timed.expiresAtMs).toBe(3000)
+    const kept = entry('a', 2, 5)
+    const a = source('a', async cursor =>
+      cursor ? { entries: [kept], next: null } : { entries: [timed], next: 'older' }
+    )
+    const loads = inboxLoads(clock, [a.adapter], DEFAULT_VIEW, () => true)
+    const stop = loads.start()
+    await settle()
+    clock.advance(2999)
+    expect(loads.entries.get()).toEqual([timed])
+    clock.advance(1)
+    await settle()
+    expect(loads.entries.get()).toEqual([kept])
+    loads.read(timed)
+    expect(a.marked).toEqual([])
+    stop()
+    expect(clock.pending).toBe(0)
+  })
+
   test('is loading until its sources answer, then shows their entries by time', async () => {
     const a = source('a', () => Promise.resolve({ entries: [entry('a', 1, 10)], next: null }))
     const b = source('b', () => Promise.resolve({ entries: [entry('b', 2, 20)], next: null }))

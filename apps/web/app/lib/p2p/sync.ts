@@ -1,3 +1,4 @@
+import { expired } from './disappear'
 import { haveFilter, readHaveFilter } from './have_filter'
 import { isRecord } from '../bytes'
 import { sha256 } from '../crypto/hash'
@@ -194,7 +195,7 @@ export class Link {
   requests = new Map<number, Request>()
   serving = 0
   inFlight: Pushed[] = []
-  waiting: { id: string; wire: Wire }[] = []
+  waiting: { id: string; wire: Wire; until?: number }[] = []
   theirPushes = 0
   theirPushBytes = 0
   pushTimes = new RateWindow(60_000, Infinity)
@@ -1188,7 +1189,8 @@ export class Sync {
       try {
         const { events: found, more, denied } = await fn()
         // A record that didn't open here has no event to send: a peer asks someone else.
-        const events = found.filter(e => !e.unreadable)
+        const now = this.deps.clock.now()
+        const events = found.filter(e => !e.unreadable && !expired(e, now))
         this.send(link, {
           t: this.t('events'),
           rid,
@@ -1258,10 +1260,10 @@ export class Sync {
   // ----- Live -----
 
   // A new event of ours: to every session of its room, as far as their windows allow.
-  push(room: string, id: string, wire: Wire) {
+  push(room: string, id: string, wire: Wire, until?: number) {
     for (const link of this.linksOf(room)) {
       if (this.deps.serving?.push && !this.deps.serving.push(link, wire)) continue
-      link.waiting.push({ id, wire })
+      link.waiting.push({ id, wire, until })
       this.pump(link)
     }
   }
@@ -1269,15 +1271,20 @@ export class Sync {
   // A message deleted before it went out: what still waits goes without its content.
   redactWaiting(room: string, id: string) {
     for (const link of this.linksOf(room))
-      link.waiting = link.waiting.map(w => (w.id === id ? { id, wire: redacted(w.wire) } : w))
+      link.waiting = link.waiting.map(w => (w.id === id ? { ...w, wire: redacted(w.wire) } : w))
+  }
+
+  // Expired records have no place in a live stream, even as redacted headers.
+  expireWaiting(room: string, ids: ReadonlySet<string>) {
+    for (const link of this.linksOf(room)) link.waiting = link.waiting.filter(w => !ids.has(w.id))
   }
 
   // Retry: a failed event goes out again on every session of its room.
-  resend(room: string, id: string, wire: Wire) {
+  resend(room: string, id: string, wire: Wire, until?: number) {
     for (const link of this.linksOf(room)) {
       if (this.deps.serving?.push && !this.deps.serving.push(link, wire)) continue
       if (link.waiting.some(w => w.id === id) || link.inFlight.some(p => p.id === id)) continue
-      link.waiting.push({ id, wire })
+      link.waiting.push({ id, wire, until })
       this.pump(link)
     }
   }
@@ -1290,6 +1297,10 @@ export class Sync {
     while (link.waiting.length && !link.closed && link.peerFull === null) {
       const bytes = link.inFlight.reduce((n, p) => n + p.bytes, 0)
       const next = link.waiting[0]
+      if (next.until !== undefined && next.until <= this.deps.clock.now()) {
+        link.waiting.shift()
+        continue
+      }
       const size = wireSize(next.wire)
       if (
         link.inFlight.length >= this.limits.pushEvents ||

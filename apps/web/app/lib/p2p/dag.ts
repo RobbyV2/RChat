@@ -1,3 +1,4 @@
+import { expired, expiresMs, shorten } from './disappear'
 import type { Admitted, Drops } from './acl_room'
 import type { Summary } from './acl/summary'
 import { LOCAL, type Local } from './limits'
@@ -34,6 +35,7 @@ import {
   type SearchWrite,
 } from './search'
 import {
+  deleteFile,
   dmRootOf,
   serverWire,
   SERVER_TOTAL_BYTES,
@@ -86,6 +88,8 @@ export type Inserted =
   | {
       status: 'new'
       rec: EventRecord
+      // Already held replies and effects that inherited this message's deadline.
+      shortened?: [string, number][]
       ping: PingKind | null
       unread: boolean
       freed: string[]
@@ -600,6 +604,8 @@ export const dropCache = async (
 }
 
 export interface ServerInsert {
+  // Original receipt of a previously held event. Storage quotas still use admission time.
+  firstSeen?: number
   contentRules?: number
   me: string
   // The room's verdict on the event: an admitted ACL event carries its admission order and
@@ -948,6 +954,16 @@ export async function insertPeerRows(
       }
       out.push(result)
     }
+    // A late root may also have shortened a reply earlier in this very batch.
+    // Matching the committed rows prevents a transient alert from becoming a saved ping.
+    if (out.some(row => row.shortened)) {
+      const batch = new Map(out.map(({ rec }) => [rec.id, rec]))
+      for (const row of out)
+        for (const [id, at] of row.shortened ?? []) {
+          const rec = batch.get(id)
+          if (rec) shorten(rec, at)
+        }
+    }
     if (r) await rooms.put(r)
     await Promise.all([...dirty].map(k => meta.put(values.get(k), k)))
     await tx.done
@@ -1048,6 +1064,21 @@ const insertServerRow = async (
       ? c.target
       : null
   const target = tid ? await events.get(tid) : undefined
+  const root = !acl && ev.t === 'msg' && isEventId(c?.thread) ? await events.get(c.thread) : null
+  const parent =
+    root && root.room === room && root.chan === c?.ch && root.type === 'msg' && !root.thread
+      ? root
+      : target?.room === room && (target.type === 'msg' || target.type === 'fcopy')
+        ? target
+        : null
+  // A post's timer is immutable. Never use the current policy for an edit.
+  const firstSeen = Math.min(receivedAt, ctx.firstSeen ?? receivedAt, have?.receivedAt ?? Infinity)
+  const own = verdict.s === 'C' ? expiresMs(ev.ts, firstSeen, verdict.timer) : undefined
+  const until = Math.min(
+    own ?? Infinity,
+    parent?.disappearAt ?? Infinity,
+    have?.disappearAt ?? Infinity
+  )
   // An edit of a message purged here by its author goes without its body too.
   const gone = ev.t === 'edit' && !!target?.purged && target.sender === ev.a && c !== null
   const stored = gone ? redacted(wire as unknown as Wire) : (wire as unknown as Wire)
@@ -1061,12 +1092,21 @@ const insertServerRow = async (
     depth,
     effTs,
     sortKey: sortKeyOf(effTs, depth, id),
-    receivedAt,
+    receivedAt: firstSeen,
     seq,
     redacted: isRedacted,
     layer: ev.L,
     dev: ev.dev,
     dseq: ev.seq,
+  }
+  if (Number.isFinite(until)) rec.disappearAt = until
+  if (verdict.s === 'C' && verdict.copyReceipt) {
+    rec.copyReceipt = verdict.copyReceipt
+    const prior = await events.index('room_copy').get([room, rec.copyReceipt, 'fcopy'])
+    if (prior) {
+      shorten(rec, prior.disappearAt)
+      if (ev.t === 'fedit') rec.target = prior.id
+    }
   }
   if (!acl && ctx.contentRules !== undefined) rec.contentRules = ctx.contentRules
   if (acl && aseq !== undefined) rec.aseq = aseq
@@ -1088,6 +1128,47 @@ const insertServerRow = async (
   const atts = isRedacted ? [] : filesOf(ev.t, stored.c)
   if (atts.length) Object.assign(rec, withFiles(rec, atts))
   await events.put(rec)
+  // A valid reply or edit can arrive first. Clamp the two levels of references in the
+  // same transaction as the post. Never follow arbitrary chains of user-provided ids.
+  const shortened: [string, number][] = []
+  if (rec.disappearAt !== undefined && (ev.t === 'msg' || ev.t === 'fcopy')) {
+    const effects = async (post: EventRecord) => {
+      for (const e of await events.index('room_target').getAll([room, post.id])) {
+        if (e.layer !== 'c' || !shorten(e, post.disappearAt)) continue
+        shortened.push([e.id, post.disappearAt!])
+        await events.put(e)
+      }
+    }
+    await effects(rec)
+    if (rec.copyReceipt) {
+      // An edit refers to the source, so it can arrive before the receiving
+      // room has a local post id. Bound every delivery of this publication.
+      const range = IDBKeyRange.bound(
+        [room, rec.copyReceipt, ''],
+        [room, rec.copyReceipt, '\uffff']
+      )
+      for (
+        let cur = await events.index('room_copy').openCursor(range);
+        cur;
+        cur = await cur.continue()
+      ) {
+        const row = cur.value
+        if (row.id === rec.id || !shorten(row, rec.disappearAt)) continue
+        shortened.push([row.id, rec.disappearAt])
+        await events.put(row)
+        if (row.type === 'fcopy') await effects(row)
+      }
+    }
+    if (!rec.thread && ev.t === 'msg') {
+      const range = IDBKeyRange.bound([room, id, ''], [room, id, '\uffff'])
+      for (const reply of await events.index('room_thread_sort').getAll(range)) {
+        if (reply.chan !== rec.chan || !shorten(reply, rec.disappearAt)) continue
+        shortened.push([reply.id, rec.disappearAt])
+        await events.put(reply)
+        await effects(reply)
+      }
+    }
+  }
   // The search index's rows count as the room's storage. An event stored sealed gets keyed rows.
   const indexed =
     !acl && !unknown
@@ -1147,7 +1228,15 @@ const insertServerRow = async (
     { ...countOf({ layer: ev.L, ...(gone ? { purged: true } : {}) }), bytes: storedBytes }
   )
   await putRoom(moved)
-  return { status: 'new', rec, ping: null, unread: false, freed: [], thread: null }
+  return {
+    status: 'new',
+    rec,
+    ping: null,
+    unread: false,
+    freed: [],
+    thread: null,
+    ...(shortened.length ? { shortened } : {}),
+  }
 }
 
 // Applies what the ACL core lets storage drop: each event goes; an ACL event whose
@@ -1196,7 +1285,7 @@ export const dropServer = async (
     const size = storedSize(e.wire)
     bytes += size
     if (w.ev.L === 'c' && !e.purged && !e.redacted) await heldAdd(meta, room, e.sender, -size)
-    if (!e.redacted && !e.purged) freed.push(...(e.atts ?? []))
+    if ((!e.redacted && !e.purged) || e.disappearAt !== undefined) freed.push(...(e.atts ?? []))
   }
   const rec = await tx.objectStore('rooms').get(room)
   if (rec && gone.size)
@@ -1216,6 +1305,8 @@ export const dropServer = async (
   return freed
 }
 
+export type PurgeMode = 'purge' | 'evict' | 'expire'
+
 // Purges the bodies of `ids` (a stable cause, a counted self-redaction, or room
 // needed), with the edits their authors made of them: each keeps only its header, is never
 // served, and its space and files come back. `evict`: bodies that show, evicted for space.
@@ -1225,10 +1316,13 @@ export const purgeServer = async (
   room: string,
   ids: readonly string[],
   me: string,
-  evict = false,
+  mode: PurgeMode = 'purge',
   cut: IndexCut = LOCAL.search
 ) => {
-  const tx = db.transaction(['events', 'rooms', 'meta', 'search'], 'readwrite')
+  const expire = mode === 'expire'
+  const stores = ['events', 'rooms', 'meta', 'search', 'outbox'] as const
+  const files = ['blobs', 'blob_parts', 'blob_hashes'] as const
+  const tx = db.transaction(expire ? ([...stores, ...files] as const) : stores, 'readwrite')
   const events = tx.objectStore('events')
   const meta = tx.objectStore('meta')
   const form = searchForm(db, cut.exact)
@@ -1237,9 +1331,34 @@ export const purgeServer = async (
   const done: string[] = []
   const freed: string[] = []
   const mine: string[] = []
+  const unavailable = new Set<string>()
   const strip = async (r: EventRecord) => {
+    // The sealed store deliberately ignores writes of an unopened wire. Keep
+    // it out of accounting and the evaluator until the device can open it.
+    if (r.unreadable) {
+      if (expire) {
+        unavailable.add(r.id)
+        await tx.objectStore('outbox').delete(r.id)
+        freed.push(...(r.atts ?? []))
+      }
+      return
+    }
     const next: EventRecord = { ...stripped(r), purged: true }
-    if (evict) next.evicted = true
+    if (mode === 'evict') next.evicted = true
+    // Earlier eviction can keep our upload. Keep its cleanup key until its deadline,
+    // without restoring a live fileKey or allowing a redacted record to serve it.
+    if (!expire && r.disappearAt !== undefined && r.atts) next.atts = r.atts
+    if (expire) {
+      delete next.evicted
+      next.expired = true
+      await tx.objectStore('outbox').delete(r.id)
+      if (r.purged) {
+        freed.push(...(r.atts ?? []))
+        await events.put(next)
+        done.push(r.id)
+        return
+      }
+    }
     const gain = storedSize(r.wire) - storedSize(next.wire)
     saved += gain
     // A purged record isn't counted, whether or not it had its body.
@@ -1257,7 +1376,7 @@ export const purgeServer = async (
   }
   for (const id of ids) {
     const r = await events.get(id)
-    if (!r || r.room !== room || r.layer !== 'c' || r.purged) continue
+    if (!r || r.room !== room || r.layer !== 'c' || r.expired || (r.purged && !expire)) continue
     await strip(r)
     for (const x of await events.index('room_target').getAll([room, id]))
       if (x.type === 'edit' && x.layer === 'c' && !x.purged && x.sender === r.sender) await strip(x)
@@ -1267,8 +1386,18 @@ export const purgeServer = async (
     await tx
       .objectStore('rooms')
       .put(await moveCounts(meta, { ...rec, full: false }, { n: -counted, bytes: -saved }))
+  const removed: string[] = []
+  if (expire) {
+    for (const h of new Set([...freed, ...mine])) {
+      if ((await tx.objectStore('blobs').get(h))?.pic?.length) continue
+      const held = await events.index('att').getAll(h)
+      if (held.some(r => !r.redacted && !r.purged && !unavailable.has(r.id))) continue
+      await deleteFile(tx, h)
+      removed.push(h)
+    }
+  }
   await tx.done
-  return { done, freed, mine }
+  return { done, freed, mine, removed }
 }
 
 // A purged body fetched again: the same id, so the same core, and its content
@@ -1285,7 +1414,7 @@ export const restoreBody = async (
   const events = tx.objectStore('events')
   const meta = tx.objectStore('meta')
   const r = await events.get(id)
-  if (!r || r.room !== room || !r.purged || wire.c === null) {
+  if (!r || r.room !== room || !r.purged || expired(r, now) || wire.c === null) {
     await tx.done
     return null
   }

@@ -48,7 +48,10 @@ async fn quote_of(
     reply: i64,
     mention: bool,
 ) -> Result<Option<Quoted>, ApiError> {
-    let row = sqlx::query("SELECT author, thread_root_id FROM messages WHERE id = $1 AND channel_id = $2 AND kind IN ('user', 'poll')")
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT author, thread_root_id FROM messages m WHERE m.id = $1 AND m.channel_id = $2 AND m.kind IN ('user', 'poll') AND {}",
+        crate::db::LIVE_MESSAGE
+    )))
         .bind(reply)
         .bind(channel)
         .fetch_optional(&state.db)

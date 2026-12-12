@@ -217,13 +217,19 @@ pub(crate) async fn delete(conn: &mut sqlx::AnyConnection, id: &str) -> sqlx::Re
     Ok(())
 }
 
-/// Locks the file's row until the transaction ends (Postgres).
-pub(crate) async fn lock(conn: &mut sqlx::AnyConnection, id: &str) -> sqlx::Result<()> {
-    sqlx::query("SELECT 1 FROM media WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
+/// Lock before counting uses. An upload already bound to a disappearing
+/// original can never become the source of an independent copy.
+pub(crate) async fn lock_forward(
+    conn: &mut sqlx::AnyConnection,
+    sqlite: bool,
+    id: &str,
+) -> sqlx::Result<Option<Option<String>>> {
+    let sql = if sqlite {
+        "SELECT uploader FROM media WHERE id = $1 AND disappear_at IS NULL"
+    } else {
+        "SELECT uploader FROM media WHERE id = $1 AND disappear_at IS NULL FOR UPDATE"
+    };
+    sqlx::query_scalar(sql).bind(id).fetch_optional(conn).await
 }
 
 /// How many messages show the file, counted up to `max`, and how many of them `sender` wrote,
@@ -256,7 +262,7 @@ pub(crate) async fn carriers(db: &Db, id: &str, limit: i64) -> sqlx::Result<Vec<
 
 /// Who uploaded the file: `None` when there is no such file.
 pub(crate) async fn uploader(db: &Db, id: &str) -> sqlx::Result<Option<Option<String>>> {
-    sqlx::query("SELECT uploader FROM media WHERE id = $1")
+    sqlx::query("SELECT uploader FROM media WHERE id = $1 AND disappear_at IS NULL")
         .bind(id)
         .fetch_optional(db)
         .await?
@@ -276,7 +282,7 @@ pub(crate) async fn chunk(db: &Db, id: &str, seq: i64) -> sqlx::Result<Option<An
 /// The file's name, type, size, whether its bytes sit in its row, its chunks, and its seal.
 pub(crate) async fn facts(db: &Db, id: &str) -> sqlx::Result<Option<AnyRow>> {
     sqlx::query(
-        "SELECT filename, mime, size, CAST(CASE WHEN data IS NULL THEN 0 ELSE 1 END AS BIGINT), (SELECT COUNT(*) FROM media_chunks mc WHERE mc.media_id = media.id), seal_key, name_sealed FROM media WHERE id = $1",
+        "SELECT filename, mime, size, CAST(CASE WHEN data IS NULL THEN 0 ELSE 1 END AS BIGINT), (SELECT COUNT(*) FROM media_chunks mc WHERE mc.media_id = media.id), seal_key, name_sealed, disappear_at FROM media WHERE id = $1 AND (disappear_at IS NULL OR disappear_at > (SELECT instant FROM message_clock))",
     )
     .bind(id)
     .fetch_optional(db)
@@ -295,38 +301,33 @@ pub(crate) async fn inline(db: &Db, id: &str) -> sqlx::Result<Vec<u8>> {
         .unwrap_or_default())
 }
 
-/// Up to `limit` files past their time at `at`: `default_ttl` seconds after their upload, or
-/// their own time. A file a scheduled message carries while it waits or is sent stays.
+/// Up to `limit` files due for removal. A message deadline overrides a server's
+/// unlimited upload retention. The disjoint arms use their respective time indexes.
 pub(crate) async fn expired(
     conn: &mut sqlx::AnyConnection,
     at: i64,
     default_ttl: i64,
     limit: i64,
 ) -> sqlx::Result<Vec<String>> {
-    let mut ids = Vec::new();
-    for (sql, by) in [
-        (
-            "SELECT id FROM media WHERE ttl IS NULL AND uploaded_at <= $1 AND NOT EXISTS (SELECT 1 FROM scheduled_messages s WHERE s.media_id = media.id AND s.status IN ('waiting', 'sending')) LIMIT $2",
-            at - default_ttl,
-        ),
-        (
-            "SELECT id FROM media WHERE ttl > 0 AND (uploaded_at + ttl) <= $1 AND NOT EXISTS (SELECT 1 FROM scheduled_messages s WHERE s.media_id = media.id AND s.status IN ('waiting', 'sending')) LIMIT $2",
-            at,
-        ),
-    ] {
-        let rows = sqlx::query(sql)
-            .bind(by)
-            .bind(limit - ids.len() as i64)
-            .fetch_all(&mut *conn)
-            .await?;
-        for r in &rows {
-            ids.push(r.try_get::<String, _>(0)?);
-        }
-        if ids.len() as i64 >= limit {
-            break;
-        }
-    }
-    Ok(ids)
+    sqlx::query_scalar(
+        "SELECT id FROM media WHERE disappear_at <= $1
+         UNION ALL
+         SELECT id FROM media WHERE ttl IS NULL AND uploaded_at <= $2
+           AND (disappear_at IS NULL OR disappear_at > $1)
+           AND NOT EXISTS (SELECT 1 FROM scheduled_messages s
+               WHERE s.media_id = media.id AND s.status IN ('waiting', 'sending'))
+         UNION ALL
+         SELECT id FROM media WHERE ttl > 0 AND uploaded_at + ttl <= $1
+           AND (disappear_at IS NULL OR disappear_at > $1)
+           AND NOT EXISTS (SELECT 1 FROM scheduled_messages s
+               WHERE s.media_id = media.id AND s.status IN ('waiting', 'sending'))
+         LIMIT $3",
+    )
+    .bind(at)
+    .bind(at.saturating_sub(default_ttl))
+    .bind(limit)
+    .fetch_all(conn)
+    .await
 }
 
 /// Removes the stored files `ids` and takes them off the messages that show them: the id,

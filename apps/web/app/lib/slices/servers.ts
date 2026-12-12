@@ -461,6 +461,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     server: string
     updates: Map<number, ServerDetail['channels'][number]>
     roles: Map<number, Role>
+    mine?: number[]
     places: RolePlaces | null
   }>()
   const responseEpoch = new WeakMap<ServerDetail, number>()
@@ -468,6 +469,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     const epoch = get().channelLabelEpoch
     const read = {
       server: name,
+      mine: undefined as number[] | undefined,
       updates: new Map<number, ServerDetail['channels'][number]>(),
       roles: new Map<number, Role>(),
       places: null as RolePlaces | null,
@@ -486,7 +488,11 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
             }),
           }
         : detail
-      const merged = withRoleEvents(channels, read.roles, read.places)
+      const merged = withRoleEvents(
+        read.mine ? { ...channels, my_role_ids: read.mine } : channels,
+        read.roles,
+        read.places
+      )
       responseEpoch.set(merged, epoch)
       return merged
     } catch (e) {
@@ -953,6 +959,11 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     })
   }
 
+  const onRoleChange = (server: string, role: Role) => {
+    for (const read of reading) if (read.server === server) read.roles.set(role.id, role)
+    patchServer(server, d => ({ ...d, roles: withRole(d.roles, role) }))
+  }
+
   const onChannelChange = (
     ev: Extract<WsEvent, { type: 'channel_renamed' | 'channel_updated' }>
   ) => {
@@ -1121,6 +1132,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     | 'setChannelTextOnly'
     | 'setChannelTopic'
     | 'setVoiceUserLimit'
+    | 'setMessageTimer'
     | 'deleteChannel'
     | 'kickMember'
     | 'timeoutMember'
@@ -1339,6 +1351,25 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
           channels: withChannel(d.channels, channel),
         }))
         return null
+      } catch (e) {
+        return errorText(e)
+      }
+    },
+    setMessageTimer: async (server, kind, id, seconds) => {
+      try {
+        // Check the echo. An older server may silently ignore a new PATCH field.
+        const patch = { disappear_seconds: seconds }
+        let saved
+        if (kind === 'channel') {
+          const channel = await live(api.updateChannel(id, patch))
+          onChannelChange({ type: 'channel_updated', server, channel })
+          saved = channel.disappear_seconds
+        } else {
+          const role = await live(api.updateRole(server, id, patch))
+          onRoleChange(server, role)
+          saved = role.disappear_seconds
+        }
+        return (saved ?? 0) === seconds ? null : 'This server could not save the message timer.'
       } catch (e) {
         return errorText(e)
       }
@@ -1981,10 +2012,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       if (get().hoisted[ev.server]) get().clearGroups(ev.server)
       refreshMemberInfo(ev.server)
     },
-    role_updated: ev => {
-      for (const read of reading) if (read.server === ev.server) read.roles.set(ev.role.id, ev.role)
-      patchServer(ev.server, d => ({ ...d, roles: withRole(d.roles, ev.role) }))
-    },
+    role_updated: ev => onRoleChange(ev.server, ev.role),
     roles_reordered: ev => {
       for (const read of reading)
         if (read.server === ev.server && ev.version > (read.places?.version ?? -1)) read.places = ev
@@ -2001,7 +2029,11 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     member_roles_changed: ev => {
       const { me, servers } = get()
       const self = me?.username === ev.username
-      if (self) dropLinkCards()
+      if (self) {
+        dropLinkCards()
+        for (const read of reading) if (read.server === ev.server) read.mine = ev.role_ids
+        patchServer(ev.server, d => ({ ...d, my_role_ids: ev.role_ids }))
+      }
       noteRoles(ev.server, ev.username, ev.role_ids)
       const roles = (m: Member) => ({ ...m, role_ids: ev.role_ids })
       patchMembers(ev.server, list => mapWhere(list, m => m.username === ev.username, roles))

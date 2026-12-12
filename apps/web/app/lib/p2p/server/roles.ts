@@ -1,3 +1,5 @@
+import { validTimerSetting } from '../../message_timer'
+import { stopTimers } from './disappear'
 import { sealNow } from './seals'
 import {
   adminRules,
@@ -69,6 +71,7 @@ export interface RoleMetaPatch {
   hoist?: boolean
   tint?: boolean
   ment?: boolean
+  disappear_seconds?: number
   dpos?: number | null
 }
 
@@ -91,6 +94,9 @@ export const roleMetaContent = (
   return {
     ...(r.extra ?? {}),
     role,
+    ...(patch.disappear_seconds !== undefined
+      ? { disappear_seconds: patch.disappear_seconds }
+      : {}),
     ...(patch.ment !== undefined || r.ment !== undefined ? { ment: patch.ment ?? r.ment } : {}),
     ...(name ? { name } : {}),
     ...(typeof color === 'number' ? { color } : {}),
@@ -105,6 +111,8 @@ export async function editRole(cx: ServerCtx, room: string, role: string, patch:
     const s = cx.sumOf(room)
     const r = s.roles[role]
     if (!r || !managesRoleOf(s, cx.me, role)) throw new ServerError(CANT_TEXT)
+    if (patch.disappear_seconds !== undefined && !validTimerSetting(patch.disappear_seconds))
+      throw new ServerError('Choose a message timer from the list')
     if (patch.ment && !r.ment && !(permsOf(s, cx.me) & P.MentionEveryone))
       throw new ServerError('Needs the Mention everyone and roles permission')
     return roleMetaContent(role, r, patch, cx.local.server.roleNameMax)
@@ -356,6 +364,8 @@ export async function forget(cx: ServerCtx, room: string) {
   await tx.objectStore('rooms').delete(room)
   await tx.done
   cx.rooms.delete(room)
+  const rt = cx.rt(room)
+  if (rt) stopTimers(cx, rt)
   cx.rts.delete(room)
   cx.host.drop(room)
   // Downloaded files no other message here carries go too; files we sent stay.

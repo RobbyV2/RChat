@@ -54,6 +54,13 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        name: "idx_media_disappear",
+        table: "media",
+        body: "ON media(disappear_at) WHERE disappear_at IS NOT NULL",
+        replaces: &[],
+        extensions: &[],
+    },
+    OnlineIndex {
         name: "idx_media_plain_object",
         table: "media",
         body: "ON media(plain_object, id) WHERE plain_object IS NOT NULL",

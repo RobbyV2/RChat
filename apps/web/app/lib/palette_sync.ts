@@ -82,6 +82,9 @@ export const messageDoc = (
   server: string | null
 ): IndexDoc | null => {
   if ((m.kind !== 'user' && m.kind !== 'poll') || m.id <= 0) return null
+  // Channel search already reads live rows. A saved palette document would outlive
+  // its deadline. Encrypted DMs have their own in-memory index, dropped with the keys.
+  if (!m.e2ee && m.expires_at != null) return null
   const sealed = m.e2ee ? sealedSearchText(s, m) : m.content
   if (sealed === null) return null
   // Spoiler text is never indexed, so a search can't confirm what a spoiler hides.

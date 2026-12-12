@@ -779,7 +779,7 @@ export function createAccountPart(
       })
       sv.onArrive(a => {
         if (state.servers !== sv) return
-        if (a.ping || a.groups) {
+        if (a.rec.disappearAt === undefined && (a.ping || a.groups)) {
           pl.committed()
           if (a.ping) owner.mailbox.peer(scope.localId, a.rec.id)
         }

@@ -1,3 +1,5 @@
+import { postTimer, isTimer } from '../message_timer'
+import { copyReceipt } from './disappear'
 import { postMark, type RoomHook } from './hooks'
 import type { FollowStamp } from './follow_records'
 import { copyClaim, editClaim } from './follow_proof'
@@ -100,8 +102,8 @@ export const MAX_PARENTS = AGREED.ap
 // The version of the evaluator and of the records it stores: a record or cache of
 // another version is not read; its events are admitted again. A header's record (its event can't
 // be admitted again) is read from these versions too: its admission fields never changed.
-export const IMPL = 3
-const HEADER_IMPLS: readonly number[] = [2, 3]
+export const IMPL = 4
+const HEADER_IMPLS: readonly number[] = [2, 3, 4]
 
 // The persisted admission record of an ACL event: its Rec without St(e), and St(e) as a delta
 // against the recorded state of one of its parents (`b`), so a cold start admits nothing again.
@@ -148,7 +150,7 @@ export interface AclItem {
 // the record isn't stored and the refusal isn't final; verification decides it again.
 export type Received =
   | { s: 'A'; rec: PackedRec; aseq: number; prov?: true }
-  | { s: 'C' }
+  | { s: 'C'; timer?: number; copyReceipt?: string }
   | { s: 'H' }
   | { s: 'R'; why: string; prov?: true }
   | { s: 'M'; why: string }
@@ -258,6 +260,13 @@ export const trimContent = (m: ContentEv): ContentEv => {
   return parts.length ? { ...m, c: t, parts } : { ...m, c: t }
 }
 
+// A follow edit points to a signed original in a different room. It inherits
+// the deadline of its local delivery, regardless of their order of arrival.
+function receiptOf(m: ContentEv) {
+  const original = m.copy?.original ?? m.followEdit?.original
+  return original && typeof m.c?.f === 'string' ? copyReceipt(m.c.f, original) : undefined
+}
+
 const isStrs = (x: unknown) => Array.isArray(x) && x.every(v => typeof v === 'string')
 const isDelta = (x: unknown) =>
   x === undefined || (Array.isArray(x) && x.length === 2 && isStrs(x[0]) && isStrs(x[1]))
@@ -352,6 +361,9 @@ export type WireCheck =
   { ok: true; id: string; wire: CheckedWire2 } | { ok: false; later: boolean; id: string | null }
 
 export interface Restored {
+  // Timers derived from signed parents for imported or older records.
+  timers?: [string, number][]
+  receipts?: [string, string][]
   fresh: Fresh[]
   refused: string[]
   // A recorded state that didn't match its evaluation: every event was admitted again.
@@ -554,6 +566,29 @@ export class AclRoom {
     }
     this.changed()
     if (adopted) this.storedAt = this.evals
+    // A server import is untrusted. Even a message with no exp field must get the
+    // timer from its signed position. Most runs of messages have identical parents.
+    const timed =
+      this.r.unknownRules === undefined &&
+      evs.some(
+        ({ e }) => (e.t === 'channel' || e.t === 'role_meta') && isTimer(e.c.disappear_seconds)
+      )
+    let previous: readonly string[] = []
+    let at: EvalResult | undefined
+    for (const m of this.contents.values()) {
+      if (m.t === 'fcopy' || m.t === 'fedit') {
+        const receipt = receiptOf(m)
+        if (receipt) (out.receipts ??= []).push([m.id, receipt])
+      }
+      if (!timed || (m.t !== 'msg' && m.t !== 'fcopy')) continue
+      if (!at || previous.length !== m.ap.length || m.ap.some((p, i) => p !== previous[i])) {
+        if (!m.ap.every(p => this.r.indexed(p))) continue
+        at = this.r.acl.contentStateOf(m.ap)
+        previous = m.ap
+      }
+      const timer = this.messageTimer(m, at)
+      if (timer) (out.timers ??= []).push([m.id, timer])
+    }
     return { ...out, adopted }
   }
 
@@ -1037,23 +1072,38 @@ export class AclRoom {
     return out.s === 'R' ? { ...out, prov: true } : out
   }
 
+  private messageTimer(m: ContentEv, at: EvalResult) {
+    if ((m.t !== 'msg' && m.t !== 'fcopy') || typeof m.c?.ch !== 'string') return 0
+    const F = at.facts
+    return postTimer(
+      F.channels.get(m.c.ch)?.disappear_seconds,
+      F.holds.get(m.a) ?? [],
+      id => F.roleMeta.get(id)?.disappear_seconds
+    )
+  }
+
   private contentOut(id: string, w: CheckedWire2, now: number): Received {
     if (this.r.unknownRules !== undefined) return { s: 'U', rules: this.r.unknownRules }
     const m = contentEvOf(id, w)
     const known = this.contents.has(id)
-    if (known && !this.bodiless.has(id)) return { s: 'C' }
     const missing = m.ap.filter(p => !this.r.indexed(p))
     if (missing.some(p => this.r.status.get(p)?.s === 'R')) return { s: 'R', why: 'parent' }
     if (missing.length) return { s: 'P', missing }
     const ix = this.r.acl.ix
-    const d = decideContent(m, pastOf(ix, m.ap), this.r.acl.contentStateOf(m.ap))
+    const at = this.r.acl.contentStateOf(m.ap)
+    const d = decideContent(m, pastOf(ix, m.ap), at)
     if (!d.ok) return { s: 'R', why: d.why }
     if (m.ts > now + this.r.local.acl.holdMs) return { s: 'H' }
-    if (known) return { s: 'C' }
-    this.noteContent(trimContent(m))
+    const timer = this.messageTimer(m, at)
+    const admitted: Extract<Received, { s: 'C' }> = timer ? { s: 'C', timer } : { s: 'C' }
+    const trimmed = trimContent(m)
+    const receipt = receiptOf(trimmed)
+    if (receipt) admitted.copyReceipt = receipt
+    if (known) return admitted
+    this.noteContent(trimmed)
     this.cv?.add(this.contents.get(id)!)
     this.dirty.add(m.dev)
-    return { s: 'C' }
+    return admitted
   }
 
   private noteContent(m: ContentEv) {

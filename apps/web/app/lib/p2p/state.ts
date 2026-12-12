@@ -1,3 +1,4 @@
+import { isTimer } from '../message_timer'
 import { validVoiceLimit } from '../voice_capacity'
 import { bytesOf } from './canonical'
 import { bit, fromWire, hasBit, mayAdmin, outranks as above, type Actor } from '../perms'
@@ -60,6 +61,7 @@ export interface ChannelContent {
   restrict_send?: true
   // Slow mode, in seconds.
   slow?: number
+  disappear_seconds?: number
   // People in a voice channel. An omitted limit is unlimited.
   userLimit?: number
 }
@@ -93,6 +95,7 @@ const CHANNEL_FIELDS = [
   'slow',
   'userLimit',
 ]
+// The timer is an independent register. Reordering or renaming a channel must never vote on it.
 export const knownChannel = (c: object) => pick(c as Record<string, unknown>, CHANNEL_FIELDS)
 
 export const knownSettings = (x: object) => {
@@ -236,6 +239,7 @@ export const channelsOf = (s: Summary, lim: Pick<DisplayLimits, 'name' | 'topic'
     if (c.sensitive === true) ch.sensitive = true
     if (c.restrict_view === true) ch.restrict_view = true
     if (c.restrict_send === true) ch.restrict_send = true
+    if (isTimer(c.disappear_seconds)) ch.disappear_seconds = c.disappear_seconds
     const slow = int(c.slow)
     if (slow !== null && slow > 0) ch.slow = slow
     if (kind === 'voice' && validVoiceLimit(c.userLimit) && c.userLimit > 0)

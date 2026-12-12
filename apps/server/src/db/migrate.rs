@@ -19,6 +19,9 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "channels",
         "kind TEXT NOT NULL DEFAULT 'text' CHECK(kind IN ('text','voice'))",
     ),
+    ("channels", "disappear_seconds {INT} NOT NULL DEFAULT 0"),
+    ("roles", "disappear_seconds {INT} NOT NULL DEFAULT 0"),
+    ("media", "disappear_at {INT}"),
     ("channels", "slowmode_seconds {INT} NOT NULL DEFAULT 0"),
     ("channels", "user_limit {INT} NOT NULL DEFAULT 0"),
     ("channels", "member_posts {INT} NOT NULL DEFAULT 1"),
@@ -467,7 +470,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 118: the roles given back when members rejoin (`servers.role_memory_by`, `role_memory`).
 /// 119: tickets (`tickets`).
 /// 120: reminders (`reminders`).
-pub const SCHEMA_VERSION: i64 = 120;
+/// 121: disappearing messages by channel and sender role, and deadlines on their uploads.
+pub const SCHEMA_VERSION: i64 = 121;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -855,6 +859,20 @@ pub(super) async fn init_schema(
         sqlx::query(stmt).execute(&mut *conn).await?;
     }
     let added = reconcile_columns(conn, is_sqlite).await?;
+    // Give both dialects the same statement-time clock for reads, including replicas.
+    if is_sqlite {
+        sqlx::query("CREATE VIEW IF NOT EXISTS message_clock AS SELECT unixepoch() AS instant")
+            .execute(&mut *conn)
+            .await?;
+    } else if sqlx::query("SELECT 1 WHERE to_regclass('message_clock') IS NULL")
+        .fetch_optional(&mut *conn)
+        .await?
+        .is_some()
+    {
+        sqlx::query("CREATE VIEW message_clock AS SELECT CAST(floor(extract(epoch FROM statement_timestamp())) AS BIGINT) AS instant")
+            .execute(&mut *conn)
+            .await?;
+    }
     create_indexes(
         conn,
         is_sqlite,

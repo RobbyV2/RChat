@@ -13,6 +13,7 @@ import { errorText } from '../slices/ctx'
 import { TOPIC_MAX } from '../topic'
 import { Perm, hasPerm, type ServerDetail } from '../types'
 import { voiceLimitProblem } from '../voice_capacity'
+import { hostedTimer, managedTimer, peerTimer, type SaveTimer } from './timer'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
 
@@ -25,6 +26,7 @@ export interface ChannelRow {
   private: boolean
   // Slow mode, in seconds; 0 for none.
   slow: number
+  disappearSeconds: number
   // Voice connections allowed by this channel; 0 is unlimited.
   userLimit: number
   memberPosts: boolean | null
@@ -79,6 +81,7 @@ export interface ChannelSettings {
   setSensitive: (key: string, on: boolean) => void
   setTextOnly: (key: string, on: boolean) => void
   setSlowmode: (key: string, seconds: number, checked?: boolean) => Promise<void>
+  setTimer: SaveTimer
   setUserLimit: (key: string, limit: number) => Promise<string | null>
   // Asks, then deletes.
   remove: (key: string) => void
@@ -110,6 +113,15 @@ const failed = (change: Promise<unknown>) =>
     () => null,
     (e: unknown) => errorText(e)
   )
+
+const setChannelTimer = (read: () => ChannelSettingsState, save: SaveTimer) =>
+  managedTimer(key => {
+    const state = read()
+    if (!state.canManage) return 'You need Manage channels to change the message timer.'
+    return state.rows.some(row => row.key === key && row.kind === 'text')
+      ? null
+      : 'Choose a text channel.'
+  }, save)
 
 const setVoiceLimit =
   (
@@ -189,6 +201,7 @@ export const hostedChannelSettings = (
             topic: c.topic ?? '',
             private: !!c.restrict_view,
             slow: c.slowmode_seconds ?? 0,
+            disappearSeconds: c.disappear_seconds ?? 0,
             userLimit: c.user_limit ?? 0,
             memberPosts: c.kind === 'text' ? (c.member_posts ?? null) : null,
             announcement: c.kind === 'text' ? (c.announcement ?? null) : null,
@@ -230,6 +243,7 @@ export const hostedChannelSettings = (
       void store.getState().setChannelTextOnly(server, Number(key), on).then(done),
     setSlowmode: (key, seconds, checked) =>
       told(store.getState().setSlowmode(Number(key), seconds, checked)),
+    setTimer: setChannelTimer(get, hostedTimer(account, server, 'channel', done)),
     setUserLimit: setVoiceLimit(get, (key, limit) =>
       told(store.getState().setVoiceUserLimit(server, Number(key), limit))
     ),
@@ -297,6 +311,7 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
             topic: c.topic ?? '',
             private: !!c.restrict_view,
             slow: c.slow ?? 0,
+            disappearSeconds: c.disappear_seconds ?? 0,
             userLimit: c.userLimit ?? 0,
             memberPosts: c.kind === 'text' ? c.memberPosts !== false : null,
             announcement: c.kind === 'text' ? c.announcement === true : null,
@@ -349,6 +364,7 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
     setTextOnly: (key, on) => void p2pServer.editChannel(room, key, { text_only: on }),
     setSlowmode: async (key, seconds, checked) =>
       void (await p2pServer.editChannel(room, key, { slow: seconds }, checked)),
+    setTimer: setChannelTimer(get, peerTimer(app, room, 'channel')),
     setUserLimit: setVoiceLimit(get, (key, limit) =>
       failed(p2pServer.editChannel(room, key, { userLimit: limit }, true))
     ),

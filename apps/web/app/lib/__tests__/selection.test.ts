@@ -634,6 +634,15 @@ describe('selection store', () => {
     expect(bodies.at(-1)).toEqual({ scope: 'c1', all: true, except: [], before: 10, author: 'bob' })
   })
 
+  test('an export never archives a disappearing post, even while it is visible', async () => {
+    const m = by(20, 'bob', { expires_at: 4_000_000_000 })
+    useStore.setState({ messages: { c1: [m] } })
+    st().startSelection('c1')
+    st().toggleSelect('c1', m)
+    await st().exportSelection('json')
+    expect(st().toast?.text).toBe('Disappearing messages are left out of exports.')
+  })
+
   test('exports wait and try again when rate limited', async () => {
     exportBackoff.ms = 0
     let limited = 1

@@ -453,7 +453,7 @@ async fn resolve_once(
 
 async fn live_server(db: &Db, message_id: i64) -> sqlx::Result<Option<Option<String>>> {
     sqlx::query(
-        "SELECT c.server FROM messages m LEFT JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND m.no_previews = 0 AND m.embeds_hidden = 0 AND COALESCE(c.text_only, 0) = 0",
+        "SELECT c.server FROM messages m LEFT JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND m.expires_at IS NULL AND m.no_previews = 0 AND m.embeds_hidden = 0 AND COALESCE(c.text_only, 0) = 0",
     )
     .bind(message_id)
     .fetch_optional(db)

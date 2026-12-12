@@ -1,4 +1,6 @@
 import { hkdf } from '../crypto/kdf'
+import { mayKeepCopy } from './disappear'
+import { isShortId } from './state'
 import { isRecord } from '../bytes'
 import { argon2id } from '../crypto/kdf'
 import { ready } from '../crypto/load'
@@ -42,6 +44,7 @@ import {
   SERVER_TOTAL,
   SERVER_TOTAL_BYTES,
   storedSize,
+  stripped,
   TOTAL,
   TOTAL_BYTES,
   type InsertTx,
@@ -103,9 +106,30 @@ export const EXCLUDED: ReadonlySet<string> = new Set([
   'reports',
 ])
 
-// Bytes of the complete files stored here (sent and downloaded).
-export const filesSize = async (db: P2pDatabase) =>
-  (await db.getAll('blobs')).reduce((n, r) => n + (r.done ? r.size : 0), 0)
+// The estimate and the encrypted export must use exactly the same set of files.
+async function exportFiles(db: P2pDatabase) {
+  const files: BlobRecord[] = []
+  // Observe the references and their files together. A concurrent expiry
+  // must not make yesterday's timed upload look like an unattached file.
+  const tx = db.transaction(['blobs', 'events'])
+  const events = tx.objectStore('events')
+  const get = (id: string) => events.get(id)
+  for (const rec of await tx.objectStore('blobs').getAll()) {
+    if (!rec.done) continue
+    const refs = await events.index('att').getAll(rec.h)
+    let keep = !refs.length || !!rec.pic?.length
+    for (const r of refs) {
+      if (keep) break
+      if (!r.redacted && !r.purged) keep = r.layer !== 'c' || (await mayKeepCopy(r, get))
+    }
+    if (keep) files.push(rec)
+  }
+  await tx.done
+  return files
+}
+
+const totalBytes = (files: BlobRecord[]) => files.reduce((n, r) => n + r.size, 0)
+export const filesSize = async (db: P2pDatabase) => totalBytes(await exportFiles(db))
 
 // limits.ts `transfer` (the passphrase's KDF, the shortest passphrase, what a dump may inflate
 // to, the imports remembered, header sizes and the largest file an import takes), with `contacts`
@@ -545,6 +569,28 @@ export const dumpBytes = async (
   opts: { id?: string } = {}
 ): Promise<Uint8Array> => {
   const stores = await readStores(db)
+  // A device transfer is a durable copy. Retain the chain links, never transfer a
+  // disappearing body, even when the export happens before it is due.
+  const omitted = new Set<string>()
+  const events = stores.get('events') ?? []
+  const byId = new Map(
+    events.map(({ value }) => {
+      const r = value as EventRecord
+      return [r.id, r] as const
+    })
+  )
+  const get = async (id: string) => byId.get(id)
+  for (const row of events) {
+    const e = row.value as EventRecord
+    if (e.layer !== 'c' || (await mayKeepCopy(e, get))) continue
+    omitted.add(e.id)
+    row.value = { ...stripped(e), purged: true, expired: true }
+  }
+  if (omitted.size)
+    stores.set(
+      'outbox',
+      (stores.get('outbox') ?? []).filter(r => !omitted.has((r.value as OutboxRecord).id))
+    )
   const self = stores.get('self')?.[0]?.value as SelfRecord | undefined
   if (!self) throw new TransferError('No P2P identity here')
   if (self.moved || !hasSecrets(self)) throw new TransferError(MOVED_EXPORT)
@@ -663,7 +709,24 @@ const cleanEvent = (e: EventRecord): EventRecord => {
   const out = withFiles(e, atts)
   const marks = serverMarks(e)
   for (const k of ['chan', 'layer', 'dev', 'dseq', 'aseq', 'acl', 'imp'] as const) delete out[k]
-  if (v2) Object.assign(out, marks)
+  if (v2) {
+    Object.assign(out, marks)
+    const { ev, c } = serverWire(out)
+    if (ev.L === 'c') {
+      if (!Number.isSafeInteger(out.disappearAt)) delete out.disappearAt
+      // Only a stripped delivery can retain an exported receipt. The evaluator
+      // reconstructs every intact delivery and edit from the signed original.
+      if (c || ev.t !== 'fcopy' || !out.expired || !isEventId(out.copyReceipt))
+        delete out.copyReceipt
+      if (c) {
+        delete out.expired
+        delete out.target
+        delete out.thread
+        if (typeof c.target === 'string') out.target = c.target
+        if (ev.t === 'msg' && isEventId(c.thread)) out.thread = c.thread
+      }
+    }
+  }
   return out
 }
 
@@ -680,7 +743,11 @@ const serverMarks = (e: EventRecord): Marks => {
   out.dev = w.ev.dev
   out.dseq = w.ev.seq
   const ch = (w.c as { ch?: unknown } | null)?.ch
-  if (out.layer === 'c' && typeof ch === 'string') out.chan = ch
+  if (out.layer === 'c') {
+    if (typeof ch === 'string') out.chan = ch
+    // A timed copy's header keeps its deduplication receipt in the channel index.
+    else if (!w.c && e.expired === true && isShortId(e.chan)) out.chan = e.chan
+  }
   if (out.layer === 'a' && Number.isSafeInteger(e.aseq) && isRecord(e.acl)) {
     out.aseq = e.aseq
     out.acl = e.acl
@@ -1382,14 +1449,14 @@ export const writeFiles = async (
   write: (part: Uint8Array) => Promise<void>,
   progress?: (done: number, total: number) => void
 ) => {
-  const total = await filesSize(db)
+  const files = await exportFiles(db)
+  const total = totalBytes(files)
   let done = 0
   let n = 0
   const frame = async (kind: number, body: Uint8Array, last = false) =>
     write(await sealFilesFrame(fk, n++, kind, body, last))
   await write(utf8(`${FILES_MAGIC}${JSON.stringify({ v: 1, id: fk.id, salt: fk.salt })}\n`))
-  const keys = await db.getAllKeys('blobs')
-  for (const h of keys) {
+  for (const { h } of files) {
     const rec = await db.get('blobs', h)
     if (!rec?.done) continue
     const meta = {

@@ -48,14 +48,8 @@ import { relayOnly } from '../lib/ice'
 import { ownTurn } from '../lib/relays'
 import { localOrigins, remoteAllowed } from '../lib/instances'
 import { mentionCandidates, splitKnownMentions } from '../lib/mentions'
-import {
-  CANCELED,
-  expiryDelay,
-  headOf,
-  unexpired,
-  type Download as Fetched,
-  type Preview,
-} from '../lib/p2p'
+import { CANCELED, headOf, unexpired, type Download as Fetched, type Preview } from '../lib/p2p'
+import { onDeadline } from '../lib/deadline_list'
 import { sharing } from '../lib/platform'
 import {
   audioHint,
@@ -628,12 +622,16 @@ export function P2pFile({
   const ctl = useRef<{ stop: AbortController; save: boolean } | null>(null)
 
   const [, tick] = useState(0)
-  useEffect(() => {
-    const wait = expiryDelay(expires_at, time().now())
-    if (wait === null) return
-    const t = time().after(wait, () => tick(n => n + 1))
-    return () => t()
-  }, [expires_at])
+  useEffect(
+    () =>
+      onDeadline(account.time, expires_at, () => {
+        ctl.current?.stop.abort()
+        account.textPreviews.forget(id)
+        p2p.forgetMessage(messageId)
+        tick(n => n + 1)
+      }),
+    [account, expires_at, id, messageId, p2p]
+  )
 
   useEffect(
     () => () => {
@@ -642,7 +640,8 @@ export function P2pFile({
     []
   )
 
-  const live = unexpired(expires_at, Math.floor(time().now() / 1000))
+  const available = () => unexpired(expires_at, Math.floor(account.time.now() / 1000))
+  const live = available()
   const own = me !== null && hoster === me.username
   const localFile = live && own ? p2p.file(id) : null
   const hosted = live && avail?.online === true && avail.ids.includes(id)
@@ -688,6 +687,7 @@ export function P2pFile({
       sha256,
       hoster,
       messageId,
+      expiresAt: expires_at,
       audio,
       signal,
       onProgress: (got, total) => setProgress({ got, total }),
@@ -695,7 +695,7 @@ export function P2pFile({
   }
 
   const run = (save: boolean) => {
-    if (ctl.current) return
+    if (ctl.current || !available()) return
     const c = new AbortController()
     const job = { stop: c, save }
     ctl.current = job
@@ -704,11 +704,11 @@ export function P2pFile({
     const at = sessionMark()
     fetchFile(c.signal)
       .then(async got => {
-        if (at !== sessionMark()) return
+        if (at !== sessionMark() || c.signal.aborted || !available()) return
         if (canText && !save) {
           const file = await blobText(got.blob)
-          if (at !== sessionMark()) return
-          account.textPreviews.keep(key, file && { ...file, verified: got.verified })
+          if (at !== sessionMark() || c.signal.aborted || !available()) return
+          account.textPreviews.keep(key, file && { ...file, verified: got.verified }, id)
           setText(file && { ...file, verified: got.verified })
         }
         const kind = kindOf(got.type)
@@ -800,7 +800,7 @@ export function P2pFile({
     />
   )
 
-  if (text !== null && lang !== null) {
+  if (live && text !== null && lang !== null) {
     return (
       <CodePreview
         filename={filename}
@@ -839,7 +839,7 @@ export function P2pFile({
     <p className="msg-part-loose text-xs text-error">{failed}</p>
   )
 
-  if (shown?.kind === 'audio') {
+  if (live && shown?.kind === 'audio') {
     return (
       <FileCard {...card} progress={progress}>
         <audio src={shown.url} controls className="msg-part-loose w-full" />
@@ -848,7 +848,7 @@ export function P2pFile({
     )
   }
 
-  if (shown?.kind === 'video') {
+  if (live && shown?.kind === 'video') {
     return (
       <VideoAttachment
         src={shown.url}
@@ -873,7 +873,7 @@ export function P2pFile({
     )
   }
 
-  if (shown !== null) {
+  if (live && shown !== null) {
     return (
       <ViewableImage
         message={messageId}

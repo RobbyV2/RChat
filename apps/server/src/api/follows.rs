@@ -102,6 +102,12 @@ impl ResolvedMessage {
         }
         let source = switches.on::<fs::FollowOut>()?;
         let scope = self.scope();
+        if scope.expires_at().is_some() {
+            return Err(ApiError::invalid(
+                "Disappearing messages cannot be published",
+                "id",
+            ));
+        }
         if scope.thread_root_id().is_some() || !matches!(scope.kind(), "user" | "poll") {
             return Err(ApiError::invalid(
                 "Only top-level messages can be published",

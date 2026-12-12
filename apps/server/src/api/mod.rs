@@ -20,6 +20,7 @@ pub mod categories;
 pub mod commands;
 pub mod config_shares;
 pub mod controls;
+pub(crate) mod disappearing;
 pub mod dms;
 pub mod e2ee;
 pub mod embeds;
@@ -563,6 +564,11 @@ pub struct Channel {
     /// Minimum seconds between two messages from the same member, 0 (off) to 21600; members
     /// with Bypass slow mode in the channel (Manage channels passes it) are exempt.
     pub slowmode_seconds: i64,
+    /// Seconds until new messages in this channel disappear. The shortest active
+    /// channel or sender role timer wins. Omitted when off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = i64, required = false)]
+    pub disappear_seconds: Option<i64>,
     /// People allowed in this voice channel. Zero leaves the site room limit in effect.
     #[serde(default)]
     pub user_limit: i64,
@@ -740,6 +746,11 @@ pub struct Role {
     pub icon: Option<String>,
     /// The role colors the names of its members.
     pub color_names: bool,
+    /// Seconds until new messages by members of this role disappear. The shortest active
+    /// channel or sender role timer wins. Omitted when off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = i64, required = false)]
+    pub disappear_seconds: Option<i64>,
 }
 
 /// Roles the caller can't edit, delete or assign because of who holds them or of the channel
@@ -936,6 +947,10 @@ pub struct ServerDetail {
     /// or add reactions (their own reactions can still be removed). Empty for non-members, who
     /// cannot send anywhere.
     pub read_only: Vec<i64>,
+    /// Roles held by this caller, including when the member list is hidden.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub my_role_ids: Vec<i64>,
     /// Every role of the server, the highest in the role order first.
     pub roles: Vec<Role>,
     /// Version of the role order, for `PUT /api/v1/servers/{name}/roles/order` and
@@ -1023,7 +1038,8 @@ pub struct MediaRef {
     pub hoster: Option<String>,
     /// Unix seconds when the file goes away (`null`: kept until removed). For `server` media
     /// this follows the server's upload expiry (24 hours after upload by default; DMs always
-    /// use the default); for `p2p` media it is the sender's chosen expiry.
+    /// use the default). For `p2p` media it is the sender's chosen expiry. Both are
+    /// capped by the carrying message's own deadline.
     pub expires_at: Option<i64>,
     /// Size in bytes; `null` when a `server` file is no longer stored.
     pub size: Option<i64>,
@@ -1348,8 +1364,9 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schema(required = false)]
     pub annotations_more: bool,
-    /// Unix seconds when the message disappears: the server deletes it then and apps delete
-    /// their copies. Left out when it doesn't.
+    /// Unix seconds when the post stops being readable. The shortest channel or
+    /// sender role timer at acceptance wins. Replies end no later than the thread
+    /// root. Edits never extend a deadline. Omitted for messages without a deadline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub expires_at: Option<i64>,
@@ -3232,7 +3249,7 @@ pub fn routes(
     }
     if roles.search {
         router = router
-            .route("/search", get(messages::search))
+            .route("/search", disappearing::history(get(messages::search)))
             .route("/server_search", get(servers::search_servers));
     }
     if roles.compliance {
@@ -3338,7 +3355,7 @@ fn api_routes(
         .route("/rooms/{publication}", get(rooms::room_view))
         .route(
             "/rooms/{publication}/channels/{channel}/messages",
-            get(rooms::room_messages),
+            disappearing::history(get(rooms::room_messages)),
         )
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
         .route("/e2ee/me", get(e2ee::devices::get_me))
@@ -3630,7 +3647,9 @@ fn api_routes(
         )
         .route(
             "/channels/{id}/messages",
-            get(messages::channel_messages).post(messages::send_channel_message),
+            disappearing::history(
+                get(messages::channel_messages).post(messages::send_channel_message),
+            ),
         )
         .route(
             "/servers/{name}/widgets",
@@ -3639,7 +3658,10 @@ fn api_routes(
         .route("/servers/{name}/widgets/{id}", put(widgets::update))
         .route("/widgets/{id}/session", post(widgets::open))
         .route("/widgets/{id}/room", get(widgets::metadata))
-        .route("/widgets/{id}/view", get(widgets::view))
+        .route(
+            "/widgets/{id}/view",
+            disappearing::history(get(widgets::view)),
+        )
         .route("/widgets/{id}/locations", post(widgets::locations))
         .route("/widgets/{id}/messages", post(widgets::post))
         .route(
@@ -3662,15 +3684,24 @@ fn api_routes(
             "/follows/{id}",
             patch(follows::update_follow).delete(follows::delete_follow),
         )
-        .route("/channels/{id}/pins", get(pins::channel_pins))
-        .route("/channels/{id}/threads", get(threads::channel_threads))
+        .route(
+            "/channels/{id}/pins",
+            disappearing::history(get(pins::channel_pins)),
+        )
+        .route(
+            "/channels/{id}/threads",
+            disappearing::history(get(threads::channel_threads)),
+        )
         .route("/dms", get(dms::list_dms).post(dms::open_dm))
         .route(
             "/dms/{id}/messages",
-            get(messages::dm_messages).post(messages::send_dm),
+            disappearing::history(get(messages::dm_messages).post(messages::send_dm)),
         )
-        .route("/dms/{id}/pins", get(pins::dm_pins))
-        .route("/dms/{id}/threads", get(threads::dm_threads))
+        .route("/dms/{id}/pins", disappearing::history(get(pins::dm_pins)))
+        .route(
+            "/dms/{id}/threads",
+            disappearing::history(get(threads::dm_threads)),
+        )
         .route("/dms/{id}/close", post(dms::close_dm))
         .route("/dms/{id}/seal", put(seal::put_dm_seal))
         .route("/seal_jobs", get(seal::list_jobs).post(seal::start_job))
@@ -3681,7 +3712,7 @@ fn api_routes(
         .route("/friends", get(friends::list_friends))
         .route("/friends/summary", get(friends::summary))
         .route("/friends/seen", post(friends::mark_seen))
-        .route("/inbox", get(inbox::list_inbox))
+        .route("/inbox", disappearing::history(get(inbox::list_inbox)))
         .route("/inbox/read", post(inbox::read_item))
         .route("/inbox/read_all", post(inbox::read_all))
         .route(
@@ -3713,7 +3744,10 @@ fn api_routes(
             delete(messages::delete_message).patch(messages::edit),
         )
         .route("/messages/{id}/media", delete(media::delete_media))
-        .route("/messages/{id}/location", get(messages::message_lookup))
+        .route(
+            "/messages/{id}/location",
+            disappearing::history(get(messages::message_lookup)),
+        )
         .route("/messages/locations", post(messages::message_locations))
         .route("/places/locations", post(place_locations::place_locations))
         .route(
@@ -3781,7 +3815,7 @@ fn api_routes(
             "/messages/{id}/embeds/{ord}/image",
             get(preview_images::preview_image),
         )
-        .route("/polls/{id}", get(polls::get_poll))
+        .route("/polls/{id}", disappearing::history(get(polls::get_poll)))
         .route(
             "/polls/{id}/vote",
             put(polls::vote).delete(polls::retract_vote),
@@ -3789,10 +3823,15 @@ fn api_routes(
         .route("/polls/{id}/options", post(polls::add_option))
         .route("/polls/{id}/close", post(polls::close_poll))
         .route("/polls/{id}/reopen", post(polls::reopen_poll))
-        .route("/polls/{id}/voters", get(polls::list_voters))
+        .route(
+            "/polls/{id}/voters",
+            disappearing::history(get(polls::list_voters)),
+        )
         .route(
             "/messages/{id}/thread",
-            get(messages::thread_messages).post(messages::send_thread_message),
+            disappearing::history(
+                get(messages::thread_messages).post(messages::send_thread_message),
+            ),
         )
         .route(
             "/messages/{id}/forward_plain",

@@ -202,21 +202,23 @@ impl FollowSend<'_> {
         };
         parts.content = text.into_parts().content;
         parts.embeds = cards.stored_form();
-        crate::api::seal::store_parts(&mut tx, writer.as_ref(), copy, &author, &parts).await?;
         let no_previews = text_only
             || self.message.no_previews
             || self.message.embeds_hidden
             || switches.part::<fs::AssetPreviews>().is_none();
-        sqlx::query("UPDATE messages SET edited_at=$2,no_previews=$3 WHERE id=$1")
-            .bind(copy)
-            .bind(at)
-            .bind(i64::from(no_previews))
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM message_embeds WHERE message_id=$1")
-            .bind(copy)
-            .execute(&mut *tx)
-            .await?;
+        let no_previews = crate::api::seal::edit_parts(
+            &mut tx,
+            writer.as_ref(),
+            copy,
+            &author,
+            &parts,
+            crate::api::seal::EditStamp {
+                at,
+                no_previews,
+                links_changed: true,
+            },
+        )
+        .await?;
         crate::api::messages::copy_previews(
             &mut tx,
             self.claim.source,

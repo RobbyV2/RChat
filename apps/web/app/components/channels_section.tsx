@@ -27,6 +27,7 @@ import { useNameLabels } from './name'
 import { ChannelAccess } from './p2p/p2p_server_roles'
 import { P2pChannelMemberList } from './p2p/p2p_member_list'
 import { HostedRules } from './perm_dialog'
+import { MessageTimerField, MessageTimerHelp } from './disappearing'
 import { SettingSwitch, SlowmodeField } from './settings_fields'
 import { FieldError, Masked, fieldCls, smallFieldCls } from './ui'
 
@@ -299,6 +300,14 @@ function ChannelCard({
         </Row>
       )}
       {!state.canManage && row.topic && <Line>{row.topic}</Line>}
+      {!voice && (state.canManage || row.disappearSeconds > 0) && (
+        <MessageTimerField
+          scope="channel"
+          locked={state.canManage ? null : state.locked}
+          current={row.disappearSeconds}
+          save={seconds => settings.setTimer(row.key, seconds)}
+        />
+      )}
       {voice && state.canManage && (
         <ParticipantLimit
           key={row.userLimit}
@@ -456,6 +465,9 @@ function Body({ place, settings }: { place: ChannelPlace; settings: ChannelSetti
           changed={settings.reread}
         />
       ))}
+      {state.rows.some(r => r.kind === 'text' && (state.canManage || r.disappearSeconds > 0)) && (
+        <MessageTimerHelp />
+      )}
       {state.rows.map(r => (
         <ChannelCard key={r.key} place={place} settings={settings} row={r} state={state} />
       ))}

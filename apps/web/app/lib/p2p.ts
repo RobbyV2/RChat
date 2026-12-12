@@ -1,5 +1,6 @@
 import Peer, { type DataConnection, type MediaConnection } from 'peerjs'
 import { openPeer } from './api/peer'
+import { onDeadline } from './deadline_list'
 import { backoffDelay } from './backoff'
 import { fromBase64, fromBase64Url, randomHex, toBase64 } from './bytes'
 import { readLocal, writeLocal, type InstanceConnection } from './instances'
@@ -86,6 +87,7 @@ export interface Received {
   type: string
   verified: boolean
   at: number
+  expires_at?: number | null
 }
 
 export interface Download {
@@ -105,6 +107,7 @@ export interface DownloadOpts {
   // Whose file it is: kept copies are matched on it as well as on the id and hash.
   hoster: string
   messageId?: number | null
+  expiresAt?: number | null
   // Only picks the audio player over the video one for a WebM file.
   audio?: boolean
   // Relay hosts the hoster declared; unknown ones need the user's consent first.
@@ -192,12 +195,7 @@ const blobToBase64 = async (blob: Blob) => toBase64(new Uint8Array(await blob.ar
 export const base64ToBlob = (data: string, mime: string) =>
   new Blob([fromBase64(data)], { type: mime })
 
-// Milliseconds until a file expires, or null when it never does or already has.
-export const expiryDelay = (expiresAt: number | null, nowMs: number) => {
-  if (expiresAt === null) return null
-  const wait = expiresAt * 1000 - nowMs
-  return wait > 0 ? Math.min(wait, 2 ** 31 - 1) : null
-}
+export { expiryDelay } from './deadline_list'
 
 export const unexpired = (expiresAt: number | null, now: number) =>
   expiresAt === null || expiresAt > now
@@ -245,7 +243,8 @@ const validReceived = (r: Received) =>
   typeof r.hoster === 'string' &&
   (r.sha256 === null || typeof r.sha256 === 'string') &&
   typeof r.size === 'number' &&
-  typeof r.at === 'number'
+  typeof r.at === 'number' &&
+  (r.expires_at == null || Number.isSafeInteger(r.expires_at))
 
 // Where to fetch an attachment, from the server's answer to `p2p_peer`.
 export interface PeerGrant {
@@ -724,11 +723,13 @@ export class P2pManager {
 
   async blob(id: string): Promise<Blob | null> {
     const f = this.file(id)
-    if (!f) return null
+    if (!f || !unexpired(f.expires_at, nowS())) return null
+    const epoch = this.epoch
     if (f.data !== undefined) return base64ToBlob(f.data, NEUTRAL_TYPE)
-    return blobs()
+    const blob = await blobs()
       .get(this.hostKey(id))
       .catch(() => null)
+    return epoch === this.epoch && unexpired(f.expires_at, nowS()) ? blob : null
   }
 
   // Keeps a file and hosts it right away.
@@ -789,12 +790,14 @@ export class P2pManager {
   }
 
   // The send went through: the file now follows its message (see removeByMessage).
-  posted(id: string, messageId: number) {
+  posted(id: string, messageId: number, until?: number | null) {
     const files = { ...this.fresh() }
     if (!Object.hasOwn(files, id)) return
     const { pending, ...f } = files[id]
-    files[id] = { ...f, message_id: messageId }
-    this.save(files)
+    const expires_at = until == null ? f.expires_at : Math.min(until, f.expires_at ?? Infinity)
+    if (!unexpired(expires_at, nowS())) return this.removeFile(id)
+    files[id] = { ...f, expires_at, message_id: messageId }
+    if (!this.save(files) && until != null) return this.removeFile(id)
     if (pending) this.announce()
   }
 
@@ -827,6 +830,8 @@ export class P2pManager {
     const files = { ...this.fresh() }
     const now = nowS()
     const gone: string[] = []
+    for (const [key, item] of Object.entries(this.received()))
+      if (!unexpired(item.expires_at ?? null, now)) this.dropReceived(key)
     for (const [id, f] of Object.entries(files)) {
       const abandoned = f.pending && now - (f.added_at ?? 0) > PENDING_MAX_S
       if (abandoned || (f.expires_at !== null && f.expires_at <= now)) {
@@ -1311,14 +1316,18 @@ export class P2pManager {
       await conn.send({ type: 'missing', id })
       return
     }
+    const live = () => epoch === this.epoch && unexpired(f.expires_at, nowS())
     const mime = safeType(await headOf(blob))
-    if (epoch !== this.epoch) return
+    if (!live()) return conn.close()
     if (!chunked) {
       const data = f.data ?? (await blobToBase64(blob))
-      if (epoch === this.epoch) await conn.send({ type: 'file', id, name: f.name, mime, data })
+      if (live()) await conn.send({ type: 'file', id, name: f.name, mime, data })
       return
     }
-    const deadline = time().now() + this.deadlineMs(blob.size)
+    const deadline = Math.min(
+      time().now() + this.deadlineMs(blob.size),
+      (f.expires_at ?? Infinity) * 1000
+    )
     const cutoff = time().after(deadline - time().now(), () => conn.close())
     const cancel = () => cutoff()
     this.pendingTransfers.add(cancel)
@@ -1330,10 +1339,10 @@ export class P2pManager {
           return
         }
         const data = await blob.slice(at, at + CHUNK_BYTES).arrayBuffer()
-        if (epoch !== this.epoch) return
+        if (!live()) return conn.close()
         await conn.send({ type: 'chunk', id, data })
       }
-      if (epoch === this.epoch) await conn.send({ type: 'end', id })
+      if (live()) await conn.send({ type: 'end', id })
     } finally {
       this.pendingTransfers.delete(cancel)
       cancel()
@@ -1377,7 +1386,8 @@ export class P2pManager {
   }
 
   hasReceived(id: string, hoster: string, sha256: string | null): boolean {
-    return Object.hasOwn(this.received(), copyKey(id, hoster, sha256))
+    const r = this.received()[copyKey(id, hoster, sha256)]
+    return !!r && unexpired(r.expires_at ?? null, nowS())
   }
 
   // A kept download of this exact file (same id, hoster and hash), rebuilt with its checked type.
@@ -1391,7 +1401,8 @@ export class P2pManager {
       .get(this.gotKey(key))
       .catch(() => null)
     if (epoch !== this.epoch) return null
-    if (!blob || blob.size !== r.size) {
+    if (this.received()[key] !== r) return null
+    if (!blob || blob.size !== r.size || !unexpired(r.expires_at ?? null, nowS())) {
       this.dropReceived(key)
       return null
     }
@@ -1442,8 +1453,10 @@ export class P2pManager {
   // Fetches a file from its hoster straight into the blob store: stops at the size and hash
   // the message gives (and when storage runs out), never trusts the type the peer sends.
   async download(peerId: string, id: string, opts: DownloadOpts): Promise<Download> {
-    const { size, sha256, hoster, signal } = opts
+    const { size, sha256, hoster, signal, expiresAt = null } = opts
     const epoch = this.epoch
+    const live = () => !signal?.aborted && epoch === this.epoch && unexpired(expiresAt, nowS())
+    if (!live()) throw new Error(CANCELED)
     if (this.account === null) throw new Error('Sign in to download P2P files')
     const limit = size ?? LEGACY_MAX
     if (!Number.isSafeInteger(limit) || limit < 0)
@@ -1454,15 +1467,15 @@ export class P2pManager {
       .room()
       .catch(() => null)
     if (room !== null && limit > room) throw new Error(NO_ROOM)
-    if (signal?.aborted || epoch !== this.epoch) throw new Error(CANCELED)
+    if (!live()) throw new Error(CANCELED)
     const plan = this.relays.resolve()
     if (!plan.ok) throw new Error(plan.error)
     if (!hidesIp(plan) && (await this.relays.consent(opts.relays ?? [])) !== null)
       throw new Error(DENIED_DOWNLOAD)
-    if (signal?.aborted || epoch !== this.epoch) throw new Error(CANCELED)
+    if (!live()) throw new Error(CANCELED)
     const key = this.gotKey(copy)
     const writer: BlobWriter = await blobs().create(key)
-    if (signal?.aborted || epoch !== this.epoch) {
+    if (!live()) {
       await writer.abort()
       throw new Error(CANCELED)
     }
@@ -1503,6 +1516,7 @@ export class P2pManager {
         state = 'done'
         timer?.()
         timer = null
+        stopExpiry()
         signal?.removeEventListener('abort', canceled)
         this.pendingTransfers.delete(canceled)
         this.refusals.delete(waiting)
@@ -1517,6 +1531,7 @@ export class P2pManager {
         } else if (out) resolve(out)
       }
       const canceled = () => finish(new Error(CANCELED))
+      const stopExpiry = onDeadline(time(), expiresAt, canceled)
       this.pendingTransfers.add(canceled)
       signal?.addEventListener('abort', canceled)
       const idle = () => {
@@ -1558,13 +1573,14 @@ export class P2pManager {
           if (expect !== null && sha.hex() !== expect) throw new Error(MISMATCH)
           const type = safeType(head.subarray(0, headLen), opts.audio === true)
           const blob = await writer.finish(type)
-          if (epoch !== this.epoch) throw new Error(CANCELED)
+          if (state === 'done' || !live()) throw new Error(CANCELED)
           const verified = expect !== null
           this.keepReceived(copy, {
             id,
             hoster,
             sha256,
             message_id: opts.messageId ?? null,
+            ...(expiresAt == null ? {} : { expires_at: expiresAt }),
             size: got,
             type,
             verified,
@@ -1596,6 +1612,7 @@ export class P2pManager {
       })
       conn.on('data', d => {
         if (state !== 'open') return
+        if (!live()) return canceled()
         const msg = d as WireMsg
         idle()
         if (msg?.type === 'file' && total === null) {

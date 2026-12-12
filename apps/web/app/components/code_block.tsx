@@ -124,7 +124,8 @@ export function ServerText({
         ({ bytes, cut, total }) => {
           const text = decodeText(bytes, cut)
           const file = text === null ? null : { text, cut, total }
-          if (mark === account.lifetime.sessionMark()) textPreviews.keep(key, file)
+          if (!signal.aborted && mark === account.lifetime.sessionMark())
+            textPreviews.keep(key, file, id)
           return file
         }
       )

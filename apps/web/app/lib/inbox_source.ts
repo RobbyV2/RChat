@@ -133,7 +133,12 @@ export function createInboxSources(acct: AccountSession) {
 
   const canList = (entry: InboxEntry) => {
     const s = store.getState()
-    if (disposed || entry.adapter !== INSTANCE_INBOX || s.blocked[entry.actor.username])
+    if (
+      disposed ||
+      entry.adapter !== INSTANCE_INBOX ||
+      s.blocked[entry.actor.username] ||
+      (entry.expiresAtMs !== undefined && entry.expiresAtMs <= acct.time.now())
+    )
       return false
     const item = entry.raw as InboxItem
     const page = pages.get(item)

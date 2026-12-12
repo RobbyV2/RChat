@@ -1,4 +1,5 @@
 import { lessChannelPings } from '../inbox'
+import { expired } from '../disappear'
 import { prevField, shownPreviews, type SenderPreview } from '../sender_previews'
 import { peerPoll, preparePoll, checkPollAction, effectBody, type PollAction } from '../polls'
 import type { PollReq } from '../../api/gen'
@@ -88,7 +89,7 @@ async function threadStarted(cx: ServerCtx, room: string, root: string) {
   const range = IDBKeyRange.bound([room, root, ''], [room, root, '\uffff'])
   let cursor = await cx.db.transaction('events').store.index('room_thread_sort').openCursor(range)
   while (cursor) {
-    if (cursor.value.type === 'msg') return true
+    if (cursor.value.type === 'msg' && !expired(cursor.value, cx.clock.now())) return true
     cursor = await cursor.continue()
   }
   return false
@@ -233,8 +234,8 @@ export async function send(
     ...(poll ? { poll: poll.def } : {}),
   }
   const F = chanFactsOf(cx.sumOf(room))
+  const root = msg.thread ? await cx.threadRoot(room, msg.thread, msg.ch) : undefined
   if (msg.thread) {
-    await cx.threadRoot(room, msg.thread, msg.ch)
     // From rules 5 the first reply of a thread needs Start threads.
     if (
       rulesOf(F.rules) >= RULES_NEXT &&
@@ -253,7 +254,12 @@ export async function send(
   else {
     if (msg.emb?.length) content.emb = msg.emb
     // Previews go only where they would show: with Embed links, outside text-only channels.
-    if (msg.prev?.length && !poll && embedsShow(F, cx.me, msg.ch))
+    if (
+      msg.prev?.length &&
+      !poll &&
+      root?.disappearAt === undefined &&
+      embedsShow(F, cx.me, msg.ch)
+    )
       Object.assign(content, prevField(shownPreviews(content.body, msg.prev)))
     if (msg.post) Object.assign(content, msg.post)
     if (msg.guest) Object.assign(content, { g: msg.guest })
@@ -302,7 +308,15 @@ export async function threadRoot(cx: ServerCtx, room: string, id: string, ch?: s
   const r = await cx.db.get('events', id)
   // A root whose body was evicted here for space still takes replies.
   const gone = (r?.purged || r?.redacted) && !r?.evicted
-  if (!r || r.room !== room || r.type !== 'msg' || !r.chan || r.thread || gone)
+  if (
+    !r ||
+    r.room !== room ||
+    r.type !== 'msg' ||
+    !r.chan ||
+    r.thread ||
+    gone ||
+    expired(r, cx.clock.now())
+  )
     throw new ServerError(THREAD_ROOT_TEXT)
   if (ch !== undefined && r.chan !== ch) throw new ServerError(THREAD_ROOT_TEXT)
   const sh = (await cx.host.display(room, [id]))[0]
@@ -312,7 +326,7 @@ export async function threadRoot(cx: ServerCtx, room: string, id: string, ch?: s
 
 export async function message(cx: ServerCtx, room: string, target: string) {
   const r = await cx.db.get('events', target)
-  if (!r || r.room !== room || r.type !== 'msg' || !r.chan)
+  if (!r || r.room !== room || r.type !== 'msg' || !r.chan || expired(r, cx.clock.now()))
     throw new ServerError('Message not found')
   return r
 }
@@ -373,6 +387,8 @@ export async function setPreviewsHidden(
   hidden: boolean
 ) {
   const { row, ch } = await removablePreview(cx, room, target)
+  if (!hidden && row.expiresAt !== undefined)
+    throw new ServerError('Disappearing messages have no link previews.')
   if (!hidden && row.sender !== cx.me)
     throw new ServerError('Only the author can show these previews')
   if (!!row.embedsHidden === hidden) return target
@@ -422,6 +438,8 @@ export async function react(
 export async function publish(cx: ServerCtx, room: string, target: string, on: boolean) {
   return cx.locked(room, async () => {
     const raw = await cx.message(room, target)
+    if (raw.disappearAt !== undefined)
+      throw new ServerError('Disappearing messages cannot be published.')
     const ch = raw.chan
     if (!ch || !cx.canViewCh(room, ch) || raw.thread)
       throw new ServerError('Choose a top-level channel message.')
@@ -488,13 +506,13 @@ export async function pin(cx: ServerCtx, room: string, target: string, on: boole
 export async function retry(cx: ServerCtx, room: string, id: string) {
   const r = await cx.db.get('events', id)
   const o = await cx.db.get('outbox', id)
-  if (!r || !o || r.room !== room || r.sender !== cx.me) return
+  if (!r || !o || r.room !== room || r.sender !== cx.me || expired(r, cx.clock.now())) return
   const v = await cx.check(room, r.wire)
   if (!v.ok) throw new DmError("This message can't be sent. Delete it instead.")
   await cx.db.put('outbox', { ...o, failed: false })
   const w = serverWire(r)
   if (w.ev.L === 'c') await cx.fillViews(room, typeof w.c?.ch === 'string' ? w.c.ch : '')
-  cx.sync.resend(room, id, r.wire)
+  cx.sync.resend(room, id, r.wire, r.disappearAt)
   cx.changed(room)
 }
 

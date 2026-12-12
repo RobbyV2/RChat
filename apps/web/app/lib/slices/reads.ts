@@ -216,11 +216,11 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     set(s => (s.unreadAnchor[key] ? { unreadAnchor: { ...s.unreadAnchor, [key]: 0 } } : {}))
   }
 
-  let groupReload: Cancel | null = null
-  const reloadGroups = () => {
-    if (groupReload !== null) return
-    groupReload = acct.time.after(2000, () => {
-      groupReload = null
+  let unreadReload: Cancel | null = null
+  const refreshUnreads = () => {
+    if (unreadReload !== null) return
+    unreadReload = acct.time.after(2000, () => {
+      unreadReload = null
       if (get().me) void loadUnreads()
     })
   }
@@ -247,7 +247,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       roleIds: known?.role_ids ?? null,
     })
     if (!kinds.length) {
-      if (member && !known && m.group_mentions.some(g => g.kind === 'role')) reloadGroups()
+      if (member && !known && m.group_mentions.some(g => g.kind === 'role')) refreshUnreads()
       return false
     }
     const toMe =
@@ -286,7 +286,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       key: scope,
       actor: m.author,
       action: groupAction(shown, role),
-      body: m.content,
+      body: m.expires_at == null ? m.content : 'Disappearing message',
       server: host?.display_name ?? null,
       channel: host?.channels.find(c => c.id === channelId)?.name ?? null,
       dm: false,
@@ -300,8 +300,8 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
 
   const forget = () => {
     readQueue.clear()
-    groupReload?.()
-    groupReload = null
+    unreadReload?.()
+    unreadReload = null
     unreadsLoading = 0
     unreadsMore = false
     unreadsReady = Promise.resolve()
@@ -559,6 +559,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     handlers,
     actions,
     loadUnreads,
+    refreshUnreads,
     ready: () => unreadsReady,
     more: () => unreadsMore,
     forgetReads,

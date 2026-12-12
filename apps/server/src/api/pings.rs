@@ -206,7 +206,11 @@ pub async fn insert_pings(
                 thread_root_id: message.thread_root_id,
                 actor: UserRef::from_user(actor),
                 emoji: emoji.clone(),
-                excerpt: excerpt(&message.content),
+                excerpt: if message.expires_at.is_some() {
+                    super::disappearing::PLACEHOLDER.to_owned()
+                } else {
+                    excerpt(&message.content)
+                },
                 created_at: t,
             },
         ));
@@ -724,7 +728,7 @@ pub(crate) fn group_unseen_sql(hidden: &[i64]) -> String {
         ),
     };
     format!(
-        "SELECT g.channel_id, g.message_id, g.kind FROM members mem JOIN channels c ON c.server = mem.server JOIN group_pings g ON g.channel_id = c.id WHERE mem.username = $1 AND c.kind = 'text' AND g.message_id > COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'c' || c.id), 0) AND g.created_at >= mem.joined_at AND g.actor <> $1 AND NOT EXISTS(SELECT 1 FROM blocks b WHERE b.blocker = $1 AND b.blocked = g.actor) AND (g.kind = 'everyone' OR (g.kind = 'here' AND EXISTS(SELECT 1 FROM here_pings h WHERE h.username = $1 AND h.ping_id = g.id)) OR (g.kind = 'role' AND EXISTS(SELECT 1 FROM user_roles ur WHERE ur.server = g.server AND ur.username = $1 AND ur.role_id = g.role_id))) AND NOT EXISTS(SELECT 1 FROM pings p WHERE p.message_id = g.message_id AND p.username = $1 AND p.kind <> 'reaction') AND NOT EXISTS(SELECT 1 FROM group_pings_read gr WHERE gr.username = $1 AND gr.message_id = g.message_id){skip} ORDER BY g.message_id DESC LIMIT $2"
+        "SELECT g.channel_id, g.message_id, g.kind FROM members mem JOIN channels c ON c.server = mem.server JOIN group_pings g ON g.channel_id = c.id WHERE mem.username = $1 AND c.kind = 'text' AND EXISTS(SELECT 1 FROM messages m WHERE m.id = g.message_id AND (m.expires_at IS NULL OR m.expires_at > (SELECT instant FROM message_clock))) AND g.message_id > COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'c' || c.id), 0) AND g.created_at >= mem.joined_at AND g.actor <> $1 AND NOT EXISTS(SELECT 1 FROM blocks b WHERE b.blocker = $1 AND b.blocked = g.actor) AND (g.kind = 'everyone' OR (g.kind = 'here' AND EXISTS(SELECT 1 FROM here_pings h WHERE h.username = $1 AND h.ping_id = g.id)) OR (g.kind = 'role' AND EXISTS(SELECT 1 FROM user_roles ur WHERE ur.server = g.server AND ur.username = $1 AND ur.role_id = g.role_id))) AND NOT EXISTS(SELECT 1 FROM pings p WHERE p.message_id = g.message_id AND p.username = $1 AND p.kind <> 'reaction') AND NOT EXISTS(SELECT 1 FROM group_pings_read gr WHERE gr.username = $1 AND gr.message_id = g.message_id){skip} ORDER BY g.message_id DESC LIMIT $2"
     )
 }
 
@@ -899,6 +903,7 @@ pub async fn unseen_counts(db: &Db, username: &str) -> sqlx::Result<HashMap<Stri
     let rows = sqlx::query(
         "SELECT scope, thread_root_id, COUNT(*), MAX(id), MAX(CASE WHEN kind = 'mention' THEN id ELSE 0 END)
          FROM pings WHERE username = $1 AND seen = 0
+         AND EXISTS(SELECT 1 FROM messages m WHERE m.id = pings.message_id AND (m.expires_at IS NULL OR m.expires_at > (SELECT instant FROM message_clock)))
          GROUP BY scope, thread_root_id ORDER BY scope, thread_root_id",
     )
     .bind(username)
@@ -912,6 +917,7 @@ pub async fn scope_counts(db: &Db, username: &str, scope: &str) -> sqlx::Result<
     let rows = sqlx::query(
         "SELECT scope, thread_root_id, COUNT(*), MAX(id), MAX(CASE WHEN kind = 'mention' THEN id ELSE 0 END)
          FROM pings WHERE username = $1 AND scope = $2 AND seen = 0
+         AND EXISTS(SELECT 1 FROM messages m WHERE m.id = pings.message_id AND (m.expires_at IS NULL OR m.expires_at > (SELECT instant FROM message_clock)))
          GROUP BY scope, thread_root_id ORDER BY thread_root_id",
     )
     .bind(username)

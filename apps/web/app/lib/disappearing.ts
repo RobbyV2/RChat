@@ -1,12 +1,12 @@
-// Disappearing messages in every kind of DM: the timers, when a copy goes, what a message shows,
+// Disappearing messages in channels and DMs: the timers, when a copy goes, what a message shows,
 // and the timer each DM uses for the next messages, kept on this device. Hosted DMs carry the
 // timer as `expires_at` (encrypted ones inside their envelope too), P2P DMs as `exp`. Times are
 // in seconds.
-import { TIMERS, isTimer, type Timer } from './e2ee/ephemeral'
+import { TIMERS, expiryOf, isTimer, type Timer } from './message_timer'
 import { int, jsonObject, jsonOr } from './schema'
 import { defineSetting } from './settings'
 
-export { TIMERS, isTimer, type Timer }
+export { TIMERS, expiryOf, isTimer, type Timer }
 
 const LABELS: Record<Timer, string> = {
   300: '5 minutes',
@@ -29,10 +29,13 @@ export const TIMER_CHOICES: readonly { value: number; label: string }[] = [
   ...TIMERS.map(t => ({ value: t, label: LABELS[t] })),
 ]
 
-// When this device deletes its copy: the earlier of the send time and the time it arrived here,
-// plus the timer.
-export const expiryOf = (sentAt: number, timer: number, receivedAt: number) =>
-  Math.min(sentAt, receivedAt) + timer
+export const MESSAGE_TIMER_OPTIONS = TIMER_CHOICES.map(c => ({
+  value: String(c.value),
+  label: c.value === 0 ? 'Timer off' : `Disappear after ${c.label}`,
+}))
+
+export const TIMER_RULE =
+  'New messages use the shortest timer on the channel or any of the sender’s roles.'
 
 // The timer a message keeps when what it carries disagrees (the signed one, the envelope's and
 // the clear one): the shortest, marked as a mismatch. 0 is none.
@@ -117,6 +120,10 @@ export const messageExpiry = (
   receivedAt: number,
   signed?: number
 ): { at: number; mismatch: boolean } | null => {
+  // A thread can end in the same second as its last reply. A deadline in the past
+  // must never be interpreted as an untimed message.
+  if (typeof m.expires_at === 'number' && m.expires_at <= m.created_at)
+    return { at: m.expires_at, mismatch: !!m.e2ee?.timer }
   const clear = typeof m.expires_at === 'number' ? Math.max(0, m.expires_at - m.created_at) : 0
   const values = m.e2ee ? [clear, m.e2ee.timer, ...(signed === undefined ? [] : [signed])] : [clear]
   const { timer, mismatch } = agreedTimer(values)

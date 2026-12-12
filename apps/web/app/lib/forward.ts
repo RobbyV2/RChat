@@ -75,7 +75,8 @@ export const forwardReceiptKey = (home: SettingPlace, username: string) =>
 export const forgetForwardReceipt = (home: SettingPlace, username: string) =>
   sessionStore.removeItem(forwardReceiptKey(home, username))
 
-export const canForward = (m: Message) => (m.kind === 'user' || m.kind === 'poll') && m.id > 0
+export const canForward = (m: Message) =>
+  m.expires_at == null && !m.e2ee?.timer && (m.kind === 'user' || m.kind === 'poll') && m.id > 0
 
 export const ENCRYPTED_SNIPPET = 'Encrypted message'
 

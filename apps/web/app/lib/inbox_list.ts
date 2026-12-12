@@ -1,4 +1,5 @@
 import type { Cancel, Time } from './clock'
+import { deadlineList } from './deadline_list'
 import {
   OWN_MARK_MS,
   allRead,
@@ -71,7 +72,6 @@ export const inboxLoads = (
     failure: null,
   }
   let running = false
-  let expire: Cancel | null = null
   let markedUntil = 0
   let marking = false
   let markFailed = false
@@ -79,18 +79,26 @@ export const inboxLoads = (
   const listed = (entry: InboxEntry) =>
     (entry.expiresAtMs === undefined || entry.expiresAtMs > time.now()) &&
     byId.get(entry.adapter)?.canList?.(entry) !== false
-  const put = (next: Record<string, SourceState>) => {
-    sources = next
+  const deadlines = deadlineList(time, () => {
+    if (!live()) return
+    put(sources)
+    if (!shown.entries.length && shown.more && !shown.loadingMore) loadMore()
+  })
+  function put(next: Record<string, SourceState>) {
+    sources = deadlines.scan(keep =>
+      Object.fromEntries(
+        Object.entries(next).map(([id, state]) => [
+          id,
+          {
+            ...state,
+            entries: state.entries.filter(e =>
+              keep(e.expiresAtMs === undefined ? null : e.expiresAtMs / 1000)
+            ),
+          },
+        ])
+      )
+    )
     const entries = mergeEntries(sources).filter(listed)
-    expire?.()
-    let at = Infinity
-    for (const e of entries) if (e.expiresAtMs !== undefined) at = Math.min(at, e.expiresAtMs)
-    expire =
-      at === Infinity
-        ? null
-        : time.after(Math.max(1, Math.min(at - time.now(), 86_400_000)), () => {
-            if (live()) put(sources)
-          })
     shown = {
       entries,
       more: hasMore(sources),
@@ -288,8 +296,7 @@ export const inboxLoads = (
         running = false
         for (const off of offs) off?.()
         for (const stop of pending.values()) stop()
-        expire?.()
-        expire = null
+        deadlines.clear()
         pending.clear()
         again.clear()
         requests.clear()

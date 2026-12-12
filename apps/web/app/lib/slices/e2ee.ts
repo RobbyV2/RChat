@@ -841,6 +841,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     sas?.cancel()
     sas = null
     synced.clear()
+    opening.clear()
+    missing.clear()
     dirs.clear()
     if (!local) followed.clear()
     calls?.end()
@@ -1347,7 +1349,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     })
   }
 
-  const opening = new Set<number>()
+  const opening = new Map<number, symbol>()
   const missing = new Map<number, number>()
   const OPEN_TRIES = 8
   const OPEN_RETRY_MS = 1000
@@ -1416,8 +1418,10 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   const followed = new Map<number, Message>()
   const synced = new Map<number, Annotation[] | undefined>()
 
-  const putNotes = (id: number, fn: (n: Record<number, Note>) => Record<number, Note>) =>
+  const putNotes = (id: number, fn: (n: Record<number, Note>) => Record<number, Note>) => {
+    if (!followed.has(id) && !get().e2ee.shown[id]) return
     patch(e => ({ ...e, notes: { ...e.notes, [id]: fn(e.notes[id] ?? {}) } }))
+  }
 
   // Opens annotation `a` of `m`, trying again while its epoch arrives.
   const noteOf = async (
@@ -1659,6 +1663,10 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         const shown = { ...e.shown }
         const notes = { ...e.notes }
         for (const id of ids) {
+          opening.delete(id)
+          missing.delete(id)
+          synced.delete(id)
+          followed.delete(id)
           delete shown[id]
           delete notes[id]
         }
@@ -1669,18 +1677,21 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       const dm = m.dm_id
       if (!r || !m.e2ee || dm === null || opening.has(m.id)) return
       if (!again && get().e2ee.shown[m.id]) return
-      opening.add(m.id)
+      const token = Symbol()
+      opening.set(m.id, token)
       patch(e => ({ ...e, shown: { ...e.shown, [m.id]: { kind: 'pending' } } }))
       void openMessage(m, contentOf(r))
         .catch((): Shown => ({ kind: 'failed', reason: 'decrypt' }))
         .then(shown => {
+          if (running !== r || opening.get(m.id) !== token) return
           opening.delete(m.id)
-          if (running !== r) return
           // The epoch may arrive with the group's next commit or Welcome: try again a few times.
           const tries = missing.get(m.id) ?? 0
           if (shown.kind === 'failed' && shown.reason === 'missing_epoch' && tries < OPEN_TRIES) {
             missing.set(m.id, tries + 1)
-            acct.time.after(OPEN_RETRY_MS * (tries + 1), () => get().e2eeOpen(m, true))
+            acct.time.after(OPEN_RETRY_MS * (tries + 1), () => {
+              if (running === r && missing.get(m.id) === tries + 1) get().e2eeOpen(m, true)
+            })
             return
           }
           missing.delete(m.id)
@@ -1882,6 +1893,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         let after = Math.max(0, ...list.filter(a => a.kind !== 'edit').map(a => a.id))
         for (let more = !!m.annotations_more; more;) {
           const page = await ask(e2eeApi.annotations(m.id, { after })).catch(() => [])
+          if (running !== r || !followed.has(m.id)) return
           list.push(...page)
           more = page.length >= 50
           after = page.at(-1)?.id ?? after

@@ -2300,6 +2300,7 @@ describe('P2P in the palette index', () => {
     })
     expect(d.text.includes('42')).toBe(false)
     expect(p2pDoc(ROOM, null, msg('e2', '   '), 'Alice')).toBe(null)
+    expect(p2pDoc(SRV, CH, msg('e2', 'secret', { expiresAt: 2_000_000_000 }), 'Alice')).toBeNull()
     expect(
       p2pDoc(ROOM, null, msg('e3', 'x', { system: { kind: 'join', ik: ALICE } }), 'Alice')
     ).toBe(null)

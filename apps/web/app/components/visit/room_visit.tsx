@@ -5,6 +5,7 @@ import { useAccount } from '../../lib/client/react'
 import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { useStore } from '../../lib/store'
+import { DeadlineMark, MessageTimerNote } from '../disappearing'
 import { asVisitMessage, joinsVoice, readsHistory, sendsHere } from '../../lib/visit/room_visits'
 import { RoomVoiceAudio, RoomVoicePanel } from './room_voice_panel'
 import type { ViewPass } from '../../lib/viewing'
@@ -36,6 +37,7 @@ function VisitRow({ message, num }: { message: RoomMessage; num: number }) {
         <Row gap="xs" align="baseline" wrap>
           <Name as="strong" of={p2pName(message.author.name)} look="min-w-0 truncate text-sm" />
           <ShortTime ts={message.created_at} className="text-xs text-on-surface-variant" />
+          {message.expires_at != null && <DeadlineMark at={message.expires_at} />}
         </Row>
         {quote && (
           <Inset pad="sm" inset="sides" text="xs" look="border-l-2 border-outline break-words">
@@ -163,6 +165,7 @@ function VisitChannel({ id, channel }: { id: string; channel: RoomChannel }) {
   return (
     <Stack gap="md">
       <VisitMessages id={id} channel={channel} pass={pass} />
+      {sendsHere(channel) && <MessageTimerNote timer={channel.disappear_seconds} />}
       {sendsHere(channel) && <GuestComposer id={id} channel={channel} />}
     </Stack>
   )

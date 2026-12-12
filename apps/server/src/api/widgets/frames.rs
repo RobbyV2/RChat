@@ -407,6 +407,6 @@ pub(super) async fn frame_messages(
     Ok(messages
         .into_iter()
         .take(PAGE_MAX)
-        .filter_map(|shown: Value| message(shown))
+        .filter_map(|shown: Value| message(shown, state.clock.unix()))
         .collect())
 }

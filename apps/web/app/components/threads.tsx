@@ -1,6 +1,7 @@
 'use client'
 
 import { Name } from './name'
+import { DeadlineMark } from './disappearing'
 import { p2pName } from '../lib/names'
 import { shownUser } from '../lib/people'
 import { useAccount } from '../lib/client/react'
@@ -71,7 +72,7 @@ export function useThreadPages(
     cursor => loadRef.current(query, cursor),
     r => r.key,
     [query],
-    { delayMs: query.trim() ? 250 : 0 }
+    { delayMs: query.trim() ? 250 : 0, expiresAt: row => row.root.expires_at }
   )
   return { query, search, pages }
 }
@@ -140,6 +141,7 @@ function ThreadEntry({
               />
             )}
             <MessageTime ts={m.created_at} className="shrink-0 text-xs text-on-surface-variant" />
+            {m.expires_at != null && <DeadlineMark at={m.expires_at} />}
             {row.pinged && (
               <span
                 data-thread-pinged

@@ -134,6 +134,17 @@ pub async fn event(
     let Some(rules) = state.automations.cache.rules(conn, &caps, server).await? else {
         return Ok(out);
     };
+    // Detector windows and send guards run synchronously. Queued jobs can keep a
+    // snapshot or repost it after the lifetime of the message.
+    if let Some(Id::Num(id)) = ev.ev.message.as_ref()
+        && sqlx::query("SELECT 1 FROM messages WHERE id = $1 AND expires_at IS NOT NULL")
+            .bind(*id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .is_some()
+    {
+        return Ok(out);
+    }
     let now = db_now(&mut *conn).await?;
     let mut ev = ev.clone();
     if ev.ev.at == 0 {

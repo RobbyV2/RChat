@@ -1,4 +1,5 @@
 import { textPost } from '../place/text_post'
+import { onDeadline } from '../deadline_list'
 import { allowsAlert } from '../notify'
 import { hostedTimerKey, messageExpiry, timerFor } from '../disappearing'
 import { FORWARD_FILES_UNSUPPORTED, FORWARD_NO_TEXT } from '../forward'
@@ -197,7 +198,7 @@ export interface MessagesDeps {
   ) => Promise<void>
   persistGuestServers: (list: string[]) => void
   pinSelf: () => void
-  readsHub: { more: () => boolean }
+  readsHub: { more: () => boolean; refreshUnreads: () => void }
   saveForward: (
     clip: ComposerClip | null,
     source?: RChatState['forwardShowSource'],
@@ -289,8 +290,27 @@ export const dropDeletedIn = (
   const replying = Object.fromEntries(
     Object.entries(s.replying).filter(([key, r]) => r.message.id !== id && key !== threadKey(id))
   )
+  const belongs = (m: Message) => m.id === id || m.thread_root_id === id
+  const results = s.search.results.filter(r => !belongs(r.message))
+  // Pins are in pin order. A binary search by message id can leave the original behind.
+  const pins = s.pins?.list
+  const keptPins =
+    pins &&
+    unlinkPin(
+      quoteDeleted(
+        pins.filter(m => !belongs(m)),
+        id
+      ),
+      id
+    )
   return {
     messages,
+    ...(results.length !== s.search.results.length ? { search: { ...s.search, results } } : {}),
+    ...(s.pins && keptPins ? { pins: { ...s.pins, list: keptPins } } : {}),
+    ...(s.reactPicker && belongs(s.reactPicker.message) ? { reactPicker: null } : {}),
+    ...(s.activeDialog?.kind === 'poll_voters' && belongs(s.activeDialog.message)
+      ? { activeDialog: null }
+      : {}),
     panel:
       panel?.kind === 'thread' && panel.root.reply_to?.id === id
         ? { ...panel, root: quoteDeleted([panel.root], id)[0] }
@@ -594,8 +614,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     void read().then(
       list => {
         if (!current()) return
-        askP2p(list)
-        set({ pins: { key, list, failed: false } })
+        const fresh = list.filter(remember)
+        askP2p(fresh)
+        set({ pins: { key, list: fresh, failed: false } })
       },
       (e: unknown) => {
         if (!current()) return
@@ -632,8 +653,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   // whether or not the message is loaded here.
   const unhost = (id: number) => {
     const media = held(id)?.media
-    const me = get().me?.username
-    if (media?.kind === 'p2p' && me !== undefined && media.hoster === me) p2p.removeFile(media.id)
+    const attachment = media?.id ?? deadlines.get(id)?.attachment
+    if (attachment) {
+      acct.media.forget(attachment)
+      acct.textPreviews.forget(attachment)
+    }
+    if (media?.kind === 'p2p' && media.hoster === get().me?.username) p2p.removeFile(media.id)
     p2p.forgetMessage(id)
   }
 
@@ -654,7 +679,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     if (!read) return
     read
       .then(list => {
-        if (gen !== quoteGen) return
+        if (gen !== quoteGen || !held(m.id)) return
         const quote = fetchedQuote(list, m.id, ref)
         quotes.set(m.id, quote)
         patchReactions(m.id, x => (x.reply_to?.partial ? { ...x, reply_to: quote } : x))
@@ -725,6 +750,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   // A newer copy of a message (an edit, a call log update): replaces the shown one but keeps
   // its reactions, and quotes of it take the new text.
   const applyUpdated = (m: Message) => {
+    if (!remember(m)) return sweepExpired()
     const next = withQuote(m)
     if (next.embeds_hidden) pendingEmbeds.delete(next.id)
     patchReactions(next.id, updatedRow(next))
@@ -904,15 +930,20 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       return groupPings === s.groupPings ? {} : { groupPings }
     })
     if (server !== null) acct.inviteUpdates.staleInvites(server)
-    const rootOf = counted ? threadRootId : null
+    const rootOf = counted && recent.get(id) !== null ? threadRootId : null
+    if (deadlines.has(id) || recent.has(id)) noteRecent(id, null)
     unhost(id)
-    setPinned(id, null)
+    deadlines.delete(id)
+    pendingEmbeds.delete(id)
+    for (const k of reactorCache.keys()) if (k.startsWith(id + ':')) reactorCache.delete(k)
+    for (const [owner, quote] of quotes) if (owner === id || quote.id === id) quotes.delete(owner)
     const drop = dropRow(id, rootOf)
     tails.delete(threadKey(id))
     views.delete(threadKey(id))
     mapTails(drop)
     forgetPending(key => key !== threadKey(id))
     set(s => dropDeletedIn(s, id, rootOf))
+    if (!expiring && (get().e2ee.shown[id] || get().e2ee.notes[id])) get().e2eeForget([id])
   }
 
   const queueMessage = (
@@ -996,36 +1027,116 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     })
   }
 
-  // When each timed DM message first came to this device, and the one wake-up for the next to go.
-  const received = new Map<number, number>()
-  let expiryWake: { at: number; cancel: () => void } | null = null
-  const sweepExpired = () => {
-    const s = get()
-    const now = Math.floor(acct.time.now() / 1000)
-    let next = Infinity
-    const gone: Message[] = []
-    for (const list of Object.values(s.messages))
-      for (const m of list) {
-        if (m.dm_id === null || m.id < 0 || (!m.expires_at && !m.e2ee?.timer)) continue
-        const at = received.get(m.id) ?? now
-        received.set(m.id, at)
-        const e = messageExpiry(m, at, sealedTimerOf(s, m))
-        if (!e) continue
-        if (e.at <= now) gone.push(m)
-        else next = Math.min(next, e.at)
-      }
-    for (const m of gone) {
-      received.delete(m.id)
-      dropDeleted(m.id, m.thread_root_id, null)
+  // The clock starts with the first receipt, including a WS event for an unopened channel.
+  // Hold just ids and dates. A later edit, re-fetch or key opening may only shorten it.
+  const deadlines = new Map<
+    number,
+    {
+      first: number
+      at: number
+      root: number | null
+      encrypted: boolean
+      attachment?: string
     }
-    if (gone.length) get().e2eeForget(gone.map(m => m.id))
-    if (next === Infinity || (expiryWake && expiryWake.at <= next)) return
+  >()
+  // Future-dated sealed messages need a first receipt even before their signed
+  // timer opens. Null marks a deletion so a stale page cannot bring a post back
+  // or decrement a thread count again. Both caches hold only ids and dates.
+  const recent = new Map<number, number | null>()
+  const noteRecent = (id: number, first: number | null) => {
+    recent.set(id, first)
+    if (recent.size > 4096) recent.delete(recent.keys().next().value!)
+  }
+  let expiryWake: { at: number; cancel: () => void } | null = null
+  let expiring = false
+  const wakeAt = (at: number) => {
+    if (!Number.isFinite(at) || (expiryWake && expiryWake.at <= at)) return
     expiryWake?.cancel()
-    const cancel = acct.time.after((next - now) * 1000 + 250, () => {
+    const cancel = onDeadline(acct.time, at, () => {
       expiryWake = null
       sweepExpired()
     })
-    expiryWake = { at: next, cancel }
+    expiryWake = { at, cancel }
+  }
+  const remember = (m: Message): boolean => {
+    if (m.id <= 0 || m.id >= OPT_BASE || (m.channel_id === null && m.dm_id === null)) return true
+    const seen = recent.get(m.id)
+    const known = deadlines.get(m.id)
+    if (seen !== null && !known && m.expires_at == null && !m.e2ee) return true
+    const now = Math.floor(acct.time.now() / 1000)
+    const first = known?.first ?? seen ?? now
+    const e = messageExpiry(m, first, m.e2ee ? sealedTimerOf(get(), m) : undefined)
+    if (seen !== null && !e && !known) {
+      if (m.e2ee && m.created_at > first && seen === undefined) noteRecent(m.id, first)
+      return true
+    }
+    const at = seen === null ? now : Math.min(known?.at ?? Infinity, e?.at ?? Infinity)
+    if (known?.at !== at) {
+      deadlines.set(m.id, {
+        first,
+        at,
+        root: m.thread_root_id,
+        encrypted: !!m.e2ee,
+        attachment: m.media?.id ?? known?.attachment,
+      })
+      wakeAt(at)
+    }
+    return at > now
+  }
+  const sweepExpired = () => {
+    if (expiring) return
+    expiring = true
+    try {
+      const now = Math.floor(acct.time.now() / 1000)
+      let next = Infinity
+      let refresh = false
+      const sealed = []
+      for (const [id, info] of deadlines) {
+        if (info.at > now) {
+          next = Math.min(next, info.at)
+          continue
+        }
+        if (info.encrypted) sealed.push(id)
+        dropDeleted(id, info.root, null)
+        refresh = true
+      }
+      if (sealed.length) get().e2eeForget(sealed)
+      if (refresh && get().me) readsHub.refreshUnreads()
+      if (next !== expiryWake?.at) {
+        expiryWake?.cancel()
+        expiryWake = null
+        wakeAt(next)
+      }
+    } finally {
+      expiring = false
+    }
+  }
+
+  // Follow received copies even when there is no mounted row (a search hit, pinned
+  // post, background account or the first opening of a sealed envelope).
+  const followMessages = (s: RChatState, prev: RChatState) => {
+    updateSearchAccess(s, prev)
+    if (expiring) return
+    let due = false
+    const see = (m: Message) => {
+      if (!remember(m)) due = true
+    }
+    const opened = s.e2ee.shown !== prev.e2ee.shown
+    if (s.messages !== prev.messages || opened)
+      for (const [key, list] of Object.entries(s.messages)) {
+        if (list === prev.messages[key] && !opened) continue
+        for (const m of list) if (!opened || m.e2ee || list !== prev.messages[key]) see(m)
+      }
+    if (s.pins !== prev.pins || opened) s.pins?.list?.forEach(see)
+    if (s.search.results !== prev.search.results || opened)
+      for (const r of s.search.results) see(r.message)
+    if (s.replying !== prev.replying || opened)
+      for (const r of Object.values(s.replying)) see(r.message)
+    if (s.panel?.kind === 'thread' && (s.panel !== prev.panel || opened)) see(s.panel.root)
+    if (s.reactPicker && (s.reactPicker !== prev.reactPicker || opened)) see(s.reactPicker.message)
+    if (s.activeDialog?.kind === 'poll_voters' && s.activeDialog !== prev.activeDialog)
+      see(s.activeDialog.message)
+    if (due || (expiryWake && expiryWake.at * 1000 <= acct.time.now())) sweepExpired()
   }
 
   const moveDmUp = (id: number, m?: Message) => {
@@ -1122,15 +1233,15 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           const rows = await live(api.channelMessages(id, page))
           if (!visible()) throw new Ended()
           readSlowMessages(acct, rows, offsetOf(clock))
-          return rows
+          return rows.filter(remember)
         }
         case 'd':
-          return await live(api.dmMessages(id, page))
+          return (await live(api.dmMessages(id, page))).filter(remember)
         default: {
           const rows = await live(api.threadMessages(id, page))
           if (!visible()) throw new Ended()
           readSlowMessages(acct, rows, offsetOf(clock))
-          return rows
+          return rows.filter(remember)
         }
       }
     } catch (e) {
@@ -1710,7 +1821,10 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           } finally {
             sends.delete(key)
           }
-          if (p2pId !== null) p2p.posted(p2pId, real.id)
+          if (mine !== draining) return
+          if (p2pId !== null) {
+            p2p.posted(p2pId, real.id, real.expires_at)
+          }
         } catch (e) {
           if (mine !== draining) return
           watch?.done()
@@ -1754,8 +1868,10 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         watch?.done()
         const sample = clockSample(sentAt, acct.time.now(), real.created_at)
         if (sample !== null) clock = pushOffset(clock, sample)
-        if (holding(key)) holdTail(key, real)
-        const shown = [real, ...heldBack(key)]
+        const visible = remember(real)
+        if (visible && holding(key)) holdTail(key, real)
+        const shown = [...(visible ? [real] : []), ...heldBack(key)].filter(remember)
+        if (!visible) sweepExpired()
         const next = holding(key) ? {} : (appendLive(key, shown, true) ?? holdLive(key, shown))
         set(s => ({ outbox: dropOutgoing(s.outbox, key, head.tempId), ...next }))
         settleSent(head.tempId, real)
@@ -1899,6 +2015,10 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   }
   const forget = () => {
     trimWindows()
+    expiryWake?.cancel()
+    expiryWake = null
+    deadlines.clear()
+    recent.clear()
     dmPager.reset(null)
     closedDms.clear()
     quotes.clear()
@@ -1925,7 +2045,6 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     | 'ensureDms'
     | 'closeDm'
     | 'receivedAt'
-    | 'sweepExpired'
     | 'sendMessage'
     | 'postText'
     | 'editText'
@@ -2101,8 +2220,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       return sent
     },
 
-    receivedAt: id => received.get(id),
-    sweepExpired,
+    receivedAt: id => deadlines.get(id)?.first ?? recent.get(id) ?? undefined,
     sendMessage: (content, p2pExpiresIn, p2pRelay, cards = [], noPreviews = false, encrypted) => {
       const { view, me } = get()
       if (!view || !me) return
@@ -3043,6 +3161,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
   const handlers = {
     message: ev => {
+      if (!remember(ev.message)) return sweepExpired()
       const m = withQuote(ev.message)
       readSlowMessages(acct, [m], offsetOf(clock))
       const rootId = m.thread_root_id
@@ -3155,8 +3274,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         key: scope,
         actor,
         action: '',
-        body,
-        file: file && !!m.media?.filename,
+        body: m.expires_at == null ? body : 'Disappearing message',
+        file: m.expires_at == null && file && !!m.media?.filename,
         server: dm_id === null ? (host?.display_name ?? null) : null,
         channel,
         dm: dm_id !== null,
@@ -3177,7 +3296,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
             : closedCopy
               ? 'Forwarded message'
               : m.content || (m.media?.spoiler ? '' : m.media?.filename) || 'Attachment'
-      if (m.e2ee && get().e2ee.prefs.notifyText)
+      if (m.expires_at == null && m.e2ee && get().e2ee.prefs.notifyText)
         void get()
           .e2eeNotifyBody(m)
           .then(text => alertUser(alert(text ?? body)))
@@ -3326,7 +3445,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     forgetPending,
     forgetViews,
     trimWindows,
-    updateSearchAccess,
+    followMessages,
     headLoad,
     historyGen,
     liveKey,

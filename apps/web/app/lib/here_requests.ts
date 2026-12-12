@@ -12,6 +12,8 @@ import {
   UserPlus,
 } from 'lucide-react'
 import type { AccountSession } from './client/session'
+import { MESSAGE_TIMER_OPTIONS, TIMER_RULE } from './disappearing'
+import { validTimerSetting } from './message_timer'
 import { looksLikeEmoji } from './emoji'
 import type { HereRequest, HereResult } from './here_request'
 import type { PlaceTarget } from './message_links'
@@ -75,7 +77,11 @@ const bound = (account: AccountSession, origin: HereAt, command: Command): HereR
     const state = at.composer.state.get()
     const until =
       command.sends && state.slowUntil > account.time.now() ? state.slowUntil : undefined
+    const options = command.field?.choices
     const problem =
+      (options && !options.some(c => c.value === value)
+        ? 'Choose an option from the list'
+        : null) ??
       nonempty(command.field, value) ??
       command.check?.(value, at, row) ??
       (command.sends && at.composer.oversize(value) ? 'The message is too long' : null)
@@ -310,6 +316,27 @@ function serverCommands(at: HereAt): Command[] {
         run: async (_fresh, _row, value) => {
           await settings.setSlowmode(channel, Number(value), true)
           return { message: 'Slow mode saved in' }
+        },
+      },
+      {
+        id: 'disappearing',
+        title: 'Set disappearing messages',
+        icon: Timer,
+        submit: 'Save timer',
+        place: where,
+        field: {
+          label: 'Messages in this channel',
+          choices: MESSAGE_TIMER_OPTIONS,
+          hint: TIMER_RULE,
+          initial: String(room.disappearSeconds),
+        },
+        allowed: () => mayManage() && current()?.kind === 'text',
+        run: async (_fresh, _row, value) => {
+          const seconds = Number(value)
+          if (!validTimerSetting(seconds)) throw new Error('Choose a message timer')
+          const problem = await settings.setTimer(channel, seconds)
+          if (problem) throw new Error(problem)
+          return { message: 'Timer saved in' }
         },
       },
       {

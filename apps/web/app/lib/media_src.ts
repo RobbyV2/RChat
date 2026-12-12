@@ -41,6 +41,7 @@ export const mediaMode = (
 type Load = (id: string, signal: AbortSignal) => Promise<Blob>
 
 interface Entry {
+  upload: string | null
   url: Promise<string | null>
   users: number
   ctrl: AbortController
@@ -115,7 +116,13 @@ export const blobCache = (
     }
   }
 
-  const acquire = (id: string, load: Load, kind: PreviewKind = 'image', hint = 0) => {
+  const acquire = (
+    id: string,
+    load: Load,
+    kind: PreviewKind = 'image',
+    hint = 0,
+    upload: string | null = null
+  ) => {
     let e = entries.get(id)
     if (e) entries.delete(id)
     else {
@@ -123,6 +130,7 @@ export const blobCache = (
       let settle: (url: string | null) => void = () => {}
       let fail: (err: unknown) => void = () => {}
       const made: Entry = {
+        upload,
         url: new Promise<string | null>((resolve, reject) => {
           settle = resolve
           fail = reject
@@ -212,7 +220,12 @@ export const blobCache = (
     for (const [id, e] of entries) drop(id, e)
   }
 
-  return { acquire, peek, urge, clear, size: () => entries.size, bytes: () => total }
+  const forget = (upload: string) => {
+    for (const [id, e] of entries) if (e.upload === upload) drop(id, e)
+    admit()
+  }
+
+  return { acquire, peek, urge, clear, forget, size: () => entries.size, bytes: () => total }
 }
 
 // What to show of an entry: the URL a component `held` (it holds the entry, so the URL stays
@@ -290,7 +303,8 @@ export function createMediaSrc(account: AccountSession) {
       key(plain, server, kind),
       (_, signal) => blobOf(conn, plain, server, signal),
       kind,
-      hint
+      hint,
+      mediaIdOf(conn, plain)
     )
   }
   function peek(plain: string, server: string | undefined, kind: PreviewKind = 'image') {
@@ -362,6 +376,7 @@ export function createMediaSrc(account: AccountSession) {
     peek,
     urge,
     clear,
+    forget: cache.forget,
     saveMedia,
     savePreview,
     mediaModeFor,

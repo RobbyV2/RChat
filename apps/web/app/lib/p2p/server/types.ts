@@ -334,6 +334,7 @@ export interface RoleView {
   icon: string | null
   hoist: boolean
   mentionable?: boolean
+  disappear_seconds?: number
   tint: boolean
   dpos: number | null
   bits: number
@@ -527,6 +528,7 @@ export interface Retired {
 }
 
 export interface Parked {
+  receivedAt: number
   wire: CheckedWire2
   missing: Set<string>
   size: number
@@ -730,6 +732,7 @@ export type ChannelPatch = {
   text_only?: boolean
   restrict_send?: boolean
   slow?: number
+  disappear_seconds?: number
   userLimit?: number
 }
 

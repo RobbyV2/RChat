@@ -1,5 +1,6 @@
 import { refusalOf, type Refusal } from './api_errors'
 import type { Cancel, Time } from './clock'
+import { deadlineList } from './deadline_list'
 import { appendUnique, type Key } from './lists'
 import type { Live } from './place/live'
 
@@ -263,7 +264,8 @@ export interface Pages<T> {
   manual?: boolean
 }
 
-export interface PagesOptions {
+export interface PagesOptions<T = unknown> {
+  expiresAt?: (item: T) => number | null | undefined
   deadlineMs?: number
   delayMs?: number
   // False where a list with no rows still draws (a form that adds the first one).
@@ -283,8 +285,15 @@ export function fromPages<T>(
   time: Time,
   run: (cursor: string | null, signal: AbortSignal) => Promise<Page<T>>,
   keyOf: (item: T) => Key,
-  { showEmpty = true, ...options }: PagesOptions = {}
+  { showEmpty = true, expiresAt, ...options }: PagesOptions<T> = {}
 ): PagesSource<T> {
+  // Apply the deadline to the accumulated rows, including the pages kept during refresh.
+  const deadlines = expiresAt ? deadlineList(time, () => first.change(prune)) : null
+  const keep = (items: T[]) =>
+    deadlines && expiresAt ? deadlines.scan(live => items.filter(i => live(expiresAt(i)))) : items
+  function prune(pages: Pages<T>): Pages<T> {
+    return { ...pages, items: keep(pages.items) }
+  }
   let readers = 0
   let replacing: AbortSignal | null = null
   let pending: { controller: AbortController; cursor: string } | null = null
@@ -313,7 +322,7 @@ export function fromPages<T>(
       askMore(next)
     }
     return {
-      items,
+      items: keep(items),
       more: next === null || loadingMore ? null : more,
       loadingMore,
       refusal,
@@ -337,6 +346,7 @@ export function fromPages<T>(
       stopMore()
       try {
         const page = await run(null, signal)
+        signal.throwIfAborted()
         return view(page.items, page.next, { manual: page.items.length === 0 })
       } finally {
         if (replacing === signal) replacing = null
@@ -374,6 +384,7 @@ export function fromPages<T>(
   return {
     get: first.get,
     subscribe: changed => {
+      if (readers === 0 && deadlines) first.change(prune)
       readers++
       let watching = true
       const stop = first.subscribe(() => changed())
@@ -381,12 +392,15 @@ export function fromPages<T>(
         if (!watching) return
         watching = false
         stop()
-        if (--readers === 0) stopMore()
+        if (--readers === 0) {
+          stopMore()
+          deadlines?.clear()
+        }
       }
     },
     retry: first.retry,
     refresh: first.refresh,
-    change: to => first.change(v => ({ ...v, items: to(v.items) })),
+    change: to => first.change(v => ({ ...v, items: keep(to(v.items)) })),
   }
 }
 

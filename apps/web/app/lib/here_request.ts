@@ -18,6 +18,8 @@ export interface HereRequest {
     label: string
     kind?: 'text' | 'message' | 'number' | 'emoji'
     initial?: string
+    choices?: readonly { value: string; label: string }[]
+    hint?: string
     max?: number
     allowEmpty?: boolean
   }

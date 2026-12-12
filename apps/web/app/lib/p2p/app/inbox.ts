@@ -6,7 +6,8 @@ import { displayName } from '../contacts'
 import type { EventRecord, P2pStore } from '../db'
 import { textHash, vouchedFiles, type HeldOriginal } from '../../forward_pill'
 import type { UserRef } from '../../types'
-import { editOf, loadMessages, messageActs, viewOf, type P2pMessage } from '../dm'
+import { mayKeepCopy } from '../disappear'
+import { editOf, expiryMsOf, loadMessages, messageActs, viewOf, type P2pMessage } from '../dm'
 import type { PingDisplay, PingRec, PingText } from '../inbox'
 import { pingAlive, pingText, readerHasTarget, readPings } from '../ping_log'
 import type { P2pState } from './store'
@@ -248,6 +249,10 @@ export function createInboxPart(
     const c =
       rec?.type === 'msg' && !rec.redacted && !rec.purged ? (rec.wire.c as MsgContent | null) : null
     if (!rec || !c) return null
+    // A link can still navigate by id. The original lookup caches text hashes,
+    // file references and thread titles, so it must never vouch for a timed post.
+    if (rec.layer === 'c' ? !(await mayKeepCopy(rec, id => s.event(id))) : expiryMsOf(rec) !== null)
+      return null
     const ch = rec.chan ?? null
     // An empty title marks a verified root without retaining message text for ordinary links.
     const root = rec.thread ? {} : { threadTitle: '' }

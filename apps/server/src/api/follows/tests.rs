@@ -116,6 +116,16 @@ async fn publication_uses_the_source_channel_authority_and_current_posting_mode(
                 .await
                 .auto_publish
         );
+        set(&state, ch, json!({"disappear_seconds":300})).await;
+        let timed = send(&state, ch, "member", "For this channel only").await;
+        assert_eq!(timed.expires_at, Some(timed.created_at + 300));
+        assert_eq!(timed.published_at, None);
+        assert!(!timed.publish_missed);
+        set(&state, ch, json!({"disappear_seconds":0})).await;
+        assert!(matches!(
+            publish(timed.id, "manager").await,
+            Err(ApiError(StatusCode::BAD_REQUEST, _, _))
+        ));
         let msg = send(&state, ch, "member", "An automatic publication").await;
         assert_eq!(msg.published_at, Some(msg.created_at));
         let response = send_thread_message(
@@ -511,6 +521,7 @@ async fn copy_files_are_readable_through_the_copy() {
                 let user = who.map(|w| mem_user(w, false));
                 crate::api::media::media_view_ok(&db, &Proof::none(), file, user.as_ref())
                     .await
+                    .map(|_| ())
                     .map_err(|e| e.status())
             }
         };

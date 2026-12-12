@@ -5,6 +5,8 @@ import { isOff } from '../../features/switches'
 import { waitFor } from '../automation_runner'
 import { contentMax, copyFiles, sizeOf } from '../content'
 import { serverWire, type EventRecord } from '../db'
+import { stripped } from '../dag'
+import { copyReceipt, expired } from '../disappear'
 import { sortKeyOf } from '../event_v1'
 import { validate2 } from '../event_v2'
 import { followOf, type SourceSubscription } from '../follow_records'
@@ -76,7 +78,10 @@ async function recent(cx: ServerCtx, room: string, ch: string, since: number, ca
   let cur = await tx.store.index('room_chan_sort').openCursor(range, 'prev')
   const records: EventRecord[] = []
   while (cur && records.length < cap) {
-    records.push(cur.value)
+    // The delivery cache can outlive the visible timeline. A deadline needs
+    // only its header here, never a second copy of its content.
+    const row = cur.value
+    records.push(row.disappearAt === undefined ? row : stripped(row))
     cur = await cur.continue()
   }
   await tx.done
@@ -299,7 +304,14 @@ export class FollowDelivery {
     if (!cx.canViewCh(f.src, f.sch) || !src.channels[f.sch]) return
     if (current !== 'live') this.lastLive.set(key, now)
     const copies = new Map<string, Sight[]>()
+    const delivered = new Set<string>()
     for (const sight of dst) {
+      if (
+        sight.record.type === 'fcopy' &&
+        sight.record.copyReceipt &&
+        (sight.record.disappearAt !== undefined || sight.record.expired)
+      )
+        delivered.add(sight.record.copyReceipt)
       const label = sight.shown?.follow
       if (sight.record.type === 'fcopy' && label?.id === f.id) {
         const group = copies.get(label.original)
@@ -310,10 +322,12 @@ export class FollowDelivery {
     const source = await this.view(f.src, f.sch, horizon)
     for (const { record: r, shown: sourceRow } of source) {
       if (!this.started || gen !== this.generation) return
-      if (r.type !== 'msg' || r.thread || !sourceRow) continue
+      if (r.type !== 'msg' || r.thread || r.disappearAt !== undefined || !sourceRow) continue
       const callbacks = copies.get(r.id) ?? []
+      if (!callbacks.length && delivered.size && delivered.has(copyReceipt(f.id, r.id))) continue
       if (callbacks.some(v => v.shown?.hidden?.why === 'redacted')) continue
       const copy = callbacks[0]
+      if (copy && expired(copy.record, now)) continue
       const deleted = sourceRow.hidden?.why === 'redacted' || r.redacted
       const publication = sourceRow.publication
       if (copy && (deleted || (publication?.event && publication.publishedAt === null))) {

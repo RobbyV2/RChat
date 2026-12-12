@@ -1615,7 +1615,10 @@ pub(crate) async fn voter_results(
 
 /// `poll_updated` for poll `id` as it is now (counts only when public); `None` once it is gone.
 pub(crate) async fn update_event(db: &Db, id: i64) -> Result<Option<WsEvent>, ApiError> {
-    let row = sqlx::query("SELECT m.channel_id, m.dm_id, m.thread_root_id, m.created_at, c.server, d.user_a, d.user_b FROM messages m LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN dms d ON d.id = m.dm_id WHERE m.id = $1 AND m.kind = 'poll'")
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT m.channel_id, m.dm_id, m.thread_root_id, m.created_at, c.server, d.user_a, d.user_b FROM messages m LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN dms d ON d.id = m.dm_id WHERE m.id = $1 AND m.kind = 'poll' AND {}",
+        crate::db::LIVE_MESSAGE
+    )))
         .bind(id)
         .fetch_optional(db)
         .await?;

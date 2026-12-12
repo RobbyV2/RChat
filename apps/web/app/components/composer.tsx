@@ -13,7 +13,7 @@ import { useStore } from '../lib/store'
 import { useAccount } from '../lib/client/react'
 import { useLive, usePlace } from '../lib/place/react'
 import { DmLock } from './e2ee/dm_lock'
-import { DmTimerButton } from './disappearing'
+import { DmTimerButton, MessageTimerNote } from './disappearing'
 import { isHosted } from '../lib/place/place'
 import { useCountdown } from '../lib/countdown'
 import { Dialog, fieldCls } from './ui'
@@ -273,6 +273,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
           onClose={() => setExpiryOpen(false)}
         />
       )}
+      <MessageTimerNote timer={to.timer} threadEnds={to.threadEnds} />
       <ComposerFiles compose={compose} />
       {later.notice !== null && (
         <OwnLoadNotice

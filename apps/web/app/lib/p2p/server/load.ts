@@ -1,3 +1,4 @@
+import { restoreTimers, type Timing } from './disappear'
 import { restoreSealGaps, sealGapKey } from './seals'
 import { quantumRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
 import type { ContentEv } from '../acl/visibility'
@@ -71,6 +72,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   const bad: string[] = []
   const acl: (AclItem & { order: number })[] = []
   const contents: ContentEv[] = []
+  const timing = new Map<string, Timing>()
   const check: { id: string; w: CheckedWire2 }[] = []
   const bodiless: string[] = []
   // Bodies evicted for space: wanted back only when viewed, after a start too.
@@ -93,8 +95,23 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
     cur = await cur.continue()
   ) {
     const x = cur.value
-    // Stored sealed and it didn't open here: nothing to decide on until a peer sends it again.
-    if (x.unreadable) continue
+    // Deadlines and file hashes are available without the device key. Revoke
+    // their grants even while the wire cannot be opened on this device.
+    if (x.unreadable) {
+      if (x.layer === 'c' && x.disappearAt !== undefined)
+        timing.set(x.id, {
+          id: x.id,
+          type: x.type,
+          receivedAt: x.receivedAt,
+          disappearAt: x.disappearAt,
+          chan: x.chan,
+          thread: x.thread,
+          target: x.target,
+          sent: x.effTs,
+          copyReceipt: x.copyReceipt,
+        })
+      continue
+    }
     if (x.wire.ev.v === 1) {
       old = true
       break
@@ -121,6 +138,27 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       sound = v.wire
     }
     if (x.layer === 'c' || w.ev.L === 'c') {
+      const { id, type, receivedAt, disappearAt, expired, thread, target, chan } = x
+      if (
+        type === 'msg' ||
+        type === 'fcopy' ||
+        type === 'fedit' ||
+        disappearAt !== undefined ||
+        target ||
+        thread
+      )
+        timing.set(id, {
+          id,
+          type,
+          receivedAt,
+          disappearAt,
+          expired,
+          thread,
+          target,
+          chan,
+          sent: w.ev.ts,
+          copyReceipt: x.copyReceipt,
+        })
       if (sound) check.push({ id: x.id, w: sound })
       else {
         // Without its body, it keeps its channel and target (the record's).
@@ -244,6 +282,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       }
       await tx.done
     }
+    await restoreTimers(cx, r.id, timing, out.timers, out.receipts)
     await restoreSealGaps(cx, r.id, gaps, unmarked)
     await cx.saveCache(r.id)
     await cx.afterState(r.id, before)

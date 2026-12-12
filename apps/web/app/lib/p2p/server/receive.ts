@@ -1,4 +1,6 @@
 import { pingOf } from '../ping_records'
+import { durableEvents, noteDeadline } from './disappear'
+import { expired } from '../disappear'
 import { noteStored } from './out_hooks'
 import { sealsStored } from './seals'
 import { notePresses } from './press_runs'
@@ -144,6 +146,8 @@ async function receiveRun(cx: ServerCtx, b: Arrivals, checks: Check[], now: numb
       ev.L !== (items[0]?.wire.ev.L ?? ev.L) ||
       (ev.a === cx.me && ev.dev === cx.myDev()) ||
       rt.waits.has(v.id) ||
+      rt.pending.has(v.id) ||
+      rt.held.has(v.id) ||
       rt.rejected.has(v.id) ||
       ev.ap?.some(p => rt.rejected.has(p))
     )
@@ -177,7 +181,9 @@ async function receiveRun(cx: ServerCtx, b: Arrivals, checks: Check[], now: numb
       const last = out[out.length - 1].rec.seq
       const cached = cx.rooms.get(room)
       if (cached && cached.lastSeq < last) cx.rooms.set(room, { ...cached, lastSeq: last })
-      for (const { rec } of out) {
+      for (const added of out) {
+        const { rec } = added
+        noteDeadline(cx, added)
         rt.need.delete(rec.id)
         if (!acl) cx.evictBelow(room, rec)
       }
@@ -204,7 +210,7 @@ export async function settle(cx: ServerCtx, b: Arrivals) {
 // A peer's event (now, or released once its parents are here). One signed with this
 // device's key (checked by `check`), admitted and stored here, past this device's own chain:
 // another copy of this device (a profile restored from a backup) signs too.
-export async function decidePeer(
+async function decidePeer(
   cx: ServerCtx,
   room: string,
   id: string,
@@ -216,7 +222,7 @@ export async function decidePeer(
   const chain = mine
     ? ((await cx.db.get('meta', chainKey(room, w.ev.dev))) as DevChain | undefined)
     : undefined
-  const out = await cx.decide(room, id, w, now, false, b)
+  const out = await decide(cx, room, id, w, now, false, b)
   if (mine && out.status === 'new' && w.ev.seq > (chain?.seq ?? -1)) cx.conflicted(room)
   return out
 }
@@ -252,6 +258,7 @@ export async function take(
     // A purged body that shows again, fetched back.
     if (
       have.purged &&
+      !expired(have, cx.clock.now()) &&
       (rt.want.has(id) || rt.viewed.has(id)) &&
       w.c !== null &&
       have.room === room
@@ -277,20 +284,26 @@ export async function take(
     return { status: 'dropped' }
   }
   if (rt.rejected.has(id)) return { status: 'rejected', why: 'known' }
+  // Don't let a duplicate in a batch or from a different peer reset first receipt.
+  now = Math.min(
+    now,
+    rt.pending.get(id)?.receivedAt ?? Infinity,
+    rt.held.get(id)?.receivedAt ?? Infinity
+  )
   const ap = w.ev.ap ?? []
   if (ap.some(p => rt.rejected.has(p))) return cx.reject(room, id, 'parent')
   const missing: string[] = []
   for (const p of ap) if (!(await cx.admittedHere(room, p))) missing.push(p)
   if (missing.length) {
-    cx.park(room, id, w, missing)
+    park(cx, room, id, w, missing, now)
     return { status: 'quota' }
   }
   const res = peer
-    ? await cx.decidePeer(room, id, w, now, b)
-    : await cx.decide(room, id, w, now, false, b)
+    ? await decidePeer(cx, room, id, w, now, b)
+    : await decide(cx, room, id, w, now, false, b)
   if (res.status === 'new') {
     rt.need.delete(id)
-    await cx.release(room, id, now, b)
+    await cx.release(room, id, b)
   }
   return res
 }
@@ -305,7 +318,7 @@ export function reject(cx: ServerCtx, room: string, id: string, why: string): In
   while (q.length) {
     const p = q.pop() as string
     for (const c of rt.waits.get(p) ?? []) {
-      cx.unpark(rt, c)
+      unpark(rt, c)
       rt.rejected.add(c)
       q.push(c)
     }
@@ -315,11 +328,18 @@ export function reject(cx: ServerCtx, room: string, id: string, why: string): In
 }
 
 // The pending store: bounded per room; the oldest goes first.
-export function park(cx: ServerCtx, room: string, id: string, w: CheckedWire2, missing: string[]) {
+function park(
+  cx: ServerCtx,
+  room: string,
+  id: string,
+  w: CheckedWire2,
+  missing: string[],
+  receivedAt: number
+) {
   const rt = cx.ensureRt(room)
   if (rt.pending.has(id)) return
   const size = sizeOfWire(w)
-  rt.pending.set(id, { wire: w, missing: new Set(missing), size })
+  rt.pending.set(id, { wire: w, receivedAt, missing: new Set(missing), size })
   syncPart(rt).pendingBytes += size
   for (const p of missing) {
     const s = rt.waits.get(p) ?? new Set<string>()
@@ -331,10 +351,10 @@ export function park(cx: ServerCtx, room: string, id: string, w: CheckedWire2, m
     rt.pending.size > lim.pendingEvents ||
     (rt.pendingBytes > lim.pendingBytes && rt.pending.size > 1)
   )
-    cx.unpark(rt, rt.pending.keys().next().value as string)
+    unpark(rt, rt.pending.keys().next().value as string)
 }
 
-export function unpark(cx: ServerCtx, rt: Rt, id: string) {
+function unpark(rt: Rt, id: string) {
   const p = rt.pending.get(id)
   if (!p) return
   rt.pending.delete(id)
@@ -347,7 +367,7 @@ export function unpark(cx: ServerCtx, rt: Rt, id: string) {
 }
 
 // Events that waited on `id` and now have every ACL parent: decided in turn.
-export async function release(cx: ServerCtx, room: string, id: string, now: number, b?: Arrivals) {
+export async function release(cx: ServerCtx, room: string, id: string, b?: Arrivals) {
   const rt = cx.ensureRt(room)
   const queue = [id]
   const added: Inserted[] = []
@@ -360,8 +380,8 @@ export async function release(cx: ServerCtx, room: string, id: string, now: numb
       if (!x) continue
       x.missing.delete(p)
       if (x.missing.size) continue
-      cx.unpark(rt, c)
-      const res = await cx.decidePeer(room, c, x.wire, now, b)
+      unpark(rt, c)
+      const res = await decidePeer(cx, room, c, x.wire, x.receivedAt, b)
       if (res.status === 'new') {
         added.push(res)
         queue.push(c)
@@ -376,15 +396,18 @@ export async function release(cx: ServerCtx, room: string, id: string, now: numb
 }
 
 // Decides an event whose ACL parents are all held, and stores it if admitted.
-export async function decide(
+async function decide(
   cx: ServerCtx,
   room: string,
   id: string,
   w: CheckedWire2,
-  now: number,
+  receivedAt: number,
   retried = false,
   b?: Arrivals
 ): Promise<Inserted> {
+  // Admission and storage budgets run now. Retention starts on original receipt,
+  // even after waiting for parents, clock skew or checkpoint verification.
+  const now = Math.max(receivedAt, cx.clock.now())
   const rt = cx.ensureRt(room)
   const due = b?.owed != null && cx.clock.now() - b.owed >= cx.local.server.copyLagMs
   const barrier = w.ev.t === 'genesis' || w.ev.t === 'store'
@@ -401,7 +424,7 @@ export async function decide(
     if (full) {
       const why = (await cx.deps.store.room(room))?.fullWhy ?? 'events'
       if ((await cx.evictForSpace(room, sizeOfWire(w), full === 'total')) > 0)
-        return cx.decide(room, id, w, now, false, b)
+        return decide(cx, room, id, w, receivedAt, false, b)
       return { status: 'full', why }
     }
   }
@@ -417,7 +440,7 @@ export async function decide(
     case 'R':
       // Against a checkpoint not verified yet: offered again when verification ends.
       if (out.prov) {
-        holdRefused(cx, room, id, w)
+        holdRefused(cx, room, id, w, receivedAt)
         return { status: 'quota' }
       }
       return cx.reject(room, id, out.why)
@@ -426,13 +449,13 @@ export async function decide(
       const stored = await getEvents(cx.db, room, out.missing)
       if (!retried && stored.length === out.missing.length) {
         await cx.reload(room)
-        return cx.decide(room, id, w, now, true, b)
+        return decide(cx, room, id, w, receivedAt, true, b)
       }
-      cx.park(room, id, w, out.missing)
+      park(cx, room, id, w, out.missing, receivedAt)
       return { status: 'quota' }
     }
     case 'H':
-      return cx.hold(room, id, w)
+      return hold(cx, room, id, w, receivedAt)
   }
   let res
   // The evaluator took it but storage didn't: an ACL event (its state and the page's copy moved)
@@ -447,6 +470,7 @@ export async function decide(
       me: cx.me,
       ...checkedUnder(out.s, cx.sumOf(room).rules),
       verdict: out,
+      firstSeen: receivedAt,
       lim: cx.storeLimits(),
     })
   } catch (e) {
@@ -457,6 +481,7 @@ export async function decide(
   if (res.status === 'stale') return { status: 'quota' }
   if (res.status === 'rejected') return cx.reject(room, id, res.why)
   if (res.status !== 'new') return res
+  noteDeadline(cx, res)
   const cached = cx.rooms.get(room)
   if (cached && cached.lastSeq < res.rec.seq)
     cx.rooms.set(room, { ...cached, lastSeq: res.rec.seq })
@@ -574,11 +599,18 @@ export async function contentFull(
 
 // The hold store: admitted, dated more than 5 minutes ahead of our clock; kept
 // until our clock reaches it, at most `heldPerDevice` per device.
-export function hold(cx: ServerCtx, room: string, id: string, w: CheckedWire2): Inserted {
+function hold(
+  cx: ServerCtx,
+  room: string,
+  id: string,
+  w: CheckedWire2,
+  receivedAt: number
+): Inserted {
   const rt = cx.ensureRt(room)
   const lim = cx.local.server
   const n = [...rt.held.values()].filter(h => h.wire.ev.dev === w.ev.dev).length
-  if (n < lim.heldPerDevice) rt.held.set(id, { wire: w, due: w.ev.ts - lim.heldEarlyMs })
+  if (n < lim.heldPerDevice)
+    rt.held.set(id, { wire: w, receivedAt, due: w.ev.ts - lim.heldEarlyMs })
   return { status: 'quota' }
 }
 
@@ -678,11 +710,14 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
   const fresh = added.flatMap(a => (a.status === 'new' ? [a.rec] : []))
   const ready = await sealsStored(cx, room, fresh)
   cx.aimed(ready)
-  noteStored(cx, room, ready)
-  void runStored(cx, room, ready).catch(() => {})
-  void notePresses(cx, room, fresh).catch(() => {})
-  void runNotices(cx, room, ready).catch(() => {})
-  void restoreOn(cx, room, fresh).catch(() => {})
+  const keep = await durableEvents(cx, ready, fresh)
+  const durable = ready.filter(r => keep.has(r))
+  const lasting = fresh.filter(r => keep.has(r))
+  noteStored(cx, room, durable)
+  void runStored(cx, room, durable).catch(() => {})
+  void notePresses(cx, room, lasting).catch(() => {})
+  void runNotices(cx, room, durable).catch(() => {})
+  void restoreOn(cx, room, lasting).catch(() => {})
   if (cx.rt(room)?.mods.length) void cx.runMods(room)
   const r = cx.rooms.get(room)
   const s = cx.sumOf(room)
@@ -709,7 +744,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
         if (!source || source.room !== room || !source.chan || !cx.canViewCh(room, source.chan))
           continue
         const [row] = await cx.rows(room, [source])
-        if (row?.poll?.superseded.length) await cx.purge(room, row.poll.superseded, true)
+        if (row?.poll?.superseded.length) await cx.purge(room, row.poll.superseded, 'evict')
       }
     })
   const news = added.flatMap(a =>
@@ -735,6 +770,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
   let F: ReturnType<typeof chanFactsOf> | undefined
   for (let i = 0; i < news.length; i++) {
     const rec = news[i]
+    if (expired(rec, cx.clock.now()) || (!keep.has(rec) && rec.disappearAt === undefined)) continue
     const sh = shown[i]
     if (!sh || sh.hidden) continue
     const c = serverWire(rec).c
@@ -756,7 +792,14 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
         if (m.mentions?.includes(cx.me)) ping = 'mention'
         else if (m.reply && replyPings(m)) {
           const t = await cx.db.get('events', m.reply)
-          if (t && t.room === room && t.type === 'msg' && t.sender === cx.me) ping = 'reply'
+          if (
+            t &&
+            t.room === room &&
+            t.type === 'msg' &&
+            t.sender === cx.me &&
+            !expired(t, cx.clock.now())
+          )
+            ping = 'reply'
         }
         if (!ping && !rec.thread && !thread && (sh.groups || sh.everyone)) {
           const targets = shownGroups(m.body, sh.groups, m.everyone === true && sh.everyone)
@@ -793,6 +836,12 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
     // A channel we may view lately: what was held back from us before isn't new (no unread,
     // pings or alerts for it).
     if (Object.hasOwn(from, ch) && rec.effTs < from[ch]) continue
+    // Visitors without history need the live event. A transient alert must
+    // never leave a permanent unread count after its source has disappeared.
+    if (rec.disappearAt !== undefined) {
+      if (!blocked) arrivals.push({ room, ch, rec, ping, unread: false, thread, groups, addressed })
+      continue
+    }
     const cur = counts.get(ch) ?? { unread: 0, pings: 0, readSeq: 0 }
     const next: ChanCounts = {
       ...cur,
@@ -841,20 +890,24 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
         return { ...cur, chans }
       },
       arrivals.flatMap(a => {
-        if ((!a.ping && !a.groups) || cx.deps.listPing?.(room, a.ch) === false) return []
+        if (!keep.has(a.rec) || (!a.ping && !a.groups) || cx.deps.listPing?.(room, a.ch) === false)
+          return []
         return [
           pingOf(room, a.ch, a.ping ?? 'role', a.rec, a.thread, a.groups, !countedInRoom(a.groups)),
         ]
       })
     )
-  for (const a of arrivals) for (const fn of cx.arriveFns) fn(a)
+  for (const a of arrivals)
+    if (!expired(a.rec, cx.clock.now())) for (const fn of cx.arriveFns) fn(a)
   cx.changed(room)
 }
 
 // Images up to the server limit are fetched by themselves.
 export function autoFetch(cx: ServerCtx, rec: EventRecord, files: Attachment[]) {
   const max = cx.deps.autoMax?.() ?? 0
-  if (max <= 0 || cx.deps.attachments?.() === false) return
+  // Background downloads can run long after the record disappears. Timed files
+  // are fetched on demand, while the reader can still open the message.
+  if (rec.disappearAt !== undefined || max <= 0 || cx.deps.attachments?.() === false) return
   if (filesExpired(parseFileKeep(cx.sumOf(rec.room).files), rec.effTs, cx.clock.now())) return
   const seen = new Set<string>()
   for (const f of files) {

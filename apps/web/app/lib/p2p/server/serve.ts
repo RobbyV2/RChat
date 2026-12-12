@@ -2,6 +2,7 @@ import { getEvents } from '../dag'
 import { serverWire, type EventRecord } from '../db'
 import type { Wire } from '../event_v1'
 import type { WireV2 } from '../event_v2'
+import { expired } from '../disappear'
 import { filesExpired, parseFileKeep } from '../file_expiry'
 import { cutOut } from '../flows'
 import { historyFor, membershipOf } from '../state'
@@ -96,7 +97,7 @@ export async function walkContent(
     const r = await cx.db.get('events', id)
     if (!r || r.room !== room || r.layer !== 'c') continue
     for (const p of serverWire(r).ev.prev ?? []) if (!stop.has(p) && !seen.has(p)) queue.push(p)
-    if (r.purged) continue
+    if (r.purged || expired(r, cx.clock.now())) continue
     picked.push(r)
   }
   const ok = joined ? await inHistory(cx, room, link.ik, picked) : picked.map(() => true)
@@ -104,7 +105,7 @@ export async function walkContent(
   const out: EventRecord[] = []
   let size = 0
   for (let i = 0; i < picked.length; i++) {
-    if (!ok[i] || !see[i]) continue
+    if (!ok[i] || !see[i] || expired(picked[i], cx.clock.now())) continue
     const n = JSON.stringify(picked[i].wire).length
     if (out.length > 0 && size + n > bytes) {
       more = true
@@ -124,10 +125,10 @@ export async function getFor(cx: ServerCtx, link: Link, ids: string[]) {
   const acl = found.filter(r => r.layer !== 'c')
   let content = g === 'all' || g === 'joined' ? found.filter(r => r.layer === 'c') : []
   const see = await cx.viewable(link.room, link.ik, content)
-  content = content.filter((_r, i) => see[i])
+  content = content.filter((r, i) => see[i] && !expired(r, cx.clock.now()))
   if (g !== 'joined') return [...acl, ...content]
   const ok = await inHistory(cx, link.room, link.ik, content)
-  return [...acl, ...content.filter((_r, i) => ok[i])]
+  return [...acl, ...content.filter((r, i) => ok[i] && !expired(r, cx.clock.now()))]
 }
 
 // Whether `ik` may be sent these content events: each one's channel must be one they may view
@@ -183,16 +184,18 @@ export async function entitled(cx: ServerCtx, ik: string, h: string) {
     if (!sh || sh.hidden) continue
     const [see] = await cx.viewable(r.room, ik, [r])
     if (!see) continue
+    if (pastKeep(cx, r, cx.clock.now())) continue
     if (g === 'all') return true
     const [ok] = await cx.host.history(r.room, ik, [r.id])
-    if (ok) return true
+    if (ok && !pastKeep(cx, r, cx.clock.now())) return true
   }
   return false
 }
 
 // Whether a room's message is past the time its room keeps files (the `files` register).
 const pastKeep = (cx: ServerCtx, r: EventRecord, now: number) =>
-  cx.rooms.has(r.room) && filesExpired(parseFileKeep(cx.sumOf(r.room).files), r.effTs, now)
+  cx.rooms.has(r.room) &&
+  (expired(r, now) || filesExpired(parseFileKeep(cx.sumOf(r.room).files), r.effTs, now))
 
 // Whether `ik` asks for a file their room no longer keeps: a member of a room where a message
 // in a channel they may view carried it, past the room's time. Such a file is gone for everyone,

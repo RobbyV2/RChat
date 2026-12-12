@@ -89,7 +89,7 @@ import type { P2pNode } from './node'
 import { writable } from './contacts'
 import { LOCAL, type Local } from './limits'
 import { realClock, type Clock } from './session'
-import { expiryOf, isTimer } from '../disappearing'
+import { expiryOf, isTimer } from '../message_timer'
 import { around, type PageOpts } from './jump'
 import { isQuotaError, Sync, type SyncLimits } from './sync'
 import { clip } from './rate'
@@ -201,7 +201,7 @@ export interface P2pMessage extends PeerEmbeds {
   slowHidden?: boolean
   // P2P servers: from the copy this one was transferred from, shown read-only.
   archived?: boolean
-  // DMs: when this device deletes it, in seconds.
+  // When this device deletes it, in seconds.
   expiresAt?: number
 }
 
@@ -234,7 +234,7 @@ export const messageActs = (p: P2pMessage, canAct: boolean, mine: boolean) => {
   return {
     edit: here && live && mine && !p.fwd && !p.poll && !p.follow,
     reply: here && live,
-    forward: live,
+    forward: live && p.expiresAt === undefined && !p.noThread,
     copy: live && (p.fwd ? p.fwd.body : p.body).trim() !== '',
   }
 }

@@ -528,6 +528,10 @@ fn spawn_jobs(state: &AppState, held: &mut Held) {
         loop {
             interval.tick().await;
             if holds(&sweeper, "media-sweep", Duration::from_secs(55)).await {
+                if let Err(e) = crate::db::expire_messages(&sweeper.db, sweeper.clock.unix()).await
+                {
+                    tracing::warn!("message expiry failed: {e}");
+                }
                 crate::api::media::sweep_expired(&sweeper).await;
             }
         }

@@ -70,7 +70,9 @@ import { resolvedChoices } from '../../features/register'
 import type { FeatureChoices } from '../../features/state'
 import { parseRoomJoin, type JoinMode } from '../../join_modes'
 import type { LetIn } from '../server'
-import type { P2pThread } from './store'
+import type { P2pState, P2pThread } from './store'
+import { deadlineList } from '../../deadline_list'
+import { expired } from '../disappear'
 import { sealEarlier } from '../seal_earlier'
 import { replaceDeviceKey, replacing } from '../device_rekey'
 import { identityScopeKey } from './host'
@@ -333,7 +335,7 @@ export function createServersPart(
       const got = await threadPage(t, { limit })
       const now = useP2p.getState().thread
       if (now?.room !== t.room || now.root !== t.root) return
-      if (!got) return useP2p.setState({ thread: { ...now, loading: false } })
+      if (!got) return p2pThread.close()
       useP2p.setState({
         thread: { ...now, head: got.root, messages: got.messages, more: got.more, loading: false },
       })
@@ -354,7 +356,14 @@ export function createServersPart(
       const s = parts.dms.dbNow()
       if (!chat || !s) return
       const rec = await s.event(root).catch(() => undefined)
-      if (!rec || rec.room !== chat.room || rec.type !== 'msg' || rec.thread) return
+      if (
+        !rec ||
+        rec.room !== chat.room ||
+        rec.type !== 'msg' ||
+        rec.thread ||
+        expired(rec, time().now())
+      )
+        return
       if (chat.ch && !rec.chan) return
       if (chat.ch && rec.chan && rec.chan !== chat.ch) {
         if (!(await p2pServer.openChannel(rec.chan))) return
@@ -702,6 +711,8 @@ export function createServersPart(
   // level (Only @mentions by default), like an instance server.
   const serverArrived = (a: ServerArrival) => {
     if (!parts.viewing.peerVisible(useP2p.getState(), a.room, a.ch)) return
+    const timed = a.rec.disappearAt !== undefined
+    if (timed && expired(a.rec, time().now())) return
     const st = useP2p.getState()
     const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
     const t = st.thread
@@ -738,7 +749,9 @@ export function createServersPart(
       !allowsAlert(prefs, ping === 'reply' ? 'replies' : ping ? 'mentions' : null, time().now())
     )
       return
-    const c = a.rec.wire.c as { body?: string; key?: string } | null
+    const { room, ch, thread } = a
+    const target = a.rec.type === 'msg' ? a.rec.id : a.rec.target
+    const c = (timed ? null : a.rec.wire.c) as { body?: string; key?: string } | null
     p2pHost.alert({
       key: `p2p:${a.room}/${a.ch}`,
       actor: memberUser(a.room, a.rec.sender),
@@ -747,7 +760,7 @@ export function createServersPart(
           ? `reacted ${c.key} to your message`
           : SERVER_PING[ping]
         : '',
-      body: ping === 'reaction' ? '' : (c?.body ?? ''),
+      body: timed ? 'Disappearing message' : ping === 'reaction' ? '' : (c?.body ?? ''),
       server: v?.name ?? 'P2P server',
       channel: v?.channels.find(x => x.id === a.ch)?.name ?? null,
       dm: false,
@@ -755,13 +768,7 @@ export function createServersPart(
       name: memberName(a.room, a.rec.sender),
       generic: ping ? 'New notification' : 'New message',
       go: () =>
-        a.thread
-          ? void parts.inbox.p2pOpenAt(
-              a.room,
-              a.ch,
-              a.rec.type === 'msg' ? a.rec.id : (a.rec.target ?? a.thread)
-            )
-          : p2pServer.open(a.room, a.ch),
+        thread ? void parts.inbox.p2pOpenAt(room, ch, target ?? thread) : p2pServer.open(room, ch),
     })
   }
 
@@ -1174,8 +1181,8 @@ export function createServersPart(
       for (const m of moves)
         if ((await withServers(s => s.moveRole(room, m.role, m.pos))) === null) return
     },
-    editRole: (room: string, role: string, patch: RoleMetaPatch) =>
-      withServers(s => s.editRole(room, role, patch)),
+    editRole: (room: string, role: string, patch: RoleMetaPatch, checked = false) =>
+      withServers(s => s.editRole(room, role, patch), checked),
     // Display positions, one `role_meta` each (null follows the role's position).
     async showRoles(room: string, moves: { role: string; dpos: number | null }[]) {
       for (const m of moves)
@@ -1382,6 +1389,57 @@ export function createServersPart(
       }
     })
   )
+
+  // Views can outlive a page read, including in another tab that doesn't run sync.
+  // Revisit each displayed copy on its own deadline, even if storage is unavailable.
+  const deadlines = deadlineList(time(), refreshVisible)
+  function refreshVisible() {
+    const s = useP2p.getState()
+    const patch: Partial<P2pState> = {}
+    deadlines.scan(keep => {
+      const removed = new Set<string>()
+      const live = (message: P2pMessage) => {
+        if (keep(message.expiresAt)) return true
+        removed.add(message.id)
+        return false
+      }
+      if (s.chat) {
+        const messages = s.chat.messages.filter(live)
+        if (messages.length !== s.chat.messages.length) patch.chat = { ...s.chat, messages }
+      }
+      if (s.pins?.list) {
+        const list = s.pins.list.filter(live)
+        if (list.length !== s.pins.list.length) patch.pins = { ...s.pins, list }
+      }
+      const hits = s.search.hits.filter(h => live(h.m))
+      if (hits.length !== s.search.hits.length) patch.search = { ...s.search, hits }
+      if (s.thread) {
+        const messages = s.thread.messages.filter(live)
+        if ((s.thread.head && !live(s.thread.head)) || removed.has(s.thread.root)) {
+          patch.thread = null
+          if (s.panel === 'thread') patch.panel = null
+        } else if (messages.length !== s.thread.messages.length) {
+          patch.thread = { ...s.thread, messages }
+        }
+      }
+      if (s.editing && removed.has(s.editing.id)) patch.editing = null
+      if (s.replying && removed.has(s.replying.id)) patch.replying = null
+    })
+    if (Object.keys(patch).length) useP2p.setState(patch)
+  }
+  scope.onDispose(
+    useP2p.subscribe((s, prev) => {
+      if (
+        s.chat?.messages !== prev.chat?.messages ||
+        s.thread !== prev.thread ||
+        s.pins?.list !== prev.pins?.list ||
+        s.search.hits !== prev.search.hits
+      )
+        refreshVisible()
+    })
+  )
+  scope.onDispose(deadlines.clear)
+  scope.onReset(deadlines.clear)
 
   const banExpiry = new BanExpiry({
     now: () => time().now(),

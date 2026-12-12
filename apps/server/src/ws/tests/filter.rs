@@ -627,6 +627,7 @@ fn every_event() -> Vec<WsEvent> {
         name: s("c"),
         kind: ChannelKind::Text,
         slowmode_seconds: 0,
+        disappear_seconds: None,
         user_limit: 0,
         member_posts: true,
         announcement: false,
@@ -924,6 +925,7 @@ fn every_event() -> Vec<WsEvent> {
                     hoist: true,
                     icon: None,
                     color_names: true,
+                    disappear_seconds: None,
                 },
             },
             WsEvent::RolesReordered {

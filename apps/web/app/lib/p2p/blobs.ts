@@ -3,7 +3,15 @@ import { authoredPictureScope, type PictureGate, type PictureScope } from './pic
 import type { Cleaned } from '../photo_details'
 import { imageSize, NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
 import { b64u, bytesOf, concat, equalBytes, fromB64u, randomBytes, utf8 } from './canonical'
-import type { BlobRecord, EventRecord, HashPage, P2pDatabase, P2pStore } from './db'
+import {
+  deleteFile,
+  partRange,
+  type BlobRecord,
+  type EventRecord,
+  type HashPage,
+  type P2pDatabase,
+  type P2pStore,
+} from './db'
 import { partBytes, partData, sealsFile, storedPart } from './sealed_files'
 import type { Attachment } from './content'
 import {
@@ -77,7 +85,7 @@ const fmtMb = (n: number) =>
 
 // ----- Storage helpers -----
 
-export const partRange = (h: string) => IDBKeyRange.bound([h, 0], [h, Number.MAX_SAFE_INTEGER])
+export { partRange }
 
 const blockLen = (size: number, i: number) => Math.min(BLOCK, size - i * BLOCK)
 
@@ -131,6 +139,16 @@ export const assemble = async (db: P2pDatabase, h: string): Promise<Blob | null>
   return new Blob(data, { type })
 }
 
+// A background seal must not recreate a block removed while encryption was running.
+async function putSealedPart(db: P2pDatabase, h: string, index: number, bytes: Uint8Array) {
+  const part = await storedPart(db, h, index, bytes, true)
+  const tx = db.transaction(['blobs', 'blob_parts'], 'readwrite')
+  const held = await tx.objectStore('blobs').getKey(h)
+  if (held) await tx.objectStore('blob_parts').put(part)
+  await tx.done
+  return !!held
+}
+
 // Stores the blocks of the finished file `h` sealed where they are plain; its own whole copy
 // becomes sealed blocks. Blocks sealed already are left as they are.
 export async function sealStoredFile(store: P2pStore, h: string) {
@@ -143,7 +161,7 @@ export async function sealStoredFile(store: P2pStore, h: string) {
     if (part?.sealed === true) continue
     const bytes = await readBlock(db, rec, i)
     if (!bytes) return
-    await db.put('blob_parts', await storedPart(db, h, i, bytes, true))
+    if (!(await putSealedPart(db, h, i, bytes))) return
   }
   if (rec.file)
     await store.updateBlob(h, cur => {
@@ -257,6 +275,8 @@ export class BulkLink {
   serveBusy = false
   control = 0
   recs = new Map<string, BlobRecord>()
+  // A late request on this same pipe can cross removal. This is never a grant.
+  recentlyAllowed = new Map<string, number>()
   private tallies = new Map<string, { n: number; at: number }>()
   // As the downloader: what the holder lets us keep outstanding, our requests, and blocks we
   // stopped asking for.
@@ -951,7 +971,14 @@ export class Blobs {
     if (!this.enabled() || this.stopped) return 'off'
     const ik = link.ik
     if (!ik || link.session.state !== 'ready') return 'no'
-    if (await this.deps.entitled(ik, h)) return 'yes'
+    if (await this.deps.entitled(ik, h)) {
+      const recent = link.recentlyAllowed
+      recent.delete(h)
+      recent.set(h, this.clock.now() + this.limits.stallMs)
+      if (recent.size > 16) recent.delete(recent.keys().next().value!)
+      return 'yes'
+    }
+    if ((link.recentlyAllowed.get(h) ?? -Infinity) > this.clock.now()) return 'off'
     return (await this.deps.expired?.(ik, h)) ? 'off' : 'no'
   }
 
@@ -1054,9 +1081,15 @@ export class Blobs {
       await link.send({ t: 'blob_no', h, block, why: 'missing' })
       return
     }
-    if (await link.sendBlock(h, block, data, () => !req.cancelled, release)) {
+    // Removing a file also revokes any block in flight, including while the
+    // transport is drained. Answer a late request without blaming the peer.
+    const live = () => !req.cancelled && link.recs.get(h) === rec
+    if (await link.sendBlock(h, block, data, live, release)) {
       this.touch(h)
       if (rec?.own) this.gave(link, h, rec.size, block)
+    } else if (!req.cancelled && link.state === 'open') {
+      release()
+      await link.send({ t: 'blob_no', h, block, why: 'missing' })
     }
   }
 
@@ -1953,7 +1986,7 @@ export class Blobs {
       const count = blockCount(hashed.size)
       for (let i = 0; i < count; i++) {
         const bytes = new Uint8Array(await file.slice(i * BLOCK, (i + 1) * BLOCK).arrayBuffer())
-        await this.db.put('blob_parts', await storedPart(this.db, hashed.h, i, bytes, true))
+        if (!(await putSealedPart(this.db, hashed.h, i, bytes))) return
       }
       await this.store.updateBlob(hashed.h, cur =>
         cur ? { ...cur, have: count, done: true } : null
@@ -1982,35 +2015,37 @@ export class Blobs {
       if (pic.length || !rec.picOnly || (await tx.objectStore('events').index('att').count(h))) {
         await blobs.put({ ...rec, pic })
       } else {
-        await tx.objectStore('blob_parts').delete(partRange(h))
-        await tx.objectStore('blob_hashes').delete(partRange(h))
-        await blobs.delete(h)
+        await deleteFile(tx, h)
         removed.push(h)
       }
     }
     await tx.done
-    for (const h of removed) {
-      for (const link of this.links) link.recs.delete(h)
-      this.holders.delete(h)
-      this.changed(h)
-    }
+    for (const h of removed) this.forgetRemoved(h)
   }
 
-  // Deletes a file here: its record, its blocks, its hashes and any download of it.
-  async remove(h: string) {
+  // Cancel in-flight blocks even when another conversation can keep the bytes.
+  // The next request must establish its own right to read them.
+  revoke(h: string) {
+    for (const link of this.links) link.recs.delete(h)
+  }
+
+  // Called only after the transaction deleting this file has committed.
+  forgetRemoved(h: string) {
     const dl = this.downloads.get(h)
     if (dl) {
       dl.state = 'removed'
       this.downloads.delete(h)
     }
-    for (const l of this.links) l.recs.delete(h)
-    const tx = this.db.transaction(['blobs', 'blob_parts', 'blob_hashes'], 'readwrite')
-    await tx.objectStore('blob_parts').delete(partRange(h))
-    await tx.objectStore('blob_hashes').delete(partRange(h))
-    await tx.objectStore('blobs').delete(h)
-    await tx.done
+    this.revoke(h)
     this.holders.delete(h)
     this.changed(h)
+  }
+
+  async remove(h: string) {
+    const tx = this.db.transaction(['blobs', 'blob_parts', 'blob_hashes'], 'readwrite')
+    await deleteFile(tx, h)
+    await tx.done
+    this.forgetRemoved(h)
   }
 
   // Files of a redacted message: deleted here unless another live message still carries them

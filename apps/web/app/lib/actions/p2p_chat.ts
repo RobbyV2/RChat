@@ -114,7 +114,7 @@ export const peerChat = identityActions(identity => {
     draftKey: string,
     acct = identity().owner
   ) => {
-    if (!ownsSource(acct)) return
+    if (p.expiresAt !== undefined || m.expires_at != null || !ownsSource(acct)) return
     const [room, channel] = draftKey.split('#')[0].split('/')
     const path = isEventId(p.id)
       ? placeShareUrl('', { kind: 'peer', room, ch: channel || null, event: p.id })
@@ -162,6 +162,7 @@ export const peerChat = identityActions(identity => {
     const [room, channel] = draftKey.split('#')[0].split('/')
     const source = sourceOf(room, channel)
     const allowed = () =>
+      p.expiresAt === undefined &&
       ownsSource(acct) &&
       sourceForwards(acct.store.getState(), source, acct) &&
       sourceAccess(acct.store.getState(), source, undefined, acct) === 'open'

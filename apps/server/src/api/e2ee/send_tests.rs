@@ -429,7 +429,7 @@ async fn dm_messages_disappear_after_their_timer() {
 }
 
 #[test]
-fn only_dm_messages_take_a_timer() {
+fn only_dm_messages_take_a_sender_selected_timer() {
     use crate::api::messages::{Place, SendReq, timer_of};
     let timed = |secs: u32| SendReq {
         expires_in: Some(secs),
@@ -442,11 +442,11 @@ fn only_dm_messages_take_a_timer() {
     );
     assert_eq!(
         msg(timer_of(&timed(300), &Place::Channel(1), None)),
-        Err("Only DM messages can disappear".to_string())
+        Err("Only DMs accept a sender-selected timer".to_string())
     );
     assert_eq!(
         msg(timer_of(&timed(300), &Place::Thread(1), None)),
-        Err("Only DM messages can disappear".to_string())
+        Err("Only DMs accept a sender-selected timer".to_string())
     );
     let forward = SendReq {
         forward_of: Some(3),
@@ -454,7 +454,7 @@ fn only_dm_messages_take_a_timer() {
     };
     assert_eq!(
         msg(timer_of(&forward, &Place::Dm(1), None)),
-        Err("A forward can't disappear".to_string())
+        Err("A forward can't set its own timer".to_string())
     );
     assert_eq!(
         msg(timer_of(

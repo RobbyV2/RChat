@@ -1,3 +1,4 @@
+import { deadlineList } from '../deadline_list'
 import { create } from 'zustand'
 import type { RoomChannel, RoomMessage, RoomPage, RoomView, WsEvent } from '../api/gen'
 import { ask, type Ask } from '../asks'
@@ -91,7 +92,7 @@ export const withOlder = (list: RoomMessage[], older: RoomMessage[]): RoomMessag
 // the P2P server, without files or previews (nothing of it is fetched from outside).
 export const asVisitMessage = (m: RoomMessage, num: number): Message => ({
   id: num,
-  expires_at: null,
+  expires_at: m.expires_at ?? null,
   channel_id: null,
   dm_id: null,
   thread_root_id: null,
@@ -144,6 +145,18 @@ export function createRoomVisits(deps: RoomVisitDeps) {
   const set = useRooms.setState
   const rooms = new Map<string, LoadSource<RoomView>>()
   const pages = new Map<string, LoadSource<RoomPage>>()
+  const timers = new Map<string, ReturnType<typeof deadlineList>>()
+  const forget = (key: string) => {
+    timers.get(key)?.clear()
+    timers.delete(key)
+    pages.delete(key)
+  }
+  const live = (key: string, page: RoomPage): RoomPage => {
+    const timer = timers.get(key)
+    return timer ? { ...page, messages: timer.live(page.messages) } : { ...page, messages: [] }
+  }
+  const arrived = (key: string, m: RoomMessage) =>
+    pages.get(key)?.change(page => live(key, { ...page, messages: withArrival(page.messages, m) }))
 
   const persist = (follows: RoomFollow[]) => {
     const key = deps.storageKey()
@@ -160,7 +173,7 @@ export function createRoomVisits(deps: RoomVisitDeps) {
       const key = deps.storageKey()
       const follows = parseFollows(key ? readLocal(key) : null)
       rooms.clear()
-      pages.clear()
+      for (const key of pages.keys()) forget(key)
       set({ follows, open: null })
       deps.follow(follows.map(f => f.id))
     },
@@ -176,11 +189,16 @@ export function createRoomVisits(deps: RoomVisitDeps) {
     page(_pass: ViewPass, id: string, ch: string): LoadSource<RoomPage> {
       const key = pageKey(id, ch)
       let source = pages.get(key)
-      if (!source)
-        pages.set(
-          key,
-          (source = fromRequest(time(), () => deps.send(ask.roomMessages(id, ch, null))))
-        )
+      if (!source) {
+        const timer = deadlineList(time(), () => pages.get(key)?.change(page => live(key, page)))
+        timers.set(key, timer)
+        source = fromRequest(time(), async () => {
+          const page = await deps.send(ask.roomMessages(id, ch, null))
+          if (timers.get(key) !== timer) return { ...page, messages: [] }
+          return live(key, page)
+        })
+        pages.set(key, source)
+      }
       return source
     },
 
@@ -225,7 +243,7 @@ export function createRoomVisits(deps: RoomVisitDeps) {
     unfollow(id: string) {
       persist(get().follows.filter(f => f.id !== id))
       rooms.delete(id)
-      for (const key of [...pages.keys()]) if (key.startsWith(`${id}/`)) pages.delete(key)
+      for (const key of [...pages.keys()]) if (key.startsWith(`${id}/`)) forget(key)
       if (get().open?.id === id) set({ open: null })
     },
 
@@ -234,18 +252,18 @@ export function createRoomVisits(deps: RoomVisitDeps) {
       const source = pages.get(pageKey(id, ch))
       if (!source) return
       const got = await deps.send(ask.roomMessages(id, ch, before))
-      source.change(page => ({
-        messages: withOlder(page.messages, got.messages),
-        next: got.next ?? null,
-      }))
+      source.change(page =>
+        live(pageKey(id, ch), {
+          messages: withOlder(page.messages, got.messages),
+          next: got.next ?? null,
+        })
+      )
     },
 
     // Sends a guest's text in a channel; the message shows once the bridge posted it.
     async post(id: string, ch: string, content: string) {
       const m = await deps.post(id, ch, content)
-      pages
-        .get(pageKey(id, ch))
-        ?.change(page => ({ ...page, messages: withArrival(page.messages, m) }))
+      arrived(pageKey(id, ch), m)
       return m
     },
 
@@ -265,7 +283,7 @@ export function createRoomVisits(deps: RoomVisitDeps) {
         room.change(() => view)
         for (const [key, source] of pages) if (key.startsWith(`${id}/`)) source.refresh()
       } catch {
-        for (const key of [...pages.keys()]) if (key.startsWith(`${id}/`)) pages.delete(key)
+        for (const key of [...pages.keys()]) if (key.startsWith(`${id}/`)) forget(key)
         const open = get().open
         if (open?.id === id) set({ open: { id, ch: null, want: null } })
         room.retry()
@@ -275,11 +293,9 @@ export function createRoomVisits(deps: RoomVisitDeps) {
     heard(ev: RoomEvent) {
       const id = ev.publication
       if (ev.type === 'room_updated') return void api.reread(id)
-      const source = pages.get(pageKey(id, ev.channel))
-      const arrived = ev.message
-      if (arrived)
-        source?.change(page => ({ ...page, messages: withArrival(page.messages, arrived) }))
-      else source?.refresh()
+      const key = pageKey(id, ev.channel)
+      if (ev.message) arrived(key, ev.message)
+      else pages.get(key)?.refresh()
     },
   }
   return api

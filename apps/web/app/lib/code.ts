@@ -263,12 +263,15 @@ export interface TextFile {
 }
 
 export function createTextPreviews() {
-  const files = new Map<string, TextFile | null>()
+  const files = new Map<string, { file: TextFile | null; upload?: string }>()
   return {
-    get: (key: string) => files.get(key),
-    keep(key: string, file: TextFile | null) {
+    get: (key: string) => files.get(key)?.file,
+    forget(upload: string) {
+      for (const [key, item] of files) if (item.upload === upload) files.delete(key)
+    },
+    keep(key: string, file: TextFile | null, upload?: string) {
       files.delete(key)
-      files.set(key, file)
+      files.set(key, { file, upload })
       if (files.size > 16) files.delete(files.keys().next().value!)
     },
     clear: () => files.clear(),

@@ -24,8 +24,8 @@
     "client": "{\"type\":\"call_state\",\"dm_id\":1,\"dm_users\":[\"s\"],\"state\":\"ringing\",\"from\":\"s\",\"kind\":\"rtc\",\"video\":true,\"call_id\":\"s\",\"answered_at\":1,\"peers\":[{\"user\":\"s\",\"peer_id\":\"s\"}],\"relays\":[{\"user\":\"s\",\"hosts\":[\"s\"]}]}"
   },
   "channel_created": {
-    "bus": "{\"type\":\"channel_created\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}",
-    "client": "{\"type\":\"channel_created\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}"
+    "bus": "{\"type\":\"channel_created\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"disappear_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}",
+    "client": "{\"type\":\"channel_created\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"disappear_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}"
   },
   "channel_deleted": {
     "bus": "{\"type\":\"channel_deleted\",\"server\":\"s\",\"channel_id\":1,\"rules\":{\"restrict\":{\"view\":true,\"send\":true},\"rules\":[],\"everyone\":1,\"channel\":null}}",
@@ -36,12 +36,12 @@
     "client": "{\"type\":\"channel_perms_changed\",\"server\":\"s\",\"channel_id\":1}"
   },
   "channel_renamed": {
-    "bus": "{\"type\":\"channel_renamed\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}",
-    "client": "{\"type\":\"channel_renamed\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}"
+    "bus": "{\"type\":\"channel_renamed\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"disappear_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}",
+    "client": "{\"type\":\"channel_renamed\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"disappear_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}"
   },
   "channel_updated": {
-    "bus": "{\"type\":\"channel_updated\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}",
-    "client": "{\"type\":\"channel_updated\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}"
+    "bus": "{\"type\":\"channel_updated\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"disappear_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}",
+    "client": "{\"type\":\"channel_updated\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"disappear_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}"
   },
   "channels_perms_changed": {
     "bus": "{\"type\":\"channels_perms_changed\",\"server\":\"s\",\"channel_ids\":[1]}",
@@ -320,8 +320,8 @@
     "client": "{\"type\":\"resync\"}"
   },
   "role_updated": {
-    "bus": "{\"type\":\"role_updated\",\"server\":\"s\",\"role\":{\"id\":1,\"name\":\"s\",\"color\":\"s\",\"perms\":1,\"mentionable\":true,\"position\":1,\"display_position\":1,\"hoist\":true,\"icon\":\"s\",\"color_names\":true}}",
-    "client": "{\"type\":\"role_updated\",\"server\":\"s\",\"role\":{\"id\":1,\"name\":\"s\",\"color\":\"s\",\"perms\":1,\"mentionable\":true,\"position\":1,\"display_position\":1,\"hoist\":true,\"icon\":\"s\",\"color_names\":true}}"
+    "bus": "{\"type\":\"role_updated\",\"server\":\"s\",\"role\":{\"id\":1,\"name\":\"s\",\"color\":\"s\",\"perms\":1,\"mentionable\":true,\"position\":1,\"display_position\":1,\"hoist\":true,\"icon\":\"s\",\"color_names\":true,\"disappear_seconds\":1}}",
+    "client": "{\"type\":\"role_updated\",\"server\":\"s\",\"role\":{\"id\":1,\"name\":\"s\",\"color\":\"s\",\"perms\":1,\"mentionable\":true,\"position\":1,\"display_position\":1,\"hoist\":true,\"icon\":\"s\",\"color_names\":true,\"disappear_seconds\":1}}"
   },
   "roles_changed": {
     "bus": "{\"type\":\"roles_changed\",\"server\":\"s\"}",
@@ -332,8 +332,8 @@
     "client": "{\"type\":\"roles_reordered\",\"server\":\"s\",\"order\":[1],\"display\":[1],\"version\":1}"
   },
   "room_content": {
-    "bus": "{\"type\":\"room_content\",\"publication\":\"s\",\"channel\":\"s\",\"message\":{\"id\":\"s\",\"author\":{\"id\":\"s\",\"name\":\"s\",\"hook\":true,\"guest\":true},\"content\":\"s\",\"created_at\":1,\"edited_at\":1,\"reply_to\":{\"id\":\"s\",\"author\":\"s\",\"content\":\"s\"}}}",
-    "client": "{\"type\":\"room_content\",\"publication\":\"s\",\"channel\":\"s\",\"message\":{\"id\":\"s\",\"author\":{\"id\":\"s\",\"name\":\"s\",\"hook\":true,\"guest\":true},\"content\":\"s\",\"created_at\":1,\"edited_at\":1,\"reply_to\":{\"id\":\"s\",\"author\":\"s\",\"content\":\"s\"}}}"
+    "bus": "{\"type\":\"room_content\",\"publication\":\"s\",\"channel\":\"s\",\"message\":{\"id\":\"s\",\"author\":{\"id\":\"s\",\"name\":\"s\",\"hook\":true,\"guest\":true},\"content\":\"s\",\"created_at\":1,\"expires_at\":1,\"edited_at\":1,\"reply_to\":{\"id\":\"s\",\"author\":\"s\",\"content\":\"s\"}}}",
+    "client": "{\"type\":\"room_content\",\"publication\":\"s\",\"channel\":\"s\",\"message\":{\"id\":\"s\",\"author\":{\"id\":\"s\",\"name\":\"s\",\"hook\":true,\"guest\":true},\"content\":\"s\",\"created_at\":1,\"expires_at\":1,\"edited_at\":1,\"reply_to\":{\"id\":\"s\",\"author\":\"s\",\"content\":\"s\"}}}"
   },
   "room_rtc": {
     "bus": "{\"type\":\"room_rtc\",\"to\":\"s\",\"from\":\"s\",\"publication\":\"s\",\"channel\":\"s\",\"payload\":{}}",

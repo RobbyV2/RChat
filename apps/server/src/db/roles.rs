@@ -65,6 +65,19 @@ pub(crate) async fn lock_version(
     )))
 }
 
+pub(crate) async fn set_timer(
+    conn: &mut sqlx::AnyConnection,
+    role: &LockedRole,
+    timer: crate::api::disappearing::Timer,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE roles SET disappear_seconds = $1 WHERE id = $2")
+        .bind(timer.seconds())
+        .bind(role.id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn set_perms(
     conn: &mut sqlx::AnyConnection,
     role: &LockedRole,

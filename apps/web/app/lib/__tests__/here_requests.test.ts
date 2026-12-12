@@ -59,6 +59,7 @@ test('the channel offers only actions that apply to the target, including an ear
     'here_thread',
     'here_topic',
     'here_slowmode',
+    'here_disappearing',
     'here_invite',
     'here_channel',
     'here_people',
@@ -108,7 +109,14 @@ test('losing membership closes admin forms when cached channel details grant inv
   const account = place()
   const old = hereRequests(account)
   account.store.setState({ me: me('ann') })
-  for (const id of ['here_invite', 'here_people', 'here_channel', 'here_topic', 'here_slowmode']) {
+  for (const id of [
+    'here_invite',
+    'here_people',
+    'here_channel',
+    'here_topic',
+    'here_slowmode',
+    'here_disappearing',
+  ]) {
     expect(old.find(a => a.id === id)!.inspect('x').unavailable).toBe(true)
     expect(hereRequests(account).some(a => a.id === id)).toBe(false)
   }
@@ -342,6 +350,12 @@ test('a room submits stable event IDs through its own identity, preserving a sep
   }
   await slow.run('30')
   expect(posts.at(-1)).toEqual([room, ch, { slow: 30 }, true])
+  const timers = requests.find(r => r.id === 'here_disappearing')!
+  expect(timers.field?.choices?.[0].value).toBe('0')
+  expect(timers.inspect('1').problem).not.toBeNull()
+  expect(timers.inspect('300').problem).toBeNull()
+  await timers.run('300')
+  expect(posts.at(-1)).toEqual([room, ch, { disappear_seconds: 300 }, true])
   app.p2pServer.issueCode = async (_room, _ttl, _label, _opts, checked) => {
     if (checked) throw new Error('Invites are paused until tomorrow')
     return null

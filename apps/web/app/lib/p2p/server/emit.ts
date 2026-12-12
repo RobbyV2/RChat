@@ -1,3 +1,6 @@
+import { validTimerSetting, postTimer } from '../../message_timer'
+import { durableEvents, noteDeadline } from './disappear'
+import { expired } from '../disappear'
 import { noteStored } from './out_hooks'
 import { owe, sealsStored } from './seals'
 import { mayRemember, restoreOn } from './memory_runs'
@@ -24,7 +27,7 @@ import type { Summary } from '../acl/summary'
 import { b64u, bytesOf, randomBytes } from '../canonical'
 import { blankRoom, chainKey, insertServer, type DevChain } from '../dag'
 import { buildEvent2, LIMITS2, validate2, type ChainFields } from '../event_v2'
-import { LIMITS as EV, sizeOf } from '../content'
+import { LIMITS as EV, contentMax, sizeOf } from '../content'
 import { type Wire } from '../event_v1'
 import {
   CANT_TEXT,
@@ -187,6 +190,20 @@ export async function emitOne(
   }
   const ts = signedMs ?? Math.max(now, plan.ts)
   const rules = cx.sumOf(room).rules ?? RULES_VERSION
+  if (L === 'c' && t === 'msg' && typeof content.ch === 'string') {
+    const s = cx.sumOf(room)
+    const timer = postTimer(
+      s.channels[content.ch]?.disappear_seconds,
+      s.members[cx.me]?.roles ?? [],
+      id => s.roles[id]?.disappear_seconds
+    )
+    // A hint for readers. Admission always calculates the rule independently.
+    if (timer) {
+      content = { ...content, exp: timer }
+      delete content.prev
+      if (sizeOf(content) > contentMax(content)) delete content.exp
+    }
+  }
   const { id, wire } = buildEvent2(author, room, t, L, content, fields, ts, rules)
   // The wire checks peers apply (a strike there): one of ours that fails them is never kept.
   const v = validate2(wire, room, rules)
@@ -228,6 +245,7 @@ export async function emitOne(
     throw new ServerError("Couldn't save that")
   }
   cx.storageFull = false
+  noteDeadline(cx, res)
   if (t === 'migrate') cx.migrateArrived(cx.ensureRt(room))
   const cached = cx.rooms.get(room)
   if (cached && cached.lastSeq < res.rec.seq)
@@ -237,14 +255,17 @@ export async function emitOne(
     await cx.purgeRedacted(room, res.rec)
     await cx.fillViews(room, typeof sound.c?.ch === 'string' ? sound.c.ch : '')
   }
-  cx.sync.push(room, id, sound as unknown as Wire)
+  if (!expired(res.rec, cx.clock.now()))
+    cx.sync.push(room, id, sound as unknown as Wire, res.rec.disappearAt)
   cx.sync.announce(room)
   cx.changed(room)
   const ready = L === 'c' ? await sealsStored(cx, room, [res.rec]) : [res.rec]
   cx.aimed(ready)
-  noteStored(cx, room, ready)
-  void runNotices(cx, room, ready).catch(() => {})
-  void restoreOn(cx, room, [res.rec]).catch(() => {})
+  const keep = await durableEvents(cx, ready, [res.rec])
+  const durable = ready.filter(r => keep.has(r))
+  noteStored(cx, room, durable)
+  void runNotices(cx, room, durable).catch(() => {})
+  if (keep.has(res.rec)) void restoreOn(cx, room, [res.rec]).catch(() => {})
   if (t === 'msg' && typeof sound.c?.ch === 'string') cx.deps.onOwnMessage?.(room, sound.c.ch)
   return id
 }
@@ -676,12 +697,26 @@ export function editChannel(
   patch: ChannelPatch,
   via?: Via
 ) {
-  const cur = channelOf(cx.sumOf(room), id)
+  // Resolve the current value and authority under the signing lock. A timer change
+  // must not restore a stale name, topic or access restriction.
+  return cx.emit(room, 'channel', () => channelEdit(cx, room, id, patch, via))
+}
+
+function channelEdit(cx: ServerCtx, room: string, id: string, patch: ChannelPatch, via?: Via) {
+  const sum = cx.sumOf(room)
+  const cur = channelOf(sum, id)
   if (!cur) throw new ServerError('Unknown channel')
-  const supports = textOnlyRules(cx.sumOf(room).rules) && (cur.kind ?? 'text') === 'text'
+  if (patch.disappear_seconds !== undefined && !can(sum, cx.me, P.ManageChannels))
+    throw new ServerError(CANT_TEXT)
+  const supports = textOnlyRules(sum.rules) && (cur.kind ?? 'text') === 'text'
   if (patch.text_only !== undefined && !supports)
     throw new ServerError('Text-only mode is unavailable in this channel.')
   const next: Record<string, unknown> = { ...knownChannel(cur), ...patch, id }
+  if (
+    patch.disappear_seconds !== undefined &&
+    (cur.kind === 'voice' || !validTimerSetting(patch.disappear_seconds))
+  )
+    throw new ServerError('Choose a message timer for a text channel')
   if (patch.userLimit === undefined) delete next.userLimit
   else {
     const max = cx.deps.voiceUserLimitMax?.() ?? VOICE_USER_LIMIT_MAX
@@ -695,7 +730,7 @@ export function editChannel(
   for (const k of ['restrict_view', 'restrict_send', 'sensitive'])
     if (next[k] !== true) delete next[k]
   if (!Number.isSafeInteger(next.slow) || (next.slow as number) <= 0) delete next.slow
-  return cx.emit(room, 'channel', () => ({ ...next, ...viaField(via) }))
+  return { ...next, ...viaField(via) }
 }
 
 // A channel overwrite (`chperm`): `subj` is `r:<role>` or `u:<ik>`; allow and deny 0

@@ -42,6 +42,10 @@ pub struct RoomChannel {
     pub topic: String,
     /// Whether it is marked sensitive: the viewer is asked before it opens.
     pub sensitive: bool,
+    /// The timer for new guest posts, in seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = i64, required = false)]
+    pub disappear_seconds: Option<i64>,
     /// What the viewer holds in it, as a permission mask: View channels, Read history when the
     /// P2P server shows visitors what was said before they came, and Send messages when a guest
     /// may write there. In a voice channel: Connect when a guest may join it, and Speak when its
@@ -105,6 +109,10 @@ pub struct RoomMessage {
     pub content: String,
     /// When it was sent, Unix seconds.
     pub created_at: i64,
+    /// When a timed post disappears, Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub expires_at: Option<i64>,
     /// When it was last edited, Unix seconds.
     #[serde(default)]
     pub edited_at: Option<i64>,
@@ -130,6 +138,8 @@ struct ShownChannel {
     topic: String,
     #[serde(default)]
     sensitive: bool,
+    #[serde(default)]
+    disappear_seconds: Option<i64>,
     #[serde(default)]
     history: bool,
     #[serde(default)]
@@ -161,7 +171,7 @@ pub(crate) struct ShownPage {
     pub(crate) next: Option<String>,
 }
 
-pub(crate) fn message(shown: Value) -> Option<RoomMessage> {
+pub(crate) fn message(shown: Value, now: i64) -> Option<RoomMessage> {
     let RoomMessage {
         id,
         author:
@@ -173,10 +183,15 @@ pub(crate) fn message(shown: Value) -> Option<RoomMessage> {
             },
         content,
         created_at,
+        expires_at,
         edited_at,
         reply_to,
     } = serde_json::from_value(shown).ok()?;
-    if id.is_empty() || id.len() > ID_MAX || author.len() > ID_MAX {
+    if expires_at.is_some_and(|at| at <= now || at > now.saturating_add(2_592_000))
+        || id.is_empty()
+        || id.len() > ID_MAX
+        || author.len() > ID_MAX
+    {
         return None;
     }
     Some(RoomMessage {
@@ -189,6 +204,7 @@ pub(crate) fn message(shown: Value) -> Option<RoomMessage> {
         },
         content: clip(content, TEXT_MAX),
         created_at,
+        expires_at,
         edited_at,
         reply_to: reply_to
             .filter(|quote| !quote.id.is_empty() && quote.id.len() <= ID_MAX)
@@ -264,6 +280,7 @@ pub(crate) async fn room_view(
                      name,
                      topic,
                      sensitive,
+                     disappear_seconds,
                      history,
                      send,
                      kind,
@@ -280,6 +297,9 @@ pub(crate) async fn room_view(
                         kind: kind.to_string(),
                         topic: clip(topic, TOPIC_MAX),
                         sensitive,
+                        disappear_seconds: disappear_seconds.filter(|&s| {
+                            kind == "text" && s > 0 && super::disappearing::Timer::parse(s).is_ok()
+                        }),
                         my_perms: perms as i64,
                     }
                 },
@@ -334,7 +354,7 @@ pub(crate) async fn room_messages(
         messages: messages
             .into_iter()
             .take(PAGE_MAX)
-            .filter_map(message)
+            .filter_map(|m| message(m, state.clock.unix()))
             .collect(),
         next: next.filter(|n| n.len() <= CURSOR_MAX),
     }))
@@ -372,7 +392,7 @@ pub(crate) async fn pushed(
         ("message", Some(channel)) => Some(WsEvent::RoomContent {
             publication,
             channel,
-            message: Some(Box::new(shown.and_then(message)?)),
+            message: Some(Box::new(message(shown?, state.clock.unix())?)),
         }),
         ("changed", Some(channel)) => Some(WsEvent::RoomContent {
             publication,

@@ -7,7 +7,7 @@ use sqlx::any::AnyRow;
 
 use crate::api::access::keys::{ChannelKey, ServerKey};
 use crate::api::placeholders;
-use crate::db::{Db, LIVE_AUTHOR, is_sqlite};
+use crate::db::{Db, LIVE_MESSAGE, is_sqlite};
 
 /// The columns of an incoming webhook.
 pub(crate) const HOOK_COLS: &str = "id, server, channel_id, name, avatar_kind, avatar_color, creator, creator_mentions, created_at, last_used_at, token_hash, kind";
@@ -245,7 +245,7 @@ pub(crate) async fn touch(db: &Db, id: i64, at: i64) -> sqlx::Result<()> {
 pub(crate) async fn quoted(db: &Db, id: i64) -> sqlx::Result<Option<AnyRow>> {
     let sql = format!(
         "SELECT m.channel_id, m.thread_root_id, m.author, m.kind FROM messages m WHERE m.id = $1 AND {}",
-        LIVE_AUTHOR
+        LIVE_MESSAGE
     );
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
@@ -258,7 +258,7 @@ pub(crate) async fn quoted(db: &Db, id: i64) -> sqlx::Result<Option<AnyRow>> {
 pub(crate) async fn thread_start(db: &Db, root: i64) -> sqlx::Result<Option<AnyRow>> {
     let sql = format!(
         "SELECT m.channel_id, m.thread_root_id, m.kind FROM messages m WHERE m.id = $1 AND {}",
-        LIVE_AUTHOR
+        LIVE_MESSAGE
     );
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(root)
@@ -282,7 +282,9 @@ pub(crate) async fn own_message(
     channel: i64,
     id: i64,
 ) -> sqlx::Result<Option<(OwnMessage, String)>> {
-    sqlx::query("SELECT kind FROM messages WHERE id = $1 AND webhook_id = $2 AND channel_id = $3")
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT kind FROM messages m WHERE id = $1 AND webhook_id = $2 AND channel_id = $3 AND {LIVE_MESSAGE}"
+    )))
         .bind(id)
         .bind(hook)
         .bind(channel)
@@ -301,7 +303,9 @@ pub(crate) async fn lock_own(
     channel: i64,
     id: i64,
 ) -> sqlx::Result<Option<(OwnMessage, AnyRow)>> {
-    let read = "SELECT kind, media_id, media_removed FROM messages WHERE id = $1 AND channel_id = $2 AND webhook_id = $3";
+    let read = format!(
+        "SELECT kind, media_id, media_removed FROM messages m WHERE id = $1 AND channel_id = $2 AND webhook_id = $3 AND {LIVE_MESSAGE}"
+    );
     let lock = if is_sqlite(db) { "" } else { " FOR UPDATE" };
     Ok(sqlx::query(sqlx::AssertSqlSafe(format!("{read}{lock}")))
         .bind(id)
@@ -310,30 +314,6 @@ pub(crate) async fn lock_own(
         .fetch_optional(&mut *conn)
         .await?
         .map(|r| (OwnMessage(id), r)))
-}
-
-/// Marks the message edited at `at`, with or without link previews; `clear` drops the
-/// previews it has.
-pub(crate) async fn mark_edited(
-    conn: &mut sqlx::AnyConnection,
-    message: &OwnMessage,
-    at: i64,
-    text_only: bool,
-    clear: bool,
-) -> sqlx::Result<()> {
-    sqlx::query("UPDATE messages SET edited_at = $1, no_previews = $3 WHERE id = $2")
-        .bind(at)
-        .bind(message.0)
-        .bind(i64::from(text_only))
-        .execute(&mut *conn)
-        .await?;
-    if clear {
-        sqlx::query("DELETE FROM message_embeds WHERE message_id = $1")
-            .bind(message.0)
-            .execute(&mut *conn)
-            .await?;
-    }
-    Ok(())
 }
 
 /// The first message of the thread the message is in, if it is in one.
@@ -560,7 +540,7 @@ pub(crate) async fn delivery_log(db: &Db, tables: Tables, hook: i64) -> sqlx::Re
 pub(crate) async fn message_exists(db: &Db, id: i64) -> sqlx::Result<bool> {
     let sql = format!(
         "SELECT 1 FROM messages m WHERE m.id = $1 AND {}",
-        LIVE_AUTHOR
+        LIVE_MESSAGE
     );
     Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)

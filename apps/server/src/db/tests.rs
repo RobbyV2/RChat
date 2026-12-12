@@ -12129,3 +12129,45 @@ async fn both_databases_get_the_same_tables_and_columns() {
         assert_eq!(sqlite, postgres);
     }
 }
+
+#[tokio::test]
+async fn timer_upgrade_keeps_existing_rows_untimed_and_reopens_with_new_deadlines() {
+    on_each_database("message_timer_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP INDEX IF EXISTS idx_media_disappear",
+            "DROP VIEW IF EXISTS message_clock",
+            "ALTER TABLE channels DROP COLUMN disappear_seconds",
+            "ALTER TABLE roles DROP COLUMN disappear_seconds",
+            "ALTER TABLE media DROP COLUMN disappear_at",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 1)",
+            "INSERT INTO channels(server, name, created_at) VALUES('club', 'talk', 1)",
+            "INSERT INTO roles(server, name, color) VALUES('club', 'reader', '#123456')",
+            "INSERT INTO media(id, filename, mime, size, uploaded_at) VALUES('legacy', 'a.txt', 'text/plain', 1, 1)",
+            "INSERT INTO messages(channel_id, author, content, created_at) SELECT id, 'alice', 'kept', 1 FROM channels WHERE server = 'club'",
+            "UPDATE settings SET value = '120' WHERE key = 'schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for (ch, role, file) in [(0, 0, 0), (300, 3600, 12345)] {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT disappear_seconds FROM channels WHERE server = 'club'").await, ch);
+            assert_eq!(count(&db, "SELECT disappear_seconds FROM roles WHERE server = 'club'").await, role);
+            assert_eq!(count(&db, "SELECT COALESCE(disappear_at, 0) FROM media WHERE id = 'legacy'").await, file);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM messages WHERE content = 'kept' AND expires_at IS NULL").await, 1);
+            assert!(count(&db, "SELECT instant FROM message_clock").await > 0);
+            if ch == 0 {
+                for sql in [
+                    "UPDATE channels SET disappear_seconds = 300 WHERE server = 'club'",
+                    "UPDATE roles SET disappear_seconds = 3600 WHERE server = 'club'",
+                    "UPDATE media SET disappear_at = 12345 WHERE id = 'legacy'",
+                ] {
+                    sqlx::query(sql).execute(&db).await.expect(sql);
+                }
+            }
+            close(&db).await;
+        }
+    }).await;
+}

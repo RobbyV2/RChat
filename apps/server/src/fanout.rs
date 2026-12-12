@@ -1299,6 +1299,7 @@ mod tests {
             name: s("general"),
             kind: crate::db::ChannelKind::Text,
             slowmode_seconds: 5,
+            disappear_seconds: None,
             user_limit: 0,
             member_posts: true,
             announcement: false,

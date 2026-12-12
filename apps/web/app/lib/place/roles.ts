@@ -19,6 +19,7 @@ import { canSetRoleBits, movableRoles, roleDeleteBlock, roleEditBlock } from '..
 import { memberState, myRank, serverAdminPerms } from '../selectors'
 import type { RChatState } from '../store_types'
 import { Perm, hasPerm, type Role, type ServerDetail } from '../types'
+import { hostedTimer, managedTimer, peerTimer, type SaveTimer } from './timer'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
 
@@ -42,6 +43,7 @@ export interface RoleEntry {
   movable: boolean
   // Whether anyone may mention it, where the place has that switch, and why it can't change.
   mentionable: boolean | null
+  disappearSeconds: number
   mentionBlock: string | null
   // How many members hold it, where the place counts them.
   holders: number | null
@@ -83,6 +85,7 @@ export interface Roles {
   rename: (key: string, name: string) => void
   recolor: (key: string, color: string) => void
   restyle: (key: string, patch: { icon?: string | null; hoist?: boolean; tint?: boolean }) => void
+  setTimer: SaveTimer
   setMentionable: (key: string, on: boolean) => void
   remove: (key: string) => void
   create: (name: string, color: string) => Promise<unknown>
@@ -123,8 +126,15 @@ const runOf = (account: AccountSession, id: string, target: Target, app?: P2pApp
   return itemFor(id, ctxFor(account.store.getState(), target, 'menu', account, app))?.action
 }
 
-// The roles of hosted `server` as `read` gives its details: from the account's store in the
-// server's settings, or from a staff page's own copy. `after` runs once a change is through.
+const setRoleTimer = (read: () => RolesState, save: SaveTimer) =>
+  managedTimer(key => {
+    const { fixed, movable } = read()
+    const role = fixed.find(r => r.key === key) ?? movable.find(r => r.key === key)
+    return role ? role.locked : 'Choose an available role.'
+  }, save)
+
+// A server's roles from account settings or from a staff page's copy.
+// `after` runs once a change is through.
 export const hostedRoles = (
   account: AccountSession,
   server: string,
@@ -212,6 +222,7 @@ export const hostedRoles = (
             deletable: true,
             fields: true,
             movable: movableIds.includes(r.id),
+            disappearSeconds: r.disappear_seconds ?? 0,
             mentionable: !!r.mentionable,
             mentionBlock:
               locked ??
@@ -254,9 +265,10 @@ export const hostedRoles = (
     )
   const update = (key: string, patch: Parameters<RChatState['updateRole']>[2]) =>
     void store.getState().updateRole(server, Number(key), patch).then(done)
+  const get = state(false)
   return {
     state: {
-      get: state(false),
+      get,
       initial: state(true),
       subscribe: changed => store.subscribe(changed),
     },
@@ -287,6 +299,7 @@ export const hostedRoles = (
         ...(hoist !== undefined ? { hoist } : {}),
         ...(tint !== undefined ? { color_names: tint } : {}),
       }),
+    setTimer: setRoleTimer(get, hostedTimer(account, server, 'role', done)),
     setMentionable: (key, on) => update(key, { mentionable: on }),
     remove: key => void store.getState().deleteRole(server, Number(key)).then(done),
     create: (name, color) =>
@@ -348,6 +361,7 @@ const peer = (app: P2pApp, room: string): Roles => {
             deletable: edit && r.below && (!r.held || viewCan(v, P.ManageChannels)),
             fields: locked === null,
             movable: edit && r.below,
+            disappearSeconds: r.disappear_seconds ?? 0,
             mentionable: r.mentionable === true,
             mentionBlock:
               locked ?? (!r.mentionable && !viewCan(v, P.MentionEveryone) ? NO_MENTION : null),
@@ -386,9 +400,10 @@ const peer = (app: P2pApp, room: string): Roles => {
     const v = view()
     return v ? { kind: 'p2p_role', v, r } : null
   }
+  const get = state(false)
   return {
     state: {
-      get: state(false),
+      get,
       initial: state(true),
       subscribe: changed => useP2p.subscribe(changed),
     },
@@ -426,6 +441,7 @@ const peer = (app: P2pApp, room: string): Roles => {
       if (r) void p2pServer.editRole(room, key, { name: r.name, color: fromHex(color) })
     },
     restyle: (key, patch) => void p2pServer.editRole(room, key, patch),
+    setTimer: setRoleTimer(get, peerTimer(app, room, 'role')),
     setMentionable: (key, on) => void p2pServer.editRole(room, key, { ment: on }),
     remove: key => {
       const v = view()

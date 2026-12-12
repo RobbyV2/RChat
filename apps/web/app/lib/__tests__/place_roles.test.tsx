@@ -37,6 +37,10 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
         is_site_admin: true,
         servers: [{ name: world.server, is_admin: true }],
       },
+      setMessageTimer: async (...a: unknown[]) => {
+        calls.push(['timer', ...a])
+        return null
+      },
       updateRole: async (...a: unknown[]) => void calls.push(['update', ...a]),
       deleteRole: async (...a: unknown[]) => void calls.push(['delete', ...a]),
       createRole: async (...a: unknown[]) => void calls.push(['create', ...a]),
@@ -112,6 +116,22 @@ placeContract(roles, (kind, world) => {
     )
   })
 
+  test('one sender role changes at a time, including a deliberate clear', async () => {
+    const calls: unknown[][] = []
+    const here = open(calls)
+    const s = here.state.get()
+    const key = [...s.fixed, ...s.movable][0].key
+    expect(await here.setTimer('missing', 300)).toContain('role')
+    for (const seconds of [300, 0] as const) expect(await here.setTimer(key, seconds)).toBeNull()
+    expect(calls).toEqual(
+      [300, 0].map(seconds =>
+        hosted
+          ? ['timer', world().server, 'role', 1, seconds]
+          : ['update', world().room, 'k1', { disappear_seconds: seconds }, true]
+      )
+    )
+  })
+
   test('a cold role editor waits for the permission rules before reading the roles', async () => {
     open()
     const { account, app, place } = world().ann
@@ -142,6 +162,9 @@ placeContract(roles, (kind, world) => {
       </AccountProvider>
     )
     expect(html).toContain('data-roles-section')
+    expect(html).toContain('Messages sent by members of this role')
+    expect(html.match(/data-message-timer="role"/g)).toHaveLength(2)
+    expect(html).toContain('shortest timer')
     expect(html).toContain('data-role="Crew"')
     expect(html).toContain('Allow anyone to mention this role')
     if (place.kind === 'p2pRoom') expect(html).toContain('1 member')

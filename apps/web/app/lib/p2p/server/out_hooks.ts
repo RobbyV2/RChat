@@ -124,7 +124,8 @@ export async function eventsOf(
   const hidden = new Set(content.filter((_, i) => shown[i]?.hidden).map(r => r.id))
   const message = async (r: EventRecord, body?: string, edited?: number) => {
     const c = serverWire(r).c as MsgContent | null
-    if (r.type !== 'msg' || !c || !r.chan || r.redacted || r.purged) return null
+    if (r.type !== 'msg' || !c || !r.chan || r.redacted || r.purged || r.disappearAt !== undefined)
+      return null
     return {
       id: r.id,
       channel_id: r.chan,
@@ -137,7 +138,9 @@ export async function eventsOf(
   }
   const target = async (r: EventRecord) => {
     const t = r.target ? await cx.db.get('events', r.target) : undefined
-    return t && t.room === room && t.type === 'msg' && t.chan ? t : null
+    return t && t.room === room && t.type === 'msg' && t.chan && t.disappearAt === undefined
+      ? t
+      : null
   }
   const out: OutEvent[] = []
   const push = (e: OutEvent) => {
@@ -154,7 +157,7 @@ export async function eventsOf(
         push({ id: r.id, type: 'member.left', user: user(who), ...left })
       continue
     }
-    if (hidden.has(r.id) || r.redacted || r.purged) continue
+    if (hidden.has(r.id) || r.redacted || r.purged || r.disappearAt !== undefined) continue
     const c = serverWire(r).c
     if (!c) continue
     if (r.type === 'msg') {

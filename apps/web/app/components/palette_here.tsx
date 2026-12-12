@@ -167,7 +167,23 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                 <label htmlFor={id} className="text-sm font-medium">
                   {field.label}
                 </label>
-                {field.kind === 'message' ? (
+                {field.choices ? (
+                  <select
+                    id={id}
+                    ref={holdControl}
+                    className={fieldCls}
+                    value={value}
+                    disabled={busy}
+                    aria-describedby={field.hint ? id + '-hint' : undefined}
+                    onChange={e => change(e.currentTarget.value)}
+                  >
+                    {field.choices.map(c => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : field.kind === 'message' ? (
                   <textarea
                     id={id}
                     ref={holdControl}
@@ -197,6 +213,11 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                     aria-describedby={field.max === undefined ? undefined : id + '-count'}
                     onChange={e => change(e.currentTarget.value)}
                   />
+                )}
+                {field.hint && (
+                  <p id={id + '-hint'} className="text-xs text-on-surface-variant">
+                    {field.hint}
+                  </p>
                 )}
                 {field.max !== undefined && (
                   <span

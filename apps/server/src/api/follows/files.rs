@@ -111,7 +111,11 @@ pub(crate) fn fill(messages: &mut [Message], mut found: HashMap<i64, Carried>) {
     for m in messages {
         if m.media.as_ref().is_some_and(|f| f.id.is_empty()) {
             m.media = match (found.remove(&m.id), m.media.take()) {
-                (Some(file), Some(named)) => Some(file.media(named.filename, named.alt)),
+                (Some(file), Some(named)) => {
+                    let mut media = file.media(named.filename, named.alt);
+                    crate::api::disappearing::bound(&mut media, m.expires_at);
+                    Some(media)
+                }
                 (_, _) => None,
             };
         }

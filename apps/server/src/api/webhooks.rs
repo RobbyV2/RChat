@@ -1679,19 +1679,23 @@ pub(crate) async fn edit_hook_message(
     }
     if content != old || cards != old_cards {
         let relink = embeds::extract_urls(&content) != embeds::extract_urls(&old);
-        let text_only = text_only || relink && switches.part::<AssetPreviews>().is_none();
+        let no_previews = text_only || relink && switches.part::<AssetPreviews>().is_none();
         let parts = Parts {
             content: content.clone(),
             embeds: cards.stored_form(),
             ..parts
         };
-        crate::api::seal::store_parts(&mut tx, writer.as_ref(), mid, &author, &parts).await?;
-        stored::mark_edited(
+        let no_previews = super::seal::edit_parts(
             &mut tx,
-            &own,
-            state.clock.unix(),
-            text_only,
-            relink || text_only,
+            writer.as_ref(),
+            own.id(),
+            &author,
+            &parts,
+            super::seal::EditStamp {
+                at: state.clock.unix(),
+                no_previews,
+                links_changed: relink,
+            },
         )
         .await?;
         if let Some((ch, targets)) = follow_edit {
@@ -1701,7 +1705,7 @@ pub(crate) async fn edit_hook_message(
         }
         tx.commit().await?;
         let server = Some(hook.server.clone());
-        if relink && !text_only {
+        if relink && !no_previews {
             embeds::spawn_unfurl(
                 &state,
                 server.clone(),
@@ -2977,7 +2981,9 @@ async fn readable_message(db: &Db, owner: &User, id: i64) -> Result<Option<Messa
     if allowed(resolve_message(db, id, Some(owner), &Proof::none()).await)?.is_none() {
         return Ok(None);
     }
-    load_broadcast(db, id).await
+    Ok(load_broadcast(db, id)
+        .await?
+        .filter(|m| m.expires_at.is_none()))
 }
 
 /// The owner of an outgoing hook as they count for its payloads: a live account that is a

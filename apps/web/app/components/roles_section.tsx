@@ -14,6 +14,7 @@ import {
 } from '../lib/place/roles'
 import { longPress } from './context_menu'
 import { Button, IconButton, CheckRow } from './controls'
+import { MessageTimerField, MessageTimerHelp } from './disappearing'
 import { dragScope } from './drag'
 import { Row, Stack, Surface } from './layout'
 import { Name, useNameLabels } from './name'
@@ -132,6 +133,16 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
             {open ? 'Hide permissions' : 'Permissions'}
           </Button>
         </Row>
+        {(r.locked === null || r.disappearSeconds > 0) && (
+          <Stack gap="none" {...keepPress}>
+            <MessageTimerField
+              scope="role"
+              locked={r.locked}
+              current={r.disappearSeconds}
+              save={seconds => roles.setTimer(r.key, seconds)}
+            />
+          </Stack>
+        )}
         {open && (
           <span {...keepPress} className="block">
             <PermGroups
@@ -228,6 +239,7 @@ function Body({ roles }: { roles: Roles }) {
       )}
       {tab === 'rank' ? (
         <>
+          {first && <MessageTimerHelp />}
           {s.fixed.map(r => (
             <RoleRow key={r.key} roles={roles} r={r} own={s.own} />
           ))}

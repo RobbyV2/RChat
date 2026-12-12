@@ -156,7 +156,13 @@ const mentionsOf = (m: MsgContent) => [
 ]
 
 const shownMessage = (l: Lookup, r: EventRecord | undefined): r is EventRecord =>
-  !!r && r.type === 'msg' && !!r.chan && !r.redacted && !r.purged && !l.hidden(r.id)
+  !!r &&
+  r.type === 'msg' &&
+  !!r.chan &&
+  r.disappearAt === undefined &&
+  !r.redacted &&
+  !r.purged &&
+  !l.hidden(r.id)
 
 // The events of records just stored. A guest's post through a bridge of the room is a message
 // no member sent, which only guards read; one a member signed for a guest stays theirs. Records
@@ -211,7 +217,7 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
         })
       continue
     }
-    if (r.redacted || r.purged || l.hidden(r.id)) continue
+    if (r.disappearAt !== undefined || r.redacted || r.purged || l.hidden(r.id)) continue
     if (r.type === 'msg' && r.chan) {
       const m = c as unknown as MsgContent
       if (typeof m.body !== 'string') continue

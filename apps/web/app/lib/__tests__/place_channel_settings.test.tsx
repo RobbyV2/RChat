@@ -32,6 +32,10 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
       },
       renameChannel: async (...a: unknown[]) => void calls.push(['rename', ...a]),
       createChannel: async (...a: unknown[]) => void calls.push(['create', ...a]),
+      setMessageTimer: async (...a: unknown[]) => {
+        calls.push(['timer', ...a])
+        return null
+      },
       setVoiceUserLimit: async (...a: unknown[]) => {
         calls.push(['limit', ...a])
         return null
@@ -121,11 +125,29 @@ placeContract(channelSettings, (kind, world) => {
     open()
     const html = render()
     expect(html).toContain('data-channels-section')
+    expect(html.match(/data-message-timer="channel"/g)).toHaveLength(2)
+    expect(html).toContain('Messages in this channel')
+    expect(html).toContain('Disappear after 5 minutes')
+    expect(html).toContain('Timer off')
     expect(html).toContain('aria-label="Name of #deck"')
     expect(html).toContain('aria-label="New channel name"')
     expect(html.match(/Participant limit/g)).toHaveLength(1)
     expect(html).toContain('0 means no limit.')
     expect(html).toContain('max="25"')
+  })
+
+  test('a timer affects only the selected text channel', async () => {
+    const calls: unknown[][] = []
+    const here = open(calls)
+    const [text, , voice] = here.state.get().rows
+    expect(await here.setTimer(voice.key, 300)).toContain('text channel')
+    expect(await here.setTimer('missing', 0)).toContain('text channel')
+    expect(await here.setTimer(text.key, 300)).toBeNull()
+    expect(calls).toEqual(
+      hosted
+        ? [['timer', world().server, 'channel', 1, 300]]
+        : [['rename', world().room, 'c1', { disappear_seconds: 300 }, true]]
+    )
   })
 
   test('saving checks the latest site maximum, target kind and manage permission', async () => {
@@ -163,6 +185,7 @@ placeContract(channelSettings, (kind, world) => {
       Object.assign(account.store.getInitialState(), { me: null })
     }
     expect(await here.setUserLimit(row.key, 1)).toContain('Manage channels')
+    expect(await here.setTimer(here.state.get().rows[0].key, 300)).toContain('Manage channels')
     expect(render()).not.toContain('Participant limit')
     expect(calls).toHaveLength(2)
   })

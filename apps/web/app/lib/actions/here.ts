@@ -9,7 +9,7 @@ import { currentList } from './ctx'
 import { copyTarget } from './place_links'
 import type { Action, ActionCtx } from './types'
 
-const channel = ['here_send', 'here_topic', 'here_slowmode', 'here_invite']
+const channel = ['here_send', 'here_topic', 'here_slowmode', 'here_disappearing', 'here_invite']
 const server = ['here_channel', 'here_people']
 const row = ['here_reply', 'here_edit', 'here_react', 'here_pin', 'here_thread']
 const dm = ['here_send']

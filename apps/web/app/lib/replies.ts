@@ -146,12 +146,12 @@ const deletedQuote = (id: number, mention: boolean): ReplyRef => ({
 const quoteFrom = (original: Message, mention: boolean): ReplyRef => ({
   id: original.id,
   author: original.author,
-  content: plainLine(original.content),
-  has_media: original.media !== null,
+  content: original.expires_at == null ? plainLine(original.content) : 'Disappearing message',
+  has_media: original.expires_at == null && original.media !== null,
   deleted: false,
   mention,
-  forward: original.forward,
-  ...(original.forward ? { forwarded: true } : {}),
+  forward: original.expires_at == null ? original.forward : null,
+  ...(original.expires_at == null && original.forward ? { forwarded: true } : {}),
 })
 
 // Fills a partial quote (WebSocket events carry only the id): from `known`, a quote already
@@ -206,7 +206,7 @@ export function quoteDeleted(list: Message[], id: number): Message[] {
 // Shown quotes of a message that was just edited take its new text. Placeholders and partial
 // quotes stay as they are: the viewer may not be allowed to see the original.
 export const editedQuote = (ref: ReplyRef, edited: Message): ReplyRef =>
-  ref.id === edited.id && !ref.deleted && !ref.partial
+  ref.id === edited.id && !ref.deleted && !ref.partial && edited.expires_at == null
     ? { ...ref, content: plainLine(edited.content), has_media: edited.media !== null }
     : ref
 

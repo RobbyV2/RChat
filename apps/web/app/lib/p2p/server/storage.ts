@@ -28,6 +28,7 @@ import {
   purgeServer,
   restoreBody as restoreIn,
   type Inserted,
+  type PurgeMode,
 } from '../dag'
 import { serverWire, type RoomRecord } from '../db'
 import { headerOf, headerOk, ownRevocation, type CheckedWire2 } from '../event_v2'
@@ -131,31 +132,57 @@ export async function purgePass(cx: ServerCtx, room: string, pressure: boolean, 
   const n = await cx.purge(room, ids)
   if (!pressure || p.causes.some(c => c.kind !== 'self' && due(c))) return n
   const rest = [...p.causes.filter(c => !due(c)).flatMap(c => c.ids), ...p.other]
-  return n + (await cx.purge(room, rest, false, true))
+  return n + (await cx.purge(room, rest, 'pressure'))
 }
 
 // Purges the bodies of `ids` and their authors' edits of them: each keeps only its header
 // (never served), its files go, and the room's space comes back. `evict`: bodies that show,
-// evicted for space, fetched again only when viewed. `keepFiles`: bodies that can be fetched
-// again free no file space the budget counts, so files of our own messages stay, and so does
-// every file we sent (our uploads), until we delete them.
+// evicted for space, fetched again only when viewed. Temporary eviction and storage
+// pressure spare our uploads. Expiry removes every file without another live use.
+export type StoragePurge = PurgeMode | 'pressure'
+
 export async function purge(
   cx: ServerCtx,
   room: string,
   ids: string[],
-  evict = false,
-  keepFiles = evict
+  mode: StoragePurge = 'purge'
 ) {
   if (!ids.length) return 0
-  const { done, freed, mine } = await purgeServer(cx.db, room, ids, cx.me, evict, cx.local.search)
+  const evict = mode === 'evict'
+  const keepFiles = evict || mode === 'pressure'
+  const expire = mode === 'expire'
+  const { done, freed, mine, removed } = await purgeServer(
+    cx.db,
+    room,
+    ids,
+    cx.me,
+    mode === 'pressure' ? 'purge' : mode,
+    cx.local.search
+  )
+  const blobs = cx.deps.dms.blobs
+  if (expire) {
+    const revoked = new Set([...mine, ...freed])
+    for (const h of removed) {
+      revoked.delete(h)
+      blobs.forgetRemoved(h)
+    }
+    for (const h of revoked) blobs.revoke(h)
+  }
   if (!done.length) return 0
   const rt = cx.ensureRt(room)
-  for (const id of done) rt.bodiless.add(id)
+  for (const id of done) {
+    if (!expire) rt.bodiless.add(id)
+    else {
+      rt.bodiless.delete(id)
+      rt.want.delete(id)
+      rt.viewed.delete(id)
+    }
+  }
   await cx.host.bodies(room, done, false, evict)
   await cx.refreshRoom(room)
-  const blobs = cx.deps.dms.blobs
-  if (freed.length) void blobs.release([...new Set(freed)], undefined, keepFiles).catch(() => {})
-  if (mine.length && !keepFiles)
+  if (!expire && freed.length)
+    void blobs.release([...new Set(freed)], undefined, keepFiles).catch(() => {})
+  if (!expire && mine.length && !keepFiles)
     void blobs
       .release([...new Set(mine)], x => x.room !== room || x.sender === cx.me)
       .catch(() => {})
@@ -173,7 +200,9 @@ export async function wantPass(cx: ServerCtx, room: string) {
   const viewed = [...rt.viewed]
   const still = await cx.host.restorable(room, viewed, true)
   storePart(rt).viewed = new Set(viewed.filter((_id, i) => still[i]))
-  const w = [...new Set([...(await cx.host.wanted(room)), ...rt.viewed])]
+  const w = [...new Set([...(await cx.host.wanted(room)), ...rt.viewed])].filter(id =>
+    rt.bodiless.has(id)
+  )
   storePart(rt).want = new Set(w)
   if (w.length) {
     cx.sync.fetch(room, w)
@@ -303,7 +332,7 @@ export async function evictForSpace(
   const order = await evictionOrder(cx.db, total ? null : room, cx.me)
   for (const r of new Set(order.map(c => c.room))) {
     const ballots = await evictableBallots(cx.db, r, cx.me, now, need, cx.local.dag)
-    if (ballots.length) return cx.purge(r, ballots, true)
+    if (ballots.length) return cx.purge(r, ballots, 'evict')
   }
   for (const c of order) {
     const starts = cx.ensureRt(c.room).evictFrom
@@ -318,10 +347,10 @@ export async function evictForSpace(
     // it).
     if (at !== undefined && !got.ids.length && !got.late.length) got = await walk()
     if (got.from !== undefined) starts.set(c.ik, got.from)
-    if (got.ids.length) return cx.purge(c.room, got.ids, true)
+    if (got.ids.length) return cx.purge(c.room, got.ids, 'evict')
     if (!late && got.late.length) late = { room: c.room, ids: got.late }
   }
-  return late && !restore ? cx.purge(late.room, late.ids, true) : 0
+  return late && !restore ? cx.purge(late.room, late.ids, 'evict') : 0
 }
 
 export async function postJoin(cx: ServerCtx, room: string) {

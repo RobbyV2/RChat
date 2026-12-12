@@ -30,6 +30,7 @@ export interface VisitChannel {
   kind: 'text' | 'voice'
   topic: string
   sensitive: boolean
+  disappear_seconds?: number
   // Visitors are shown what was said before they came.
   history: boolean
   // Guests may send text there.
@@ -52,6 +53,7 @@ export interface VisitMessage {
   author: { id: string; name: string; hook: boolean; guest?: boolean }
   content: string
   created_at: number
+  expires_at?: number
   edited_at: number | null
   reply_to: { id: string; author: string | null; content: string | null } | null
 }
@@ -211,6 +213,7 @@ export class BridgeVisits {
               kind: 'text' as const,
               topic: c.topic ?? '',
               sensitive: c.sensitive === true,
+              ...(c.disappear_seconds ? { disappear_seconds: c.disappear_seconds } : {}),
               history: visitorReadsHistory(F, c.id, joined),
               send: chat && visitorSends(F, c.id),
             }
@@ -251,6 +254,7 @@ export class BridgeVisits {
       author,
       content: shownContent(m).slice(0, TEXT_MAX),
       created_at: seconds(m.ts),
+      ...(m.expiresAt === undefined ? {} : { expires_at: m.expiresAt }),
       edited_at: m.edited !== null ? seconds(m.edited) : null,
       reply_to: m.reply
         ? {

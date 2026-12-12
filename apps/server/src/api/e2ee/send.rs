@@ -234,7 +234,7 @@ impl Sealed {
 pub async fn sweep(db: &crate::db::Db, now: i64) -> sqlx::Result<u64> {
     crate::db::delete_batched(
         db,
-        "DELETE FROM messages WHERE id IN (SELECT message_id FROM e2ee_bodies WHERE expires_at < $1 LIMIT $2)",
+        "DELETE FROM messages WHERE id IN (SELECT message_id FROM e2ee_bodies WHERE expires_at <= $1 LIMIT $2)",
         now,
     )
     .await

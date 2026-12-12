@@ -1,3 +1,4 @@
+import { previewTimer } from './timer'
 import { postGuestMessage } from './guest_message'
 import { p2pTimerKey, timerFor } from '../disappearing'
 import { hostedPostRefusal, hostedSlowMode } from '../hosted_slowmode'
@@ -132,6 +133,8 @@ export interface ComposeState {
 
 // What a field says it writes to.
 export interface WriteTo {
+  timer?: number
+  threadEnds?: number | null
   // The thread, a channel by its name, or a person; null while not known.
   what:
     | { kind: 'thread' }
@@ -145,6 +148,8 @@ export interface WriteTo {
 }
 
 const sameTo = (a: WriteTo, b: WriteTo) =>
+  a.timer === b.timer &&
+  a.threadEnds === b.threadEnds &&
   a.own === b.own &&
   a.hidden === b.hidden &&
   a.what?.kind === b.what?.kind &&
@@ -546,12 +551,23 @@ const hosted = (account: AccountSession): Composer => {
       keptTo((): WriteTo => {
         const s = initial ? store.getInitialState() : store.getState()
         const v = s.view
-        if (list === 'thread') return { what: { kind: 'thread' }, own: false, hidden: null }
+        const d = v?.kind === 'channel' ? s.servers[v.server] : undefined
+        const channel = d?.channels.find(c => c.id === channelOf(s))
+        const timer = previewTimer(channel, d?.roles, d?.my_role_ids)
+        if (list === 'thread')
+          return {
+            what: { kind: 'thread' },
+            own: false,
+            hidden: null,
+            timer,
+            threadEnds: s.panel?.kind === 'thread' ? s.panel.root.expires_at : null,
+          }
         if (v?.kind === 'channel') {
           const creator =
             s.me?.servers.find(x => x.name === v.server)?.creator ?? s.servers[v.server]?.creator
-          const name = s.servers[v.server]?.channels.find(c => c.id === v.channelId)?.name ?? ''
+          const name = channel?.name ?? ''
           return {
+            timer,
             what: { kind: 'channel', name },
             own: !!s.me && creator === s.me.username,
             hidden: null,
@@ -843,9 +859,11 @@ const hosted = (account: AccountSession): Composer => {
           const key = keyOf(initial)
           const v = s.view
           const server = v?.kind === 'channel' ? v.server : null
-          const { text } = initial ? state(true)() : get()
+          const { text, to } = initial ? state(true)() : get()
           return [
-            s.me !== null &&
+            !to.timer &&
+              !to.threadEnds &&
+              s.me !== null &&
               !s.guest &&
               s.settings.asset_previews &&
               !textOnlyDestination(s, key) &&
@@ -1220,12 +1238,23 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       keptTo((): WriteTo => {
         const s = initial ? useP2p.getInitialState() : useP2p.getState()
         const hidden = unnamed('Send a P2P message')
-        if (list === 'thread') return { what: { kind: 'thread' }, own: false, hidden }
-        if (place.kind === 'p2pRoom') {
-          const v = s.servers[room]
-          const ch = s.chat?.room === room ? s.chat.ch : null
-          const name = v?.channels.find(c => c.id === ch)?.name ?? ''
+        const v = place.kind === 'p2pRoom' ? s.servers[room] : undefined
+        const page = list === 'thread' ? s.thread : s.chat
+        const ch = page?.room === room ? page.ch : null
+        const channel = v?.channels.find(c => c.id === ch)
+        const timer = previewTimer(channel, v?.roles, v?.myRoles)
+        if (list === 'thread')
           return {
+            what: { kind: 'thread' },
+            own: false,
+            hidden,
+            timer,
+            threadEnds: v && s.thread?.room === room ? s.thread.head?.expiresAt : null,
+          }
+        if (place.kind === 'p2pRoom') {
+          const name = channel?.name ?? ''
+          return {
+            timer,
             what: { kind: 'channel', name },
             own: ownsP2pServer(v, s.me),
             hidden,
@@ -1553,7 +1582,10 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       const ch = (list === 'thread' ? s.thread?.ch : s.chat?.ch) ?? null
       const v = place.kind === 'p2pRoom' ? s.servers[room] : undefined
       const mask = v && ch !== null ? p2pMask(v, ch) : null
+      const to = (initial ? state(true)() : get()).to
       const allowed =
+        !to.timer &&
+        !to.threadEnds &&
         owner.me !== null &&
         !owner.guest &&
         owner.settings.asset_previews &&

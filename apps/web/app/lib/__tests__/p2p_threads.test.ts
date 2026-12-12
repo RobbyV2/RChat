@@ -560,7 +560,7 @@ describe('threads', () => {
       async () => (await b.servers.loadThread(room, root))?.messages.length === 1,
       'b'
     )
-    await purgeServer(b.store.db, room, [root], b.node.ik, true)
+    await purgeServer(b.store.db, room, [root], b.node.ik, 'evict')
     const row = (await b.servers.loadChannel(room, ch)).messages.find(m => m.id === root)!
     expect(row).toMatchObject({ unavailable: true, replies: 1 })
     expect(threadAct(row, true)).toBe('View thread')
@@ -955,9 +955,9 @@ describe('storage v8', () => {
     await v7.put('meta', 4, 'events')
     v7.close()
     const store = await Store.create(name)
-    expect(DB_VERSION).toBe(10)
-    expect(store.db.version).toBe(10)
-    expect(await store.meta('schema')).toBe(10)
+    expect(DB_VERSION).toBe(11)
+    expect(store.db.version).toBe(DB_VERSION)
+    expect(await store.meta('schema')).toBe(DB_VERSION)
     expect(await store.meta('events')).toBe(4)
     expect(await store.db.count('events')).toBe(4)
     expect(await store.db.count('search')).toBe(0)
@@ -985,7 +985,7 @@ describe('storage v8', () => {
     store.close()
     // Opening again changes nothing.
     const again = await Store.create(name)
-    expect(again.db.version).toBe(10)
+    expect(again.db.version).toBe(DB_VERSION)
     expect(await again.db.count('events')).toBe(4)
     expect(await again.db.count('search')).toBe(6)
     expect(await searchReady(again.db)).toBe(true)

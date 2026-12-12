@@ -69,13 +69,13 @@ pub(crate) use schema::set_fts;
 #[cfg(test)]
 pub(crate) use secrets::forget_pepper;
 pub use secrets::{pepper, secret_key};
-pub(crate) use sweep::delete_batched;
 #[cfg(test)]
 pub(crate) use sweep::{KEPT_USERS_SQL, sweep_stale_at};
 pub use sweep::{
     ONBOARDING_LEFT_KEEP, PINGS_KEPT, PURGE_BATCH, SERVER_PASSWORD_KEEP, Swept, TIMEOUT_KEEP,
     purge_messages, sweep_stale,
 };
+pub(crate) use sweep::{delete_batched, expire_messages};
 pub use touch::{
     GRANT_TOUCH_SECS, GRANT_TOUCHES_MAX, TOKEN_TOUCHES_MAX, flush_grant_touches,
     flush_token_touches, forget, queue_grant_touches, queue_token_touch, touch_interaction,
@@ -386,7 +386,8 @@ pub const BUILTIN_STATE: &str = "builtin_server";
 
 pub const NO_PERMANENT_HASH: &str = "!none";
 
-pub const LIVE_AUTHOR: &str = "NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = m.author AND pu.password_hash = '!purging')";
+/// A message visible between sweeps, including on a lagging read replica.
+pub const LIVE_MESSAGE: &str = "(m.expires_at IS NULL OR m.expires_at > (SELECT instant FROM message_clock)) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = m.author AND pu.password_hash = '!purging')";
 
 pub async fn get_user<'e, E>(ex: E, username: &str) -> sqlx::Result<Option<User>>
 where

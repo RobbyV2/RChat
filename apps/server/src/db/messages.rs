@@ -1,5 +1,5 @@
 //! Message reads by the place the gate resolved: each takes the key of a channel, thread or DM,
-//! and leaves out messages by accounts being deleted.
+//! and leaves out expired messages and messages by accounts being deleted.
 
 use sqlx::any::AnyRow;
 
@@ -8,9 +8,9 @@ use crate::api::access::{
     DeleteRight, EditRight, HistoryFloor, PinRight, ReactRight, UnpinRight, VoteRight,
 };
 use crate::api::polls::BallotKey;
-use crate::db::{Db, LIVE_AUTHOR};
+use crate::db::{Db, LIVE_MESSAGE};
 
-pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body, m.embeds_hidden, m.e2ee, m.expires_at, (SELECT ap.components FROM automation_posts ap WHERE ap.message_id = m.id)";
+pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id AND (r.expires_at IS NULL OR r.expires_at > (SELECT instant FROM message_clock))), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body, m.embeds_hidden, m.e2ee, m.expires_at, (SELECT ap.components FROM automation_posts ap WHERE ap.message_id = m.id)";
 /// A run of messages in one place, read in id order.
 #[derive(Clone, Copy)]
 pub(crate) enum Run<'a> {
@@ -38,7 +38,7 @@ impl Run<'_> {
                 key.id(),
             ),
             Run::Said(key) => (
-                "m.channel_id = $1 AND m.thread_root_id IS NULL AND m.kind = 'user'",
+                "m.channel_id = $1 AND m.thread_root_id IS NULL AND m.kind = 'user' AND m.expires_at IS NULL",
                 key.id(),
             ),
             Run::Thread(key) => ("m.thread_root_id = $1", key.id()),
@@ -64,7 +64,7 @@ pub(crate) enum Pinned<'a> {
 
 /// One message by id, with no access check.
 pub(crate) async fn one(db: &Db, id: i64) -> sqlx::Result<Vec<AnyRow>> {
-    let sql = format!("SELECT {COLS} FROM messages m WHERE m.id = $1 AND {LIVE_AUTHOR}");
+    let sql = format!("SELECT {COLS} FROM messages m WHERE m.id = $1 AND {LIVE_MESSAGE}");
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_all(db)
@@ -89,7 +89,7 @@ pub(crate) async fn slice(
     };
     let readable = HistoryFloor::sql("m.created_at", "m.author", 3);
     let sql = format!(
-        "SELECT {COLS} FROM messages m WHERE {cond} AND {bound} AND {readable} AND {LIVE_AUTHOR} ORDER BY m.id {order} LIMIT $5"
+        "SELECT {COLS} FROM messages m WHERE {cond} AND {bound} AND {readable} AND {LIVE_MESSAGE} ORDER BY m.id {order} LIMIT $5"
     );
     let mut rows = floor
         .bind(sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key).bind(edge))
@@ -115,7 +115,7 @@ pub(crate) async fn pinned(
     };
     let readable = HistoryFloor::sql("m.created_at", "m.author", 2);
     let sql = format!(
-        "SELECT {COLS} FROM messages m WHERE {col} = $1 AND m.pinned_at IS NOT NULL AND m.thread_root_id IS NULL AND {readable} AND {LIVE_AUTHOR} ORDER BY m.pinned_at DESC, m.id DESC LIMIT $4"
+        "SELECT {COLS} FROM messages m WHERE {col} = $1 AND m.pinned_at IS NOT NULL AND m.thread_root_id IS NULL AND {readable} AND {LIVE_MESSAGE} ORDER BY m.pinned_at DESC, m.id DESC LIMIT $4"
     );
     floor
         .bind(sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key))
@@ -234,7 +234,7 @@ pub(crate) async fn pin(
             .await?;
     }
     let sql = format!(
-        "UPDATE messages SET pinned_at = $2, pinned_by = $3 WHERE id = $1 AND pinned_at IS NULL AND (SELECT COUNT(*) FROM messages p WHERE p.{column} = $4 AND p.pinned_at IS NOT NULL) < $5"
+        "UPDATE messages SET pinned_at = $2, pinned_by = $3 WHERE id = $1 AND pinned_at IS NULL AND (expires_at IS NULL OR expires_at > (SELECT instant FROM message_clock)) AND (SELECT COUNT(*) FROM messages p WHERE p.{column} = $4 AND p.pinned_at IS NOT NULL AND (p.expires_at IS NULL OR p.expires_at > (SELECT instant FROM message_clock))) < $5"
     );
     let pinned = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(message.key())
@@ -249,7 +249,7 @@ pub(crate) async fn pin(
     if pinned {
         return Ok(Pinning::Pinned);
     }
-    let already = sqlx::query("SELECT 1 FROM messages WHERE id = $1 AND pinned_at IS NOT NULL")
+    let already = sqlx::query("SELECT 1 FROM messages WHERE id = $1 AND pinned_at IS NOT NULL AND (expires_at IS NULL OR expires_at > (SELECT instant FROM message_clock))")
         .bind(message.key())
         .fetch_optional(&mut *conn)
         .await?
@@ -271,7 +271,7 @@ pub(crate) async fn pin_notice(
     let message = right.message();
     let scope = message.scope();
     sqlx::query_scalar(
-        "INSERT INTO messages(channel_id, dm_id, author, content, kind, pin_message_id, created_at) SELECT $1, $2, $3, '', 'pin', $4, $5 WHERE NOT EXISTS(SELECT 1 FROM messages n WHERE n.pin_message_id = $4 AND n.kind = 'pin' AND n.created_at > $6) RETURNING id",
+        "INSERT INTO messages(channel_id, dm_id, author, content, kind, pin_message_id, created_at, expires_at) SELECT $1, $2, $3, '', 'pin', $4, $5, $7 WHERE NOT EXISTS(SELECT 1 FROM messages n WHERE n.pin_message_id = $4 AND n.kind = 'pin' AND n.created_at > $6) RETURNING id",
     )
     .bind(scope.channel_id())
     .bind(scope.dm_id())
@@ -279,6 +279,7 @@ pub(crate) async fn pin_notice(
     .bind(message.key())
     .bind(at)
     .bind(since)
+    .bind(scope.expires_at())
     .fetch_optional(&mut *conn)
     .await
 }

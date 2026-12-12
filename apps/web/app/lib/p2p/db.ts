@@ -204,6 +204,12 @@ export interface RoomRecord {
 export interface EventRecord {
   // Rules under which this content was admitted, when the room supports text-only channels.
   contentRules?: number
+  // Device-local hard limit in milliseconds. Never recomputed from the current room.
+  disappearAt?: number
+  // Associates a followed publication with its signed edits and late copies.
+  copyReceipt?: string
+  // Header kept for the chain and replay suppression. Its body can never be fetched back.
+  expired?: true
   id: string
   room: string
   type: Core['type']
@@ -243,8 +249,8 @@ export interface EventRecord {
   back?: number
   // P2P servers of rules 6: a content event one of its device's seals covers (server/seals.ts).
   vouched?: true
-  // Root hashes of the files a live message carries (dropped when it is redacted), and the same
-  // as `fileKey`s, so the serving gate is one index lookup whatever else is stored.
+  // Root hashes of files. A timed, evicted header can keep hashes for cleanup only,
+  // never the serving index (fileKeys) or the body. Expiry removes both.
   atts?: string[]
   files?: string[]
 }
@@ -421,6 +427,7 @@ export interface P2pSchema extends DBSchema {
       room_aseq: [string, number]
       room_sender_sort: [string, string, string]
       room_thread_sort: [string, string, string]
+      room_copy: [string, string, string]
     }
   }
   children: { key: [string, string]; value: { parent: string; child: string } }
@@ -437,6 +444,21 @@ export interface P2pSchema extends DBSchema {
 }
 
 export type P2pDatabase = IDBPDatabase<P2pSchema>
+
+export const partRange = (h: string) => IDBKeyRange.bound([h, 0], [h, Number.MAX_SAFE_INTEGER])
+
+interface FileWrite {
+  objectStore(name: 'blobs'): { delete(key: string): Promise<unknown> }
+  objectStore(name: 'blob_parts' | 'blob_hashes'): { delete(key: IDBKeyRange): Promise<unknown> }
+}
+
+// Also used inside the transaction removing the last post carrying this file.
+// A crash cannot leave its blocks detached from their cleanup key.
+export async function deleteFile(tx: FileWrite, h: string) {
+  await tx.objectStore('blob_parts').delete(partRange(h))
+  await tx.objectStore('blob_hashes').delete(partRange(h))
+  await tx.objectStore('blobs').delete(h)
+}
 
 export type StoreName =
   | 'self'
@@ -534,6 +556,9 @@ export const UPGRADES: Upgrade[] = [
     const r = db.createObjectStore('reports', { keyPath: 'id' })
     r.createIndex('room', 'room')
     r.createIndex('from', 'from')
+  },
+  (_db, tx) => {
+    tx.objectStore('events').createIndex('room_copy', ['room', 'copyReceipt', 'type'])
   },
 ]
 

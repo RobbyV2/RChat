@@ -411,7 +411,7 @@ pub(crate) async fn stored_parts(
     conn: &mut AnyConnection,
     id: i64,
 ) -> sqlx::Result<Option<(Option<Scope>, String, Opened)>> {
-    let row = sqlx::query("SELECT channel_id, dm_id, author, content, webhook_embeds, media_filename, fwd_dropped, body, media_alt FROM messages WHERE id = $1")
+    let row = sqlx::query("SELECT channel_id, dm_id, author, content, webhook_embeds, media_filename, fwd_dropped, body, media_alt FROM messages WHERE id = $1 AND (expires_at IS NULL OR expires_at > (SELECT instant FROM message_clock))")
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?;
@@ -465,6 +465,44 @@ pub(crate) async fn store_parts(
         false => query,
     };
     query.execute(&mut *conn).await.map(|_| ())
+}
+
+pub(super) struct EditStamp {
+    pub at: i64,
+    pub no_previews: bool,
+    pub links_changed: bool,
+}
+
+/// Member, webhook and follow edits go through the same deadline decision. No edit
+/// changes a deadline or re-enables fetching previews for a disappearing message.
+pub(super) async fn edit_parts(
+    conn: &mut AnyConnection,
+    writer: Option<&Writer>,
+    id: i64,
+    author: &str,
+    parts: &Parts,
+    stamp: EditStamp,
+) -> Result<bool, ApiError> {
+    let no_previews: i64 = sqlx::query_scalar(
+        "UPDATE messages SET edited_at = $1,
+         no_previews = CASE WHEN expires_at IS NULL THEN CAST($3 AS BIGINT) ELSE 1 END
+         WHERE id = $2 AND (expires_at IS NULL OR expires_at > (SELECT instant FROM message_clock))
+         RETURNING no_previews",
+    )
+    .bind(stamp.at)
+    .bind(id)
+    .bind(i64::from(stamp.no_previews))
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(super::access::not_found)?;
+    store_parts(conn, writer, id, author, parts).await?;
+    if stamp.links_changed || no_previews != 0 {
+        sqlx::query("DELETE FROM message_embeds WHERE message_id = $1")
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(no_previews != 0)
 }
 
 async fn next_message_id(conn: &mut AnyConnection) -> sqlx::Result<i64> {

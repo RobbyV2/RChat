@@ -21,6 +21,7 @@ use crate::api::access::{
 use crate::api::admin::like_pattern;
 use crate::api::audit;
 use crate::api::budget::slow_down;
+use crate::api::disappearing;
 use crate::api::pings::{
     GroupMention, GroupPing, PingScope, ScopePings, SeenScope, ThreadPings, announce_counts,
     group_mentions, group_unseen, mark_seen, parse_group_mentions, ping_message, pinged_by,
@@ -39,7 +40,7 @@ use crate::automations::guard;
 use crate::crypt::body::{Opened, Opener, Parts, Scope as SealScope, Writer};
 use crate::db::messages::{Pinned, Run, Span, slice};
 use crate::db::{
-    Db, LIVE_AUTHOR, MediaKind, Tokenizer, User, has_channel_index, has_fts, is_sqlite, now,
+    Db, LIVE_MESSAGE, MediaKind, Tokenizer, User, has_channel_index, has_fts, is_sqlite, now,
     pool_key, touch_interaction,
 };
 use crate::limits::bucket::{Keyed, Policy};
@@ -152,9 +153,9 @@ pub struct SendReq {
     /// left out. Others see `content` as a line saying the message is encrypted.
     #[serde(default)]
     pub(crate) e2ee: Option<crate::api::e2ee::send::E2eeSend>,
-    /// Optional, DMs only: seconds until the message disappears for everyone, from 300, 3600,
-    /// 28800, 86400, 604800 and 2592000. The server deletes it then, and apps delete their
-    /// copies. With `e2ee` it must equal `e2ee.expires_in`. Left out for none.
+    /// In a DM the sender can choose 300, 3600, 28800, 86400, 604800 or 2592000
+    /// seconds. With `e2ee` this must match `e2ee.expires_in`. Omit for channels and
+    /// forwards. A channel and its sender's roles set their own message deadlines.
     #[serde(default)]
     pub(crate) expires_in: Option<u32>,
 }
@@ -205,8 +206,8 @@ pub struct P2pAttachment {
     /// Transfer id chosen by the sender: exactly 32 hexadecimal characters.
     #[schema(example = "0123456789abcdef0123456789abcdef")]
     p2p_id: String,
-    /// Optional lifetime in seconds from now, must be positive. The message's `expires_at`
-    /// becomes now plus this; omit for no expiry.
+    /// Optional file lifetime in seconds from now. Must be positive. A disappearing
+    /// message can shorten this lifetime, even when the sender omits it.
     #[schema(example = 86400)]
     expires_in_seconds: Option<i64>,
 }
@@ -499,7 +500,11 @@ fn row_message(
                 filename: filename.unwrap_or_default(),
                 kind: MediaKind::parse(&r.try_get::<String, _>(12)?)?,
                 hoster: r.try_get(13)?,
-                expires_at: r.try_get(14)?,
+                expires_at: r
+                    .try_get::<Option<i64>, _>(14)?
+                    .into_iter()
+                    .chain(r.try_get::<Option<i64>, _>(EXPIRES_COL)?)
+                    .min(),
                 size: r.try_get(15)?,
                 mime: r.try_get(16)?,
                 sha256: r.try_get(32)?,
@@ -908,7 +913,7 @@ async fn attach_quotes(
         return Ok(());
     }
     let sql = format!(
-        "SELECT m.id, m.channel_id, m.dm_id, m.author, m.content, m.media_id, m.created_at, m.fwd_source_id, m.webhook_id, m.webhook_name, m.webhook_avatar, m.fwd_created_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_origin, m.fwd_dropped, m.body FROM messages m WHERE m.id IN ({}) AND {LIVE_AUTHOR}",
+        "SELECT m.id, m.channel_id, m.dm_id, m.author, m.content, m.media_id, m.created_at, m.fwd_source_id, m.webhook_id, m.webhook_name, m.webhook_avatar, m.fwd_created_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_origin, m.fwd_dropped, m.body, m.expires_at FROM messages m WHERE m.id IN ({}) AND {LIVE_MESSAGE}",
         placeholders(1, ids.len())
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
@@ -928,24 +933,25 @@ async fn attach_quotes(
         let (id, channel_id, dm_id): (i64, Option<i64>, Option<i64>) =
             (r.try_get(0)?, r.try_get(1)?, r.try_get(2)?);
         let author: String = r.try_get(3)?;
+        let temporary = r.try_get::<Option<i64>, _>(16)?.is_some();
         let Parts {
-            content,
-            embeds: _,
-            filename: _,
-            dropped,
-            alt: _,
-        } = opener
-            .message(
-                id,
-                SealScope::of(channel_id, dm_id),
-                &author,
-                r.try_get::<Option<Vec<u8>>, _>(15)?.as_deref(),
-                Parts {
-                    dropped: r.try_get(14)?,
-                    ..Parts::text(r.try_get::<String, _>(4)?)
-                },
-            )
-            .parts;
+            content, dropped, ..
+        } = if temporary {
+            Parts::text(disappearing::PLACEHOLDER.to_owned())
+        } else {
+            opener
+                .message(
+                    id,
+                    SealScope::of(channel_id, dm_id),
+                    &author,
+                    r.try_get::<Option<Vec<u8>>, _>(15)?.as_deref(),
+                    Parts {
+                        dropped: r.try_get(14)?,
+                        ..Parts::text(r.try_get::<String, _>(4)?)
+                    },
+                )
+                .parts
+        };
         found.insert(
             id,
             Original {
@@ -961,10 +967,10 @@ async fn attach_quotes(
                     None => None,
                 },
                 content,
-                has_media: r.try_get::<Option<String>, _>(5)?.is_some(),
+                has_media: !temporary && r.try_get::<Option<String>, _>(5)?.is_some(),
                 created_at: r.try_get(6)?,
                 forward: match (
-                    r.try_get::<Option<i64>, _>(11)?,
+                    r.try_get::<Option<i64>, _>(11)?.filter(|_| !temporary),
                     r.try_get::<Option<i64>, _>(7)?,
                 ) {
                     (Some(at), Some(source)) => Some(ForwardRef::new(
@@ -1211,8 +1217,8 @@ pub(crate) async fn pinned_messages(
     Ok(msgs)
 }
 
-/// The latest top-level messages for an invite preview, without quotes (no read-history floor
-/// applies to the viewer).
+/// Invite previews can be held outside the conversation. Only untimed top-level
+/// messages are included, without quotes.
 pub(crate) async fn recent_channel_messages(
     db: &Db,
     channel: ChannelKey<'_>,
@@ -1259,7 +1265,7 @@ async fn claim_media(
     let crate::api::upload_expiry::Keep { ttl, server } = keep;
     let ttl = *ttl;
     let claimed = sqlx::query(
-        "UPDATE media SET uploader = $1, ttl = $3, kept_by = $4 WHERE id = $2 AND uploader = $1",
+        "UPDATE media SET uploader = $1, ttl = $3, kept_by = $4 WHERE id = $2 AND uploader = $1 AND disappear_at IS NULL",
     )
     .bind(username)
     .bind(id)
@@ -1269,7 +1275,7 @@ async fn claim_media(
     .await?
     .rows_affected();
     let row = sqlx::query(
-        "SELECT filename, uploaded_at, size, seal_key, name_sealed FROM media WHERE id = $1 AND e2ee = $2",
+        "SELECT filename, uploaded_at, size, seal_key, name_sealed FROM media WHERE id = $1 AND e2ee = $2 AND disappear_at IS NULL",
     )
     .bind(id)
     .bind(i64::from(sealed))
@@ -1328,7 +1334,7 @@ async fn claim_media(
 /// The plain upload `id` of `user` that a verified plain copy of an encrypted message carries:
 /// their own, not end-to-end encrypted, and on no message yet.
 async fn plain_copy_file(db: &Db, id: &str, user: &User) -> Result<MediaRef, ApiError> {
-    let row = sqlx::query("SELECT filename, uploaded_at, size, seal_key, name_sealed, ttl FROM media WHERE id = $1 AND uploader = $2 AND e2ee = 0 AND NOT EXISTS(SELECT 1 FROM messages WHERE media_id = $1 AND media_kind = 'server')")
+    let row = sqlx::query("SELECT filename, uploaded_at, size, seal_key, name_sealed, ttl FROM media WHERE id = $1 AND uploader = $2 AND e2ee = 0 AND disappear_at IS NULL AND NOT EXISTS(SELECT 1 FROM messages WHERE media_id = $1 AND media_kind = 'server')")
         .bind(id)
         .bind(&user.username)
         .fetch_optional(db)
@@ -1770,9 +1776,7 @@ pub(in crate::api) async fn insert_message(
         | PostSource::Follow(_)
         | PostSource::Automation(_) => None,
     };
-    let no_previews =
-        text_only || plain || sealed.is_some() || switches.part::<fs::AssetPreviews>().is_none();
-    let media = match attachment {
+    let mut media = match attachment {
         Attachment::Server(id, on, uploads) => {
             let keep = match channel_id {
                 Some(channel) => {
@@ -1831,6 +1835,21 @@ pub(in crate::api) async fn insert_message(
         return Err(ApiError::invalid("Message is empty", "content"));
     }
     let t = state.clock.unix();
+    let expires_at = disappearing::accepted(
+        &mut tx,
+        SealScope::of(channel_id, dm_id).ok_or_else(crate::api::access::not_found)?,
+        thread_root_id,
+        &user.username,
+        expires_in,
+        t,
+        media.as_mut().map(disappearing::Attachment::Original),
+    )
+    .await?;
+    let no_previews = text_only
+        || plain
+        || sealed.is_some()
+        || expires_at.is_some()
+        || switches.part::<fs::AssetPreviews>().is_none();
     let copied = match &source {
         PostSource::Follow(send) => send.file(),
         PostSource::Member
@@ -1849,12 +1868,12 @@ pub(in crate::api) async fn insert_message(
     let stored = crate::api::seal::columns(writer.as_ref(), &parts);
     let reserved =
         crate::api::seal::reserve(&mut tx, is_sqlite(db), "messages", writer.as_ref()).await?;
-    const INTO: &str = "channel_id, dm_id, thread_root_id, author, content, media_id, media_filename, media_removed, media_spoiler, media_kind, media_hoster, media_expires_at, media_size, media_mime, media_sha256, reply_to, reply_mention, group_mentions, created_at, kind, webhook_id, webhook_name, webhook_avatar, webhook_embeds, no_previews, media_alt";
-    const VALUES: &str = "$1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25";
+    const INTO: &str = "channel_id, dm_id, thread_root_id, author, content, media_id, media_filename, media_removed, media_spoiler, media_kind, media_hoster, media_expires_at, media_size, media_mime, media_sha256, reply_to, reply_mention, group_mentions, created_at, kind, webhook_id, webhook_name, webhook_avatar, webhook_embeds, no_previews, media_alt, expires_at";
+    const VALUES: &str = "$1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26";
     let sql = match reserved {
         Some(_) => format!(
-            "INSERT INTO messages({INTO}, id, body, grams) OVERRIDING SYSTEM VALUE VALUES({VALUES}, $26, $27, {}) RETURNING id",
-            crate::api::seal::grams_value(28)
+            "INSERT INTO messages({INTO}, id, body, grams) OVERRIDING SYSTEM VALUE VALUES({VALUES}, $27, $28, {}) RETURNING id",
+            crate::api::seal::grams_value(29)
         ),
         None => format!("INSERT INTO messages({INTO}) VALUES({VALUES}) RETURNING id"),
     };
@@ -1891,7 +1910,8 @@ pub(in crate::api) async fn insert_message(
         .bind(persona.as_ref().map(|p| p.1.clone()))
         .bind(&stored.embeds)
         .bind(i64::from(no_previews))
-        .bind(&stored.alt);
+        .bind(&stored.alt)
+        .bind(expires_at);
     let insert = match (reserved, &writer) {
         (Some(id), Some(writer)) => insert
             .bind(id)
@@ -1910,14 +1930,6 @@ pub(in crate::api) async fn insert_message(
     if let Some(sealed) = sealed {
         sealed.store(&mut tx, id, t).await?;
     }
-    let expires_at = expires_in.map(|secs| t + i64::from(secs));
-    if let Some(at) = expires_at {
-        sqlx::query("UPDATE messages SET expires_at = $1 WHERE id = $2")
-            .bind(at)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-    }
     let later = crate::api::media::sealed::at_send(
         db,
         &mut tx,
@@ -1935,6 +1947,7 @@ pub(in crate::api) async fn insert_message(
         return Err(ApiError::invalid("Posted already", "automation"));
     }
     crate::api::scheduled::finish_in(&mut tx, claim, id, t).await?;
+    let auto = auto.filter(|_| expires_at.is_none());
     let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;
     if let Some(channel) = channel_id {
         let webhook = hook.is_some();
@@ -2164,6 +2177,9 @@ async fn forwarded(
 ) -> Result<Forwarded, ApiError> {
     let source = allowed(resolve_message(db, id, Some(user), &Proof::none()).await)?
         .ok_or_else(cannot_forward)?;
+    if source.scope().expires_at().is_some() {
+        return Err(cannot_forward());
+    }
     let revealed = revealed.filter(|r| r.message_id() == id);
     match revealed {
         Some(_) => source.sealed()?,
@@ -2390,7 +2406,6 @@ async fn insert_forward(
             crate::api::polls::check_snapshot(&settings, data)?;
         }
     }
-    let t = state.clock.unix();
     let (mut tx, text_only, writer) = begin_message_write(
         db,
         channel_id,
@@ -2407,21 +2422,30 @@ async fn insert_forward(
         switches,
     )
     .await?;
-    let text_only = text_only || plain;
-    let (media, dropped) = match media {
-        Some(media)
-            if !crate::api::media::may_carry(
-                &mut tx,
-                crate::db::is_sqlite(db),
-                &media.id,
-                &user.username,
-            )
-            .await? =>
-        {
-            (None, Some(media.filename))
+    let mut media = media;
+    let attachment = match &mut media {
+        Some(file) => {
+            crate::api::media::forward_file(&mut tx, is_sqlite(db), file, &user.username).await?
         }
+        None => None,
+    };
+    let carried = attachment.is_some();
+    let t = state.clock.unix();
+    let expires_at = disappearing::accepted(
+        &mut tx,
+        SealScope::of(channel_id, dm_id).ok_or_else(crate::api::access::not_found)?,
+        thread_root_id,
+        &user.username,
+        None,
+        t,
+        attachment,
+    )
+    .await?;
+    let (media, dropped) = match media {
+        Some(file) if !carried => (None, Some(file.filename)),
         media => (media, dropped),
     };
+    let text_only = text_only || plain || expires_at.is_some();
     let parts = Parts {
         content: content.clone(),
         embeds: None,
@@ -2432,12 +2456,12 @@ async fn insert_forward(
     let stored = crate::api::seal::columns(writer.as_ref(), &parts);
     let reserved =
         crate::api::seal::reserve(&mut tx, is_sqlite(db), "messages", writer.as_ref()).await?;
-    const INTO: &str = "channel_id, dm_id, thread_root_id, author, content, media_id, media_filename, media_removed, media_spoiler, media_kind, media_hoster, media_expires_at, media_size, media_mime, fwd_author, fwd_created_at, fwd_source_id, fwd_origin, fwd_dropped, created_at, no_previews, media_alt";
-    const VALUES: &str = "$1, $2, $3, $4, $5, $6, $7, 0, $8, 'server', NULL, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19";
+    const INTO: &str = "channel_id, dm_id, thread_root_id, author, content, media_id, media_filename, media_removed, media_spoiler, media_kind, media_hoster, media_expires_at, media_size, media_mime, fwd_author, fwd_created_at, fwd_source_id, fwd_origin, fwd_dropped, created_at, no_previews, media_alt, expires_at";
+    const VALUES: &str = "$1, $2, $3, $4, $5, $6, $7, 0, $8, 'server', NULL, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20";
     let sql = match reserved {
         Some(_) => format!(
-            "INSERT INTO messages({INTO}, id, body, grams) OVERRIDING SYSTEM VALUE VALUES({VALUES}, $20, $21, {}) RETURNING id",
-            crate::api::seal::grams_value(22)
+            "INSERT INTO messages({INTO}, id, body, grams) OVERRIDING SYSTEM VALUE VALUES({VALUES}, $21, $22, {}) RETURNING id",
+            crate::api::seal::grams_value(23)
         ),
         None => format!("INSERT INTO messages({INTO}) VALUES({VALUES}) RETURNING id"),
     };
@@ -2460,7 +2484,8 @@ async fn insert_forward(
         .bind(&stored.dropped)
         .bind(t)
         .bind(i64::from(text_only))
-        .bind(&stored.alt);
+        .bind(&stored.alt)
+        .bind(expires_at);
     let insert = match (reserved, &writer) {
         (Some(id), Some(writer)) => insert
             .bind(id)
@@ -2479,6 +2504,7 @@ async fn insert_forward(
     }
     let later =
         crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
+    let auto = auto.filter(|_| expires_at.is_none());
     let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;
     if let Some(channel) = channel_id {
         Box::pin(crate::automations::produce::message_sent(
@@ -2539,7 +2565,7 @@ async fn insert_forward(
         e2ee: None,
         annotations: Vec::new(),
         annotations_more: false,
-        expires_at: None,
+        expires_at,
         components: Vec::new(),
     }];
     attach_embeds(db, &mut msgs).await?;
@@ -2611,7 +2637,7 @@ fn placed<'a>(dest: &'a Dest<'a>) -> (Place, PingScope<'a>) {
     }
 }
 
-/// The timer a message disappears after: in DMs only, from the timer set, never on a forward,
+/// A sender-selected timer is for DMs only, from the timer set, never on a forward,
 /// and for an encrypted message the one its envelope carries.
 pub(crate) fn timer_of(
     req: &SendReq,
@@ -2625,9 +2651,10 @@ pub(crate) fn timer_of(
             Ok((timer > 0).then_some(timer))
         }
         (_, Some(_)) => Err(ApiError::invalid("Timer mismatch", "expires_in")),
-        (Some(_), None) if req.forward_of.is_some() => {
-            Err(ApiError::invalid("A forward can't disappear", "expires_in"))
-        }
+        (Some(_), None) if req.forward_of.is_some() => Err(ApiError::invalid(
+            "A forward can't set its own timer",
+            "expires_in",
+        )),
         (Some(secs), None) => match place {
             Place::Dm(_) if rchat_e2ee::ephemeral::TIMERS.contains(&secs) => Ok(Some(secs)),
             Place::Dm(_) => Err(ApiError::invalid(
@@ -2635,7 +2662,7 @@ pub(crate) fn timer_of(
                 "expires_in",
             )),
             Place::Channel(_) | Place::Thread(_) => Err(ApiError::invalid(
-                "Only DM messages can disappear",
+                "Only DMs accept a sender-selected timer",
                 "expires_in",
             )),
         },
@@ -3140,6 +3167,24 @@ pub(super) async fn location_of(
     if channel_id.is_none() && dm_id.is_none() {
         return Err(crate::api::access::not_found());
     }
+    // Message link cards can outlive the channel view that requested them. Preserve
+    // navigation without copying timed text, media or forward metadata into the card.
+    if msg.expires_at().is_some() {
+        return Ok(MessageLocation {
+            id,
+            server,
+            channel_id,
+            dm_id,
+            thread_root_id,
+            author: user_from(&user_refs(db, std::slice::from_ref(&author)).await, &author),
+            created_at: msg.created_at(),
+            content: disappearing::PLACEHOLDER.to_owned(),
+            has_media: false,
+            kind,
+            forwarded: false,
+            forward: None,
+        });
+    }
     let row = sqlx::query(
         "SELECT m.content, m.created_at, m.fwd_created_at, m.fwd_source_id, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_origin, m.fwd_dropped, m.body FROM messages m WHERE m.id = $1",
     )
@@ -3579,7 +3624,7 @@ pub(crate) async fn dm_messages(
 /// of a message you can read (see `SendReq`) and pings nobody. Quotes require Replies at the
 /// destination. Copies require Forwarding at both the source and the destination. General
 /// rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/dms/{id}/messages", tag = "Direct messages", operation_id = "send_dm_message", params(("id" = i64, Path, description = "DM conversation id")), request_body = SendReq, responses((status = 200, description = "The posted DM message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. With `expires_in`: `Pick a timer from the list`, `Timer mismatch` (not the timer of `e2ee`) or `A forward can't disappear`. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such DM, you are not a participant, or a participant's account is being deleted; identical responses. With `e2ee`, also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 409, description = "With `e2ee` (reason `encryption`): `Stale epoch` (control `stale_epoch`, the group's `epoch`), `Removal pending` (control `removal_pending`, the committing `device`), `Waiting for the other side` (control `peer_pending` or `peer_no_keypackage`), or `Set up encryption first` (control `no_group`)", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket. Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/dms/{id}/messages", tag = "Direct messages", operation_id = "send_dm_message", params(("id" = i64, Path, description = "DM conversation id")), request_body = SendReq, responses((status = 200, description = "The posted DM message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. With `expires_in`: `Pick a timer from the list`, `Timer mismatch` (not the timer of `e2ee`) or `A forward can't set its own timer`. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such DM, you are not a participant, or a participant's account is being deleted; identical responses. With `e2ee`, also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 409, description = "With `e2ee` (reason `encryption`): `Stale epoch` (control `stale_epoch`, the group's `epoch`), `Removal pending` (control `removal_pending`, the committing `device`), `Waiting for the other side` (control `peer_pending` or `peer_no_keypackage`), or `Set up encryption first` (control `no_group`)", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket. Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn send_dm(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -4326,24 +4371,24 @@ async fn store_edit(
         parts.alt = alt.map(str::to_owned);
     }
     parts.embeds = cards.stored_form();
-    crate::api::seal::store_parts(&mut tx, writer.as_ref(), id, &author, &parts).await?;
-    sqlx::query("UPDATE messages SET edited_at = $1, no_previews = $3 WHERE id = $2")
-        .bind(at)
-        .bind(id)
-        .bind(i64::from(text_only))
-        .execute(&mut *tx)
-        .await?;
-    if relink || text_only {
-        sqlx::query("DELETE FROM message_embeds WHERE message_id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-    }
+    let no_previews = super::seal::edit_parts(
+        &mut tx,
+        writer.as_ref(),
+        id,
+        &author,
+        &parts,
+        super::seal::EditStamp {
+            at,
+            no_previews: text_only,
+            links_changed: relink,
+        },
+    )
+    .await?;
     if let Some((channel, targets)) = follow_edit {
         targets.queue(&mut tx, channel, id, at, true).await?;
     }
     tx.commit().await?;
-    Ok(text_only)
+    Ok(no_previews)
 }
 
 enum Bind {
@@ -5019,7 +5064,7 @@ fn walk_sql(short_spans: bool, keyed: bool) -> String {
             SELECT ({POSTING_NEXT}),h.stream,h.term,h.floor FROM hits h WHERE h.id IS NOT NULL
             ORDER BY 1 DESC LIMIT {})
         SELECT {CANDIDATE_COLS},
-            CAST({LIVE_AUTHOR} AS INTEGER),m.channel_id,m.body
+            CAST({LIVE_MESSAGE} AS INTEGER),m.channel_id,m.body
         FROM hits h CROSS JOIN messages m WHERE m.id=h.id",FTS_BATCH*FTS_ROUNDS as i64)
 }
 
@@ -5343,7 +5388,7 @@ async fn channel_rows(
             }
         }
         let sql = format!(
-            "SELECT {CANDIDATE_COLS},CAST({LIVE_AUTHOR} AS INTEGER),m.channel_id,m.body FROM json_each($1) j CROSS JOIN messages m WHERE m.id = j.value ORDER BY j.key"
+            "SELECT {CANDIDATE_COLS},CAST({LIVE_MESSAGE} AS INTEGER),m.channel_id,m.body FROM json_each($1) j CROSS JOIN messages m WHERE m.id = j.value ORDER BY j.key"
         );
         'pending: for ids in pending.chunks(page) {
             let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
@@ -5645,7 +5690,7 @@ async fn scope_for(
 ) -> Result<Option<Scope>, ApiError> {
     let mut place: Vec<String> = Vec::new();
     let mut row: Vec<String> = vec![
-        LIVE_AUTHOR.to_string(),
+        LIVE_MESSAGE.to_string(),
         "m.kind IN ('user', 'poll')".to_string(),
     ];
     let mut floor = None;
@@ -5942,7 +5987,7 @@ fn scan_sql(
                 "m.channel_id = c.id".to_string(),
                 "m.kind IN ('user', 'poll')".to_string(),
                 "m.e2ee = 0".to_string(),
-                LIVE_AUTHOR.to_string(),
+                LIVE_MESSAGE.to_string(),
                 "(m.thread_root_id IS NULL OR m.search_root_at IS NOT NULL)".to_string(),
                 "LEAST(m.created_at,m.search_root_at) >= c.since".to_string(),
             ];
@@ -6158,7 +6203,7 @@ pub(crate) async fn unreads(
     let db = &state.read();
     let restricted = member_channel_rights(db, &user).await?;
     let channel_sql = format!(
-        "SELECT x.id, x.server, x.latest, (SELECT lm.created_at FROM messages lm WHERE lm.id = x.latest), x.last_read, x.joined_at FROM (SELECT c.id, c.server, (SELECT m.id FROM messages m WHERE m.channel_id = c.id AND m.thread_root_id IS NULL AND m.author <> $1 AND {LIVE_AUTHOR} ORDER BY m.id DESC LIMIT 1) AS latest, COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'c' || c.id), 0) AS last_read, mem.joined_at FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE c.kind = 'text') x"
+        "SELECT x.id, x.server, x.latest, (SELECT lm.created_at FROM messages lm WHERE lm.id = x.latest), x.last_read, x.joined_at FROM (SELECT c.id, c.server, (SELECT m.id FROM messages m WHERE m.channel_id = c.id AND m.thread_root_id IS NULL AND m.author <> $1 AND {LIVE_MESSAGE} ORDER BY m.id DESC LIMIT 1) AS latest, COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'c' || c.id), 0) AS last_read, mem.joined_at FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE c.kind = 'text') x"
     );
     let channel_rows = sqlx::query(sqlx::AssertSqlSafe(channel_sql))
         .bind(&user.username)
@@ -6166,10 +6211,10 @@ pub(crate) async fn unreads(
         .await?;
     let dm_sql = match all {
         true => {
-            "SELECT d.id, (SELECT MAX(m.id) FROM messages m WHERE m.dm_id = d.id AND m.thread_root_id IS NULL AND m.author <> $1), COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'd' || d.id), 0) FROM dms d WHERE ((d.user_a = $1 AND d.closed_a = 0) OR (d.user_b = $1 AND d.closed_b = 0)) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (d.user_a, d.user_b) AND pu.password_hash = '!purging')"
+            "SELECT d.id, (SELECT MAX(m.id) FROM messages m WHERE m.dm_id = d.id AND m.thread_root_id IS NULL AND m.author <> $1 AND (m.expires_at IS NULL OR m.expires_at > (SELECT instant FROM message_clock))), COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'd' || d.id), 0) FROM dms d WHERE ((d.user_a = $1 AND d.closed_a = 0) OR (d.user_b = $1 AND d.closed_b = 0)) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (d.user_a, d.user_b) AND pu.password_hash = '!purging')"
         }
         false => {
-            "SELECT x.id, (SELECT MAX(m.id) FROM messages m WHERE m.dm_id = x.id AND m.thread_root_id IS NULL AND m.author <> $1), x.last_read FROM (SELECT d.id, d.last_message_id, COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'd' || d.id), 0) AS last_read FROM dms d WHERE ((d.user_a = $1 AND d.closed_a = 0) OR (d.user_b = $1 AND d.closed_b = 0)) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (d.user_a, d.user_b) AND pu.password_hash = '!purging')) x WHERE x.last_message_id > x.last_read OR EXISTS(SELECT 1 FROM pings p WHERE p.username = $1 AND p.seen = 0 AND p.scope = 'd' || x.id)"
+            "SELECT x.id, (SELECT MAX(m.id) FROM messages m WHERE m.dm_id = x.id AND m.thread_root_id IS NULL AND m.author <> $1 AND (m.expires_at IS NULL OR m.expires_at > (SELECT instant FROM message_clock))), x.last_read FROM (SELECT d.id, d.last_message_id, COALESCE((SELECT rs.last_read FROM read_state rs WHERE rs.username = $1 AND rs.scope = 'd' || d.id), 0) AS last_read FROM dms d WHERE ((d.user_a = $1 AND d.closed_a = 0) OR (d.user_b = $1 AND d.closed_b = 0)) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (d.user_a, d.user_b) AND pu.password_hash = '!purging')) x WHERE x.last_message_id > x.last_read OR EXISTS(SELECT 1 FROM pings p WHERE p.username = $1 AND p.seen = 0 AND p.scope = 'd' || x.id)"
         }
     };
     let dm_rows = sqlx::query(dm_sql)
@@ -6349,7 +6394,7 @@ pub(crate) async fn unread_count(
         .unwrap_or(0),
     };
     let sql = format!(
-        "SELECT m.id, m.created_at FROM messages m WHERE {cond} AND m.id > $2 AND m.created_at >= $3 AND m.author <> $4 AND {LIVE_AUTHOR} ORDER BY m.id ASC LIMIT $5"
+        "SELECT m.id, m.created_at FROM messages m WHERE {cond} AND m.id > $2 AND m.created_at >= $3 AND m.author <> $4 AND {LIVE_MESSAGE} ORDER BY m.id ASC LIMIT $5"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)

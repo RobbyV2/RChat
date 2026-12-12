@@ -308,6 +308,9 @@ pub struct ChannelPatch {
     /// Voice channels only accept 0.
     #[schema(example = 10)]
     slowmode_seconds: Option<i64>,
+    /// Seconds until new messages in this text channel disappear. Use 300, 3600,
+    /// 28800, 86400, 604800, 2592000 or 0 to turn this timer off. Omit to keep it.
+    disappear_seconds: Option<i64>,
     /// People allowed in a voice channel. Zero clears its limit. The maximum is the
     /// site voice room size, or 10000 when the site sets no limit.
     user_limit: Option<i64>,
@@ -436,6 +439,9 @@ pub struct RolePatch {
     hoist: Option<bool>,
     /// Whether the role colors the names of its members (see `Role.color_names`).
     color_names: Option<bool>,
+    /// Seconds until new messages by members of this role disappear. Use 300, 3600,
+    /// 28800, 86400, 604800, 2592000 or 0 to turn this timer off. Omit to keep it.
+    disappear_seconds: Option<i64>,
 }
 
 /// Request body for getting guest access to a password-protected server.
@@ -1274,7 +1280,7 @@ pub(crate) async fn build_member(
 }
 
 /// The `roles` columns `role_of` reads, in its order, of a row aliased `r`.
-pub(crate) const ROLE_COLUMNS: &str = "r.id, r.name, r.color, r.perms, r.mentionable, r.position, r.display_position, r.hoist, r.icon, r.color_names";
+pub(crate) const ROLE_COLUMNS: &str = "r.id, r.name, r.color, r.perms, r.mentionable, r.position, r.display_position, r.hoist, r.icon, r.color_names, r.disappear_seconds";
 
 /// A role from a row that starts with `ROLE_COLUMNS`.
 pub(crate) fn role_of(r: &sqlx::any::AnyRow) -> Result<Role, ApiError> {
@@ -1289,6 +1295,7 @@ pub(crate) fn role_of(r: &sqlx::any::AnyRow) -> Result<Role, ApiError> {
         hoist: r.try_get::<i64, _>(7)? != 0,
         icon: r.try_get(8)?,
         color_names: r.try_get::<i64, _>(9)? != 0,
+        disappear_seconds: r.try_get::<Option<i64>, _>(10)?.filter(|t| *t > 0),
     })
 }
 
@@ -1344,6 +1351,7 @@ fn channel_row(r: &sqlx::any::AnyRow) -> Result<Channel, ApiError> {
         name: r.try_get(1)?,
         kind: ChannelKind::parse(&r.try_get::<String, _>(2)?)?,
         slowmode_seconds: r.try_get(3)?,
+        disappear_seconds: r.try_get::<Option<i64>, _>(17)?.filter(|t| *t > 0),
         user_limit: r.try_get(12)?,
         member_posts: r.try_get::<i64, _>(13)? != 0,
         follows_max: r.try_get(14)?,
@@ -1405,7 +1413,7 @@ async fn server_detail(
         joins_paused,
     } = access.lite().clone();
     let rows = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE server = $1 ORDER BY position, id",
+        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE server = $1 ORDER BY position, id",
     )
     .bind(&name)
     .fetch_all(db)
@@ -1492,6 +1500,10 @@ async fn server_detail(
         layout_version,
         read_only,
         roles: server_roles(db, &name).await?,
+        my_role_ids: match access.viewer() {
+            Some(user) if access.is_member() => role_ids(db, &name, &user.username).await?,
+            _ => Vec::new(),
+        },
         roles_version,
         roles_order_confirmed,
         everyone_perms: everyone as i64,
@@ -4889,6 +4901,7 @@ pub(crate) async fn add_channel(
         name: channel_name,
         kind,
         slowmode_seconds: 0,
+        disappear_seconds: None,
         user_limit,
         member_posts: true,
         announcement: false,
@@ -4981,6 +4994,7 @@ pub(crate) async fn patch_channel(
     let ChannelPatch {
         name,
         slowmode_seconds,
+        disappear_seconds,
         user_limit,
         restrict_view,
         restrict_send,
@@ -4997,6 +5011,15 @@ pub(crate) async fn patch_channel(
         channel.kind(),
         channel.name().to_string(),
     );
+    let timer = disappear_seconds
+        .map(super::disappearing::Timer::parse)
+        .transpose()?;
+    if kind == ChannelKind::Voice && timer.is_some() {
+        return Err(ApiError::invalid(
+            "Only text channels have a message timer",
+            "disappear_seconds",
+        ));
+    }
     if let Some(secs) = slowmode_seconds {
         if !(0..=SLOWMODE_MAX).contains(&secs) {
             return Err(ApiError::invalid(
@@ -5089,7 +5112,7 @@ pub(crate) async fn patch_channel(
     let actor = managed.actor().clone();
     let mut tx = state.db.begin().await?;
     let old = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit, c.member_posts, c.follows_max, c.announce, c.auto_publish FROM channels c WHERE c.id = $1",
+        "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit, c.member_posts, c.follows_max, c.announce, c.auto_publish, c.disappear_seconds FROM channels c WHERE c.id = $1",
         private_sql()
     )))
         .bind(id)
@@ -5107,6 +5130,7 @@ pub(crate) async fn patch_channel(
     let was_follows_max: Option<i64> = old.try_get(10)?;
     let was_announcement = old.try_get::<i64, _>(11)? != 0;
     let was_auto = old.try_get::<i64, _>(12)? != 0;
+    let was_timer: i64 = old.try_get(13)?;
     let announces = announcement.unwrap_or(was_announcement);
     let auto = announces && auto_publish.unwrap_or(was_auto);
     if auto_publish == Some(true) && !announces {
@@ -5146,6 +5170,9 @@ pub(crate) async fn patch_channel(
     if let Some(secs) = slowmode_seconds {
         channels::set_slowmode(&mut tx, managed, secs).await?;
     }
+    if let Some(timer) = timer {
+        channels::set_timer(&mut tx, managed, timer).await?;
+    }
     if let Some(limit) = user_limit {
         channels::set_user_limit(&mut tx, managed, limit).await?;
     }
@@ -5164,6 +5191,11 @@ pub(crate) async fn patch_channel(
         }
     }
     let changes = Details::new()
+        .change(
+            "disappear_seconds",
+            was_timer,
+            disappear_seconds.unwrap_or(was_timer),
+        )
         .change("announce", was_announcement, announces)
         .change("auto_publish", was_auto, auto)
         .change("user_limit", was_limit, user_limit.unwrap_or(was_limit))
@@ -5243,7 +5275,7 @@ pub(crate) async fn announce_channel(
     old_name: &str,
 ) -> Result<Channel, ApiError> {
     let row = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE id = $1",
+        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE id = $1",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -6983,13 +7015,15 @@ pub(crate) async fn create_role(
         hoist: false,
         icon: None,
         color_names: true,
+        disappear_seconds: None,
     }))
 }
 
 /// Update a role
 ///
-/// Changes the name, color, permissions or looks of a role. Omitted fields stay the same. All
-/// fields are checked before anything is saved, so a rejected request changes nothing. Every
+/// Changes the name, color, permissions, message timer or looks of a role. Omit a field
+/// to keep its current value. A rejected request changes nothing. The timer applies
+/// only to new messages by role members, including those with other roles. Every
 /// edit, also a rename or recolor, needs the role to rank below your highest role (see
 /// `role_limits.held_above` in the server detail). Permissions you add must be ones you hold.
 /// While the role order is unconfirmed (`ServerDetail.roles_order_confirmed`), the role's
@@ -7035,7 +7069,11 @@ pub(crate) async fn update_role(
         icon,
         hoist,
         color_names,
+        disappear_seconds,
     } = req;
+    let timer = disappear_seconds
+        .map(super::disappearing::Timer::parse)
+        .transpose()?;
     let role_name = match &name {
         Some(role_name) => {
             let role_name = role_name.trim().to_string();
@@ -7090,10 +7128,12 @@ pub(crate) async fn update_role(
     lock_server(&mut tx, &key).await?;
     let (role, was_name, was_color, was_mentionable) =
         lock_role_version(&mut tx, access.key(), id, current, Some(was_on)).await?;
-    let looks = sqlx::query("SELECT icon, hoist, color_names FROM roles WHERE id = $1")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let looks =
+        sqlx::query("SELECT icon, hoist, color_names, disappear_seconds FROM roles WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let was_timer: i64 = looks.try_get(3)?;
     let (was_icon, was_hoist, was_tinted): (Option<String>, bool, bool) = (
         looks.try_get(0)?,
         looks.try_get::<i64, _>(1)? != 0,
@@ -7121,6 +7161,9 @@ pub(crate) async fn update_role(
     }
     if let Some(icon) = icon {
         roles::set_icon(&mut tx, &role, icon).await?;
+    }
+    if let Some(timer) = timer {
+        roles::set_timer(&mut tx, &role, timer).await?;
     }
     for (flag, on) in [
         (roles::Flag::Hoist, hoist),
@@ -7152,6 +7195,11 @@ pub(crate) async fn update_role(
             "icon",
             was_icon.as_deref(),
             icon.unwrap_or(was_icon.as_deref()),
+        )
+        .change(
+            "disappear_seconds",
+            was_timer,
+            disappear_seconds.unwrap_or(was_timer),
         )
         .change("hoist", was_hoist, hoist.unwrap_or(was_hoist))
         .change("color_names", was_tinted, color_names.unwrap_or(was_tinted));
@@ -10023,6 +10071,7 @@ mod tests {
                 icon: None,
                 hoist: None,
                 color_names: None,
+                disappear_seconds: None,
             }),
         )
         .await;
@@ -15224,6 +15273,7 @@ mod tests {
                         icon: None,
                         hoist: None,
                         color_names: None,
+                        disappear_seconds: None,
                     }),
                 )
                 .await
@@ -15525,6 +15575,7 @@ mod tests {
                     icon: None,
                     hoist: None,
                     color_names: None,
+                    disappear_seconds: None,
                 }),
             )
             .await,
@@ -15856,6 +15907,7 @@ mod tests {
                         icon: None,
                         hoist: None,
                         color_names: None,
+                        disappear_seconds: None,
                     }),
                 )
                 .await
@@ -16549,6 +16601,7 @@ mod tests {
                 name: "general".to_string(),
                 kind: ChannelKind::Text,
                 slowmode_seconds: 0,
+                disappear_seconds: None,
                 user_limit: 0,
                 member_posts: true,
                 announcement: false,

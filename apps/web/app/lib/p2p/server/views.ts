@@ -1,3 +1,4 @@
+import { expired } from '../disappear'
 import { sealState } from './seals'
 import { roomOutHooks } from '../out_hooks'
 import { peerPoll } from '../polls'
@@ -195,6 +196,7 @@ export function roleViews(
     icon: r.icon || null,
     hoist: r.hoist ?? true,
     mentionable: r.ment === true,
+    ...(r.disappear_seconds ? { disappear_seconds: r.disappear_seconds } : {}),
     tint: r.tint ?? true,
     dpos: r.dpos ?? null,
     bits: r.bits,
@@ -523,6 +525,7 @@ export async function loadChannel(
     // Thread replies show in their thread only; an archive only what `keep` keeps,
     // without its pin lines.
     if (
+      !expired(r, cx.clock.now()) &&
       (r.type === 'msg' || r.type === 'fcopy') &&
       !(await cx.rootOf(r, get)) &&
       (!opts.keep || opts.keep(r))
@@ -626,9 +629,11 @@ export async function pinRows(cx: ServerCtx, room: string, pins: EventRecord[]) 
   const out: P2pMessage[] = []
   for (const p of ok) {
     const t = p.target ? byId.get(p.target) : undefined
+    if (expired(p, cx.clock.now()) || (t && expired(t, cx.clock.now()))) continue
     if (t && (!top.has(t.id) || t.chan !== p.chan)) continue
     out.push({
       ...systemRow(p, p.sender),
+      ...deadlineOf(p),
       system: {
         kind: 'pin',
         ik: p.sender,
@@ -660,7 +665,9 @@ export async function withReplies(cx: ServerCtx, room: string, ch: string, rows:
   )
   const vis = new Set(all.filter((_r, i) => shown[i] && !shown[i]?.hidden).map(r => r.id))
   return rows.map(m => {
-    const list = replies.get(m.id)?.filter(r => vis.has(r.id) && !r.redacted)
+    const list = replies
+      .get(m.id)
+      ?.filter(r => vis.has(r.id) && !r.redacted && !expired(r, cx.clock.now()))
     if (!list?.length) return m
     return { ...m, replies: list.length, lastReply: list[list.length - 1].effTs }
   })
@@ -676,7 +683,7 @@ export async function loadThread(
   const limit = opts.limit ?? 100
   const r = await cx.db.get('events', root)
   if (cx.readOnly(room) || !r || r.room !== room || r.type !== 'msg' || !r.chan) return null
-  if (!cx.canViewCh(room, r.chan) || (await cx.rootOf(r))) return null
+  if (expired(r, cx.clock.now()) || !cx.canViewCh(room, r.chan) || (await cx.rootOf(r))) return null
   const range = IDBKeyRange.bound(
     [room, root, opts.after ?? ''],
     [room, root, opts.before ?? '￿'],
@@ -693,7 +700,8 @@ export async function loadThread(
     .openCursor(range, 'prev')
   while (cursor && recs.length < limit + 1) {
     const x = cursor.value
-    if (x.type === 'msg' && x.chan === r.chan && (!keep || keep(x))) recs.push(x)
+    if (x.type === 'msg' && x.chan === r.chan && !expired(x, cx.clock.now()) && (!keep || keep(x)))
+      recs.push(x)
     cursor = await cursor.continue()
   }
   const more = recs.length > limit
@@ -723,7 +731,13 @@ export async function listThreads(cx: ServerCtx, room: string, ch: string) {
   const last = new Map<string, string>()
   replies.forEach((r, i) => {
     const sh = shown[i]
-    if (sh && !sh.hidden && r.thread && (last.get(r.thread) ?? '') < r.sortKey)
+    if (
+      !expired(r, cx.clock.now()) &&
+      sh &&
+      !sh.hidden &&
+      r.thread &&
+      (last.get(r.thread) ?? '') < r.sortKey
+    )
       last.set(r.thread, r.sortKey)
   })
   const roots: EventRecord[] = []
@@ -844,6 +858,9 @@ export async function systemRows(
   return out
 }
 
+const deadlineOf = (r: EventRecord) =>
+  r.disappearAt === undefined ? {} : { expiresAt: Math.floor(r.disappearAt / 1000) }
+
 // Message rows: what shows, with its last edit, its reactions and its pin.
 export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
   if (!recs.length) return []
@@ -884,7 +901,13 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
   // The link previews a message carries show under the same rule as its rich embeds, for the
   // text that shows: an edit's own previews stand in for the message's.
   const previews = (r: EventRecord, c: MsgContent, edit: EventRecord | undefined, sh: Shown) => {
-    if (c.fwd || !r.chan || sh.previewChoice?.hidden || !embedsShow(facts, r.sender, r.chan))
+    if (
+      r.disappearAt !== undefined ||
+      c.fwd ||
+      !r.chan ||
+      sh.previewChoice?.hidden ||
+      !embedsShow(facts, r.sender, r.chan)
+    )
       return []
     const ec = edit ? serverWire(edit).c : null
     return shownPreviews(
@@ -894,6 +917,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
   }
   for (let i = 0; i < recs.length; i++) {
     const r = recs[i]
+    if (expired(r, cx.clock.now())) continue
     const sh = shown[i]
     const thread = await cx.rootOf(r, getRoot)
     const c = serverWire(r).c as MsgContent | null
@@ -903,6 +927,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       if (r.evicted) viewed.push(r.id)
       out.push({
         ...placeholder(r),
+        ...deadlineOf(r),
         unavailable: true,
         thread,
         ...(r.thread && !thread ? { noThread: true as const } : {}),
@@ -912,7 +937,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
     // Stored sealed and it didn't open here: it keeps its place, without its text, unless what
     // was decided about it hides it.
     if (r.unreadable && r.type === 'msg' && !r.redacted && !sh?.hidden) {
-      out.push({ ...placeholder(r), unavailable: true, unreadable: true, thread })
+      out.push({ ...placeholder(r), ...deadlineOf(r), unavailable: true, unreadable: true, thread })
       continue
     }
     // Sent by a member around the time they were removed, and after it: a line
@@ -921,12 +946,12 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       // One line for a run of them by the same member.
       const last = out[out.length - 1]
       if (!(last?.removed && last.sender === r.sender))
-        out.push({ ...placeholder(r), removed: true, thread })
+        out.push({ ...placeholder(r), ...deadlineOf(r), removed: true, thread })
       continue
     }
     // Ours, sent too soon after our last one (two devices, one offline): we see why it's gone.
     if (sh?.hidden?.why === 'slow' && r.type === 'msg' && r.sender === cx.me) {
-      out.push({ ...placeholder(r), slowHidden: true, thread })
+      out.push({ ...placeholder(r), ...deadlineOf(r), slowHidden: true, thread })
       continue
     }
     // Not decided here yet (our own message on its way in), or hidden.
@@ -949,6 +974,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       )
       out.push({
         ...placeholder(r),
+        ...deadlineOf(r),
         sender: label.author,
         body,
         att: c.att ?? [],
@@ -978,11 +1004,11 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       const tc = t && t.room === room ? (serverWire(t).c as MsgContent | null) : null
       reply = {
         id: c.reply,
-        sender: t?.room === room ? t.sender : null,
+        sender: t?.room === room && t.disappearAt === undefined ? t.sender : null,
         body: null,
         ...(replyPings(c) ? {} : { quiet: true as const }),
       }
-      if (t && tc && !t.redacted && ts && !ts.hidden) {
+      if (t && tc && !t.redacted && ts && !ts.hidden && t.disappearAt === undefined) {
         const tedit = !tc.fwd && ts.edit ? await cx.db.get('events', ts.edit) : undefined
         reply.body = (await cards(t, tc, tedit, ts)).body
       }
@@ -1007,6 +1033,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
         : null
     out.push({
       id: r.id,
+      ...deadlineOf(r),
       ...(poll ? { poll } : {}),
       ...(sh.hook && !c.fwd ? { hook: sh.hook } : {}),
       ...(sh.guest && !c.fwd ? { guest: sh.guest } : {}),
@@ -1032,10 +1059,12 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
           ? Math.max(bodyEdit.effTs, alt.effTs)
           : (bodyEdit?.effTs ?? alt?.effTs ?? null),
       reactions: reactionsOf(reacts, cx.me),
-      ...(sh.publication?.publishedAt != null && !thread
+      ...(r.disappearAt === undefined && sh.publication?.publishedAt != null && !thread
         ? { publishedAt: sh.publication.publishedAt }
         : {}),
-      ...(sh.publication?.event && !thread ? { publicationEvent: sh.publication.event } : {}),
+      ...(r.disappearAt === undefined && sh.publication?.event && !thread
+        ? { publicationEvent: sh.publication.event }
+        : {}),
       pinned: sh.pin?.on && pin && !thread ? pin.effTs : null,
       late: r.sender !== cx.me && isLate(r.effTs, r.receivedAt),
       pending,
@@ -1057,7 +1086,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       rt.viewed.delete(rt.viewed.values().next().value as string)
     if (fresh.length) cx.sync.fetch(room, fresh)
   }
-  return shownRows
+  return shownRows.filter(m => m.expiresAt === undefined || m.expiresAt * 1000 > cx.clock.now())
 }
 
 export async function loadAround(cx: ServerCtx, room: string, ch: string, id: string) {

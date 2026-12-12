@@ -13,7 +13,7 @@ use crate::api::{
     user_from, user_refs,
 };
 use crate::crypt::body::{Opener, Parts, Scope};
-use crate::db::{Db, LIVE_AUTHOR, User};
+use crate::db::{Db, LIVE_MESSAGE, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -105,6 +105,10 @@ pub struct InboxItem {
     pub unread: bool,
     /// When it happened, Unix seconds.
     pub created_at: i64,
+    /// When the underlying message disappears in Unix seconds. Omitted without a timer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub expires_at: Option<i64>,
     /// Who caused it: the author of the message, the user who reacted, or the friend.
     pub actor: UserRef,
     /// The emoji of a `reaction`.
@@ -445,7 +449,7 @@ fn ping_sql(
         conds.push_str(" AND m.dm_id IS NOT NULL");
     }
     format!(
-        "SELECT p.id, p.kind, p.created_at, p.seen, p.actor, p.emoji, m.id, m.thread_root_id, m.content, m.media_filename, m.media_spoiler, m.channel_id, m.dm_id, c.server, c.name, s.display_name, m.author, m.body FROM pings p JOIN messages m ON m.id = p.message_id LEFT JOIN messages rt ON rt.id = m.thread_root_id LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN servers s ON s.name = c.server LEFT JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE p.username = $1 AND {seen} AND {LIVE_AUTHOR}{actor_live}{actor_blocked}{author_blocked} AND ((m.channel_id IS NOT NULL AND c.kind = 'text' AND mem.username IS NOT NULL{hidden}{history}) OR (m.dm_id IS NOT NULL AND EXISTS(SELECT 1 FROM dms d WHERE d.id = m.dm_id AND (d.user_a = $1 OR d.user_b = $1) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (d.user_a, d.user_b) AND pu.password_hash = '!purging')))){conds}{extra}",
+        "SELECT p.id, p.kind, p.created_at, p.seen, p.actor, p.emoji, m.id, m.thread_root_id, m.content, m.media_filename, m.media_spoiler, m.channel_id, m.dm_id, c.server, c.name, s.display_name, m.author, m.body, m.expires_at FROM pings p JOIN messages m ON m.id = p.message_id LEFT JOIN messages rt ON rt.id = m.thread_root_id LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN servers s ON s.name = c.server LEFT JOIN members mem ON mem.server = c.server AND mem.username = $1 WHERE p.username = $1 AND {seen} AND {LIVE_MESSAGE}{actor_live}{actor_blocked}{author_blocked} AND ((m.channel_id IS NOT NULL AND c.kind = 'text' AND mem.username IS NOT NULL{hidden}{history}) OR (m.dm_id IS NOT NULL AND EXISTS(SELECT 1 FROM dms d WHERE d.id = m.dm_id AND (d.user_a = $1 OR d.user_b = $1) AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (d.user_a, d.user_b) AND pu.password_hash = '!purging')))){conds}{extra}",
         actor_live = live("p.actor"),
         actor_blocked = not_blocked("p.actor"),
         author_blocked = not_blocked("m.author"),
@@ -476,7 +480,7 @@ fn group_sql(gate: &Gate, filter: &Filter, place: &str) -> String {
         false => String::new(),
     };
     format!(
-        "SELECT g.message_id AS message_id, g.created_at AS created_at, CAST(CASE WHEN {GROUP_UNREAD} THEN 1 ELSE 0 END AS BIGINT) AS unread, g.channel_id AS channel_id, g.server AS server, g.actor AS actor FROM group_pings g JOIN channels c ON c.id = g.channel_id JOIN messages m ON m.id = g.message_id WHERE {place} AND c.kind = 'text' AND g.actor <> $1 AND {LIVE_AUTHOR}{blocked} AND {mine} AND NOT EXISTS(SELECT 1 FROM group_pings g2 WHERE g2.message_id = g.message_id AND g2.id < g.id AND {earlier}) AND NOT EXISTS(SELECT 1 FROM pings p WHERE p.message_id = g.message_id AND p.username = $1 AND p.kind <> 'reaction' AND p.seen IN (0, 1)){hidden}{unread}",
+        "SELECT g.message_id AS message_id, g.created_at AS created_at, CAST(CASE WHEN {GROUP_UNREAD} THEN 1 ELSE 0 END AS BIGINT) AS unread, g.channel_id AS channel_id, g.server AS server, g.actor AS actor FROM group_pings g JOIN channels c ON c.id = g.channel_id JOIN messages m ON m.id = g.message_id WHERE {place} AND c.kind = 'text' AND g.actor <> $1 AND {LIVE_MESSAGE}{blocked} AND {mine} AND NOT EXISTS(SELECT 1 FROM group_pings g2 WHERE g2.message_id = g.message_id AND g2.id < g.id AND {earlier}) AND NOT EXISTS(SELECT 1 FROM pings p WHERE p.message_id = g.message_id AND p.username = $1 AND p.kind <> 'reaction' AND p.seen IN (0, 1)){hidden}{unread}",
         blocked = not_blocked("g.actor"),
         mine = addressed("g"),
         earlier = addressed("g2"),
@@ -586,8 +590,10 @@ async fn ping_items(
             (None, Some(d)) => format!("d{d}"),
             (None, None) => continue,
         };
+        let expires_at: Option<i64> = r.try_get(18)?;
         out.push(InboxItem {
             source: InboxSource::Ping,
+            expires_at,
             id: r.try_get(0)?,
             kind,
             unread: r.try_get::<i64, _>(3)? == 0,
@@ -602,8 +608,8 @@ async fn ping_items(
             channel_name: r.try_get(14)?,
             message_id: Some(r.try_get(6)?),
             thread_root_id: r.try_get(7)?,
-            content: Some(excerpt(&content)),
-            media_filename: filename,
+            content: expires_at.is_none().then(|| excerpt(&content)),
+            media_filename: filename.filter(|_| expires_at.is_none()),
             media_spoiler: r.try_get::<i64, _>(10)? != 0,
         });
     }
@@ -727,9 +733,10 @@ async fn group_items(
         }
     }
     let msg_sql = format!(
-        "SELECT m.id, m.content, m.media_filename, m.media_spoiler, c.name, s.display_name, m.channel_id, m.author, m.body FROM messages m JOIN channels c ON c.id = m.channel_id JOIN servers s ON s.name = c.server WHERE m.id IN ({list})"
+        "SELECT m.id, m.content, m.media_filename, m.media_spoiler, c.name, s.display_name, m.channel_id, m.author, m.body, m.expires_at FROM messages m JOIN channels c ON c.id = m.channel_id JOIN servers s ON s.name = c.server WHERE m.id IN ({list}) AND {LIVE_MESSAGE}"
     );
-    let mut messages: HashMap<i64, (String, Option<String>, bool, String, String)> = HashMap::new();
+    type Snippet = (String, Option<String>, bool, String, String, Option<i64>);
+    let mut messages: HashMap<i64, Snippet> = HashMap::new();
     let found = sqlx::query(sqlx::AssertSqlSafe(msg_sql))
         .fetch_all(db)
         .await?;
@@ -762,6 +769,7 @@ async fn group_items(
                 r.try_get::<i64, _>(3)? != 0,
                 r.try_get(4)?,
                 r.try_get(5)?,
+                r.try_get(9)?,
             ),
         );
     }
@@ -769,10 +777,14 @@ async fn group_items(
     let refs = user_refs(db, &actors).await;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let (Some((mut found, role)), Some((content, media, spoiler, channel, server_name))) = (
+        let (
+            Some((mut found, role)),
+            Some((content, media, spoiler, channel, server_name, expires_at)),
+        ) = (
             kinds.remove(&row.message_id),
             messages.remove(&row.message_id),
-        ) else {
+        )
+        else {
             continue;
         };
         found.sort();
@@ -784,6 +796,7 @@ async fn group_items(
         };
         out.push(InboxItem {
             source: InboxSource::Group,
+            expires_at,
             id: row.message_id,
             kind,
             unread: row.unread,
@@ -798,8 +811,8 @@ async fn group_items(
             channel_name: Some(channel),
             message_id: Some(row.message_id),
             thread_root_id: None,
-            content: Some(excerpt(&content)),
-            media_filename: media,
+            content: expires_at.is_none().then(|| excerpt(&content)),
+            media_filename: media.filter(|_| expires_at.is_none()),
             media_spoiler: spoiler,
         });
     }
@@ -846,6 +859,7 @@ async fn friend_items(
         let actor: String = r.try_get(4)?;
         out.push(InboxItem {
             source: InboxSource::Friend,
+            expires_at: None,
             id: r.try_get(0)?,
             kind,
             unread: r.try_get::<i64, _>(3)? == 0,

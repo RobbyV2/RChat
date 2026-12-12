@@ -528,6 +528,7 @@ export interface Channel {
   announcement?: boolean
   auto_publish?: boolean
   category_id: number | null
+  disappear_seconds?: number
   features?: FeatureChoice[]
   followers?: number
   follows?: FollowCounts
@@ -576,6 +577,7 @@ export interface ChannelLinkQuery {
 export interface ChannelPatch {
   announcement?: boolean | null
   auto_publish?: boolean | null
+  disappear_seconds?: number | null
   follows_max?: number | null
   member_posts?: boolean | null
   name?: string | null
@@ -1528,6 +1530,7 @@ export interface InboxItem {
   content: string | null
   created_at: number
   emoji: string | null
+  expires_at: number | null
   group_kinds?: GroupKind[]
   id: number
   kind: InboxKind
@@ -3144,6 +3147,7 @@ export interface RingStatus {
 export interface Role {
   color: string
   color_names: boolean
+  disappear_seconds?: number
   display_position: number | null
   hoist: boolean
   icon: string | null
@@ -3194,6 +3198,7 @@ export interface RoleOrderReq {
 export interface RolePatch {
   color?: string | null
   color_names?: boolean | null
+  disappear_seconds?: number | null
   hoist?: boolean | null
   icon?: string | null
   mask?: bigint | null
@@ -3217,6 +3222,7 @@ export interface RoomAuthor {
 }
 
 export interface RoomChannel {
+  disappear_seconds?: number
   id: string
   kind: string
   my_perms: bigint
@@ -3235,6 +3241,7 @@ export interface RoomMessage {
   content: string
   created_at: number
   edited_at: number | null
+  expires_at: number | null
   id: string
   reply_to: RoomQuote | null
 }
@@ -3577,6 +3584,7 @@ export interface ServerDetail {
   members_visible: boolean
   my_perms: bigint
   my_profile: ServerProfile | null
+  my_role_ids?: number[]
   name: string
   name_color: string | null
   online_count: number
@@ -5621,12 +5629,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Cert: ref((): Schema<Cert> => obj({ identity_seq: int(), issued_at: int(), sig: str() }) as Schema<Cert>),
   Challenge: ref((): Schema<Challenge> => obj({ expires_at: int(), nonce: str(), username: str() }) as Schema<Challenge>),
   ChallengeReq: ref((): Schema<ChallengeReq> => obj({ username: str() }) as Schema<ChallengeReq>),
-  Channel: ref((): Schema<Channel> => obj({ announcement: opt(bool), auto_publish: opt(bool), category_id: orNull(int()), features: opt(arr(ref(() => decode.FeatureChoice))), followers: opt(int()), follows: opt(ref(() => decode.FollowCounts)), follows_max: opt(int()), id: int(), kind: ref(() => decode.ChannelKind), member_posts: opt(bool), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
+  Channel: ref((): Schema<Channel> => obj({ announcement: opt(bool), auto_publish: opt(bool), category_id: orNull(int()), disappear_seconds: opt(int()), features: opt(arr(ref(() => decode.FeatureChoice))), followers: opt(int()), follows: opt(ref(() => decode.FollowCounts)), follows_max: opt(int()), id: int(), kind: ref(() => decode.ChannelKind), member_posts: opt(bool), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
   ChannelKind: ref((): Schema<ChannelKind> => choice('text', 'voice') as Schema<ChannelKind>),
   ChannelLayout: ref((): Schema<ChannelLayout> => obj({ categories: arr(ref(() => decode.LayoutCategory)), separators: opt(arr(ref(() => decode.Separator))), uncategorized: arr(int()), version: int() }) as Schema<ChannelLayout>),
   ChannelLink: ref((): Schema<ChannelLink> => obj({ channel_id: int(), kind: str(), name: str(), own: bool, sensitive: bool, server: str(), server_name: str() }) as Schema<ChannelLink>),
   ChannelLinkQuery: ref((): Schema<ChannelLinkQuery> => obj({ current: opt(nullable(str())), query: str(), servers: opt(arr(str())) }) as Schema<ChannelLinkQuery>),
-  ChannelPatch: ref((): Schema<ChannelPatch> => obj({ announcement: opt(nullable(bool)), auto_publish: opt(nullable(bool)), follows_max: opt(nullable(int())), member_posts: opt(nullable(bool)), name: opt(nullable(str())), restrict_send: opt(nullable(bool)), restrict_view: opt(nullable(bool)), sensitive: opt(nullable(bool)), slowmode_seconds: opt(nullable(int())), text_only: opt(nullable(bool)), topic: opt(nullable(str())), user_limit: opt(nullable(int())) }) as Schema<ChannelPatch>),
+  ChannelPatch: ref((): Schema<ChannelPatch> => obj({ announcement: opt(nullable(bool)), auto_publish: opt(nullable(bool)), disappear_seconds: opt(nullable(int())), follows_max: opt(nullable(int())), member_posts: opt(nullable(bool)), name: opt(nullable(str())), restrict_send: opt(nullable(bool)), restrict_view: opt(nullable(bool)), sensitive: opt(nullable(bool)), slowmode_seconds: opt(nullable(int())), text_only: opt(nullable(bool)), topic: opt(nullable(str())), user_limit: opt(nullable(int())) }) as Schema<ChannelPatch>),
   ChannelPerm: ref((): Schema<ChannelPerm> => obj({ allow: mask, can_read_history: bool, can_send: bool, can_view: bool, deny: mask, mode: ref(() => decode.PermMode), subject: str() }) as Schema<ChannelPerm>),
   ChannelPermSet: ref((): Schema<ChannelPermSet> => obj({ allow: opt(nullable(mask)), can_read_history: opt(nullable(bool)), can_send: opt(nullable(bool)), can_view: opt(nullable(bool)), deny: opt(nullable(mask)), mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<ChannelPermSet>),
   Choice: ref((): Schema<Choice> => obj({ id: str(), label: str() }) as Schema<Choice>),
@@ -5785,7 +5793,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   IdentityRotation: ref((): Schema<IdentityRotation> => obj({ old_pub: str(), sig: opt(nullable(str())) }) as Schema<IdentityRotation>),
   IdpCode: ref((): Schema<IdpCode> => obj({ code: str(), provider: str() }) as Schema<IdpCode>),
   InboxFilter: ref((): Schema<InboxFilter> => choice('mentions', 'replies', 'reactions', 'friends') as Schema<InboxFilter>),
-  InboxItem: ref((): Schema<InboxItem> => obj({ actor: ref(() => decode.UserRef), channel_name: orNull(str()), content: orNull(str()), created_at: int(), emoji: orNull(str()), group_kinds: opt(arr(ref(() => decode.GroupKind))), id: int(), kind: ref(() => decode.InboxKind), media_filename: orNull(str()), media_spoiler: opt(bool), message_id: orNull(int()), role: orNull(str()), scope: orNull(str()), server: orNull(str()), server_name: orNull(str()), source: ref(() => decode.InboxSource), thread_root_id: orNull(int()), unread: bool }) as Schema<InboxItem>),
+  InboxItem: ref((): Schema<InboxItem> => obj({ actor: ref(() => decode.UserRef), channel_name: orNull(str()), content: orNull(str()), created_at: int(), emoji: orNull(str()), expires_at: orNull(int()), group_kinds: opt(arr(ref(() => decode.GroupKind))), id: int(), kind: ref(() => decode.InboxKind), media_filename: orNull(str()), media_spoiler: opt(bool), message_id: orNull(int()), role: orNull(str()), scope: orNull(str()), server: orNull(str()), server_name: orNull(str()), source: ref(() => decode.InboxSource), thread_root_id: orNull(int()), unread: bool }) as Schema<InboxItem>),
   InboxKind: ref((): Schema<InboxKind> => choice('mention', 'reply', 'reaction', 'everyone', 'here', 'role', 'friend_request', 'friend_accept') as Schema<InboxKind>),
   InboxPage: ref((): Schema<InboxPage> => obj({ items: arr(ref(() => decode.InboxItem)), next: orNull(str()), until: orNull(ref(() => decode.InboxUntil)) }) as Schema<InboxPage>),
   InboxReadAll: ref((): Schema<InboxReadAll> => obj({ dms: opt(nullable(bool)), kind: opt(nullable(ref(() => decode.InboxFilter))), server: opt(nullable(str())), until: ref(() => decode.InboxUntil) }) as Schema<InboxReadAll>),
@@ -6030,7 +6038,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RevokedLinks: ref((): Schema<RevokedLinks> => obj({ revoked: int() }) as Schema<RevokedLinks>),
   RichEmbed: ref((): Schema<RichEmbed> => obj({ author: opt(nullable(ref(() => decode.EmbedAuthor))), color: opt(nullable(int())), description: opt(nullable(str())), fields: opt(arr(ref(() => decode.EmbedField))), footer: opt(nullable(ref(() => decode.EmbedFooter))), timestamp: opt(nullable(int())), title: opt(nullable(str())), url: opt(nullable(str())) }) as Schema<RichEmbed>),
   RingStatus: ref((): Schema<RingStatus> => obj({ backed_up_at: orNull(int()), data_keys: arr(ref(() => decode.AdminDataKey)), database_key: bool, fingerprints: arr(str()), kept: arr(str()), key_file: orNull(str()), kms: orNull(str()), secrets_reset: orNull(ref(() => decode.SecretsReset)), source: str() }) as Schema<RingStatus>),
-  Role: ref((): Schema<Role> => obj({ color: str(), color_names: bool, display_position: orNull(int()), hoist: bool, icon: orNull(str()), id: int(), mentionable: bool, name: str(), perms: mask, position: int() }) as Schema<Role>),
+  Role: ref((): Schema<Role> => obj({ color: str(), color_names: bool, disappear_seconds: opt(int()), display_position: orNull(int()), hoist: bool, icon: orNull(str()), id: int(), mentionable: bool, name: str(), perms: mask, position: int() }) as Schema<Role>),
   RoleDisplayFollowReq: ref((): Schema<RoleDisplayFollowReq> => obj({ version: int() }) as Schema<RoleDisplayFollowReq>),
   RoleDisplayReq: ref((): Schema<RoleDisplayReq> => obj({ order: arr(int()), version: int() }) as Schema<RoleDisplayReq>),
   RoleLimits: ref((): Schema<RoleLimits> => obj({ channel_denies: arr(int()), channel_grants: arr(int()), held_above: arr(int()) }) as Schema<RoleLimits>),
@@ -6039,12 +6047,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoleOrderConfirmReq: ref((): Schema<RoleOrderConfirmReq> => obj({ version: int() }) as Schema<RoleOrderConfirmReq>),
   RoleOrderConfirmed: ref((): Schema<RoleOrderConfirmed> => obj({ confirmed: bool }) as Schema<RoleOrderConfirmed>),
   RoleOrderReq: ref((): Schema<RoleOrderReq> => obj({ order: arr(int()), version: int() }) as Schema<RoleOrderReq>),
-  RolePatch: ref((): Schema<RolePatch> => obj({ color: opt(nullable(str())), color_names: opt(nullable(bool)), hoist: opt(nullable(bool)), icon: opt(nullable(str())), mask: opt(nullable(mask)), mentionable: opt(nullable(bool)), name: opt(nullable(str())), perms: opt(nullable(mask)) }) as Schema<RolePatch>),
+  RolePatch: ref((): Schema<RolePatch> => obj({ color: opt(nullable(str())), color_names: opt(nullable(bool)), disappear_seconds: opt(nullable(int())), hoist: opt(nullable(bool)), icon: opt(nullable(str())), mask: opt(nullable(mask)), mentionable: opt(nullable(bool)), name: opt(nullable(str())), perms: opt(nullable(mask)) }) as Schema<RolePatch>),
   RoleReq: ref((): Schema<RoleReq> => obj({ color: str(), mentionable: opt(bool), name: str(), perms: mask }) as Schema<RoleReq>),
   RoomAuthor: ref((): Schema<RoomAuthor> => obj({ guest: opt(bool), hook: opt(bool), id: str(), name: str() }) as Schema<RoomAuthor>),
-  RoomChannel: ref((): Schema<RoomChannel> => obj({ id: str(), kind: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
+  RoomChannel: ref((): Schema<RoomChannel> => obj({ disappear_seconds: opt(int()), id: str(), kind: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
   RoomGuestText: ref((): Schema<RoomGuestText> => obj({ content: str(), reply_to: opt(nullable(str())) }) as Schema<RoomGuestText>),
-  RoomMessage: ref((): Schema<RoomMessage> => obj({ author: ref(() => decode.RoomAuthor), content: str(), created_at: int(), edited_at: orNull(int()), id: str(), reply_to: orNull(ref(() => decode.RoomQuote)) }) as Schema<RoomMessage>),
+  RoomMessage: ref((): Schema<RoomMessage> => obj({ author: ref(() => decode.RoomAuthor), content: str(), created_at: int(), edited_at: orNull(int()), expires_at: orNull(int()), id: str(), reply_to: orNull(ref(() => decode.RoomQuote)) }) as Schema<RoomMessage>),
   RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: ref(() => decode.ChannelKind), room_channel: orNull(str()), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
   RoomPage: ref((): Schema<RoomPage> => obj({ messages: arr(ref(() => decode.RoomMessage)), next: orNull(str()) }) as Schema<RoomPage>),
   RoomPosted: ref((): Schema<RoomPosted> => obj({ message: ref(() => decode.RoomMessage), session: str() }) as Schema<RoomPosted>),
@@ -6088,7 +6096,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
   ServerCommand: ref((): Schema<ServerCommand> => obj({ args: arr(ref(() => decode.CommandArg)), automation_id: int(), channels: orNull(arr(int())), description: str(), name: str() }) as Schema<ServerCommand>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
-  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), gate: opt(ref(() => decode.MemberGate)), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
+  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), gate: opt(ref(() => decode.MemberGate)), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), my_role_ids: opt(arr(int())), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),
   ServerJoining: ref((): Schema<ServerJoining> => choice('everyone', 'invites', 'nobody') as Schema<ServerJoining>),
   ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<ServerMatch>),

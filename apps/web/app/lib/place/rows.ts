@@ -202,7 +202,7 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
   const sealedOk = !sealed || s.e2ee.device?.state === 'active'
   return {
     server,
-    ...(announcement && w.features.publish && mayAct
+    ...(announcement && w.features.publish && m.expires_at == null && mayAct
       ? {
           canPublish: mayPublish(
             m.author.username === me?.username,
@@ -216,7 +216,10 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     ...(!w.features.edit ? { editsOff: true } : {}),
     canEditAlt: edit && !w.features.edit && describable(m.media) && !sealed,
     ...(m.embeds_hidden
-      ? { canRestorePreviews: canWrite && me?.username === m.author.username && !m.webhook }
+      ? {
+          canRestorePreviews:
+            m.expires_at == null && canWrite && me?.username === m.author.username && !m.webhook,
+        }
       : {}),
     canReply: w.features.reply && access.quote && canQuote(m),
     canForward:
@@ -435,6 +438,7 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
   return {
     ...(w.announcement &&
     w.features.publish &&
+    p.expiresAt === undefined &&
     w.room &&
     !w.thread &&
     write &&
@@ -469,7 +473,10 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
       !!p.body.trim() &&
       p.att.some(a => describableFile(a.name, a.mime)),
     ...(p.embedsHidden
-      ? { canRestorePreviews: write && mine && !p.unavailable && !p.removed }
+      ? {
+          canRestorePreviews:
+            p.expiresAt === undefined && write && mine && !p.unavailable && !p.removed,
+        }
       : {}),
     canReply: w.memberPosts !== false && w.features.reply && can.reply,
     canForward: w.features.forward && can.forward,

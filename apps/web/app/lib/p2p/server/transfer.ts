@@ -54,6 +54,7 @@ const carriedRole = (role: RoleSum, from: number | null) => {
   const out: Record<string, unknown> = { ...role, bits: carriedBits(role.bits, false, from) }
   delete out.extra
   delete out.ment
+  delete out.disappear_seconds
   return out
 }
 
@@ -671,7 +672,11 @@ export async function carryOver(cx: ServerCtx, to: string) {
         `c:${c.id}`,
         async () => {
           if (!cur().channels[c.id])
-            await cx.emit(to, 'channel', () => ({ ...knownChannel(c), id: c.id }))
+            await cx.emit(to, 'channel', () => ({
+              ...knownChannel(c),
+              id: c.id,
+              ...(c.disappear_seconds ? { disappear_seconds: c.disappear_seconds } : {}),
+            }))
         },
       ])
     const register = (reg: CarryRegister) => {
@@ -733,6 +738,23 @@ export async function carryOver(cx: ServerCtx, to: string) {
           await save({ roles: { ...carry.roles, [id]: made } })
         },
       ])
+      if (role.disappear_seconds)
+        steps.push([
+          `role-timer:${id}`,
+          async () => {
+            const target = carry.roles[id]
+            const now = cur().roles[target]
+            if (now && !now.disappear_seconds)
+              await cx.emit(to, 'role_meta', () =>
+                roleMetaContent(
+                  target,
+                  now,
+                  { disappear_seconds: role.disappear_seconds },
+                  cx.local.server.roleNameMax
+                )
+              )
+          },
+        ])
       if (role.ment)
         steps.push([
           `role-mentions:${id}`,

@@ -78,6 +78,15 @@ pub struct Swept {
     pub reminders: u64,
 }
 
+pub(crate) async fn expire_messages(db: &Db, at: i64) -> sqlx::Result<u64> {
+    delete_batched(
+        db,
+        "DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE expires_at <= $1 ORDER BY expires_at LIMIT $2)",
+        at,
+    )
+    .await
+}
+
 pub(crate) async fn delete_batched(db: &Db, sql: &'static str, cutoff: i64) -> sqlx::Result<u64> {
     let mut total = 0;
     loop {
@@ -286,12 +295,7 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
         )
         .await?,
         e2ee_expired: crate::api::e2ee::send::sweep(db, t).await?,
-        expired_messages: delete_batched(
-            db,
-            "DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE expires_at < $1 LIMIT $2)",
-            t,
-        )
-        .await?,
+        expired_messages: expire_messages(db, t).await?,
         automations: crate::automations::queue::sweep(db, limits, t).await?,
         notices: delete_batched(
             db,

@@ -679,6 +679,7 @@ export interface RolePatch {
   color?: string
   perms?: bigint
   mentionable?: boolean
+  disappear_seconds?: import('./message_timer').TimerSetting
   // null removes it
   icon?: string | null
   hoist?: boolean
@@ -1132,6 +1133,7 @@ export const endpoints = (c: ApiClient) => ({
       sensitive?: boolean
       text_only?: boolean
       slowmode_seconds?: number
+      disappear_seconds?: import('./message_timer').TimerSetting
       user_limit?: number
       member_posts?: boolean
       follows_max?: number | null

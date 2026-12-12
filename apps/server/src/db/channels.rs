@@ -17,6 +17,19 @@ pub(crate) enum Flag {
     RestrictSend,
 }
 
+pub(crate) async fn set_timer(
+    conn: &mut sqlx::AnyConnection,
+    managed: &ManagedChannel<'_>,
+    timer: crate::api::disappearing::Timer,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE channels SET disappear_seconds = $1 WHERE id = $2")
+        .bind(timer.seconds())
+        .bind(managed.channel().key())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn set_name(
     conn: &mut sqlx::AnyConnection,
     managed: &ManagedChannel<'_>,

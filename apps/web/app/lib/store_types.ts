@@ -795,10 +795,8 @@ export interface RChatState extends E2eeActions {
     content: string,
     reply: Message | null
   ) => Promise<Message>
-  // When this device first held DM message `id`, in seconds; undefined before it was swept.
+  // When this device first held timed message `id`, in seconds.
   receivedAt: (id: number) => number | undefined
-  // Deletes the copies of DM messages whose timer ran out, and wakes again for the next one.
-  sweepExpired: () => void
   sendMessage: (
     content: string,
     p2pExpiresIn?: number | null,
@@ -918,6 +916,12 @@ export interface RChatState extends E2eeActions {
   setChannelSensitive: (server: string, id: number, sensitive: boolean) => Promise<void>
   setSlowmode: (id: number, seconds: number, checked?: boolean) => Promise<void>
   setChannelTopic: (server: string, id: number, topic: string) => Promise<string | null>
+  setMessageTimer: (
+    server: string,
+    kind: 'channel' | 'role',
+    id: number,
+    seconds: import('./message_timer').TimerSetting
+  ) => Promise<string | null>
   setVoiceUserLimit: (server: string, id: number, limit: number) => Promise<string | null>
   setChannelRestrict: (
     id: number,

@@ -55,7 +55,8 @@ export const p2pDoc = (
   name: string,
   app?: P2pApp
 ): IndexDoc | null => {
-  if (m.system || m.call) return null
+  // Never persist a timed message or a reply still waiting for its root in the palette.
+  if (m.system || m.call || m.expiresAt !== undefined || m.noThread) return null
   // Spoiler text is never indexed, so a search can't confirm what a spoiler hides.
   const text = replaceSpoilers(m.fwd ? m.fwd.body : m.body, () => blank).trim()
   if (!text) return null

@@ -1,5 +1,5 @@
 import { madeHere } from '../photo_details'
-import { flush } from './helpers/test_clock'
+import { flush, testClock } from './helpers/test_clock'
 import { createTestMedia } from './test_media'
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -709,6 +709,35 @@ describe('p2p transfer', () => {
       theirs: { name: 't', mime: 'a/b', size: 1, expires_at: null },
     })
     expect(kept.has('theirs')).toBe(true)
+  })
+
+  test('posting cannot extend the selected file lifetime or outlive the accepted message', async () => {
+    const clock = testClock(1_800_000_000_000)
+    const now = clock.now() / 1000
+    const { m } = manager()
+    const source = madeHere(new File([bytes(3)], 'f.bin'))
+    await m.stage('timed', source, null)
+    await m.stage('short', source, now + 60)
+    await m.stage('late', source, null)
+    m.posted('timed', 1, now + 300)
+    m.posted('short', 2, now + 300)
+    m.posted('late', 3, now)
+    expect(m.file('timed')?.expires_at).toBe(now + 300)
+    expect(m.file('short')?.expires_at).toBe(now + 60)
+    expect(m.file('late')).toBeNull()
+    clock.set((now + 300) * 1000)
+    expect(await m.blob('timed')).toBeNull()
+    m.purgeExpired()
+    expect(m.file('timed')).toBeNull()
+    expect(m.file('short')).toBeNull()
+    await expect(
+      m.download('p', 'timed', {
+        size: 3,
+        sha256: null,
+        hoster: 'host',
+        expiresAt: now + 300,
+      })
+    ).rejects.toThrow(CANCELED)
   })
 
   test('removal events stop serving files of that message', async () => {

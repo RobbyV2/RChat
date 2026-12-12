@@ -1,3 +1,4 @@
+import { postTimer, validTimerSetting } from '../../message_timer'
 import type { FollowStamp } from '../follow_records'
 import { keptFollows, validFollow, validFollower } from '../follow_records'
 import { keptHooks, validHook } from '../hooks'
@@ -905,6 +906,17 @@ export abstract class View {
     const joined = (h: unknown) => h !== undefined && h !== 'shared'
     return r.maxes.some(x => joined(this.ix.ev[x].c.history)) ? { ...c, history: 'joined' } : c
   }
+  // A separate register. Concurrent writes cannot turn off or lengthen a shorter
+  // live timer, and a malformed extension field has no effect.
+  private withTimer(c: AclContent, writes: readonly number[]): AclContent {
+    const read = (x: number) => this.ix.ev[x].c.disappear_seconds
+    const r = this.register(writes.filter(x => validTimerSetting(read(x))))
+    const seconds = r && postTimer(0, r.maxes, read)
+    if (seconds) return { ...c, disappear_seconds: seconds }
+    if (c.disappear_seconds === undefined) return c
+    const { disappear_seconds: _timer, ...rest } = c
+    return rest
+  }
   channel(id: string): AclContent | undefined {
     const writes = this.ix.channelEv.get(id) ?? EMPTY
     const r = this.register(writes)
@@ -935,8 +947,13 @@ export abstract class View {
           .filter(n => n > 0)
         if (positive.length) out.userLimit = Math.min(...positive)
       }
+      delete out.disappear_seconds
+      return out
     }
-    return out
+    return this.withTimer(
+      out,
+      writes.filter(x => this.ix.ev[x].c.kind !== 'voice')
+    )
   }
   // RoleMeta(R): the register over the live writes whose Authority holds in their own
   // admission state and still holds after the effective denies concurrent with them that act on
@@ -949,7 +966,7 @@ export abstract class View {
     )
     const r = this.register(ws)
     if (!r) return
-    const meta = ix.ev[r.win].c
+    const meta = this.withTimer(ix.ev[r.win].c, ws)
     const mentions = ws.filter(x => {
       const e = ix.ev[x]
       if (typeof e.c.ment !== 'boolean') return false

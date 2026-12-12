@@ -1442,35 +1442,43 @@ pub(crate) async fn references(db: &Db, media_id: &str) -> sqlx::Result<i64> {
 /// use up `MEDIA_REFS_MAX` for everyone.
 pub const MEDIA_REFS_PER_SENDER: i64 = 5;
 
-/// Whether one more message from `sender` may carry the uploaded file `media_id` (under
-/// `MEDIA_REFS_MAX` in total and `MEDIA_REFS_PER_SENDER` from `sender`). Call it inside the
-/// transaction that stores the message: on Postgres it locks the media row, so concurrent
-/// forwards of one file are counted one after another.
-pub(crate) async fn may_carry(
+/// Decide what a forward carries under the same lock as the reference limits.
+/// An encrypted-to-plain forward can attach a fresh upload. Its bytes must go
+/// with the first message, unlike a file already carried by a separate post.
+pub(super) async fn forward_file<'a>(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    is_sqlite: bool,
-    media_id: &str,
+    sqlite: bool,
+    file: &'a mut super::MediaRef,
     sender: &str,
-) -> sqlx::Result<bool> {
-    if !is_sqlite {
-        files::lock(tx, media_id).await?;
-    }
+) -> sqlx::Result<Option<super::disappearing::Attachment<'a>>> {
+    use super::disappearing::Attachment;
+
+    let Some(owner) = files::lock_forward(tx, sqlite, &file.id).await? else {
+        return Ok(None);
+    };
     let (total, mine) =
-        files::carried(tx, media_id, MEDIA_REFS_MAX, sender, MEDIA_REFS_PER_SENDER).await?;
-    Ok(total < MEDIA_REFS_MAX && mine < MEDIA_REFS_PER_SENDER)
+        files::carried(tx, &file.id, MEDIA_REFS_MAX, sender, MEDIA_REFS_PER_SENDER).await?;
+    Ok(match total {
+        0 if owner.as_deref() == Some(sender) => Some(Attachment::Original(file)),
+        0 => None,
+        n if n < MEDIA_REFS_MAX && mine < MEDIA_REFS_PER_SENDER => Some(Attachment::Shared(file)),
+        _ => None,
+    })
 }
 
+/// The deadline of the message that grants this read. A forward may expire before
+/// the original upload. Never cache or keep streaming beyond the reader's grant.
 pub(crate) async fn media_view_ok(
     db: &Db,
     proof: &Proof<'_>,
     media_id: &str,
     user: Option<&User>,
-) -> Result<(), ApiError> {
+) -> Result<Option<i64>, ApiError> {
     let rows = files::carriers(db, media_id, MEDIA_REFS_MAX).await?;
     if rows.is_empty() {
         let uploader = files::uploader(db, media_id).await?.flatten();
         return match (user, uploader) {
-            (Some(u), Some(owner)) if u.username == owner => Ok(()),
+            (Some(u), Some(owner)) if u.username == owner => Ok(None),
             (_, _) => Err(media_hidden()),
         };
     }
@@ -1491,15 +1499,21 @@ pub(crate) async fn media_view_ok(
             };
             match message.channel().filter(|c| c.staff_view()) {
                 Some(channel) => {
-                    staff.get_or_insert((channel.server().name().to_string(), channel.id(), id));
+                    staff.get_or_insert((
+                        channel.server().name().to_string(),
+                        channel.id(),
+                        id,
+                        message.scope().expires_at(),
+                    ));
                 }
-                None => return Ok(()),
+                None => return Ok(message.scope().expires_at()),
             }
         }
     }
     match (staff, user.and_then(User::staff)) {
-        (Some((server, channel, message)), Some(admin)) => {
-            crate::api::staff_audit::media(db, admin, &server, channel, message, media_id).await
+        (Some((server, channel, message, until)), Some(admin)) => {
+            crate::api::staff_audit::media(db, admin, &server, channel, message, media_id).await?;
+            Ok(until)
         }
         (_, _) => Err(media_hidden()),
     }
@@ -1816,7 +1830,7 @@ pub(super) fn if_range_ok(headers: &axum::http::HeaderMap, etag: &str) -> bool {
 /// original carries it. Before it is attached only the
 /// uploader can fetch it. Access is checked before `If-None-Match`, so a 304 is only sent to
 /// callers allowed to see the file. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/media/{id}", tag = "Media", params(("id" = String, Path, description = "Media id, 32 hex characters, from `MediaRef.id`"), ("X-Guest-Grant" = Option<String>, Header, description = "Guest grants from `POST /api/v1/servers/{name}/guest_access`, comma-separated, up to 100. Only read for guests viewing a password-protected server"), ("Range" = Option<String>, Header, description = "One byte range: `bytes=a-b`, `bytes=a-` (to the end) or `bytes=-n` (the last n bytes). Several ranges or another form get the whole file"), ("If-Range" = Option<String>, Header, description = "The file's `ETag`: the range is served only while it matches, else the whole file")), responses((status = 200, description = "File bytes, streamed. Carries a strong `ETag`, `Cache-Control: private, max-age=86400, immutable`, `Vary: X-Guest-Grant` and `Accept-Ranges: bytes`"), (status = 206, description = "The bytes of the one `Range` asked for, streamed, with `Content-Range: bytes a-b/size`, their `Content-Length` and the same headers as 200. With S3 storage at most 8 MiB from the range's start; `Content-Range` names the bytes sent"), (status = 304, description = "`If-None-Match` matched the media's ETag and you may see the file. Carries the same `ETag`, `Cache-Control`, `Vary`, `Content-Security-Policy` and `X-Content-Type-Options`"), (status = 416, description = "The `Range` starts at or past the end of the file: no body, `Content-Range: bytes */size`"), (status = 401, description = "Guest access is disabled and no valid token was sent", body = ApiErrorBody), (status = 403, description = "`Attachments are turned off on this server`: uploads and P2P attachments are both off (text only); only sent to callers who may see the file", body = ApiErrorBody), (status = 404, description = "`Media not found`: unknown id, the file expired or was deleted, or you may not read any message carrying it (banned, no access to its password-protected server, no view permission or no read-history access in its channel, or not a DM participant) or see the unattached upload; identical responses", body = ApiErrorBody), (status = 500, description = "`This file can't be opened`: it is stored encrypted and its key is not held. A stored encrypted chunk that does not open ends the body early", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security((), ("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/media/{id}", tag = "Media", params(("id" = String, Path, description = "Media id, 32 hex characters, from `MediaRef.id`"), ("X-Guest-Grant" = Option<String>, Header, description = "Guest grants from `POST /api/v1/servers/{name}/guest_access`, comma-separated, up to 100. Only read for guests viewing a password-protected server"), ("Range" = Option<String>, Header, description = "One byte range: `bytes=a-b`, `bytes=a-` (to the end) or `bytes=-n` (the last n bytes). Several ranges or another form get the whole file"), ("If-Range" = Option<String>, Header, description = "The file's `ETag`: the range is served only while it matches, else the whole file")), responses((status = 200, description = "File bytes, streamed. Carries a strong `ETag`, `Cache-Control: private, max-age=86400, immutable` (private, no-store for disappearing uploads), `Vary: X-Guest-Grant` and `Accept-Ranges: bytes`"), (status = 206, description = "The bytes of the one `Range` asked for, streamed, with `Content-Range: bytes a-b/size`, their `Content-Length` and the same headers as 200. With S3 storage at most 8 MiB from the range's start; `Content-Range` names the bytes sent"), (status = 304, description = "`If-None-Match` matched the media's ETag and you may see the file. Carries the same `ETag`, `Cache-Control`, `Vary`, `Content-Security-Policy` and `X-Content-Type-Options`"), (status = 416, description = "The `Range` starts at or past the end of the file: no body, `Content-Range: bytes */size`"), (status = 401, description = "Guest access is disabled and no valid token was sent", body = ApiErrorBody), (status = 403, description = "`Attachments are turned off on this server`: uploads and P2P attachments are both off (text only); only sent to callers who may see the file", body = ApiErrorBody), (status = 404, description = "`Media not found`: unknown id, the file expired or was deleted, or you may not read any message carrying it (banned, no access to its password-protected server, no view permission or no read-history access in its channel, or not a DM participant) or see the unattached upload; identical responses", body = ApiErrorBody), (status = 500, description = "`This file can't be opened`: it is stored encrypted and its key is not held. A stored encrypted chunk that does not open ends the body early", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security((), ("bearer" = [])))]
 pub(crate) async fn download_media(
     State(state): State<AppState>,
     method: axum::http::Method,
@@ -1830,7 +1844,7 @@ pub(crate) async fn download_media(
     };
     require_guest_ok(&db, user.as_ref()).await?;
     let proof = Proof::headers(&headers, &state.limits);
-    media_view_ok(&db, &proof, &id, user.as_ref()).await?;
+    let grant = media_view_ok(&db, &proof, &id, user.as_ref()).await?;
     if Settings::cached(&db).await.text_only() {
         return Err(ApiError::off_server(
             StatusCode::FORBIDDEN,
@@ -1838,21 +1852,18 @@ pub(crate) async fn download_media(
             "uploads",
         ));
     }
-    let row = files::facts(&db, &id).await?;
-    let (filename, mime, size, inline, chunks): (String, String, i64, i64, i64) = match &row {
-        Some(r) => (
-            r.try_get(0)?,
-            r.try_get(1)?,
-            r.try_get(2)?,
-            r.try_get(3)?,
-            r.try_get(4)?,
-        ),
-        None => return Err(media_hidden()),
-    };
-    let (seal_key, record): (Option<i64>, Option<Vec<u8>>) = match &row {
-        Some(r) => (r.try_get(5)?, r.try_get(6)?),
-        None => (None, None),
-    };
+    let row = files::facts(&db, &id).await?.ok_or_else(media_hidden)?;
+    let filename: String = row.try_get(0)?;
+    let mime: String = row.try_get(1)?;
+    let size: i64 = row.try_get(2)?;
+    let inline: i64 = row.try_get(3)?;
+    let chunks: i64 = row.try_get(4)?;
+    let seal_key: Option<i64> = row.try_get(5)?;
+    let record: Option<Vec<u8>> = row.try_get(6)?;
+    let until = grant
+        .into_iter()
+        .chain(row.try_get::<Option<i64>, _>(7)?)
+        .min();
     let key = match seal_key {
         Some(key_id) => Some(
             MediaKey::named(&state.db, key_id as u32)
@@ -1873,7 +1884,11 @@ pub(crate) async fn download_media(
         _ => filename,
     };
     let etag = format!("\"{id}\"");
-    let cache = "private, max-age=86400, immutable";
+    let cache = match until {
+        Some(at) if at <= state.clock.unix() => return Err(media_hidden()),
+        Some(_) => "private, no-store",
+        None => "private, max-age=86400, immutable",
+    };
     let fresh = headers
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
@@ -2017,6 +2032,19 @@ pub(crate) async fn download_media(
             ));
         }
     };
+    let body = match until {
+        Some(at) => {
+            let clock = state.clock.clone();
+            if clock.unix() >= at {
+                return Err(media_hidden());
+            }
+            Body::from_stream(futures_util::StreamExt::take_while(
+                body.into_data_stream(),
+                move |_| std::future::ready(clock.unix() < at),
+            ))
+        }
+        None => body,
+    };
     let res = Response::builder()
         .header(header::CONTENT_TYPE, mime)
         .header(header::CONTENT_DISPOSITION, content_disposition(&filename))
@@ -2081,9 +2109,8 @@ pub(crate) fn content_disposition(filename: &str) -> String {
 
 const SWEEP_BATCH: i64 = 200;
 
-/// Files past their time: the instance default (`ttl` unset) or their own `ttl`; `ttl` 0 stays,
-/// and so does a file a scheduled message carries while it waits for its time or is being sent.
-/// A failed or paused message does not hold its file.
+/// A message deadline takes precedence over the upload lifetime, even when unlimited.
+/// A scheduled file keeps its ordinary lifetime paused while waiting or sending.
 async fn sweep_batch(db: &Db, at: i64) -> sqlx::Result<(Vec<String>, Vec<WsEvent>)> {
     let mut tx = db.begin().await?;
     let ids = files::expired(&mut tx, at, MEDIA_TTL_SECS, SWEEP_BATCH).await?;
@@ -4111,6 +4138,30 @@ mod tests {
         let cached = get(headers).await;
         assert_eq!(cached.status(), axum::http::StatusCode::NOT_MODIFIED);
         assert_eq!(cached.headers()[axum::http::header::VARY], "X-Guest-Grant");
+
+        // This viewer's only grant now ends before the upload's own lifetime.
+        sqlx::query("UPDATE messages SET expires_at = $2 WHERE media_id = $1")
+            .bind(&id)
+            .bind(state.clock.unix() + 300)
+            .execute(&state.db)
+            .await
+            .expect("timed reference");
+        let fresh = get(axum::http::HeaderMap::new()).await;
+        assert_eq!(
+            fresh.headers()[axum::http::header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        let mut check = axum::http::HeaderMap::new();
+        check.insert(
+            axum::http::header::IF_NONE_MATCH,
+            fresh.headers()[axum::http::header::ETAG].clone(),
+        );
+        let cached = get(check).await;
+        assert_eq!(cached.status(), axum::http::StatusCode::NOT_MODIFIED);
+        assert_eq!(
+            cached.headers()[axum::http::header::CACHE_CONTROL],
+            "private, no-store"
+        );
         sqlx::query("DELETE FROM media WHERE id = $1")
             .bind(&id)
             .execute(&state.db)

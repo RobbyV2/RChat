@@ -6309,7 +6309,7 @@
             }
           },
           "400": {
-            "description": "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. With `expires_in`: `Pick a timer from the list`, `Timer mismatch` (not the timer of `e2ee`) or `A forward can't disappear`. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. With `expires_in`: `Pick a timer from the list`, `Timer mismatch` (not the timer of `e2ee`) or `A forward can't set its own timer`. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -17672,7 +17672,7 @@
         ],
         "responses": {
           "200": {
-            "description": "File bytes, streamed. Carries a strong `ETag`, `Cache-Control: private, max-age=86400, immutable`, `Vary: X-Guest-Grant` and `Accept-Ranges: bytes`"
+            "description": "File bytes, streamed. Carries a strong `ETag`, `Cache-Control: private, max-age=86400, immutable` (private, no-store for disappearing uploads), `Vary: X-Guest-Grant` and `Accept-Ranges: bytes`"
           },
           "206": {
             "description": "The bytes of the one `Range` asked for, streamed, with `Content-Range: bytes a-b/size`, their `Content-Length` and the same headers as 200. With S3 storage at most 8 MiB from the range's start; `Content-Range` names the bytes sent"
@@ -37590,7 +37590,7 @@
           "Roles"
         ],
         "summary": "Update a role",
-        "description": "Changes the name, color, permissions or looks of a role. Omitted fields stay the same. All\nfields are checked before anything is saved, so a rejected request changes nothing. Every\nedit, also a rename or recolor, needs the role to rank below your highest role (see\n`role_limits.held_above` in the server detail). Permissions you add must be ones you hold.\nWhile the role order is unconfirmed (`ServerDetail.roles_order_confirmed`), the role's\ncurrent and new permissions must also be a subset of yours, and every other member with the\nrole must be someone you could kick. Requires the Manage roles permission. A change of\npermissions emits `roles_changed` to the server and removes users from voice channels they can\nno longer view; any other change emits `role_updated` with the role. General rate-limit\nbucket.",
+        "description": "Changes the name, color, permissions, message timer or looks of a role. Omit a field\nto keep its current value. A rejected request changes nothing. The timer applies\nonly to new messages by role members, including those with other roles. Every\nedit, also a rename or recolor, needs the role to rank below your highest role (see\n`role_limits.held_above` in the server detail). Permissions you add must be ones you hold.\nWhile the role order is unconfirmed (`ServerDetail.roles_order_confirmed`), the role's\ncurrent and new permissions must also be a subset of yours, and every other member with the\nrole must be someone you could kick. Requires the Manage roles permission. A change of\npermissions emits `roles_changed` to the server and removes users from voice channels they can\nno longer view; any other change emits `role_updated` with the role. General rate-limit\nbucket.",
         "operationId": "update_role",
         "parameters": [
           {
@@ -45268,6 +45268,11 @@
             "format": "int64",
             "description": "Id of the category the channel is listed under; `null` lists it above all categories."
           },
+          "disappear_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until new messages in this channel disappear. The shortest active\nchannel or sender role timer wins. Omitted when off."
+          },
           "features": {
             "type": "array",
             "items": {
@@ -45494,6 +45499,14 @@
               "null"
             ],
             "description": "Publish new top-level posts automatically while the channel is an announcement channel."
+          },
+          "disappear_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds until new messages in this text channel disappear. Use 300, 3600,\n28800, 86400, 604800, 2592000 or 0 to turn this timer off. Omit to keep it."
           },
           "follows_max": {
             "type": [
@@ -49316,6 +49329,14 @@
             ],
             "description": "The emoji of a `reaction`."
           },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the underlying message disappears in Unix seconds. Omitted without a timer."
+          },
           "group_kinds": {
             "type": "array",
             "items": {
@@ -51076,7 +51097,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Unix seconds when the file goes away (`null`: kept until removed). For `server` media\nthis follows the server's upload expiry (24 hours after upload by default; DMs always\nuse the default); for `p2p` media it is the sender's chosen expiry."
+            "description": "Unix seconds when the file goes away (`null`: kept until removed). For `server` media\nthis follows the server's upload expiry (24 hours after upload by default; DMs always\nuse the default). For `p2p` media it is the sender's chosen expiry. Both are\ncapped by the carrying message's own deadline."
           },
           "filename": {
             "type": "string",
@@ -51555,7 +51576,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Unix seconds when the message disappears: the server deletes it then and apps delete\ntheir copies. Left out when it doesn't."
+            "description": "Unix seconds when the post stops being readable. The shortest channel or\nsender role timer at acceptance wins. Replies end no later than the thread\nroot. Edits never extend a deadline. Omitted for messages without a deadline."
           },
           "follow": {
             "$ref": "#/components/schemas/MessageFollow",
@@ -53342,7 +53363,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Optional lifetime in seconds from now, must be positive. The message's `expires_at`\nbecomes now plus this; omit for no expiry.",
+            "description": "Optional file lifetime in seconds from now. Must be positive. A disappearing\nmessage can shorten this lifetime, even when the sender omits it.",
             "example": 86400
           },
           "filename": {
@@ -57062,6 +57083,11 @@
             "type": "boolean",
             "description": "The role colors the names of its members."
           },
+          "disappear_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until new messages by members of this role disappear. The shortest active\nchannel or sender role timer wins. Omitted when off."
+          },
           "display_position": {
             "type": [
               "integer",
@@ -57284,6 +57310,14 @@
             ],
             "description": "Whether the role colors the names of its members (see `Role.color_names`)."
           },
+          "disappear_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds until new messages by members of this role disappear. Use 300, 3600,\n28800, 86400, 604800, 2592000 or 0 to turn this timer off. Omit to keep it."
+          },
           "hoist": {
             "type": [
               "boolean",
@@ -57399,6 +57433,11 @@
           "my_perms"
         ],
         "properties": {
+          "disappear_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The timer for new guest posts, in seconds."
+          },
           "id": {
             "type": "string",
             "description": "The channel's id in the P2P server."
@@ -57477,6 +57516,14 @@
             ],
             "format": "int64",
             "description": "When it was last edited, Unix seconds."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When a timed post disappears, Unix seconds."
           },
           "id": {
             "type": "string",
@@ -58373,7 +58420,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "Optional, DMs only: seconds until the message disappears for everyone, from 300, 3600,\n28800, 86400, 604800 and 2592000. The server deletes it then, and apps delete their\ncopies. With `e2ee` it must equal `e2ee.expires_in`. Left out for none.",
+            "description": "In a DM the sender can choose 300, 3600, 28800, 86400, 604800 or 2592000\nseconds. With `e2ee` this must match `e2ee.expires_in`. Omit for channels and\nforwards. A channel and its sender's roles set their own message deadlines.",
             "minimum": 0
           },
           "forward_of": {
@@ -58953,6 +59000,14 @@
                 "type": "null"
               }
             ]
+          },
+          "my_role_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Roles held by this caller, including when the member list is hidden."
           },
           "name": {
             "type": "string",

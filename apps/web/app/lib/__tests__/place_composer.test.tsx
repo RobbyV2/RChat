@@ -135,6 +135,68 @@ placeContract(composer, (kind, world) => {
     expect([thread.key, thread.text]).toEqual([threadKey(), 'in the thread'])
   })
 
+  if (kind === 'hostedServer' || kind === 'p2pRoom')
+    test('the composer previews the shortest of my roles and channel and suppresses link fetching', () => {
+      const here = seat(world(), [])
+      const { ann, room, server } = world()
+      const text = 'https://example.com/private'
+      const drafts = { [mainKey()]: text }
+      const configure = (channel: number) => {
+        if (hosted) {
+          ann.account.store.setState(s => ({
+            drafts,
+            settings: { ...s.settings, asset_previews: true },
+            servers: {
+              [server]: {
+                ...s.servers[server],
+                channels: [{ ...textChannel(1), disappear_seconds: channel }],
+                roles: [
+                  { id: 7, disappear_seconds: 3_600 },
+                  { id: 8, disappear_seconds: 300 },
+                ] as never,
+                my_role_ids: [7],
+              },
+            },
+          }))
+        } else {
+          ann.app?.useP2p.setState({
+            drafts,
+            servers: {
+              [room]: peerServerView(room, 'B', {
+                channels: [
+                  {
+                    id: 'c1',
+                    kind: 'text',
+                    name: 'general',
+                    pos: 0,
+                    send: true,
+                    exempt: false,
+                    slow: 0,
+                    perms: ChannelPermBit.ViewChannels,
+                    over: {},
+                    everyoneSees: true,
+                    cat: null,
+                    sync: false,
+                    disappear_seconds: channel,
+                  },
+                ],
+                roles: [
+                  { id: 'r7', disappear_seconds: 3_600 },
+                  { id: 'r8', disappear_seconds: 300 },
+                ] as never,
+                myRoles: ['r7'],
+              }),
+            },
+          })
+        }
+      }
+      configure(86_400)
+      expect(here.state.get().to.timer).toBe(3_600)
+      expect(here.previews.get().chip).toBeNull()
+      configure(300)
+      expect(here.state.get().to.timer).toBe(300)
+    })
+
   test('a draft with a link offers its preview: taken off where it is built, asked for where it is carried', () => {
     const here = seat(world(), [])
     expect(here.previews.get().chip).toBeNull()

@@ -98,7 +98,8 @@ pub(crate) async fn send(
     };
     match serde_json::from_value::<Answer>(data) {
         Ok(Answer::Posted { message: shown }) => Ok(RoomPosted {
-            message: message(shown).ok_or_else(|| ApiError::unavailable(DOWN, Some(30)))?,
+            message: message(shown, state.clock.unix())
+                .ok_or_else(|| ApiError::unavailable(DOWN, Some(30)))?,
             session,
         }),
         Ok(Answer::Refused { refused, until }) => match (refused.as_str(), until) {

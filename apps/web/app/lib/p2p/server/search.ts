@@ -127,7 +127,14 @@ export async function search(
   }
   capped ||= i < scan.length || hits.length >= page
   const visible = searchableChannels()
-  return { hits: hits.filter(h => visible(h.room, h.ch)), next: capped ? last : null }
+  return {
+    hits: hits.filter(
+      h =>
+        (h.m.expiresAt === undefined || h.m.expiresAt * 1000 > cx.clock.now()) &&
+        visible(h.room, h.ch)
+    ),
+    next: capped ? last : null,
+  }
 }
 
 export async function searchPool(

@@ -16,7 +16,7 @@ use crate::api::join_modes::{join_mode_of, legacy_mode};
 use crate::api::policy::ServerJoining;
 use crate::api::profiles::ProfilesMode;
 use crate::api::{ApiError, Channel, ServerSummaryLite, header_grants, staff_audit};
-use crate::db::{ChannelKind, Db, LIVE_AUTHOR, MediaKind, User, invites, now, pool_key};
+use crate::db::{ChannelKind, Db, LIVE_MESSAGE, MediaKind, User, invites, now, pool_key};
 use crate::limits::Limits;
 use crate::limits::bucket::{Keyed, Policy};
 use crate::ws::UserScope;
@@ -2519,7 +2519,7 @@ impl ResolvedChannel {
     ) -> Result<Vec<String>, ApiError> {
         let readable = match root {
             Some(id) => match message_row(db, id).await {
-                Ok((scope, created_at)) if scope.channel_id == Some(self.id) => Some(created_at),
+                Ok(scope) if scope.channel_id == Some(self.id) => Some(scope.created_at()),
                 Ok(_) => return Ok(Vec::new()),
                 Err(e) if e.status() == StatusCode::NOT_FOUND => return Ok(Vec::new()),
                 Err(e) => return Err(e),
@@ -2797,6 +2797,7 @@ pub(crate) fn is_membership_notice(kind: &str) -> bool {
 
 pub struct MsgScope {
     id: i64,
+    created_at: i64,
     channel_id: Option<i64>,
     dm_id: Option<i64>,
     thread_root_id: Option<i64>,
@@ -2807,9 +2808,18 @@ pub struct MsgScope {
     server: Option<String>,
     dm_users: Option<Vec<String>>,
     e2ee: bool,
+    expires_at: Option<i64>,
 }
 
 impl MsgScope {
+    pub(crate) fn created_at(&self) -> i64 {
+        self.created_at
+    }
+
+    pub(crate) fn expires_at(&self) -> Option<i64> {
+        self.expires_at
+    }
+
     pub fn id(&self) -> i64 {
         self.id
     }
@@ -3135,7 +3145,6 @@ impl StaffMessage {
 
 pub struct ResolvedMessage {
     scope: MsgScope,
-    created_at: i64,
     channel: Option<ResolvedChannel>,
     user: Option<User>,
 }
@@ -3283,51 +3292,45 @@ impl DmWrite {
     }
 }
 
-async fn message_row(db: &Db, id: i64) -> Result<(MsgScope, i64), ApiError> {
+async fn message_row(db: &Db, id: i64) -> Result<MsgScope, ApiError> {
     let sql = format!(
-        "SELECT m.channel_id, m.dm_id, m.thread_root_id, m.author, m.media_id, m.media_kind, m.created_at, m.kind, m.e2ee FROM messages m WHERE m.id = $1 AND {LIVE_AUTHOR}"
+        "SELECT m.channel_id, m.dm_id, m.thread_root_id, m.author, m.media_id, m.media_kind, m.created_at, m.kind, m.e2ee, m.expires_at FROM messages m WHERE m.id = $1 AND {LIVE_MESSAGE}"
     );
     let r = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_optional(db)
         .await?
         .ok_or_else(not_found)?;
-    Ok((
-        MsgScope {
-            id,
-            channel_id: r.try_get(0)?,
-            dm_id: r.try_get(1)?,
-            thread_root_id: r.try_get(2)?,
-            kind: r.try_get(7)?,
-            author: r.try_get(3)?,
-            media_id: r.try_get(4)?,
-            media_kind: MediaKind::parse(&r.try_get::<String, _>(5)?)?,
-            server: None,
-            dm_users: None,
-            e2ee: r.try_get::<i64, _>(8)? != 0,
-        },
-        r.try_get(6)?,
-    ))
+    Ok(MsgScope {
+        id,
+        channel_id: r.try_get(0)?,
+        dm_id: r.try_get(1)?,
+        thread_root_id: r.try_get(2)?,
+        kind: r.try_get(7)?,
+        author: r.try_get(3)?,
+        media_id: r.try_get(4)?,
+        media_kind: MediaKind::parse(&r.try_get::<String, _>(5)?)?,
+        created_at: r.try_get(6)?,
+        server: None,
+        dm_users: None,
+        e2ee: r.try_get::<i64, _>(8)? != 0,
+        expires_at: r.try_get(9)?,
+    })
 }
 
 impl ResolvedChannel {
     pub(crate) async fn message_scope(&self, db: &Db, id: i64) -> Result<MsgScope, ApiError> {
-        let (mut scope, created_at) = message_row(db, id).await?;
-        self.check_message(db, &mut scope, created_at).await?;
+        let mut scope = message_row(db, id).await?;
+        self.check_message(db, &mut scope).await?;
         Ok(scope)
     }
 
-    async fn check_message(
-        &self,
-        db: &Db,
-        scope: &mut MsgScope,
-        created_at: i64,
-    ) -> Result<(), ApiError> {
+    async fn check_message(&self, db: &Db, scope: &mut MsgScope) -> Result<(), ApiError> {
         if scope.channel_id != Some(self.id()) {
             return Err(not_found());
         }
         let floor = self.history_floor(db).await?;
-        if !floor.admits(created_at, &scope.author) {
+        if !floor.admits(scope.created_at, &scope.author) {
             return Err(not_found());
         }
         if let (Some(root), true) = (
@@ -3369,11 +3372,11 @@ pub async fn resolve_message_for(
     proof: &Proof<'_>,
     used: StaffUse,
 ) -> Result<ResolvedMessage, ApiError> {
-    let (mut scope, created_at) = message_row(db, id).await?;
+    let mut scope = message_row(db, id).await?;
     let channel = match (scope.channel_id, scope.dm_id) {
         (Some(cid), _) => {
             let channel = resolve_channel_for(db, cid, viewer, proof, used).await?;
-            channel.check_message(db, &mut scope, created_at).await?;
+            channel.check_message(db, &mut scope).await?;
             Some(channel)
         }
         (None, Some(did)) => {
@@ -3391,7 +3394,6 @@ pub async fn resolve_message_for(
     };
     Ok(ResolvedMessage {
         scope,
-        created_at,
         channel,
         user: viewer.cloned(),
     })
@@ -3402,7 +3404,7 @@ pub async fn staff_message(
     _: crate::db::Staff<'_>,
     id: i64,
 ) -> Result<StaffMessage, ApiError> {
-    let (mut scope, _) = message_row(db, id).await?;
+    let mut scope = message_row(db, id).await?;
     match (scope.channel_id, scope.dm_id) {
         (Some(cid), _) => {
             scope.server = sqlx::query("SELECT server FROM channels WHERE id = $1")
@@ -3420,7 +3422,7 @@ pub async fn staff_message(
 
 impl ResolvedMessage {
     pub(super) fn created_at(&self) -> i64 {
-        self.created_at
+        self.scope.created_at()
     }
 
     pub fn scope(&self) -> &MsgScope {
@@ -4733,7 +4735,7 @@ pub(crate) async fn ws_channel_now(
 
 async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>> {
     let row =
-        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE id = $1")
+        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE id = $1")
             .bind(id)
             .fetch_optional(db)
             .await?;
@@ -4745,6 +4747,7 @@ async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>
                 name: r.try_get(1)?,
                 kind: ChannelKind::parse(&r.try_get::<String, _>(2)?)?,
                 slowmode_seconds: r.try_get(3)?,
+                disappear_seconds: r.try_get::<Option<i64>, _>(17)?.filter(|t| *t > 0),
                 user_limit: r.try_get(12)?,
                 member_posts: r.try_get::<i64, _>(13)? != 0,
                 follows_max: r.try_get(14)?,
@@ -5004,6 +5007,9 @@ pub(crate) async fn ws_dm_users(
     )
 }
 
+// Peer lookup, grant issuance and reconciliation must agree, even before cleanup.
+const LIVE_PEER_FILE: &str = "m.media_kind = 'p2p' AND m.media_removed = 0 AND (m.media_expires_at IS NULL OR m.media_expires_at > (SELECT instant FROM message_clock))";
+
 /// `p2p_peer`: the live P2P attachment of message `message_id`, with columns media_id,
 /// channel_id, server, user_a, user_b, created_at, media_hoster and media_expires_at. The
 /// caller checks who may read it. Never answers a client.
@@ -5012,9 +5018,9 @@ pub(crate) async fn ws_p2p_message(
     db: &Db,
     message_id: i64,
 ) -> sqlx::Result<Option<AnyRow>> {
-    sqlx::query(
-        "SELECT m.media_id, m.channel_id, c.server, d.user_a, d.user_b, m.created_at, m.media_hoster, m.media_expires_at FROM messages m LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN dms d ON d.id = m.dm_id WHERE m.id = $1 AND m.media_kind = 'p2p' AND m.media_removed = 0",
-    )
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT m.media_id, m.channel_id, c.server, d.user_a, d.user_b, m.created_at, m.media_hoster, m.media_expires_at FROM messages m LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN dms d ON d.id = m.dm_id WHERE m.id = $1 AND {LIVE_MESSAGE} AND {LIVE_PEER_FILE}"
+    )))
     .bind(message_id)
     .fetch_optional(db)
     .await
@@ -5061,7 +5067,7 @@ pub(crate) async fn ws_hosted_messages(
     ids: &[String],
 ) -> sqlx::Result<Vec<AnyRow>> {
     let sql = format!(
-        "SELECT m.media_id, m.channel_id, c.server, d.user_a, d.user_b, m.created_at FROM messages m LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN dms d ON d.id = m.dm_id WHERE m.media_kind = 'p2p' AND m.media_removed = 0 AND m.media_hoster = $1 AND m.media_id IN ({})",
+        "SELECT m.media_id, m.channel_id, c.server, d.user_a, d.user_b, m.created_at FROM messages m LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN dms d ON d.id = m.dm_id WHERE {LIVE_MESSAGE} AND {LIVE_PEER_FILE} AND m.media_hoster = $1 AND m.media_id IN ({})",
         (2..ids.len() + 2)
             .map(|n| format!("${n}"))
             .collect::<Vec<_>>()
@@ -5087,12 +5093,10 @@ pub(crate) async fn ws_live_hosted(
         return Some(Vec::new());
     }
     let sql = format!(
-        "SELECT DISTINCT media_id FROM messages WHERE media_kind = 'p2p' AND media_removed = 0 AND media_hoster = $1 AND (media_expires_at IS NULL OR media_expires_at > $2) AND media_id IN ({})",
-        crate::api::placeholders(3, ids.len())
+        "SELECT DISTINCT m.media_id FROM messages m WHERE m.media_hoster = $1 AND {LIVE_MESSAGE} AND {LIVE_PEER_FILE} AND m.media_id IN ({})",
+        crate::api::placeholders(2, ids.len())
     );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(user)
-        .bind(crate::db::now());
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(user);
     for id in ids {
         query = query.bind(id);
     }

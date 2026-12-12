@@ -12,7 +12,7 @@ use crate::api::{
     ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, Paged, check_len, cursor_int,
     decode_cursor, encode_cursor, require_guest_ok,
 };
-use crate::db::{Db, LIVE_AUTHOR, User};
+use crate::db::{Db, LIVE_MESSAGE, User};
 use crate::state::AppState;
 
 /// Threads in one page of a thread list.
@@ -97,7 +97,7 @@ pub(crate) fn list_sql(col: &str, search: bool) -> String {
     };
     let readable = HistoryFloor::sql("m.created_at", "m.author", 2);
     format!(
-        "SELECT {COLS}, t.last_id, (SELECT lr.created_at FROM messages lr WHERE lr.id = t.last_id), {named} FROM (SELECT r.thread_root_id AS root_id, MAX(r.id) AS last_id FROM messages r WHERE r.{col} = $1 AND r.thread_root_id IS NOT NULL GROUP BY r.thread_root_id) t JOIN messages m ON m.id = t.root_id WHERE m.{col} = $1 AND m.thread_root_id IS NULL AND m.kind IN ('user', 'poll') AND {readable} AND t.last_id < $4 AND {LIVE_AUTHOR}{matching} ORDER BY t.last_id DESC LIMIT $5"
+        "SELECT {COLS}, t.last_id, (SELECT lr.created_at FROM messages lr WHERE lr.id = t.last_id), {named} FROM (SELECT r.thread_root_id AS root_id, MAX(r.id) AS last_id FROM messages r WHERE r.{col} = $1 AND r.thread_root_id IS NOT NULL AND (r.expires_at IS NULL OR r.expires_at > (SELECT instant FROM message_clock)) GROUP BY r.thread_root_id) t JOIN messages m ON m.id = t.root_id WHERE m.{col} = $1 AND m.thread_root_id IS NULL AND m.kind IN ('user', 'poll') AND {readable} AND t.last_id < $4 AND {LIVE_MESSAGE}{matching} ORDER BY t.last_id DESC LIMIT $5"
     )
 }
 

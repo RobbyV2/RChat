@@ -6,7 +6,7 @@ use utoipa::ToSchema;
 
 use crate::api::{ApiError, ServerSummaryLite};
 use crate::crypt::body::{Opener, Parts, Scope};
-use crate::db::{Db, LIVE_AUTHOR, User};
+use crate::db::{Db, LIVE_MESSAGE, User};
 use crate::e2ee::frank::{FrankCheck, FrankTarget, frank_ok};
 
 /// A person as a report keeps them: the names they had when the report was sent. Once the
@@ -237,17 +237,20 @@ pub(crate) enum Place {
 
 /// The message `id` as it is now.
 pub(crate) async fn message(db: &Db, id: i64) -> Result<Option<SnapMessage>, ApiError> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{MESSAGE} WHERE m.id = $1")))
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{MESSAGE} WHERE m.id = $1 AND {LIVE_MESSAGE}"
+    )))
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
     let opener = Opener::of_rows(db, row.as_slice(), BODY).await?;
     Ok(row.as_ref().map(|r| message_of(r, &opener)).transpose()?)
 }
 
 /// The `count` newest messages before `id` in `place`, oldest first: only what people wrote
 /// (`user` and `poll`), by accounts that are not being deleted, and only what `since` admits
-/// for the reporter there.
+/// for the reporter there. A timed post can be explicitly reported, but is
+/// never archived as incidental context for somebody else's report.
 pub(crate) async fn context(
     db: &Db,
     id: i64,
@@ -265,7 +268,7 @@ pub(crate) async fn context(
     };
     let readable = HistoryFloor::sql("m.created_at", "m.author", 3);
     let sql = format!(
-        "{MESSAGE} WHERE m.id < $1 AND {clause} AND m.kind IN ('user', 'poll') AND {readable} AND {LIVE_AUTHOR} ORDER BY m.id DESC LIMIT $5"
+        "{MESSAGE} WHERE m.id < $1 AND {clause} AND m.kind IN ('user', 'poll') AND m.expires_at IS NULL AND {readable} AND {LIVE_MESSAGE} ORDER BY m.id DESC LIMIT $5"
     );
     let rows = since
         .bind(sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).bind(key))

@@ -393,6 +393,7 @@ describe('following the app', () => {
     ).toBe(false)
     expect(docVisible(s, doc(1, { source: 'p2p' }))).toBe(false)
     expect(messageDoc(s, 'c1', msg(1, { kind: 'call' }), 's')).toBeNull()
+    expect(messageDoc(s, 'c1', msg(1, { expires_at: 2_000_000_000 }), 's')).toBeNull()
     expect(messageDoc(s, 'c1', msg(1, { content: '  ' }), 's')).toBeNull()
     expect(messageDoc(s, 'c1', msg(1), null)).toBeNull()
     expect(effectiveMode('full', true)).toBe('loaded')
