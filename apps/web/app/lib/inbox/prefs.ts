@@ -101,10 +101,20 @@ export function policy(p: Preferences): Preferences {
 export const putRule = (list: Rule[], rule: Rule) =>
   list.some(r => r.id === rule.id) ? list.map(r => r.id === rule.id ? rule : r) : [...list, rule]
 
-export function withMark(p: Preferences, key: string, update: Partial<Omit<Mark, 'key'>>): Preferences {
-  const previous = p.marks.find(m => m.key === key)
-  const next = { folder: null, star: null, ...previous, ...update, key }
-  const marks = p.marks.filter(m => m.key !== key)
-  if (next.folder !== null || next.star !== null) marks.push(next)
-  return { ...p, marks: marks.slice(-LIMITS.marks) }
+// One settings update for the entire selection. Refiling an item updates its place in
+// the retention order without changing an independent star or folder override.
+export function withMark(
+  p: Preferences,
+  keys: string | readonly string[],
+  update: Partial<Omit<Mark, 'key'>>
+): Preferences {
+  const selected = new Set(typeof keys === 'string' ? [keys] : keys)
+  if (selected.size > LIMITS.selection) throw new Error('Too many notifications selected')
+  const byKey = new Map(p.marks.map(m => [m.key, m]))
+  for (const key of selected) {
+    const next = { folder: null, star: null, ...byKey.get(key), ...update, key }
+    byKey.delete(key)
+    if (next.folder !== null || next.star !== null) byKey.set(key, next)
+  }
+  return { ...p, marks: [...byKey.values()].slice(-LIMITS.marks) }
 }

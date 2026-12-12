@@ -296,9 +296,12 @@ export function createMailbox(account: AccountSession) {
     saveRule: (rule: Rule) => save(p => ({
       ...p, rules: putRule(p.rules, { ...rule, id: rule.id || randomHex(16) }),
     })),
-    mark: (entry: InboxEntry, change: Partial<Omit<Mark, 'key'>>) =>
-      inbox.adapterOf(entry.adapter)?.canPreview?.(entry) === true &&
-        save(p => withMark(p, entry.key, change)),
+    mark(target: InboxEntry | InboxEntry[], change: Partial<Omit<Mark, 'key'>>) {
+      const entries = Array.isArray(target) ? target : [target]
+      if (!entries.length || entries.length > LIMITS.selection ||
+          !entries.every(e => inbox.adapterOf(e.adapter)?.canPreview?.(e) === true)) return false
+      return save(p => withMark(p, entries.map(e => e.key), change))
+    },
     queue: {
       get: queue.get,
       subscribe: queue.subscribe,

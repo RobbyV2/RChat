@@ -92,6 +92,19 @@ describe('Local mailboxes', () => {
     expect(withMark(moved, e.key, { folder: null, star: null })).toEqual(p)
   })
 
+  test('bulk filing is a single immutable update, preserving stars and deduplicating rows', () => {
+    const original = withMark(defaults(), 'a', { star: true })
+    const moved = withMark(original, ['a', 'b', 'a'], { folder: 'folder:Work' })
+    expect(moved.marks).toEqual([
+      { key: 'a', star: true, folder: 'folder:Work' },
+      { key: 'b', star: null, folder: 'folder:Work' },
+    ])
+    expect(withMark(moved, ['a', 'b'], { folder: null })).toEqual(original)
+    expect(original.marks[0].folder).toBeNull()
+    const many = Array.from({ length: LIMITS.selection + 1 }, (_, i) => String(i))
+    expect(() => withMark(original, many, { folder: 'spam' })).toThrow()
+  })
+
   test('repeat quarantine is local to a conversation and suppresses side effects', () => {
     const p = { ...defaults(), rules: [rule()], antispam: true }
     const mail = classify([entry(3), entry(1), entry(2), entry(4, undefined, { conversation: 'c2' }),

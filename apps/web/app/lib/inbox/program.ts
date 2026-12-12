@@ -14,6 +14,7 @@ export const LIMITS = {
   message: 500,
   folder: 40,
   marks: 1000,
+  selection: 100,
   settings: 512 * 1024,
   pending: 32,
   recent: 20,

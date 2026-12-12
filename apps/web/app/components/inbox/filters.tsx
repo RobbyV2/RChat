@@ -73,33 +73,36 @@ export function FolderPicker({ custom, letters, selected, pick, close }: {
   )
 }
 
-export function MovePicker({ custom, letter, close }: {
+export function MovePicker({ custom, letters, close, moved = close }: {
   custom: Destination[]
-  letter: Letter
+  letters: Letter[]
   close(): void
+  moved?(): void
 }) {
   const [name, setName] = useState('')
   const [error, setError] = useState(false)
   const { mailbox } = useAccount()
   const move = (folder: Destination | null) => {
-    if (mailbox.mark(letter.entry, { folder })) close()
+    if (mailbox.mark(letters.map(l => l.entry), { folder })) moved()
     else setError(true)
   }
+  const current = letters.every(l => l.folder === letters[0]?.folder) ? letters[0]?.folder : null
   const options: Destination[] = ['inbox', ...custom, 'archive', 'spam']
   return (
     <InboxDialog title="Move to folder" close={close}>
+      {letters.length > 1 && <Hint>Move {letters.length} notifications. Their read status stays the same.</Hint>}
       <Stack gap="2xs">
         {options.map(folder => (
           <ListRow
             key={folder}
             label={<LocalText>{folderName(folder)}</LocalText>}
             icon={boxIcon(folder)}
-            current={folder === letter.folder}
-            trailing={folder === letter.folder && <Check size={16} aria-hidden />}
+            current={folder === current}
+            trailing={folder === current && <Check size={16} aria-hidden />}
             onClick={() => move(folder)}
           />
         ))}
-        {letter.manual && <ListRow label="Use rule destination" onClick={() => move(null)} />}
+        {letters.some(l => l.manual) && <ListRow label="Use rule destination" onClick={() => move(null)} />}
       </Stack>
       <Stack as="form" gap="sm" onSubmit={e => {
         e.preventDefault()

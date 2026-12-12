@@ -34,6 +34,7 @@ describe('Inbox controls', () => {
     expect(html).toContain('aria-label="Filter and sort"')
     expect(html).toContain('aria-label="Action queue"')
     expect(html).toContain('aria-label="Inbox rules"')
+    expect(html).toContain('aria-label="Select notifications"')
     expect(html).not.toContain('<select')
     Object.assign(account.store.getInitialState(), { streamer: true })
     account.store.setState({ streamer: true })
@@ -63,12 +64,13 @@ describe('Inbox controls', () => {
       markRead: async () => {}, markAll: async () => {}, open: noChange,
     }
     const inbox = inboxLoads(account.time, [adapter], DEFAULT_VIEW, () => true)
-    const draw = (spam: boolean) => {
+    const draw = (spam: boolean, selecting = false) => {
       const letters = classify([{ ...entry, content: spam ? 'https://example.com '.repeat(5) : entry.content }],
         { ...defaults(), antispam: true }, () => true)
       return renderToStaticMarkup(
         <AccountProvider session={account}>
           <InboxRows inbox={inbox} letters={letters} shown={letters} label="Test notifications"
+            selection={selecting ? { keys: new Set([entry.key]), toggle: noChange } : undefined}
             onOpen={noChange} empty={null} />
         </AccountProvider>
       )
@@ -82,6 +84,10 @@ describe('Inbox controls', () => {
     expect(html).not.toContain(key)
     expect(draw(true)).not.toContain('https://example.com')
     expect(draw(true)).toContain('Many links')
+    const picking = draw(false, true)
+    expect(picking).toContain('aria-label="Select notification"')
+    expect(picking).toContain('aria-pressed="true"')
+    expect(picking).not.toContain('aria-label="Notification actions"')
   })
 
   test('picking a peer distinguishes identical names, including across identities', () => {

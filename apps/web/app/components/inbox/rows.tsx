@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Ellipsis, ExternalLink, Star } from 'lucide-react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { Ellipsis, ExternalLink, Square, SquareCheck, Star } from 'lucide-react'
 import { useAccount } from '../../lib/client/react'
 import { openActionMenu } from '../../lib/actions/menu'
 import { inboxAction, inboxPreview, type InboxAdapter, type InboxEntry } from '../../lib/inbox'
 import type { InboxLoads } from '../../lib/inbox_list'
 import { INSTANCE_INBOX } from '../../lib/inbox_source'
 import { foldersOf, isPeer, type Letter } from '../../lib/inbox/mailbox'
+import { LIMITS } from '../../lib/inbox/program'
 import { folderName } from '../../lib/inbox/prefs'
 import { useStable } from '../../lib/stable_key'
 import { Covered } from '../covered'
@@ -29,6 +30,7 @@ import { UserAvatar } from '../user_avatar'
 import { AutomationBadge, WebhookBadge } from '../webhooks'
 import { MovePicker } from './filters'
 import { Rules } from './rules'
+import type { Selection } from './selection'
 import { Identity, LocalText, PeerMark, Place } from './shared'
 
 // The words after the actor's name; a role name is blurred in streamer mode like other names.
@@ -71,19 +73,23 @@ function EntryLooks({ letters }: { letters: readonly Letter[] }) {
 }
 
 interface RowActions {
+  selection?: Selection
   onOpen(entry: InboxEntry): void
   onRead(entry: InboxEntry): void
   from?(entry: InboxEntry): void
   edit?(letter: Letter, mode: 'move' | 'rule'): void
 }
 
-function EntryRow({ letter, adapter, onOpen, onRead, edit, from }: RowActions & {
+function EntryRow({ letter, adapter, onOpen, onRead, edit, from, selection }: RowActions & {
   letter: Letter
   adapter: InboxAdapter
 }) {
   const acct = useAccount()
   const streamer = useStore(s => s.streamer)
+  const description = useId()
   const { entry, star, folder, reason } = letter
+  const picked = selection?.keys.has(entry.key) === true
+  const full = !!selection && selection.keys.size >= LIMITS.selection
   const visible = adapter.canPreview?.(entry) !== false
   const name = adapter.actorName?.(entry) ?? (isPeer(entry) ? p2pName(entry.actor.display_name) : null)
   const shown = useShownOrNull(visible && !name ? entry.actor : null, entryServer(entry))
@@ -123,7 +129,8 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit, from }: RowActions & 
         {...longPress(show)}
         data-inbox-item={entry.key}
         data-unread={entry.unread ? 'true' : undefined}
-        onOpen={open}
+        onOpen={selection ? () => selection.toggle(entry) : open}
+        tabIndex={selection ? -1 : undefined}
         className="min-w-0 flex-1 rounded-xl text-left hover:bg-surface-container-high"
         onKeyDown={e => {
           if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
@@ -136,7 +143,7 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit, from }: RowActions & 
           <span aria-hidden className="shrink-0">
             {name ? <PeerMark actor={entry.actor} size={32} /> : <UserAvatar person={actor} size={32} covered />}
           </span>
-          <Stack as="span" gap="2xs" place="min-w-0 flex-1">
+          <Stack as="span" id={description} gap="2xs" place="min-w-0 flex-1">
             <Row as="span" gap="xs" align="baseline" justify="between">
               <Row as="span" gap="xs" place="min-w-0 flex-1">
                 {entry.unread && <span className="size-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
@@ -166,22 +173,29 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit, from }: RowActions & 
           </Stack>
         </Inset>
       </PreviewRow>
-      <Stack gap="none" place="shrink-0">
-        {organize && (
-          <IconButton icon={Star} size="sm" label={star ? 'Remove star' : 'Star'}
-            pressed={star} tone={star ? 'primary' : 'plain'} onClick={organize.star} />
-        )}
-        <IconButton icon={Ellipsis} label="Notification actions" size="sm" aria-haspopup="menu"
-          onClick={e => {
-            const pos = e.currentTarget.getBoundingClientRect()
-            show(pos.left, pos.bottom)
-          }} />
-      </Stack>
+      {selection ? (
+        <IconButton label="Select notification" pressed={picked} aria-describedby={description}
+          icon={picked ? SquareCheck : Square} tone={picked ? 'primary' : 'plain'}
+          disabled={!picked && full} onClick={() => selection.toggle(entry)} />
+      ) : (
+        <Stack gap="none" place="shrink-0">
+          {organize && (
+            <IconButton icon={Star} size="sm" label={star ? 'Remove star' : 'Star'}
+              pressed={star} tone={star ? 'primary' : 'plain'} onClick={organize.star} />
+          )}
+          <IconButton icon={Ellipsis} label="Notification actions" size="sm" aria-haspopup="menu"
+            onClick={e => {
+              const pos = e.currentTarget.getBoundingClientRect()
+              show(pos.left, pos.bottom)
+            }} />
+        </Stack>
+      )}
     </Row>
   )
 }
 
-export function InboxRows({ inbox, letters, shown, onOpen, label, empty, from }: {
+export function InboxRows({ inbox, letters, shown, onOpen, label, empty, from, selection }: {
+  selection?: Selection
   inbox: InboxLoads
   letters: Letter[]
   shown: Letter[]
@@ -206,13 +220,13 @@ export function InboxRows({ inbox, letters, shown, onOpen, label, empty, from }:
             const adapter = inbox.adapterOf(letter.entry.adapter)
             return adapter && (
               <EntryRow key={letter.entry.key} letter={letter} adapter={adapter}
-                onRead={inbox.read} onOpen={onOpen} from={from}
+                onRead={inbox.read} onOpen={onOpen} from={from} selection={selection}
                 edit={editable ? (l, mode) => setEditing({ key: l.entry.key, mode }) : undefined} />
             )
           })}
         </Stack>
       ) : empty}
-      {active && editing?.mode === 'move' && <MovePicker custom={foldersOf(prefs)} letter={active} close={close} />}
+      {active && editing?.mode === 'move' && <MovePicker custom={foldersOf(prefs)} letters={[active]} close={close} />}
       {active && editing?.mode === 'rule' && <Rules letters={letters} from={active} close={close} />}
     </>
   )

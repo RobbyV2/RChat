@@ -4,7 +4,7 @@ import {
   useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent,
 } from 'react'
 import {
-  ArrowDownWideNarrow, AtSign, Bell, CheckCheck, ListFilter, Search, SlidersHorizontal, X,
+  ArrowDownWideNarrow, AtSign, Bell, CheckCheck, ListFilter, Search, SlidersHorizontal, SquareCheck, X,
 } from 'lucide-react'
 import { totalInboxCount } from '../lib/client/account_counts'
 import { useAccount, useStoreApi, useLiveSessions } from '../lib/client/react'
@@ -21,6 +21,7 @@ import { FilterPicker, FilterSummary, FolderPicker, boxIcon, boxTitle, hasFilter
 import { QueueButton, ReviewQueue } from './inbox/queue'
 import { InboxRows } from './inbox/rows'
 import { Rules } from './inbox/rules'
+import { SelectionBar, useSelection } from './inbox/selection'
 import { LocalText, SaveError } from './inbox/shared'
 import { useMedia } from './context_menu'
 import { Button, IconButton, Tab } from './controls'
@@ -145,6 +146,15 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const visible = useMemo(() => letters.filter(l => l.facts).map(l => l.entry), [letters])
   const selected = box.startsWith('folder:') && !custom.some(f => f === box) ? 'inbox' : box
   const shown = useMemo(() => select(letters, selected, filter, prefs.order), [letters, selected, filter, prefs.order])
+  const selection = useSelection(shown)
+  const selectButton = useRef<HTMLButtonElement>(null)
+  const wasSelecting = useRef(false)
+  const selecting = !!selection.active
+  useEffect(() => {
+    if (wasSelecting.current && !selecting && document.activeElement === document.body)
+      selectButton.current?.focus()
+    wasSelecting.current = selecting
+  }, [selecting])
   const filtered = hasFilters(filter) || !!filter.search.trim()
   const complete = !filtered && (selected === 'all' || (selected === 'inbox' &&
     !prefs.antispam && !prefs.rules.some(r => r.enabled) && !prefs.marks.some(m => m.folder)))
@@ -156,6 +166,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const panelId = ids + '-list'
   const tabId = (name: InboxTab) => ids + '-' + name
   const choose = (next: InboxTab) => {
+    selection.close()
     setTab(next)
     if (next !== 'Reminders') setBox(next === 'Unread' ? 'inbox' : 'all')
   }
@@ -170,7 +181,13 @@ function Panel({ onClose, afterJump }: PanelProps) {
     document.getElementById(tabId(next))?.focus()
   }
   return (
-    <Stack gap="none" place="h-full min-h-0 w-full">
+    <Stack gap="none" place="h-full min-h-0 w-full" onKeyDown={e => {
+      if (e.key !== 'Escape' || e.nativeEvent.isComposing || !selecting || tool ||
+          e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return
+      e.preventDefault()
+      e.stopPropagation()
+      selection.close()
+    }}>
       <Surface as="header" tone="plain" radius="none" pad="md" inset="bar" place="shrink-0">
         <Row gap="xs">
           <span className="font-medium">Inbox</span>
@@ -194,11 +211,15 @@ function Panel({ onClose, afterJump }: PanelProps) {
                 onClick={() => choose(name)}>{name}</Tab>
             ))}
           </Row>
-          {!reminders && (
-            <IconButton icon={CheckCheck} label={allRead ? 'Mark all as read' : 'Mark shown as read'}
-              disabled={marking || !shown.some(l => l.entry.unread &&
-                inbox.adapterOf(l.entry.adapter)?.canPreview?.(l.entry) !== false)}
-              onClick={() => allRead ? inbox.readAll() : inbox.readShown(shown.map(l => l.entry))} />
+          {!reminders && !selection.active && (
+            <Row gap="none">
+              {canEdit && <IconButton ref={selectButton} label="Select notifications" icon={SquareCheck}
+                disabled={!selection.available} onClick={selection.begin} />}
+              <IconButton icon={CheckCheck} label={allRead ? 'Mark all as read' : 'Mark shown as read'}
+                disabled={marking || !shown.some(l => l.entry.unread &&
+                  inbox.adapterOf(l.entry.adapter)?.canPreview?.(l.entry) !== false)}
+                onClick={() => allRead ? inbox.readAll() : inbox.readShown(shown.map(l => l.entry))} />
+            </Row>
           )}
         </Row>
       </Surface>
@@ -208,7 +229,10 @@ function Panel({ onClose, afterJump }: PanelProps) {
           <span role="alert" className="text-sm text-error">Some notifications couldn’t be marked as read.</span>
         </Surface>
       )}
-      {!reminders && canEdit && (
+      {!reminders && canEdit && selection.active && (
+        <SelectionBar selection={selection} inbox={inbox} marking={marking} custom={custom} error={error} />
+      )}
+      {!reminders && canEdit && !selection.active && (
         <Surface tone="plain" radius="none" border="bottom" pad="md" inset="bar" gap="xs" place="shrink-0">
           <Surface row gap="xs" tone="high" radius="lg" pad="sm" inset="bar"
             look="focus-within:edge-primary">
@@ -241,8 +265,11 @@ function Panel({ onClose, afterJump }: PanelProps) {
             empty={<Empty line={unread ? "You're all caught up." : 'No notifications yet.'} />}>
             {found => (
               <>
-                <InboxRows inbox={inbox} letters={letters} shown={shown}
-                  from={entry => setFilter({ ...clearFilter(), sender: senderKey(entry) })}
+                <InboxRows inbox={inbox} letters={letters} shown={shown} selection={selection.active}
+                  from={entry => {
+                    selection.close()
+                    setFilter({ ...clearFilter(), sender: senderKey(entry) })
+                  }}
                   label={unread ? 'Unread notifications' : 'All notifications'}
                   onOpen={entry => {
                     const opened = inbox.open(entry, onClose)
@@ -254,7 +281,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
                   <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.reload} />
                 ) : found.more && (found.loadingMore ? (
                   <RowsSkeleton rows={1} label="Loading older notifications" />
-                ) : shown.length > 0 && complete && prefs.order === 'recent' ? (
+                ) : !selection.active && shown.length > 0 && complete && prefs.order === 'recent' ? (
                   <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
                 ) : (
                   <Button onClick={inbox.loadMore}>Load older notifications</Button>
@@ -329,7 +356,7 @@ export function InboxButton() {
 
 const SHEET = '(max-width: 767px)'
 
-const FOCUSABLE = 'button:not([disabled]), input, textarea, select, [href], [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = ':is(button, input, textarea, select, [href], [tabindex]):not([disabled], [tabindex="-1"])'
 
 const focusBell = () => {
   const bells = Array.from(document.querySelectorAll<HTMLElement>('[data-inbox-button]'))

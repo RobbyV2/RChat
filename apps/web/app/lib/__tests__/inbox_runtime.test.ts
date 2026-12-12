@@ -137,6 +137,16 @@ describe('Account inbox automation', () => {
     expect(mailbox.get().prefs).toEqual(defaults())
   })
 
+  test('a batch with one inaccessible row leaves the entire local selection alone', async () => {
+    const { mailbox, adapter } = hosted()
+    const [entry] = (await adapter.load(DEFAULT_VIEW, null)).entries
+    const hidden = { ...entry, key: 'hidden', adapter: 'removed' }
+    expect(mailbox.mark([entry, hidden], { folder: 'archive' })).toBe(false)
+    expect(mailbox.get().prefs.marks).toEqual([])
+    expect(mailbox.mark([entry], { folder: 'archive' })).toBe(true)
+    expect(mailbox.get().prefs.marks[0].folder).toBe('archive')
+  })
+
   test('manual spam revokes permissions while stars and sort changes leave reviews alone', async () => {
     const { mailbox, clock, queue, adapter } = hosted()
     mailbox.hosted('ping', 1)
