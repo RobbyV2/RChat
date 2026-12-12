@@ -6,6 +6,7 @@
 
 pub mod aead;
 pub mod cache;
+pub mod file;
 pub mod hash;
 pub mod hpke;
 pub mod kdf;
