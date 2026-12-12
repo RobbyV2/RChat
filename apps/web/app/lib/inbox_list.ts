@@ -19,6 +19,7 @@ import type { Live } from './place/live'
 export interface InboxList {
   entries: InboxEntry[]
   more: boolean
+  canPage: boolean
   loadingMore: boolean
   failure: unknown
 }
@@ -31,7 +32,7 @@ export interface InboxLoads {
   markFailed: Live<boolean>
   adapterOf(id: string): InboxAdapter | undefined
   start(): () => void
-  reload(): void
+  retry(): void
   refresh(id: string): void
   loadMore(): void
   open(entry: InboxEntry, onClose?: (jumped: boolean) => void): void | Promise<void>
@@ -57,7 +58,7 @@ export const inboxLoads = (
   const requests = new Map<string, object>()
   const pending = new Map<string, Cancel>()
   const again = new Set<string>()
-  const failures = new Map<string, unknown>()
+  const failures = new Map<string, { error: unknown; cursor: string | null }>()
   const heard = new Set<() => void>()
   let sources: Record<string, SourceState> = Object.fromEntries(
     adapters.map(a => [a.id, freshSource()])
@@ -65,6 +66,7 @@ export const inboxLoads = (
   let shown: InboxList = {
     entries: [],
     more: hasMore(sources),
+    canPage: false,
     loadingMore: false,
     failure: null,
   }
@@ -88,8 +90,9 @@ export const inboxLoads = (
     shown = {
       entries,
       more: hasMore(sources),
+      canPage: sourcesToLoad(sources).some(id => !!sources[id].next),
       loadingMore: Object.values(sources).some(s => s.loading),
-      failure: failures.values().next().value ?? null,
+      failure: failures.values().next().value?.error ?? null,
     }
     for (const changed of [...heard]) changed()
   }
@@ -137,14 +140,22 @@ export const inboxLoads = (
       },
       (error: unknown) => {
         if (!finish()) return
-        failures.set(id, error ?? new Error('Could not load notifications'))
+        failures.set(id, { cursor, error: error ?? new Error('Could not load notifications') })
         change(id, prev => ({ ...prev, loading: false, failed: true }))
       }
     )
   }
 
-  const reload = () => {
-    for (const a of adapters) fetchPage(a.id, null)
+  // Retry the exact failed page. Reloading every head can discard another source's
+  // in-flight page and leaves a failed older page behind the same cursor.
+  const retry = () => {
+    if (!failures.size) {
+      for (const a of adapters) if (sources[a.id].loading) fetchPage(a.id, null)
+      return
+    }
+    for (const [id, { cursor }] of failures) {
+      if (!requests.has(id)) fetchPage(id, cursor)
+    }
   }
   const refresh = (id: string) => {
     if (!live() || !byId.has(id) || pending.has(id) || again.has(id)) return
@@ -226,11 +237,11 @@ export const inboxLoads = (
       time,
       state,
       (list, make) => {
-        if (list.entries.length || (running && list.more && !list.loadingMore && !failures.size)) return make.ready(list)
+        if (list.entries.length || (running && list.canPage && !list.loadingMore)) return make.ready(list)
         if (list.failure !== null && !list.loadingMore) return make.failed(list.failure)
         return list.loadingMore || list.more ? make.loading() : make.empty()
       },
-      reload
+      retry
     ),
     entries: { get: () => shown.entries, subscribe: state.subscribe },
     marking: { get: () => marking, subscribe: state.subscribe },
@@ -243,13 +254,14 @@ export const inboxLoads = (
       const offs = adapters.map(a => a.subscribeRows?.((mode = 'refresh') => {
         if (!live()) return
         if (mode === 'invalidate') {
+          failures.delete(a.id)
           requests.delete(a.id)
           again.delete(a.id)
           change(a.id, () => ({ ...freshSource(), loading: true }))
         } else put(sources)
         if (mode !== 'project') refresh(a.id)
       }))
-      reload()
+      for (const a of adapters) fetchPage(a.id, null)
       return () => {
         running = false
         for (const off of offs) off?.()
@@ -261,7 +273,7 @@ export const inboxLoads = (
         requests.clear()
       }
     },
-    reload,
+    retry,
     refresh,
     loadMore,
     open: (entry, onClose) => {

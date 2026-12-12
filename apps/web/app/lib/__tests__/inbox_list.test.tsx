@@ -118,6 +118,40 @@ describe('the inbox list', () => {
     expect(draw(loads)).toBe('<b>note 1 (failed) (more)</b>')
   })
 
+  test('pages through an available source and retries only the failed cursor', async () => {
+    const requests: (string | null)[] = []
+    const a = source('a', async cursor => {
+      requests.push(cursor)
+      if (!cursor) return { entries: [entry('a', 1, 30)], next: 'older' }
+      if (requests.length === 2) return down()
+      return { entries: [entry('a', 2, 10)], next: null }
+    })
+    let others = 0
+    const b = source('b', async cursor => {
+      others++
+      return cursor ? { entries: [entry('b', 4, 5)], next: null }
+        : { entries: [entry('b', 3, 20)], next: 'older' }
+    })
+    const loads = inbox(a.adapter, b.adapter)
+    loads.start()
+    await settle()
+    loads.loadMore()
+    await settle()
+    expect(renderToStaticMarkup(
+      <Loaded load={loads.list.get()} what="notifications" empty="empty">
+        {found => found.canPage ? 'can page' : 'done'}
+      </Loaded>
+    )).toBe('can page')
+    loads.loadMore()
+    await settle()
+    expect(draw(loads)).toBe('<b>note 1|note 3|note 4 (failed) (more)</b>')
+    loads.retry()
+    await settle()
+    expect(draw(loads)).toBe('<b>note 1|note 3|note 2|note 4</b>')
+    expect(requests).toEqual([null, 'older', 'older'])
+    expect(others).toBe(2)
+  })
+
   test('a later page that fails leaves the entries, with the failure beside them', async () => {
     const a = source('a', cursor =>
       cursor === null ? Promise.resolve({ entries: [entry('a', 1, 10)], next: 'p2' }) : down()

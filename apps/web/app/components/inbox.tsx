@@ -277,11 +277,12 @@ function Panel({ onClose, afterJump }: PanelProps) {
                   }}
                   empty={<Empty line={filtered ? 'No matches in the loaded notifications.' :
                     'No loaded notifications in this folder.'} clear={filtered ? reset : undefined} />} />
-                {found.failure !== null ? (
-                  <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.reload} />
-                ) : found.more && (found.loadingMore ? (
+                {found.failure !== null && (
+                  <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.retry} />
+                )}
+                {found.loadingMore ? (
                   <RowsSkeleton rows={1} label="Loading older notifications" />
-                ) : !selection.active && shown.length > 0 && complete && prefs.order === 'recent' ? (
+                ) : found.canPage && (found.failure === null && !selection.active && shown.length > 0 && complete && prefs.order === 'recent' ? (
                   <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
                 ) : (
                   <Button onClick={inbox.loadMore}>Load older notifications</Button>
@@ -322,7 +323,7 @@ export function InboxPreview({ max = 5, beforeOpen }: { max?: number; beforeOpen
               onOpen={entry => { beforeOpen?.(); void inbox.open(entry) }}
               empty={<Empty line="Your recent notifications are filed." />} />
             {found.failure !== null && (
-              <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.reload} />
+              <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.retry} />
             )}
           </>
         )}
