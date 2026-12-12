@@ -6817,6 +6817,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-mesh"
+version = "0.9.10"
+dependencies = [
+ "brotli",
+ "emojis",
+ "rchat-crypto",
+ "subtle",
+ "unicode-normalization",
+ "zeroize",
+]
+
+[[package]]
 name = "rchat-netcard"
 version = "0.1.0"
 dependencies = [

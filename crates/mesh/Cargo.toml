@@ -1,0 +1,14 @@
+[package]
+name = "rchat-mesh"
+version = "0.9.10"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+brotli = "9"
+emojis = "0.9.1"
+rchat-crypto = { path = "../crypto" }
+subtle = "2.6"
+unicode-normalization = "0.1"
+zeroize = "1.8"
