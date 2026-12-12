@@ -3092,12 +3092,17 @@ impl ReactionLine {
 #[derive(Clone, Copy)]
 pub(crate) struct ReactionTarget<'a> {
     message: &'a ResolvedMessage,
+    viewer: &'a User,
     line: ReactionLine,
 }
 
 impl<'a> ReactionTarget<'a> {
     pub(crate) fn message(self) -> &'a ResolvedMessage {
         self.message
+    }
+
+    pub(crate) fn viewer(self) -> &'a User {
+        self.viewer
     }
 
     pub(super) fn line(self) -> ReactionLine {
@@ -3108,6 +3113,7 @@ impl<'a> ReactionTarget<'a> {
 /// The decision that the viewer may add a reaction now, with the DM write decision for a DM.
 pub struct ReactRight<'a> {
     target: ReactionTarget<'a>,
+    automation: Option<User>,
     _on: switches::On<'a, rchat_settings::features::Reactions>,
     dm: Option<DmWrite>,
 }
@@ -3115,6 +3121,29 @@ pub struct ReactRight<'a> {
 impl<'a> ReactRight<'a> {
     pub(crate) fn target(&self) -> ReactionTarget<'a> {
         self.target
+    }
+
+    pub(crate) fn actor(&self) -> &User {
+        self.automation.as_ref().unwrap_or(self.target.viewer)
+    }
+
+    /// Only the running automation can supply its identity, on a post in its own
+    /// server and through the member whose access was resolved for this message.
+    pub(super) fn for_run(mut self, run: &crate::automations::exec::Run<'_>) -> Result<Self, ApiError> {
+        if !self.target.line.post()
+            || self.target.message.scope.server() != Some(run.server)
+            || self.target.viewer.username != run.acts.owner()
+        {
+            return Err(not_found());
+        }
+        self.automation = Some(User::stand_in(
+            crate::automations::author_key(run.acts.id()),
+            run.acts.name().to_owned(),
+            "!automation",
+            crate::db::AvatarKind::Identicon,
+            None,
+        ));
+        Ok(self)
     }
 
     pub fn dm(&self) -> Option<&DmWrite> {
@@ -3603,6 +3632,10 @@ impl ResolvedMessage {
     /// author of a post, even when the line names an account.
     pub(super) fn reaction_target(&self) -> Result<ReactionTarget<'_>, ApiError> {
         let message = self.plain()?;
+        let viewer = self.user.as_ref().ok_or_else(not_found)?;
+        if self.channel.is_some() == self.scope.dm_id().is_some() {
+            return Err(not_found());
+        }
         let kind = match self.scope.kind() {
             "user" | "poll" => ReactionKind::Post,
             "pin" | "storage" => ReactionKind::System,
@@ -3612,6 +3645,7 @@ impl ResolvedMessage {
         };
         Ok(ReactionTarget {
             message,
+            viewer,
             line: ReactionLine {
                 created_at: self.created_at,
                 kind,
@@ -3629,6 +3663,7 @@ impl ResolvedMessage {
         let dm = self.react_gate(db).await?;
         Ok(ReactRight {
             target,
+            automation: None,
             _on: switches.on()?,
             dm,
         })

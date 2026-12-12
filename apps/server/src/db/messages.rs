@@ -139,43 +139,67 @@ pub(crate) async fn lock(
     Ok(())
 }
 
-/// Adds `username`'s reaction with `emoji` unless the message already has `max` other emojis.
-/// `false` when nothing was added.
+/// What an addition did while the message was locked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reacted {
+    Added,
+    Already,
+    Full,
+}
+
+/// A deleted message yields None. Decide whether a no-op was a retry or a full
+/// message before another writer can remove the reaction.
 pub(crate) async fn react(
+    db: &Db,
     conn: &mut sqlx::AnyConnection,
     right: &ReactRight<'_>,
-    username: &str,
     emoji: &str,
     at: i64,
     max: i64,
-) -> sqlx::Result<bool> {
-    Ok(sqlx::query(
-        "INSERT INTO reactions(message_id, username, emoji, created_at) SELECT $1, $2, $3, $4 WHERE (SELECT COUNT(DISTINCT r.emoji) FROM reactions r WHERE r.message_id = $1) < $5 OR EXISTS(SELECT 1 FROM reactions r WHERE r.message_id = $1 AND r.emoji = $3) ON CONFLICT DO NOTHING",
+) -> sqlx::Result<Option<Reacted>> {
+    let message = right.target().message().key();
+    let actor = &right.actor().username;
+    lock(db, conn, message).await?;
+    let added = sqlx::query(
+        "INSERT INTO reactions(message_id, username, emoji, created_at) SELECT m.id, $2, $3, $4 FROM messages m WHERE m.id = $1 AND ((SELECT COUNT(DISTINCT r.emoji) FROM reactions r WHERE r.message_id = $1) < $5 OR EXISTS(SELECT 1 FROM reactions r WHERE r.message_id = $1 AND r.emoji = $3)) ON CONFLICT DO NOTHING",
     )
-    .bind(right.target().message().key())
-    .bind(username)
+    .bind(message)
+    .bind(actor)
     .bind(emoji)
     .bind(at)
     .bind(max)
     .execute(&mut *conn)
     .await?
-    .rows_affected()
-        > 0)
+    .rows_affected();
+    if added > 0 {
+        return Ok(Some(Reacted::Added));
+    }
+    let existing: Option<i64> = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM reactions WHERE message_id = $1 AND username = $2 AND emoji = $3) FROM messages WHERE id = $1",
+    )
+    .bind(message)
+    .bind(actor)
+    .bind(emoji)
+    .fetch_optional(conn)
+    .await?;
+    Ok(existing.map(|n| if n == 0 { Reacted::Full } else { Reacted::Already }))
 }
 
-/// Takes back `username`'s reaction with `emoji`. `false` when there was none.
+/// Take back only the viewer's reaction. False when there was none.
 pub(crate) async fn unreact(
+    db: &Db,
     conn: &mut sqlx::AnyConnection,
     target: ReactionTarget<'_>,
-    username: &str,
     emoji: &str,
 ) -> sqlx::Result<bool> {
+    let message = target.message().key();
+    lock(db, conn, message).await?;
     Ok(
         sqlx::query("DELETE FROM reactions WHERE message_id = $1 AND username = $2 AND emoji = $3")
-            .bind(target.message().key())
-            .bind(username)
+            .bind(message)
+            .bind(&target.viewer().username)
             .bind(emoji)
-            .execute(&mut *conn)
+            .execute(conn)
             .await?
             .rows_affected()
             > 0,

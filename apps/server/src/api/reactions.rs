@@ -15,6 +15,7 @@ use crate::api::{
     placeholders, require_guest_ok, user_from, user_refs,
 };
 use crate::db::messages as store;
+pub(crate) use crate::db::messages::Reacted;
 use crate::db::{Db, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -95,16 +96,24 @@ pub(crate) async fn attach_reactions(
     Ok(())
 }
 
+enum Change<'a, 'm> {
+    Added(&'a ReactRight<'m>),
+    Removed(ReactionTarget<'m>),
+}
+
 /// Record only a change that took effect. Counts and automation triggers share the transaction
 /// with the write. The caller broadcasts the event after commit.
 async fn reaction_event(
     state: &AppState,
     conn: &mut sqlx::AnyConnection,
-    target: ReactionTarget<'_>,
+    change: Change<'_, '_>,
     emoji: &str,
-    username: &str,
-    added: bool,
 ) -> sqlx::Result<WsEvent> {
+    let (target, actor, added) = match change {
+        Change::Added(right) => (right.target(), right.actor(), true),
+        Change::Removed(target) => (target, target.viewer(), false),
+    };
+    let username = &actor.username;
     let scope = target.message().scope();
     let line = target.line();
     let count = store::emoji_count(conn, target.message().key(), emoji).await?;
@@ -158,7 +167,8 @@ async fn reaction_event(
     })
 }
 
-async fn ping_author(state: &AppState, right: &ReactRight<'_>, actor: &User, emoji: &str) {
+async fn ping_author(state: &AppState, right: &ReactRight<'_>, emoji: &str) {
+    let actor = right.actor();
     let target = right.target();
     if !target.line().post() || target.message().scope().author() == actor.username {
         return;
@@ -211,7 +221,12 @@ async fn ping_author(state: &AppState, right: &ReactRight<'_>, actor: &User, emo
 
 /// Retracts the author's unseen ping for a removed reaction: it stops counting, and the kept
 /// row stops the same reaction from pinging again when it is re-added.
-async fn unping_author(state: &AppState, message_id: i64, actor: &str, emoji: &str) {
+async fn unping_author(state: &AppState, target: ReactionTarget<'_>, emoji: &str) {
+    if !target.line().post() {
+        return;
+    }
+    let message_id = target.message().scope().id();
+    let actor = &target.viewer().username;
     let res = sqlx::query(
         "UPDATE pings SET seen = $4 WHERE kind = 'reaction' AND message_id = $1 AND actor = $2 AND emoji = $3 AND seen = 0 RETURNING username, scope",
     )
@@ -256,7 +271,7 @@ pub(crate) async fn add_reaction(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let emoji = check_emoji(&emoji)?;
-    match react_as(&state, &user, &user, id, emoji).await? {
+    match react_as(&state, &user, None, id, emoji).await? {
         Reacted::Added | Reacted::Already => Ok(ok()),
         Reacted::Full => Err(ApiError::limit(
             StatusCode::BAD_REQUEST,
@@ -266,55 +281,34 @@ pub(crate) async fn add_reaction(
     }
 }
 
-/// What came of a reaction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Reacted {
-    Added,
-    /// It was there already.
-    Already,
-    /// The message carries `REACTIONS_MAX` other emojis.
-    Full,
-}
-
-/// Adds the reaction `emoji` of `actor` to message `id`, through the access of `user`: the
-/// member themselves, or the owner of the automation that reacts as itself (`actor`).
-/// Announces it and pings the author of a post.
+/// A member reacting in person or through their running automation.
 pub(crate) async fn react_as(
     state: &AppState,
     user: &User,
-    actor: &User,
+    run: Option<&crate::automations::exec::Run<'_>>,
     id: i64,
     emoji: &str,
 ) -> Result<Reacted, ApiError> {
     let resolved = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
     let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
     let right = resolved.react_right(&state.db, &switches).await?;
-    if actor.username != user.username && !right.target().line().post() {
-        return Err(crate::api::access::not_found());
-    }
+    let right = match run {
+        None => right,
+        Some(run) => right.for_run(run)?,
+    };
     let mut tx = state.db.begin().await?;
-    store::lock(&state.db, &mut tx, resolved.key()).await?;
-    let added = store::react(
-        &mut tx,
-        &right,
-        &actor.username,
-        emoji,
-        now_ms(),
-        REACTIONS_MAX,
-    )
-    .await?;
-    if !added {
+    let result = store::react(&state.db, &mut tx, &right, emoji, now_ms(), REACTIONS_MAX)
+        .await?
+        .ok_or_else(crate::api::access::not_found)?;
+    if result != Reacted::Added {
         tx.commit().await?;
-        return match reaction_exists(&state.db, id, &actor.username, emoji).await? {
-            true => Ok(Reacted::Already),
-            false => Ok(Reacted::Full),
-        };
+        return Ok(result);
     }
-    let event = reaction_event(state, &mut tx, right.target(), emoji, &actor.username, true).await?;
+    let event = reaction_event(state, &mut tx, Change::Added(&right), emoji).await?;
     tx.commit().await?;
     state.hub.broadcast(event);
-    ping_author(state, &right, actor, emoji).await;
-    Ok(Reacted::Added)
+    ping_author(state, &right, emoji).await;
+    Ok(result)
 }
 
 /// Remove a reaction
@@ -336,17 +330,14 @@ pub(crate) async fn remove_reaction(
     let resolved = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
     let target = resolved.reaction_target()?;
     let mut tx = state.db.begin().await?;
-    store::lock(&state.db, &mut tx, resolved.key()).await?;
-    if !store::unreact(&mut tx, target, &user.username, emoji).await? {
+    if !store::unreact(&state.db, &mut tx, target, emoji).await? {
         tx.commit().await?;
         return Ok(ok());
     }
-    let event = reaction_event(&state, &mut tx, target, emoji, &user.username, false).await?;
+    let event = reaction_event(&state, &mut tx, Change::Removed(target), emoji).await?;
     tx.commit().await?;
     state.hub.broadcast(event);
-    if target.line().post() {
-        unping_author(&state, id, &user.username, emoji).await;
-    }
+    unping_author(&state, target, emoji).await;
     Ok(ok())
 }
 
@@ -389,24 +380,6 @@ pub(crate) async fn list_reactors(
         .collect::<Result<Vec<_>, _>>()?;
     let refs = user_refs(db, &names).await;
     Ok(Json(names.iter().map(|n| user_from(&refs, n)).collect()))
-}
-
-/// Whether `username`'s reaction with `emoji` on `message_id` is stored.
-pub(crate) async fn reaction_exists(
-    db: &Db,
-    message_id: i64,
-    username: &str,
-    emoji: &str,
-) -> sqlx::Result<bool> {
-    Ok(sqlx::query(
-        "SELECT 1 FROM reactions WHERE message_id = $1 AND username = $2 AND emoji = $3",
-    )
-    .bind(message_id)
-    .bind(username)
-    .bind(emoji)
-    .fetch_optional(db)
-    .await?
-    .is_some())
 }
 
 /// Whether `username`'s reaction with `emoji` on `message_id` is stored, and how many users
@@ -959,6 +932,41 @@ mod tests {
             status(react(&state, "bob", call, "👍").await),
             Some(StatusCode::BAD_REQUEST)
         );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn writes_are_bound_to_the_viewer_and_one_conversation() {
+        let (state, path, cid) = world("reaction_target").await;
+        let db = &state.db;
+        let id = post(db, Some(cid), None, None, "alice").await;
+        let guest = resolve_message(db, id, None, &Proof::none()).await.unwrap();
+        assert!(guest.reaction_target().is_err());
+        let alice = mem_user("alice", false);
+        let orphan = post(db, None, None, None, "alice").await;
+        let isolated = resolve_message(db, orphan, Some(&alice), &Proof::none()).await.unwrap();
+        assert!(isolated.reaction_target().is_err());
+        let dm = id_of(
+            db,
+            "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob') RETURNING id",
+        )
+        .await;
+        let mixed = post(db, Some(cid), Some(dm), None, "alice").await;
+        assert_eq!(status(react(&state, "bob", mixed, "👍").await), Some(StatusCode::NOT_FOUND));
+        react(&state, "bob", id, "👍").await.unwrap();
+        unreact(&state, "alice", id, "👍").await.unwrap();
+        assert_eq!(reactors(&state, Some("alice"), id, "👍").await.unwrap(), ["bob"]);
+        let resolved = resolve_message(db, id, Some(&alice), &Proof::none()).await.unwrap();
+        let switches = resolved.switches(&crate::api::Settings::cached(db).await);
+        let right = resolved.react_right(db, &switches).await.unwrap();
+        exec(db, &format!("DELETE FROM messages WHERE id = {id}")).await;
+        let mut tx = db.begin().await.unwrap();
+        assert_eq!(
+            store::react(db, &mut tx, &right, "👍", now_ms(), REACTIONS_MAX).await.unwrap(),
+            None,
+            "deleted after resolution"
+        );
+        tx.commit().await.unwrap();
         done(state, path).await;
     }
 

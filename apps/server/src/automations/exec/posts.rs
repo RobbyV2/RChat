@@ -557,19 +557,12 @@ async fn react(run: &Run<'_>, emojis: &[String]) -> Result<Acted, ApiError> {
     let Some(owner) = owner(run).await? else {
         return Ok(Acted::Skipped(Skip::Gone));
     };
-    let actor = User::stand_in(
-        author_key(run.acts.id()),
-        run.acts.name().to_string(),
-        "!automation",
-        AvatarKind::Identicon,
-        None,
-    );
     let mut added = 0;
     for emoji in emojis.iter().take(REACTIONS_MAX) {
         let Some(emoji) = crate::api::reactions::canonical_emoji(emoji) else {
             continue;
         };
-        match crate::api::reactions::react_as(run.state, &owner, &actor, id, emoji).await {
+        match crate::api::reactions::react_as(run.state, &owner, Some(run), id, emoji).await {
             Ok(crate::api::reactions::Reacted::Added) => added += 1,
             Ok(crate::api::reactions::Reacted::Already | crate::api::reactions::Reacted::Full) => {}
             Err(e) => return refused(e),
