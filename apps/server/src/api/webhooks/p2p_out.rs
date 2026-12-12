@@ -301,6 +301,8 @@ pub(crate) async fn list_out_hooks(
 /// and a new secret, and its waiting deliveries are dropped. Only while the instance allows
 /// outgoing webhooks. At most `P2P_OUT_HOOKS_PER_ACCOUNT` per account. Returns the signing
 /// secret once. Answers 404 while `p2p` is off. Strict rate-limit bucket.
+/// Webhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)
+/// an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.
 #[utoipa::path(post, path = "/api/v1/p2p/out_hooks", tag = "Webhooks", request_body = NewP2pOut, responses((status = 200, description = "The webhook with its secret", body = P2pOutSecret), (status = 400, description = "`Invalid identity key`, `Invalid room` or `Invalid webhook id`, invalid events or URL (`URL must use https`, `Address not allowed`, `Port not allowed`), or past the webhooks an account may keep (reason `limit`)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`Outgoing webhooks are turned off on this instance`", body = ApiErrorBody), (status = 404, description = "`Not found`: the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn create_out_hook(
     State(state): State<AppState>,
@@ -326,8 +328,8 @@ pub(crate) async fn create_out_hook(
         return Err(ApiError::invalid("Invalid webhook id", "hook"));
     }
     let events = check_events(&events)?;
-    let url = check_url(&url).await?;
     rare::take(&state, Rare::Webhook, Some(&user))?;
+    let url = check_url(&url).await?;
     let secret = new_secret();
     let sealer = Sealer::of(db).await?;
     let stored = match sealer.seals() {
@@ -412,6 +414,8 @@ pub(crate) async fn update_out_hook(
 /// Makes a new signing secret for your webhook `id`, returned once; deliveries are signed with
 /// it from now on. Someone else's webhook and one that does not exist get the same 404. Strict
 /// rate-limit bucket.
+/// Webhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)
+/// an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.
 #[utoipa::path(post, path = "/api/v1/p2p/out_hooks/{id}/secret", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "The webhook with its new secret", body = P2pOutSecret), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn reset_out_secret(
     State(state): State<AppState>,
@@ -532,6 +536,8 @@ async fn queue(
 /// Queues a `ping` event to your webhook `id` right away, to check the URL and the signature.
 /// Only while the instance allows outgoing webhooks and the webhook is on. Someone else's
 /// webhook and one that does not exist get the same 404. Strict rate-limit bucket.
+/// Webhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)
+/// an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.
 #[utoipa::path(post, path = "/api/v1/p2p/out_hooks/{id}/test", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "Queued", body = OkResp), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`Outgoing webhooks are turned off on this instance`, or `This webhook is off`", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn test_out_hook(
     State(state): State<AppState>,

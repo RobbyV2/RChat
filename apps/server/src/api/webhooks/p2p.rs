@@ -196,6 +196,8 @@ pub(crate) async fn list_hooks(
 /// dropped. The room's own records name the device identity that signs its posts; this instance
 /// only keeps the URL and the posts that wait. At most `P2P_HOOKS_PER_ACCOUNT` per account.
 /// Answers 404 while `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.
+/// Webhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)
+/// an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.
 #[utoipa::path(post, path = "/api/v1/p2p/hooks", tag = "Webhooks", request_body = NewP2pHook, responses((status = 200, description = "The webhook with its token", body = P2pHookSecret), (status = 400, description = "`Invalid identity key`, `Invalid room` or `Invalid webhook id`, or past the webhooks an account may keep (reason `limit`)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the `p2p` or `incoming_webhooks` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn create_hook(
     State(state): State<AppState>,
@@ -266,6 +268,8 @@ pub(crate) async fn create_hook(
 /// Makes a new URL for your webhook `id`: the old one stops working right away. Posts that
 /// already wait stay. Someone else's webhook and one that does not exist get the same 404, as
 /// while `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.
+/// Webhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)
+/// an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.
 #[utoipa::path(post, path = "/api/v1/p2p/hooks/{id}/token", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "The webhook with its new token", body = P2pHookSecret), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` or `incoming_webhooks` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn reset_hook_token(
     State(state): State<AppState>,

@@ -11356,7 +11356,7 @@
           "Instance"
         ],
         "summary": "Prove your identity to another instance",
-        "description": "Signs a short-lived JWT (300 seconds) stating that the caller is `username@host` on this\ninstance, for the audience named in `aud`. The audience verifies it with the keys at\n`/.well-known/jwks.json` of the issuer. Requires a bearer token; guests can't call it. No\nside effects. General rate-limit bucket.",
+        "description": "Signs a short-lived JWT (300 seconds) stating that the caller is `username@host` on this\ninstance, for the audience named in `aud`. The audience verifies it with the keys at\n`/.well-known/jwks.json` of the issuer. Requires a bearer token; guests can't call it. No\nside effects. General rate-limit bucket.\nAssertions are rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and\n`RARE_REQUESTS_PER_DAY` (100) a day per account by default.",
         "operationId": "assertion",
         "parameters": [
           {
@@ -11431,7 +11431,7 @@
             }
           },
           "429": {
-            "description": "Too many requests in the general bucket",
+            "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the general bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -20926,7 +20926,7 @@
           "Webhooks"
         ],
         "summary": "Make a webhook for a P2P room",
-        "description": "Makes the URL of the webhook `hook` of the room `room` for this account, or a new URL when\nthis account already keeps that webhook: the old URL stops working and its waiting posts are\ndropped. The room's own records name the device identity that signs its posts; this instance\nonly keeps the URL and the posts that wait. At most `P2P_HOOKS_PER_ACCOUNT` per account.\nAnswers 404 while `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.",
+        "description": "Makes the URL of the webhook `hook` of the room `room` for this account, or a new URL when\nthis account already keeps that webhook: the old URL stops working and its waiting posts are\ndropped. The room's own records name the device identity that signs its posts; this instance\nonly keeps the URL and the posts that wait. At most `P2P_HOOKS_PER_ACCOUNT` per account.\nAnswers 404 while `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.\nWebhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)\nan hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.",
         "operationId": "create_hook",
         "parameters": [
           {
@@ -21327,7 +21327,7 @@
           "Webhooks"
         ],
         "summary": "Reset the token of a P2P room's webhook",
-        "description": "Makes a new URL for your webhook `id`: the old one stops working right away. Posts that\nalready wait stay. Someone else's webhook and one that does not exist get the same 404, as\nwhile `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.",
+        "description": "Makes a new URL for your webhook `id`: the old one stops working right away. Posts that\nalready wait stay. Someone else's webhook and one that does not exist get the same 404, as\nwhile `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.\nWebhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)\nan hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.",
         "operationId": "reset_hook_token",
         "parameters": [
           {
@@ -22019,7 +22019,7 @@
           "Webhooks"
         ],
         "summary": "Make an outgoing webhook for a P2P room",
-        "description": "The instance will POST the events a device of yours hands over for the webhook `hook` of the\nroom `room` to the URL, signed and retried like a server's outgoing webhook, with the room id\nas `server`. When this account already keeps that webhook, it gets the new URL and events\nand a new secret, and its waiting deliveries are dropped. Only while the instance allows\noutgoing webhooks. At most `P2P_OUT_HOOKS_PER_ACCOUNT` per account. Returns the signing\nsecret once. Answers 404 while `p2p` is off. Strict rate-limit bucket.",
+        "description": "The instance will POST the events a device of yours hands over for the webhook `hook` of the\nroom `room` to the URL, signed and retried like a server's outgoing webhook, with the room id\nas `server`. When this account already keeps that webhook, it gets the new URL and events\nand a new secret, and its waiting deliveries are dropped. Only while the instance allows\noutgoing webhooks. At most `P2P_OUT_HOOKS_PER_ACCOUNT` per account. Returns the signing\nsecret once. Answers 404 while `p2p` is off. Strict rate-limit bucket.\nWebhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)\nan hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.",
         "operationId": "create_out_hook",
         "parameters": [
           {
@@ -22546,7 +22546,7 @@
           "Webhooks"
         ],
         "summary": "Reset the secret of a P2P room's outgoing webhook",
-        "description": "Makes a new signing secret for your webhook `id`, returned once; deliveries are signed with\nit from now on. Someone else's webhook and one that does not exist get the same 404. Strict\nrate-limit bucket.",
+        "description": "Makes a new signing secret for your webhook `id`, returned once; deliveries are signed with\nit from now on. Someone else's webhook and one that does not exist get the same 404. Strict\nrate-limit bucket.\nWebhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)\nan hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.",
         "operationId": "reset_out_secret",
         "parameters": [
           {
@@ -22649,7 +22649,7 @@
           "Webhooks"
         ],
         "summary": "Send a test event to a P2P room's outgoing webhook",
-        "description": "Queues a `ping` event to your webhook `id` right away, to check the URL and the signature.\nOnly while the instance allows outgoing webhooks and the webhook is on. Someone else's\nwebhook and one that does not exist get the same 404. Strict rate-limit bucket.",
+        "description": "Queues a `ping` event to your webhook `id` right away, to check the URL and the signature.\nOnly while the instance allows outgoing webhooks and the webhook is on. Someone else's\nwebhook and one that does not exist get the same 404. Strict rate-limit bucket.\nWebhook changes and tests share the account's limit of `RARE_REQUESTS_PER_HOUR` (20)\nan hour and `RARE_REQUESTS_PER_DAY` (100) a day by default.",
         "operationId": "test_out_hook",
         "parameters": [
           {
