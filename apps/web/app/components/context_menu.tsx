@@ -3,7 +3,7 @@
 import { COARSE_QUERY, useMedia } from '../lib/use_media'
 import { createPortal } from 'react-dom'
 import type { Cancel } from '../lib/clock'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   ReactNode,
   DragEvent as ReactDragEvent,
@@ -33,7 +33,10 @@ import { Inset, Row, Stack, Surface } from './layout'
 import { Overlay, Sheet } from './ui'
 import { time } from '../lib/platform/time'
 import { plays } from '../lib/motion/play'
-import { originAt } from '../lib/motion/origin'
+import { choiceIndex } from '../lib/choice_keys'
+import { layerAbove, tabStops } from '../lib/layer_focus'
+import { menuMatch, placeMenu, type MenuPlace, type MenuTyping } from '../lib/menu_navigation'
+import { useLayerFocus } from './layer_focus'
 
 let press = idlePress
 let owner: HTMLElement | null = null
@@ -240,8 +243,18 @@ export function longPress(open: (x: number, y: number) => void, drag?: DragSpec)
       if (!claim(e)) return
       e.preventDefault()
       nativeOwner = e.currentTarget
-      drive({ kind: 'native', x: e.clientX, y: e.clientY, now: time().now() }, open)
-      nativeOwner = null
+      let { clientX: x, clientY: y } = e
+      // Some browsers send a menu key or Shift+F10 at the window origin.
+      if (x === 0 && y === 0 && e.button === 0) {
+        const rect = e.currentTarget.getBoundingClientRect()
+        x = getComputedStyle(e.currentTarget).direction === 'rtl' ? rect.right : rect.left
+        y = rect.bottom
+      }
+      try {
+        drive({ kind: 'native', x, y, now: time().now() }, open)
+      } finally {
+        nativeOwner = null
+      }
     },
   }
   if (!drag) return props
@@ -275,10 +288,8 @@ interface Level {
   items: MenuItem[]
   label: string
   from: number
-  place: Place
+  place: MenuPlace
 }
-
-type Place = { x: number; y: number } | { beside: DOMRect }
 
 const menuIds = new WeakMap<object, number>()
 let menuSeq = 0
@@ -292,16 +303,15 @@ const menuId = (menu: object) => {
   return id
 }
 
-const ITEM = '[data-menu-item]'
-
 const itemsOf = (root: HTMLElement | null, level: number) =>
-  Array.from(root?.querySelectorAll<HTMLElement>(`[data-menu-level="${level}"] ${ITEM}`) ?? [])
+  Array.from(root?.querySelectorAll<HTMLElement>(`[data-menu-item][data-level="${level}"]`) ?? [])
 
 const roleOf = (it: MenuItem) =>
   it.checked === undefined ? 'menuitem' : it.radio ? 'menuitemradio' : 'menuitemcheckbox'
 
 function Indicator({ it, size }: { it: MenuItem; size: number }) {
-  if (it.submenu) return <ChevronRight size={size} aria-hidden className="shrink-0 opacity-80" />
+  if (it.submenu?.length)
+    return <ChevronRight size={size} aria-hidden className="shrink-0 text-on-surface-variant rtl:rotate-180" />
   if (it.checked !== undefined && it.radio)
     return (
       <span
@@ -326,61 +336,77 @@ function Indicator({ it, size }: { it: MenuItem; size: number }) {
         {it.checked && <Check size={size - 6} strokeWidth={3} />}
       </span>
     )
-  return it.icon ? <it.icon size={size} aria-hidden className="shrink-0 opacity-80" /> : null
+  return null
 }
 
 function MenuRow({
+  rowId,
   it,
   level,
   index,
   open,
   coarse,
-  swatches,
+  leading,
+  controls,
   onEnter,
   onPick,
 }: {
+  rowId: string
   it: MenuItem
   level: number
   index: number
   open: boolean
   coarse: boolean
-  // Some row of this menu has a color dot: the others leave its room, so labels line up.
-  swatches: boolean
+  // Reserve a single column for icons and swatches if any row needs it.
+  leading: boolean
+  controls?: string
   onEnter?: (el: HTMLElement) => void
   onPick: (el: HTMLElement, keyboard: boolean) => void
 }) {
   const size = coarse ? 20 : 16
+  const id = useId()
+  const hasSub = !!it.submenu?.length
+  const hint = !coarse && it.hint
   return (
     <ListRow
+      id={rowId}
       role={roleOf(it)}
       aria-checked={it.checked}
-      aria-haspopup={it.submenu ? 'menu' : undefined}
-      aria-expanded={it.submenu ? open : undefined}
+      aria-haspopup={hasSub ? 'menu' : undefined}
+      aria-expanded={hasSub ? open : undefined}
+      aria-controls={open ? controls : undefined}
+      aria-describedby={hint ? id : undefined}
+      tabIndex={index === 0 ? 0 : -1}
       aria-disabled={it.disabled || undefined}
       data-menu-item=""
       data-menu-index={index}
-      onMouseEnter={onEnter ? e => onEnter(e.currentTarget) : undefined}
+      onPointerEnter={onEnter ? e => {
+        if (e.pointerType !== 'touch') onEnter(e.currentTarget)
+      } : undefined}
       onClick={e => onPick(e.currentTarget, e.detail === 0)}
       data-level={level}
       variant={coarse ? 'menu-touch' : 'menu'}
+      wrap
       tone={it.danger ? 'danger' : 'plain'}
       leading={
         it.swatch ? (
           <span
             aria-hidden
             data-swatch={it.swatch}
-            style={{ background: it.swatch, width: size, height: size }}
+            style={{ backgroundColor: it.swatch, width: size, height: size }}
             className="shrink-0 rounded-full edge-outline-variant"
           />
+        ) : it.icon ? (
+          <it.icon size={size} aria-hidden className="shrink-0" />
         ) : (
-          swatches && <span aria-hidden className="shrink-0" style={{ width: size }} />
+          leading && <span aria-hidden className="shrink-0" style={{ width: size }} />
         )
       }
       label={it.label}
       description={
         it.subtitle && (
           <span
-            className={`block ${it.wrap ? `text-pretty ${coarse ? '' : 'max-w-64'}` : 'truncate'} ${coarse ? 'text-sm' : ''}`}
+            className={`block ${coarse ? 'text-sm text-pretty' : it.wrap ? 'max-w-64 text-pretty' : 'truncate'}`}
           >
             {it.subtitle}
           </span>
@@ -388,9 +414,14 @@ function MenuRow({
       }
       trailing={
         <>
-          {it.hint && !coarse && (
-            <kbd data-key-hint="" className="shrink-0 font-mono text-xs text-on-surface-variant">
-              {it.hint}
+          {hint && (
+            <kbd
+              id={id}
+              aria-hidden
+              data-key-hint=""
+              className="max-w-1/3 truncate font-mono text-xs text-on-surface-variant"
+            >
+              {hint}
             </kbd>
           )}
           <Indicator it={it} size={size} />
@@ -401,63 +432,68 @@ function MenuRow({
 }
 
 function Panel({
+  id,
+  labelledBy,
   place,
   level,
   header,
   children,
+  onEnter,
+  onScroll,
 }: {
-  place: Place
+  id: string
+  labelledBy?: string
+  place: MenuPlace
   level: number
   header?: ReactNode
   children: ReactNode
+  onEnter: () => void
+  onScroll: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-
-  // Placed before paint (and before the menu moves focus into it), clamped to the window.
+  // Placement is relative to the usable app area. A late header or font load can
+  // change both size and the side of a flyout after the first paint.
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el) return
-    const w = el.offsetWidth
-    const h = el.offsetHeight
-    const maxX = window.innerWidth - w - 8
-    const maxY = window.innerHeight - h - 8
-    if ('beside' in place) {
-      const r = place.beside
-      const right = r.right + 2
-      const left = right <= maxX ? right : Math.max(4, r.left - w - 2)
-      const top = Math.max(4, Math.min(r.top - 8, maxY))
-      el.style.left = `${left}px`
-      el.style.top = `${top}px`
-      el.style.transformOrigin = originAt(
-        { x: right <= maxX ? r.right : r.left, y: r.top + r.height / 2 },
-        { left, top, width: w, height: h }
+    const parent = el?.parentElement
+    if (!el || !parent) return
+    const position = () => {
+      const { left, top, transformOrigin } = placeMenu(
+        place,
+        { width: el.offsetWidth, height: el.offsetHeight },
+        parent.getBoundingClientRect(),
+        getComputedStyle(el).direction === 'rtl'
       )
-    } else {
-      const left = Math.max(4, Math.min(place.x, maxX))
-      const top = Math.max(4, Math.min(place.y, maxY))
       el.style.left = `${left}px`
       el.style.top = `${top}px`
-      el.style.transformOrigin = originAt(place, { left, top, width: w, height: h })
+      el.style.transformOrigin = transformOrigin
     }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(el)
+    observer.observe(parent)
+    return () => observer.disconnect()
   }, [place])
 
   return (
     <div
       ref={plays('menu', ref)}
       role="menu"
+      id={id}
+      aria-label={labelledBy ? undefined : 'Actions'}
+      aria-labelledby={labelledBy}
       data-menu-level={level}
-      className="fixed max-h-screen-inset min-w-44 overflow-y-auto rounded-xl bg-surface-container-high shadow-elevation-2"
-      onMouseDown={e => e.stopPropagation()}
+      className="app-menu absolute w-max overflow-y-auto overscroll-contain rounded-xl bg-surface-container-high text-on-surface shadow-elevation-2 edge-outline-variant"
+      onPointerEnter={onEnter}
+      onScroll={onScroll}
     >
-      <Inset pad="sm" inset="bar">
-        <Stack gap="2xs">
-          {header && (
-            <Surface pad="sm" inset="bar" tone="plain" radius="none" border="bottom">
-              {header}
-            </Surface>
-          )}
-          <Stack gap="none">{children}</Stack>
-        </Stack>
+      <Inset pad="xs">
+        {header && (
+          <Surface pad="sm" inset="bar" tone="plain" radius="none" border="bottom">
+            {header}
+          </Surface>
+        )}
+        <Stack gap="none">{children}</Stack>
       </Inset>
     </div>
   )
@@ -467,15 +503,25 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
   const close = useStore(s => s.closeContextMenu)
   const ref = useRef<HTMLDivElement>(null)
   const [stack, setStack] = useState<Level[]>([])
-  const focusNext = useRef<{ level: number; index: number } | null>(null)
-  const root = useMemo<Place>(() => ({ x: menu.x, y: menu.y }), [menu.x, menu.y])
+  const id = useId()
+  const typing = useRef<MenuTyping | null>(null)
+  const hover = useRef<Cancel | null>(null)
+  const focusNext = useRef<{ level: number; index: number } | null>({ level: 0, index: 0 })
+  const root = useMemo<MenuPlace>(() => ({ x: menu.x, y: menu.y }), [menu.x, menu.y])
 
   const levels: MenuItem[][] = [menu.items, ...stack.map(l => l.items)]
+  const cancelHover = () => {
+    hover.current?.()
+    hover.current = null
+  }
+  useLayoutEffect(() => () => cancelHover(), [])
+  useLayerFocus(ref, { takeFocus: false, trap: false, avoidEditor: true })
 
   const openSub = (level: number, index: number, el: HTMLElement | null, focus: boolean) => {
     const it = levels[level]?.[index]
-    if (!it?.submenu) return
+    if (!it?.submenu?.length || it.disabled) return
     const sub = it.submenu
+    typing.current = null
     if (focus) focusNext.current = { level: level + 1, index: 0 }
     setStack(st => {
       const cur = st[level]
@@ -495,6 +541,8 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
   const back = () => {
     const top = stack[stack.length - 1]
     if (!top) return
+    cancelHover()
+    typing.current = null
     focusNext.current = { level: stack.length - 1, index: top.from }
     setStack(stack.slice(0, -1))
   }
@@ -503,71 +551,66 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
     const want = focusNext.current
     if (!want) return
     focusNext.current = null
-    itemsOf(ref.current, coarse ? 0 : want.level)[want.index]?.focus()
+    itemsOf(ref.current, want.level)[want.index]?.focus()
   })
 
-  // Focus goes back to the control that opened the menu when the menu closes with focus in it.
-  // A text field is left alone, so a phone keyboard doesn't pop up again.
-  useLayoutEffect(() => {
-    const opener = document.activeElement
-    const box = ref.current
-    return () => {
-      const now = document.activeElement
-      const lost = now === null || now === document.body || box?.contains(now) === true
-      if (!lost || !(opener instanceof HTMLElement) || opener === document.body) return
-      if (!opener.isConnected || opener.matches(EDITABLE)) return
-      opener.focus({ preventScroll: true })
-    }
-  }, [])
-
-  // Re-registered every render so the handler sees the current stack.
+  // Keep header controls reachable. Tab at the edge dismisses the menu and returns
+  // to the opener; arrows and type-ahead move through actions without running them.
   useEffect(() => {
-    const deepest = () => {
-      const active = document.activeElement
-      const box = active instanceof HTMLElement ? active.closest('[data-menu-level]') : null
-      return box && ref.current?.contains(box) ? Number(box.getAttribute('data-menu-level')) : null
-    }
     const onKey = (e: KeyboardEvent) => {
+      const panel = ref.current
+      if (!panel || layerAbove(panel) || e.defaultPrevented || e.isComposing) return
       const key = e.key
       if (key !== 'Escape' && e.target instanceof Element && e.target.closest(EDITABLE)) return
-      if (
-        !['Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)
-      )
-        return
-      e.preventDefault()
-      e.stopPropagation()
+      if (e.altKey || e.metaKey || e.ctrlKey) return
+      const active = document.activeElement
       const depth = stack.length
-      const at = deepest()
+      const owner = active?.closest<HTMLElement>('[data-menu-level]')
+      const level = coarse || !owner || !panel.contains(owner) ? depth : Number(owner.dataset.menuLevel)
+      const rows = itemsOf(panel, level)
+      const current = rows.findIndex(row => row === active)
+      const take = () => {
+        e.preventDefault()
+        e.stopPropagation()
+        cancelHover()
+        typing.current = null
+      }
       if (key === 'Escape') {
+        take()
         if (depth > 0) back()
         else close()
         return
       }
-      const level = coarse ? 0 : (at ?? depth)
-      const rows = itemsOf(ref.current, level)
-      const current = rows.findIndex(r => r === document.activeElement)
-      if (key === 'ArrowLeft') {
-        if (level > 0 || (coarse && depth > 0)) back()
+      if (key === 'Tab') {
+        take()
+        const stops = tabStops(panel)
+        const from = stops.findIndex(row => row === (current >= 0 ? rows[0] : active))
+        const to = from + (e.shiftKey ? -1 : 1)
+        if (from >= 0 && stops[to]) stops[to].focus()
+        else close()
         return
       }
-      if (key === 'ArrowRight') {
-        if (current >= 0) openSub(coarse ? depth : level, current, rows[current] ?? null, true)
+      const rtl = getComputedStyle(panel).direction === 'rtl'
+      if (key === (rtl ? 'ArrowRight' : 'ArrowLeft')) {
+        take()
+        if (depth > 0) back()
         return
       }
-      if (!rows.length) return
-      const n = rows.length
-      const next =
-        key === 'Home'
-          ? 0
-          : key === 'End'
-            ? n - 1
-            : current < 0
-              ? key === 'ArrowDown'
-                ? 0
-                : n - 1
-              : (current + (key === 'ArrowDown' ? 1 : -1) + n) % n
+      if (key === (rtl ? 'ArrowLeft' : 'ArrowRight')) {
+        take()
+        if (current >= 0) openSub(level, current, rows[current], true)
+        return
+      }
+      if (!rows.length || !levels[level]) return
+      const move = choiceIndex(key, current, rows.length, 'vertical')
+      const match = move === null ? menuMatch(levels[level], current, key, time().now(), typing.current) : null
+      const next = move ?? match?.index
+      if (next === undefined) return
+      take()
+      if (match) typing.current = match.typing
+      if (next < 0) return
       rows[next]?.focus()
-      if (!coarse && stack.length > level) setStack(st => st.slice(0, level))
+      if (!coarse && depth > level) setStack(st => st.slice(0, level))
     }
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('blur', close)
@@ -583,13 +626,50 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
   // row is gone.
   const pick = (level: number, index: number, el: HTMLElement, keyboard: boolean) => {
     const it = levels[level]?.[index]
+    cancelHover()
     if (!it || it.disabled) return
-    if (it.submenu) {
+    if (it.submenu?.length) {
       openSub(level, index, el, keyboard || coarse)
       return
     }
     close()
     it.action?.()
+  }
+
+  const trim = (level: number) => {
+    cancelHover()
+    if (stack.length > level) setStack(st => st.slice(0, level))
+  }
+
+  const rowsOf = (items: MenuItem[], level: number) => {
+    const leading = items.some(item => item.icon || item.swatch)
+    return items.map((it, index) => (
+      <MenuRow
+        key={`${level}:${index}`}
+        rowId={`${id}-${level}-item-${index}`}
+        it={it}
+        level={level}
+        index={index}
+        open={!coarse && stack[level]?.from === index}
+        controls={`${id}-${level + 1}`}
+        coarse={coarse}
+        leading={leading}
+        onEnter={coarse ? undefined : el => {
+          cancelHover()
+          if (stack[level]?.from === index) return
+          const show = () => {
+            if (!el.isConnected) return
+            if (!it.disabled && it.submenu?.length) openSub(level, index, el, false)
+            else trim(level)
+          }
+          // Crossing a neighboring row on the way into the open flyout should not
+          // make it disappear. The first submenu and all clicks still open at once.
+          if (stack.length > level) hover.current = time().after(140, show)
+          else show()
+        }}
+        onPick={(el, keyboard) => pick(level, index, el, keyboard)}
+      />
+    ))
   }
 
   if (coarse) {
@@ -609,7 +689,9 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
         }}
         onClose={close}
         ref={ref}
-        data-menu-level={0}
+        data-menu-level={depth}
+        aria-label={top ? undefined : 'Actions'}
+        aria-labelledby={top ? id : undefined}
         onClick={e => e.stopPropagation()}
         onContextMenu={e => {
           e.preventDefault()
@@ -620,7 +702,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
           <Surface pad="sm" inset="bar" tone="plain" radius="none" border="bottom">
             <Row gap="2xs">
               <IconButton icon={ChevronLeft} label="Back" size="lg" onClick={back} />
-              <span className="truncate text-base font-medium text-on-surface">{top.label}</span>
+              <span id={id} className="min-w-0 truncate text-base font-medium text-on-surface">{top.label}</span>
             </Row>
           </Surface>
         ) : (
@@ -630,18 +712,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
             </Surface>
           )
         )}
-        {items.map((it, i) => (
-          <MenuRow
-            key={`${depth}:${i}`}
-            it={it}
-            level={depth}
-            index={i}
-            open={false}
-            coarse
-            swatches={items.some(x => x.swatch)}
-            onPick={(el, keyboard) => pick(depth, i, el, keyboard)}
-          />
-        ))}
+        {rowsOf(items, depth)}
       </Sheet>
     )
   }
@@ -651,7 +722,6 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
       backdrop="clear"
       ref={ref}
       onClose={close}
-      onMouseDown={close}
       onContextMenu={e => {
         if (e.defaultPrevented) return
         e.preventDefault()
@@ -661,26 +731,15 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
       {levels.map((items, level) => (
         <Panel
           key={level === 0 ? 'root' : `${level}:${stack[level - 1]?.from}`}
+          id={`${id}-${level}`}
+          labelledBy={level === 0 ? undefined : `${id}-${level - 1}-item-${stack[level - 1].from}`}
           level={level}
-          place={level === 0 ? root : (stack[level - 1]?.place ?? root)}
+          place={level === 0 ? root : stack[level - 1].place}
           header={level === 0 ? menu.header : undefined}
+          onEnter={cancelHover}
+          onScroll={() => trim(level)}
         >
-          {items.map((it, i) => (
-            <MenuRow
-              key={i}
-              it={it}
-              level={level}
-              index={i}
-              open={stack[level]?.from === i}
-              coarse={false}
-              swatches={items.some(x => x.swatch)}
-              onEnter={el => {
-                if (it.submenu) openSub(level, i, el, false)
-                else if (stack.length > level) setStack(st => st.slice(0, level))
-              }}
-              onPick={(el, keyboard) => pick(level, i, el, keyboard)}
-            />
-          ))}
+          {rowsOf(items, level)}
         </Panel>
       ))}
     </Overlay>

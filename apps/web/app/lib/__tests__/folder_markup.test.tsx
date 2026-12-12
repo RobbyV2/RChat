@@ -137,7 +137,7 @@ describe('menu swatches', () => {
     const html = renderToStaticMarkup(<ContextMenu />)
     const [blue = '', plain = ''] = html.match(/<button[^>]*data-menu-item.*?<\/button>/g) ?? []
     expect(blue).toContain('data-swatch="#3b82d9"')
-    expect(blue).toContain('background:#3b82d9')
+    expect(blue).toContain('background-color:#3b82d9')
     expect(blue.indexOf('data-swatch')).toBeLessThan(blue.indexOf('Blue'))
     expect(blue).toContain('aria-checked="true"')
     expect(plain).toContain('Default')

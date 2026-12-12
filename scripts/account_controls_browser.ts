@@ -74,7 +74,18 @@ try {
         await menu.getByRole('menuitem', { name: 'Forward', exact: true }).count(),
         Number(forwarding)
       )
+      const rows = menu.locator('[data-menu-item]')
+      assert.equal(await menu.getAttribute('aria-label'), 'Actions')
+      await page.keyboard.press('End')
+      assert(await rows.last().evaluate(el => el === document.activeElement))
+      await page.keyboard.press('ArrowDown')
+      assert(await rows.first().evaluate(el => el === document.activeElement))
+      const target = replies ? 'Reply' : 'Forward'
+      await page.keyboard.type(target.toLowerCase())
+      assert(await menu.getByRole('menuitem', { name: target, exact: true })
+        .evaluate(el => el === document.activeElement))
       await page.keyboard.press('Escape')
+      await menu.waitFor({ state: 'hidden' })
     }
     for (const [reactions, pins] of [
       [false, true],

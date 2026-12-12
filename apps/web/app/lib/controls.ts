@@ -325,8 +325,8 @@ const ROW_TONE: Record<RowTone, string> = {
 const ROW_VARIANT: Record<RowVariant, string> = {
   plain: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER}`,
   card: 'min-h-11 gap-3 rounded-xl bg-surface-container px-3 py-2 text-sm hover-idle:bg-surface-container-highest',
-  menu: `gap-3 px-4 py-2 text-sm ${HOVER} expanded:bg-on-surface/8`,
-  'menu-touch': 'min-h-13 gap-3 px-6 py-3 text-base active:bg-on-surface/8',
+  menu: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER} expanded:bg-on-surface/8`,
+  'menu-touch': 'min-h-13 gap-3 px-4 py-3 text-base active:bg-on-surface/8',
 }
 
 // A row of a list or menu: leading icon, label, trailing slot. A `card` row sits on its own

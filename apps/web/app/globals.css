@@ -467,6 +467,14 @@ select:focus-visible {
   }
 }
 
+/* The menu is positioned against its app-area overlay. Reserve the same gutter on
+   every side even when the minimum readable width no longer fits. */
+.app-menu {
+  min-inline-size: min(11rem, calc(100% - 16px));
+  max-inline-size: min(24rem, calc(100% - 16px));
+  max-block-size: calc(100% - 16px);
+}
+
 /* Everything clickable shows the hand; disabled controls keep their own cursor. */
 @layer base {
   :where(

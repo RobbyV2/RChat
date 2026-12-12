@@ -1,4 +1,7 @@
-// Search over the rows of a settings page. No imports, so any page can use it.
+// Search over the rows of a settings page.
+import { fold } from './search_text'
+
+export { fold }
 
 export interface SearchRow {
   // The id of the section that shows the row.
@@ -24,9 +27,6 @@ export interface SearchHit {
   // Section, group and label, as the result shows them.
   trail: string[]
 }
-
-// Lowercase, without accents.
-export const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 const has = (text: string, words: string[]) => words.every(w => text.includes(w))
 
