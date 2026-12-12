@@ -7,6 +7,7 @@ publish = false
 description = "Supervision and access decisions for compiled-in RChat server plugins"
 
 [dependencies]
+rchat-app-engines = { path = "../app-engines" }
 rchat-server-api = { path = "../server-api" }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
 serde = { version = "1", features = ["derive"] }

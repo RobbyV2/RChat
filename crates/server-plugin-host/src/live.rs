@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rchat_app_engines::{Manifest, Origin};
 use rchat_server_api::{
     Ctx, Host, Kind, OnFail, Plugin, PluginKind, Point, Registrar, SafeBit, Seal,
 };
@@ -176,6 +177,7 @@ struct Health {
 
 pub struct Live {
     pub(crate) entries: Vec<Registered>,
+    pub(crate) engines: Vec<Manifest>,
     pub(crate) seal: &'static Seal,
     ctxs: HashMap<&'static str, Ctx>,
     pub(crate) events: HashMap<&'static str, crate::events::Events>,
@@ -215,6 +217,14 @@ pub fn valid_id(id: &str) -> bool {
             .any(|prefix| id.starts_with(prefix))
 }
 
+/// A table must have exactly one owner. Include ids retained by the schema
+/// registry even when a previous plugin is absent from the new build.
+pub fn overlaps(id: &str, other: &str) -> bool {
+    id != other
+        && (id.strip_prefix(other).is_some_and(|s| s.starts_with('_'))
+            || other.strip_prefix(id).is_some_and(|s| s.starts_with('_')))
+}
+
 impl Live {
     /// Runs each plugin's `register` in file order, with handlers on per-plugin runtimes.
     pub(crate) fn start(
@@ -229,6 +239,16 @@ impl Live {
         host: Arc<dyn Host>,
         run: Run,
     ) -> Result<Live, StartError> {
+        Self::start_set(plugins, host, run, &[], &[])
+    }
+
+    pub(crate) fn start_set(
+        plugins: &[(&'static str, &'static dyn Plugin)],
+        host: Arc<dyn Host>,
+        run: Run,
+        local_engines: &[&str],
+        stored_ids: &[&str],
+    ) -> Result<Live, StartError> {
         let seal = crate::host_seal();
         if plugins.len() > 128 {
             return Err(StartError::Register {
@@ -236,19 +256,29 @@ impl Live {
                 message: "Too many plugins in this build.".into(),
             });
         }
-        let mut entries = Vec::new();
-        let mut ctxs = HashMap::new();
-        let mut execs = HashMap::new();
-        let mut widens = HashMap::new();
-        for (order, (id, plugin)) in plugins.iter().enumerate() {
-            if !valid_id(id) || ctxs.contains_key(id) {
+        let mut ids = HashSet::new();
+        for &(id, _) in plugins {
+            if !valid_id(id) || !ids.insert(id) {
                 return Err(StartError::Register {
                     plugin: id,
                     message: "Invalid or duplicate plugin id.".into(),
                 });
             }
-            let mut r = Registrar::__new(seal, id);
-            let done = catch_unwind(AssertUnwindSafe(|| plugin.register(&mut r)));
+            if stored_ids.iter().any(|other| overlaps(id, other))
+                || ids.iter().any(|other| overlaps(id, other))
+            {
+                return Err(StartError::Register {
+                    plugin: id,
+                    message: "Two plugins have overlapping table prefixes.".into(),
+                });
+            }
+        }
+        let mut entries = Vec::new();
+        let mut engines = Vec::new();
+        let mut ctxs = HashMap::new();
+        let mut execs = HashMap::new();
+        let mut widens = HashMap::new();
+        for (order, (id, plugin)) in plugins.iter().enumerate() {
             let about = catch_unwind(AssertUnwindSafe(|| plugin.about()))
                 .map_err(|_| StartError::Panicked { plugin: id })?;
             let engine = about.kind == PluginKind::Engine;
@@ -258,12 +288,17 @@ impl Live {
                     message: "Use a printable name and description.".into(),
                 });
             }
-            match done {
+            let mut r = Registrar::__new(seal, id);
+            match catch_unwind(AssertUnwindSafe(|| plugin.register(&mut r))) {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => {
                     return Err(StartError::Register {
                         plugin: id,
-                        message: e.0,
+                        message: if plain(&e.0, 500) {
+                            e.0
+                        } else {
+                            "Registration failed.".into()
+                        },
                     });
                 }
                 Err(_) => return Err(StartError::Panicked { plugin: id }),
@@ -299,17 +334,41 @@ impl Live {
                     on_fail,
                     handler,
                 } = e;
-                let is_engine =
-                    point == rchat_server_api::points::apps::Engine1::ID && kind == Kind::Provide;
+                type Engine = rchat_server_api::points::apps::Engine1;
+                let is_engine = marker == std::any::TypeId::of::<Engine>()
+                    && point == Engine::ID
+                    && major == Engine::MAJOR
+                    && kind == Kind::Provide;
                 match (engine, is_engine) {
-                    (true, true) | (false, false) => {}
+                    (true, true) => {
+                        let source = if local_engines.contains(&plugin) {
+                            Origin::Operator
+                        } else {
+                            Origin::Upstream
+                        };
+                        let raw = handler.downcast_ref::<&'static str>().ok_or_else(|| {
+                            StartError::Engine {
+                                plugin,
+                                what: "invalid engine payload".into(),
+                            }
+                        })?;
+                        let manifest =
+                            Manifest::read(plugin, raw.as_bytes(), source).map_err(|error| {
+                                StartError::Engine {
+                                    plugin,
+                                    what: error.message().into(),
+                                }
+                            })?;
+                        engines.push(manifest);
+                    }
+                    (false, false) if point != Engine::ID && kind != Kind::Provide => {}
                     (true, false) => {
                         return Err(StartError::Engine {
                             plugin,
                             what: format!("it registered {point}@{major} {}", kind.name()),
                         });
                     }
-                    (false, true) => {
+                    (false, _) => {
                         return Err(StartError::Engine {
                             plugin,
                             what: "it provides apps.engine@1 without About::engine".into(),
@@ -387,6 +446,7 @@ impl Live {
             .any(|e| e.marker == std::any::TypeId::of::<rchat_server_api::points::gate::View1>());
         Ok(Live {
             entries,
+            engines,
             has_view,
             seal,
             events: ctxs
@@ -724,6 +784,7 @@ impl Live {
             let key = (e.plugin, e.point, e.kind);
             let label = format!("{}@{} {}", e.point, e.major, e.kind.name());
             match (calls.get(&key).copied().unwrap_or(0), e.kind) {
+                (_, Kind::Provide) => continue,
                 (0, _) => out.push(format!("{}: {label} never ran; add a Conformance::seed that reaches it", e.plugin)),
                 (_, Kind::Before | Kind::Narrow) if !acted.contains(&key) => out.push(format!(
                     "{}: {label} ran but never refused or narrowed; add a Conformance::seed where it does",

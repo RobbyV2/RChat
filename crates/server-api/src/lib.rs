@@ -18,7 +18,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-#[cfg(doc)]
+#[cfg(any(doc, doctest))]
 pub mod contracts;
 pub mod dto;
 #[cfg(any(feature = "lock", test))]
@@ -517,6 +517,12 @@ impl Entry {
     }
 }
 
+// Plugins can write generic helpers over Point, but registration requires a
+// marker declared in this crate. Repeating an ID cannot create a new handler.
+mod declared {
+    pub trait Marker {}
+}
+
 /// What a plugin's `register` gets.
 pub struct Registrar {
     plugin: &'static str,
@@ -588,7 +594,11 @@ impl Registrar {
         self.push::<points::apps::Engine1>(Kind::Provide, Box::new(manifest))
     }
 
-    fn push<P: Point>(&mut self, kind: Kind, handler: Box<dyn Any + Send + Sync>) -> Hook<'_> {
+    fn push<P: Point + declared::Marker>(
+        &mut self,
+        kind: Kind,
+        handler: Box<dyn Any + Send + Sync>,
+    ) -> Hook<'_> {
         let on_fail = match kind {
             Kind::Narrow => OnFail::Deny,
             Kind::Before
@@ -613,7 +623,7 @@ impl Registrar {
 
     pub fn before<P, F, Fut>(&mut self, f: F) -> Hook<'_>
     where
-        P: Before,
+        P: Before + declared::Marker,
         F: Fn(Ctx, P::Input) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Step<P::Input>> + Send + 'static,
     {
@@ -623,7 +633,7 @@ impl Registrar {
 
     pub fn around<P, F, Fut>(&mut self, f: F) -> Hook<'_>
     where
-        P: Around,
+        P: Around + declared::Marker,
         F: Fn(Ctx, P::Input, Next<P>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<Answer<P>, Refusal>> + Send + 'static,
     {
@@ -633,7 +643,7 @@ impl Registrar {
 
     pub fn replace<P, F, Fut>(&mut self, f: F) -> Hook<'_>
     where
-        P: Replace,
+        P: Replace + declared::Marker,
         F: Fn(Ctx, P::Input) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<P::Output, Refusal>> + Send + 'static,
     {
@@ -643,7 +653,7 @@ impl Registrar {
 
     pub fn after<P, F, Fut>(&mut self, f: F) -> Hook<'_>
     where
-        P: After,
+        P: After + declared::Marker,
         F: Fn(Ctx, P::Output) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = P::Output> + Send + 'static,
     {
@@ -657,7 +667,7 @@ impl Registrar {
 
     pub fn event<P, F, Fut>(&mut self, f: F) -> Hook<'_>
     where
-        P: Event,
+        P: Event + declared::Marker,
         P::Output: Sync,
         F: Fn(Ctx, Arc<P::Output>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
@@ -668,7 +678,7 @@ impl Registrar {
 
     pub fn narrow<P, F, Fut>(&mut self, f: F) -> Hook<'_>
     where
-        P: Narrow,
+        P: Narrow + declared::Marker,
         F: Fn(Ctx, NarrowAsk<P::Subject>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Vec<Narrowing>> + Send + 'static,
     {

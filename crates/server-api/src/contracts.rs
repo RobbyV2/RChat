@@ -120,3 +120,20 @@ pub fn unsafe_bit() {}
 /// }
 /// ```
 pub fn wrong_kind() {}
+
+/// ```compile_fail
+/// use rchat_server_api::{Before, Point, Registrar, Step};
+/// struct Impostor;
+/// impl Point for Impostor {
+///     const ID: &'static str = "message.create";
+///     const MAJOR: u32 = 1;
+///     const DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
+///     type Input = String;
+///     type Output = String;
+/// }
+/// impl Before for Impostor {}
+/// fn register(r: &mut Registrar) {
+///     r.before::<Impostor, _, _>(|_, body| async move { Step::Go(body) });
+/// }
+/// ```
+pub fn duplicate_marker() {}

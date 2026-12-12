@@ -9,6 +9,7 @@ pub mod access;
 mod catch;
 mod chain;
 pub mod cursor;
+pub mod engines;
 mod events;
 mod exec;
 pub mod live;
@@ -57,6 +58,25 @@ impl Authority {
         host: std::sync::Arc<dyn rchat_server_api::Host>,
     ) -> Result<std::sync::Arc<Live>, StartError> {
         Live::start(plugins, host).map(std::sync::Arc::new)
+    }
+
+    /// The operator's allowlist comes from the build configuration. A
+    /// manifest's own claim that its engine is local carries no authority.
+    pub fn start_configured(
+        &self,
+        plugins: &[(&'static str, &'static dyn rchat_server_api::Plugin)],
+        host: std::sync::Arc<dyn rchat_server_api::Host>,
+        local_engines: &[&str],
+        stored_ids: &[&str],
+    ) -> Result<std::sync::Arc<Live>, StartError> {
+        Live::start_set(
+            plugins,
+            host,
+            live::Run::Pools { workers: 2 },
+            local_engines,
+            stored_ids,
+        )
+        .map(std::sync::Arc::new)
     }
 }
 

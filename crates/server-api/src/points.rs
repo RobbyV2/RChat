@@ -6,12 +6,22 @@ use std::time::Duration;
 
 use crate::{After, Around, Before, Event, Narrow, NarrowAsk, Narrowing, Point};
 
+macro_rules! marker {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        pub struct $name;
+        impl crate::declared::Marker for $name {}
+    };
+}
+
 pub mod message {
     use super::*;
     use crate::{Deleted, MessageDraft, MessageDto};
 
-    /// message.create@1: a message about to be stored, after the gate and core validation.
-    pub struct Create1;
+    marker! {
+        /// message.create@1: a message about to be stored, after the gate and core validation.
+        Create1
+    }
 
     impl Point for Create1 {
         const ID: &'static str = "message.create";
@@ -36,9 +46,11 @@ pub mod message {
     impl Around for Create1 {}
     impl Event for Create1 {}
 
-    /// message.deleted@1: after a member's or an automation's delete commits. A site admin
-    /// acting through instance powers runs no point.
-    pub struct Deleted1;
+    marker! {
+        /// message.deleted@1: after a member's or an automation's delete commits. A site admin
+        /// acting through instance powers runs no point.
+        Deleted1
+    }
 
     impl Point for Deleted1 {
         const ID: &'static str = "message.deleted";
@@ -95,7 +107,9 @@ pub mod gate {
         }
     }
 
-    pub struct Send1;
+    marker! {
+        Send1
+    }
 
     impl Point for Send1 {
         const ID: &'static str = "gate.send";
@@ -108,7 +122,9 @@ pub mod gate {
         type Subject = SendSubject;
     }
 
-    pub struct Join1;
+    marker! {
+        Join1
+    }
 
     impl Point for Join1 {
         const ID: &'static str = "gate.join";
@@ -121,9 +137,11 @@ pub mod gate {
         type Subject = PlaceRef;
     }
 
-    /// gate.view@1: may a viewer see a server or channel the core gate allowed? Narrow only.
-    /// The deadline is per 50 subjects of a batch.
-    pub struct View1;
+    marker! {
+        /// gate.view@1: may a viewer see a server or channel the core gate allowed? Narrow only.
+        /// The deadline is per 50 subjects of a batch.
+        View1
+    }
 
     impl Point for View1 {
         const ID: &'static str = "gate.view";
@@ -141,8 +159,10 @@ pub mod reaction {
     use super::*;
     use crate::MessageDto;
 
-    /// reaction.add@1 accepts after and event handlers.
-    pub struct Add1;
+    marker! {
+        /// reaction.add@1 accepts after and event handlers.
+        Add1
+    }
 
     impl Point for Add1 {
         const ID: &'static str = "reaction.add";
@@ -165,9 +185,11 @@ pub mod http {
     use super::*;
     use crate::OpBody;
 
-    /// http.op@1 on the ungated operation `me` (GET /api/v1/me): after (2xx) and event. The
-    /// body is projected through the operation's documented schema before any handler.
-    pub struct Me1;
+    marker! {
+        /// http.op@1 on the ungated operation `me` (GET /api/v1/me): after (2xx) and event. The
+        /// body is projected through the operation's documented schema before any handler.
+        Me1
+    }
 
     impl Point for Me1 {
         const ID: &'static str = "http.op.me";
@@ -188,11 +210,13 @@ pub mod perms {
     use super::*;
     use crate::EffectivePerms;
 
-    /// perms.effective@1: after the gate computed a member's rights in a server they can see,
-    /// a handler may add capabilities from the safe list. Runs once per member and server, only
-    /// for members (never guests, outsiders, banned members, or a site admin's instance powers),
-    /// and only in servers whose owner turned the plugin on there.
-    pub struct Effective1;
+    marker! {
+        /// perms.effective@1: after the gate computed a member's rights in a server they can see,
+        /// a handler may add capabilities from the safe list. Runs once per member and server, only
+        /// for members (never guests, outsiders, banned members, or a site admin's instance powers),
+        /// and only in servers whose owner turned the plugin on there.
+        Effective1
+    }
 
     impl Point for Effective1 {
         const ID: &'static str = "perms.effective";
@@ -215,10 +239,12 @@ pub mod routes {
     use super::*;
     use crate::{Gated, PlaceRef, Replace};
 
-    /// routes@1: a plugin route under `/api/v1/servers/{server}/x/<id>/...`
-    /// that takes a channel. The host resolves it through the gate and the narrow chain and
-    /// hands the handler a `Gated` bound to this request; the handler answers the body.
-    pub struct Place1;
+    marker! {
+        /// routes@1: a plugin route under `/api/v1/servers/{server}/x/<id>/...`
+        /// that takes a channel. The host resolves it through the gate and the narrow chain and
+        /// hands the handler a `Gated` bound to this request; the handler answers the body.
+        Place1
+    }
 
     impl Point for Place1 {
         const ID: &'static str = "routes.place";
@@ -233,9 +259,11 @@ pub mod routes {
 pub mod apps {
     use super::*;
 
-    /// apps.engine@1: an Apps engine's manifest (its `engine.json`).
-    /// Provide only, through `Registrar::provide_engine`.
-    pub struct Engine1;
+    marker! {
+        /// apps.engine@1: an Apps engine's manifest (its `engine.json`).
+        /// Provide only, through `Registrar::provide_engine`.
+        Engine1
+    }
 
     impl Point for Engine1 {
         const ID: &'static str = "apps.engine";
@@ -253,8 +281,10 @@ pub mod apps {
 pub mod raw {
     use super::*;
 
-    /// http.op@0: before on any non-blocked operation, raw.
-    pub struct HttpOp0;
+    marker! {
+        /// http.op@0: before on any non-blocked operation, raw.
+        HttpOp0
+    }
 
     impl Point for HttpOp0 {
         const ID: &'static str = "http.op";

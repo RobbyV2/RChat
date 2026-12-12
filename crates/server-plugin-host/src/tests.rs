@@ -603,6 +603,85 @@ fn account_hooks_reject_cyclic_schemas_and_an_explicit_admin_flag() {
     }
 }
 
+struct EditorPlugin(&'static str, bool);
+
+impl Plugin for EditorPlugin {
+    fn about(&self) -> About {
+        About::engine("Paper", "Edits documents.")
+    }
+
+    fn register(&self, r: &mut Registrar) -> Result<(), Setup> {
+        r.provide_engine(self.0);
+        if self.1 {
+            r.narrow::<gate::View1, _, _>(|_, _| async { vec![Narrowing::Hide] });
+        }
+        Ok(())
+    }
+}
+
+const EDITOR: &str = r#"{
+    "format":1, "id":"paper", "name":"Paper", "version":"1.0.0",
+    "homepage":"https://example.org", "licence":"MIT", "source":{"npm":{"paper":"1.0.0"}},
+    "provides":[{"role":"editor","kind":"rich","shape":"rich@1","label":"Documents"}]
+}"#;
+
+#[test]
+fn only_a_matching_engine_can_register_a_manifest() {
+    static FEATURE: Hooks = Hooks(|r| {
+        r.provide_engine(EDITOR);
+    });
+    static EDIT: EditorPlugin = EditorPlugin(EDITOR, false);
+    static HIDE: EditorPlugin = EditorPlugin(EDITOR, true);
+    static INVALID: EditorPlugin = EditorPlugin("{}", false);
+    for (id, plugin) in [
+        ("paper", &FEATURE as &'static dyn Plugin),
+        ("paper", &HIDE),
+        ("wrong", &EDIT),
+        ("paper", &INVALID),
+    ] {
+        assert!(matches!(
+            Live::start_with(&[(id, plugin)], Arc::new(Isolated), Run::Here),
+            Err(crate::StartError::Engine { .. })
+        ));
+    }
+    let live =
+        Arc::new(Live::start_with(&[("paper", &EDIT)], Arc::new(Isolated), Run::Here).unwrap());
+    let catalog = crate::engines::Editors::new(live, vec![], vec![]).unwrap();
+    let listing = catalog.list(&[]);
+    assert!(listing.engines.is_empty());
+    assert_eq!(
+        listing.admin["paper"],
+        rchat_app_engines::Problem::MissingPackage
+    );
+}
+
+#[test]
+fn a_previous_schema_owns_its_prefix() {
+    static NEVER: Hooks = Hooks(|_| panic!("ids must be checked before registration"));
+    for id in ["notes_more", "notes_more_other"] {
+        assert!(matches!(
+            Live::start_set(
+                &[(id, &NEVER)],
+                Arc::new(Isolated),
+                Run::Here,
+                &[],
+                &["notes"]
+            ),
+            Err(crate::StartError::Register { .. })
+        ));
+        assert!(matches!(
+            Live::start_with(
+                &[(id, &NEVER), ("notes", &NEVER)],
+                Arc::new(Isolated),
+                Run::Here
+            ),
+            Err(crate::StartError::Register { .. })
+        ));
+    }
+    assert!(!crate::live::overlaps("note", "notes"));
+    assert!(!crate::live::overlaps("note", "note"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn scheduler_wait_is_late_without_a_busy_strike() {
     static PLUGIN: Hooks = Hooks(|r| {

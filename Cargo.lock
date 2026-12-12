@@ -7101,6 +7101,7 @@ dependencies = [
  "hashlink",
  "hmac 0.13.0",
  "libc",
+ "rchat-app-engines",
  "rchat-server-api",
  "serde",
  "serde_json",
