@@ -103,8 +103,12 @@ impl Programs {
         Selection { selected: self.clone(), families: FAMILIES }
     }
 
-    pub fn extends_access(&self, old: &Self) -> bool {
-        self.0.iter().any(|name| family(name).is_none() && !old.matches(name))
+    // Only new, custom names need approval. The two built-in families are already
+    // part of the desktop detection preference.
+    pub fn additions(&self, old: &Self) -> Vec<&str> {
+        self.0.iter().map(String::as_str)
+            .filter(|name| family(name).is_none() && !old.matches(name))
+            .collect()
     }
 
     fn matches(&self, name: &str) -> bool {
@@ -172,9 +176,12 @@ mod desktop {
     }
 
     pub fn running(selected: &Programs) -> Option<bool> {
+        // inspect has already normalized executable aliases. Fold each choice once per
+        // scan, independent of how many processes the current user has.
+        let keys: std::collections::HashSet<_> = selected.0.iter().map(|s| s.to_lowercase()).collect();
         inspect(|names| {
             for name in names {
-                if selected.matches(&name) {
+                if keys.contains(&name.to_lowercase()) {
                     return true;
                 }
             }
@@ -208,9 +215,11 @@ mod tests {
     #[test]
     fn custom_programs_replace_the_defaults_and_match_whole_names() {
         let selected: Programs = serde_json::from_str(r#"[" My Recorder.exe ", "录屏", "obs64.exe"]"#).unwrap();
-        assert!(selected.extends_access(&Programs::default()));
-        assert!(!selected.extends_access(&selected));
-        assert!(!Programs::default().extends_access(&selected));
+        assert_eq!(selected.additions(&Programs::default()), ["My Recorder.exe", "录屏"]);
+        assert!(selected.additions(&selected).is_empty());
+        assert!(Programs::default().additions(&selected).is_empty());
+        let prior = serde_json::from_str(r#"["my recorder.exe"]"#).unwrap();
+        assert_eq!(selected.additions(&prior), ["录屏"]);
         assert!(selected.matches("MY RECORDER.exe"));
         assert!(selected.matches("录屏"));
         assert!(selected.matches("OBS"));

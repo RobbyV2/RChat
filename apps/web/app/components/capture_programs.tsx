@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
   addPrograms,
   programOptions,
@@ -281,6 +281,10 @@ function ProgramDialog({ close }: { close: () => void }) {
     const hide = () => {
       if (document.hidden) close()
     }
+    if (document.hidden) {
+      close()
+      return
+    }
     const off = listen('window-hiding', close)
     document.addEventListener('visibilitychange', hide)
     window.addEventListener('pagehide', close)
@@ -301,6 +305,7 @@ function ProgramDialog({ close }: { close: () => void }) {
 
 function Programs({ privateMode }: { privateMode: boolean }) {
   const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
   return (
     <>
       <SettingRow
@@ -316,7 +321,7 @@ function Programs({ privateMode }: { privateMode: boolean }) {
           </Button>
         }
       />
-      {open && <ProgramDialog close={() => setOpen(false)} />}
+      {open && <ProgramDialog close={close} />}
     </>
   )
 }

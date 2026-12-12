@@ -94,7 +94,7 @@ struct Shell {
     #[cfg(desktop)]
     reported: Mutex<tray::Reported>,
     #[cfg(desktop)]
-    program_picker: Mutex<()>,
+    detection: capture::Detection,
     #[cfg(desktop)]
     prompt: Mutex<()>,
     #[cfg(desktop)]
@@ -131,7 +131,7 @@ impl Shell {
             #[cfg(desktop)]
             reported: Mutex::default(),
             #[cfg(desktop)]
-            program_picker: Mutex::new(()),
+            detection: capture::Detection::default(),
             #[cfg(desktop)]
             prompt: Mutex::new(()),
             #[cfg(desktop)]
@@ -689,6 +689,9 @@ mod desktop {
             match close::on_close(&settings, has_tray(app), server::running(app)) {
                 Close::Hide => {
                     api.prevent_close();
+                    // Hiding revokes page prompts even if the same window is immediately
+                    // reopened. Calls, streaming and notification state continue in the tray.
+                    app.state::<Shell>().document.fetch_add(1, Ordering::SeqCst);
                     let _ = app.emit_to(MAIN, "window-hiding", ());
                     let _ = window.hide();
                 }
