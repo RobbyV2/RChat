@@ -1,29 +1,40 @@
 'use client'
 
-import { Check, CircleAlert } from 'lucide-react'
-import { useEffect } from 'react'
+import { Check, CircleAlert, X } from 'lucide-react'
+import { useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import type { ActionToast } from '../lib/client/action_toasts'
 import { client } from '../lib/client/client'
-import { plays } from '../lib/motion/play'
 import { time } from '../lib/platform/time'
+import { toastCountdown } from '../lib/toast_timer'
 import { Button } from './controls'
-import { Stack } from './layout'
+import { ToastRegion, useToastCard, useToastReader } from './toast_region'
+import { Tooltip } from './tooltip'
 
 function Toast({ item }: { item: ActionToast }) {
   const failed = item.kind === 'fail'
-  useEffect(() => time().after(4000, () => client.toasts.dismiss(item.id)), [item.id])
+  const { paused } = useToastReader()
+  const { close, frame } = useToastCard(() => client.toasts.dismiss(item.id))
+  const run = useMemo(
+    () => toastCountdown(time(), failed ? 8000 : 4000, () => client.toasts.dismiss(item.id)),
+    [failed, item.id]
+  )
+  useEffect(() => {
+    if (!paused) return run()
+  }, [paused, run])
   return (
-    <div ref={plays('toast')} role={failed ? 'alert' : 'status'} aria-atomic="true">
-      <Button
-        variant={failed ? 'filled-danger' : 'inverse'}
-        icon={failed ? CircleAlert : Check}
-        raised
-        title="Dismiss"
-        onClick={() => client.toasts.dismiss(item.id)}
-      >
-        {item.text}
-      </Button>
+    <div {...frame} role={failed ? 'alert' : 'status'} aria-atomic="true">
+      <Tooltip content="Dismiss">
+        <Button
+          variant={failed ? 'filled-danger' : 'inverse'}
+          icon={failed ? CircleAlert : Check}
+          raised
+          onClick={close}
+        >
+          <span dir="auto" className="min-w-0 text-start wrap-anywhere">{item.text}</span>
+          <X size={14} aria-hidden className="shrink-0" />
+        </Button>
+      </Tooltip>
     </div>
   )
 }
@@ -32,10 +43,10 @@ export function ActionToasts() {
   const items = useStore(client.toasts.store)
   if (!items.length) return null
   return (
-    <Stack gap="xs" align="center" look="action-toasts">
+    <ToastRegion kind="actions">
       {items.map(item => (
         <Toast key={item.id} item={item} />
       ))}
-    </Stack>
+    </ToastRegion>
   )
 }

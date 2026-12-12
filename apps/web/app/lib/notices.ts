@@ -1,6 +1,9 @@
 import { previewText } from './invite'
 import { plainStamps } from './timestamps'
 import type { UserRef } from './types'
+import { pauseTimer, resumeTimer, timeLeft, toastTimer, type NoticeTimer } from './toast_timer'
+
+export { pauseTimer, resumeTimer, timeLeft, type NoticeTimer } from './toast_timer'
 
 // In-app toasts. Alerts from one conversation (`key`) stack into one toast that counts them and
 // shows the newest. Each toast lives NOTICE_MS from its latest alert; the timer pauses while the
@@ -8,12 +11,6 @@ import type { UserRef } from './types'
 
 export const NOTICE_MS = 5000
 export const NOTICES_MAX = 3
-
-// `since` is when the timer last started running, null while paused.
-export interface NoticeTimer {
-  left: number
-  since: number | null
-}
 
 export interface AlertInput {
   key: string
@@ -50,20 +47,6 @@ export interface Notice extends AlertInput {
   timer: NoticeTimer
 }
 
-export const timeLeft = (t: NoticeTimer, now: number) =>
-  t.since === null ? t.left : Math.max(0, t.left - (now - t.since))
-
-export const pauseTimer = (t: NoticeTimer, now: number): NoticeTimer =>
-  t.since === null ? t : { left: timeLeft(t, now), since: null }
-
-export const resumeTimer = (t: NoticeTimer, now: number): NoticeTimer =>
-  t.since === null ? { left: t.left, since: now } : t
-
-const freshTimer = (now: number, paused: boolean): NoticeTimer => ({
-  left: NOTICE_MS,
-  since: paused ? null : now,
-})
-
 // Adds an alert: it joins the toast for its conversation (moved to the newest place, timer
 // restarted) or becomes a new toast; only the newest NOTICES_MAX stay.
 export const addNotice = (
@@ -86,7 +69,7 @@ export const addNotice = (
             : prev.authors,
         messages: prev.messages && alert.message,
         gen: prev.gen + 1,
-        timer: freshTimer(now, paused),
+        timer: toastTimer(NOTICE_MS, now, paused),
       }
     : {
         ...alert,
@@ -95,7 +78,7 @@ export const addNotice = (
         authors: author ? [author] : [],
         messages: alert.message,
         gen: 0,
-        timer: freshTimer(now, paused),
+        timer: toastTimer(NOTICE_MS, now, paused),
       }
   return [...list.filter(n => n !== prev), next].slice(-NOTICES_MAX)
 }

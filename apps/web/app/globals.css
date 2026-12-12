@@ -1434,23 +1434,55 @@ body {
   color: inherit;
 }
 
+/* Multiple accounts can all receive alerts. Leave the rest of the page reachable,
+   including in landscape and at large type sizes. */
+.notification-toasts {
+  max-block-size: min(55dvh, calc(var(--app-height) - var(--safe-top) - 5rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-sm);
+  padding: var(--space-xs);
+}
+
+.notification-toasts:empty {
+  padding: 0;
+}
+
+@media (forced-colors: active) {
+  .notification-card {
+    border: 1px solid CanvasText;
+  }
+}
+
 /* A toast follows the visible viewport, so an open phone keyboard leaves it above the composer. */
 .action-toasts {
   position: fixed;
   z-index: var(--z-index-toast);
   inset-inline: var(--space-md);
   top: calc(var(--safe-top) + var(--space-md));
+  max-block-size: calc(var(--app-height) - var(--safe-top) - 6rem);
+  padding: var(--space-xs);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   pointer-events: none;
 }
 
+.action-toasts > div {
+  flex-shrink: 0;
+  min-inline-size: 0;
+  max-inline-size: min(32rem, 100%);
+}
+
 .action-toasts button {
+  max-inline-size: 100%;
+  border-radius: var(--radius-xl);
   pointer-events: auto;
 }
 
 @media (width < 40rem) {
   .action-toasts {
-    top: auto;
-    bottom: calc(max(env(safe-area-inset-bottom), var(--space-sm)) + 4rem);
+    top: calc(var(--app-height) - max(env(safe-area-inset-bottom), var(--space-sm)) - 4rem);
+    transform: translateY(-100%);
   }
 }
 

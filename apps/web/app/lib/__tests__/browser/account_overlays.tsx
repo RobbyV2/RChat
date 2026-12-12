@@ -8,6 +8,10 @@ import { CallBanner } from '../../../components/voice_grid'
 import { ConfirmDialog } from '../../../components/server_settings'
 import { ContextMenu } from '../../../components/context_menu'
 import { ActionToasts } from '../../../components/action_toasts'
+import { NoticeStack } from '../../../components/notice_stack'
+import { Button } from '../../../components/controls'
+import { ManualTime } from '../../clock'
+import { setTime } from '../../platform/time'
 import { ServerRail } from '../../../components/server_rail'
 import { ssoActions } from '../../sso_actions'
 import { paletteCtx } from '../../actions/ctx'
@@ -250,6 +254,39 @@ if (location.pathname === '/sso/') {
         </AccountProvider>
       )
     })
+} else if (location.search === '?feedback') {
+  const clock = new ManualTime()
+  setTime(clock)
+  Object.assign(window, { readFor: (ms: number) => clock.advance(ms) })
+  root.render(
+    <AccountProvider session={shown}>
+      <Button onClick={() => {
+        client.toasts.ok('Saved')
+        client.toasts.fail('Could not save a second copy.')
+      }}>
+        Show results
+      </Button>
+      <ActionToasts />
+      <Button onClick={() => shown.store.getState().alertFrom({
+        key: 'sample',
+        actor: null,
+        action: 'mentioned you',
+        body: 'A long line of text '.repeat(32),
+        name: 'Someone'.repeat(32),
+        server: 'Garden',
+        channel: 'general',
+        dm: false,
+        message: true,
+        generic: 'Message',
+        go: () => {},
+      })}>
+        Show notification
+      </Button>
+      <div className="banner-stack">
+        <NoticeStack sessions={[shown]} />
+      </div>
+    </AccountProvider>
+  )
 } else if (location.search === '?enrollment') {
   shown.store.setState({ token: Secret.of('fixture-token') })
   const origin = shown.conn.origin

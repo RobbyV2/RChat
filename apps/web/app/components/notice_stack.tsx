@@ -5,11 +5,11 @@ import { accountLabel, personCalled, serverCalled } from '../lib/names'
 import { Covered } from './covered'
 import { asAccount } from '../lib/people'
 import { IconButton, CardButton } from './controls'
-import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { User, X } from 'lucide-react'
 import { openAccountNotice } from '../lib/client/notice_owner'
 import { client } from '../lib/client/client'
-import { AccountProvider, useAccount } from '../lib/client/react'
+import { AccountProvider, useAccount, useClock } from '../lib/client/react'
 import type { AccountSession } from '../lib/client/session'
 import { useStore as useBoundStore } from 'zustand'
 import { resolveNoticeActor } from '../lib/client/view_actor'
@@ -26,10 +26,9 @@ import {
 } from '../lib/notices'
 import { UserAvatar } from './user_avatar'
 import { Masked } from './ui'
-import { time } from '../lib/platform/time'
-import { Stack } from './layout'
+import { Inset } from './layout'
 import { FUNCTIONAL } from '../lib/motion/functional'
-import { plays } from '../lib/motion/play'
+import { ToastRegion, useToastCard, useToastReader } from './toast_region'
 
 function Pieces({ pieces }: { pieces: Piece[] }) {
   return pieces.map((p, i) => {
@@ -54,9 +53,10 @@ function Pieces({ pieces }: { pieces: Piece[] }) {
 
 // Time left, from where the timer stood when this run of the toast began; pausing freezes it.
 function TimeBar({ notice, paused }: { notice: Notice; paused: boolean }) {
-  const [start] = useState(() => timeLeft(notice.timer, time().now()))
+  const clock = useClock()
+  const [start] = useState(() => timeLeft(notice.timer, clock.now()))
   return (
-    <div className="absolute inset-x-0 bottom-0 h-0.5 bg-on-surface/10">
+    <div aria-hidden className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-on-surface/10">
       <div
         style={{
           animationDuration: `${start}ms`,
@@ -79,40 +79,26 @@ function NoticeCard({ notice, paused }: { notice: Notice; paused: boolean }) {
   const where = context(recipient ? conversation : notice)
   const body = alertBody(notice.body, streamer)
   const { actor } = notice
-  const card = useRef<HTMLDivElement>(null)
-  // A removed element takes its focus with it, so focus moves to a neighbouring toast first.
-  const close = () => {
-    const el = card.current
-    if (el?.contains(document.activeElement)) {
-      const next = (el.nextElementSibling ?? el.previousElementSibling)?.querySelector('button')
-      if (next) next.focus()
-      else (document.activeElement as HTMLElement | null)?.blur()
-    }
-    dismiss(notice.id)
-  }
+  const { close, frame } = useToastCard(() => dismiss(notice.id))
   return (
     <div
-      ref={plays('toast', card)}
-      onKeyDown={e => {
-        if (e.key === 'Escape') close()
-      }}
-      className="group/notice relative overflow-hidden rounded-xl bg-surface-container-high shadow-elevation-2 hover:bg-surface-container-highest"
+      {...frame}
+      className="notification-card relative flex min-w-0 shrink-0 items-start rounded-xl bg-surface-container-high shadow-elevation-2"
     >
       <CardButton
-        onClick={() => {
-          if (card.current?.contains(document.activeElement))
-            (document.activeElement as HTMLElement).blur()
+        onClick={event => {
+          event.currentTarget.blur()
           dismiss(notice.id)
           openAccountNotice(owner, notice.go)
         }}
         pad="md"
-        place="w-full"
+        place="flex-1"
       >
         {actor && !streamer ? (
           <UserAvatar person={asAccount(actor, 'notice')} size={36} />
         ) : (
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-container-highest text-on-surface-variant">
-            <User size={20} />
+            <User size={20} aria-hidden />
           </span>
         )}
         <span className="min-w-0 flex-1">
@@ -132,82 +118,36 @@ function NoticeCard({ notice, paused }: { notice: Notice; paused: boolean }) {
           )}
         </span>
       </CardButton>
-      <IconButton
-        icon={X}
-        label="Dismiss"
-        size="sm"
-        onClick={close}
-        place="absolute top-2 right-2"
-      />
+      <Inset pad="xs" place="shrink-0">
+        <IconButton icon={X} label="Dismiss" size="sm" onClick={close} />
+      </Inset>
       <TimeBar key={notice.gen} notice={notice} paused={paused} />
     </div>
   )
 }
 
-const matches = (el: Element | null, query: string) => {
-  try {
-    return el?.matches(query) ?? false
-  } catch {
-    return false
-  }
-}
-
-// Keyboard focus inside the stack; a mouse click focuses a button too but should not pause.
-const keyboardFocus = (region: HTMLElement | null) => {
-  const el = document.activeElement
-  return !!region && !!el && region.contains(el) && matches(el, ':focus-visible')
-}
-
-function AccountNotices({ onChange }: { onChange: () => void }) {
+function AccountNotices() {
+  const owner = useAccount()
   const notices = useStore(s => s.notices)
-  const paused = useStore(s => s.noticesPaused)
-  useEffect(onChange, [notices, onChange])
+  const { paused, reconcile } = useToastReader()
+  useEffect(reconcile, [notices, reconcile])
+  useEffect(() => {
+    owner.store.getState().pauseNotices(paused)
+  }, [owner, paused])
+  useEffect(() => () => {
+    if (client.live().includes(owner)) owner.store.getState().pauseNotices(false)
+  }, [owner])
   return notices.map(n => <NoticeCard key={n.id} notice={n} paused={paused} />)
 }
 
 export function NoticeStack({ sessions }: { sessions: readonly AccountSession[] }) {
-  const [hover, setHover] = useState(false)
-  const [focus, setFocus] = useState(false)
-  const region = useRef<HTMLElement>(null)
-  const onChange = useCallback(() => {
-    const el = region.current
-    setHover(!!el?.childElementCount && matches(el, ':hover'))
-    setFocus(!!el?.childElementCount && keyboardFocus(el))
-  }, [])
-  useEffect(onChange, [sessions, onChange])
-  useEffect(() => {
-    for (const session of sessions) session.store.getState().pauseNotices(hover || focus)
-  }, [sessions, hover, focus])
-  useEffect(
-    () => () => {
-      for (const session of sessions) {
-        if (client.live().includes(session)) session.store.getState().pauseNotices(false)
-      }
-    },
-    [sessions]
-  )
-
   return (
-    <Stack
-      ref={region}
-      aria-live="polite"
-      aria-label="Notifications"
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onFocus={() => setFocus(keyboardFocus(region.current))}
-      onBlur={(e: FocusEvent) => {
-        if (!region.current?.contains(e.relatedTarget as Node | null)) setFocus(false)
-      }}
-      as="section"
-      gap="sm"
-      look="pointer-events-auto empty:pointer-events-none sm:fixed sm:top-below-bar sm:right-safe-4 sm:z-top sm:w-80 sm:max-w-screen-inset"
-      place="w-full"
-    >
+    <ToastRegion kind="notifications">
       {sessions.map(session => (
         <AccountProvider key={session.renderKey} session={session}>
-          <AccountNotices onChange={onChange} />
+          <AccountNotices />
         </AccountProvider>
       ))}
-    </Stack>
+    </ToastRegion>
   )
 }
