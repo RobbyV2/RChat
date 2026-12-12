@@ -1,37 +1,39 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { Pause, Play } from 'lucide-react'
 import { fmtSize } from '../../lib/bytes'
 import { addInstance, setGuest } from '../../lib/client/book'
 import { client } from '../../lib/client/client'
 import { allowsAccountOrigin } from '../../lib/client/hosted_policy'
-import { useAccount, useClock } from '../../lib/client/react'
+import { useAccount, useClock, useStore } from '../../lib/client/react'
 import { savedConnection } from '../../lib/client/saved_session'
 import { switcherSession } from '../../lib/client/switch_actor'
 import { sessionStore } from '../../lib/instances'
 import type { How } from '../../lib/move/frames'
 import { fmtEta, pathText, type Item } from '../../lib/move/items'
 import { held, receiverDeps, senderDeps } from '../../lib/move/local'
-import {
-  accountKey,
-  everything,
-  withHow,
-  withSettings,
-  type Choice,
-} from '../../lib/move/manifest'
+import { accountKey, everything, withHow, withSettings, type Choice } from '../../lib/move/manifest'
 import { parseQr } from '../../lib/move/protocol'
 import { savedRole } from '../../lib/move/saved'
 import { NO_CRYPTO, ready } from '../../lib/crypto/load'
 import { PeerTransport } from '../../lib/p2p/transport'
 import { FAILURE_TEXT, MoveRun, type MoveView } from '../../lib/move/run'
 import { accountLabel, instanceAddress } from '../../lib/names'
-import { useStore } from '../../lib/store'
 import { Badge, Button, CheckRow, RadioRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Name, NameInput } from '../name'
 import { QrScan } from '../p2p/qr_scan'
 import { CopyButton, QrCode } from '../share_code'
+import { Covered } from '../covered'
 import { Dialog } from '../ui'
 
 export type MoveRole = 'new' | 'old'
@@ -70,8 +72,8 @@ const useRun = (role: MoveRole, origin: string) => {
           ),
         relayed: () => account.ice.relayActive(),
         // A direct connection uses the site's signaling, where P2P is on.
-        direct: () =>
-          account.store.getState().settings.p2p
+        direct: site =>
+          account.conn.origin === site && account.store.getState().settings.p2p
             ? new PeerTransport({}, undefined, undefined, account)
             : null,
       }),
@@ -118,11 +120,13 @@ function ShowCode({ view, onNew }: { view: MoveView; onNew: () => void }) {
       <p className="text-sm text-on-surface-variant">
         On your old device, open Move to another device and scan this code or type it.
       </p>
-      <QrCode text={view.qr} label="Move code" size="md" />
+      <Covered what="secret" as="div" place="w-full">
+        <QrCode text={view.qr} label="Move code" size="md" />
+      </Covered>
       <Row gap="sm" align="center">
-        <span className="streamer font-mono text-2xl font-semibold tracking-widest">
+        <Covered what="secret" look="font-mono text-2xl font-semibold tracking-widest">
           {view.code}
-        </span>
+        </Covered>
         <CopyButton text={view.code} label="Copy code" />
       </Row>
       <p className="text-sm text-on-surface-variant">
@@ -196,9 +200,13 @@ function CheckDigits({ view, run }: { view: MoveView; run: MoveRun }) {
   return (
     <Stack gap="lg" align="center">
       <p className="text-sm text-on-surface-variant">Do these numbers match on both devices?</p>
-      <span className="font-mono text-4xl font-semibold tracking-widest" aria-label={digits}>
+      <Covered
+        what="secret"
+        look="font-mono text-4xl font-semibold tracking-widest"
+        aria-label={digits}
+      >
         {digits.slice(0, half)} {digits.slice(half)}
-      </span>
+      </Covered>
       {view.step === 'confirmed' ? (
         <p className="text-sm text-on-surface-variant">Waiting for the other device...</p>
       ) : (
@@ -216,7 +224,8 @@ function CheckDigits({ view, run }: { view: MoveView; run: MoveRun }) {
 function Choose({ run }: { run: MoveRun }) {
   const all = useMemo(() => everything(client.book.getState(), allowsAccountOrigin), [])
   const [chosen, setChosen] = useState<Choice[]>(all)
-  const has = (c: Choice) => chosen.some(x => accountKey(x.origin, x.username) === accountKey(c.origin, c.username))
+  const has = (c: Choice) =>
+    chosen.some(x => accountKey(x.origin, x.username) === accountKey(c.origin, c.username))
   const toggle = (c: Choice, on: boolean) =>
     setChosen(list =>
       on
@@ -366,8 +375,8 @@ function PlanStep({ view, run }: { view: MoveView; run: MoveRun }) {
       {view.conflicts.map(c => (
         <Stack key={`${accountKey(c.origin, c.username)}\n${c.local}`} gap="xs">
           <span className="text-sm">
-            This device already has another P2P identity where{' '}
-            <Name of={accountLabel(c.name)} /> would go.
+            This device already has another P2P identity where <Name of={accountLabel(c.name)} />{' '}
+            would go.
           </span>
           {c.room ? (
             <RadioRow
@@ -427,10 +436,7 @@ function ItemRow({ item }: { item: Item }) {
       <Stack gap="2xs">
         <Row gap="xs" align="center">
           <span className="text-sm">{KIND_TEXT[item.kind]}</span>
-          <Name
-            of={accountLabel(item.name ?? item.username)}
-            look="text-sm font-semibold"
-          />
+          <Name of={accountLabel(item.name ?? item.username)} look="text-sm font-semibold" />
           <Name of={instanceAddress(hostOf(item.origin))} look="text-sm text-on-surface-variant" />
         </Row>
         {item.reason && item.state !== 'done' ? (
@@ -444,7 +450,17 @@ function ItemRow({ item }: { item: Item }) {
   )
 }
 
-function Progress({ view, run }: { view: MoveView; run: MoveRun }) {
+type AfterMove = (account: Item) => ReactNode
+
+function Progress({
+  view,
+  run,
+  afterMove,
+}: {
+  view: MoveView
+  run: MoveRun
+  afterMove?: AfterMove
+}) {
   const t = view.totals
   const done = view.step === 'done'
   return (
@@ -470,9 +486,22 @@ function Progress({ view, run }: { view: MoveView; run: MoveRun }) {
         </p>
       ) : null}
       {done ? (
-        <p className="text-sm">
-          {view.role === 'new' ? 'The move is done.' : 'The move is done. P2P is paused on this device.'}
-        </p>
+        <>
+          <p className="text-sm">
+            The move is done.
+            {view.role === 'old' &&
+            view.items.some(i => i.kind === 'identity' && i.state === 'done')
+              ? ' P2P is paused on this device.'
+              : null}
+          </p>
+          {view.role === 'new' &&
+            afterMove &&
+            view.items.map(i =>
+              i.kind === 'account' && (i.state === 'done' || i.state === 'already')
+                ? afterMove(i)
+                : null
+            )}
+        </>
       ) : (
         <>
           <p className="text-sm text-on-surface-variant">Keep this screen open.</p>
@@ -521,7 +550,9 @@ function Failed({
         </Stack>
       ) : null}
       <p className={useFile ? 'text-sm font-semibold' : 'text-sm text-on-surface-variant'}>
-        {useFile ? 'The numbers keep differing. Move with a file instead: ' : 'You can also move with a file: '}
+        {useFile
+          ? 'The numbers keep differing. Move with a file instead: '
+          : 'You can also move with a file: '}
         export it in Sync config on the old device and import it on the new one.
       </p>
       <Row gap="sm" justify="end">
@@ -539,7 +570,9 @@ function Running({
   mismatches,
   onMismatch,
   onBusy,
+  afterMove,
 }: {
+  afterMove?: AfterMove
   role: MoveRole
   onAgain: () => void
   mismatches: number
@@ -547,7 +580,7 @@ function Running({
   onBusy: (busy: boolean) => void
 }) {
   const account = useAccount()
-  const origin = role === 'new' ? client.homeInstance().origin : account.conn.origin
+  const origin = role === 'new' && !afterMove ? client.homeInstance().origin : account.conn.origin
   const [run, view] = useRun(role, origin)
   const started = useRef<MoveRun | null>(null)
   useEffect(() => {
@@ -576,9 +609,7 @@ function Running({
   const mismatched = view.failure === 'mismatch'
   useEffect(() => {
     if (mismatched) onMismatch()
-    // Counted once per failed attempt.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mismatched])
+  }, [mismatched, onMismatch])
   const origins = useMemo(
     () =>
       [
@@ -591,7 +622,15 @@ function Running({
   )
   switch (view.step) {
     case 'code':
-      return <ShowCode view={view} onNew={onAgain} />
+      return (
+        <ShowCode
+          view={view}
+          onNew={() => {
+            run.replaceCode()
+            onAgain()
+          }}
+        />
+      )
     case 'enter':
       return <EnterCode run={run} origins={origins} />
     case 'connecting':
@@ -603,22 +642,29 @@ function Running({
       return role === 'old' ? (
         <Choose run={run} />
       ) : (
-        <p className="text-sm text-on-surface-variant">
-          Choose what to move on your old device.
-        </p>
+        <p className="text-sm text-on-surface-variant">Choose what to move on your old device.</p>
       )
     case 'plan':
       return <PlanStep view={view} run={run} />
     case 'moving':
     case 'done':
-      return <Progress view={view} run={run} />
+      return <Progress view={view} run={run} afterMove={afterMove} />
     case 'failed':
       return <Failed view={view} onAgain={onAgain} mismatches={mismatches} />
   }
 }
 
-export function MoveDialog({ initial }: { initial?: MoveRole }) {
-  const closeDialog = useStore(s => s.closeDialog)
+export function MoveDialog({
+  initial,
+  onDismiss,
+  afterMove,
+}: {
+  initial?: MoveRole
+  onDismiss?: () => void
+  afterMove?: AfterMove
+}) {
+  const closeSettings = useStore(s => s.closeDialog)
+  const closeDialog = onDismiss ?? closeSettings
   const time = useClock()
   // A move this tab was running comes back as the device it was.
   const [role, setRole] = useState<MoveRole | null>(
@@ -626,6 +672,7 @@ export function MoveDialog({ initial }: { initial?: MoveRole }) {
   )
   const [attempt, setAttempt] = useState(0)
   const [mismatches, setMismatches] = useState(0)
+  const onMismatch = useCallback(() => setMismatches(n => n + 1), [])
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
   const close = () => (busy && !asking ? setAsking(true) : closeDialog())
@@ -655,8 +702,9 @@ export function MoveDialog({ initial }: { initial?: MoveRole }) {
           role={role}
           onAgain={() => setAttempt(n => n + 1)}
           mismatches={mismatches}
-          onMismatch={() => setMismatches(n => n + 1)}
+          onMismatch={onMismatch}
           onBusy={setBusy}
+          afterMove={afterMove}
         />
       )}
     </Dialog>

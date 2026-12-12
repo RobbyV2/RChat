@@ -1,11 +1,13 @@
 'use client'
-import { instanceAddress } from '../lib/names'
+import { accountLabel, instanceAddress } from '../lib/names'
 import { Name } from './name'
 import { Button, Chip, CheckRow } from './controls'
 import { Stack, Surface } from './layout'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { useAccount, useStore } from '../lib/client/react'
+import { switcherSession } from '../lib/client/switch_actor'
+import { allowsAccountOrigin } from '../lib/client/hosted_policy'
 import { restoreStreamer } from '../lib/start'
 import { passwordSignup } from '../lib/features'
 import { NAME_MAX, charCount } from '../lib/rules'
@@ -19,6 +21,19 @@ import { AvatarPicker } from './avatar_picker'
 import { AccountWords, PassSwitch } from './word_grid'
 import { FieldError } from './ui'
 import { signInFieldLook } from '../lib/controls'
+function movedSession(item: { origin: string; username: string }) {
+  if (!allowsAccountOrigin(item.origin)) return null
+  const session = switcherSession(item)
+  const state = session?.store.getState()
+  return state?.me?.username === item.username &&
+    !state.guest &&
+    !state.authExpired &&
+    !state.signedOut
+    ? session
+    : null
+}
+
+const MoveDialog = lazy(() => import('./move/move_dialog').then(m => ({ default: m.MoveDialog })))
 type Mode = 'login' | 'register'
 const inputBase = signInFieldLook
 const inputCls = `${inputBase} edge-outline focus:edge-primary`
@@ -54,6 +69,7 @@ export function SignInStep({
   )
 
   const guestsEnabled = useStore(s => s.settings.guests_enabled)
+  const [moving, setMoving] = useState(false)
   const movesOn = useStore(s => s.settings.device_move !== false)
   const e2eeOn = useStore(s => s.settings.e2ee === true)
   const [shared, setShared] = useState(false)
@@ -261,13 +277,34 @@ export function SignInStep({
         </Button>
       )}
       {account && !missing && movesOn && (
-        <Button
-          size="md"
-          disabled={busy}
-          onClick={() => account.store.getState().openDialog({ kind: 'move', role: 'new' })}
-        >
+        <Button size="md" disabled={busy} onClick={() => setMoving(true)}>
           Move from another device
         </Button>
+      )}
+      {moving && (
+        <Suspense fallback={<p role="status">Opening device transfer…</p>}>
+          <MoveDialog
+            initial="new"
+            onDismiss={() => setMoving(false)}
+            afterMove={item =>
+              item.origin === account.conn.origin &&
+              (!owner || owner.username === item.username) ? (
+                <Button
+                  key={item.id}
+                  variant="filled"
+                  onClick={() => {
+                    const target = movedSession(item)
+                    setMoving(false)
+                    if (target) onSuccess(target)
+                    else setError('That account is no longer signed in.')
+                  }}
+                >
+                  Continue as <Name of={accountLabel(item.username)} />
+                </Button>
+              ) : null
+            }
+          />
+        </Suspense>
       )}
     </>
   )
