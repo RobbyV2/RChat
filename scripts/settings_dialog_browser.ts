@@ -31,7 +31,13 @@ const DESKTOP = { width: 1280, height: 800 }
 const open = async (
   browser: Browser,
   hash: string,
-  { viewport = DESKTOP, scheme = 'dark' as Scheme, anim = false, device = false } = {}
+  {
+    viewport = DESKTOP,
+    scheme = 'dark' as Scheme,
+    anim = false,
+    device = false,
+    desktop = false,
+  } = {}
 ) => {
   const page = await browser.newPage({
     viewport,
@@ -42,6 +48,54 @@ const open = async (
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
   page.setDefaultTimeout(5000)
+  if (desktop)
+    await page.addInitScript(() => {
+      // Hold the native response until after the jump, including when the user leaves.
+      const ready = new Promise<void>(resolve =>
+        window.addEventListener('preferences-ready', () => resolve(), { once: true })
+      )
+      const status = { token: 1, revision: 1, channel: 'stable', checkedAt: null, error: null }
+      Object.assign(window, {
+        __RCHAT_DESKTOP__: { os: 'linux', version: '0.4.0' },
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        __TAURI_INTERNALS__: {
+          transformCallback: () => 1,
+          async invoke(command: string, args: { action?: string } = {}) {
+            switch (command) {
+              case 'desktop_settings':
+                await ready
+                return {
+                  minimize_to_tray: false,
+                  mute_notifications: false,
+                  auto_update: false,
+                  channel: 'stable',
+                  boot: { on: false, client: true, hidden: false, server: false },
+                  server: { set_up: false },
+                }
+              case 'autostart':
+              case 'appimage_menu':
+                return false
+              case 'installation':
+                return 'appimage'
+              case 'tray_preferences':
+                return { available: true, muted: false }
+              case 'update_status':
+                return { ...status, phase: 'idle' }
+              case 'update_action':
+                if (args.action !== 'check') throw new Error('Unexpected update action')
+                return { ...status, revision: 2, phase: 'current' }
+              case 'capture_programs':
+                return { selected: ['OBS'], families: [{ name: 'OBS', aliases: ['obs64'] }] }
+              case 'plugin:event|listen':
+              case 'plugin:event|unlisten':
+                return 1
+              default:
+                throw new Error('Unexpected native command ' + command)
+            }
+          },
+        },
+      })
+    })
   const push = hash.startsWith('push/')
   let configRequests = 0
   if (push)
@@ -98,6 +152,37 @@ const flashes = (page: Page, row: string) =>
 
 const browser = await chromium.launch()
 try {
+  for (const leave of [false, true]) {
+    const { page, errors } = await open(browser, 'settings/general', { desktop: true })
+    await page.getByRole('combobox', { name: 'Search settings' }).fill('weekly builds')
+    await page.keyboard.press('Enter')
+    await page.locator('[data-section-body="desktop"]:visible').waitFor()
+    const row = page.locator('#row-user_updates')
+    assert.equal(await row.count(), 0)
+    if (leave) await page.locator('[data-settings-section="general"]').click()
+    await page.evaluate(() => window.dispatchEvent(new Event('preferences-ready')))
+    await row.waitFor({ state: 'attached' })
+    if (leave) {
+      assert(await row.isHidden())
+      assert.equal(await row.getAttribute('data-flash'), null)
+      assert(await page.locator('[data-section-body="general"]').isVisible())
+    } else {
+      await flashes(page, 'row-user_updates')
+      assert(await row.evaluate(node => node === document.activeElement))
+      await row.getByRole('button', { name: 'Check for updates' }).click()
+      await row.getByText('No newer version on this channel').waitFor()
+      await page.getByRole('button', { name: 'Choose programs' }).click()
+      const programs = page.getByRole('dialog', { name: 'Streamer mode programs' })
+      await programs.getByLabel('Program name').fill('Recorder')
+      await programs.getByRole('button', { name: 'Add', exact: true }).click()
+      await programs.getByText('2 of 32 selected').waitFor()
+      await programs.getByRole('button', { name: 'Cancel' }).click()
+      assert.deepEqual(await sticksOut(page), [])
+    }
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
   // Server settings can open independently of the account's active dialog.
   for (const viewport of [DESKTOP, PHONE]) {
     const { page, errors, configRequests } = await open(browser, 'push/channels', { viewport })
