@@ -4,7 +4,7 @@ import { granted, type PluginGrants, type ServiceScope } from '../plugins/grants
 import type { ServicePackage } from '../plugins/package'
 import { egress } from '../plugins/perm_text'
 import { satisfiesVersion } from '../plugins/version'
-import { int, jsonObject, obj, record, str, tagged, type Infer } from '../schema'
+import { exactObject, int, obj, record, str, tagged, type Infer } from '../schema'
 import type { createViewing, ViewingTarget } from '../viewing'
 import { invalidLine, notFound, offAccount, rate, type Refusal } from './reasons'
 
@@ -21,23 +21,25 @@ const values = record(str({ max: 8192 }), { max: 64 })
   .map(fields => Object.freeze(fields))
 const version = int({ min: 1 })
 
-const operation = tagged('op', {
-  get: obj({ record: reference }),
-  page: obj({
-    query: identifier,
-    params: values,
-    cursor: str({ max: 2048 }).optional(),
-    limit: int({ min: 1, max: 200 }).optional(),
-  }),
-  create: obj({ collection: identifier, values }),
-  update: obj({ record: reference, version, values }),
-  delete: obj({ record: reference, version }),
-  signal: obj({ kind: identifier, values, record: reference.optional() }),
-  run: obj({ action: identifier, args: values, record: reference.optional() }),
-  grant: obj({ record: reference, who: reference, privilege: identifier }),
-  revoke: obj({ record: reference, who: reference, privilege: identifier }),
-  share: obj({ record: reference, privilege: identifier }),
-})
+const operation = exactObject(
+  tagged('op', {
+    get: obj({ record: reference }),
+    page: obj({
+      query: identifier,
+      params: values,
+      cursor: str({ max: 2048 }).optional(),
+      limit: int({ min: 1, max: 200 }).optional(),
+    }),
+    create: obj({ collection: identifier, values }),
+    update: obj({ record: reference, version, values }),
+    delete: obj({ record: reference, version }),
+    signal: obj({ kind: identifier, values, record: reference.optional() }),
+    run: obj({ action: identifier, args: values, record: reference.optional() }),
+    grant: obj({ record: reference, who: reference, privilege: identifier }),
+    revoke: obj({ record: reference, who: reference, privilege: identifier }),
+    share: obj({ record: reference, privilege: identifier }),
+  })
+)
 
 type Call = Infer<typeof operation>
 export type MemberRead = Extract<Call, { op: 'get' | 'page' }>
@@ -122,11 +124,8 @@ const fits = (plan: PreparedChange) =>
   plan.effects.every(effect => effect.length > 0 && effect.length <= 256)
 
 function readCall(bytes: Uint8Array) {
-  const raw = readCanonical(bytes, jsonObject, 64 * 1024)
-  if (!raw) return null
-  const result = operation.parse(raw)
-  if (!result.ok || Object.keys(raw).length !== Object.keys(result.value).length) return null
-  return Object.freeze(result.value)
+  const result = readCanonical(bytes, operation, 64 * 1024)
+  return result && Object.freeze(result)
 }
 
 // The host retains controls. Only call() crosses the plugin's private channel.

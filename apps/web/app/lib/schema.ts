@@ -166,6 +166,19 @@ export const choice = <const V extends readonly string[]>(...values: V): Schema<
 
 export const obj = <S extends Shape>(shape: S): ObjectSchema<S> => new ObjectSchema(made, shape)
 
+// Closed messages between a host and an isolated caller must not carry extra
+// capabilities. Apply to each closed object, including a tagged union's envelope.
+export const exactObject = <T extends object>(schema: Schema<T>): Schema<T> =>
+  new Schema(made, x => {
+    if (!isObject(x)) return bad('an object')
+    const parsed = schema[run](x)
+    if (!parsed.ok) return parsed
+    const keys = Object.keys(x)
+    if (keys.length !== Object.keys(parsed.value).length || keys.some(k => !has(parsed.value, k)))
+      return bad('only the named fields')
+    return parsed
+  })
+
 // Items this build cannot name are left out; the rest of the list stands.
 export const arr = <T>(item: Schema<T>, { max }: { max?: number } = {}): Schema<T[]> =>
   new Schema(made, x => {

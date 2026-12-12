@@ -1,6 +1,6 @@
 import type { Cancel, Scheduler } from '../clock'
 import { canonicalData, readCanonical } from '../packages/value'
-import { anything, arr, jsonObject, obj, str, tagged, type Infer } from '../schema'
+import { anything, arr, exactObject, obj, str, tagged, type Infer } from '../schema'
 import { granted, type PluginGrants } from './grants'
 import type { ServicePackage } from './package'
 
@@ -16,7 +16,7 @@ const operations = {
   request: obj({ handler: name, token: name, permissions: arr(str({ max: 260 }), { max: 128 }) }),
   denied: obj({}),
 }
-const message = tagged('op', operations)
+const message = exactObject(tagged('op', operations))
 
 export type Packet = { id: number; body: Infer<typeof message> }
 
@@ -39,11 +39,8 @@ export function decodeService(data: unknown): Packet | null {
   const header = new DataView(data)
   const id = header.getUint32(4)
   if (!id || header.getUint32(0) !== data.byteLength) return null
-  const row = readCanonical(new Uint8Array(data, HEADER), jsonObject, SERVICE_BYTES - HEADER)
-  if (!row) return null
-  const read = message.parse(row)
-  if (!read.ok || Object.keys(row).length !== Object.keys(read.value).length) return null
-  return { id, body: read.value }
+  const body = readCanonical(new Uint8Array(data, HEADER), message, SERVICE_BYTES - HEADER)
+  return body ? { id, body } : null
 }
 
 interface Side {
