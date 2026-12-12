@@ -61,7 +61,7 @@ export async function startMicTest(from: MicSettings, devices?: VoiceDevices) {
       controller.signal
     )
   } catch (e) {
-    fail(mediaError(e, 'microphone', 'test it').message)
+    fail(mediaError(e, 'microphone', 'test it', !!devices?.current('audioinput')).message)
     return
   }
   if (mine !== attempt) return mic.stop()

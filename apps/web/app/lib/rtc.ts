@@ -1,7 +1,6 @@
 import type { InstanceConnection } from './instances'
 import type { IceCache } from './ice'
 import { SpeakingDetector } from './vad'
-import { mediaError } from './rules'
 import { linkQuality, type LinkQuality } from './voice_layout'
 import {
   captureScreen,
@@ -379,11 +378,11 @@ export class RtcManager {
     }
     const inputs = new CallInputs(this.micFrom, this.gate, muted)
     this.inputs = inputs
-    const local = await inputs.open().catch((e: unknown) => {
+    const voice = target.channelId !== undefined || target.ch !== undefined
+    const local = await inputs.open(voice ? 'join voice' : 'call').catch((e: unknown) => {
       if (gen !== this.gen) throw new JoinAborted()
       this.leave()
-      const voice = target.channelId !== undefined || target.ch !== undefined
-      throw mediaError(e, 'microphone', voice ? 'join voice' : 'call')
+      throw e
     })
     if (gen !== this.gen) throw new JoinAborted()
     try {

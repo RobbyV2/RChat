@@ -414,6 +414,57 @@ describe('p2p call setup', () => {
     expect(audio.sender.track?.stopped).toBe(true)
   })
 
+  test('a missing video placeholder leaves an audio-only call usable', async () => {
+    g.document = { createElement: () => ({ getContext: () => null }) }
+    const m = createFileManager()
+    const x = m as unknown as Internals
+    x.ensurePeer = () => null
+    await m.startMedia()
+    expect(x.placeholder).toBeNull()
+    expect(x.local?.getAudioTracks()).toHaveLength(1)
+    expect(x.silence?.enabled).toBe(false)
+    expect(await m.toggleCamera().then(() => true, () => false)).toBe(false)
+    expect(await m.toggleShare().then(() => true, () => false)).toBe(false)
+    m.endMedia()
+  })
+
+  test('a failed peer setup releases every capture and leaves no active microphone', async () => {
+    const track = new FakeTrack('audio')
+    const video = new FakeTrack('video')
+    g.navigator = { mediaDevices: { getUserMedia: async () => new FakeStream([track]) } }
+    g.document = {
+      createElement: () => ({
+        getContext: () => null,
+        captureStream: () => new FakeStream([video]),
+      }),
+    }
+    const m = createFileManager()
+    const x = m as unknown as Internals
+    x.detector = { ...quiet }
+    x.ensurePeer = () => { throw new Error('no peer') }
+    expect(await m.startMedia().then(() => true, () => false)).toBe(false)
+    expect(track.stopped && video.stopped).toBe(true)
+    expect(x.local).toBeNull()
+    expect(x.silence).toBeNull()
+  })
+
+  test('a missing selected microphone suggests recovery without using another device', async () => {
+    const devices = new VoiceDevices(null)
+    await devices.choose('audioinput', 'missing')
+    let asked = 0
+    g.navigator = { mediaDevices: {
+      getUserMedia: async () => {
+        asked++
+        throw new DOMException('Not connected', 'OverconstrainedError')
+      },
+    } }
+    const m = createFileManager({ ...RAW_MIC, devices: () => devices })
+    const error = await m.startMedia().then(() => '', (e: Error) => e.message)
+    expect(error).toContain('choose another in Settings')
+    expect(asked).toBe(1)
+    expect(devices.current('audioinput')).toBe('missing')
+  })
+
   test('without an AudioContext the screen audio slot gets a silent track', async () => {
     g.AudioContext = class {
       constructor() {

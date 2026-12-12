@@ -102,15 +102,17 @@ const moduleOf = (model: NoiseModel): AppAsset =>
   model === 'rnnoise' && WebAssembly.validate(SIMD_PROBE) ? 'rnnoiseSimd' : model
 
 // The node of `model` in `context`: its worklet and its module, both from this instance.
-async function suppressor(context: AudioContext, model: NoiseModel): Promise<AudioWorkletNode> {
+async function suppressor(context: AudioContext, model: NoiseModel, signal: AbortSignal) {
   if (context.sampleRate !== MODEL_RATE) throw new Error('The models run at 48 kHz')
   const [response] = await Promise.all([
-    appAsset(moduleOf(model)).send(),
+    appAsset(moduleOf(model), signal).send(),
     context.audioWorklet.addModule(`${getBasePath()}/noise/${model}.js`),
   ])
   if (!response.ok) throw new Error('The model is not served here')
   const wasmBinary = await response.arrayBuffer()
+  signal.throwIfAborted()
   await WebAssembly.compile(wasmBinary)
+  signal.throwIfAborted()
   return new AudioWorkletNode(context, NOISE_NODE[model], {
     numberOfInputs: 1,
     numberOfOutputs: 1,
@@ -140,29 +142,73 @@ const audioContext = (): AudioContext | null => {
   }
 }
 
-// Puts `mic` through the audio graph: the noise model of the setting first, where one is chosen
-// and starts (`model` says so), then the gate. Null where the browser has no audio worklets or
-// the graph does not run: the call then sends the microphone as it is.
+// An AudioContext can stay suspended until another gesture, and a worklet or
+// model may never load. These optional steps must not hold up joining a call.
+export const MIC_START_MS = 5000
+
+function noteFailure(model: NoiseModel) {
+  useNoiseState.setState(s => ({
+    failed: s.failed.includes(model) ? s.failed : [...s.failed, model],
+  }))
+}
+
+const close = (context: AudioContext) => {
+  if (context.state !== 'closed') void context.close().catch(() => {})
+}
+
+// A graph owns the capture only after all its nodes have been connected.
+// On failure the caller still owns the original microphone.
 export async function processed(
   mic: Mic,
   from: MicSettings,
-  onLevel: (level: MicLevel | null) => void
+  onLevel: (level: MicLevel | null) => void,
+  signal?: AbortSignal
 ): Promise<{ mic: Mic; model: boolean } | null> {
   const context = audioContext()
   if (!context) return null
-  try {
-    await context.audioWorklet.addModule(GATE_URL())
-    if (context.state !== 'running') await context.resume()
-  } catch {
-    void context.close()
-    return null
-  }
-  if (context.state !== 'running') {
-    void context.close()
-    return null
-  }
+  const start = new AbortController()
+  const abort = () => start.abort()
+  const cancel = time().after(MIC_START_MS, abort)
+  const stopped = new Promise<null>(resolve => {
+    start.signal.addEventListener('abort', () => resolve(null), { once: true })
+  })
+  signal?.addEventListener('abort', abort, { once: true })
   const wanted = noiseModel(from.settings().noise)
-  const model = wanted ? await suppressor(context, wanted).catch(() => null) : null
+  const prepare = async () => {
+    await context.audioWorklet.addModule(GATE_URL())
+    start.signal.throwIfAborted()
+    if (context.state !== 'running') await context.resume()
+    start.signal.throwIfAborted()
+    if (context.state !== 'running') return null
+    const model = wanted ? await suppressor(context, wanted, start.signal) : null
+    return { model }
+  }
+  let connected = false
+  try {
+    if (signal?.aborted) return null
+    const ready = await Promise.race([prepare(), stopped])
+    if (!ready || start.signal.aborted) return null
+    const graph = wire(context, mic, from, onLevel, wanted, ready.model)
+    connected = true
+    return { mic: graph, model: ready.model !== null }
+  } finally {
+    cancel()
+    signal?.removeEventListener('abort', abort)
+    if (!connected) {
+      abort()
+      close(context)
+    }
+  }
+}
+
+function wire(
+  context: AudioContext,
+  mic: Mic,
+  from: MicSettings,
+  onLevel: (level: MicLevel | null) => void,
+  wanted: NoiseModel | null,
+  model: AudioWorkletNode | null
+): Mic {
   const source = context.createMediaStreamSource(mic.stream)
   const gate = new AudioWorkletNode(context, 'rchat-mic-gate', {
     numberOfInputs: 1,
@@ -172,8 +218,7 @@ export async function processed(
     channelCountMode: 'explicit',
     processorOptions: gateConfig(from.settings()),
   })
-  const out = context.createMediaStreamDestination()
-  const generated = out.stream.getTracks()
+  let monitor: (() => void) | null = null
   let watch: Cancel | null = null
   if (model) {
     const [before, after] = [context.createAnalyser(), context.createAnalyser()]
@@ -192,40 +237,46 @@ export async function processed(
       source.disconnect(model)
       model.disconnect()
       source.connect(gate)
-      if (wanted)
-        useNoiseState.setState(s => ({
-          failed: s.failed.includes(wanted) ? s.failed : [...s.failed, wanted],
-        }))
+      if (wanted) noteFailure(wanted)
     }
-    watch = time().after(STUCK_MS, look)
+    monitor = look
   } else source.connect(gate)
-  gate.connect(out)
+  const out = context.createMediaStreamDestination()
+  const generated = out.stream.getTracks()
+  let off: Cancel
+  try {
+    gate.connect(out)
+    off = from.subscribe(() =>
+      gate.port.postMessage({ type: 'config', ...gateConfig(from.settings()) })
+    )
+  } catch (error) {
+    for (const track of generated) track.stop()
+    throw error
+  }
+  if (monitor) watch = time().after(STUCK_MS, monitor)
   gate.port.onmessage = ({ data }: MessageEvent<MicLevel & { type: string }>) => {
     if (data.type === 'level')
       onLevel({ rms: data.rms, threshold: data.threshold, open: data.open })
   }
-  const off = from.subscribe(() =>
-    gate.port.postMessage({ type: 'config', ...gateConfig(from.settings()) })
-  )
+  let stopped = false
   return {
-    model: model !== null,
-    mic: {
-      input: mic.input,
-      stream: out.stream,
-      stop: () => {
-        off()
-        watch?.()
-        gate.port.postMessage({ type: 'stop' })
-        gate.port.onmessage = null
-        model?.port.postMessage('destroy')
-        source.disconnect()
-        model?.disconnect()
-        gate.disconnect()
-        for (const track of generated) track.stop()
-        mic.stop()
-        void context.close()
-        onLevel(null)
-      },
+    input: mic.input,
+    stream: out.stream,
+    stop: () => {
+      if (stopped) return
+      stopped = true
+      mic.stop()
+      for (const track of generated) track.stop()
+      off()
+      watch?.()
+      gate.port.onmessage = null
+      gate.port.postMessage({ type: 'stop' })
+      model?.port.postMessage('destroy')
+      source.disconnect()
+      model?.disconnect()
+      gate.disconnect()
+      close(context)
+      onLevel(null)
     },
   }
 }
@@ -236,9 +287,7 @@ async function build(
   onLevel: (level: MicLevel | null) => void,
   signal?: AbortSignal
 ) {
-  signal?.addEventListener('abort', mic.stop, { once: true })
-  const result = await processed(mic, from, onLevel).catch(() => null)
-  signal?.removeEventListener('abort', mic.stop)
+  const result = await processed(mic, from, onLevel, signal).catch(() => null)
   if (signal?.aborted) {
     ;(result?.mic ?? mic).stop()
     signal.throwIfAborted()
@@ -263,10 +312,8 @@ export async function captureFor(
   if (!graph) return mic
   const built = await build(mic, from, onLevel, signal)
   if (model === null || built?.model) return built?.mic ?? mic
-  useNoiseState.setState(s => ({
-    failed: s.failed.includes(model) ? s.failed : [...s.failed, model],
-  }))
-  ;(built?.mic ?? mic).stop()
+  noteFailure(model)
+  mic.stop()
   const plain = await capture('browser', id, signal)
   if (!always && !gateConfig(input).apply) return plain
   const browser: MicSettings = {

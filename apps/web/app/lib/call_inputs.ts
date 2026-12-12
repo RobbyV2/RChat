@@ -2,6 +2,7 @@ import type { Cancel } from './clock'
 import type { Mic, MicSource } from './mic'
 import { gateMic, type MicGateView } from './mic_gate'
 import type { MediaChoices } from './negotiation'
+import { mediaError } from './rules'
 import { captureCamera } from './screen'
 import type { ActiveInputs, VoiceDevices } from './voice_devices'
 
@@ -81,18 +82,26 @@ export class CallInputs implements ActiveInputs {
     this.copy = null
   }
 
-  async open() {
+  async open(purpose: string) {
     const { signal } = this.lifetime
     for (;;) {
       this.initialId = this.devices?.current('audioinput') ?? ''
-      const mic = await this.source.capture(this.initialId, signal)
-      if (signal.aborted || this.initialId !== (this.devices?.current('audioinput') ?? '')) {
+      const changed = () => this.initialId !== (this.devices?.current('audioinput') ?? '')
+      let mic: Mic
+      try {
+        mic = await this.source.capture(this.initialId, signal)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (changed()) continue
+        throw mediaError(error, 'microphone', purpose, this.initialId !== '')
+      }
+      if (signal.aborted || changed()) {
         mic.stop()
         signal.throwIfAborted()
         continue
       }
       const track = mic.stream.getAudioTracks()[0]
-      if (!track || track.readyState === 'ended') {
+      if (!track || track.readyState === 'ended' || mic.input?.readyState === 'ended') {
         mic.stop()
         throw new Error('No microphone found')
       }

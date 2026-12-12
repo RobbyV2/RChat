@@ -470,7 +470,12 @@ export const expiryText = (seconds: number) => {
   return `Expires in ${n} ${label}${n === 1 ? '' : 's'}`
 }
 
-export const mediaError = (e: unknown, device: 'microphone' | 'camera', purpose: string) => {
+export const mediaError = (
+  e: unknown,
+  device: 'microphone' | 'camera',
+  purpose: string,
+  selected = false
+) => {
   const name = typeof e === 'object' && e !== null && 'name' in e ? String(e.name) : ''
   switch (name) {
     case 'NotAllowedError':
@@ -478,7 +483,9 @@ export const mediaError = (e: unknown, device: 'microphone' | 'camera', purpose:
       return new Error(`Allow ${device} access to ${purpose}`)
     case 'NotFoundError':
     case 'OverconstrainedError':
-      return new Error(`No ${device} found`)
+      return new Error(selected
+        ? `Your selected ${device} is unavailable. Reconnect it or choose another in Settings.`
+        : `No ${device} found`)
     case 'NotReadableError':
       return new Error(`Your ${device} is busy in another app`)
     default:

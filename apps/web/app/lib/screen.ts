@@ -14,7 +14,7 @@ import {
 
 export async function captureCamera(video: true | MediaTrackConstraints) {
   const stream = await mediaHardware.capture({ video }).catch((e: unknown) => {
-    throw mediaError(e, 'camera', 'turn on video')
+    throw mediaError(e, 'camera', 'turn on video', video !== true && !!video.deviceId)
   })
   const camera = stream.getVideoTracks()[0]
   for (const track of stream.getTracks()) if (track !== camera) track.stop()

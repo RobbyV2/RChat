@@ -19,7 +19,6 @@ import { blobs, type BlobWriter } from './platform'
 import { Sha256, validSha256 } from './sha256'
 import { kindOf, NEUTRAL_TYPE, safeType, SNIFF_BYTES, type PreviewKind } from './sniff'
 import { SpeakingDetector } from './vad'
-import { mediaError } from './rules'
 import type { VoiceMsg, WsEvent } from './types'
 import {
   MediaChoices,
@@ -524,7 +523,6 @@ export class P2pManager {
   private placeholder: MediaStreamTrack | null = null
   private screenPlaceholder: MediaStreamTrack | null = null
   private silence: MediaStreamTrack | null = null
-  private silenceCtx: AudioContext | null = null
   private choices = new MediaChoices()
   private cameraTrack: MediaStreamTrack | null = null
   private cameraId: string | null = null
@@ -1677,57 +1675,67 @@ export class P2pManager {
     const gen = this.gen
     const inputs = new CallInputs(this.micFrom, this.gate, muted)
     this.inputs = inputs
-    const mic = await inputs.open().catch((e: unknown) => {
+    const mic = await inputs.open('call').catch((e: unknown) => {
       if (gen !== this.gen) throw new Error(CANCELED)
       this.endMedia()
-      throw mediaError(e, 'microphone', 'call')
+      throw e
     })
     if (gen !== this.gen) throw new Error(CANCELED)
-    this.offShare = this.shareFrom.subscribe(() => this.retune())
-    this.muted = muted
-    const canvas = document.createElement('canvas')
-    canvas.width = 2
-    canvas.height = 2
-    canvas.getContext('2d')?.fillRect(0, 0, 2, 2)
-    const placeholder = canvas.captureStream(1).getVideoTracks()[0] ?? null
-    if (placeholder) placeholder.enabled = false
-    this.placeholder = placeholder
-    this.screenPlaceholder = placeholder?.clone() ?? null
     try {
-      const ctx = new AudioContext()
-      this.silenceCtx = ctx
-      this.silence = ctx.createMediaStreamDestination().stream.getAudioTracks()[0] ?? null
+      this.offShare = this.shareFrom.subscribe(() => this.retune())
+      this.muted = muted
+      this.videoSlots()
+      const local = new MediaStream(mic.getAudioTracks())
+      this.local = local
+      this.silentSlot(local.getAudioTracks()[0])
+      inputs.attach({
+        stream: local,
+        choices: this.choices,
+        camera: () => this.cameraTrack,
+        useCamera: track => this.setCamera(track),
+        useMic: track => {
+          this.silentSlot(track)
+          this.detector.watch('local', local)
+          this.place('mic')
+          this.onChange()
+        },
+      })
+      this.detector.watch('local', local)
+      this.ensurePeer()
+      this.onChange()
+    } catch (error) {
+      if (gen === this.gen) this.endMedia()
+      throw error
+    }
+  }
+
+  // PeerJS takes the layout from the initial stream. A disabled copy reserves
+  // the screen's audio slot without opening a second audio context.
+  private silentSlot(mic: MediaStreamTrack) {
+    this.silence?.stop()
+    this.silence = mic.clone()
+    this.silence.enabled = false
+  }
+
+  private videoSlots() {
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = 2
+      canvas.height = 2
+      canvas.getContext('2d')?.fillRect(0, 0, 2, 2)
+      this.placeholder = canvas.captureStream(1).getVideoTracks()[0] ?? null
+      if (this.placeholder) {
+        this.placeholder.enabled = false
+        this.screenPlaceholder = this.placeholder.clone()
+        this.screenPlaceholder.enabled = false
+      }
     } catch {
-      this.silence = null
+      // Some embedded browsers can make audio calls but cannot reserve video slots.
+      this.placeholder?.stop()
+      this.placeholder = null
+      this.screenPlaceholder?.stop()
+      this.screenPlaceholder = null
     }
-    // Without a silent track the screen's audio would get no slot at all; a
-    // disabled copy of the mic sends silence just as well.
-    if (!this.silence) {
-      const quiet = mic.getAudioTracks()[0]?.clone() ?? null
-      if (quiet) quiet.enabled = false
-      this.silence = quiet
-    }
-    const local = new MediaStream(mic.getAudioTracks())
-    this.local = local
-    inputs.attach({
-      stream: local,
-      choices: this.choices,
-      camera: () => this.cameraTrack,
-      useCamera: track => this.setCamera(track),
-      useMic: track => {
-        if (!this.silenceCtx) {
-          this.silence?.stop()
-          this.silence = track.clone()
-          this.silence.enabled = false
-        }
-        this.detector.watch('local', local)
-        this.place('mic')
-        this.onChange()
-      },
-    })
-    this.detector.watch('local', local)
-    this.ensurePeer()
-    this.onChange()
   }
 
   private get sources(): MediaSources {
@@ -1869,6 +1877,7 @@ export class P2pManager {
       this.choices.camera.cancel()
       return this.setCamera(null)
     }
+    if (!this.placeholder) throw new Error('Video is unavailable in direct calls on this device.')
     await pickCamera(this.choices, this.inputs?.devices, cam => this.setCamera(cam))
   }
 
@@ -1893,6 +1902,8 @@ export class P2pManager {
   async toggleShare() {
     if (!this.local) return
     if (this.shareOn) return this.stopShare()
+    if (!this.screenPlaceholder)
+      throw new Error('Screen sharing is unavailable in direct calls on this device.')
     await this.choices.screen.pick(
       () => this.capture(),
       capture => this.startShare(capture, captureId()),
@@ -2200,8 +2211,6 @@ export class P2pManager {
     this.screenPlaceholder = null
     this.silence?.stop()
     this.silence = null
-    void this.silenceCtx?.close().catch(() => {})
-    this.silenceCtx = null
     this.cameraTrack?.stop()
     this.cameraTrack = null
     if (this.screen) stopScreen(this.screen)

@@ -125,9 +125,10 @@ export const clientConsent = ({ receipt, action }: ConsentDecision) =>
   })
 
 // A file shipped with the app.
-export const appAsset = (asset: AppAsset) =>
+export const appAsset = (asset: AppAsset, signal?: AbortSignal) =>
   new PublicRequest(made, {
     url: `${getBasePath()}${ASSETS[asset]}`,
+    signal,
     method: 'GET',
     redirect: 'error',
   })

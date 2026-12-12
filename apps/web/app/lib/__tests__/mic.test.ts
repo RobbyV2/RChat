@@ -4,11 +4,13 @@ import {
   deviceMic,
   gateConfig,
   micConstraints,
+  MIC_START_MS,
   RAW_MIC,
   useNoiseState,
   type MicSettings,
 } from '../mic'
 import { meterAt } from '../mic_test'
+import { flush, testClock } from './helpers/test_clock'
 import { DEFAULT_VOICE_INPUT, type Sensitivity, type VoiceInput } from '../voice_input'
 
 const withSensitivity = (sensitivity: Sensitivity, mode: VoiceInput['mode'] = 'activity') => ({
@@ -34,7 +36,11 @@ const fakeMic = () => {
 }
 
 const g = globalThis as unknown as Record<string, unknown>
-const before = { navigator: g.navigator, AudioContext: g.AudioContext }
+const before = {
+  navigator: g.navigator,
+  AudioContext: g.AudioContext,
+  AudioWorkletNode: g.AudioWorkletNode,
+}
 afterEach(() => void Object.assign(g, before))
 
 describe('what the setting asks of the gate', () => {
@@ -131,6 +137,55 @@ describe("a call's microphone", () => {
         (e: unknown) => e
       )
     expect(failed).toBe(refused)
+  })
+})
+
+describe('microphone startup', () => {
+  function suspended() {
+    const { made, nav } = fakeMic()
+    let closed = 0
+    g.navigator = nav
+    g.AudioWorkletNode = class {}
+    g.AudioContext = class {
+      state = 'suspended'
+      audioWorklet = { addModule: async () => {} }
+      resume = () => new Promise<void>(() => {})
+      async close() {
+        closed++
+      }
+    }
+    const source = deviceMic(settings(withSensitivity({ mode: 'auto', level: 50 })))
+    return { made, source, closed: () => closed }
+  }
+
+  test('a suspended context falls back to the requested microphone and releases its timer', async () => {
+    const clock = testClock()
+    const { made, source, closed } = suspended()
+    const opening = source.capture('desk')
+    await flush()
+    clock.advance(MIC_START_MS)
+    const mic = await opening
+    expect(made).toHaveLength(1)
+    expect(made[0].asked).toEqual({ audio: { deviceId: { exact: 'desk' } } })
+    expect(made[0].stopped).toBe(false)
+    expect(closed()).toBe(1)
+    expect(clock.pending).toBe(0)
+    mic.stop()
+    expect(made[0].stopped).toBe(true)
+  })
+
+  test('leaving during startup closes the context and never retries the capture', async () => {
+    const clock = testClock()
+    const { made, source, closed } = suspended()
+    const controller = new AbortController()
+    const opening = source.capture('desk', controller.signal).then(() => true, () => false)
+    await flush()
+    controller.abort()
+    expect(await opening).toBe(false)
+    expect(closed()).toBe(1)
+    expect(made).toHaveLength(1)
+    expect(made[0].stopped).toBe(true)
+    expect(clock.pending).toBe(0)
   })
 })
 
