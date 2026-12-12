@@ -864,6 +864,10 @@ pub fn run() {
             #[cfg(desktop)]
             integration::autostart,
             #[cfg(desktop)]
+            integration::installation::installation,
+            #[cfg(desktop)]
+            integration::installation::locate_installation,
+            #[cfg(desktop)]
             integration::set_autostart,
             #[cfg(target_os = "linux")]
             integration::appimage_menu,

@@ -15,9 +15,7 @@ struct Agent {
 pub(super) fn login(app: &AppHandle) -> Result<Login, &'static str> {
     let path = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|_| CHOOSE)?;
     let exec = path.to_str().ok_or(CHOOSE)?;
-    if !exec.ends_with(".app/Contents/MacOS/rchat") || exec.contains("/AppTranslocation/")
-        || exec.starts_with("/Volumes/")
-    {
+    if super::installation::bundle_for(&path).is_none() {
         return Err("Move the app to Applications before enabling Start on login.");
     }
     let target = app.path().home_dir().map_err(|_| CHOOSE)?.join("Library/LaunchAgents/RChat.plist");

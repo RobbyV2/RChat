@@ -317,6 +317,11 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Updates',
       keywords: ['update', 'version', 'release notes', 'weekly builds', 'stable', 'download'],
     },
+    {
+      id: 'user_uninstall',
+      label: 'Uninstall',
+      keywords: ['remove', 'installed apps', 'package manager', 'Finder'],
+    },
   ],
   display: [
     {

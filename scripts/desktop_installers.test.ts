@@ -63,3 +63,39 @@ describe('desktop export activation', () => {
     expect(base.plugins['deep-link'].desktop.schemes).toEqual(['rchat'])
   })
 })
+
+describe('ownership of desktop integrations', () => {
+  test('native menu and AppImage permissions are scoped to their windows and platforms', () => {
+    const capability = (name: string) => JSON.parse(read(`capabilities/${name}.json`))
+    expect(capability('appimage')).toMatchObject({
+      windows: ['main'], platforms: ['linux'], permissions: ['allow-appimage-menu'],
+    })
+    expect(capability('titlebar')).toMatchObject({
+      windows: ['main'], platforms: ['linux', 'windows'], permissions: ['allow-app-menu'],
+    })
+    for (const grant of [
+      'allow-installation', 'allow-locate-installation', 'allow-take-menu-section',
+      'allow-tray-preferences', 'allow-set-mute-notifications',
+    ]) {
+      expect(capability('desktop').permissions).toContain(grant)
+      expect(capability('mobile').permissions).not.toContain(grant)
+    }
+  })
+
+  test('NSIS removes its own exact per-user login command only outside updates', () => {
+    const { nsis } = JSON.parse(read('tauri.windows.conf.json')).bundle.windows
+    const hook = read(nsis.installerHooks)
+    expect(base.bundle.windows.nsis.installMode).toBe('currentUser')
+    expect(hook).toContain('NSIS_HOOK_POSTUNINSTALL')
+    expect(hook).toContain('"/UPDATE"')
+    expect(hook).toContain(String.raw`"$INSTDIR\rchat.exe" --autostart`)
+    expect(hook).toContain('DeleteRegValue HKCU')
+    expect(hook).not.toMatch(/HKLM|DeleteRegKey|RMDir|APPDATA/)
+  })
+
+  test('Homebrew cleanup preserves WebKit identities and application data', () => {
+    const cask = read('../../../packaging/homebrew/rchat.rb')
+    expect(cask).toContain('auto_updates true')
+    expect(cask).not.toMatch(/Library\/(Application Support|WebKit)\//)
+  })
+})

@@ -28,6 +28,8 @@ fn main() {
         "set_capture_programs",
         "running_programs",
         "autostart",
+        "installation",
+        "locate_installation",
         "set_autostart",
         "appimage_menu",
         "update_status",

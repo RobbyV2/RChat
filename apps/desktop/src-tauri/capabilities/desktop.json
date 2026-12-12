@@ -39,6 +39,8 @@
     "allow-set-capture-programs",
     "allow-running-programs",
     "allow-autostart",
+    "allow-installation",
+    "allow-locate-installation",
     "allow-set-autostart",
     "allow-update-status",
     "allow-update-action",

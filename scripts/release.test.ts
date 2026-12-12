@@ -396,6 +396,23 @@ describe('packaging', () => {
     )
   })
 
+  test('Scoop offers associations for this user and never sets a default', () => {
+    const manifest = JSON.parse(
+      fill(readFileSync(join(import.meta.dir, '..', 'packaging/scoop/rchat.json'), 'utf8'), values)
+    )
+    expect(manifest.pre_install.join(' ')).toContain('.rchat-scoop')
+    expect(manifest.post_install.trimEnd()).toEndWith('-Remove $false')
+    expect(manifest.pre_uninstall.trimEnd()).toEndWith('-Remove $true')
+    for (const script of [manifest.post_install, manifest.pre_uninstall]) {
+      expect(script).toContain('Registry]::CurrentUser')
+      expect(script).toContain('OpenWithProgids')
+      expect(script).toContain('URLAssociations')
+      expect(script).toContain('FileAssociations')
+      expect(script).not.toMatch(/LocalMachine|DeleteSubKeyTree|Invoke-Expression|Set-ItemProperty/)
+      expect(script).toContain('"{0}" "%1"')
+    }
+  })
+
   test('a missing value is an error', () => {
     expect(() => fill('{{NOPE}}', {})).toThrow()
   })

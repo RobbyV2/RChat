@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
-use tauri::utils::{config::BundleType, platform::bundle_type};
+use crate::integration::installation::{Installation, installation};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
@@ -28,8 +28,8 @@ pub(super) enum Installer {
 
 impl Installer {
     pub(super) fn for_app(app: &AppHandle) -> Result<Self, &'static str> {
-        let package = bundle_type();
-        if matches!(package, Some(BundleType::Deb | BundleType::Rpm)) {
+        let package = installation(app.clone());
+        if matches!(package, Installation::Package | Installation::Scoop) {
             return Err("Use your package manager to update this installation.");
         }
         let key = app.config().plugins.0.get("updater")
@@ -42,10 +42,10 @@ impl Installer {
             return Err("This build doesn’t have an update signing key.");
         }
         match (package, tauri_plugin_updater::target().as_deref()) {
-            (Some(BundleType::AppImage), Some("linux-x86_64")) if image_path(app) => Ok(Self::Image),
-            (Some(BundleType::App), Some("darwin-x86_64" | "darwin-aarch64")) => Ok(Self::Mac),
-            (Some(BundleType::Nsis), Some("windows-x86_64")) => Ok(Self::Nsis),
-            (Some(BundleType::Msi), Some("windows-x86_64")) => Ok(Self::Msi),
+            (Installation::AppImage, Some("linux-x86_64")) => Ok(Self::Image),
+            (Installation::Mac, Some("darwin-x86_64" | "darwin-aarch64")) => Ok(Self::Mac),
+            (Installation::Nsis, Some("windows-x86_64")) => Ok(Self::Nsis),
+            (Installation::Msi, Some("windows-x86_64")) => Ok(Self::Msi),
             _ => Err("Use the installer you downloaded to update this build."),
         }
     }
@@ -75,16 +75,6 @@ impl Installer {
             _ => self.asset(version),
         }
     }
-}
-
-#[cfg(target_os = "linux")]
-fn image_path(app: &AppHandle) -> bool {
-    crate::integration::appimage(app).is_some()
-}
-
-#[cfg(not(target_os = "linux"))]
-fn image_path(_: &AppHandle) -> bool {
-    false
 }
 
 fn release_tag(channel: Channel, version: &Version) -> Option<String> {

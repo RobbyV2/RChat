@@ -27,6 +27,18 @@ pub(super) fn login(_: &AppHandle) -> Result<Login, &'static str> {
         return Err("Start on login is managed for all users of this computer.");
     }
     let path = std::env::current_exe().map_err(|_| CHOOSE)?;
+    // A Scoop upgrade replaces the version directory. Use the stable junction only
+    // after verifying that it resolves to this executable.
+    let path = if super::installation::scoop(&path) {
+        let current = path.parent().and_then(|p| p.parent()).ok_or(CHOOSE)?
+            .join("current").join("rchat.exe");
+        if current.canonicalize().map_err(|_| CHOOSE)? != path.canonicalize().map_err(|_| CHOOSE)? {
+            return Err("Open this app through the current Scoop installation.");
+        }
+        current
+    } else {
+        path
+    };
     let exe = path.to_str().ok_or(CHOOSE)?;
     let found = value(CURRENT_USER)?;
     if found.is_some() && CURRENT_USER.open(APPROVAL).and_then(|key| key.get_value(NAME))

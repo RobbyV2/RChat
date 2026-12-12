@@ -199,6 +199,13 @@ const ASSETS: Record<string, (name: string) => boolean> = {
   DEB: name => name.endsWith('.deb'),
 }
 
+// The published Scoop manifest is self-contained. Both operations use one registry
+// table, with no script download and no install directory interpolated into source.
+const scoopScript = (remove: boolean) => {
+  const script = readFileSync(join(root, 'packaging/scoop/associations.ps1'), 'utf8')
+  return JSON.stringify(fill(script, { REMOVE: remove ? '$true' : '$false' })).slice(1, -1)
+}
+
 export const packagingValues = (
   names: string[],
   hash: (name: string) => string,
@@ -209,6 +216,8 @@ export const packagingValues = (
     PKGVER: version.replaceAll('-', '_'),
     TAG: tag,
     REPO: repo,
+    SCOOP_INSTALL: scoopScript(false),
+    SCOOP_UNINSTALL: scoopScript(true),
     LICENSE_SHA256: createHash('sha256')
       .update(readFileSync(join(root, 'LICENSE')))
       .digest('hex'),

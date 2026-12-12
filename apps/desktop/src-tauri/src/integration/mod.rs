@@ -2,6 +2,7 @@
 // installs or repairs one. Only an explicit action can register the app with the system.
 #[cfg(unix)]
 mod entry;
+pub mod installation;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -9,8 +10,6 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
-#[cfg(target_os = "linux")]
-pub(crate) use linux::appimage;
 #[cfg(target_os = "linux")]
 use linux::login;
 #[cfg(target_os = "macos")]

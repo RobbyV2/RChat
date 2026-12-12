@@ -27,7 +27,33 @@ Stable releases and weekly pre-releases (`weekly-YYYY-MM-DD`, every Monday) are 
 
 The Android and iOS apps keep their data out of device backups and transfers, so encryption keys stay on the phone that made them.
 
-Settings → General → Desktop app offers Close to tray, Start on login, and Check for updates on start, with weekly builds as an option.
+## On a computer
+
+On Windows, choose the setup program for your account or the MSI for a managed installation. On macOS, open the disk image and drag the app to Applications. On Linux, install the package for your distribution or put the AppImage in a permanent folder and make it executable.
+
+The Linux packages install a launcher and icons for Wayland and X11. For an AppImage, open **Settings → Desktop app** and turn on **Show in the application menu**. This also offers the app for `.rchat` files and `rchat://` links. Turn it off before moving the file. Your system keeps its preferred handlers.
+
+Open a `.rchat` export to preview it in **Settings → Sync config**. Choose what to apply. For files over 256 MB, use **Import file** there.
+
+### Startup and privacy
+
+**Start on login** lets you open the app, start a server you’ve set up, or do both. When only the server starts, open the app from your launcher to see the window. **Start hidden** needs a tray. Without one, the window opens and closing it quits the app.
+
+In **Settings → Desktop app → Streamer mode**, choose which programs turn on streamer mode. Type an executable name or choose a running program. The list stays on this computer. Anyone watching your screen can see it while it’s open.
+
+### Updates
+
+Use **Check for updates** to check GitHub once. Checking at startup is optional. You can choose weekly builds, download an update and keep working until you’re ready to restart. The app verifies the signed download before offering to install it. Restarting ends calls and briefly disconnects people using a server on this computer.
+
+Use your package manager for Linux packages and Scoop installs. An unsigned development build may have no update channel.
+
+### Removing the app
+
+Back up any keys and server data you need before removing app data. Turn off **Start on login** and, for an AppImage, **Show in the application menu**. Quit the app from its menu. Closing the window may leave it running.
+
+- On Windows, use **Settings → Apps → Installed apps**. For Scoop, run `scoop uninstall rchat`.
+- On macOS, move the app to the Trash. If you used Homebrew, run `brew uninstall --cask rchat`.
+- On Linux, remove the package with the same package manager or delete the AppImage.
 
 ## Building them
 

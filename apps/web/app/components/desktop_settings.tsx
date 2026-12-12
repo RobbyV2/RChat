@@ -1,15 +1,15 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { loginChoice } from '../lib/desktop_choices'
+import { loginChoice, removalFor } from '../lib/desktop_choices'
 import { notAName } from '../lib/label'
 import { desktopInfo, inShell, listen, shell, shellError, type ShellSettings } from '../lib/platform/desktop'
 import { CapturePrograms } from './capture_programs'
-import { CheckRow } from './controls'
+import { Button, CheckRow } from './controls'
 import { DesktopUpdates } from './desktop_updates'
 import { Stack } from './layout'
 import { Loaded, useRequest } from './loaded'
-import { SettingNotes, SettingSwitch } from './settings_fields'
+import { SettingNotes, SettingRow, SettingSwitch } from './settings_fields'
 import { PageRow } from './settings_page'
 import { FieldError, sectionCls } from './ui'
 
@@ -23,18 +23,19 @@ const systemChoice = async (read: () => Promise<boolean | null>) => {
 }
 
 const preferences = async () => {
-  const [saved, login, menu, tray, update] = await Promise.all([
+  const [saved, login, menu, tray, update, installation] = await Promise.all([
     shell.settings(),
     systemChoice(shell.autostart),
     systemChoice(() => desktopInfo()?.os === 'linux' ? shell.appImageMenu() : Promise.resolve(null)),
     shell.trayPreferences(),
     shell.updateStatus(),
+    shell.installation(),
   ])
   const settings = { ...saved, boot: { ...saved.boot, on: login.on === true } }
-  return { settings, login, menu, tray, update }
+  return { settings, login, menu, tray, update, installation }
 }
 
-type Area = 'window' | 'login' | 'updates'
+type Area = 'window' | 'login' | 'updates' | 'remove'
 
 function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferences>> }) {
   const [settings, setSettings] = useState(initial.settings)
@@ -44,6 +45,7 @@ function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferenc
   const [saving, setSaving] = useState(false)
   const writing = useRef(false)
   const mac = desktopInfo()?.os === 'macos'
+  const removal = removalFor(initial.installation)
 
   useEffect(() => {
     let live = true
@@ -171,6 +173,38 @@ function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferenc
           save={next => save('updates', next)}
         />
         {problem('updates')}
+      </PageRow>
+      <PageRow id="user_uninstall">
+        <p className={sectionCls}>Uninstall</p>
+        <SettingRow
+          title="Remove from this computer"
+          line={removal.line}
+          notes={
+            <Stack gap="xs">
+              {(boot.on || menu) && (
+                <p className="text-xs text-on-surface-variant">
+                  {boot.on && 'Turn off Start on login first. '}
+                  {menu && 'Turn off Show in the application menu before deleting the AppImage.'}
+                </p>
+              )}
+              <p className="text-xs text-on-surface-variant">
+                Back up keys and any server data you need before removing app data.
+              </p>
+            </Stack>
+          }
+          control={removal.action && (
+            <Button
+              size="md"
+              variant="tonal"
+              place="self-start"
+              disabled={saving}
+              onClick={() => change('remove', shell.locateInstallation)}
+            >
+              {removal.action}
+            </Button>
+          )}
+        />
+        {problem('remove')}
       </PageRow>
     </Stack>
   )

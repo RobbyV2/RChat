@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { loginChoice } from '../desktop_choices'
+import { loginChoice, removalFor } from '../desktop_choices'
 
 test('turning off the last login choice removes login and the next opt-in opens the app', () => {
   const server = { on: true, hidden: true, client: false, server: true }
@@ -14,4 +14,13 @@ test('removing the app from a combined login leaves the server running', () => {
   expect(loginChoice(both, true, 'client', false)).toEqual({ ...both, client: false })
   expect(loginChoice(both, true, 'server', false)).toEqual({ ...both, server: false })
   expect(loginChoice(both, true, 'on', false)).toEqual({ ...both, on: false })
+})
+
+test('removal only locates directly installed apps and defers managed copies to their owner', () => {
+  expect(removalFor('nsis')).toEqual(removalFor('msi'))
+  expect(removalFor('appimage').action).toBe('Show AppImage')
+  expect(removalFor('mac').action).toBe('Show in Finder')
+  expect(removalFor('scoop').line).toContain('scoop uninstall')
+  for (const source of ['scoop', 'package', 'other'] as const)
+    expect(removalFor(source).action).toBeUndefined()
 })

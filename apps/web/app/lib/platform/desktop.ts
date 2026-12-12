@@ -82,6 +82,7 @@ export const listen = async (event: string, cb: (payload?: unknown) => void) => 
 }
 
 export type Channel = 'stable' | 'weekly'
+export type Installation = 'package' | 'scoop' | 'nsis' | 'msi' | 'mac' | 'appimage' | 'other'
 
 export interface BootSettings {
   on: boolean
@@ -143,6 +144,8 @@ export interface Shell {
   // Only close behavior and update preferences belong to this command.
   setSettings: (next: ShellSettings) => Promise<void>
   appMenu: (at: Pick<DOMRect, 'left' | 'bottom'>) => Promise<void>
+  installation: () => Promise<Installation>
+  locateInstallation: () => Promise<void>
   trayPreferences: () => Promise<TrayPreferences>
   muteNotifications: (on: boolean) => Promise<void>
   autostart: () => Promise<boolean>
@@ -165,6 +168,8 @@ export const shellOf = (call: Invoke): Shell => ({
     x: Math.max(0, Math.round(left)),
     y: Math.max(0, Math.round(bottom)),
   }),
+  installation: () => call('installation'),
+  locateInstallation: () => call('locate_installation'),
   trayPreferences: () => call('tray_preferences'),
   muteNotifications: on => call('set_mute_notifications', { on }),
   autostart: () => call('autostart'),

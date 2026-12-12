@@ -7,14 +7,14 @@ cask "rchat" do
   desc "Anonymous Material chat"
   homepage "https://github.com/{{REPO}}"
 
+  auto_updates true
   depends_on macos: ">= :big_sur"
 
   app "RChat.app"
 
+  # Keep account keys, local messages and server databases, even on an explicit zap.
   zap trash: [
-    "~/Library/Application Support/io.github.robbyv2.rchat",
     "~/Library/Caches/io.github.robbyv2.rchat",
     "~/Library/Saved Application State/io.github.robbyv2.rchat.savedState",
-    "~/Library/WebKit/io.github.robbyv2.rchat",
   ]
 end
