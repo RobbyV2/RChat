@@ -86,6 +86,7 @@ export const parseCallFrame = (x: unknown): CallFrame | null => {
   if (typeof x !== 'object' || x === null) return null
   const { body, sig } = x as Record<string, unknown>
   if (typeof body !== 'object' || body === null || typeof sig !== 'string') return null
+  if (sig.length > SIG_TEXT_MAX) return null
   try {
     const text = canonical(body)
     return text.length <= BODY_MAX ? { body: text, sig } : null
@@ -144,6 +145,7 @@ const parsed = (text: string) => {
 }
 
 const signedBy = (f: CallFrame, pub: Uint8Array) => {
+  if (f.sig.length > SIG_TEXT_MAX) return false
   const sig = unb64u(f.sig)
   return !!sig && verifyProfile(pub, callSigInput(f.body), sig)
 }

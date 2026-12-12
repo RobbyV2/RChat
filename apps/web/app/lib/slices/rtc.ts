@@ -813,6 +813,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
           p2p.endMedia()
           if (choice) placed = await get().e2eeCallPlace(dmId, mode ?? choice)
           if (!claim.current()) return
+          if (choice && (mode ?? choice) === 'encrypted' && !placed?.links.keys)
+            throw new Error('Waiting for encryption keys')
           await rtc.join(me.username, { dmId }, get().selfAudio.muted, placed?.links ?? null)
           applyMic()
           if (!claim.current()) return

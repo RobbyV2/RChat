@@ -372,6 +372,9 @@ const pair = (
     supported?: Partial<Record<'alice' | 'bob', boolean>>
     require?: Partial<Record<'alice' | 'bob', boolean>>
     connected?: number | null
+    group?: (dm: number, create: boolean) => Promise<string | null>
+    beforeDevices?: () => Promise<void>
+    beforeKeys?: () => Promise<void>
   } = {}
 ) => {
   const time = opts.time ?? new ManualTime(T)
@@ -393,8 +396,9 @@ const pair = (
         },
       ],
     }),
-    callKeys: async (_g, scope, callId, asks) =>
-      Promise.all(
+    callKeys: async (_g, scope, callId, asks) => {
+      await opts.beforeKeys?.()
+      return Promise.all(
         asks.map(a =>
           crypto.subtle.importKey(
             'raw',
@@ -409,16 +413,18 @@ const pair = (
             [a.use]
           )
         )
-      ),
+      )
+    },
   })
   const sides: Record<'alice' | 'bob', ReturnType<typeof dmCalls>> = {} as never
   const make = (who: typeof ALICE, peer: 'alice' | 'bob') =>
     dmCalls({
       me: { username: who.username, device: who.device },
       mls: mls(who),
-      devices: async u => [
-        { username: u, device: u === 'alice' ? ALICE.device : BOB.device, approved: true },
-      ],
+      devices: async u => {
+        await opts.beforeDevices?.()
+        return [{ username: u, device: u === 'alice' ? ALICE.device : BOB.device, approved: true }]
+      },
       signerOf: async (u, d) =>
         d === ALICE.device ? ALICE.pub : d === BOB.device ? BOB.pub : null,
       send: (_scope, f) => {
@@ -426,7 +432,7 @@ const pair = (
         if (out) void sides[peer].receive(7, who.username, who.username, who.device, out)
         return true
       },
-      group: async () => 'aa'.repeat(16),
+      group: opts.group ?? (async () => 'aa'.repeat(16)),
       onEpoch: () => () => {},
       ever: () => false,
       now: () => time.now(),
@@ -452,6 +458,69 @@ const settle = async () => {
 }
 
 describe('DM calls', () => {
+  test('a canceled group lookup cannot end a replacement or start it without keys', async () => {
+    for (const result of [null, 'aa'.repeat(16)]) {
+      let finish!: (gid: string | null) => void
+      const p = pair(undefined, {
+        group: () => new Promise(resolve => (finish = resolve)),
+      })
+      const old = p.alice.place(7, 'bob', 'encrypted').then(() => true, () => false)
+      await settle()
+      const next = await p.alice.place(8, 'bob', 'plain')
+      finish(result)
+      expect(await old).toBe(false)
+      expect(next.links.keys).toBeNull()
+      expect(p.shown.alice).toMatchObject({ dm: 8, mode: 'plain' })
+      p.alice.end()
+      expect(p.time.pending).toBe(0)
+    }
+  })
+
+  test('failed device or key discovery releases the call and a retry can join', async () => {
+    for (const step of ['beforeDevices', 'beforeKeys'] as const) {
+      let fail = true
+      const p = pair(undefined, {
+        [step]: async () => {
+          if (fail) throw new Error('Unavailable')
+        },
+      })
+      const started = p.alice.place(7, 'bob', 'encrypted')
+      expect(await started.then(() => true, () => false)).toBe(false)
+      expect(p.shown.alice).toBeNull()
+      expect(p.time.pending).toBe(0)
+      fail = false
+      const retry = await p.alice.place(7, 'bob', 'encrypted')
+      expect(retry.links.keys).not.toBeNull()
+      p.alice.end()
+    }
+  })
+
+  test('ending while sender keys are pending never yields a plain offer', async () => {
+    let resume!: () => void
+    const p = pair(undefined, {
+      beforeKeys: () => new Promise<void>(resolve => (resume = resolve)),
+    })
+    const attempt = p.alice.place(7, 'bob', 'encrypted').then(() => true, () => false)
+    await settle()
+    expect(p.shown.alice?.waiting).toBe(true)
+    p.alice.end()
+    resume()
+    expect(await attempt).toBe(false)
+    expect(p.shown.alice).toBeNull()
+    expect(p.time.pending).toBe(0)
+  })
+
+  test('a frame for another DM cannot retire a running call', async () => {
+    const p = pair()
+    const a = await p.alice.place(7, 'bob', 'encrypted')
+    const s = a.links.keys!.forSender('audio')
+    const original = s.current()
+    await p.alice.receive(8, 'bob', 'bob', BOB.device, { body: '{}', sig: '' })
+    expect(s.current()).toBe(original)
+    expect(p.shown.alice?.dm).toBe(7)
+    p.alice.end()
+  })
+
   test('dm_plain_offer_is_signed_and_answered_without_prompt', async () => {
     const p = pair()
     const placed = await p.alice.place(7, 'bob', 'plain')

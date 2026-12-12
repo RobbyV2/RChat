@@ -30,6 +30,7 @@ import {
   callLock,
   mlsCallKeys,
   CALL_OPEN_ELSEWHERE,
+  WAITING_FOR_KEYS,
   type CallKeys,
   type CallMls,
 } from './frame_keys'
@@ -109,7 +110,9 @@ interface Live {
   offer: Parsed | null
   ring: OfferRing | null
   keys: CallKeys | null
-  lock: { release(): void } | null
+  preparing: Promise<CallKeys> | null
+  release: (() => void) | null
+  unverifiedUntil: number
   view: DmCallView
   participants: Participant[]
   rekeyAt: number
@@ -129,12 +132,13 @@ const NO_VIEW = { plainBy: [], ask: null, switchTo: null, again: false }
 
 export function dmCalls(deps: DmCallDeps) {
   let live: Live | null = null
-  // Frames that came before the call they belong to was known here.
-  const early: { from: string; device: string; frame: CallFrame }[] = []
+  const ensureLive = (l: Live) => {
+    if (live !== l) throw new Error('The call ended.')
+  }
 
   const shown = new WeakMap<Live, string>()
-  const show = (l: Live | null, patch: Partial<DmCallView> = {}) => {
-    if (!l) return deps.show(null)
+  const show = (l: Live, patch: Partial<DmCallView> = {}) => {
+    if (live !== l) return
     l.view = { ...l.view, ...patch }
     const text = JSON.stringify(l.view)
     if (shown.get(l) === text) return
@@ -172,44 +176,68 @@ export function dmCalls(deps: DmCallDeps) {
     return b as unknown as Parsed
   }
 
-  const keysFor = async (l: Live, gid: string) => {
+  // A call owns the tab lock and provider together, including the time before its keys
+  // are ready. Never hand a partly initialized provider to a media link.
+  const prepare = async (l: Live, gid: string) => {
     const lock = await callLock(deps.me.device)
     if (!lock) throw new Error(CALL_OPEN_ELSEWHERE)
-    l.lock = lock
-    const unverified = new Set<string>()
-    const keys = mlsCallKeys(
-      { scope: l.scope, group: gid, callId: l.callId, modeSeq: l.state.modeSeq },
-      {
-        mls: deps.mls,
-        onEpoch: deps.onEpoch,
-        onUnverified: () => {
-          if (live !== l || unverified.has(l.peer)) return
-          unverified.add(l.peer)
-          show(l, { unverified: [...unverified] })
-        },
-      }
-    )
-    l.keys = keys
-    show(l, { waiting: true })
-    const until = deps.now() + KEYS_WAIT_MS
-    while (!(await keys.ready())) {
-      if (live !== l) return null
-      if (deps.now() > until) throw new Error('Waiting for encryption keys')
-      await deps.wait(500)
+    let pending: CallKeys | null = null
+    const release = () => {
+      if (l.release !== release) return
+      l.release = null
+      pending?.dispose()
+      lock.release()
     }
-    if (live !== l) return null
-    show(l, { waiting: false })
-    return keys
+    l.release = release
+    try {
+      ensureLive(l)
+      const keys = mlsCallKeys(
+        { scope: l.scope, group: gid, callId: l.callId, modeSeq: l.state.modeSeq },
+        {
+          mls: deps.mls,
+          onEpoch: deps.onEpoch,
+          onUnverified: () => {
+            if (live !== l || l.unverifiedUntil > deps.now()) return
+            l.unverifiedUntil = deps.now() + 10_000
+            show(l, { unverified: [l.peer] })
+          },
+        }
+      )
+      pending = keys
+      show(l, { waiting: true })
+      const until = deps.now() + KEYS_WAIT_MS
+      for (;;) {
+        ensureLive(l)
+        const mode = l.state.modeSeq
+        keys.setModeSeq(mode, true)
+        const ready = await keys.ready()
+        ensureLive(l)
+        if (ready && mode === l.state.modeSeq) break
+        if (deps.now() >= until) throw new Error(WAITING_FOR_KEYS)
+        await deps.wait(500)
+      }
+      l.keys = keys
+      return keys
+    } catch (error) {
+      release()
+      throw error
+    } finally {
+      show(l, { waiting: false })
+    }
+  }
+
+  const keysFor = (l: Live, gid: string) => {
+    ensureLive(l)
+    if (l.keys) return Promise.resolve(l.keys)
+    return (l.preparing ??= prepare(l, gid).finally(() => (l.preparing = null)))
   }
 
   const end = () => {
     const l = live
     live = null
-    early.length = 0
     l?.beat?.()
     l?.tick?.()
-    l?.keys?.dispose()
-    l?.lock?.release()
+    l?.release?.()
     deps.show(null)
   }
 
@@ -226,7 +254,9 @@ export function dmCalls(deps: DmCallDeps) {
       offer: null,
       ring: null,
       keys: null,
-      lock: null,
+      preparing: null,
+      release: null,
+      unverifiedUntil: 0,
       view: { dm, mode: 'legacy', ring: null, waiting: false, unverified: [], ...NO_VIEW },
       participants: [],
       rekeyAt: 0,
@@ -241,14 +271,24 @@ export function dmCalls(deps: DmCallDeps) {
       ...extra,
     }
     live = l
-    l.tick = deps.every(CHECK_MS, () => check(l))
-    l.participants = [...(await deps.devices(deps.me.username)), ...(await deps.devices(peer))]
-    return l
+    try {
+      const [mine, theirs] = await Promise.all([deps.devices(deps.me.username), deps.devices(peer)])
+      ensureLive(l)
+      l.participants = [...mine, ...theirs]
+      l.tick = deps.every(CHECK_MS, () => check(l))
+      return l
+    } catch (error) {
+      if (live === l) end()
+      throw error
+    }
   }
 
   const checked = async (l: Live, from: string, device: string, frame: CallFrame) => {
+    if (!l.participants.some(p => p.device === device && p.username === from)) return null
     const pub = await deps.signerOf(from, device)
-    return valid(frame, pub, viewOf(l))
+    if (live !== l) return null
+    const b = valid(frame, pub, viewOf(l))
+    return b?.device === device ? b : null
   }
 
   const moved = (l: Live, before: number) => {
@@ -277,7 +317,10 @@ export function dmCalls(deps: DmCallDeps) {
       return { keys, plain: [l.peer], withheld: ok ? [] : [l.peer] }
     }
     const theirs = peerDevices(l).filter(d => lp.has(d))
-    if (!theirs.length) return { keys, plain: [], withheld: [] }
+    if (!theirs.length) {
+      const waiting = !keys && l.state.mode === 'e2ee'
+      return { keys, plain: [], withheld: waiting ? [l.peer] : [] }
+    }
     return theirs.every(d => acked(l.state, d, deps.me.device))
       ? { keys, plain: [l.peer], withheld: [] }
       : { keys, plain: [], withheld: [l.peer] }
@@ -322,7 +365,7 @@ export function dmCalls(deps: DmCallDeps) {
       switchTo: switchOf(l, lp),
       again,
     })
-    if (!l.joined) return
+    if (!l.joined || legacy) return
     const links = linksOf(l)
     const key = JSON.stringify([!!links.keys, links.plain, links.withheld])
     if (key === l.pushed && links.keys === l.pushedKeys) return
@@ -352,7 +395,7 @@ export function dmCalls(deps: DmCallDeps) {
 
   const goPlain = async (l: Live, reason: 'unsupported' | 'chosen') => {
     const b = await signAndApply(l, 'plain', { reason, mode_seq: l.state.modeSeq })
-    if (b) startBeat(l)
+    if (b && live === l) startBeat(l)
     refresh(l)
     return !!b
   }
@@ -367,13 +410,18 @@ export function dmCalls(deps: DmCallDeps) {
 
   const groupFor = async (l: Live, create: boolean) => {
     const until = deps.now() + KEYS_WAIT_MS
-    let at = await deps.group(l.dm, create)
-    while (!at && live === l && deps.now() < until) {
-      show(l, { waiting: true })
-      await deps.wait(500)
-      at = await deps.group(l.dm, false)
+    show(l, { waiting: true })
+    try {
+      let at = await deps.group(l.dm, create)
+      while (!at && live === l && deps.now() < until) {
+        await deps.wait(500)
+        if (live !== l) return null
+        at = await deps.group(l.dm, false)
+      }
+      return live === l ? at : null
+    } finally {
+      if (!l.preparing) show(l, { waiting: false })
     }
-    return live === l ? at : null
   }
 
   // The last plain mode ended: back to encrypted at the return target, signed by an approved
@@ -383,7 +431,7 @@ export function dmCalls(deps: DmCallDeps) {
     if (soloMove(deps.connectedSince(), deps.now())) {
       const before = l.state.modeSeq
       l.state = moveTo(l.state, to)
-      moved(l, before)
+      if (l.state.modeSeq > before) l.keys?.setModeSeq(l.state.modeSeq, false)
     }
     if (approved(l)) await signAndApply(l, 'encrypted', { mode_seq: to })
     refresh(l)
@@ -391,6 +439,7 @@ export function dmCalls(deps: DmCallDeps) {
 
   const check = (l: Live) => {
     if (live !== l) return
+    if (l.view.unverified.length && l.unverifiedUntil <= deps.now()) show(l, { unverified: [] })
     const { state, ended } = expirePlain(l.state, deps.now(), () => true)
     l.state = state
     if (ended.length && !state.plain.size && l.keys) void returnToEncrypted(l)
@@ -411,6 +460,7 @@ export function dmCalls(deps: DmCallDeps) {
       if (ask.repeat && !ask.refused) await ack(l, b.device)
     }
     if ((b.kind === 'encrypted' || b.kind === 'rekey') && !l.keys && l.state.mode === 'e2ee') {
+      refresh(l)
       if (!deps.supported()) {
         if (!l.state.plain.has(deps.me.device)) await goPlain(l, 'unsupported')
       } else {
@@ -428,16 +478,21 @@ export function dmCalls(deps: DmCallDeps) {
     async place(dm: number, peer: string, choice: DmCallChoice) {
       if (choice === 'encrypted' && !deps.supported()) throw new Error(CANT_JOIN)
       const l = await start(dm, peer)
+      ensureLive(l)
       l.state = emptyCall(l.callId, 0, choice === 'encrypted' ? 'e2ee' : 'plain')
       show(l, { mode: l.state.mode })
       let keys: CallKeys | null = null
       if (choice === 'encrypted') {
-        const gid = await deps.group(dm, true)
-        if (!gid) {
-          end()
-          throw new Error("Can't start an encrypted call right now. Try again.")
+        try {
+          const gid = await deps.group(dm, true)
+          ensureLive(l)
+          if (!gid) throw new Error("Can't start an encrypted call right now. Try again.")
+          keys = await keysFor(l, gid)
+          ensureLive(l)
+        } catch (error) {
+          if (live === l) end()
+          throw error
         }
-        keys = await keysFor(l, gid)
       }
       const nonce = hex16()
       l.sent.add(nonce)
@@ -458,18 +513,20 @@ export function dmCalls(deps: DmCallDeps) {
     async receive(dm: number, peer: string, from: string, device: string, frame: CallFrame) {
       const l = live
       if (!l || l.dm !== dm) {
-        if (from === deps.me.username) return
+        if (from !== peer || from === deps.me.username) return
+        if (l && (l.joined || l.preparing || (l.callId && !l.offer))) return
         const fresh = await start(dm, peer, { callId: '' })
         if (live !== fresh) return
         const b = await checked(fresh, from, device, { ...frame })
+        if (live !== fresh) return
         const view = viewOf(fresh)
         const offer = b && b.kind === 'offer' ? b : null
         if (!offer) {
-          early.push({ from, device, frame })
           const ring = onOffer(null, true, {
             hasGroup: !!(await deps.group(dm, false)),
             ever: deps.ever(dm),
           })
+          if (live !== fresh) return
           fresh.ring = ring
           show(fresh, { ring, mode: 'legacy' })
           return
@@ -483,8 +540,10 @@ export function dmCalls(deps: DmCallDeps) {
         return
       }
       const b = await checked(l, from, device, frame)
-      if (!b || live !== l) return
+      if (!b || live !== l || b.call_id !== l.callId || b.kind === 'offer') return
       apply(l, b)
+      if ((b.kind === 'encrypted' || b.kind === 'rekey') && b.mode_seq === l.state.modeSeq)
+        l.keys?.setModeSeq(b.mode_seq, true)
       if (b.kind === 'answer') show(l, { mode: l.state.mode })
       await react(l, b)
     },
@@ -500,6 +559,9 @@ export function dmCalls(deps: DmCallDeps) {
       if (!l || l.dm !== dm) return none
       const offer = l.offer
       if (!offer) {
+        if (!l.ring) throw new Error(WAITING_FOR_KEYS)
+        l.ring = null
+        l.joined = true
         show(l, { ring: null, mode: 'legacy' })
         return none
       }
@@ -508,8 +570,9 @@ export function dmCalls(deps: DmCallDeps) {
       if (unsupported && deps.requireEncrypted()) throw new Error(CANT_JOIN)
       if (offer.mode === 'e2ee' && !unsupported) {
         const at = await groupFor(l, false)
-        if (!at) throw new Error('Waiting for encryption keys')
+        if (!at) throw new Error(WAITING_FOR_KEYS)
         keys = await keysFor(l, at)
+        ensureLive(l)
       }
       l.ring = null
       show(l, { ring: null })
@@ -546,7 +609,8 @@ export function dmCalls(deps: DmCallDeps) {
       if (!l.keys) {
         const gid = await groupFor(l, true)
         if (!gid || live !== l) return false
-        if (!l.keys && !(await keysFor(l, gid))) return false
+        await keysFor(l, gid)
+        if (live !== l) return false
       }
       const b = await signAndApply(l, 'encrypted', { mode_seq: returnTarget(l.state) })
       refresh(l)
