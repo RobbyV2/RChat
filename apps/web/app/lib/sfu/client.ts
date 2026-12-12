@@ -1,6 +1,7 @@
 import { frameConfig, protectReceiver, protectSender } from './e2ee'
 import type { FrameKeys, FrameSource, SenderKeys } from './keys'
 import type { P2pFrameKeys } from './p2p_keys'
+import { RelaySender, type SenderTune } from './sender'
 import { isRecord } from '../bytes'
 import type { Cancel } from '../clock'
 import { time } from '../platform/time'
@@ -38,8 +39,9 @@ export const SIMULCAST: RTCRtpEncodingParameters[] = [
 
 export type VideoSource = 'camera' | 'screen'
 
-// Sets a sender's budget once its track is in place.
-export type SenderTune = (sender: RTCRtpSender) => Promise<void>
+export type { SenderTune } from './sender'
+
+export const JOIN_TIMEOUT_MS = 15_000
 
 const RANK: Record<Quality, number> = { off: 0, l: 1, m: 2, h: 3 }
 
@@ -143,17 +145,14 @@ export class SfuClient {
   private pc: RTCPeerConnection | null = null
   private keys: SfuKeys | undefined
   private steps: Promise<void> = Promise.resolve()
-  private microphone: MediaStreamTrack | null = null
-  private audioStep: Promise<unknown> = Promise.resolve()
+  private senders: Record<'audio' | VideoSource, RelaySender> | null = null
+  private deadline: Cancel | null = null
   private trackCbs: ((from: string, t: MediaStreamTrack, source: FrameSource) => void)[] = []
   private peerCbs: ((sid: string, user: string | null) => void)[] = []
   private goneCbs: ((sid: string) => void)[] = []
   private endCbs: ((end: SfuEnd) => void)[] = []
   private joined: { done: () => void; fail: (e: Error) => void } | null = null
   private ended = false
-  private audio: RTCRtpTransceiver | null = null
-  private video: Record<VideoSource, RTCRtpTransceiver> | null = null
-  private sent: Partial<Record<VideoSource, MediaStreamTrack>> = {}
   sid: string | null = null
 
   constructor(
@@ -181,6 +180,17 @@ export class SfuClient {
   join(target: P2pSfuTarget, keys: SfuKeys): Promise<void>
   join(target: HostedSfuTarget, keys?: SfuKeys): Promise<void>
   join(target: SfuTargetJson, keys?: SfuKeys): Promise<void> {
+    if (this.ended || this.pc) return Promise.reject(new Error('Relay already opened or closed'))
+    if (target.kind === 'p2p' && !keys) return Promise.reject(new Error('Missing frame keys'))
+    try {
+      return this.open(target, keys)
+    } catch (error) {
+      this.end({ why: 'closed' })
+      return Promise.reject(error)
+    }
+  }
+
+  private open(target: SfuTargetJson, keys?: SfuKeys): Promise<void> {
     this.keys = keys
     const pc = this.deps.peer({
       ...this.config,
@@ -188,22 +198,21 @@ export class SfuClient {
       bundlePolicy: 'max-bundle',
     })
     this.pc = pc
-    this.audio = pc.addTransceiver('audio', { direction: 'sendonly' })
-    this.video = {
-      camera: pc.addTransceiver('video', { direction: 'sendonly', sendEncodings: SIMULCAST }),
-      screen: pc.addTransceiver('video', { direction: 'sendonly' }),
+    const failed = () => this.end({ why: 'closed' })
+    const outgoing = (source: 'audio' | VideoSource) => {
+      const { sender } = pc.addTransceiver(source === 'audio' ? 'audio' : 'video', {
+        direction: 'sendonly',
+        ...(source === 'camera' ? { sendEncodings: SIMULCAST } : {}),
+      })
+      // Chromium needs the transform before negotiation, including on replacements.
+      if (keys) protectSender(sender, keys.forSender(source))
+      return new RelaySender(sender, failed)
     }
-    // Chromium runs a sender's transform only when it is there before the first negotiation.
-    if (keys)
-      try {
-        protectSender(this.audio.sender, keys.forSender('audio'))
-        protectSender(this.video.camera.sender, keys.forSender('camera'))
-        protectSender(this.video.screen.sender, keys.forSender('screen'))
-      } catch (e) {
-        pc.close()
-        this.pc = null
-        return Promise.reject(e instanceof Error ? e : new Error(String(e)))
-      }
+    this.senders = {
+      audio: outgoing('audio'),
+      camera: outgoing('camera'),
+      screen: outgoing('screen'),
+    }
     pc.ontrack = e => {
       const stream = e.streams[0]?.id
       const from = stream === undefined ? null : readStream(e.track.kind, stream)
@@ -216,11 +225,13 @@ export class SfuClient {
     }
     const ws = this.deps.socket()
     this.ws = ws
+    this.deadline = time().after(JOIN_TIMEOUT_MS, failed)
     const joined = new Promise<void>((done, fail) => (this.joined = { done, fail }))
     ws.onopen = () => {
       this.step(async () => {
         await pc.setLocalDescription(await pc.createOffer())
         const sdp = pc.localDescription?.sdp
+        if (this.ended) return
         if (!sdp) throw new Error('No offer')
         ws.send(JSON.stringify({ type: 'join', target, sdp }))
       })
@@ -236,27 +247,14 @@ export class SfuClient {
   // Sends `track` through the server, sealed when the call has keys (its sender was guarded at
   // join); the client owns it from now on and stops it on leave.
   async publish(track: MediaStreamTrack, source: FrameSource = 'audio'): Promise<RTCRtpSender> {
-    const t = this.audio
-    if (!t || this.ended || source !== 'audio' || track.kind !== 'audio') {
+    const audio = this.senders?.audio
+    if (!audio || source !== 'audio' || track.kind !== 'audio') {
       track.stop()
       throw new Error('No audio sender available')
     }
-    const previous = this.microphone
-    this.microphone = track
-    if (previous !== track) previous?.stop()
-    const apply = this.audioStep.then(async () => {
-      if (this.ended || this.microphone !== track) return
-      await t.sender.replaceTrack(track)
-    })
-    this.audioStep = apply.catch(() => {})
-    try {
-      await apply
-    } catch (error) {
-      track.stop()
-      if (this.microphone === track) this.microphone = null
-      throw error
-    }
-    return t.sender
+    await audio.replace(track)
+    if (this.ended) throw new Error('The call ended')
+    return audio.sender
   }
 
   // The stats of the connection to the server; null before it is up.
@@ -268,23 +266,19 @@ export class SfuClient {
   // Sends `track` (the client owns it from now on) as the camera or the screen, or nothing.
   // `tune` then sets what its sender may spend.
   async send(source: VideoSource, track: MediaStreamTrack | null, tune?: SenderTune) {
-    const t = this.video?.[source]
-    if (!t || this.ended) {
-      track?.stop()
-      return
-    }
-    const old = this.sent[source]
-    if (track) this.sent[source] = track
-    else delete this.sent[source]
-    await t.sender.replaceTrack(track)
-    old?.stop()
-    if (track && tune) await tune(t.sender)
+    const sender = this.senders?.[source]
+    if (!sender) return track?.stop()
+    await sender.replace(track, tune)
   }
 
   // What this listener wants of the others' video, once it joined.
   layers(l: Layers) {
     if (this.ended || this.sid === null) return
-    this.ws?.send(JSON.stringify({ type: 'layers', ...l }))
+    try {
+      this.ws?.send(JSON.stringify({ type: 'layers', ...l }))
+    } catch {
+      this.end({ why: 'closed' })
+    }
   }
 
   leave() {
@@ -298,7 +292,9 @@ export class SfuClient {
   }
 
   private step(fn: () => Promise<void>) {
-    this.steps = this.steps.then(fn).catch(() => this.end({ why: 'closed' }))
+    this.steps = this.steps
+      .then(() => (this.ended ? undefined : fn()))
+      .catch(() => this.end({ why: 'closed' }))
   }
 
   private frame(f: SfuFrame) {
@@ -306,9 +302,12 @@ export class SfuClient {
     if (!pc || !ws || this.ended) return
     switch (f.type) {
       case 'joined':
+        if (!this.joined || this.sid !== null) return
         this.sid = String(f.sid)
         this.step(async () => {
           await pc.setRemoteDescription({ type: 'answer', sdp: f.sdp })
+          this.deadline?.()
+          this.deadline = null
           this.joined?.done()
           this.joined = null
         })
@@ -318,7 +317,7 @@ export class SfuClient {
           await pc.setRemoteDescription({ type: 'offer', sdp: f.sdp })
           await pc.setLocalDescription(await pc.createAnswer())
           const sdp = pc.localDescription?.sdp
-          if (sdp) ws.send(JSON.stringify({ type: 'answer', sdp }))
+          if (sdp && !this.ended) ws.send(JSON.stringify({ type: 'answer', sdp }))
         })
         return
       case 'answer':
@@ -345,16 +344,24 @@ export class SfuClient {
     const joined = this.joined
     this.joined = null
     if (joined) joined.fail(new Error(end.why === 'refused' ? end.message : 'The call ended'))
-    this.microphone?.stop()
-    this.microphone = null
-    for (const t of Object.values(this.sent)) t.stop()
-    this.sent = {}
+    this.deadline?.()
+    this.deadline = null
+    if (this.senders) for (const sender of Object.values(this.senders)) sender.close()
+    this.senders = null
+    if (this.pc) {
+      this.pc.ontrack = null
+      this.pc.onconnectionstatechange = null
+    }
     for (const t of this.pc?.getReceivers() ?? []) t.track.stop()
     this.pc?.close()
+    this.pc = null
+    this.keys = undefined
     if (this.ws) {
+      this.ws.onopen = null
       this.ws.onclose = null
       this.ws.onmessage = null
       this.ws.close()
+      this.ws = null
     }
     for (const cb of this.endCbs) cb(end)
   }
@@ -399,7 +406,7 @@ export function sfuLink(
   client: SfuClient,
   target: P2pSfuTarget,
   events: SfuEvents,
-  opts: SfuLinkOptions & { keys: SfuKeys }
+  opts: SfuLinkOptions & ({ keys: SfuKeys } | { seal: P2pFrameKeys })
 ): SfuLink
 export function sfuLink(
   client: SfuClient,
@@ -430,6 +437,7 @@ export function sfuLink(
     })
   let wishes: VideoWishes | null = null
   let up = false
+  let ended = false
   let sent = ''
   let sentAt = -Infinity
   let due: Cancel | null = null
@@ -489,6 +497,7 @@ export function sfuLink(
     if (user) events.gone(user)
   })
   client.onEnd(end => {
+    ended = true
     up = false
     due?.()
     due = null
@@ -496,14 +505,22 @@ export function sfuLink(
   })
   return {
     join: async mic => {
-      if (seal) pool = await seal.take(3)
-      if (target.kind === 'p2p') {
-        if (!keys) throw new Error('A P2P call seals its frames')
-        await client.join(target, keys)
-      } else await client.join(target, keys)
-      await client.publish(mic, 'audio')
-      up = true
-      tell()
+      try {
+        if (seal) pool = await seal.take(3)
+        if (ended) throw new Error('The call ended')
+        if (target.kind === 'p2p') {
+          if (!keys) throw new Error('A P2P call seals its frames')
+          await client.join(target, keys)
+        } else await client.join(target, keys)
+        await client.publish(mic)
+        if (ended) throw new Error('The call ended')
+        up = true
+        tell()
+      } catch (error) {
+        mic.stop()
+        client.leave()
+        throw error
+      }
     },
     microphone: async mic => {
       await client.publish(mic)

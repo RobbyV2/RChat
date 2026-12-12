@@ -1556,6 +1556,30 @@ describe('the media server', () => {
     expect(servers[0].links).toHaveLength(2)
   })
 
+  test('losing the relay feature bypasses the head-count hold-down', async () => {
+    let offered = true
+    const { alice, servers } = await call(2, { offered: () => offered })
+    const [link] = servers[0].links
+    link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack, 'audio')
+    await settle()
+    offered = false
+    alice.sync(['alice', 'bob', 'carol'])
+    expect(link.left).toBe(true)
+    expect((link.mic as unknown as FakeTrack).stopped).toBe(true)
+    await settle()
+    expect(micTo(alice, 'bob')).toBe(local(alice))
+  })
+
+  test('revoking video reaches the relay before waiting for peer negotiation', async () => {
+    const { alice, servers } = await call(2)
+    const [link] = servers[0].links
+    await alice.camera(true)
+    await alice.share(true)
+    alice.setMediaChoices({ cameraAllowed: false, screenAllowed: false })
+    expect(link.sent.slice(-2)).toEqual([['camera', null], ['screen', null]])
+    await settle()
+  })
+
   test('falling to the threshold leaves the server after the hold-down', async () => {
     const { alice, servers } = await call(2)
     const [link] = servers[0].links

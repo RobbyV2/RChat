@@ -434,7 +434,9 @@ export class RtcManager {
     this.offShare?.()
     this.offShare = null
     this.detector.clear()
-    this.dropServer()
+    this.holdWake?.()
+    this.holdWake = null
+    this.dropServer(false)
     this.hold.reset()
     for (const peer of this.peers.values()) this.close(peer)
     this.peers.clear()
@@ -573,12 +575,19 @@ export class RtcManager {
     this.holdWake?.()
     this.holdWake = null
     if (!plan || !target) return
+    // The hold-down applies to head count, never to permission or encryption changes.
+    const encryption = this.sealsOwn() ? 'required' : plan.e2ee(target)
+    const supported = e2eeSupported()
+    if (!plan.offered(target) || this.frames || (encryption === 'required' && !supported)) {
+      this.dropServer()
+      this.hold.reset()
+      return
+    }
     const want =
       transportFor({
         count: this.peers.size + 1,
         at: plan.at(),
-        // The server link has no frame keys of its own: a sealed call stays on its links.
-        sfu: plan.offered(target) && this.frames === null,
+        sfu: true,
         // Both sides seal with the call's own keys, or neither does, once the other side said.
         peersOk: [...this.peers.values()].map(
           p =>
@@ -586,8 +595,8 @@ export class RtcManager {
             p.keyed !== null &&
             this.sealsOwn() === p.keyed
         ),
-        e2ee: this.sealsOwn() ? 'required' : plan.e2ee(target),
-        e2eeOk: e2eeSupported(),
+        e2ee: encryption,
+        e2eeOk: supported,
       }) !== 'mesh'
     const now = time().now()
     const use = this.hold.decide(want, now)
@@ -627,10 +636,17 @@ export class RtcManager {
         this.dropServer()
       },
     }
-    const session = plan.session?.(target) ?? ''
+    let link: SfuLink
+    try {
+      link = plan.open(target, events, this.sealsOwn() ? (this.auto ?? undefined) : undefined)
+    } catch {
+      this.inputs?.releaseRelay()
+      this.hold.failed(time().now())
+      return
+    }
     server = {
-      link: plan.open(target, events, this.sealsOwn() ? (this.auto ?? undefined) : undefined),
-      session,
+      link,
+      session: plan.session?.(target) ?? '',
       mic,
       up: false,
       tracks: new Map(),
@@ -674,12 +690,13 @@ export class RtcManager {
   }
 
   // Leaves the media server; every peer gets and sends its microphone over the mesh again.
-  private dropServer() {
+  private dropServer(resume = true) {
     const server = this.server
     if (!server) return
     this.server = null
     server.link.leave()
     this.inputs?.releaseRelay()
+    if (!resume) return
     for (const user of server.tracks.keys()) this.reroute(user)
     this.onChange()
   }
@@ -911,10 +928,7 @@ export class RtcManager {
         void this.setVideo(null)
       }
     }
-    await this.each('rtc camera', peer => peer.steps.run(() => this.placeVideo(peer)))
-    await this.sendVideo('camera')
-    for (const peer of this.peers.values()) peer.send(this.mediaStatus())
-    this.onChange()
+    await this.updateVideo('camera')
   }
 
   // Runs a step on every peer on its own, so one peer failing (its pc closed
@@ -937,11 +951,21 @@ export class RtcManager {
       capture.video.onended = () => {
         if (this.screen === capture) void this.setScreen(null)
       }
+    await this.updateVideo('screen')
+  }
+
+  // Publish the change immediately on every leg. A blocked peer must never
+  // keep the relay's old capture alive or hold back another peer's status.
+  private async updateVideo(source: VideoSource) {
+    const relay = this.sendVideo(source)
+    const camera = source === 'camera'
+    const mesh = this.each(camera ? 'rtc camera' : 'rtc share', peer =>
+      peer.steps.run(() => (camera ? this.placeVideo(peer) : this.placeScreen(peer)))
+    )
+    const status = this.mediaStatus()
+    for (const peer of this.peers.values()) peer.send(status)
     this.onChange()
-    await this.each('rtc share', peer => peer.steps.run(() => this.placeScreen(peer)))
-    await this.sendVideo('screen')
-    for (const peer of this.peers.values()) peer.send(this.mediaStatus())
-    this.onChange()
+    await Promise.all([relay, mesh])
   }
 
   private async placeScreen(peer: Peer) {
@@ -1064,6 +1088,8 @@ export class RtcManager {
   }
 
   private close(peer: Peer) {
+    peer.hello?.()
+    peer.hello = null
     this.stopTimers(peer)
     peer.turn.end()
     peer.picture.clear()
