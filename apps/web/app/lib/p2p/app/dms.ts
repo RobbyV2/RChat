@@ -2,6 +2,7 @@ import { p2pTimerKey, timerFor } from '../../disappearing'
 import type { PurgeReq } from '../purge'
 import type { PollReq } from '../../api/gen'
 import type { PollAction } from '../polls'
+import { sameEmoji } from '../../reaction_key'
 import { allowsAlert } from '../../notify'
 import { altError, altText, describableFile, editAltsFor } from '../../alt_text'
 import { followsThread, resolve as resolveNotify } from '../../notify'
@@ -1024,11 +1025,13 @@ export function createDmsPart(
       const key = openKey()
       const m = findMessage(id)
       if (!key || !m || !sharedReactionTarget(m)) return Promise.resolve(null)
-      const mine = m.reactions.find(r => r.key === emoji)?.me === true
+      const existing = m.reactions.find(r => sameEmoji(r.key, emoji))
+      const glyph = existing?.key ?? emoji
+      const adding = on ?? !existing?.me
       return onTarget(
         key,
-        (d, r) => d.react(r, id, emoji, on ?? !mine),
-        (sv, r, ch) => sv.react(r, id, emoji, on ?? !mine, ch),
+        (d, r) => d.react(r, id, glyph, adding),
+        (sv, r, ch) => sv.react(r, id, glyph, adding, ch),
         checked
       )
     },

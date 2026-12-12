@@ -1,3 +1,4 @@
+import { sameEmoji } from '../../reaction_key'
 import { b64u, randomBytes } from '../canonical'
 import { shownReaction, type MsgContent } from '../content'
 import { serverWire, type EventRecord } from '../db'
@@ -187,15 +188,16 @@ export async function eventsOf(
       const type = c.on ? 'reaction.added' : 'reaction.removed'
       if (!want.has(type)) continue
       const [row] = await cx.rows(room, [t])
+      const emoji = c.key
       push({
         id: r.id,
         type,
         message_id: t.id,
         channel_id: t.chan,
         thread_root_id: t.thread ?? null,
-        emoji: c.key,
+        emoji,
         user: user(r.sender),
-        count: row?.reactions.find(x => x.key === c.key)?.count ?? 0,
+        count: row?.reactions.find(x => sameEmoji(x.key, emoji))?.count ?? 0,
       })
     } else if (r.type === 'poll_state' && c.open === false) {
       const t = await target(r)

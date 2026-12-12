@@ -31,7 +31,7 @@ import { latestPreview, previewChoice, type PreviewChoice } from './preview_visi
 import { withAlts } from '../alt_text'
 import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
-import { FULL_TITLE, REACTIONS_MAX, reactionsFullFor } from '../reactions'
+import { emojiKey, FULL_TITLE, REACTIONS_MAX, reactionsFullFor, sameEmoji } from '../reactions'
 import { b64u, concat, utf8 } from './canonical'
 import {
   aimedAt,
@@ -246,6 +246,7 @@ export const messageActs = (p: P2pMessage, canAct: boolean, mine: boolean) => {
 export const sharedReactionTarget = (p: P2pMessage) =>
   !p.archived &&
   !p.unavailable &&
+  !p.unreadable &&
   !p.removed &&
   !p.slowHidden &&
   !p.call?.local &&
@@ -263,40 +264,41 @@ const pick = (list: EventRecord[], ok: (r: EventRecord) => boolean): EventRecord
 export const isRedactedBy = (msg: EventRecord, related: EventRecord[]) =>
   related.some(r => r.type === 'redact' && r.sender === msg.sender)
 
-// Reactions: the latest event per (sender, key) wins; chips go in order of each key's first
-// `on`. Keys that aren't an emoji are stored but inert: no chip, no ping.
+// Choose one mark per sender and emoji before counting. The earliest remaining
+// reaction orders the chips. The order the marks arrived in doesn't matter.
 export const reactionsOf = (
   related: EventRecord[],
   me: string,
   type: 'react' | 'line_react' = 'react'
 ): P2pReaction[] => {
   const latest = new Map<string, EventRecord>()
-  const first = new Map<string, number>()
   for (const r of related) {
     if (r.type !== type || r.redacted || !r.wire.c || !shownReaction(r.wire.c)) continue
     if (type === 'line_react' && !checkContent(type, r.wire.c)) continue
     const c = r.wire.c as ReactContent
-    const k = `${r.sender}\n${c.key}`
+    const k = `${r.sender}
+${emojiKey(c.key)}`
     const cur = latest.get(k)
     if (!cur || newer(r, cur)) latest.set(k, r)
-    if (c.on) first.set(c.key, Math.min(first.get(c.key) ?? Infinity, r.effTs))
   }
-  const by = new Map<string, string[]>()
-  for (const r of latest.values()) {
-    const c = r.wire.c as ReactContent
-    if (!c.on) continue
-    const who = by.get(c.key)
-    if (who) who.push(r.sender)
-    else by.set(c.key, [r.sender])
+  const chips = new Map<string, P2pReaction>()
+  const active = [...latest.values()]
+    .filter(r => (r.wire.c as ReactContent).on === true)
+    .sort((a, b) => a.effTs - b.effTs || (a.id < b.id ? -1 : 1))
+  for (const r of active) {
+    const { key } = r.wire.c as ReactContent
+    const k = emojiKey(key)
+    let chip = chips.get(k)
+    if (!chip) {
+      chip = { key, first: r.effTs, by: [], count: 0, me: false }
+      chips.set(k, chip)
+    }
+    if (key.length > chip.key.length) chip.key = key
+    chip.by.push(r.sender)
+    chip.count++
+    if (r.sender === me) chip.me = true
   }
-  return [...by.entries()]
-    .map(([key, who]) => ({
-      key,
-      count: who.length,
-      me: who.includes(me),
-      first: first.get(key) ?? 0,
-      by: who,
-    }))
+  return [...chips.values()]
     .sort((a, b) => a.first - b.first || (a.key < b.key ? -1 : 1))
     .slice(0, REACTIONS_MAX)
 }
@@ -1811,9 +1813,11 @@ export class Dms {
     const type = row.call || row.system ? 'line_react' : 'react'
     if (type === 'line_react' && !shownReaction({ key })) throw new DmError('Choose an emoji')
     if (on && reactionsFullFor(row.reactions, key)) throw new DmError(FULL_TITLE)
-    const last = pick(marks, m =>
-      m.sender === this.me && m.type === type && (m.wire.c as ReactContent | null)?.key === key
-    )
+    const last = pick(marks, m => {
+      const previous = (m.wire.c as ReactContent | null)?.key
+      return m.sender === this.me && m.type === type && typeof previous === 'string' &&
+        sameEmoji(previous, key)
+    })
     return this.create(room, type, { target, key, on }, last?.effTs)
   }
 

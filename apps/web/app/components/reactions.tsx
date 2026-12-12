@@ -56,24 +56,26 @@ const shield = {
 // The glyph moves by the emoji font's own offset (`centerEmoji`), so it sits in the pill's middle.
 const emojiCls = 'relative top-emoji-shift font-emoji text-base leading-none'
 
-function useReactors(messageId: number, emoji: string, count: number, enabled: boolean) {
+function useReactors(m: Message, emoji: string, enabled: boolean) {
   const { loadReactors: load } = useChat()
-  const key = `${messageId}:${emoji}:${count}`
-  const [got, setGot] = useState<{ key: string; list: UserRef[] } | null>(null)
+  const [got, setGot] = useState<{
+    m: Message
+    emoji: string
+    load: typeof load
+    list: UserRef[]
+  } | null>(null)
   useEffect(() => {
     if (!enabled) return
     let live = true
-    load(messageId, emoji).then(
-      list => {
-        if (live) setGot({ key, list })
-      },
-      () => {}
-    )
+    const finish = (list: UserRef[]) => {
+      if (live) setGot({ m, emoji, load, list })
+    }
+    load(m, emoji).then(finish, () => finish([]))
     return () => {
       live = false
     }
-  }, [enabled, messageId, emoji, key, load])
-  return got?.key === key ? got.list : null
+  }, [enabled, m, emoji, load])
+  return enabled && got?.m === m && got.emoji === emoji && got.load === load ? got.list : null
 }
 
 const reactionAria = (r: Reaction) =>
@@ -81,14 +83,14 @@ const reactionAria = (r: Reaction) =>
     `${r.emoji}, ${r.count} ${r.count === 1 ? 'reaction' : 'reactions'}${r.me ? ', including you' : ''}`
   )
 
-function ReactionTooltip({ messageId, r }: { messageId: number; r: Reaction }) {
+function ReactionTooltip({ m, r }: { m: Message; r: Reaction }) {
   const streamer = useStore(s => s.streamer)
   const data = useEmojiNow()
-  const users = useReactors(messageId, r.emoji, r.count, !streamer)
+  const users = useReactors(m, r.emoji, !streamer)
   const own = useOwnCheck()
   const mask = useMask()
   const code = data ? emojiCode(data, r.emoji) : null
-  const names = users ? reactorNames(users, own, mask) : null
+  const names = users?.length ? reactorNames(users, own, mask) : null
 
   return (
     <Row gap="sm" data-reaction-tooltip>
@@ -129,7 +131,7 @@ function ReactionChip({
   const { toggleReaction: toggle } = useChat()
   const active = r.me ? canRemove : canReact && canAddEmoji(m, r.emoji)
   return (
-    <Tooltip content={<ReactionTooltip messageId={m.id} r={r} />}>
+    <Tooltip content={<ReactionTooltip m={m} r={r} />}>
       <Chip
         ref={plays('reaction.add')}
         data-reaction={r.emoji}
@@ -242,13 +244,13 @@ function ReactorsSheet({ m, start, onClose }: { m: Message; start: string; onClo
   const list = m.reactions ?? EMPTY
   const [picked, setPicked] = useState(start)
   const current = list.find(r => r.emoji === picked) ?? list[0]
-  const users = useReactors(m.id, current?.emoji ?? '', current?.count ?? 0, current !== undefined)
+  const users = useReactors(m, current?.emoji ?? '', current !== undefined)
   const titleId = useId()
   useEffect(() => {
     if (!current) onClose()
   }, [current, onClose])
   if (!current) return null
-  const more = users ? current.count - users.length : 0
+  const more = users?.length ? current.count - users.length : 0
 
   return createPortal(
     <Sheet
@@ -306,6 +308,11 @@ function ReactorsSheet({ m, start, onClose }: { m: Message; start: string; onClo
         {users === null && (
           <Inset as="li" pad="sm" text="sm" ink="muted">
             Loading reactions
+          </Inset>
+        )}
+        {users?.length === 0 && (
+          <Inset as="li" pad="sm" text="sm" ink="muted">
+            Reactions unavailable
           </Inset>
         )}
         {users?.map(u => (

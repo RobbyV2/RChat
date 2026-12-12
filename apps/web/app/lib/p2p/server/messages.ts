@@ -8,7 +8,7 @@ import { offPart, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
 import { isOff, offText } from '../../features/switches'
 import type { RichEmbed } from '../../types'
-import { FULL_TITLE, reactionsFullFor } from '../../reactions'
+import { FULL_TITLE, reactionsFullFor, sameEmoji } from '../../reactions'
 import {
   contentLack,
   canSend,
@@ -452,7 +452,8 @@ export async function react(
     for (const m of marks) {
       if (m.type !== 'react' || m.sender !== cx.me || m.chan !== ch) continue
       const wire = serverWire(m)
-      if (wire.c?.key === key) afterMs = Math.max(afterMs ?? 0, wire.ev.ts)
+      if (typeof wire.c?.key === 'string' && sameEmoji(wire.c.key, key))
+        afterMs = Math.max(afterMs ?? 0, wire.ev.ts)
     }
     return cx.emitNow(room, 'react', () => c, { L: 'c', afterMs })
   })

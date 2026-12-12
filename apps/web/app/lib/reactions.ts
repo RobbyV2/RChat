@@ -1,6 +1,9 @@
 import { nameWithUsername } from './display_name'
 import { shortcodeOf, type Emoji, type EmojiPrefs } from './emoji'
 import type { Message, Reaction, ServerDetail, UserRef } from './types'
+import { emojiKey, sameEmoji } from './reaction_key'
+
+export { emojiKey, sameEmoji }
 
 export const REACTIONS_MAX = 20
 const NAMES_SHOWN = 10
@@ -8,12 +11,6 @@ const NAMES_SHOWN = 10
 const EMPTY: Reaction[] = []
 
 const put = (list: Reaction[], i: number, r: Reaction) => list.map((x, j) => (j === i ? r : x))
-
-// Emojis that differ only in presentation selectors (`❤` / `❤️`) are one reaction; the server
-// stores the fully-qualified form.
-export const emojiKey = (e: string) => e.replace(/\uFE0F/g, '')
-
-export const sameEmoji = (a: string, b: string) => a === b || emojiKey(a) === emojiKey(b)
 
 // One reaction change from a WS event or an optimistic toggle. `mine` means the viewer reacted.
 // Events carry `count` (reactors of the emoji after the change), so a repeated event changes
@@ -72,7 +69,7 @@ export const canAddEmoji = (m: Message, emoji: string) => {
 }
 
 export const reactionsFullFor = (list: readonly { key: string }[], emoji: string) =>
-  list.length >= REACTIONS_MAX && !list.some(r => r.key === emoji)
+  list.length >= REACTIONS_MAX && !list.some(r => sameEmoji(r.key, emoji))
 
 // A channel where the viewer may read but not send: no new reactions, own ones can go.
 export const readOnly = (detail: ServerDetail | undefined, channelId: number | null) =>

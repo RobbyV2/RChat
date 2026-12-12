@@ -204,6 +204,7 @@ test('local lines never become posts or offer public activity', () => {
     said('event:welcome', 'A', { system: { kind: 'automation', ik: 'A' } }),
     { ...notice, archived: true },
     { ...notice, removed: true },
+    { ...notice, unreadable: true },
   ])
     expect(flags(line)).toMatchObject({ canReact: false, canUnreact: false })
   expect(peerFlags(notice, where, { timedOut: true }).canReact).toBe(false)

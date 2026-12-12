@@ -455,6 +455,8 @@ describe('display rules', () => {
     w.content('X1', 'react', { target: t.id, key: '👍', on: true })
     w.content('U1', 'react', { target: t.id, key: '👍', on: true })
     w.content('U1', 'react', { target: t.id, key: '👍', on: false })
+    w.content('U1', 'react', { target: t.id, key: '❤', on: true })
+    w.content('U1', 'react', { target: t.id, key: '❤️', on: false })
     const v = w.view()
     expect(v.editOf(t)?.id).toBe(e2.id)
     expect(v.reactions(t).map(r => r.a)).toEqual(['X'])

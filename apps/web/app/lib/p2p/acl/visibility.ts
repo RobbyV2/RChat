@@ -5,7 +5,8 @@ import { signedRoles, type GroupRights } from '../group_mentions'
 import { channelTakes, mayPublish } from '../../channel_follows'
 import { publicationOf } from '../announcements'
 import { latestPreview, previewChoice, type PreviewChoice } from '../preview_visibility'
-import { previewHidden, removedCardKey } from '../content'
+import { emojiKey } from '../../reaction_key'
+import { previewHidden, removedCardKey, shownReaction } from '../content'
 import { isRemoval, purgeNames, readPurge, type Purge } from '../purge'
 import { hookOf, postMark, type RoomHook } from '../hooks'
 import { isGuestId } from '../guest_mod'
@@ -1151,7 +1152,8 @@ export class ContentView {
     for (const r of this.aimed.get(id) ?? []) {
       if (r.t !== 'react' || typeof r.c?.key !== 'string' || !accepts(r) || !this.visible(r))
         continue
-      const k = `${r.a}\u0001${r.c.key}`
+      const key = shownReaction(r.c) ? emojiKey(r.c.key) : r.c.key
+      const k = `${r.a}\u0001${key}`
       const b = best.get(k)
       if (!b || later(r, b)) best.set(k, r)
     }

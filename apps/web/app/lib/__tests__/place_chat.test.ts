@@ -5,7 +5,7 @@ import { featureAt, isUnsupported } from '../place/feature'
 import type { P2pMessage } from '../p2p/dm'
 import type { Contact } from '../p2p/contacts'
 import { isHosted } from '../place/place'
-import { reactPickOf } from '../place/shown'
+import { reactPickOf, shownOf } from '../place/shown'
 import type { Message } from '../types'
 import { member, msg, paged, serverDetail, textChannel, user } from './fixtures'
 import { placeContract, type ContractWorld, type Seat } from './helpers/place_contract'
@@ -134,14 +134,14 @@ placeContract(chat, (kind, world) => {
   test('reactions go to the side of the place', async () => {
     const calls: Calls = { reacted: [], picked: [] }
     const ann = seated(world(), world().ann, calls)
-    const m = message()
+    const { place } = world().ann
+    const m = isHosted(place) ? message() : shownOf(place).get().rows[0].m
     ann.toggleReaction(m, '👍', false)
     expect(calls.reacted).toEqual([hosted ? [1, '👍', false] : ['e1', '👍', true]])
     ann.openReactPicker(m, null)
-    const { place } = world().ann
     const picked = isHosted(place) ? calls.picked : [reactPickOf(place).get()?.m]
     expect(picked).toEqual([m])
-    const reactors = await ann.loadReactors(1, '👍')
+    const reactors = await ann.loadReactors(m, '👍')
     expect(reactors.map(u => u.username)).toEqual([hosted ? 'bob' : 'B'])
   })
 

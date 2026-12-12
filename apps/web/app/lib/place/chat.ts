@@ -5,7 +5,7 @@ import { groupPillKeys } from '../group_pings'
 import { hex } from '../p2p/roles'
 import { sharedReactionTarget } from '../p2p/dm'
 import { mentionHandle } from '../display_name'
-import { emojiBase } from '../reactions'
+import { emojiBase, sameEmoji } from '../reactions'
 import { groupPills, knownMentions, userRefFor } from '../selectors'
 import type { Message, UserRef } from '../types'
 import { defineFeature } from './feature'
@@ -13,7 +13,7 @@ import { hostedChannelLinks, peerChannelLinks, type FindChannels } from './chann
 import { derived, fromStore, type Live } from './live'
 import { heldPeople, hostedPeople, roomGroups, type MentionPeople } from './mention_people'
 import type { ListKind, P2pDm, P2pRoom } from './place'
-import { reactPickOf, shownOf, shownSource, type Shown } from './shown'
+import { reactPickOf, shownOf, type Shown } from './shown'
 
 // Someone a message mentions, as its pill shows them.
 export interface Mentioned {
@@ -40,7 +40,7 @@ const sameRole = (a: MentionedRole | null, b: MentionedRole | null) =>
 export interface Chat {
   poll: (m: Message, event?: string) => PollOps
   toggleReaction: (m: Message, emoji: string, note?: boolean) => void
-  loadReactors: (messageId: number, emoji: string) => Promise<UserRef[]>
+  loadReactors: (m: Message, emoji: string) => Promise<UserRef[]>
   openReactPicker: (m: Message, anchor: HTMLElement | null) => void
   // The removal bound to the card currently shown, including the stable event id in a peer list.
   removeEmbed: (m: Message, index: number, event?: string) => (() => void) | null
@@ -83,7 +83,7 @@ const hosted = (
   return {
     poll: m => (m.e2ee ? sealedPollOps(account, m) : hostedPoll(account, m)),
     toggleReaction: (m, emoji, note) => store.getState().toggleReaction(m, emoji, note),
-    loadReactors: (id, emoji) => store.getState().loadReactors(id, emoji),
+    loadReactors: (m, emoji) => store.getState().loadReactors(m.id, emoji),
     openReactPicker: (m, anchor) => store.getState().openReactPicker(m, anchor),
     removeEmbed: (m, index) => () => store.getState().removeEmbed(m, index),
     setPreviewsHidden: (m, hidden) => void store.getState().setPreviewsHidden(m.id, hidden),
@@ -125,32 +125,35 @@ const peer = (place: P2pRoom | P2pDm) => {
   const { app, account } = place
   const shown = shownOf(place)
   const named = derived(shown, s => s.names)
+  const target = (list: Shown, m: Message) => {
+    const row = list.stored(m)
+    const { chat, thread } = app.useP2p.getState()
+    if (!chat || chat.room !== place.room || !row || !sharedReactionTarget(row)) return
+    if (place.list === 'thread' && (!thread || thread.ch !== (chat.ch ?? null))) return
+    return row
+  }
   const people = heldPeople(() => shown.get().people, shown.subscribe)
   const channelPeople = place.kind === 'p2pRoom' ? { ...people, groups: roomGroups(place) } : people
   const chat: Chat = {
     poll: (m, event) => peerPollOps(place, m, event),
     toggleReaction: (m, emoji, note = true) => {
-      const list = shown.get()
-      const source = shownSource(m)
-      if (source && source.ch !== (app.useP2p.getState().chat?.ch ?? null)) return
-      const id = source?.id ?? list.idOf(m.id)
-      if (!id) return
-      const current = list.message(id)
-      if (!current || !sharedReactionTarget(current)) return
-      const adding = !current.reactions.some(r => r.key === emoji && r.me)
+      const current = target(shown.get(), m)
+      if (!current) return
+      const adding = !current.reactions.some(r => sameEmoji(r.key, emoji) && r.me)
       if (adding && note) {
         const s = account.store.getState()
         s.noteEmoji(emojiBase(s.emoji, emoji), emoji)
       }
-      void app.p2pDm.react(id, emoji, adding)
+      void app.p2pDm.react(current.id, emoji, adding)
     },
-    loadReactors: async (num, emoji) => {
+    loadReactors: async (m, emoji) => {
       const list = shown.get()
-      const id = list.idOf(num)
-      const stored = id === null ? undefined : list.message(id)
-      return (stored?.reactions.find(r => r.key === emoji)?.by ?? []).map(list.user)
+      const current = target(list, m)
+      return (current?.reactions.find(r => sameEmoji(r.key, emoji))?.by ?? []).map(list.user)
     },
-    openReactPicker: (m, anchor) => reactPickOf(place).set({ m, anchor }),
+    openReactPicker: (m, anchor) => {
+      if (target(shown.get(), m)) reactPickOf(place).set({ m, anchor })
+    },
     removeEmbed: (m, index, event) => {
       const row = event ? shown.get().message(event) : undefined
       if (!row || row.archived || row.emb !== m.rich_embeds) return null

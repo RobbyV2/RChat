@@ -30,6 +30,8 @@ export interface Shown {
   num: Map<string, number>
   idOf: (num: number) => string | null
   message: (id: string) => P2pMessage | undefined
+  // The signed row represented by this message, while it still belongs to this list.
+  stored: (m: Message) => P2pMessage | undefined
   user: (ik: string) => UserRef
   // The name a key goes by here, as threads are searched by it.
   name: (ik: string) => string
@@ -171,17 +173,24 @@ const loaded = (place: P2pRoom | P2pDm, state: () => PeerState) => {
   )
 }
 
-// A picker can outlive a page load, a system channel move, or a tie in the display
-// timestamps being renumbered. Keep the signed target and its channel with the rendered row.
-const sources = new WeakMap<Message, { id: string; ch: string | null }>()
-export const shownSource = (m: Message) => sources.get(m)
+// Display numbers are positions, and a tie can be renumbered on the next page.
+// Only the model for this place and list holds the original signed event binding.
+type Source = { id: string; ch: string | null; root: string | null; me: string | null }
 
-const model = (place: P2pRoom | P2pDm, state: () => PeerState) => {
+const model = (
+  place: P2pRoom | P2pDm,
+  state: () => PeerState,
+  sources: WeakMap<Message, Source>
+) => {
   const who = place.kind === 'p2pRoom' ? roomNaming(place, state) : dmNaming(place, state)
   const messages = loaded(place, state)
   return built(
-    () => [messages(), who(), state().me, state().chat?.ch ?? null] as const,
-    ([list, named, me, ch]): Shown => {
+    () => {
+      const s = state()
+      const thread = place.list === 'thread' ? s.thread : null
+      return [messages(), who(), s.me, (thread ?? s.chat)?.ch ?? null, thread?.root ?? null] as const
+    },
+    ([list, named, me, ch, root]): Shown => {
       const num = numbering(list)
       // Quoted messages outside the list take numbers below zero.
       const quoted = new Map<string, number>()
@@ -200,7 +209,7 @@ const model = (place: P2pRoom | P2pDm, state: () => PeerState) => {
         byId.set(p.id, p)
         const reply = p.reply ? (num.get(p.reply.id) ?? quoted.get(p.reply.id) ?? 0) : 0
         const m = asMessage(p, n, reply, named.user, me ?? '')
-        sources.set(m, { id: p.id, ch })
+        sources.set(m, { id: p.id, ch, root, me })
         return { p, m }
       })
       return {
@@ -210,6 +219,11 @@ const model = (place: P2pRoom | P2pDm, state: () => PeerState) => {
         num,
         idOf: n => byNum.get(n) ?? quotes.get(n) ?? null,
         message: id => byId.get(id),
+        stored: m => {
+          const source = sources.get(m)
+          if (source && source.me === me && source.ch === ch && source.root === root)
+            return byId.get(source.id)
+        },
         ...named,
       }
     }
@@ -223,9 +237,10 @@ export const shownOf = (place: P2pRoom | P2pDm): Live<Shown> => {
   let known = models.get(place)
   if (!known) {
     const { useP2p } = place.app
+    const sources = new WeakMap<Message, Source>()
     known = {
-      get: model(place, useP2p.getState),
-      initial: model(place, useP2p.getInitialState),
+      get: model(place, useP2p.getState, sources),
+      initial: model(place, useP2p.getInitialState, sources),
       subscribe: changed => useP2p.subscribe(changed),
     }
     models.set(place, known)

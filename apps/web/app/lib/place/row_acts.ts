@@ -284,13 +284,8 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
       const s = useP2p.getState()
       return (s.chat?.room === room ? s.chat.peer : s.rooms[room]?.peer) ?? null
     }
-    const stored = (m: Message) => {
-      const now = shown.get()
-      const id = now.idOf(m.id)
-      return id === null ? undefined : now.message(id)
-    }
     const withStored = (m: Message, run: (p: P2pMessage, draft: string) => void) => {
-      const p = stored(m)
+      const p = shown.get().stored(m)
       const k = keys(useP2p.getState())
       if (p && k) run(p, k.draft)
     }

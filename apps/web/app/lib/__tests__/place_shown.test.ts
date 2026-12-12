@@ -126,7 +126,7 @@ test('the thread of a place is a list of its own, first message first', () => {
   expect(shownOf(P2pRoom.open(app, 'dm', 'thread')).get().rows).toEqual([])
 })
 
-test('each list has its own reaction picker and reacts by its own numbers', () => {
+test('each list reacts only to its own signed rows', () => {
   const app = identity()
   const reacted: string[] = []
   app.p2pDm.react = async id => {
@@ -148,18 +148,21 @@ test('each list has its own reaction picker and reacts by its own numbers', () =
   for (const place of [main, inThread]) {
     const here = featureAt(chat, place)
     if (isUnsupported(here)) throw new Error(here.line)
+    here.toggleReaction(shownOf(place).get().rows[0].m, '👍', false)
     here.toggleReaction(msg(1000), '👍', false)
+    const other = place === main ? inThread : main
+    here.toggleReaction(shownOf(other).get().rows[0].m, '👍', false)
   }
   expect(reacted).toEqual(['a', 'r'])
   const here = featureAt(chat, inThread)
   if (isUnsupported(here)) throw new Error(here.line)
-  const m = msg(1000)
+  const m = shownOf(inThread).get().rows[0].m
   here.openReactPicker(m, null)
   expect(reactPickOf(inThread).get()).toEqual({ m, anchor: null })
   expect(reactPickOf(main).get()).toBeNull()
 })
 
-test('a picker follows its signed line through a tie but never follows a channel move', () => {
+test('pickers and names follow a signed line through a tie and stop on channel moves', async () => {
   const app = identity()
   const reacted: string[] = []
   app.p2pDm.react = async id => {
@@ -167,8 +170,12 @@ test('a picker follows its signed line through a tie but never follows a channel
     return null
   }
   const place = P2pRoom.open(app, 'room')
-  const join = row('member', 5, { system: { kind: 'join', ik: 'PEER' } })
-  const other = row('other', 5)
+  const reactions = (ik: string) => [{ key: '👋', count: 1, me: ik === 'ME', first: 6, by: [ik] }]
+  const join = row('member', 5, {
+    system: { kind: 'join', ik: 'PEER' },
+    reactions: reactions('PEER'),
+  })
+  const other = row('other', 5, { reactions: reactions('ME') })
   app.useP2p.setState({ chat: open('room', [join], { ch: 'general' }) })
   const here = featureAt(chat, place)
   if (isUnsupported(here)) throw new Error(here.line)
@@ -176,9 +183,13 @@ test('a picker follows its signed line through a tie but never follows a channel
   app.useP2p.setState({ chat: open('room', [other, join], { ch: 'general' }) })
   here.toggleReaction(m, '👋', false)
   expect(reacted).toEqual(['member'])
+  expect((await here.loadReactors(m, '👋')).map(u => u.username)).toEqual(['PEER'])
   app.useP2p.setState({ chat: open('room', [join], { ch: 'welcome' }) })
   here.toggleReaction(m, '🎉', false)
   expect(reacted).toEqual(['member'])
+  expect(await here.loadReactors(m, '👋')).toEqual([])
+  here.openReactPicker(m, null)
+  expect(reactPickOf(place).get()).toBeNull()
 })
 
 test('a missed call recorded by this reader alone never submits a reaction', () => {

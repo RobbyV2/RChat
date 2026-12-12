@@ -919,7 +919,8 @@ export async function reactionTarget(cx: ServerCtx, room: string, id: string, ex
     const [line] = await pinRows(cx, room, [rec])
     return line && { ch, row: line }
   }
-  if (rec.type !== 'msg' || !(await inMyHistory(cx, room, [id]))[0]) return
+  if (rec.type !== 'msg' && rec.type !== 'fcopy') return
+  if (!(await inMyHistory(cx, room, [id]))[0]) return
   const [row] = await cx.rows(room, [rec])
   if (row && sharedReactionTarget(row)) return { ch, row }
 }

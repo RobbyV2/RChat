@@ -618,8 +618,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             acts,
             pins: acts && list === 'main' && (place.kind === 'p2pDm' || held.pin),
             of: (m, at) => {
-              const id = rows.idOf(m.id)
-              const p = id === null ? undefined : rows.message(id)
+              const p = rows.stored(m)
               return p ? peerFlags(p, facts, at) : NOT_STORED
             },
           }

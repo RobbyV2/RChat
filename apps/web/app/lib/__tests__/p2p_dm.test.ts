@@ -530,6 +530,9 @@ describe('P2P DMs', () => {
       await b.dms.react(bob, id, '✅', false)
       await eventually(async () => (await seen(id))?.length === 0, 'reaction withdrawn')
     }
+    await b.dms.react(bob, call, '❤', true)
+    await b.dms.react(bob, call, '❤️', false)
+    expect((await timeline(b, a)).find(m => m.id === call)?.reactions).toEqual([])
     expect(await seen(post)).toEqual([])
     expect(arrivals).toEqual([])
     expect((await a.store.room(room))?.pings).toBe(0)
@@ -726,6 +729,15 @@ describe('P2P DMs', () => {
     )!
     expect(repinned.pinned).toBe(13)
     expect(reactionsOf([], me)).toEqual([])
+    const hearts = [
+      rec('react', 'A', 1, { target: 'm', key: '❤', on: true }),
+      rec('react', 'A', 4, { target: 'm', key: '❤️', on: false }),
+      rec('react', 'B', 3, { target: 'm', key: '❤', on: true }),
+      rec('react', 'ME', 2, { target: 'm', key: '❤️', on: true }),
+    ]
+    const expected = [{ key: '❤️', count: 2, me: true, first: 2, by: ['ME', 'B'] }]
+    expect(reactionsOf(hearts, me)).toEqual(expected)
+    expect(reactionsOf(hearts.reverse(), me)).toEqual(expected)
   })
 
   test('outbox: pending while the other side is away, delivered when it is back', async () => {
