@@ -273,6 +273,50 @@ describe('the engine', () => {
     expect(engine.count).toBe(1)
   })
 
+  test('a missing animation API or an unsupported timing never occupies a slot', () => {
+    const { engine, time } = world()
+    engine.enter({} as Element, 'dialog')
+    const unsupported = el()
+    unsupported.animate = () => {
+      throw new TypeError('unsupported easing')
+    }
+    engine.enter(dom(unsupported), 'menu')
+    expect(engine.count).toBe(0)
+    expect(time.pending).toBe(0)
+  })
+
+  test('a replacement layer cancels pending and playing exits of its kind', () => {
+    const { engine, state, settle } = world()
+    const previous = el()
+    engine.leave(dom(previous), 'menu')
+    previous.isConnected = false
+    engine.enter(dom(el()), 'menu')
+    settle()
+    expect(state.ghosts).toHaveLength(0)
+    const closing = el()
+    engine.leave(dom(closing), 'menu')
+    closing.isConnected = false
+    settle()
+    expect(state.ghosts).toHaveLength(1)
+    engine.enter(dom(el()), 'menu')
+    expect(state.dropped).toEqual(state.ghosts)
+    expect(state.ghosts[0].played[0].state).toBe('cancelled')
+  })
+
+  test('a backgrounded page does not create an exit or play a deferred arrival', () => {
+    const { engine, state, settle } = world()
+    const going = el()
+    const coming = el()
+    state.came.set(coming, coming)
+    engine.enter(dom(coming), 'badge')
+    engine.leave(dom(going), 'dialog')
+    going.isConnected = false
+    state.hidden = true
+    settle()
+    expect(state.ghosts).toHaveLength(0)
+    expect(coming.played).toHaveLength(0)
+  })
+
   test('what lies behind a slot fades in step with it, and never moves', () => {
     const { engine } = world(LIVELY)
     const scrim = el()
@@ -651,19 +695,16 @@ describe('the engine', () => {
     expect(state.lists).toHaveLength(2)
   })
 
-  test('with reordering set to off, or reduced, a list jumps', () => {
+  test('with reordering off or reduced a list needs no observer or geometry reads', () => {
     for (const config of [
       { style: 'custom', custom: { reorder: 'off' }, reduced: false } as Config,
       { ...SUBTLE, reduced: true },
     ]) {
       const { engine, state } = world(config)
-      const a = el()
-      state.spots = [{ el: a, at: { x: 0, y: 0 } }]
-      engine.list(dom(el()), '[data-item]')
-      state.lists[0].rest()
-      state.spots = [{ el: a, at: { x: 0, y: 40 } }]
-      state.lists[0].moved()
-      expect(a.played).toHaveLength(0)
+      const off = engine.list(dom(el()), '[data-item]')
+      expect(state.lists).toHaveLength(0)
+      off()
+      expect(state.unwatched).toBe(0)
     }
   })
 

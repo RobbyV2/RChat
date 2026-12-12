@@ -30,7 +30,7 @@ type Tag = 'span' | 'p' | 'div' | 'h1' | 'h2' | 'h3' | 'li' | 'code' | 'strong' 
 // Text that streamer mode hides and that is not one name: `what` says which kind it is. With
 // `on` false it is left as it is (a part that needs hiding only sometimes).
 export function Covered<const S extends string = never, const L extends string = never>({
-  what: _what,
+  what,
   on = true,
   as = 'span',
   place,
@@ -47,5 +47,9 @@ export function Covered<const S extends string = never, const L extends string =
   ref?: Ref<HTMLElement>
 }) {
   const className = [on ? 'streamer' : '', place, look].filter(Boolean).join(' ')
-  return createElement(as, { ...rest, className: className || undefined }, children)
+  return createElement(as, {
+    ...rest,
+    'data-no-copy': what === 'secret' ? '' : undefined,
+    className: className || undefined,
+  }, children)
 }

@@ -41,20 +41,26 @@ async function checkClose(page: Page, width: number, theme: string, motion: stri
     }
     const open = center(panel)
     let exit: number | null = null
+    let interactive = false
     const observer = new MutationObserver(() => {
-      const copy = document.querySelector('[data-palette][inert]')
-      if (copy) exit = center(copy)
+      const copy = document.querySelector('[data-motion-exit="panel"][inert]')
+      if (!copy) return
+      exit = center(copy)
+      const live = '[id], [role], [tabindex], [data-palette], [href], [autofocus], input, [aria-modal]'
+      interactive ||= copy.matches(live) || !!copy.querySelector(live)
     })
     observer.observe(document.body, { childList: true })
     return () => {
       observer.disconnect()
-      return { open, exit }
+      return { open, exit, interactive }
     }
   })
   if (theme === 'dark') await page.keyboard.press('Escape')
   else await page.locator('[data-backdrop]').click({ position: { x: 5, y: 5 } })
   await page.locator('[data-palette]').waitFor({ state: 'detached' })
-  const { open, exit } = await measurement.evaluate(read => read())
+  await page.locator('[data-motion-exit]').first().waitFor({ state: 'detached' })
+  const { open, exit, interactive } = await measurement.evaluate(read => read())
+  assert.equal(interactive, false)
   const focused = await opener.evaluate(el => el === document.activeElement)
   console.log(
     `${width} ${theme} ${motion}: open center ${open}, exit center ${exit}, opener focused ${focused}`

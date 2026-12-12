@@ -1,18 +1,29 @@
 // The page as the engine sees it, on the real document.
-import type { Time } from '../clock'
+import type { Cancel, Time } from '../clock'
 import type { Page, Place, Shot, Spot } from './engine'
-import { MARK, ONLY, STILL } from './play'
+import { ONLY, STILL } from './play'
 import type { PlaySlot, SlotId } from './slots'
 import { spring } from './spring'
 import { SPRINGS } from './tokens'
 
 const STYLE = 'data-motion'
 const LOOKS = 'data-motion-slots'
-// A copy with more elements than this, or with what a copy can't show, goes without an exit.
 // A list is at rest this long (ms) after the last change in it.
 const REST_MS = 250
+// An exit must never restart a load, reopen a form or keep a secret on screen.
 const MAX_COPIED = 1500
-const UNCOPIED = 'video, canvas, iframe'
+const UNCOPIED = [
+  'audio', 'video', 'canvas', 'iframe', 'img', 'picture', 'image', 'use', 'object', 'embed',
+  'script', 'style', 'link', 'dialog', 'form', 'textarea', 'select', '[contenteditable]',
+  'input:not([role="combobox"])', '[type="password"]', '[type="file"]',
+  '[src]', '[srcset]', '[style*="url(" i]', '[data-no-copy]', '[data-safety-number]',
+  '.streamer-secret',
+].join(',')
+const PAINT = new Set([
+  'class', 'dir', 'style', 'hidden', 'disabled', 'width', 'height', 'viewBox', 'fill',
+  'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'd', 'points', 'x', 'y',
+  'x1', 'x2', 'y1', 'y2', 'r', 'rx', 'ry', 'cx', 'cy', 'transform', 'opacity',
+])
 const CARRIED = [
   'color',
   'font',
@@ -31,20 +42,46 @@ interface Taken {
 const GENTLE = '--motion-spring-gentle'
 const BOUNCY = '--motion-spring-bouncy'
 
+const canCopy = (el: Element) =>
+  !el.localName.includes('-') &&
+  el.getElementsByTagName('*').length <= MAX_COPIED &&
+  !el.matches(UNCOPIED) &&
+  !el.querySelector(UNCOPIED)
+
+// Keep layout and SVG geometry, never field state, element identities, commands or live regions.
+// The copy must not be picked up by a later search, keyboard shortcut or focus trap.
+const presentation = (el: Element, doc: Document) => {
+  // Children can have changed since the measurement in the previous render.
+  if (!canCopy(el)) return null
+  const copy = el.cloneNode(true) as HTMLElement
+  if (!copy.style) return null
+  for (const field of copy.querySelectorAll('input')) {
+    const blank = doc.createElement('span')
+    blank.className = field.className
+    field.replaceWith(blank)
+  }
+  for (const node of [copy, ...copy.querySelectorAll('*')]) {
+    for (const attr of node.getAttributeNames()) if (!PAINT.has(attr)) node.removeAttribute(attr)
+  }
+  copy.setAttribute('aria-hidden', 'true')
+  copy.setAttribute('inert', '')
+  copy.setAttribute('data-motion-exit', el.matches('[role="dialog"]') ? 'panel' : '')
+  return copy
+}
+
 export const page = (doc: Document, time: Time): Page & { close(): void } => {
   const root = doc.documentElement
   const came = new Set<Node>()
   const went = new Set<Node>()
-  let clearing = false
+  let clearing: Cancel | undefined
   const note = (records: MutationRecord[]) => {
     for (const r of records) {
       for (const n of r.addedNodes) came.add(n)
       for (const n of r.removedNodes) went.add(n)
     }
     if (clearing || (came.size === 0 && went.size === 0)) return
-    clearing = true
-    time.after(0, () => {
-      clearing = false
+    clearing = time.after(0, () => {
+      clearing = undefined
       came.clear()
       went.clear()
     })
@@ -83,17 +120,19 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
       return { x: box.offsetLeft ?? 0, y: box.offsetTop ?? 0 }
     },
     shoot(el): Shot | null {
-      if (el.matches(UNCOPIED) || el.querySelector(UNCOPIED)) return null
-      const inside = el.getElementsByTagName('*')
-      if (inside.length > MAX_COPIED) return null
+      if (el.closest('.streamer-mode, [data-no-copy]') || el.matches('input')) return null
+      if (!canCopy(el)) return null
       const box = el.getBoundingClientRect()
       if (box.width === 0 || box.height === 0) return null
       if (box.bottom < 0 || box.right < 0) return null
       if (box.top > root.clientHeight || box.left > root.clientWidth) return null
       const style = getComputedStyle(el)
+      const inside = el.getElementsByTagName('*')
       const scrolls: [number, number][] = []
-      for (let i = 0; i < inside.length; i++)
+      for (let i = 0; i < inside.length; i++) {
+        if (inside[i].localName.includes('-')) return null
         if (inside[i].scrollTop > 0) scrolls.push([i, inside[i].scrollTop])
+      }
       const taken: Taken = {
         box,
         carried: CARRIED.map(name => [name, style.getPropertyValue(name)]),
@@ -103,12 +142,9 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
     },
     ghost(el, shot) {
       const { box, carried, scrolls } = shot as Taken
-      const copy = el.cloneNode(true) as HTMLElement
-      if (!copy.style) return null
-      for (const id of [copy, ...copy.querySelectorAll('[id]')]) id.removeAttribute('id')
-      copy.setAttribute('aria-hidden', 'true')
-      copy.setAttribute('inert', '')
-      copy.removeAttribute(MARK)
+      if (doc.body.classList.contains('streamer-mode')) return null
+      const copy = presentation(el, doc)
+      if (!copy) return null
       const s = copy.style
       for (const [name, value] of carried) s.setProperty(name, value)
       s.setProperty('position', 'fixed')
@@ -127,7 +163,6 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
       s.setProperty('box-sizing', 'border-box')
       s.setProperty('pointer-events', 'none')
       s.setProperty('z-index', 'var(--z-index-drag)')
-      s.setProperty('animation', 'none')
       doc.body.appendChild(copy)
       const inside = copy.getElementsByTagName('*')
       for (const [i, top] of scrolls) if (inside[i]) inside[i].scrollTop = top
@@ -223,6 +258,7 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
     soon: fn => queueMicrotask(fn),
     close() {
       watcher.disconnect()
+      clearing?.()
       came.clear()
       went.clear()
     },

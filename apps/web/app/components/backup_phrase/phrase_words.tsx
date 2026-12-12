@@ -25,7 +25,7 @@ export function PhraseWords({ words }: { words: string[] }) {
       </Surface>
     )
   return (
-    <Stack gap="2xs">
+    <Stack gap="2xs" data-no-copy="">
       <Grid as="ol" aria-label="Backup phrase" cols={{ base: 2, sm: 3 }} gap="sm">
         {words.map((w, i) => (
           <Surface as="li" key={i} pad="md" radius="lg">

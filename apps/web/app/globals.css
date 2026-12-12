@@ -851,6 +851,16 @@ select:focus-visible {
   }
 }
 
+/* Outgoing layers are a single still picture until the engine removes them. */
+[data-motion-exit],
+[data-motion-exit] *,
+[data-motion-exit] *::before,
+[data-motion-exit] *::after {
+  pointer-events: none !important;
+  animation: none !important;
+  transition: none !important;
+}
+
 /* The engine owns the whole sheet transition, including the choice to open instantly. */
 :root[data-motion-policy] [data-sheet],
 :root[data-motion-policy]:not([data-motion-policy='full']) .motion-indicator {

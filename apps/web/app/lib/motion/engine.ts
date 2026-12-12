@@ -150,8 +150,13 @@ export const looksOf = (config: Config, step: Step): SlotId[] =>
     : LOOK_IDS.filter(id => !(config.style === 'custom' && config.custom[id] === 'off'))
 
 interface Run {
+  exit?: PlaySlot
   cancel(): void
 }
+
+const LAYERS = new Set<PlaySlot>([
+  'dialog', 'sheet', 'menu', 'tooltip', 'palette', 'drawer', 'panel', 'lightbox',
+])
 
 export class Engine implements Player {
   private running = new Set<Run>()
@@ -235,21 +240,27 @@ export class Engine implements Player {
   private run(el: Element, slot: PlaySlot, a: Animation, fill: FillMode, done?: () => void) {
     const mine = this.onEl.get(el) ?? new Map<PlaySlot, Run>()
     mine.get(slot)?.cancel()
-    if (this.running.size >= MAX_RUNNING) return false
+    if (this.running.size >= MAX_RUNNING || !el.animate) return false
     const { duration, delay = 0, easing = EASINGS.standard, iterations = 1 } = a.timing
-    const playing = el.animate(a.keyframes as Keyframe[], {
-      duration,
-      delay,
-      easing,
-      iterations,
-      fill,
-    })
-    const run: Run = { cancel: () => playing.cancel() }
-    let over = false
+    let playing: ReturnType<Element['animate']>
+    try {
+      playing = el.animate(a.keyframes as Keyframe[], { duration, delay, easing, iterations, fill })
+    } catch {
+      // Some WebViews support the API but reject spring easing. Leave the final state visible.
+      return false
+    }
+    const run: Run = {
+      exit: fill === 'both' ? slot : undefined,
+      cancel: () => {
+        playing.cancel()
+        // The browser may send the cancel event on a later frame. Free this slot immediately.
+        end()
+      },
+    }
     const end = () => {
-      if (over) return
-      over = true
-      this.running.delete(run)
+      if (!this.running.delete(run)) return
+      playing.onfinish = null
+      playing.oncancel = null
       if (mine.get(slot) === run) mine.delete(slot)
       done?.()
     }
@@ -274,6 +285,7 @@ export class Engine implements Player {
         const step = stepOf(this.throttle as { step: 0 | 1 | 2 | 3 })
         if (step !== this.step) {
           this.step = step
+          if (step === 'none') for (const stop of [...this.lists]) stop()
           this.announce()
         }
       }
@@ -293,10 +305,16 @@ export class Engine implements Player {
 
   // An element enters once: a ref that runs again for it plays nothing.
   enter(el: Element, slot: PlaySlot, back = false) {
+    if (this.stopped) return
     const def = BY_ID.get(slot)
     if (!def || def.plays === 'exit' || def.plays === 'change') return
     if (this.entered.has(el)) return
     this.entered.add(el)
+    // A quick reopen should never be covered by the previous layer fading out.
+    if (!back && LAYERS.has(slot)) {
+      for (const run of this.running) if (run.exit === slot) run.cancel()
+      if (this.going.length) this.going = this.going.filter(item => item.slot !== slot)
+    }
     this.batch.push(el)
     if (this.batch.length === 1) this.page.soon(() => this.settles())
     const a = this.part(slot, back)
@@ -316,11 +334,11 @@ export class Engine implements Player {
     const waiting = this.waiting
     this.batch = []
     this.waiting = []
-    if (this.stopped || batch.length > MAX_ENTERING) return
+    if (this.stopped || this.page.hidden() || batch.length > MAX_ENTERING) return
     const added = waiting.map(w => this.page.addedWith(w.el))
     waiting.forEach((w, i) => {
       const root = added[i]
-      if (!root) return
+      if (!root || !w.el.isConnected) return
       if (waiting.some((o, j) => j !== i && o.slot === w.slot && added[j] === root)) return
       if (batch.some(o => o !== w.el && this.page.within(w.el, o))) return
       this.run(w.el, w.slot, w.a, 'backwards')
@@ -339,7 +357,7 @@ export class Engine implements Player {
   private leaves() {
     const going = this.going
     this.going = []
-    if (this.stopped || going.length > MAX_LEAVING) return
+    if (this.stopped || this.page.hidden() || going.length > MAX_LEAVING) return
     const removed = going.map(g => (g.el.isConnected ? null : this.page.removedWith(g.el)))
     const copies = new Map<Element, Element>()
     const held: { el: Element; slot: PlaySlot; a: Animation; holder: Element }[] = []
@@ -378,7 +396,7 @@ export class Engine implements Player {
 
   change(el: Element, slot: PlaySlot, key: string | number) {
     const def = BY_ID.get(slot)
-    if (!def) return
+    if (!def || this.stopped || (def.flip && this.config.reduced)) return
     const keys = this.keys.get(el) ?? new Map<PlaySlot, string | number>()
     const before = keys.get(slot)
     keys.set(slot, key)
@@ -405,7 +423,7 @@ export class Engine implements Player {
   // The items of a list glide to their places when their order changes: each from where it
   // stood when the list was last at rest, the farthest first.
   list(scope: Element, items: string): () => void {
-    if (this.stopped) return () => {}
+    if (this.stopped || this.config.reduced || !this.animation('reorder')) return () => {}
     const rest = () => {
       for (const { el, at } of this.page.spots(scope, items))
         if (!this.onEl.get(el)?.has('reorder')) this.spots.set(el, at)
@@ -415,15 +433,15 @@ export class Engine implements Player {
       rest,
     })
     const stop = () => {
+      if (!this.lists.delete(stop)) return
       off()
-      this.lists.delete(stop)
     }
     this.lists.add(stop)
     return stop
   }
 
   private reordered(scope: Element, items: string) {
-    if (this.stopped) return
+    if (this.stopped || this.page.hidden()) return
     let spots = this.page.spots(scope, items)
     const gliding = spots.map(s => this.onEl.get(s.el)?.get('reorder')).filter(run => !!run)
     if (gliding.length > 0) {
