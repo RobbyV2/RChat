@@ -1,3 +1,47 @@
+import type { VoiceDevices } from './voice_devices'
+
+interface Playback {
+  resume?(): Promise<void>
+  playing?(): void
+  failed?(error: unknown): void
+  detached?(): void
+}
+
+// A player only gets a source after the selected output is ready. A late play()
+// result from an old route cannot block or resume the new one.
+export function playVoice(
+  devices: VoiceDevices,
+  player: HTMLAudioElement,
+  stream: MediaStream,
+  events: Playback = {}
+) {
+  let attempt = 0
+  const detach = () => {
+    attempt++
+    player.pause()
+    player.srcObject = null
+    events.detached?.()
+  }
+  const play = async () => {
+    const mine = ++attempt
+    try {
+      player.srcObject = stream
+      await Promise.all([events.resume?.(), player.play()])
+      if (mine === attempt) events.playing?.()
+    } catch (error) {
+      if (mine === attempt) events.failed?.(error)
+    }
+  }
+  const off = devices.connect(player, ready => {
+    if (ready) void play()
+    else detach()
+  })
+  return () => {
+    off()
+    detach()
+  }
+}
+
 // A call shares one audio context for adjusted streams. Unity playback uses the
 // original track, including on platforms where the browser controls its output.
 export class VoiceOutput {
@@ -8,19 +52,25 @@ export class VoiceOutput {
     const source = context.createMediaStreamSource(new MediaStream([track]))
     const gain = context.createGain()
     const output = context.createMediaStreamDestination()
-    gain.gain.value = initial / 100
-    source.connect(gain)
-    gain.connect(output)
+    const close = () => {
+      source.disconnect()
+      gain.disconnect()
+      for (const generated of output.stream.getTracks()) generated.stop()
+    }
+    try {
+      gain.gain.value = initial / 100
+      source.connect(gain)
+      gain.connect(output)
+    } catch (error) {
+      close()
+      throw error
+    }
     return {
       stream: output.stream,
       level: (percent: number) => {
         gain.gain.setTargetAtTime(percent / 100, context.currentTime, 0.01)
       },
-      close: () => {
-        source.disconnect()
-        gain.disconnect()
-        for (const generated of output.stream.getTracks()) generated.stop()
-      },
+      close,
     }
   }
 
@@ -35,6 +85,6 @@ export class VoiceOutput {
   close() {
     const context = this.context
     this.context = null
-    if (context && context.state !== 'closed') void context.close()
+    if (context && context.state !== 'closed') void context.close().catch(() => {})
   }
 }

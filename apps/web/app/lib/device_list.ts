@@ -115,6 +115,23 @@ export class DeviceSurvey {
     void this.hardware.enumerate().then(finish, () => finish(null))
   }
 
+  async verifyOutput(id: string, signal: AbortSignal) {
+    if (!id) return
+    if (!this.hardware.canRoute()) throw new Error('Output choice unavailable')
+    await new Promise<void>((resolve, reject) => {
+      const cancel = () => finish(false)
+      const finish = (allowed: boolean) => {
+        stop()
+        signal.removeEventListener('abort', cancel)
+        if (allowed) resolve()
+        else reject(new Error('Output unavailable'))
+      }
+      const stop = this.clock.after(DEVICE_TIMEOUT_MS, cancel)
+      signal.addEventListener('abort', cancel, { once: true })
+      void this.hardware.verifyOutput(id).then(() => finish(true), cancel)
+    })
+  }
+
   async allow(kind: 'audioinput' | 'videoinput') {
     try {
       const stream = await this.hardware.capture(

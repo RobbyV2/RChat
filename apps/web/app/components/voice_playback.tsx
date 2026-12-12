@@ -5,7 +5,7 @@ import type { CallPlace } from '../lib/client/calls'
 import { audibleStreams, streamOwner } from '../lib/guest_voice'
 import { decodeLevel, playbackKey, readLevel, useVoiceLevel } from '../lib/voice_volume'
 import type { VoiceDevices } from '../lib/voice_devices'
-import { VoiceOutput } from '../lib/voice_output'
+import { playVoice, VoiceOutput } from '../lib/voice_output'
 import { Button } from './controls'
 
 const noTrack = () => null
@@ -45,10 +45,10 @@ function RemoteAudio({
   const track = useSyncExternalStore(subscribe, () => stream.getAudioTracks()[0] ?? null, noTrack)
   useEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el || !track || track.readyState === 'ended') return
     const initial = decodeLevel(readLevel(setting)).volume
     let applied: ReturnType<VoiceOutput['adjust']> | null = null
-    if (track && track.readyState !== 'ended' && adjusted && typeof AudioContext === 'function') {
+    if (adjusted && typeof AudioContext === 'function') {
       try {
         applied = output.adjust(track, initial)
       } catch {
@@ -57,37 +57,34 @@ function RemoteAudio({
     }
     route.current = applied
     el.volume = applied ? 1 : Math.min(initial / 100, 1)
-    let attempt = 0
-    const disconnect = devices.connect(el, ready => {
-      const mine = ++attempt
-      if (!ready) {
-        onAutoplay(el, false)
-        el.pause()
-        el.srcObject = null
-        return
-      }
-      el.srcObject = applied?.stream ?? stream
-      if (output.suspended && track && !el.muted) onAutoplay(el, true)
-      void Promise.all([output.resume(), el.play()]).then(
-        () => {
-          if (attempt === mine) onAutoplay(el, false)
-        },
-        (e: unknown) => {
-          if (attempt === mine && e instanceof DOMException && e.name === 'NotAllowedError')
-            onAutoplay(el, true)
-        }
-      )
+    const clear = () => onAutoplay(el, false)
+    const disconnect = playVoice(devices, el, applied?.stream ?? new MediaStream([track]), {
+      resume: async () => {
+        if (!applied) return
+        if (output.suspended && !el.muted) onAutoplay(el, true)
+        await output.resume()
+      },
+      playing: clear,
+      detached: clear,
+      failed: error => {
+        if (error instanceof DOMException && error.name === 'NotAllowedError')
+          onAutoplay(el, true)
+      },
     })
-    return () => {
-      ++attempt
+    let closed = false
+    const ended = () => {
+      if (closed) return
+      closed = true
       disconnect()
-      onAutoplay(el, false)
-      el.pause()
-      el.srcObject = null
       applied?.close()
       route.current = null
     }
-  }, [stream, track, adjusted, setting, output, devices, onAutoplay, setError])
+    track.addEventListener('ended', ended, { once: true })
+    return () => {
+      track.removeEventListener('ended', ended)
+      ended()
+    }
+  }, [track, adjusted, setting, output, devices, onAutoplay, setError])
   useEffect(() => {
     if (route.current) route.current.level(level.volume)
     else if (ref.current) ref.current.volume = Math.min(level.volume / 100, 1)
@@ -141,13 +138,17 @@ export function VoicePlayers({
     setBlocked(waiting.current.size > 0)
   }, [])
   const resume = useCallback(() => {
-    const elements = players.current?.querySelectorAll('audio') ?? []
-    for (const el of elements) {
-      if (!el.srcObject) continue
-      void Promise.all([output.resume(), el.play()]).then(
-        () => onAutoplay(el, false),
+    const resumed = output.resume().catch(() => {})
+    for (const el of waiting.current) {
+      const source = el.srcObject
+      if (!source) continue
+      void Promise.all([resumed, el.play()]).then(
+        () => {
+          if (el.srcObject === source) onAutoplay(el, false)
+        },
         (e: unknown) => {
           if (
+            el.srcObject === source &&
             players.current?.contains(el) &&
             e instanceof DOMException &&
             e.name === 'NotAllowedError'

@@ -409,7 +409,7 @@ function WidgetVoiceKeys({ client }: { client: WidgetConnection }) {
     (): VoiceAct => (client.inVoice ? action => client.voiceAction(action) : null),
     [client]
   )
-  return <VoiceKeys active={client.inVoice} act={act} />
+  return <VoiceKeys active={client.inVoice} act={act} devices={client.devices} />
 }
 
 export default function WidgetPage() {

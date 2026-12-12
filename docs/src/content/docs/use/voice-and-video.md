@@ -25,6 +25,14 @@ A voice room or call with one person left ends after `VOICE_IDLE_SECS` (60 by de
 
 The site, server or voice channel can turn cameras and screen sharing off separately. When either is turned off during a call, the app stops sharing and showing that media. In direct calls, the site makes those choices.
 
+## Choose devices
+
+In **Settings → General → Voice and video devices**, choose your microphone, speakers and camera. **System default** follows the device your system uses. If the list shows numbers instead of names, allow microphone or camera access to see the names. Some browsers only let you change speakers in your system sound settings.
+
+During a call, select the arrow beside the microphone. You can also right-click or press and hold the microphone, speaker or camera button to open that list first. Use the arrow keys to move between choices. Changing microphones keeps your mute and push-to-talk settings. Changing cameras while yours is on shows you a preview before anyone else sees the new picture.
+
+Your account remembers your choices on this device. A guest’s choices last for the session. If a device disconnects, reconnect it and choose **Retry**, or select another device. When the speakers you chose disconnect, call audio pauses until they return or you choose another output.
+
 ## Your microphone
 
 Settings → General → Input mode chooses between voice activity, where the microphone sends while you are in a call, and push to talk, where it sends while you hold a key.

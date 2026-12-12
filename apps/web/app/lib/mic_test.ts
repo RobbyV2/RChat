@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { captureFor, type Mic, type MicLevel, type MicSettings } from './mic'
 import type { VoiceDevices } from './voice_devices'
+import { playVoice } from './voice_output'
 import { mediaError } from './rules'
 
 // A test of this device's microphone with its voice input setting: what it would send is
@@ -29,17 +30,17 @@ export function stopMicTest() {
 
 // Captures the microphone as the setting has it (its noise suppression and its gate), measures
 // it and plays the result. A start while one runs begins again.
-export async function startMicTest(from: MicSettings, devices?: VoiceDevices) {
+export async function startMicTest(from: MicSettings, devices: VoiceDevices) {
   stopMicTest()
   const mine = attempt
   const controller = new AbortController()
-  devices?.survey.refresh()
-  const listen = devices?.state.subscribe((next, prev) => {
+  devices.survey.refresh()
+  const listen = devices.state.subscribe((next, prev) => {
     if (next.selected.audioinput !== prev.selected.audioinput && mine === attempt)
       void startMicTest(from, devices)
   })
   const cancel = () => {
-    listen?.()
+    listen()
     controller.abort()
   }
   stop = cancel
@@ -57,36 +58,30 @@ export async function startMicTest(from: MicSettings, devices?: VoiceDevices) {
       level => {
         if (mine === attempt && level) useMicTest.setState({ level })
       },
-      devices?.current('audioinput'),
+      devices.current('audioinput'),
       controller.signal
     )
   } catch (e) {
-    fail(mediaError(e, 'microphone', 'test it', !!devices?.current('audioinput')).message)
+    fail(mediaError(e, 'microphone', 'test it', !!devices.current('audioinput')).message)
     return
   }
   if (mine !== attempt) return mic.stop()
-  devices?.survey.refresh()
-  const player = new Audio()
+  devices.survey.refresh()
   const lost = () => fail('Microphone disconnected. Choose a microphone and try again.')
-  mic.input?.addEventListener?.('ended', lost)
-  let route = 0
-  const play = (ready: boolean) => {
-    const current = ++route
-    player.pause()
-    player.srcObject = ready ? mic.stream : null
-    if (!ready) return
-    void player.play().catch(() => {
-      if (current === route) fail('Couldn’t play the test. Check your speakers and try again.')
-    })
-  }
-  const disconnect = devices?.connect(player, play)
-  if (!devices) play(true)
+  const failed = () => fail('Couldn’t play the test. Check your speakers and try again.')
+  let disconnect: (() => void) | undefined
   stop = () => {
     cancel()
     disconnect?.()
     mic.input?.removeEventListener?.('ended', lost)
-    play(false)
     mic.stop()
+  }
+  if (mic.input?.readyState === 'ended') return lost()
+  mic.input?.addEventListener?.('ended', lost)
+  try {
+    disconnect = playVoice(devices, new Audio(), mic.stream, { failed })
+  } catch {
+    failed()
   }
 }
 

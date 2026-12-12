@@ -3,6 +3,7 @@ import { ManualTime } from '../clock'
 import { DeviceSurvey } from '../device_list'
 import { mediaHardware, type FoundDevice, type MediaHardware } from '../platform/media_devices'
 import { VoiceDevices } from '../voice_devices'
+import { playVoice } from '../voice_output'
 import { drain, memoryStorage } from './fixtures'
 import { testAccount } from './test_account'
 
@@ -14,6 +15,7 @@ function controls(over: Partial<MediaHardware> = {}) {
     ...mediaHardware,
     watch: () => () => {},
     canRoute: () => true,
+    verifyOutput: async () => {},
     enumerate: async () => [],
     ...over,
   }, clock)
@@ -81,6 +83,76 @@ describe('device choices', () => {
 })
 
 describe('call audio routing', () => {
+  test('a refused or stalled speaker choice preserves the working route and can be retried', async () => {
+    let allow = false
+    const moves: string[] = []
+    const { devices, clock } = controls({
+      async verifyOutput(id) {
+        if (id === 'denied' && !allow) throw new Error()
+        if (id === 'stuck') await new Promise<void>(() => {})
+      },
+      async route(_, id) { moves.push(id) },
+    })
+    await devices.choose('audiooutput', 'private')
+    const ready: boolean[] = []
+    const off = devices.connect({} as HTMLAudioElement, live => ready.push(live))
+    await drain()
+    expect(await devices.choose('audiooutput', 'denied')).toBe(false)
+    expect(devices.current('audiooutput')).toBe('private')
+    expect(devices.retryChoice('audiooutput')).toBe('denied')
+    allow = true
+    expect(await devices.choose('audiooutput', devices.retryChoice('audiooutput'))).toBe(true)
+    const pending = devices.choose('audiooutput', 'stuck')
+    clock.advance(5000)
+    expect(await pending).toBe(false)
+    expect(devices.current('audiooutput')).toBe('denied')
+    expect(moves).toEqual(['private', 'denied'])
+    expect(ready).toEqual([false, true, false, true])
+    off()
+    expect(clock.pending).toBe(0)
+  })
+
+  test('a microphone test follows speaker removal and ignores a late playback failure', async () => {
+    const output: FoundDevice = { kind: 'audiooutput', deviceId: 'private', label: 'Headphones' }
+    let present = true
+    const { devices, survey, clock } = controls({
+      enumerate: async () => present ? [output] : [],
+      route: async () => {},
+    })
+    await devices.choose('audiooutput', 'private')
+    const stream = {} as MediaStream
+    let fail!: () => void
+    let failed = false
+    let played = 0
+    const player = {
+      srcObject: null,
+      pause() {},
+      play() {
+        played++
+        return new Promise<void>((_, reject) => { fail = reject })
+      },
+    } as unknown as HTMLAudioElement
+    const close = playVoice(devices, player, stream, { failed: () => { failed = true } })
+    expect(player.srcObject).toBeNull()
+    await drain()
+    expect(player.srcObject).toBe(stream)
+    present = false
+    survey.refresh()
+    await drain()
+    expect(player.srcObject).toBeNull()
+    fail()
+    await drain()
+    expect(failed).toBe(false)
+    present = true
+    survey.refresh()
+    await drain()
+    expect(played).toBe(2)
+    expect(player.srcObject).toBe(stream)
+    close()
+    expect(player.srcObject).toBeNull()
+    expect(clock.pending).toBe(0)
+  })
+
   test('a player stays silent while switching, even through a late sink and a reused element', async () => {
     const moves: string[] = []
     const done: (() => void)[] = []

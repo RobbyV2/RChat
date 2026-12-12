@@ -9,6 +9,7 @@ export interface MediaHardware {
   canRoute(): boolean
   canChooseOutput(): boolean
   chooseOutput(): Promise<FoundDevice>
+  verifyOutput(id: string): Promise<void>
   route(player: HTMLMediaElement, id: string): Promise<void>
 }
 
@@ -47,6 +48,11 @@ export const mediaHardware: MediaHardware = {
     const api = hardware()
     if (!api?.selectAudioOutput) throw new Error('Choose speakers in system settings.')
     return api.selectAudioOutput()
+  },
+  async verifyOutput(id) {
+    // Permission to list an output does not guarantee permission to use it.
+    // Try a silent element before disturbing any working call player.
+    await new Audio().setSinkId(id)
   },
   async route(player, id) {
     if (typeof player.setSinkId === 'function') await player.setSinkId(id)

@@ -51,6 +51,8 @@ export class VoiceDevices {
   private requests = new Map<DeviceKind, AbortController>()
   private readonly save: (next: Choices) => boolean
   private watching: Cancel | null = null
+  private players = 0
+  private retry = new Map<DeviceKind, string>()
   private listedOutput = false
 
   constructor(
@@ -84,28 +86,40 @@ export class VoiceDevices {
     this.problem('audiooutput', present ? undefined : UNAVAILABLE_OUTPUT)
   }
 
+  private observe() {
+    if (this.active.size || this.players) {
+      if (!this.watching) {
+        this.watching = this.survey.subscribe(this.inspect)
+        this.inspect()
+      }
+      return
+    }
+    this.watching?.()
+    this.watching = null
+    this.listedOutput = false
+    this.problem('audiooutput', undefined)
+    this.state.setState({ output: { id: this.current('audiooutput'), missing: false } })
+  }
+
   attach(inputs: ActiveInputs): Cancel {
     this.active.add(inputs)
-    if (!this.watching) {
-      this.watching = this.survey.subscribe(this.inspect)
-      this.inspect()
-    }
+    this.observe()
     return () => {
       if (!this.active.delete(inputs)) return
       for (const kind of ['audioinput', 'videoinput'] as const) {
         this.cancel(kind)
         this.problem(kind, undefined)
       }
-      if (this.active.size) return
-      this.watching?.()
-      this.watching = null
-      this.listedOutput = false
-      this.problem('audiooutput', undefined)
-      this.state.setState({ output: { id: this.current('audiooutput'), missing: false } })
+      this.observe()
     }
   }
 
+  retryChoice(kind: DeviceKind) {
+    return this.retry.get(kind) ?? this.current(kind)
+  }
+
   problem(kind: DeviceKind, message: string | undefined) {
+    if (!message) this.retry.delete(kind)
     if (this.state.getState().errors[kind] === message) return
     this.state.setState(s => ({ errors: { ...s.errors, [kind]: message } }))
   }
@@ -123,6 +137,7 @@ export class VoiceDevices {
     if (!id.parse(choice).ok) return false
     this.survey.refresh()
     this.cancel(kind)
+    this.retry.delete(kind)
     const request = new AbortController()
     this.requests.set(kind, request)
     this.state.setState(s => ({
@@ -131,7 +146,7 @@ export class VoiceDevices {
     }))
     try {
       if (kind === 'audiooutput') {
-        if (choice && !this.survey.hardware.canRoute()) throw new Error()
+        await this.survey.verifyOutput(choice, request.signal)
       } else {
         for (const inputs of this.active) {
           if (!(await inputs.change(kind, choice, request.signal)) || request.signal.aborted)
@@ -149,10 +164,15 @@ export class VoiceDevices {
       if (kind === 'audiooutput') this.inspect()
       return true
     } catch {
-      if (!request.signal.aborted)
-        this.problem(kind, kind === 'audiooutput'
-          ? 'Choose speakers in system settings.'
-          : `Couldn’t switch. Check ${deviceTitle[kind].toLowerCase()} access or choose another device.`)
+      if (!request.signal.aborted) {
+        this.retry.set(kind, choice)
+        this.problem(
+          kind,
+          kind === 'audiooutput'
+            ? 'Couldn’t switch speakers. Check sound settings or choose another output.'
+            : `Couldn’t switch. Check ${deviceTitle[kind].toLowerCase()} access or choose another device.`
+        )
+      }
       return false
     } finally {
       if (this.requests.get(kind) === request) {
@@ -167,6 +187,8 @@ export class VoiceDevices {
   // the element, including across React effect cleanups that reuse it.
   connect(player: HTMLMediaElement, ready: (canPlay: boolean) => void): Cancel {
     let current = true
+    this.players++
+    this.observe()
     const set = (output: DeviceState['output']) => {
       const live = () => current && this.state.getState().output === output
       ready(false)
@@ -197,8 +219,11 @@ export class VoiceDevices {
     })
     set(this.state.getState().output)
     return () => {
+      if (!current) return
       current = false
       off()
+      this.players--
+      this.observe()
     }
   }
 }

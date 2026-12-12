@@ -52,10 +52,12 @@ export const audibleStreams = (
   streams: [string, MediaStream][],
   silenced: readonly string[],
   deafened: boolean
-) =>
-  streams
-    .filter(([key]) => !silenced.includes(streamOwner(key)))
+) => {
+  const quiet = new Set(silenced)
+  return streams
+    .filter(([key]) => !quiet.has(streamOwner(key)))
     .map(([key, stream]) => ({ key, stream, muted: deafened }))
+}
 
 // Why a guest can't use the voice of a server whose "Guests can use voice" option is off.
 export const GUESTS_NO_VOICE = "Guests can't use voice in this server"

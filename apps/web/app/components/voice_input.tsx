@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Plus } from 'lucide-react'
 import type { Cancel } from '../lib/clock'
+import type { CallClaim } from '../lib/client/calls'
+import type { VoiceDevices } from '../lib/voice_devices'
 import { noiseSupported, useMicLevel, useNoiseState, type MicLevel } from '../lib/mic'
 import { micGate } from '../lib/mic_gate'
 import { meterAt, startMicTest, stopMicTest, useMicTest } from '../lib/mic_test'
@@ -14,7 +16,7 @@ import { COARSE_QUERY, useMedia } from '../lib/use_media'
 import {
   loadVoiceInput,
   padButtons,
-  pttTone,
+  TalkSounds,
   saveVoiceInput,
   typesText,
   usesPad,
@@ -88,10 +90,12 @@ export function VoiceKeys({
   active,
   act,
   systemCall,
+  devices = systemCall?.account.voiceDevices,
 }: {
   active: boolean
   act: () => VoiceAct
-  systemCall?: { current(): boolean } | null
+  systemCall?: CallClaim | null
+  devices?: VoiceDevices
 }) {
   const input = useVoiceInput()
   const hasPad = usesPad(input)
@@ -126,6 +130,7 @@ export function VoiceKeys({
   }, [act, active, input, recording, systemCall])
   useEffect(() => {
     if (!active || recording) return
+    const sounds = devices && new TalkSounds(devices)
     const inCall = () => act() !== null
     const key = (type: 'down' | 'up') => (e: KeyboardEvent) => {
       if (type === 'down' && e.target instanceof Element && e.target.closest('[data-call-devices]'))
@@ -178,7 +183,8 @@ export function VoiceKeys({
       const now = micGate.talking()
       if (now === talking) return
       talking = now
-      if (micGate.settings().sounds && micGate.settings().mode === 'ptt' && inCall()) pttTone(now)
+      if (micGate.settings().sounds && micGate.settings().mode === 'ptt' && inCall())
+        sounds?.tone(now)
     })
     if (systemCall && inShell() && desktopInfo()) {
       window.addEventListener('mousedown', mouseDown, true)
@@ -193,6 +199,7 @@ export function VoiceKeys({
     document.addEventListener('visibilitychange', focus)
     return () => {
       off()
+      sounds?.close()
       window.removeEventListener('mousedown', mouseDown, true)
       window.removeEventListener('mouseup', mouseUp, true)
       window.removeEventListener('auxclick', click, true)
@@ -204,7 +211,7 @@ export function VoiceKeys({
       document.removeEventListener('visibilitychange', focus)
       away()
     }
-  }, [act, active, hasPad, recording, systemCall])
+  }, [act, active, devices, hasPad, recording, systemCall])
   return null
 }
 

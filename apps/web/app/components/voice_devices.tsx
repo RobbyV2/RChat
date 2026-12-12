@@ -138,7 +138,7 @@ function DeviceGroup({
             <p role="alert" className="text-xs text-error">{error ?? accessError}</p>
           )}
           {error && supported && (
-            <Button variant="text" place="self-start" onClick={() => choose(selected)}>
+            <Button variant="text" place="self-start" onClick={() => choose(devices.retryChoice(kind))}>
               Retry
             </Button>
           )}

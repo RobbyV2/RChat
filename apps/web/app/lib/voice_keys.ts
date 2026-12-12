@@ -1,6 +1,8 @@
 // What the keys bound to voice actions do while the page has the focus.
 
 import { micGate, type MicGate } from './mic_gate'
+import type { VoiceDevices } from './voice_devices'
+import { playVoice } from './voice_output'
 import {
   VOICE_INPUT,
   actionsFor,
@@ -121,22 +123,47 @@ export const saveVoiceInput = (input: VoiceInput, gate: MicGate = micGate) => {
   gate.configure(input)
 }
 
-let tones: AudioContext | null = null
+// Push-to-talk feedback belongs to this call's output. Oscillators never
+// connect to the system destination, even while a new route is pending.
+export class TalkSounds {
+  private context: AudioContext | null = null
+  private destination: MediaStreamAudioDestinationNode | null = null
+  private disconnect: (() => void) | null = null
 
-// A short tone as push to talk opens (higher) and closes.
-export const pttTone = (opening: boolean) => {
-  try {
-    tones ??= new AudioContext()
-    const osc = tones.createOscillator()
-    const gain = tones.createGain()
-    const at = tones.currentTime
-    osc.frequency.value = opening ? 880 : 660
-    gain.gain.setValueAtTime(0.08, at)
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.06)
-    osc.connect(gain).connect(tones.destination)
-    osc.start(at)
-    osc.stop(at + 0.07)
-  } catch {
-    tones = null
+  constructor(private devices: VoiceDevices) {}
+
+  tone(opening: boolean) {
+    try {
+      const context = (this.context ??= new AudioContext())
+      if (!this.destination) {
+        this.destination = context.createMediaStreamDestination()
+        this.disconnect = playVoice(this.devices, new Audio(), this.destination.stream)
+      }
+      if (context.state === 'suspended') void context.resume().catch(() => {})
+      const osc = context.createOscillator()
+      const gain = context.createGain()
+      const at = context.currentTime
+      osc.frequency.value = opening ? 880 : 660
+      gain.gain.setValueAtTime(0.08, at)
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.06)
+      osc.connect(gain).connect(this.destination)
+      osc.onended = () => {
+        osc.disconnect()
+        gain.disconnect()
+      }
+      osc.start(at)
+      osc.stop(at + 0.07)
+    } catch {
+      this.close()
+    }
+  }
+
+  close() {
+    this.disconnect?.()
+    this.disconnect = null
+    for (const track of this.destination?.stream.getTracks() ?? []) track.stop()
+    this.destination = null
+    if (this.context && this.context.state !== 'closed') void this.context.close().catch(() => {})
+    this.context = null
   }
 }
