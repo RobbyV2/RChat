@@ -512,7 +512,7 @@ export class VoiceRoster {
 
 export interface VoiceMedia {
   join(me: string, target: RtcTarget, muted: boolean): Promise<void>
-  sync(users: string[]): void
+  sync(users: string[], replaced?: ReadonlySet<string>): void
   setMediaChoices(choices: MediaSelection): void
   leave(): void
   onSignal(from: string, payload: RtcPayload, scope: { p2pRoom: string; ch: string }): Promise<void>
@@ -605,7 +605,7 @@ interface Relayed {
 }
 
 const stateKey = (f: VoiceFrame) =>
-  `${f.ch}\n${f.on}\n${f.video === true}\n${(f.relays ?? []).join()}\n${f.aud?.m === true}\n${f.aud?.d === true}\n${f.sfu?.host}\n${f.sfu?.rid}\n${f.sfu?.sid}\n${f.vid?.c === true}\n${f.vid?.s === true}`
+  `${f.dk}\n${f.ch}\n${f.on}\n${f.video === true}\n${(f.relays ?? []).join()}\n${f.aud?.m === true}\n${f.aud?.d === true}\n${f.sfu?.host}\n${f.sfu?.rid}\n${f.sfu?.sid}\n${f.vid?.c === true}\n${f.vid?.s === true}`
 
 // A call through the media server of our instance `host`: the call there (`rid`), our id in it
 // once joined, the frame keys, the participants on the same instance holding our current secret
@@ -615,8 +615,11 @@ interface SfuCall {
   keys: P2pFrameKeys
   rid: string | null
   sid: number | null
-  peers: string[]
-  sent: Map<string, number>
+  // One signed voice device per identity. Two devices of the same identity
+  // must never share a delivery record or a receiving key.
+  peers: Map<string, string>
+  publishers: Map<string, string | null>
+  sent: Map<string, { id: number; session: Session }>
   rotating: boolean
   again: boolean
   early: Map<string, { id: number; k: Uint8Array; dk: string }>
@@ -666,7 +669,7 @@ export class Voice implements Signaler {
   // Participants who refused our relays.
   private refusedBy = new Set<string>()
   private asking = new Set<string>()
-  private synced = new Set<string>()
+  private synced = new Map<string, string>()
   private lost = new Map<string, unknown>()
   // Members whose passed-on state we ignore until then (they didn't confirm it).
   private refuted = new Map<string, number>()
@@ -1105,7 +1108,8 @@ export class Voice implements Signaler {
             keys: new P2pFrameKeys(this.deps.clock),
             rid: null,
             sid: null,
-            peers: [],
+            peers: new Map(),
+            publishers: new Map(),
             sent: new Map(),
             rotating: false,
             again: false,
@@ -1121,7 +1125,9 @@ export class Voice implements Signaler {
     } catch (e) {
       if (this.mine === m) {
         m.claim?.release()
+        m.sfu?.keys.dispose()
         this.mine = null
+        this.synced.clear()
         this.changed()
       }
       throw e
@@ -1380,7 +1386,8 @@ export class Voice implements Signaler {
       if (announced) this.deps.onFull?.()
       return
     }
-    const users: string[] = []
+    const participants = new Map<string, string>()
+    const replaced = new Set<string>()
     for (const ik of this.roster.in(m.room, m.ch, now)) {
       const st = this.roster.state(m.room, ik, now)
       if (ik === me || !st || !m.seated.has(ik)) continue
@@ -1390,15 +1397,22 @@ export class Voice implements Signaler {
         this.ask(m, ik, key, st.relays)
         continue
       }
-      if (this.synced.has(ik) || this.voiceSession(m.room, ik)) users.push(ik)
+      const previous = this.synced.get(ik)
+      if (previous !== undefined && previous !== st.dk) replaced.add(ik)
+      if (previous === st.dk || this.voiceSession(m.room, ik)) participants.set(ik, st.dk)
     }
     for (const g of this.guests.in(m.room, m.ch, now)) {
       const st = this.guests.state(m.room, g, now)
-      if (st && this.guestRule(m.room, m.ch, st.via, g)) users.push(guestVoiceName(g))
+      if (st && this.guestRule(m.room, m.ch, st.via, g)) {
+        const name = guestVoiceName(g)
+        if (this.synced.has(name) && this.synced.get(name) !== st.via) replaced.add(name)
+        participants.set(name, st.via)
+      }
     }
-    this.synced = new Set(users)
+    this.synced = participants
+    const users = [...participants.keys()]
     const moved = m.sfu ? this.sfuSync(m, m.sfu, users) : false
-    media.sync([me, ...users])
+    media.sync([me, ...users], replaced)
     if (moved && m.timer !== null && this.mine === m) this.tellAll(m)
     this.changed()
   }
@@ -1409,26 +1423,41 @@ export class Voice implements Signaler {
   // newcomer or a leaver among them draws a new one. True when the call there changed.
   private sfuSync(m: Mine, s: SfuCall, users: string[]) {
     const now = this.deps.clock.now()
-    const same = users.filter(ik => this.roster.state(m.room, ik, now)?.sfu?.host === s.host)
+    const peers = new Map<string, string>()
+    for (const ik of users) {
+      const state = this.roster.state(m.room, ik, now)
+      if (state?.ch === m.ch && state.sfu?.host === s.host && this.deps.device(m.room, ik, state.dk))
+        peers.set(ik, state.dk)
+    }
     const rid = this.pickRid(m, s, now)
     const moved = rid !== s.rid
     if (moved) {
       s.rid = rid
       s.sid = null
     }
-    for (const ik of s.peers)
-      if (!same.includes(ik)) {
-        s.keys.drop(ik)
-        s.sent.delete(ik)
-      }
-    for (const ik of same) {
-      const e = s.early.get(ik)
-      s.early.delete(ik)
-      if (e && this.roster.state(m.room, ik, now)?.dk === e.dk) s.keys.add(ik, e.id, e.k)
+    let changed = peers.size !== s.peers.size
+    for (const [ik, dk] of s.peers) {
+      if (peers.get(ik) === dk) continue
+      changed = true
+      s.keys.drop(ik)
+      s.sent.delete(ik)
     }
-    const peers = [...same].sort()
-    const changed = peers.join() !== s.peers.join()
+    const publishers = new Map<string, string | null>()
+    for (const [ik, dk] of peers) {
+      const early = s.early.get(ik)
+      s.early.delete(ik)
+      if (early?.dk === dk) s.keys.add(ik, early.id, early.k)
+      const advert = this.roster.state(m.room, ik, now)?.sfu
+      if (advert?.rid !== rid || advert.sid === undefined) continue
+      const sid = String(advert.sid)
+      // Conflicting signed claims are ambiguous, even if one came first.
+      publishers.set(sid, publishers.has(sid) ? null : ik)
+    }
+    const renamed = publishers.size !== s.publishers.size ||
+      [...publishers].some(([sid, ik]) => s.publishers.get(sid) !== ik)
     s.peers = peers
+    s.publishers = publishers
+    if (renamed || changed) s.keys.changed()
     if (changed) this.rotateKeys(m, s)
     else this.sendKeys(m, s)
     return moved
@@ -1439,9 +1468,9 @@ export class Voice implements Signaler {
   private pickRid(m: Mine, s: SfuCall, now: number): string {
     const votes = new Map<string, number>()
     if (s.rid !== null) votes.set(s.rid, 1)
-    for (const ik of this.roster.in(m.room, m.ch, now)) {
-      const a = this.roster.state(m.room, ik, now)?.sfu
-      if (ik !== this.deps.me() && a?.host === s.host && a.rid !== undefined)
+    for (const [ik, state] of this.roster.inChannel(m.room, m.ch, now)) {
+      const a = state.sfu
+      if (ik !== this.deps.me() && m.seated.has(ik) && a?.host === s.host && a.rid !== undefined)
         votes.set(a.rid, (votes.get(a.rid) ?? 0) + 1)
     }
     let best: [string, number] | null = null
@@ -1464,7 +1493,14 @@ export class Voice implements Signaler {
         s.again = false
         this.rotateKeys(m, s)
       },
-      () => (s.rotating = false)
+      () => {
+        // Never give a newcomer the secret that a former device still holds.
+        if (this.mine !== m || m.sfu !== s) return
+        m.sfu = null
+        s.keys.dispose()
+        this.resync()
+        if (m.timer !== null && this.mine === m) this.tellAll(m)
+      }
     )
   }
 
@@ -1473,12 +1509,18 @@ export class Voice implements Signaler {
   private sendKeys(m: Mine, s: SfuCall) {
     if (s.rotating) return
     const { id, k } = s.keys.own()
-    for (const ik of s.peers) {
-      if (s.sent.get(ik) === id) continue
+    let frame: VoiceKey | null = null
+    for (const [ik, dk] of s.peers) {
+      const last = s.sent.get(ik)
+      if (last?.id === id && last.session.state === 'ready') continue
       const session = this.voiceSession(m.room, ik)
-      if (session?.state !== 'ready') continue
-      s.sent.set(ik, id)
-      this.sendTo(session, { t: 'gvkey', room: m.room, ch: m.ch, id, k: b64u(k) })
+      if (session?.state !== 'ready' || session.remote?.dk !== dk || !this.sfuPeer(ik)) continue
+      frame ??= { t: 'gvkey', room: m.room, ch: m.ch, id, k: b64u(k) }
+      const delivery = { id, session }
+      s.sent.set(ik, delivery)
+      void session.send(frame as unknown as Message).catch(() => {
+        if (s.sent.get(ik) === delivery) s.sent.delete(ik)
+      })
     }
   }
 
@@ -1498,7 +1540,8 @@ export class Voice implements Signaler {
     const s = m?.sfu
     if (!m || !s) return false
     const st = this.roster.state(m.room, ik, this.deps.clock.now())
-    return st?.ch === m.ch && st.sfu?.host === s.host && s.peers.includes(ik)
+    return st?.ch === m.ch && st.sfu?.host === s.host && s.peers.get(ik) === st.dk &&
+      this.deps.member(m.room, ik) && this.deps.device(m.room, ik, st.dk)
   }
 
   // The participant behind a server id in our call there.
@@ -1506,12 +1549,10 @@ export class Voice implements Signaler {
     const m = this.mine
     const s = m?.sfu
     if (!m || !s || s.rid === null) return null
-    const now = this.deps.clock.now()
-    for (const ik of s.peers) {
-      const a = this.roster.state(m.room, ik, now)?.sfu
-      if (a?.host === s.host && a.rid === s.rid && String(a.sid) === sid) return ik
-    }
-    return null
+    const ik = s.publishers.get(sid)
+    if (!ik || !this.sfuPeer(ik)) return null
+    const a = this.roster.state(m.room, ik, this.deps.clock.now())?.sfu
+    return a?.rid === s.rid && String(a.sid) === sid ? ik : null
   }
 
   // We joined the call `rid` on the server as `sid`, or left it (null): the others hear it.
@@ -1720,7 +1761,7 @@ export class Voice implements Signaler {
     const k = bytesOf(f.k, P2P_SECRET_BYTES)
     if (!k) return
     const st = this.roster.state(m.room, from, this.deps.clock.now())
-    if (st?.ch === m.ch && st.dk === s.remote?.dk && sfu.peers.includes(from))
+    if (st?.ch === m.ch && st.dk === s.remote?.dk && this.sfuPeer(from))
       return void sfu.keys.add(from, f.id, k)
     if (sfu.early.has(from) || sfu.early.size < this.limits.listMax)
       sfu.early.set(from, { id: f.id, k, dk: s.remote?.dk ?? '' })
@@ -1846,11 +1887,20 @@ export class Voice implements Signaler {
     const now = this.deps.clock.now()
     let gone = false
     for (const [ch, iks] of this.roster.channels(room, now))
-      for (const ik of iks)
-        if (!this.deps.member(room, ik) || !(await this.deps.allowed(room, ch, ik))) {
+      for (const ik of iks) {
+        const state = this.roster.state(room, ik, now)
+        if (!state || state.ch !== ch) continue
+        if (
+          !this.deps.member(room, ik) ||
+          (state.dk && !this.deps.device(room, ik, state.dk)) ||
+          !(await this.deps.allowed(room, ch, ik))
+        ) {
+          const current = this.roster.state(room, ik, this.deps.clock.now())
+          if (current?.ch !== ch || current.dk !== state.dk) continue
           this.roster.forget(room, ik, !this.deps.member(room, ik))
           gone = true
         }
+      }
     for (const [g, st] of this.guests.all(room, now))
       if (!this.guestRule(room, st.ch, st.via, g)) {
         this.guests.forget(room, g)

@@ -542,13 +542,16 @@ export class RtcManager {
     protectReceiver(t.receiver, frames.from(peer.user))
   }
 
-  sync(users: string[]) {
+  sync(users: string[], replaced?: ReadonlySet<string>) {
     if (!this.target) return
     const wanted = new Set(users.filter(u => u !== this.me))
     let left = false
     for (const [user, peer] of this.peers) {
-      if (wanted.has(user)) continue
+      if (wanted.has(user) && !replaced?.has(user)) continue
       left ||= peer.keyed === true
+      this.server?.tracks.delete(user)
+      this.server?.video.delete(user)
+      this.early.delete(user)
       this.retire(user, peer)
       this.auto?.drop(user)
       this.keyedEarly.delete(user)

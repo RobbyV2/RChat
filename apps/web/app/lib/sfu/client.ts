@@ -423,7 +423,10 @@ export function sfuLink(
   const users = new Map<string, string>()
   const waiting = new Map<string, [MediaStreamTrack, FrameSource][]>()
   const seen = new Set<string>()
-  const named = (sid: string) => users.get(sid) ?? opts.userOf?.(sid) ?? null
+  // A peer call names its publishers only through signed device announcements.
+  // A server-provided name must never override a missing or conflicting claim.
+  const named = (sid: string) =>
+    target.kind === 'p2p' ? opts.userOf?.(sid) ?? null : users.get(sid) ?? null
   const seal = opts.seal
   // The sender keys a join takes at once (audio, camera and screen).
   let pool: SenderKeys[] = []

@@ -81,7 +81,9 @@ class FakeMedia implements VoiceMedia {
   noteMuted(user: string, muted: boolean) {
     this.noted.push([user, muted])
   }
-  sync(users: string[]) {
+  replaced: string[] = []
+  sync(users: string[], replaced?: ReadonlySet<string>) {
+    if (replaced) this.replaced.push(...replaced)
     this.users = users
   }
   leave() {
@@ -1722,6 +1724,65 @@ describe('P2P voice through the media server', () => {
     b.voice.sfuJoined(b.voice.sfuRid()!, null)
     await net.flush()
     expect(a.voice.sfuUser('42')).toBeNull()
+  })
+
+  test('a fresh session on the same device gets the current key again', async () => {
+    const { net, nodes: [a, b] } = await call(['A', 'B'])
+    const id = a.voice.sfuKeys()!.own().id
+    net.cut(a, b)
+    net.connect(a, b)
+    await net.flush()
+    const sent = a.sessions.get(b.dk)!.sent.filter(m => m.t === 'gvkey')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ id })
+  })
+
+  test('moving one identity to another device replaces the media link and rotates keys', async () => {
+    const { net, nodes: [a, laptop] } = await call(['A', 'B'])
+    const desk = net.add('B desk', laptop)
+    desk.sfu = MEDIA
+    const old = a.voice.sfuKeys()!.own().id
+    const oldSession = a.sessions.get(laptop.dk)!
+    const before = oldSession.sent.filter(m => m.t === 'gvkey').length
+    net.connect(a, desk)
+    await desk.voice.join(ROOM, CH, { plan, muted: false })
+    await net.flush()
+    await net.step(SWITCH_DELAY_MS * 2, 500)
+    const next = a.voice.sfuKeys()!.own().id
+    expect(next).not.toBe(old)
+    expect(a.media.replaced).toContain(laptop.ik)
+    expect(oldSession.sent.filter(m => m.t === 'gvkey')).toHaveLength(before)
+    expect(a.sessions.get(desk.dk)!.sent.filter(m => m.t === 'gvkey').at(-1)).toMatchObject({
+      id: next,
+    })
+  })
+
+  test('conflicting signed relay ids are never attributed to either person', async () => {
+    const { net, nodes: [a, b, c] } = await call(['A', 'B', 'C'])
+    b.voice.sfuJoined(b.voice.sfuRid()!, 42)
+    c.voice.sfuJoined(c.voice.sfuRid()!, 42)
+    await net.flush()
+    expect(a.voice.sfuUser('42')).toBeNull()
+    c.voice.sfuJoined(c.voice.sfuRid()!, 43)
+    await net.flush()
+    expect(a.voice.sfuUser('42')).toBe(b.ik)
+    expect(a.voice.sfuUser('43')).toBe(c.ik)
+    net.out.add(b.ik)
+    expect(a.voice.sfuUser('42')).toBeNull()
+  })
+
+  test('a failed rotation withdraws the relay and never hands a newcomer the prior key', async () => {
+    const { net, nodes: [a, b] } = await call(['A', 'B'])
+    const c = net.add('C')
+    c.sfu = MEDIA
+    a.voice.sfuKeys()!.rotate = async () => { throw new Error('no keys') }
+    net.connect(a, c)
+    await c.voice.join(ROOM, CH, { plan, muted: false })
+    await net.flush()
+    expect(a.voice.sfuKeys()).toBeNull()
+    expect(a.sessions.get(c.dk)!.sent.some(m => m.t === 'gvkey')).toBe(false)
+    expect(a.media.users).toContain(b.ik)
+    expect(a.media.users).toContain(c.ik)
   })
 
   test("after one leaves the others rotate and the leaver's last keys open nothing new", async () => {
