@@ -14,6 +14,7 @@ import { placeEffects, type FxPolicy } from './access'
 import { openFxAccount, type FxAccount } from './account'
 import { createArrivals } from './arrivals'
 import { createClock } from './clock'
+import { midnight } from './midnight'
 import { fxKindOn, hemisphereFor, seasonsOff } from './prefs'
 import { FxRuntime, type FxHandle, type FxSurface, type FxSwitch } from './runtime'
 import type { Today } from './program'
@@ -22,6 +23,7 @@ import { createStyle } from './style'
 export interface FxOwner {
   readonly account: AccountSession
   readonly policy: Live<FxPolicy>
+  readonly createdAt?: number | null
 }
 
 export interface FxPlatform {
@@ -33,6 +35,7 @@ export interface FxHost {
   handle: FxHandle
   root: HTMLElement
   rain: boolean
+  place: Place | null
 }
 
 const visible = () => document.visibilityState === 'visible'
@@ -41,10 +44,11 @@ const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 // Constructed by the tab owner. No timers, canvas probes or browser listeners at import.
 export function createFxTab(platform: FxPlatform = { power: webPower(), device: webDeviceStore }) {
   const clock = time()
-  const arrivals = createArrivals(clock)
   const compact = window.matchMedia('(pointer: coarse), (max-width: 599px)')
   const watchVisible = (cb: () => void) => {
-    const change = () => { if (visible()) cb() }
+    const change = () => {
+      if (visible()) cb()
+    }
     document.addEventListener('visibilitychange', change)
     return () => document.removeEventListener('visibilitychange', change)
   }
@@ -68,7 +72,8 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     for (const fn of listeners) fn()
   }
   const style = createStyle(document.documentElement.dataset, platform.device, clock, notify)
-  const active = () => owner && owner.profile.current() && client.shown() === owner.account ? owner : null
+  const active = () =>
+    owner && owner.profile.current() && client.shown() === owner.account ? owner : null
   const today = (): Today => {
     if (cached) return cached
     const current = active()
@@ -108,19 +113,41 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     changed: notify,
   })
 
+  const arrivals = createArrivals(clock, place => {
+    const current = active()
+    if (!current || current.account !== place.account || runtime.mode('moments') === 'off')
+      return null
+    return placeEffects(place).get() ? current.profile : null
+  })
+  const countdown = midnight(clock, notify, () => {
+    const current = host()
+    if (!current?.handle.enabled('seasons')) return
+    current.handle.stop()
+    current.handle.play({ kind: 'seasons', effect: 'midnight' })
+  })
+
   const interrupt = () => {
     arrivals.cancel()
     runtime.stopAll()
     style.stop()
     for (const stop of [...interrupts]) stop()
   }
-  const refresh = () => {
+  const dayChanged = () => {
     cached = null
     const current = active()
-    style.sync(current ? current.policy.get().instanceOn && current.profile.prefs().on &&
-      !today().excluded.has('april_fools') : null)
-    interrupt()
+    style.sync(
+      current
+        ? current.policy.get().instanceOn &&
+            current.profile.prefs().on &&
+            !today().excluded.has('april_fools')
+        : null
+    )
+    countdown.sync(runtime.mode('seasons') !== 'off' && !today().excluded.has('new_year'))
     notify()
+  }
+  const refresh = () => {
+    interrupt()
+    dayChanged()
   }
   const detach = () => {
     const was = owner
@@ -166,12 +193,20 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     const unwatch = policy.subscribe(refresh)
     const offState = account.store.subscribe((s, before) => {
       if (!profile.current()) detach()
-      else if (s.anim.motion !== before.anim.motion || s.adminPage !== before.adminPage ||
-        s.theme !== before.theme || s.streamer !== before.streamer) refresh()
+      else if (
+        s.anim.motion !== before.anim.motion ||
+        s.adminPage !== before.adminPage ||
+        s.theme !== before.theme ||
+        s.streamer !== before.streamer
+      )
+        refresh()
     })
     profile.session.addEventListener('abort', detach)
     owner = {
-      account, profile, policy,
+      account,
+      profile,
+      policy,
+      createdAt: next.createdAt,
       off() {
         unwatch()
         offState()
@@ -179,15 +214,23 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
       },
     }
     refresh()
-    return () => { if (owner?.profile === profile) detach() }
+    return () => {
+      if (owner?.profile === profile) detach()
+    }
   }
 
   // Check on emission as well as on receipt. Old references held by a menu or an
   // observer cannot act on a replacement session, including a return to the same account.
-  const mount = (profile: FxAccount, place: Place | null, surface: Omit<FxSurface, 'placeOn'>): FxHandle => {
+  const mount = (
+    profile: FxAccount,
+    place: Place | null,
+    surface: Omit<FxSurface, 'placeOn'>
+  ): FxHandle => {
     const local = place ? placeEffects(place) : null
-    const placeOn = () => active()?.profile === profile &&
-      (!place || place.account === profile.account) && (local?.get() ?? true)
+    const placeOn = () =>
+      active()?.profile === profile &&
+      (!place || place.account === profile.account) &&
+      (local?.get() ?? true)
     const handle = runtime.mount({ ...surface, placeOn })
     let enabled = placeOn()
     const off = local?.subscribe(() => {
@@ -197,17 +240,22 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
       if (!enabled) interrupt()
       notify()
     })
-    return { ...handle, release() { off?.(); handle.release() } }
+    return {
+      ...handle,
+      release() {
+        off?.()
+        handle.release()
+      },
+    }
   }
 
   const onFocus = (e: FocusEvent) => {
     if (e.target instanceof Element && e.target.closest('[data-composer]')) interrupt()
   }
-  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') interrupt() }
-  const page = () => {
-    if (!visible()) refresh()
-    else notify()
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') interrupt()
   }
+  const page = refresh
   document.addEventListener('focusin', onFocus, true)
   document.addEventListener('keydown', onKey, true)
   document.addEventListener('visibilitychange', page)
@@ -221,19 +269,32 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     () => window.removeEventListener('pagehide', refresh),
     () => window.removeEventListener('blur', interrupt),
     () => compact.removeEventListener('change', refresh),
-    calendar.onDayChange(refresh),
+    calendar.onDayChange(dayChanged),
     watchReducedMotion(refresh),
     platform.power.subscribe(refresh),
     client.calls.watchSharing(refresh),
-    client.subscribe(() => { if (owner && !active()) detach() }),
+    client.subscribe(() => {
+      if (owner && !active()) detach()
+    })
   )
   const subscribe = (set: Set<() => void>) => (fn: () => void) => {
     set.add(fn)
-    return () => { set.delete(fn) }
+    return () => {
+      set.delete(fn)
+    }
   }
 
   return {
-    attach, mount, show, host, today, runtime, clock, arrivals, style,
+    attach,
+    mount,
+    show,
+    host,
+    today,
+    runtime,
+    clock,
+    arrivals,
+    style,
+    countdown: countdown.seconds,
     celebrate1999() {
       if (!active() || runtime.mode('eggs') === 'off') return
       greeting1999 = true
@@ -251,6 +312,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
       closed = true
       for (const stop of stops) stop()
       calendar.stop()
+      countdown.sync(false)
       detach()
       style.dispose()
       runtime.dispose()

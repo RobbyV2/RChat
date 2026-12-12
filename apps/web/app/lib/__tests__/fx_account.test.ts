@@ -24,8 +24,10 @@ test('policy waits for both resources and reads old instances and explicit exclu
   expect(fxPolicy({}, null).instanceOn).toBe(false)
   expect(fxPolicy(null, {}).instanceOn).toBe(false)
   expect(fxPolicy({}, {})).toEqual({ instanceOn: true, allow: 'all' })
-  expect(fxPolicy({ fun_effects: false }, { fx: { seasons: ['christmas', 'other'] } }))
-    .toEqual({ instanceOn: false, allow: ['christmas'] })
+  expect(fxPolicy({ fun_effects: false }, { fx: { seasons: ['christmas', 'other'] } })).toEqual({
+    instanceOn: false,
+    allow: ['christmas'],
+  })
   expect(fxPolicy({}, { fx: { seasons: 'other' } }).allow).toEqual([])
 })
 
@@ -86,4 +88,18 @@ test('a guest has switches but cannot accrue member activity', () => {
   expect(guest.prefs().messages).toBe(false)
   for (let n = 0; n <= 100; n++) expect(guest.countSent()).toBeNull()
   expect(guest.member()).toBe(false)
+})
+
+test('a daily greeting is local to the account, and a refused play leaves it available', () => {
+  const store = device()
+  const first = testAccount('sam')
+  const open = () => openFxAccount(first, store, () => {})
+  const profile = open()
+  expect(profile.once('home', 400, () => false)).toBe(false)
+  expect(profile.once('home', 400, () => true)).toBe(true)
+  expect(open().once('home', 400, () => true)).toBe(false)
+  expect(profile.once('home', 401, () => true)).toBe(true)
+  const other = openFxAccount(testAccount('lou'), store, () => {})
+  expect(other.once('home', 400, () => true)).toBe(true)
+  expect(profile.shared()).not.toHaveProperty('home')
 })

@@ -1,9 +1,18 @@
 import type { AccountSession } from '../client/session'
 import type { DeviceStore } from '../platform/device_store'
+import { jsonObject, jsonOr } from '../schema'
 import type { MotionChoice } from './gate'
 import {
-  FX_SENT_KEY, FX_STREAKS_KEY, countSent, noteDm, parseSent, parseStreaks,
-  sentValue, streakShown, streaksValue,
+  FX_SENT_KEY,
+  FX_STREAKS_KEY,
+  countSent,
+  createOnce,
+  noteDm,
+  parseSent,
+  parseStreaks,
+  sentValue,
+  streakShown,
+  streaksValue,
 } from './moments'
 import { FX_KEY, fxShared, fxValue, importFxShared, parseFxPrefs, type FxPrefs } from './prefs'
 
@@ -22,10 +31,14 @@ export function openFxAccount(
   const prefsKey = key(FX_KEY)
   const sentKey = key(FX_SENT_KEY)
   const streakKey = key(FX_STREAKS_KEY)
+  const dailyKey = key('fx_once')
   let closed = false
   const current = () =>
-    !closed && !session.aborted && account.conn.origin === origin &&
-    (account.store.getState().me?.username ?? null) === owner && key(FX_KEY) === prefsKey
+    !closed &&
+    !session.aborted &&
+    account.conn.origin === origin &&
+    (account.store.getState().me?.username ?? null) === owner &&
+    key(FX_KEY) === prefsKey
   const read = (name: string, limit: number) => {
     const raw = store.read(name)
     return raw && raw.length <= limit ? raw : null
@@ -33,6 +46,7 @@ export function openFxAccount(
   const readPrefs = () => parseFxPrefs(read(prefsKey, 4096))
   let prefs = readPrefs()
   let streaks: ReturnType<typeof parseStreaks> | null = null
+  let daily: ReturnType<typeof createOnce> | null = null
   let durable = true
   const write = (value: FxPrefs) => {
     if (!current()) return false
@@ -52,10 +66,16 @@ export function openFxAccount(
     streaks = null
     activity()
   })
+  const offDaily = store.watch?.(dailyKey, () => {
+    daily = null
+  })
   const history = () => (streaks ??= parseStreaks(read(streakKey, 256 * 1024)))
   const member = () => current() && owner !== null && !account.store.getState().guest
   return {
-    account, current, member, session,
+    account,
+    current,
+    member,
+    session,
     prefs: () => prefs,
     durable: () => durable,
     change: (patch: Partial<Omit<FxPrefs, 'v'>>) => write({ ...prefs, ...patch }),
@@ -65,6 +85,13 @@ export function openFxAccount(
       if (!current()) return
       const state = account.store.getState()
       state.setAnim({ ...state.anim, motion })
+    },
+    once(name: string, day: number, play: () => boolean) {
+      if (!current() || !prefs.on) return false
+      daily ??= createOnce(member() ? jsonOr(read(dailyKey, 256 * 1024), jsonObject, null) : null)
+      if (!daily.first(name, day, play)) return false
+      if (member()) store.write(dailyKey, JSON.stringify(daily))
+      return true
     },
     countSent() {
       if (!member() || !prefs.on || !prefs.moments) return null
@@ -88,6 +115,8 @@ export function openFxAccount(
       closed = true
       offPrefs?.()
       offStreaks?.()
+      offDaily?.()
+      daily = null
       streaks = null
     },
   }

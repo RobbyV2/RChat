@@ -1,10 +1,17 @@
 'use client'
 
 import {
-  createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import type { FxAccount } from '../../lib/fx/account'
+import { yearsToday } from '../../lib/fx/moments'
+import { bindTrail } from '../../lib/fx/trail'
 import { canRain, emptyArea, type Area, type EmptyArea } from '../../lib/fx/program'
 import type { FxHost, FxOwner, FxTab } from '../../lib/fx/tab'
 import type { Place } from '../../lib/place/place'
@@ -19,12 +26,21 @@ const zero = () => 0
 
 // Render the same children before the client owns the tab. Attachments from an old
 // account are released before layout effects can create pictures for its replacement.
-export function FxProvider({ tab, account, policy, children }: FxOwner & {
+export function FxProvider({
+  tab,
+  account,
+  policy,
+  createdAt,
+  children,
+}: FxOwner & {
   tab: FxTab
   children: ReactNode
 }) {
   const session = account.lifetime.sessionMark()
-  useLayoutEffect(() => tab.attach({ account, policy }), [tab, account, policy, session])
+  useLayoutEffect(
+    () => tab.attach({ account, policy, createdAt }),
+    [tab, account, policy, createdAt, session]
+  )
   return <Tab.Provider value={tab}>{children}</Tab.Provider>
 }
 
@@ -37,7 +53,8 @@ export function useFx() {
 
 export const useFxHost = () => useContext(Host)
 
-const EXCLUDED = '[data-composer-box],[data-composer],.stage,[data-call-head],[data-call-line],[data-share-picture]'
+const EXCLUDED =
+  '[data-composer-box],[data-composer],.stage,[data-call-head],[data-call-line],[data-share-picture]'
 const clipped = (rect: DOMRect) => {
   const width = Math.min(innerWidth, rect.right) - Math.max(0, rect.left)
   const height = Math.min(innerHeight, rect.bottom) - Math.max(0, rect.top)
@@ -65,12 +82,17 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
     if (released || !layer.isConnected || root.querySelector(EXCLUDED)) return null
     const rect = layer.getBoundingClientRect()
     return {
-      left: rect.left, top: rect.top, width: rect.width, height: rect.height,
-      visible: Math.min(ratio, clipped(rect)), empty,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      visible: Math.min(ratio, clipped(rect)),
+      empty,
     }
   }
   const handle = tab.mount(profile, place, {
-    area, bounds,
+    area,
+    bounds,
     attach() {
       const canvas = document.createElement('canvas')
       canvas.setAttribute('aria-hidden', 'true')
@@ -86,23 +108,33 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
     const box = bounds()
     const visible = !!box && box.visible > 0
     const rain = !!box && empty && canRain(area, box, box.visible)
-    if (!box || !visible || (previous && (
-      box.width !== previous.width || box.height !== previous.height || (previous.rain && !rain)
-    ))) stop()
+    if (
+      !box ||
+      !visible ||
+      (previous &&
+        (box.width !== previous.width ||
+          box.height !== previous.height ||
+          (previous.rain && !rain)))
+    )
+      stop()
     if (!previous || previous.rain !== rain || previous.visible !== visible)
-      ready(visible ? { handle, rain, root } : null)
+      ready(visible ? { handle, rain, root, place } : null)
     if (rain && !previous?.rain && !document.activeElement?.closest('[data-composer]'))
       handle.maybeRain()
     previous = { width: box?.width ?? 0, height: box?.height ?? 0, rain, visible }
   }
-  const intersection = typeof IntersectionObserver === 'function'
-    ? new IntersectionObserver(entries => {
-        const last = entries[entries.length - 1]
-        if (!last) return
-        ratio = last.isIntersecting ? last.intersectionRatio : 0
-        measure()
-      }, { threshold: [0, 0.6, 1] })
-    : null
+  const intersection =
+    typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(
+          entries => {
+            const last = entries[entries.length - 1]
+            if (!last) return
+            ratio = last.isIntersecting ? last.intersectionRatio : 0
+            measure()
+          },
+          { threshold: [0, 0.6, 1] }
+        )
+      : null
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
   intersection?.observe(layer)
   resize?.observe(layer)
@@ -140,21 +172,41 @@ export function FxLayer(props: Scope & { children: ReactNode }) {
   const draftKey = props.area === 'list' ? props.draftKey : null
   const atBottom = props.area === 'list' ? props.atBottom : null
   const bottom = useRef(atBottom)
-  useLayoutEffect(() => { bottom.current = atBottom }, [atBottom])
+  useLayoutEffect(() => {
+    bottom.current = atBottom
+  }, [atBottom])
   useLayoutEffect(() => {
     if (!tab || !profile || !layer.current) return
     return bindFxLayer({
-      area, place: place ?? null, empty: empty === true, tab, profile,
-      layer: layer.current, ready,
+      area,
+      place: place ?? null,
+      empty: empty === true,
+      tab,
+      profile,
+      layer: layer.current,
+      ready,
     })
   }, [tab, profile, area, place, empty, draftKey])
   useLayoutEffect(() => {
     if (tab && host) return tab.show(host)
   }, [tab, host])
+  const trail = !!(
+    fx?.createdAt &&
+    profile?.member() &&
+    area !== 'dialog' &&
+    area !== 'preview' &&
+    host?.handle.enabled('trail', true) &&
+    yearsToday(fx.createdAt, new Date(fx.tab.clock.now()))
+  )
+  useLayoutEffect(() => {
+    if (trail && tab && host && layer.current) return bindTrail(tab, host, layer.current)
+  }, [trail, tab, host])
   useLayoutEffect(() => {
     if (!tab || !place || !draftKey || !host || host.handle.area !== 'list') return
     return tab.arrivals.register({
-      place, key: draftKey, handle: host.handle,
+      place,
+      key: draftKey,
+      handle: host.handle,
       atBottom: () => bottom.current?.() === true,
       rect: (id, emoji) => rowRect(host.root, isHosted(place), id, emoji),
     })
@@ -163,9 +215,9 @@ export function FxLayer(props: Scope & { children: ReactNode }) {
     <Stack
       gap="none"
       data-fx-area={area}
-      place={emptyArea(area) || area === 'list'
-        ? 'relative min-w-0 min-h-0 flex-1'
-        : 'relative min-w-0'}
+      place={
+        emptyArea(area) || area === 'list' ? 'relative min-w-0 min-h-0 flex-1' : 'relative min-w-0'
+      }
     >
       <Host.Provider value={host}>{children}</Host.Provider>
       <Stack
@@ -184,18 +236,26 @@ export function FxLayer(props: Scope & { children: ReactNode }) {
 // be virtualized, recycled or numbered anew while a frame is pending.
 function rowRect(root: HTMLElement, hosted: boolean, id: string, emoji?: string) {
   if (!root.isConnected) return null
-  const row = Array.from(root.querySelectorAll<HTMLElement>('[data-row]')).find(node =>
-    (hosted ? node.dataset.mid : node.dataset.event) === id &&
-    node.closest('[data-fx-area]') === root
+  const row = Array.from(root.querySelectorAll<HTMLElement>('[data-row]')).find(
+    node =>
+      (hosted ? node.dataset.mid : node.dataset.event) === id &&
+      node.closest('[data-fx-area]') === root
   )
   if (!row) return null
-  const node = emoji === undefined ? row
-    : Array.from(row.querySelectorAll<HTMLElement>('[data-reaction]')).find(chip =>
-        sameEmoji(chip.dataset.reaction ?? '', emoji)
-      )
+  const node =
+    emoji === undefined
+      ? row
+      : Array.from(row.querySelectorAll<HTMLElement>('[data-reaction]')).find(chip =>
+          sameEmoji(chip.dataset.reaction ?? '', emoji)
+        )
   if (!node) return null
   const box = node.getBoundingClientRect()
   const view = root.getBoundingClientRect()
-  return clipped(box) > 0 && box.left < view.right && box.right > view.left &&
-    box.top < view.bottom && box.bottom > view.top ? box : null
+  return clipped(box) > 0 &&
+    box.left < view.right &&
+    box.right > view.left &&
+    box.top < view.bottom &&
+    box.bottom > view.top
+    ? box
+    : null
 }

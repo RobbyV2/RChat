@@ -184,12 +184,13 @@ export function createOnce(saved?: unknown) {
     held?.keys.slice(-limit).filter((k): k is string => typeof k === 'string' && k.length <= 256)
   )
   return {
-    first(key: string, today: number): boolean {
+    first(key: string, today: number, play?: () => boolean): boolean {
+      if (!key || key.length > 256) return false
       if (today !== day) {
         day = today
         keys = new Set()
       }
-      if (keys.has(key)) return false
+      if (keys.has(key) || (play && !play())) return false
       if (keys.size >= limit) keys.delete(keys.values().next().value!)
       keys.add(key)
       return true
