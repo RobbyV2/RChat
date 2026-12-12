@@ -192,6 +192,10 @@ export function createQueue(time: Time, io: QueueIO) {
     const origin = url ? io.origin(url) : null
     if (job.action.kind === 'webhook' ? !origin : !!url) return
     if (granted && (granted.origin !== origin || findGrant(job) !== granted)) return
+    // An explicit review replaces a previous permission for the same rule and destination.
+    // In particular, a one-off webhook must not leave a different secret URL armed.
+    const previous = granted ? undefined : findGrant(job)
+    if (previous) revoke(previous.job.id)
     const at = time.elapsed()
     while (recent.length && at - recent[0].at >= 60_000) recent.shift()
     const target = destination(job)
@@ -233,8 +237,6 @@ export function createQueue(time: Time, io: QueueIO) {
           if (result !== 'sent' || granted.remaining <= 1) revoke(granted.job.id)
           else publish({ grants: snapshot.grants.map(g => g === granted ? { ...g, remaining: g.remaining - 1 } : g) })
         } else if (result === 'sent' && repeat && canGrant(job)) {
-          const prior = findGrant(job)
-          if (prior) revoke(prior.job.id)
           if (url) urls.set(job.id, url)
           publish({ grants: [...snapshot.grants, {
             job, origin, expires: time.elapsed() + LIMITS.grantMs, wallExpiry: time.now() + LIMITS.grantMs,
@@ -283,6 +285,7 @@ export function createQueue(time: Time, io: QueueIO) {
     },
     stamp,
     valid,
+    remaining,
     canGrant,
     offer,
     missed,

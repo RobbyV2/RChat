@@ -12,6 +12,7 @@ import { inboxLoads } from '../inbox_list'
 import { classify, clearFilter, select, senderKey } from '../inbox/mailbox'
 import { defaults } from '../inbox/prefs'
 import { exampleRule, newRule, parseRule } from '../inbox/program'
+import { registerInboxAction } from '../plugins/inbox'
 import { p2pName } from '../names'
 import { user } from './fixtures'
 import { testAccount } from './test_account'
@@ -116,13 +117,31 @@ describe('Inbox controls', () => {
     expect(applied.filter(l => l.star).map(l => l.entry)).toEqual([renamed])
   })
 
+  test('the action picker sees only the allowed names for this account', () => {
+    const account = testAccount('mail-plugins')
+    const other = testAccount('mail-other')
+    const off = registerInboxAction(account, {
+      plugin: 'calendar', action: 'remind', label: 'Create local reminder',
+      allowed: () => true, notify: async () => {},
+    })
+    const program = newRule()
+    program.actions = [{ kind: 'plugin', value: '' }]
+    const draw = (session: typeof account) => renderToStaticMarkup(
+      <AccountProvider session={session}><ListEditor program={program} change={noChange} /></AccountProvider>
+    )
+    expect(draw(account)).toContain('Create local reminder')
+    expect(draw(other)).not.toContain('Create local reminder')
+    off()
+    expect(draw(account)).toContain('No plugin actions are available')
+  })
+
   test('both editors expose the same language and list order is immutable', () => {
     const account = testAccount('mail-rules')
     const html = renderToStaticMarkup(
       <AccountProvider session={account}>
         <Rules letters={[]} close={noChange} />
         <ListEditor program={newRule()} change={noChange} />
-        <CodeEditor code={exampleRule} change={noChange} />
+        <CodeEditor code={exampleRule} invalid={false} change={noChange} />
         <ReviewQueue close={noChange} jump={noChange} />
       </AccountProvider>
     )

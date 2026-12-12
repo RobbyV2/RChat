@@ -1,4 +1,5 @@
 import { deliverInboxHook, inboxHookOrigin } from '../api/public'
+import { randomHex } from '../bytes'
 import type { AccountSession } from '../client/session'
 import type { Cancel } from '../clock'
 import { DEFAULT_VIEW, hostedEntryKey, type InboxAdapter, type InboxEntry } from '../inbox'
@@ -295,7 +296,7 @@ export function createMailbox(account: AccountSession) {
     setAntispam: (antispam: boolean) => save(p => ({ ...p, antispam })),
     setRules: (rules: Rule[]) => save(p => ({ ...p, rules })),
     saveRule: (rule: Rule) => save(p => ({
-      ...p, rules: putRule(p.rules, { ...rule, id: rule.id || crypto.randomUUID() }),
+      ...p, rules: putRule(p.rules, { ...rule, id: rule.id || randomHex(16) }),
     })),
     mark: (entry: InboxEntry, change: Partial<Omit<Mark, 'key'>>) =>
       inbox.adapterOf(entry.adapter)?.canPreview?.(entry) === true &&
@@ -305,6 +306,7 @@ export function createMailbox(account: AccountSession) {
       subscribe: queue.subscribe,
       approve: queue.approve,
       canGrant: queue.canGrant,
+      remaining: queue.remaining,
       dismiss: queue.dismiss,
       revoke: queue.revoke,
       clearActivity: queue.clearActivity,

@@ -10,7 +10,7 @@ import { useAccount } from '../../lib/client/react'
 import { roomName, serverCalled } from '../../lib/names'
 import { Badge, Button, ListRow, RadioRow } from '../controls'
 import { Row, Stack } from '../layout'
-import { Name } from '../name'
+import { Name, NameInput } from '../name'
 import { Chips, fieldCls } from '../ui'
 import { Hint, Identity, InboxDialog, LocalText, SaveError, Sender, SenderOption } from './shared'
 
@@ -107,7 +107,7 @@ export function MovePicker({ custom, letter, close }: {
       }}>
         <Stack as="label" gap="xs">
           <span className="text-sm font-medium">New folder</span>
-          <input className={fieldCls} value={name} maxLength={LIMITS.folder} autoComplete="off"
+          <NameInput className={fieldCls} value={name} maxLength={LIMITS.folder} autoComplete="off"
             onChange={e => setName(e.target.value)} />
         </Stack>
         <Button variant="filled" type="submit" disabled={!validFolder(name.trim())}>Create and move</Button>

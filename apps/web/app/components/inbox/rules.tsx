@@ -9,6 +9,7 @@ import { ACTIONS, LIMITS, newRule, parseRule, validName, writeRule } from '../..
 import { Button, CheckRow, IconButton, ListRow, SwitchRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { useLive } from '../../lib/place/react'
+import { NameInput } from '../name'
 import { Chips, fieldCls } from '../ui'
 import { CodeEditor, ListEditor, move, needsReview } from './editor'
 import { Hint, InboxDialog, LocalText, Place, SaveError, Sender } from './shared'
@@ -107,7 +108,7 @@ function RuleEditor({ initial, letters, back }: {
         <>
           <Stack as="label" gap="xs">
             <span className="text-sm font-medium">Rule name</span>
-            <input maxLength={LIMITS.name} value={name} autoComplete="off" placeholder="Release updates"
+            <NameInput maxLength={LIMITS.name} value={name} autoComplete="off" placeholder="Release updates"
               className={fieldCls} onChange={e => setName(e.target.value)} />
           </Stack>
           <Chips<'list' | 'code'> label="Rule editor" value={mode}
@@ -119,7 +120,7 @@ function RuleEditor({ initial, letters, back }: {
               else return
               setMode(next)
             }} />
-          {mode === 'code' ? <CodeEditor code={draft} change={setDraft} /> :
+          {mode === 'code' ? <CodeEditor code={draft} invalid={!result.ok} change={setDraft} /> :
             <ListEditor program={program} change={setProgram} letters={letters} />}
           {result.ok ? (
             <>

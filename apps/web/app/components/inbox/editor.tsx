@@ -2,21 +2,25 @@
 
 import { useId, useState, type ReactNode } from 'react'
 import type { InboxEntry } from '../../lib/inbox'
+import { useAccount } from '../../lib/client/react'
+import { useWatch } from '../../lib/place/react'
+import { inboxActions } from '../../lib/plugins/inbox'
 import type { Letter } from '../../lib/inbox/mailbox'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, X } from 'lucide-react'
 import {
-  ACTIONS, FIELDS, LIMITS, choicesOf, exampleRule, isJob, parseRule, withValue,
+  ACTIONS, FIELDS, LIMITS, choicesOf, exampleRule, isJob, withValue,
   type ActionName, type Condition, type Field, type Program, type RuleAction,
 } from '../../lib/inbox/program'
 import { Button, CheckRow, Chip, IconButton, ListRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
+import { NameArea, NameInput } from '../name'
 import { Chips, fieldCls } from '../ui'
-import { Hint, SenderOption } from './shared'
+import { Hint, LocalText, SenderOption } from './shared'
 
 const replace = <T,>(list: T[], i: number, value: T) => list.map((v, at) => i === at ? value : v)
 const without = <T,>(list: T[], i: number) => list.filter((_, at) => at !== i)
 export function move<T>(list: T[], i: number, delta: -1 | 1) {
-  if (!list[i] || !list[i + delta]) return list
+  if (i < 0 || i >= list.length || i + delta < 0 || i + delta >= list.length) return list
   const next = list.slice()
   next[i + delta] = list[i]
   next[i] = list[i + delta]
@@ -109,7 +113,7 @@ function Values({ condition, change, letters }: {
     <Stack gap="xs">
       {values.map((value, i) => (
         <Row gap="xs" key={i}>
-          <input className={fieldCls} value={value} maxLength={LIMITS.value} autoComplete="off"
+          <NameInput spellCheck={false} autoCapitalize="off" className={fieldCls} value={value} maxLength={LIMITS.value} autoComplete="off"
             aria-label={FIELDS[field] + ' ' + (i + 1)}
             onChange={e => change(replace(values, i, e.target.value))} />
           {values.length > 1 && <IconButton label="Remove value" icon={X} size="sm" onClick={() => change(without(values, i))} />}
@@ -136,6 +140,23 @@ const actionFields: Partial<Record<ActionName, string>> = {
   file: 'Folder name', queue: 'Task name', send: 'Message', webhook: 'Webhook name', plugin: 'Plugin action ID',
 }
 
+function PluginOptions({ selected, choose }: { selected: string; choose(id: string): void }) {
+  const account = useAccount()
+  const actions = useWatch(() => inboxActions(account), [account])
+  return (
+    <Stack gap="xs">
+      {actions.map(action => (
+        <ListRow key={action.id} label={<LocalText>{action.label}</LocalText>}
+          description={<LocalText>{action.id}</LocalText>} current={selected === action.id}
+          onClick={() => choose(action.id)} />
+      ))}
+      {!actions.length ? <Hint>No plugin actions are available to this account.</Hint> :
+        selected && !actions.some(a => a.id === selected) &&
+          <Hint>This action is unavailable. Matches will skip it until the plugin offers it.</Hint>}
+    </Stack>
+  )
+}
+
 function ActionValue({ action, change }: { action: RuleAction; change(action: RuleAction): void }) {
   const { kind } = action
   return (
@@ -143,10 +164,13 @@ function ActionValue({ action, change }: { action: RuleAction; change(action: Ru
       {withValue(kind) && (
         <Stack as="label" gap="xs">
           <span className="text-sm">{actionFields[kind]}</span>
-          <input className={fieldCls} value={action.value} autoComplete="off"
+          <NameInput spellCheck={false} autoCapitalize="off" className={fieldCls} value={action.value} autoComplete="off"
             maxLength={kind === 'send' ? LIMITS.message : kind === 'file' ? LIMITS.folder : LIMITS.value}
             onChange={e => change({ ...action, value: e.target.value })} />
         </Stack>
+      )}
+      {kind === 'plugin' && (
+        <PluginOptions selected={action.value} choose={value => change({ ...action, value })} />
       )}
       {notes[kind] && <Hint>{notes[kind]}</Hint>}
       {isJob(action) && kind !== 'queue' && (
@@ -234,15 +258,18 @@ export function ListEditor({ program, change, letters = [] }: {
   )
 }
 
-export function CodeEditor({ code, change }: { code: string; change(code: string): void }) {
-  const parsed = parseRule(code)
+export function CodeEditor({ code, change, invalid }: {
+  code: string
+  change(code: string): void
+  invalid: boolean
+}) {
   return (
     <Stack gap="md">
       <Stack as="label" gap="xs">
         <span className="text-sm font-medium">Rule code</span>
-        <textarea className={fieldCls + ' resize-y font-mono'} rows={10}
+        <NameArea className={fieldCls + ' resize-y font-mono'} rows={10}
           autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={LIMITS.script}
-          value={code} aria-invalid={!parsed.ok} onChange={e => change(e.target.value)} />
+          value={code} aria-invalid={invalid} onChange={e => change(e.target.value)} />
       </Stack>
       <details>
         <summary className="cursor-pointer text-sm font-medium text-primary">Language and example</summary>

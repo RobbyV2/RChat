@@ -6,16 +6,16 @@ import { inboxHookBody } from '../../lib/api/public'
 import { useAccount } from '../../lib/client/react'
 import { isPeer } from '../../lib/inbox/mailbox'
 import { ACTIONS, LIMITS } from '../../lib/inbox/program'
-import { repeatable, type Job, type Result } from '../../lib/inbox/queue'
+import { repeatable, sameScope, type Job, type Result } from '../../lib/inbox/queue'
 import { instanceAddress } from '../../lib/names'
 import { useLive } from '../../lib/place/react'
 import { Secret } from '../../lib/secret'
 import { Badge, Button, CheckRow, IconButton } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { Name } from '../name'
+import { Name, NameInput } from '../name'
 import { useElapsed } from '../notices'
 import { fieldCls } from '../ui'
-import { Hint, Identity, InboxDialog, LocalText, Place, Sender } from './shared'
+import { Hint, Identity, InboxDialog, LocalText, PeerMark, Place, Sender } from './shared'
 
 export function QueueButton({ open }: { open(): void }) {
   const { pending, grants, missed } = useLive(useAccount().mailbox.queue)
@@ -30,13 +30,15 @@ export function QueueButton({ open }: { open(): void }) {
   )
 }
 
-function Remaining({ expires }: { expires: number }) {
-  const now = useElapsed(expires, true)
-  const minutes = Math.ceil((expires - now) / 60_000)
+function Remaining({ item }: { item: Pick<Job, 'expires' | 'wallExpiry'> }) {
+  useElapsed(item.expires, true)
+  const minutes = Math.ceil(useAccount().mailbox.queue.remaining(item) / 60_000)
   return <span>{minutes > 0 ? minutes + ' min left' : 'Expired'}</span>
 }
 
 function Scope({ job }: { job: Job }) {
+  const { conn } = useAccount()
+  const peer = isPeer(job)
   return (
     <Stack gap="xs">
       <Row gap="xs" wrap look="text-sm">
@@ -49,8 +51,15 @@ function Scope({ job }: { job: Job }) {
         <Place entry={job} />
       </Row>
       <Row gap="xs" wrap look="text-sm">
-        <span className="text-on-surface-variant">{isPeer(job) ? 'P2P identity' : 'Account'}</span>
-        <Identity peer={isPeer(job)} label={job.label} />
+        <span className="text-on-surface-variant">{peer ? 'P2P identity' : 'Account'}</span>
+        {peer && <PeerMark actor={{ ...job.actor, username: job.identity, display_name: job.label }} />}
+        <Identity peer={peer} label={job.label} />
+        {!peer && (
+          <>
+            {job.identity !== job.label && <LocalText>@{job.identity}</LocalText>}
+            <Name of={instanceAddress(conn.origin)} fit="line" look="truncate" />
+          </>
+        )}
       </Row>
       {job.protection && <Hint>{job.protection}</Hint>}
     </Stack>
@@ -64,7 +73,8 @@ const icons = { send: Send, webhook: Webhook, plugin: Plug, queue: Check }
 
 function ActionReview({ job, jump }: { job: Job; jump(): void }) {
   const { queue } = useAccount().mailbox
-  const { running } = useLive(queue)
+  const { running, grants } = useLive(queue)
+  const replaces = grants.some(g => sameScope(g.job, job))
   const [repeat, setRepeat] = useState(false)
   const [opening, setOpening] = useState(false)
   const [gone, setGone] = useState(false)
@@ -84,7 +94,7 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
     <Surface pad="md" gap="md" tone="base" radius="lg">
       <Row gap="sm" justify="between" wrap>
         <h3 className="text-sm font-medium"><LocalText>{job.name}</LocalText></h3>
-        <span className="text-xs text-on-surface-variant"><Remaining expires={job.expires} /></span>
+        <span className="text-xs text-on-surface-variant"><Remaining item={job} /></span>
       </Row>
       <Scope job={job} />
       <Stack gap="xs">
@@ -95,7 +105,7 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
         <Stack gap="sm">
           <Stack as="label" gap="xs">
             <span className="text-sm font-medium">Webhook URL</span>
-            <input className={fieldCls} ref={hook} type="password" autoComplete="off" autoCapitalize="off"
+            <NameInput className={fieldCls} ref={hook} type="password" autoComplete="off" autoCapitalize="off"
               maxLength={2048} spellCheck={false} placeholder="https://…" disabled={active}
               onChange={e => {
                 const url = Secret.from(e.target.value)
@@ -116,6 +126,9 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
       )}
       {kind === 'plugin' && job.plugin && (
         <Hint><LocalText>{job.plugin.label}</LocalText> receives a match signal. Its existing permissions still apply.</Hint>
+      )}
+      {!active && replaces && (
+        <Hint>Approving this match revokes the previous permission for this action. Select repeat to replace it.</Hint>
       )}
       {repeatable(job) && !canRepeat && <Hint>Revoke a temporary permission to allow more repeats.</Hint>}
       {canRepeat && (
@@ -152,7 +165,7 @@ export function ReviewQueue({ close, jump }: { close(): void; jump(): void }) {
   const [clear, setClear] = useState(false)
   return (
     <InboxDialog title="Action queue" close={close} wide>
-      <Hint>Only new unread notifications can add actions. Reviews expire in 15 minutes. Stopping a request can’t recall a message already sent.</Hint>
+      <Hint>Only new unread notifications can add actions. Reviews expire in 15 minutes. Delivery skips a match if it’s read or leaves the newest unread page. Stopping can’t recall a sent message.</Hint>
       {missed > 0 && (
         <p role="status" className="text-sm text-error">
           Some arrivals couldn’t be queued. This tab holds {LIMITS.pending} reviews and allows {LIMITS.minute} attempts a minute.
@@ -167,7 +180,7 @@ export function ReviewQueue({ close, jump }: { close(): void; jump(): void }) {
               <Scope job={g.job} />
               {g.origin && <Name of={instanceAddress(g.origin)} />}
               <Row gap="sm" justify="between" wrap>
-                <span className="text-sm">{g.remaining} uses left · <Remaining expires={g.expires} /></span>
+                <span className="text-sm">{g.remaining} uses left · <Remaining item={g} /></span>
                 <Button onClick={() => queue.revoke(g.job.id)}>Revoke</Button>
               </Row>
             </Surface>

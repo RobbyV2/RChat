@@ -3,7 +3,7 @@ import { deliverInboxHook, inboxHookOrigin } from '../api/public'
 import { ManualTime } from '../clock'
 import { LIMITS } from '../inbox/program'
 import { createQueue, type Proposal, type QueueIO } from '../inbox/queue'
-import { inboxActionOf, invokeInboxAction, registerInboxAction } from '../plugins/inbox'
+import { inboxActionOf, inboxActions, invokeInboxAction, registerInboxAction } from '../plugins/inbox'
 import { Secret } from '../secret'
 import { user } from './fixtures'
 import { testAccount } from './test_account'
@@ -88,6 +88,23 @@ describe('Review queue', () => {
     clock.advance(60_001)
     q.offer(offer('last'))
     expect(sent).toEqual(['a', 'next'])
+  })
+
+  test('a one-off review replaces an existing permission, including a different hook address', async () => {
+    const { q, clock, sent } = fixture()
+    const action = { kind: 'webhook', value: 'builds' } as const
+    q.offer(offer('first', { action }))
+    q.offer(offer('earlier', { action }))
+    await q.approve(1, { repeat: true, url: Secret.of('https://one.example.com/a') })
+    expect(q.get().grants[0].origin).toBe('https://one.example.com')
+    clock.advance(60_001)
+    await q.approve(2, { repeat: false, url: Secret.of('https://two.example.com/b') })
+    expect(q.get().grants).toHaveLength(0)
+    clock.advance(60_001)
+    q.offer(offer('later', { action }))
+    await clock.flush()
+    expect(sent).toEqual(['first', 'earlier'])
+    expect(q.get().pending.map(j => j.key)).toEqual(['later'])
   })
 
   test('a repeating grant expires and automatic replies cannot form a rapid loop', async () => {
@@ -241,8 +258,15 @@ describe('Inbox connectors', () => {
       plugin: 'calendar', action: 'remind', label: 'Create reminder', allowed: () => allowed,
       notify: async (event: string) => { events.push(event) },
     }
+    const options = inboxActions(account)
+    const counts: number[] = []
+    const unsubscribe = options.subscribe(() => counts.push(options.get().length))
+    expect(options.get()).toEqual([])
     const stop = registerInboxAction(account, endpoint)
     const receipt = inboxActionOf(account, 'calendar.remind')!
+    expect(options.get()).toEqual([{ id: 'calendar.remind', label: 'Create reminder' }])
+    expect(options.get()).toBe(options.get())
+    expect(inboxActions(other).get()).toEqual([])
     const signal = new AbortController().signal
     expect(await invokeInboxAction(other, receipt, signal)).toBe(false)
     expect(await invokeInboxAction(account, receipt, signal)).toBe(true)
@@ -255,5 +279,7 @@ describe('Inbox connectors', () => {
     account.lifetime.endSession()
     expect(inboxActionOf(account, 'calendar.remind')).toBeNull()
     expect(events).toEqual(['inbox.match'])
+    unsubscribe()
+    expect(counts).toEqual([1, 0, 1, 0])
   })
 })

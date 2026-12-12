@@ -26,6 +26,7 @@ import { useMedia } from './context_menu'
 import { Button, IconButton, Tab } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Loaded, useLoad } from './loaded'
+import { NameInput } from './name'
 import { FailureNotice } from './notices'
 import { InboxNotices } from './only_you'
 import { PingBadge, pingLabel } from './ping_badge'
@@ -212,7 +213,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
           <Surface row gap="xs" tone="high" radius="lg" pad="sm" inset="bar"
             look="focus-within:edge-primary">
             <Search size={16} className="shrink-0 text-on-surface-variant" aria-hidden />
-            <input ref={search} className={bareFieldCls} type="search" autoComplete="off" spellCheck={false}
+            <NameInput ref={search} className={bareFieldCls} type="search" autoComplete="off" spellCheck={false}
               aria-label="Search loaded notifications" placeholder="Search inbox" value={filter.search}
               maxLength={256} onChange={e => setFilter({ ...filter, search: e.target.value })} />
             {filtered && <IconButton label="Clear filters" icon={X} size="sm"
