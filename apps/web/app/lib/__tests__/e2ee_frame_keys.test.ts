@@ -8,6 +8,7 @@ import { b64u, hex, unhex } from '../e2ee/bytes'
 import { encodeRChatGroup } from '../e2ee/certs'
 import { engine, type EngineDeps } from '../e2ee/engine'
 import {
+  FRAME_KEY_GRACE_MS,
   MAX_INSTANCES_PER_SOURCE,
   MAX_NEW_INSTANCES,
   SOURCE,
@@ -350,6 +351,93 @@ describe('the MLS call key provider', () => {
     p.dispose()
   })
 
+  test('a retired sender stops reserving a key on each mode change', async () => {
+    const clock = testClock()
+    const w = fakeWorker()
+    w.set(G, 300, LEAVES)
+    const p = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 0 }, w.env())
+    await p.ready()
+    const gone = p.forSender('audio')
+    const active = p.forSender('camera')
+    await settle()
+    gone.release!()
+    gone.release!()
+    const before = w.asked()
+    p.setModeSeq(1, true)
+    await settle()
+    expect(w.asked() - before).toBe(2 * Object.keys(SOURCE).length + 1)
+    expect(() => gone.current()).toThrow()
+    expect(active.current().id).toBe(frameId(3, 1, SOURCE.camera, 300))
+    p.dispose()
+    expect(() => active.current()).toThrow()
+    expect(clock.pending).toBe(0)
+  })
+
+  test('quiet receivers lose an old epoch on time and wake for a newly derived key', async () => {
+    const clock = testClock()
+    const w = fakeWorker()
+    w.set(G, 300, LEAVES)
+    const p = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 0 }, w.env())
+    await p.ready()
+    const bob = p.from('bob')
+    const id = frameId(5, 0, SOURCE.audio, 300)
+    const instance = new Uint8Array(12)
+    const cached: boolean[] = []
+    bob.onRotate(() => cached.push(!!bob.get(id, instance)))
+    const release = w.hold()
+    const before = w.asked()
+    for (let i = 0; i < 20; i++) expect(bob.get(id, instance)).toBeNull()
+    expect(w.asked()).toBe(before + 1)
+    release()
+    await settle()
+    expect(cached).toEqual([true])
+    w.set(G, 301, LEAVES, [300])
+    await settle()
+    clock.advance(FRAME_KEY_GRACE_MS - 1)
+    expect(cached.at(-1)).toBe(true)
+    clock.advance(1)
+    expect(cached.at(-1)).toBe(false)
+    expect(bob.get(id, instance)).toBeNull()
+    p.dispose()
+    expect(clock.pending).toBe(0)
+  })
+
+  test('an absent leaf suspends its current sender until a fresh epoch is available', async () => {
+    const w = fakeWorker()
+    w.set(G, 300, LEAVES)
+    const p = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 0 }, w.env())
+    await p.ready()
+    const sender = p.forSender('audio')
+    const before = sender.current()
+    w.set(G, 301, LEAVES.slice(1))
+    await settle()
+    expect(() => sender.current()).toThrow()
+    expect(await p.ready()).toBe(false)
+    w.set(G, 302, LEAVES)
+    await settle()
+    expect(sender.current().instance).toEqual(before.instance)
+    expect(sender.current().key).not.toBe(before.key)
+    p.dispose()
+  })
+
+  test('invalid ids, sources and instances never reach the worker or spend the leaf allowance', async () => {
+    const w = fakeWorker()
+    w.set(G, 300, LEAVES)
+    const p = mlsCallKeys({ scope: 'c:42', group: G, callId: CALL_ID, modeSeq: 0 }, w.env())
+    await p.ready()
+    const before = w.asked()
+    const instance = new Uint8Array(12)
+    const id = frameId(5, 0, SOURCE.audio, 300)
+    for (const bad of [NaN, -1, id + 0.1, frameId(5, 0, 0, 300), frameId(5, 0, 127, 300)])
+      expect(p.get(bad, instance)).toBeNull()
+    for (const n of [0, 11, 13, 200]) expect(p.get(id, new Uint8Array(n))).toBeNull()
+    expect(w.asked()).toBe(before)
+    p.get(id, instance)
+    await settle()
+    expect(p.get(id, instance)).not.toBeNull()
+    p.dispose()
+  })
+
   test('instance_flood_bounded', async () => {
     testClock()
     const w = fakeWorker()
@@ -418,6 +506,9 @@ describe('the MLS call key provider', () => {
     clock.advance(SWITCH_DELAY_MS)
     await settle()
     expect(p.forSender('audio').current().id).toBe(frameId(1, 0, 1, 44))
+    clock.advance(FRAME_KEY_GRACE_MS - SWITCH_DELAY_MS)
+    expect(p.from('bob').get(old, inst)).toBeNull()
+    expect(p.from('carol').get(old, inst)).not.toBeNull()
     p.dispose()
   })
 

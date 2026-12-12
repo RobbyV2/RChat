@@ -4,7 +4,14 @@
 import { hkdfExpand } from '../crypto/kdf'
 import { cat, lp, u32, u8 } from './bytes'
 import type { Scope } from './envelope'
-import { type FrameKey, type FrameKeys, type FrameSource, type SenderKeys } from '../sfu/keys'
+import {
+  INSTANCE_BYTES,
+  instanceTag,
+  type FrameKey,
+  type FrameKeys,
+  type FrameSource,
+  type SenderKeys,
+} from '../sfu/keys'
 import { time } from '../platform/time'
 
 export const FRAME_KEY_GRACE_MS = 10_000
@@ -105,10 +112,23 @@ export interface CallKeys extends FrameKeys {
   dispose(): void
 }
 
+interface Slot {
+  ask: CallKeyAsk
+  key?: CryptoKey | null
+  pending?: Promise<void>
+}
+
+interface Sending {
+  gid: string
+  epoch: number
+  leaf: number
+}
+
 interface Sender {
   source: number
   instance: Uint8Array
   key: FrameKey | null
+  slot?: Slot
   subs: Set<() => void>
 }
 
@@ -119,14 +139,14 @@ interface Held {
   until: number | null
 }
 
-const hexOf = (b: Uint8Array) => {
-  let out = ''
-  for (const x of b) out += x.toString(16).padStart(2, '0')
-  return out
+interface Received {
+  source: number
+  instance: Uint8Array
+  // A slot lives only as long as this instance, epoch and mode are accepted.
+  slots: Map<Held, Map<number, Slot>>
 }
-const unhexOf = (h: string) => Uint8Array.from(h.match(/../g) ?? [], x => parseInt(x, 16))
-const tagOf = (gid: string, a: CallKeyAsk) =>
-  `${gid}:${a.epoch}:${a.modeSeq}:${a.leaf}:${a.source}:${hexOf(a.instance)}:${a.use}`
+
+const sources = new Set(Object.values(SOURCE))
 
 // Spare sender instances per source, with keys made ahead, so forSender answers at once.
 const SPARES = 2
@@ -137,87 +157,116 @@ export function mlsCallKeys(
   call: { scope: Scope; group: string; callId: string; modeSeq: number },
   env: CallEnv
 ): CallKeys {
-  const now = env.now ?? (() => time().now())
+  const now = env.now ?? (() => time().elapsed())
   const random = env.random ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)))
   let disposed = false
   let modeSeq = call.modeSeq
   let previous: { modeSeq: number; until: number | null } | null = null
   let groups = [call.group]
   const leaving = new Map<string, number>()
-  let own: { gid: string; epoch: number; leaf: number } | null = null
+  let own: Sending | null = null
+  let target: Sending | null = null
   const held: Held[] = []
-  const keys = new Map<string, CryptoKey | null>()
-  const deriving = new Set<string>()
-  const senders: Sender[] = []
+  const senders = new Set<Sender>()
   const spares = new Map<number, Sender[]>()
   const subs = new Set<() => void>()
-  const live = new Map<number, Map<number, string[]>>()
+  const live = new Map<number, Map<string, Received>>()
   const taken = new Map<number, number[]>()
   let switchTimer: (() => void) | null = null
+  let expiry: (() => void) | null = null
+  let generation = 0
+  let notifying = false
 
-  const derive = async (gid: string, asks: CallKeyAsk[]) => {
-    const todo = asks.filter(a => !keys.has(tagOf(gid, a)) && !deriving.has(tagOf(gid, a)))
-    if (!todo.length) return
-    const tags = todo.map(a => tagOf(gid, a))
-    tags.forEach(t => deriving.add(t))
+  // A flush asks again about historical frames. It must never readmit an evicted instance.
+  const rotated = () => {
+    if (disposed || notifying) return
+    notifying = true
     try {
-      const out = await env.mls.callKeys(gid, call.scope, call.callId, todo)
-      if (!disposed) out.forEach((k, i) => keys.set(tags[i], k))
+      for (const cb of subs) cb()
     } finally {
-      tags.forEach(t => deriving.delete(t))
+      notifying = false
     }
   }
 
-  const sendAsk = (s: Sender, at: NonNullable<typeof own>): CallKeyAsk => ({
-    epoch: at.epoch,
-    modeSeq,
-    leaf: at.leaf,
-    source: s.source,
-    instance: s.instance,
-    use: 'encrypt',
+  // All callers awaiting the same slot share its batch, including a second ready() while
+  // the first request is in flight. Late replies can only fill their original slots.
+  const derive = async (gid: string, slots: Slot[]) => {
+    const pending = new Set<Promise<void>>()
+    const todo = slots.filter(slot => {
+      if (slot.pending) pending.add(slot.pending)
+      return !slot.pending && slot.key === undefined
+    })
+    if (todo.length) {
+      const job = env.mls
+        .callKeys(gid, call.scope, call.callId, todo.map(s => s.ask))
+        .then(out => {
+          if (!disposed) todo.forEach((slot, i) => (slot.key = out[i] ?? null))
+        })
+        .finally(() => {
+          for (const slot of todo) slot.pending = undefined
+        })
+      pending.add(job)
+      for (const slot of todo) slot.pending = job
+    }
+    await Promise.all(pending)
+  }
+
+  const spare = (source: number): Sender => ({
+    source,
+    instance: random(INSTANCE_BYTES),
+    key: null,
+    subs: new Set(),
   })
 
-  // Every own sender and spare gets its key under the sending epoch and mode_seq; senders
-  // switch only once all keys are made, keeping their instance and counter.
+  const pauseSending = () => {
+    for (const list of spares.values()) for (const s of list) s.key = null
+    for (const s of senders) {
+      if (!s.key) continue
+      s.key = null
+      for (const cb of s.subs) cb()
+    }
+  }
+
   const sendKeys = async () => {
     const at = own
-    if (!at) return
-    for (const source of Object.values(SOURCE)) {
+    if (!at || disposed) return
+    for (const source of sources) {
       const list = spares.get(source) ?? []
-      while (list.length < SPARES)
-        list.push({ source, instance: random(12), key: null, subs: new Set() })
+      while (list.length < SPARES) list.push(spare(source))
       spares.set(source, list)
     }
+    const seq = modeSeq
     const all = [...senders, ...[...spares.values()].flat()]
-    await derive(
-      at.gid,
-      all.map(s => sendAsk(s, at))
-    )
-    if (disposed || own !== at) return
+    const slots = all.map((s): Slot => {
+      const old = s.slot
+      if (old && old.ask.modeSeq === seq) return old
+      return (s.slot = {
+        ask: {
+          epoch: at.epoch, modeSeq: seq, leaf: at.leaf, source: s.source,
+          instance: s.instance, use: 'encrypt',
+        },
+      })
+    })
+    try {
+      await derive(at.gid, slots)
+    } catch (error) {
+      if (!disposed && own === at && modeSeq === seq) pauseSending()
+      throw error
+    }
+    if (disposed || own !== at || modeSeq !== seq) return
+    if (slots.some(slot => !slot.key)) {
+      for (const slot of slots) if (!slot.key) slot.key = undefined
+      pauseSending()
+      return
+    }
     const moved: Sender[] = []
     for (const s of all) {
-      const key = keys.get(tagOf(at.gid, sendAsk(s, at)))
+      const key = s.slot?.key
       if (!key || s.key?.key === key) continue
-      s.key = { id: frameId(at.leaf, modeSeq, s.source, at.epoch), instance: s.instance, key }
+      s.key = { id: frameId(at.leaf, seq, s.source, at.epoch), instance: s.instance, key }
       moved.push(s)
     }
     for (const s of moved) for (const cb of s.subs) cb()
-  }
-
-  const prune = () => {
-    const t = now()
-    for (let i = held.length - 1; i >= 0; i--) {
-      const h = held[i]
-      if (h.until !== null && h.until <= t) held.splice(i, 1)
-    }
-    const past = held.filter(h => h.until !== null).sort((a, b) => (b.until ?? 0) - (a.until ?? 0))
-    for (const h of past.slice(MAX_HELD_EPOCHS - 1)) held.splice(held.indexOf(h), 1)
-    for (const [g, until] of leaving)
-      if (until <= t) {
-        groups = groups.filter(x => x !== g)
-        leaving.delete(g)
-        void env.mls.callWatch(g, false)
-      }
   }
 
   const modes = () => {
@@ -227,49 +276,115 @@ export function mlsCallKeys(
     return out
   }
 
-  // Keys for every (leaf, source, instance) live in the call, made before onRotate.
-  const rederive = async () => {
-    await Promise.all(
-      groups.map(gid =>
-        derive(
-          gid,
-          held
-            .filter(h => h.gid === gid)
-            .flatMap(h =>
-              [...live].flatMap(([leaf, sources]) =>
-                h.leaves.has(leaf)
-                  ? [...sources].flatMap(([source, list]) =>
-                      list.flatMap(inst =>
-                        modes().map(m => ({
-                          epoch: h.epoch,
-                          modeSeq: m,
-                          leaf,
-                          source,
-                          instance: unhexOf(inst),
-                          use: 'decrypt' as const,
-                        }))
-                      )
-                    )
-                  : []
-              )
-            )
-        )
-      )
+  const prune = () => {
+    expiry?.()
+    const t = now()
+    if (previous && previous.until !== null && previous.until <= t) previous = null
+    for (const [g, until] of leaving) {
+      if (until > t) continue
+      groups = groups.filter(x => x !== g)
+      leaving.delete(g)
+      void env.mls.callWatch(g, false).catch(() => {})
+    }
+    for (let i = held.length - 1; i >= 0; i--) {
+      const h = held[i]
+      if (!groups.includes(h.gid) || (h.until !== null && h.until <= t)) held.splice(i, 1)
+    }
+    if (own && !groups.includes(own.gid)) {
+      own = null
+      pauseSending()
+    }
+    held.sort((a, b) =>
+      Number(a.until !== null) - Number(b.until !== null) ||
+      groups.indexOf(a.gid) - groups.indexOf(b.gid) ||
+      b.epoch - a.epoch
     )
+    held.splice(MAX_HELD_EPOCHS)
+    const accepted = modes()
+    for (const [leaf, entries] of live) {
+      if (!held.some(h => h.leaves.has(leaf))) {
+        live.delete(leaf)
+        taken.delete(leaf)
+        continue
+      }
+      for (const { slots } of entries.values()) {
+        for (const [h, keys] of slots) {
+          if (!held.includes(h) || !h.leaves.has(leaf)) slots.delete(h)
+          else for (const seq of keys.keys()) if (!accepted.includes(seq)) keys.delete(seq)
+        }
+      }
+    }
+    const next = Math.min(
+      previous?.until ?? Infinity,
+      ...leaving.values(),
+      ...held.map(h => h.until ?? Infinity)
+    )
+    expiry = Number.isFinite(next)
+      ? time().after(next - t, () => {
+          prune()
+          rotated()
+        })
+      : null
   }
 
-  const rotated = () => {
-    for (const cb of subs) cb()
+  const receiveSlot = (r: Received, h: Held, leaf: number, seq: number) => {
+    const slots = r.slots.get(h) ?? new Map<number, Slot>()
+    r.slots.set(h, slots)
+    const old = slots.get(seq)
+    if (old) return old
+    const slot: Slot = {
+      ask: {
+        epoch: h.epoch, modeSeq: seq, leaf, source: r.source, instance: r.instance, use: 'decrypt',
+      },
+    }
+    slots.set(seq, slot)
+    return slot
+  }
+
+  const rederive = async () => {
+    if (disposed) return
+    const batches = new Map<string, Slot[]>()
+    const accepted = modes()
+    for (const h of held) {
+      const batch = batches.get(h.gid) ?? []
+      for (const [leaf, entries] of live) {
+        if (!h.leaves.has(leaf)) continue
+        for (const r of entries.values())
+          for (const seq of accepted) batch.push(receiveSlot(r, h, leaf, seq))
+      }
+      batches.set(h.gid, batch)
+    }
+    await Promise.all([...batches].map(([gid, batch]) => derive(gid, batch)))
+  }
+
+  const switchTo = (next: Sending) => {
+    target = null
+    if (own) pauseSending()
+    own = next
+    for (const s of senders) s.slot = undefined
+    for (const list of spares.values()) for (const s of list) s.slot = undefined
   }
 
   const refresh = async (): Promise<boolean> => {
+    if (disposed) return false
+    const run = ++generation
     const states = await Promise.all(
       groups.map(async g => [g, await env.mls.callState(g)] as const)
     )
-    if (disposed) return false
+    if (disposed || run !== generation) return false
     const t = now()
     for (const [gid, st] of states) {
-      if (!st) continue
+      if (!groups.includes(gid)) continue
+      if (!st || st.leaf === null) {
+        if (gid === groups[0]) {
+          switchTimer?.()
+          target = null
+          own = null
+          pauseSending()
+        }
+        for (const h of held) if (h.gid === gid) h.until = t
+        continue
+      }
       for (const h of held)
         if (h.gid === gid && h.epoch !== st.epoch && h.until === null)
           h.until = t + FRAME_KEY_GRACE_MS
@@ -285,93 +400,119 @@ export function mlsCallKeys(
             until: e.epoch === st.epoch ? null : t + FRAME_KEY_GRACE_MS,
           })
       }
-      if (gid !== groups[0] || st.leaf === null) continue
+      if (gid !== groups[0]) continue
       const next = { gid, epoch: st.epoch, leaf: st.leaf }
-      if (own && own.gid === next.gid && own.epoch === next.epoch && own.leaf === next.leaf)
-        continue
-      if (!own) own = next
+      const same = (a: Sending | null) =>
+        a?.gid === gid && a.epoch === next.epoch && a.leaf === next.leaf
+      if (same(target)) continue
+      switchTimer?.()
+      target = null
+      if (same(own)) continue
+      if (!own) switchTo(next)
       else {
-        switchTimer?.()
+        target = next
         switchTimer = time().after(SWITCH_DELAY_MS, () => {
           switchTimer = null
-          own = next
-          void sendKeys()
+          switchTo(next)
+          void sendKeys().catch(() => {})
         })
       }
     }
     prune()
-    await sendKeys()
-    await rederive()
-    rotated()
-    return own !== null && senders.every(s => s.key !== null)
+    try {
+      await Promise.all([sendKeys(), rederive()])
+    } finally {
+      if (run === generation) rotated()
+    }
+    if (disposed || run !== generation) return false
+    return (
+      own?.gid === groups[0] &&
+      [...senders].every(s => s.key !== null) &&
+      [...spares.values()].every(list => list.every(s => s.key !== null))
+    )
   }
 
-  // Bounds on the instances taken from a leaf: per source, per leaf, and new ones per 10 s.
-  const admit = (leaf: number, source: number, inst: string) => {
-    const sources = live.get(leaf) ?? new Map<number, string[]>()
-    const list = sources.get(source) ?? []
-    if (list.includes(inst)) return true
+  // Map order is the last use of each instance across all four sources of this leaf.
+  const admit = (leaf: number, source: number, instance: Uint8Array) => {
+    const entries = live.get(leaf) ?? new Map<string, Received>()
+    const tag = instanceTag(source, instance)
+    const found = entries.get(tag)
+    if (notifying) return found
+    if (found) {
+      entries.delete(tag)
+      entries.set(tag, found)
+      return found
+    }
     const t = now()
     const times = (taken.get(leaf) ?? []).filter(x => x > t - NEW_INSTANCE_WINDOW_MS)
     taken.set(leaf, times)
     if (times.length >= MAX_NEW_INSTANCES) {
       env.onUnverified?.(leaf)
-      return false
+      return
     }
     times.push(t)
-    list.push(inst)
-    if (list.length > MAX_INSTANCES_PER_SOURCE) list.shift()
-    sources.set(source, list)
-    live.set(leaf, sources)
-    let count = [...sources.values()].reduce((n, l) => n + l.length, 0)
-    while (count > MAX_INSTANCES_PER_LEAF) {
-      const most = [...sources.values()].sort((a, b) => b.length - a.length)[0]
-      most.shift()
-      count -= 1
-    }
-    return true
+    const same = [...entries].filter(([, r]) => r.source === source)
+    if (same.length >= MAX_INSTANCES_PER_SOURCE) entries.delete(same[0][0])
+    if (entries.size >= MAX_INSTANCES_PER_LEAF) entries.delete(entries.keys().next().value!)
+    const r: Received = { source, instance: instance.slice(), slots: new Map() }
+    entries.set(tag, r)
+    live.set(leaf, entries)
+    return r
   }
 
   const getFor = (username: string | null) => (id: number, instance: Uint8Array) => {
-    if (disposed) return null
+    if (disposed || !Number.isSafeInteger(id) || id < 0 || id >= 2 ** 40) return null
+    if (instance.length !== INSTANCE_BYTES) return null
     const { leaf, parity, source, low } = idParts(id)
+    if (!sources.has(source)) return null
     const m = modes().find(x => x % 2 === parity)
     if (m === undefined) return null
     const t = now()
-    const candidates = held.filter(
-      h => h.epoch % 256 === low && (h.until === null || h.until > t) && h.leaves.has(leaf)
+    const candidates = held.filter(h =>
+      h.epoch % 256 === low && (h.until === null || h.until > t) &&
+      (leaving.get(h.gid) ?? Infinity) > t && h.leaves.has(leaf)
     )
     const h = candidates.find(x => username === null || x.leaves.get(leaf) === username)
     if (!h) {
-      if (candidates.length) env.onUnverified?.(leaf)
+      if (candidates.length && !notifying) env.onUnverified?.(leaf)
       return null
     }
-    const ask = { epoch: h.epoch, modeSeq: m, leaf, source, instance, use: 'decrypt' as const }
-    if (!admit(leaf, source, hexOf(instance))) return null
-    const key = keys.get(tagOf(h.gid, ask))
-    if (key !== undefined) return key
-    void derive(h.gid, [ask])
+    const r = admit(leaf, source, instance)
+    if (!r) return null
+    const slot = receiveSlot(r, h, leaf, m)
+    if (slot.key !== undefined) return slot.key
+    if (!slot.pending) {
+      void derive(h.gid, [slot]).then(() => {
+        if (slot.key && r.slots.get(h)?.get(m) === slot) rotated()
+      }).catch(() => {})
+    }
     return null
   }
 
   const offEpoch = env.onEpoch(gid => {
-    if (groups.includes(gid)) void refresh()
+    if (groups.includes(gid)) void refresh().catch(() => {})
   })
-  void env.mls.callWatch(call.group, true)
+  void env.mls.callWatch(call.group, true).catch(() => {})
 
   return {
     forSender(source: FrameSource): SenderKeys {
+      if (disposed) throw new Error(WAITING_FOR_KEYS)
       const code = SOURCE[source]
-      const list = spares.get(code) ?? []
-      const s = list.shift() ?? { source: code, instance: random(12), key: null, subs: new Set() }
-      senders.push(s)
-      void sendKeys()
+      const s = spares.get(code)?.shift() ?? spare(code)
+      senders.add(s)
+      void sendKeys().catch(() => {})
       return {
         current: () => {
           if (!s.key) throw new Error(WAITING_FOR_KEYS)
           return s.key
         },
         onRotate: cb => (s.subs.add(cb), () => s.subs.delete(cb)),
+        release: () => {
+          senders.delete(s)
+          s.key = null
+          s.slot = undefined
+          s.subs.clear()
+        },
       }
     },
     get: getFor(null),
@@ -384,27 +525,50 @@ export function mlsCallKeys(
       onRotate: cb => (subs.add(cb), () => subs.delete(cb)),
     }),
     setModeSeq(n: number, confirmed: boolean) {
-      if (n <= modeSeq || n >= MODE_SEQ_LIMIT) return
+      if (disposed || !Number.isInteger(n) || n < modeSeq || n >= MODE_SEQ_LIMIT) return
+      if (n === modeSeq) {
+        if (confirmed && previous?.until === null) {
+          previous.until = now() + FRAME_KEY_GRACE_MS
+          prune()
+        }
+        return
+      }
       previous = { modeSeq, until: confirmed ? now() + FRAME_KEY_GRACE_MS : null }
       modeSeq = n
-      void sendKeys().then(rederive).then(rotated)
+      prune()
+      void Promise.all([sendKeys(), rederive()]).then(rotated).catch(rotated)
     },
     setGroup(group: string) {
-      if (groups[0] === group) return
+      if (disposed || groups[0] === group) return
+      switchTimer?.()
+      target = null
       leaving.set(groups[0], now() + FRAME_KEY_GRACE_MS)
+      if (!leaving.delete(group)) void env.mls.callWatch(group, true).catch(() => {})
       groups = [group, ...groups.filter(g => g !== group)]
-      leaving.delete(group)
-      void env.mls.callWatch(group, true)
-      void refresh()
+      for (const old of groups.slice(MAX_HELD_EPOCHS)) leaving.set(old, now())
+      prune()
+      void refresh().catch(() => {})
     },
     ready: refresh,
     dispose() {
+      if (disposed) return
       disposed = true
+      pauseSending()
+      for (const cb of subs) cb()
       offEpoch()
       switchTimer?.()
-      keys.clear()
+      expiry?.()
+      for (const s of senders) {
+        s.slot = undefined
+        s.subs.clear()
+      }
+      senders.clear()
+      spares.clear()
+      live.clear()
+      taken.clear()
+      subs.clear()
       held.length = 0
-      for (const g of groups) void env.mls.callWatch(g, false)
+      for (const g of groups) void env.mls.callWatch(g, false).catch(() => {})
     },
   }
 }
@@ -415,14 +579,14 @@ export const WAITING_FOR_KEYS = 'Waiting for encryption keys'
 export async function callLock(deviceId: string): Promise<{ release(): void } | null> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
   if (!locks) return { release: () => {} }
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     void locks.request(`rchat-call-${deviceId}`, { ifAvailable: true }, lock => {
       if (!lock) {
         resolve(null)
         return
       }
-      return new Promise<void>(release => resolve({ release: () => release() }))
-    })
+      return new Promise<void>(release => resolve({ release }))
+    }).catch(reject)
   })
 }
 

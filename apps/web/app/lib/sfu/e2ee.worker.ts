@@ -41,25 +41,29 @@ const same = (a: Uint8Array, b: Uint8Array) =>
 const seen = new Set<string>()
 
 export const sendFrames = ({ readable, writable }: Streams, port: MessagePort, first: FrameKey) => {
-  const instance = hex(first.instance)
+  const initial = first.instance
+  const instance = hex(initial)
   if (seen.has(instance)) {
     port.close()
     return false
   }
   seen.add(instance)
-  let key = first
+  let key: FrameKey | null = first
   let counter = 0n
-  port.onmessage = (e: MessageEvent<{ key?: FrameKey }>) => {
+  port.onmessage = (e: MessageEvent<{ key?: FrameKey | null }>) => {
     const next = e.data.key
-    if (next && same(next.instance, first.instance)) key = next
+    if (next === null || (next && same(next.instance, initial))) key = next
   }
   void readable
     .pipeThrough(
       new TransformStream<Encoded, Encoded>({
         transform: async (frame, out) => {
+          const current = key
+          if (!current) return
           const c = counter
           counter += 1n
-          const sealed = new Uint8Array(await sealFrame(frame.data, key, c))
+          const sealed = new Uint8Array(await sealFrame(frame.data, current, c))
+          if (key !== current) return
           if (isVideo(frame)) {
             const data = new Uint8Array(frame.data)
             const n = Math.min(clearBytes(frame), data.length)

@@ -78,7 +78,16 @@ export function protectSender(s: RTCRtpSender, keys: SenderKeys): () => void {
   const { port1, port2 } = new MessageChannel()
   try {
     attach(s, { sframe: 'send', port: port2, key: keys.current() }, [port2])
-    const off = keys.onRotate(() => port1.postMessage({ key: keys.current() }))
+    const off = keys.onRotate(() => {
+      let key
+      try {
+        key = keys.current()
+      } catch {
+        // The group no longer has a sending key for this device.
+        key = null
+      }
+      port1.postMessage({ key })
+    })
     return () => {
       off()
       keys.release?.()
