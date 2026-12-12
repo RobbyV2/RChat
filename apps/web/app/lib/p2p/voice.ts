@@ -1066,11 +1066,11 @@ export class Voice implements Signaler {
       const allowed = await this.deps.allowed(room, ch, me)
       if (!current()) return false
       if (!allowed || !this.deps.isVoice(room, ch)) throw new Error(NO_VOICE)
+      if (this.mine?.room === room && this.mine.ch === ch) return false
       if (this.full(room, ch)) throw voiceChannelFull()
       return true
     }
     if (!(await admission())) return
-    if (this.mine?.room === room && this.mine.ch === ch) return
     const plan = typeof o.plan === 'function' ? await o.plan() : o.plan
     if (!current()) return
     if (typeof o.plan === 'function' && !(await admission())) return
