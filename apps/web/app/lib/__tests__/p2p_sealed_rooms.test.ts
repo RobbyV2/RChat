@@ -394,7 +394,6 @@ describe('the inbox of an encrypted P2P conversation', () => {
       store: b.store,
       dms: b.dms,
       servers: b.servers,
-      now: () => clock.now(),
     })
     const stored = async () =>
       ((await b.store.sealing.stored.get('meta', PING_LOG)) as { list: Record<string, unknown>[] })
@@ -404,19 +403,14 @@ describe('the inbox of an encrypted P2P conversation', () => {
 
     await a.dms.send(await a.dms.room(room), { body: 'plain @Bob' })
     await pump(clock, () => arrived.length === 1, 'the plain ping')
-    log.note(room, null, 'mention', arrived[0])
-    expect(await log.flush()).toBe(true)
     await b.dms.setStore(room, true)
     await pump(clock, () => a.store.sealing.room(room), 'alice follows')
     await a.dms.send(await a.dms.room(room), { body: 'sealed @Bob' })
     await pump(clock, () => arrived.length === 2, 'the sealed ping')
-    log.note(room, null, 'mention', arrived[1])
     const mine = await b.dms.send(await b.dms.room(room), { body: 'react to this' })
     await pump(clock, async () => (await dmBodies(a, b)).length === 3, 'alice has it')
     await a.dms.react(await a.dms.room(room), mine, '🦊', true)
     await pump(clock, () => arrived.length === 3, 'the reaction')
-    log.note(room, null, 'reaction', arrived[2])
-    expect(await log.flush()).toBe(true)
 
     const byId = async (id: string) => (await stored()).find(r => r.id === id)
     expect(shape(await byId(arrived[0].id))).toEqual([false, 'mention', null])
@@ -450,8 +444,6 @@ describe('the inbox of an encrypted P2P conversation', () => {
     await pump(clock, () => !a.store.sealing.room(room), 'alice follows again')
     await a.dms.send(await a.dms.room(room), { body: 'plain again @Bob' })
     await pump(clock, () => arrived.length === 4, 'the last ping')
-    log.note(room, null, 'mention', arrived[3])
-    expect(await log.flush()).toBe(true)
     expect(shape(await byId(arrived[3].id))).toEqual([false, 'mention', null])
     expect(shape(await byId(arrived[2].id))).toEqual([true, null, null])
 

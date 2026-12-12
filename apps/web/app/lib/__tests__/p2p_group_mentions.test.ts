@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test'
 import { Hub, ManualClock } from './p2p_net'
-import { general, joinWithCode, makeMember, pump, signed, eventually } from './p2p_server_net'
+import { general, joinWithCode, makeMember, pump, signed, eventually, limits } from './p2p_server_net'
 import type { CoreV2 } from '../p2p/event_v2'
 import type { ServerArrival } from '../p2p/server/types'
 import { LIMITS } from '../p2p/content'
 import {
-  countedInRoom,
   groupRows,
   groupTargets,
   shownGroups,
@@ -167,11 +166,10 @@ test('encrypted mention records keep role IDs sealed, and reading a newly held r
   const crew = await a.servers.createRole(room, { name: 'Crew', bits: 0, color: null })
   await a.servers.setStore(room, true)
   await pump(clock, () => b.store.sealing.room(room), 'the room stores new events encrypted')
-  const log = new PingLog({ store: b.store, dms: b.dms, servers: b.servers, now: clock.now })
+  const log = new PingLog({ store: b.store, dms: b.dms, servers: b.servers })
   const received = new Set<string>()
   b.servers.onArrive(m => {
     if (m.ping || m.groups) {
-      log.note(room, ch, m.ping ?? 'role', m.rec, m.thread, m.groups, !countedInRoom(m.groups))
       received.add(m.rec.id)
     }
   })
@@ -182,7 +180,6 @@ test('encrypted mention records keep role IDs sealed, and reading a newly held r
     () => received.has(personal) && received.has(role),
     'the personal and role messages'
   )
-  expect(await log.flush()).toBe(true)
   const raw = (await b.store.sealing.stored.get('meta', PING_LOG)) as {
     list: Record<string, unknown>[]
   }
@@ -211,7 +208,7 @@ test('encrypted mention records keep role IDs sealed, and reading a newly held r
   expect(b.servers.view(room)!.chans[ch].pings).toBe(1)
   expect(await log.mark([personal])).toBe(1)
   expect(b.servers.view(room)!.chans[ch].pings).toBe(0)
-  log.limits.pingsKept = 2
+  limits(b).inbox.pingsKept = 2
   const recent: string[] = []
   for (const body of ['First @Crew', 'Second @Crew', 'Third @Crew'])
     recent.push(await a.servers.send(room, { ch, body }))

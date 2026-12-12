@@ -600,6 +600,7 @@ export function createAccountPart(
       dms: d,
       servers: sv,
       onWrite: parts.inbox.pingLogged,
+      broadcast: () => state.data?.postMessage({ inbox: true }),
       limits: deps.inbox,
     })
     const claim = (
@@ -779,7 +780,7 @@ export function createAccountPart(
       sv.onArrive(a => {
         if (state.servers !== sv) return
         if (a.ping || a.groups) {
-          parts.inbox.pingLogged()
+          pl.committed()
           if (a.ping) owner.mailbox.peer(scope.localId, a.rec.id)
         }
         parts.servers.serverArrived(a)
@@ -816,7 +817,7 @@ export function createAccountPart(
       d.onArrive(a => {
         if (state.dms !== d) return
         if (a.ping) {
-          parts.inbox.pingLogged()
+          pl.committed()
           owner.mailbox.peer(scope.localId, a.rec.id)
         }
         parts.dms.arrived(a)

@@ -1,10 +1,9 @@
-import type { EventRecord, P2pStore } from './db'
-import { editOf } from './dm'
-import type { PeerGroups } from './group_mentions'
+import type { P2pStore, RoomRecord } from './db'
+import { editOf, expiryMsOf } from './dm'
 import type { EditContent, MsgContent } from './content'
 import {
-  addPings,
-  byThreadCounter,
+  lessChannelPings,
+  lessDmPings,
   isSealedPing,
   logValue,
   markSeen,
@@ -13,7 +12,6 @@ import {
   PING_LOG,
   readSeqs,
   whatOf,
-  type P2pPingKind,
   type PingRec,
   type PingRow,
   type InboxLimits,
@@ -23,7 +21,7 @@ import { LOCAL } from './limits'
 import { time } from '../platform/time'
 import type { Cancel } from '../clock'
 import type { Sealing } from './sealed_db'
-import { pingOf, sealPings, PING_STORE } from './ping_records'
+import { PING_STORE, writeInbox } from './ping_records'
 export { pingOf, sealPings, PING_STORE } from './ping_records'
 
 // The stored rows as the inbox reads them; a sealed row that doesn't open is left out.
@@ -54,7 +52,7 @@ export const readPings = async (s: P2pStore) => {
 }
 
 // The message a ping shows (for a reaction, the message reacted to), while it is there.
-const shownMessage = async (s: P2pStore, p: PingRec) => {
+const shownMessage = async (s: P2pStore, p: PingRec, now: () => number) => {
   const id = p.kind === 'reaction' ? p.target : p.id
   const rec = id ? await s.event(id) : undefined
   if (
@@ -62,22 +60,34 @@ const shownMessage = async (s: P2pStore, p: PingRec) => {
     rec.type !== 'msg' || rec.redacted || rec.unreadable ||
     (p.kind !== 'reaction' && rec.sender !== p.actor)
   ) return null
+  if (p.ch === null) {
+    const end = expiryMsOf(rec)
+    if (end !== null && end <= now()) return null
+  }
+  if (p.kind === 'reaction') {
+    const reaction = await s.event(p.id)
+    if (!reaction || reaction.room !== p.room || reaction.type !== 'react' ||
+        reaction.target !== id || reaction.sender !== p.actor || reaction.unreadable ||
+        reaction.redacted || reaction.purged) return null
+  }
   const c = rec.wire.c as MsgContent | null
   return c && !rec.purged ? { rec, c } : null
 }
 
-export const pingAlive = async (s: P2pStore, p: PingRec) => {
+const wallTime = () => time().now()
+
+export const pingAlive = async (s: P2pStore, p: PingRec, now = wallTime) => {
   try {
-    return (await shownMessage(s, p)) !== null
+    return (await shownMessage(s, p, now)) !== null
   } catch {
     return false
   }
 }
 
 // What a ping shows: its message as last edited; null once that message is gone or hidden.
-export const pingText = async (s: P2pStore, p: PingRec): Promise<PingText | null> => {
+export const pingText = async (s: P2pStore, p: PingRec, now = wallTime): Promise<PingText | null> => {
   try {
-    const shown = await shownMessage(s, p)
+    const shown = await shownMessage(s, p, now)
     if (!shown) return null
     const { rec, c } = shown
     const id = rec.id
@@ -95,118 +105,71 @@ export const pingText = async (s: P2pStore, p: PingRec): Promise<PingText | null
   }
 }
 
+interface CounterObserver {
+  pingCountsChanged(room: RoomRecord): void
+}
+
 export interface PingLogDeps {
   store: P2pStore
-  dms: { unping: (room: string, n: number, thread?: string | null) => Promise<void> }
-  servers: {
-    unping: (room: string, ch: string, n: number, thread?: string | null) => Promise<void>
-  }
-  now?: () => number
-  // The stored list changed.
+  dms: CounterObserver
+  servers: CounterObserver
   onWrite?: () => void
+  broadcast?: () => void
   limits?: Partial<InboxLimits>
 }
 
-// The pings of the tab that runs P2P: arrivals are written in batches, and every write is a
-// read-modify-write of the list in one transaction, one after the other.
+// Arrival records are already durable by the time the app hears about them. Only hints to
+// other tabs are batched. Stopping a node never discards an unwritten mention.
 export class PingLog {
-  private batch: PingRec[] = []
   private timer: Cancel | null = null
-  private writes: Promise<unknown> = Promise.resolve()
-
+  private stopped = false
   readonly limits: InboxLimits
 
   constructor(private deps: PingLogDeps) {
     this.limits = { ...LOCAL.inbox, ...deps.limits }
   }
 
-  note(
-    room: string,
-    ch: string | null,
-    kind: P2pPingKind,
-    rec: EventRecord,
-    thread: string | null = null,
-    groups?: PeerGroups,
-    uncounted = false
-  ) {
-    this.batch.push(pingOf(room, ch, kind, rec, thread, groups, uncounted))
-    if (!this.timer) this.timer = time().after(this.limits.pingBatchMs, () => void this.flush())
-  }
-
-  // Writes the pings noted so far; `true` once they are stored.
-  flush(): Promise<boolean> {
-    this.timer?.()
-    this.timer = null
-    const add = this.batch
-    this.batch = []
-    const now = this.deps.now ?? (() => time().now())
-    let rows: PingRow[] = []
-    const seal = async () => {
-      rows = await sealPings(this.deps.store.sealing, add)
-    }
-    return add.length
-      ? this.write(list => addPings(list, rows, now(), this.limits), false, seal)
-      : Promise.resolve(true)
+  committed() {
+    if (this.stopped) return
+    this.deps.onWrite?.()
+    if (!this.deps.broadcast || this.timer) return
+    this.timer = time().after(this.limits.pingBatchMs, () => {
+      this.timer = null
+      this.deps.broadcast?.()
+    })
   }
 
   stop() {
+    this.stopped = true
     this.timer?.()
     this.timer = null
-    this.batch = []
   }
 
-  // `true` once written (or nothing to write), `false` when the database refused. `before` runs
-  // first, outside the write's transaction.
-  private write(
-    fn: (list: PingRow[], readSeq: Map<string, number>) => PingRow[],
-    rooms = false,
-    before: () => Promise<void> = async () => {}
-  ) {
-    const s = this.deps.store
-    const done = this.writes.then(async () => {
-      try {
-        if (s.closed) return false
-        await before()
-        const readSeq = rooms ? readSeqs(await s.rooms()) : new Map<string, number>()
-        const tx = s.db.transaction('meta', 'readwrite')
-        const list = parseLog(await tx.store.get(PING_LOG))
-        const next = fn(list, readSeq)
-        if (next !== list) await tx.store.put(logValue(next), PING_LOG)
-        await tx.done
-        if (next !== list) this.deps.onWrite?.()
-        return true
-      } catch {
-        return false
-      }
-    })
-    this.writes = done
-    return done
-  }
-
-  async read() {
-    void this.flush()
-    await this.writes
+  read() {
     return readPings(this.deps.store)
   }
 
-  // The rows as stored, for what needs only their plain fields.
-  private async rows() {
-    void this.flush()
-    await this.writes
-    return storedPings(this.deps.store)
-  }
-
-  // Notes pings as seen without touching the counters (they were taken off already).
+  // Notifications already removed from their counters by a conversation read.
   async seen(ids: readonly string[]) {
-    if (!ids.length) return
-    void this.flush()
+    if (!ids.length || this.stopped) return
     const want = new Set(ids)
-    await this.write(list => markSeen(list, want), true)
+    try {
+      const changed = await writeInbox(this.deps.store, async tx => {
+        const meta = tx.objectStore('meta')
+        const list = parseLog(await meta.get(PING_LOG))
+        if (!list.some(p => !p.seen && want.has(p.id))) return false
+        await meta.put(logValue(markSeen(list, want)), PING_LOG)
+        return true
+      })
+      if (changed) this.committed()
+    } catch {
+      // The next conversation read can reconcile the remaining thread rows.
+    }
   }
 
-  // The unread thread pings of a channel or conversation (`ch` null), with their roots.
+  // Thread lookups need only plain metadata, even on sealed rows.
   async threadPings(room: string, ch: string | null) {
-    const { list, readSeq } = await this.rows()
+    const { list, readSeq } = await storedPings(this.deps.store)
     return list.flatMap(p =>
       p.room === room && p.ch === ch && p.thread && pingUnread(p, readSeq)
         ? [{ id: p.id, thread: p.thread }]
@@ -214,36 +177,61 @@ export class PingLog {
     )
   }
 
-  // The unread pings of a thread, to mark when it is read.
   async ofThread(room: string, ch: string | null, root: string) {
-    const { list, readSeq } = await this.rows()
-    return list
-      .filter(p => p.room === room && p.ch === ch && p.thread === root && pingUnread(p, readSeq))
-      .map(p => p.id)
+    const rows = await this.threadPings(room, ch)
+    return rows.filter(p => p.thread === root).map(p => p.id)
   }
 
-  // Marks pings read: each unread one is noted as seen, and once that is stored, taken off its
-  // counter. Returns how many were marked.
-  async mark(ids: readonly string[]) {
-    if (!ids.length) return 0
-    void this.flush()
+  // Opening a box can itself need a database read for an old key. Resolve the immutable event
+  // IDs before taking the write lock. Re-read seen flags and read positions under that lock.
+  async markOrThrow(ids: readonly string[]) {
+    if (!ids.length || this.stopped) return 0
+    const { store } = this.deps
     const want = new Set(ids)
-    let cut: PingRow[] = []
-    const ok = await this.write((list, readSeq) => {
-      cut = list.filter(p => want.has(p.id) && pingUnread(p, readSeq))
-      return cut.length ? markSeen(list, new Set(cut.map(p => p.id))) : list
-    }, true)
-    if (!ok) return 0
-    const counted = (await openPings(this.deps.store.sealing, cut)).filter(p => !p.uncounted)
-    for (const [key, n] of byThreadCounter(counted)) {
-      const [place, thread] = key.split('#')
-      const i = place.indexOf('/')
-      await (
-        i < 0
-          ? this.deps.dms.unping(place, n, thread ?? null)
-          : this.deps.servers.unping(place.slice(0, i), place.slice(i + 1), n, thread ?? null)
-      ).catch(() => {})
+    const rows = parseLog(await store.meta<unknown>(PING_LOG)).filter(p => want.has(p.id) && !p.seen)
+    const opened = new Map((await openPings(store.sealing, rows)).map(p => [p.id, p]))
+    if (!opened.size || this.stopped) return 0
+    const updated = new Map<string, RoomRecord>()
+    const marked = await writeInbox(store, async tx => {
+      const meta = tx.objectStore('meta')
+      const rooms = tx.objectStore('rooms')
+      const list = parseLog(await meta.get(PING_LOG))
+      const records = new Map<string, RoomRecord>()
+      for (const id of new Set([...opened.values()].map(p => p.room))) {
+        const current = await rooms.get(id)
+        if (current) records.set(id, current)
+      }
+      const readSeq = readSeqs([...records.values()])
+      const seen = new Set<string>()
+      for (const row of list) {
+        const p = opened.get(row.id)
+        if (!p || p.room !== row.room || p.ch !== row.ch || p.thread !== row.thread ||
+            p.actor !== row.actor || p.seq !== row.seq || !pingUnread(row, readSeq)) continue
+        const room = updated.get(p.room) ?? records.get(p.room)
+        if (!room || (p.ch === null ? room.kind !== 'dm' || room.peer !== p.actor : room.kind !== 'server'))
+          continue
+        seen.add(p.id)
+        if (p.uncounted) continue
+        const next = p.ch === null
+          ? lessDmPings(room, 1, p.thread ?? null)
+          : lessChannelPings(room, p.ch, 1, p.thread ?? null)
+        if (next) updated.set(room.id, next)
+      }
+      if (!seen.size) return 0
+      for (const room of updated.values()) await rooms.put(room)
+      await meta.put(logValue(markSeen(list, seen)), PING_LOG)
+      return seen.size
+    })
+    if (marked && !this.stopped) {
+      for (const room of updated.values())
+        (room.kind === 'server' ? this.deps.servers : this.deps.dms).pingCountsChanged(room)
+      this.committed()
     }
-    return cut.length
+    return marked
+  }
+
+  // Background read reconciliation can try again after a storage failure.
+  mark(ids: readonly string[]) {
+    return this.markOrThrow(ids).catch(() => 0)
   }
 }

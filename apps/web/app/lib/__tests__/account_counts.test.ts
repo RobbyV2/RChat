@@ -5,7 +5,6 @@ import 'fake-indexeddb/auto'
 import { startAccountCounts, pollAccountCounts, totalInboxCount } from '../client/account_counts'
 import { listedStore } from '../p2p/inbox_source'
 import { setSuppress } from '../notify'
-import { countedInRoom } from '../p2p/group_mentions'
 import { p2pKey } from '../p2p/app/store'
 import { accountStorage, peerStorage } from '../client/keys'
 import { PingLog } from '../p2p/ping_log'
@@ -318,7 +317,6 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     store: bob.store,
     dms: bob.dms,
     servers: bob.servers,
-    now: () => clock.now(),
     onWrite: () => data.postMessage({ inbox: true }),
   })
   const stop = startAccountCounts(a)
@@ -327,22 +325,12 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     const ch = general(alice, room)
     await joinWithCode(clock, alice, room, bob)
     bob.servers.onArrive(x => {
-      if (x.ping || x.groups)
-        log.note(
-          x.room,
-          x.ch,
-          x.ping ?? 'role',
-          x.rec,
-          x.thread,
-          x.groups,
-          !countedInRoom(x.groups)
-        )
+      if (x.ping || x.groups) log.committed()
     })
     bob.servers.onChange(room => data.postMessage({ room }))
     const mention = async () => {
       await alice.servers.send(room, { ch, body: 'hey @Bob' })
       await pump(clock, () => bob.servers.view(room)?.chans[ch]?.pings === 1, 'mention arrival')
-      await log.flush()
     }
     await mention()
     peer.writeOn('bob', true)

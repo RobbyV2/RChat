@@ -719,19 +719,7 @@ export interface LostRoom extends Disowned {
 // A row that shows in place of a message without its content.
 export const placeholder = (r: EventRecord) => systemRow(r, r.sender)
 
-// A channel's counters with `n` pings taken off (of `thread`'s, when given).
-export const lessPings = (old: ChanCounts, n: number, thread: string | null): ChanCounts => {
-  const next: ChanCounts = { ...old, pings: Math.max(0, old.pings - n) }
-  if (thread && old.threads?.[thread]) {
-    const threads = { ...old.threads }
-    const left = threads[thread] - n
-    if (left > 0) threads[thread] = left
-    else delete threads[thread]
-    if (Object.keys(threads).length) next.threads = threads
-    else delete next.threads
-  }
-  return next
-}
+export { lessPings } from '../inbox'
 
 export type ChannelPatch = {
   name?: string

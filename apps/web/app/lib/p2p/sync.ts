@@ -123,8 +123,8 @@ export interface SyncDeps {
   stateWanted?: (room: string) => string[]
   // A peer sent its heads (servers: moderation waits for a fresh exchange).
   onHeads?: (link: Link) => void
-  // Events stored from a peer (new ones only).
-  onStored: (room: string, from: string, added: Inserted[]) => void
+  // Called after the batch lock is released, before acknowledging new events.
+  onStored: (room: string, from: string, added: Inserted[]) => void | Promise<void>
   onDelivered: (room: string, ids: string[]) => void
   // `thread`: typing in the thread of that root.
   onTyping: (room: string, ik: string, on: boolean, thread?: string | null) => void
@@ -1148,6 +1148,15 @@ export class Sync {
       await batch?.done().catch(() => {})
     }
     if (added.length && !quota) this.deps.onQuota?.(false)
+    if (added.length) {
+      // Room display admission and its counters can still be in flight after event storage.
+      // A sender may leave immediately on delivery. Finish that work before sending the ack.
+      try {
+        await this.deps.onStored(link.room, link.ik, added)
+      } catch {
+        // Observer failure cannot undo an already committed event.
+      }
+    }
     const max = this.limits.acksMax
     // Also when storing them closed the link (a leave): the sender learns we have them.
     for (let i = 0; i < acks.length; i += max)
@@ -1164,7 +1173,6 @@ export class Sync {
     }
     if (added.length) {
       link.session.useful()
-      this.deps.onStored(link.room, link.ik, added)
       this.announce(link.room)
     }
     return added.length

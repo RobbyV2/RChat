@@ -1,7 +1,7 @@
 import { DM_PLACE, type InboxEntry, type InboxPlace, type InboxView } from '../inbox'
 import type { GroupKind, InboxFilter } from '../types'
 import { addressedGroups, readGroups, type PeerGroups } from './group_mentions'
-import type { RoomRecord } from './db'
+import type { ChanCounts, RoomRecord } from './db'
 import type { Membership } from './state'
 import { LOCAL, RANGES, type Local } from './limits'
 
@@ -54,7 +54,7 @@ export const isSealedPing = (p: PingRow): p is SealedPing => 'box' in p
 export type PingWhat = Pick<PingRec, 'kind' | 'emoji' | 'groups' | 'uncounted'>
 
 export const PING_LOG = 'inbox'
-// limits.ts `inbox`: pings kept and for how long, the page, and how soon counts and writes follow.
+// limits.ts `inbox`: pings kept and for how long, the page, and how soon counts and reader tabs follow.
 export type InboxLimits = Local['inbox']
 export const P2P_INBOX = 'p2p'
 export const peerInboxId = (local: string) => `${P2P_INBOX}:${encodeURIComponent(local)}`
@@ -90,6 +90,9 @@ const recOf = (x: unknown): PingRow | null => {
   const at = num(o.at ?? o.ts)
   const seq = num(o.seq)
   if (!id || !room || !actor || at === null || seq === null) return null
+  // An invalid channel or thread must not silently retarget a record to a DM or main chat.
+  if ((o.ch != null && !text(o.ch)) || (o.thread != null && !text(o.thread)) ||
+      (o.target != null && !text(o.target))) return null
   const base: PingBase = {
     id,
     room,
@@ -153,6 +156,43 @@ export const addPings = <T extends PingBase>(
 
 export const markSeen = <T extends PingBase>(list: T[], ids: ReadonlySet<string>): T[] =>
   list.map(p => (ids.has(p.id) && !p.seen ? { ...p, seen: true } : p))
+
+// Per-thread counts with `root` at `n` (dropped at 0).
+export const withCount = (threads: Record<string, number>, root: string, n: number) => {
+  const out = { ...threads }
+  if (n > 0) out[root] = n
+  else delete out[root]
+  return out
+}
+
+// A channel's counters with `n` pings taken off (of `thread`'s, when given).
+export const lessPings = (old: ChanCounts, n: number, thread: string | null): ChanCounts => {
+  const next: ChanCounts = { ...old, pings: Math.max(0, old.pings - n) }
+  if (thread && old.threads?.[thread]) {
+    const threads = { ...old.threads }
+    const left = threads[thread] - n
+    if (left > 0) threads[thread] = left
+    else delete threads[thread]
+    if (Object.keys(threads).length) next.threads = threads
+    else delete next.threads
+  }
+  return next
+}
+
+// A DM's thread pings are separate from its main counter.
+export const lessDmPings = (room: RoomRecord, n: number, thread: string | null) => {
+  if (!thread) return room.pings ? { ...room, pings: Math.max(0, room.pings - n) } : null
+  const count = room.threads?.[thread]
+  return count && room.threads
+    ? { ...room, threads: withCount(room.threads, thread, count - n) }
+    : null
+}
+
+export const lessChannelPings = (room: RoomRecord, ch: string, n: number, thread: string | null) => {
+  const old = room.chans?.[ch]
+  if (!old?.pings || (thread && !old.threads?.[thread])) return null
+  return { ...room, chans: { ...room.chans, [ch]: lessPings(old, n, thread) } }
+}
 
 // The counter a ping sits in: its conversation, or `{room}/{channel}`.
 export const counterKey = (p: Pick<PingBase, 'room' | 'ch'>) =>

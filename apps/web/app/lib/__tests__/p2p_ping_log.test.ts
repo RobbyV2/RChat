@@ -20,12 +20,11 @@ const friends = async (a: Member, b: Member) => {
   return room
 }
 
-const logOf = (m: Member, clock: ManualClock) => {
+const logOf = (m: Member) => {
   const log = new PingLog({
     store: m.store,
     dms: m.dms,
     servers: m.servers,
-    now: () => clock.now(),
   })
   return { log }
 }
@@ -47,7 +46,7 @@ describe('the P2P ping log against real conversations', () => {
     await eventually(() => arrived.length === 3, 'arrivals')
 
     const list = await stored(b)
-    const { log } = logOf(b, clock)
+    const { log } = logOf(b)
     expect(list.map(p => p.id).sort()).toEqual(arrived.map(r => r.id).sort())
     for (const p of list) {
       const rec = arrived.find(r => r.id === p.id)!
@@ -67,7 +66,7 @@ describe('the P2P ping log against real conversations', () => {
     // A failed write cuts no counter.
     const realTx = b.store.db.transaction.bind(b.store.db)
     b.store.db.transaction = ((...args: Parameters<typeof realTx>) => {
-      if (args[0] === 'meta') throw new Error('refused')
+      if (args[1] === 'readwrite') throw new Error('refused')
       return realTx(...args)
     }) as typeof realTx
     expect(await log.mark([arrived[1].id])).toBe(0)
@@ -92,7 +91,7 @@ describe('the P2P ping log against real conversations', () => {
     b.dms.onArrive(x => x.ping && arrived.push(x.rec))
     await a.dms.send(await a.dms.room(room), { body: 'hi @Bob' })
     await eventually(() => arrived.length === 1, 'arrival')
-    const { log } = logOf(b, clock)
+    const { log } = logOf(b)
     // Sent while we were offline: an hour old by the sender's clock, arriving now.
     const late = { ...arrived[0], effTs: arrived[0].receivedAt - 3_600_000 }
     expect(pingOf(room, null, 'mention', late).at).toBe(arrived[0].receivedAt)
@@ -105,6 +104,36 @@ describe('the P2P ping log against real conversations', () => {
     await a.dms.redact(await a.dms.room(room), late.id)
     await eventually(async () => !(await pingAlive(b.store, list[0])), 'deleted here')
     expect(await pingText(b.store, list[0])).toBe(null)
+  })
+
+  test('concurrent readers can take each ping off its counter only once', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await friends(a, b)
+    const first = await a.dms.send(await a.dms.room(room), { body: 'hey @Bob' })
+    await a.dms.send(await a.dms.room(room), { body: 'again @Bob' })
+    await eventually(async () => (await b.store.room(room))?.pings === 2, 'both mentions arrived')
+    const { log } = logOf(b)
+    const counts = await Promise.all([log.mark([first]), log.mark([first])])
+    expect(counts.sort()).toEqual([0, 1])
+    expect((await b.store.room(room))?.pings).toBe(1)
+  })
+
+  test('an expired message is hidden while its scheduled deletion is still pending', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await friends(a, b)
+    await a.dms.send(await a.dms.room(room), { body: 'hello @Bob', exp: 300 })
+    await eventually(async () => (await stored(b)).length === 1, 'timed mention arrived')
+    const [row] = await stored(b)
+    expect(await pingAlive(b.store, row, clock.now)).toBe(true)
+    const later = () => clock.now() + 300_001
+    expect(await pingAlive(b.store, row, later)).toBe(false)
+    expect(await pingText(b.store, row, later)).toBeNull()
   })
 
   test('a failed inbox seal leaves the room counter unchanged', async () => {
@@ -138,7 +167,7 @@ describe('the P2P ping log against real conversations', () => {
     const room = await a.servers.create('Pings')
     const ch = general(a, room)
     await joinWithCode(clock, a, room, b)
-    const { log } = logOf(b, clock)
+    const { log } = logOf(b)
     await a.servers.send(room, { ch, body: 'hey @Bob' })
     await a.servers.send(room, { ch, body: 'again @Bob' })
     await pump(clock, () => b.servers.view(room)?.chans[ch]?.pings === 2, 'b pinged')

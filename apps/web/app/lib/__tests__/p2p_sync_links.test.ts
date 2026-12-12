@@ -107,3 +107,32 @@ test('an ack on an open link counts for our pushes when the peer may not talk ab
   expect(await t.to(E1)).toEqual(['peer'])
   await t.done()
 })
+
+test('delivery waits for admitted arrivals, and an observer failure cannot lose the ack', async () => {
+  const order: string[] = []
+  let finish!: () => void
+  const writing = new Promise<void>(resolve => { finish = resolve })
+  const peer = session('peer')
+  peer.s.useful = () => {}
+  peer.s.send = async message => { if (message.t === 'ack') order.push('ack') }
+  const s = sync(() => {}, {
+    allowed: () => true,
+    check: async () => ({ ok: true, id: E1, wire: { ev: { prev: [] } } as never, revoked: false }),
+    insert: async () => ({ status: 'new', rec: { id: E1 } }) as never,
+    onStored: async () => {
+      order.push('arrived')
+      await writing
+      order.push('committed')
+      throw new Error('observer stopped')
+    },
+  })
+  s.attach(peer.s)
+  s.link(peer.s, 'room')
+  peer.handlers.get('push')!({ t: 'push', room: 'room', ev: { id: E1 } })
+  await flush()
+  expect(order).toEqual(['arrived'])
+  finish()
+  await flush()
+  expect(order).toEqual(['arrived', 'committed', 'ack'])
+  s.unlink(peer.s, 'room')
+})

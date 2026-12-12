@@ -1,3 +1,4 @@
+import { lessChannelPings } from '../inbox'
 import { prevField, shownPreviews, type SenderPreview } from '../sender_previews'
 import { peerPoll, preparePoll, checkPollAction, effectBody, type PollAction } from '../polls'
 import type { PollReq } from '../../api/gen'
@@ -593,11 +594,7 @@ export async function unping(
   n: number,
   thread: string | null = null
 ) {
-  await cx.updateRoom(room, cur => {
-    const old = cur.chans?.[ch]
-    if (!old?.pings) return null
-    return { ...cur, chans: { ...cur.chans, [ch]: lessPings(old, n, thread) } }
-  })
+  await cx.updateRoom(room, cur => lessChannelPings(cur, ch, n, thread))
   cx.changed(room)
 }
 

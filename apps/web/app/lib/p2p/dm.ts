@@ -1,3 +1,4 @@
+import { lessDmPings, withCount } from './inbox'
 import { sha256 } from '../crypto/hash'
 import { time } from '../platform/time'
 import {
@@ -1368,7 +1369,7 @@ export class Dms {
         peer: rec.peer,
         lim: this.dag,
         own: true,
-      })
+      }, this.local.inbox)
       if (res.status === 'new')
         await this.db.put('outbox', { id, room, created: now, deliveredTo: [] })
     } catch (e) {
@@ -1821,16 +1822,12 @@ export class Dms {
   // Pings marked read one by one (the inbox): off the counter (a thread's, for pings on its
   // replies), the read position stays.
   async unping(room: string, n: number, thread: string | null = null) {
-    await this.deps.store.updateRoom(room, cur => {
-      if (!cur) return null
-      if (thread === null)
-        return cur.pings > 0 ? { ...cur, pings: Math.max(0, cur.pings - n) } : null
-      const left = (cur.threads?.[thread] ?? 0) - n
-      return cur.threads?.[thread]
-        ? { ...cur, threads: withCount(cur.threads, thread, left) }
-        : null
-    })
+    await this.deps.store.updateRoom(room, cur => cur ? lessDmPings(cur, n, thread) : null)
     this.changed(room)
+  }
+
+  pingCountsChanged(room: RoomRecord) {
+    this.changed(room.id)
   }
 
   // A thread read at the bottom: its pings come off.
@@ -1898,14 +1895,6 @@ export class Dms {
 }
 
 const typingScope = (room: string, thread: string | null) => (thread ? `${room}#${thread}` : room)
-
-// Per-thread counts with `root` at `n` (dropped at 0).
-const withCount = (threads: Record<string, number>, root: string, n: number) => {
-  const out = { ...threads }
-  if (n > 0) out[root] = n
-  else delete out[root]
-  return out
-}
 
 // Thread counters less `drop` (the same object when nothing changes).
 const lessThreads = (

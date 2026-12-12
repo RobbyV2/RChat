@@ -22,7 +22,6 @@ export function createInboxPart(
   // ----- Inbox -----
 
   const pingLogged = () => {
-    state.data?.postMessage({ inbox: true })
     useP2p.setState(st => ({ pingLog: st.pingLog + 1 }))
   }
 
@@ -57,7 +56,7 @@ export function createInboxPart(
         if (useP2p.getState().enabled) p2pHost.toast(parts.calls.ELSEWHERE_TEXT)
         return
       }
-      await state.pingLog.mark(ids)
+      await state.pingLog.markOrThrow(ids)
     },
   }
 

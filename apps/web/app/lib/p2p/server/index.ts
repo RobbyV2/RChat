@@ -269,7 +269,7 @@ export class Servers {
       stateWanted: room => this.wanted(room),
       checkpoints: checkpoints.serving(ctx(this)),
       onHeads: link => this.heard(link),
-      onStored: (room, _from, added) => void this.stored(room, added).catch(() => {}),
+      onStored: (room, _from, added) => this.stored(room, added),
       onDelivered: room => {
         this.changed(room)
         for (const fn of [...this.deliveredFns]) fn()
@@ -2472,6 +2472,13 @@ export class Servers {
 
   markThread(room: string, ch: string, root: string) {
     return messages.markThread(ctx(this), room, ch, root)
+  }
+
+  pingCountsChanged(room: RoomRecord) {
+    const current = this.rooms.get(room.id)
+    if (!current) return
+    this.rooms.set(room.id, { ...current, chans: room.chans })
+    this.changed(room.id)
   }
 
   unping(room: string, ch: string, n: number, thread: string | null = null) {

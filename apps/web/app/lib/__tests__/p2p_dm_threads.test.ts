@@ -202,13 +202,11 @@ describe('conversation threads', () => {
     const log = new PingLog({
       store: a.store,
       dms: a.dms,
-      servers: { unping: async () => {} },
-      now: clock.now,
+      servers: { pingCountsChanged: () => {} },
     })
     const arrivals: (string | null)[] = []
     a.dms.onArrive(x => {
       arrivals.push(x.thread)
-      if (x.ping) log.note(x.room, null, x.ping, x.rec, x.thread)
     })
     const root = await a.dms.send(await a.dms.room(room), { body: 'root' })
     await eventually(async () => (await main(b, a, room)).length === 1, 'root at Bob')
@@ -343,10 +341,8 @@ describe('conversation threads', () => {
     const log = new PingLog({
       store: a.store,
       dms: a.dms,
-      servers: { unping: async () => {} },
-      now: clock.now,
+      servers: { pingCountsChanged: () => {} },
     })
-    a.dms.onArrive(x => x.ping && log.note(x.room, null, x.ping, x.rec, x.thread))
     const root = await a.dms.send(await a.dms.room(room), { body: 'root' })
     const other = await a.dms.send(await a.dms.room(room), { body: 'other root' })
     await eventually(async () => (await main(b, a, room)).length === 2, 'roots at Bob')

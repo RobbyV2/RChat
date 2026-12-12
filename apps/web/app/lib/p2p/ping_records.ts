@@ -1,4 +1,5 @@
-import type { EventRecord, P2pStore, RoomRecord } from './db'
+import type { IDBPTransaction } from 'idb'
+import type { EventRecord, P2pSchema, P2pStore, RoomRecord } from './db'
 import type { PeerGroups } from './group_mentions'
 import { during, type Sealing } from './sealed_db'
 import {
@@ -57,6 +58,7 @@ export const sealPings = async (
       emoji,
       ...(groups ? { groups, uncounted: uncounted === true } : {}),
     })
+    if (!box && sealing.on(p.room)) throw new Error('Could not seal inbox record')
     out.push(box ? { ...base, box } : p)
   }
   return out
@@ -82,26 +84,18 @@ export async function appendPings(
   await meta.put(logValue(addPings<PingRow>(old, rows, now, limits)), PING_LOG)
 }
 
-export async function countWithPings(
+// The same serialized transaction protects arrival and read operations. A failed seal or
+// counter write must also roll back any changes already made to the other store.
+export async function writeInbox<T>(
   store: P2pStore,
-  room: string,
-  count: (current: RoomRecord) => RoomRecord | null,
-  pings: PingRec[],
-  now: number,
-  limits: InboxLimits
+  update: (tx: IDBPTransaction<P2pSchema, ('rooms' | 'meta')[], 'readwrite'>) => Promise<T>
 ) {
-  if (!pings.length) return store.updateRoom(room, cur => cur ? count(cur) : null)
   const tx = store.db.transaction(['rooms', 'meta'], 'readwrite')
+  tx.done.catch(() => {})
   try {
-    const rooms = tx.objectStore('rooms')
-    const current = await rooms.get(room)
-    const next = current && count(current)
-    if (next) {
-      await rooms.put(next)
-      await appendPings(tx.objectStore('meta'), store.sealing, pings, now, limits)
-    }
+    const value = await update(tx)
     await tx.done
-    return next ?? current
+    return value
   } catch (error) {
     try {
       tx.abort()
@@ -111,4 +105,25 @@ export async function countWithPings(
     await tx.done.catch(() => {})
     throw error
   }
+}
+
+export async function countWithPings(
+  store: P2pStore,
+  room: string,
+  count: (current: RoomRecord) => RoomRecord | null,
+  pings: PingRec[],
+  now: number,
+  limits: InboxLimits
+) {
+  if (!pings.length) return store.updateRoom(room, cur => cur ? count(cur) : null)
+  return writeInbox(store, async tx => {
+    const rooms = tx.objectStore('rooms')
+    const current = await rooms.get(room)
+    const next = current && count(current)
+    if (next) {
+      await rooms.put(next)
+      await appendPings(tx.objectStore('meta'), store.sealing, pings, now, limits)
+    }
+    return next ?? current
+  })
 }

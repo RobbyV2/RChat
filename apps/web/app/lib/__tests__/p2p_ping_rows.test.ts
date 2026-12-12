@@ -55,6 +55,8 @@ describe('stored ping rows', () => {
       { ...sealed, id: 'e3', box: 'not bytes' },
       { ...ping, id: 'e4', kind: 'shout' },
       { ...sealed, id: 'e5', at: -1 },
+      { ...ping, id: 'e7', ch: '/'.repeat(2048) },
+      { ...ping, id: 'e8', thread: 3 },
       { ...ping, id: 'e6', emoji: 'x'.repeat(65) },
     ]
     expect(parseLog({ v: 1, list }).map(p => [p.id, 'emoji' in p ? p.emoji : 'box'])).toEqual([
@@ -97,8 +99,8 @@ describe('stored ping rows', () => {
     } as unknown as P2pStore
     const log = new PingLog({
       store,
-      dms: { unping: async () => {} },
-      servers: { unping: async () => {} },
+      dms: { pingCountsChanged: () => {} },
+      servers: { pingCountsChanged: () => {} },
     })
     expect(await log.threadPings('r', 'c')).toEqual([{ id: 'e7', thread: 't' }])
     expect(await log.ofThread('r', 'c', 't')).toEqual(['e7'])
