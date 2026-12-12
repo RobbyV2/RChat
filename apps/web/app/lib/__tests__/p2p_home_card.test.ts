@@ -11,7 +11,7 @@ import {
   type CardInput,
 } from '../p2p/home_card'
 import type { Contact } from '../p2p/contacts'
-import { UNREACHABLE, UNREACHABLE_TEXT, UNSUPPORTED, UNSUPPORTED_TEXT } from '../p2p/node'
+import { ADDRESS_HIDDEN, UNREACHABLE, UNREACHABLE_TEXT, UNSUPPORTED, webRtcHelp } from '../p2p/node'
 
 const contact = (ik: string, over: Partial<Contact> = {}): Contact =>
   ({
@@ -121,7 +121,11 @@ describe('the Peer-to-peer card on Home', () => {
       return [state, status, note]
     }
     expect(shown({ status: 'unreachable' })).toEqual(['unreachable', UNREACHABLE, UNREACHABLE_TEXT])
-    expect(shown({ status: 'unsupported' })).toEqual(['unsupported', UNSUPPORTED, UNSUPPORTED_TEXT])
+    expect(shown({ status: 'unsupported' })).toEqual(['unsupported', UNSUPPORTED, webRtcHelp(false)])
+    expect(webRtcHelp(false)).not.toMatch(/Firefox|Chrome|Safari|Edge|about:config/i)
+    expect(homeCard(input({ status: 'unsupported' }), true).note).toBe(webRtcHelp(true))
+    expect(webRtcHelp(true)).toContain('Restart the app')
+    expect([webRtcHelp(true), ADDRESS_HIDDEN].join(' ')).not.toMatch(/browser|extension/i)
     expect(shown({ status: 'online' })).toEqual(['online', 'Online', null])
     expect(shown({ status: 'connecting' })).toEqual(['connecting', 'Connecting…', null])
     expect(shown({ status: 'unreachable', paused: true })).toEqual(['paused', 'Paused', null])

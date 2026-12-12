@@ -6587,6 +6587,7 @@ dependencies = [
 name = "rchat-desktop"
 version = "0.3.0"
 dependencies = [
+ "gtk",
  "objc2",
  "rchat-desktop-core",
  "serde",
@@ -6607,6 +6608,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tray-icon",
  "url",
+ "webkit2gtk",
  "zbus",
 ]
 

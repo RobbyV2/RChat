@@ -1,5 +1,7 @@
 mod files;
 mod links;
+#[cfg(target_os = "linux")]
+mod linux_media;
 #[cfg(all(desktop, feature = "server"))]
 mod server;
 #[cfg(desktop)]
@@ -762,7 +764,9 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         Some(js) => builder.initialization_script(js),
         None => builder,
     };
-    builder
+    #[cfg(target_os = "linux")]
+    let media_origin = dev.clone();
+    let window = builder
         .on_navigation(move |url| {
             #[cfg(feature = "smoke")]
             if smoke::verdict(&nav_app, url) {
@@ -789,7 +793,10 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             open_outside(&new_app, &url);
             NewWindowResponse::Deny
         })
-        .build()
+        .build()?;
+    #[cfg(target_os = "linux")]
+    window.with_webview(move |view| linux_media::configure(&view.inner(), media_origin))?;
+    Ok(window)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

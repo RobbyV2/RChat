@@ -4,7 +4,7 @@ import {
   UNREACHABLE,
   UNREACHABLE_TEXT,
   UNSUPPORTED,
-  UNSUPPORTED_TEXT,
+  webRtcHelp,
   type Presence,
   type Status,
 } from './node'
@@ -93,18 +93,13 @@ export const startFailure = ({
 }: Pick<CardInput, 'enabled' | 'loading' | 'elsewhere' | 'status' | 'error'>): string | null =>
   enabled && !loading && !elsewhere && status === 'off' ? (error ?? null) : null
 
-const NOTE: Partial<Record<CardState, string>> = {
-  unreachable: UNREACHABLE_TEXT,
-  unsupported: UNSUPPORTED_TEXT,
-}
-
 const stateOf = ({ enabled, elsewhere, loading, status, paused }: CardInput): CardState => {
   if (!enabled) return 'off'
   if (elsewhere) return 'elsewhere'
   return loading ? 'starting' : nodeState(status, paused)
 }
 
-export const homeCard = (s: CardInput): HomeCard => {
+export const homeCard = (s: CardInput, app = false): HomeCard => {
   const state = stateOf(s)
   if (state === 'off')
     return {
@@ -129,7 +124,7 @@ export const homeCard = (s: CardInput): HomeCard => {
     requests: requests(s.contacts).length,
     invites: s.serverInvites,
     asks: s.coOwnerAsks + s.transferAsks,
-    note: NOTE[state] ?? failure,
+    note: state === 'unsupported' ? webRtcHelp(app) : state === 'unreachable' ? UNREACHABLE_TEXT : failure,
   }
 }
 

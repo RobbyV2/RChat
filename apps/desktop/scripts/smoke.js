@@ -86,6 +86,8 @@
   }
 
   const run = async () => {
+    if (typeof window.RTCPeerConnection !== 'function') throw new Error('WebRTC is unavailable')
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Media capture is unavailable')
     if (!sessionStorage.getItem(PHASE)) {
       await confirmLink()
       const dialog = await wait('instance link preview', () =>

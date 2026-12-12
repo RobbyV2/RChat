@@ -40,7 +40,8 @@ import {
   type Contact,
 } from '../../lib/p2p/contacts'
 import { fingerprint } from '../../lib/p2p/keys'
-import { ADDRESS_HIDDEN, UNREACHABLE_TEXT, UNSUPPORTED_TEXT } from '../../lib/p2p/node'
+import { ADDRESS_HIDDEN, UNREACHABLE_TEXT, webRtcHelp } from '../../lib/p2p/node'
+import { shellInfo } from '../../lib/platform/desktop'
 import { NOT_STARTED, startFailure, statusText } from '../../lib/p2p/home_card'
 import { addsContacts } from '../../lib/p2p/conversations'
 import { enterKey } from '../../lib/keys'
@@ -267,7 +268,7 @@ function UnreachableNoticeBody() {
 export function UnsupportedNotice() {
   return (
     <Surface role="status" data-p2p-unsupported pad="lg">
-      <p className="text-sm break-words text-on-surface">{UNSUPPORTED_TEXT}</p>
+      <p className="text-sm break-words text-on-surface">{webRtcHelp(shellInfo() !== null)}</p>
     </Surface>
   )
 }

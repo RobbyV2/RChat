@@ -147,10 +147,12 @@ export const squatted = (label: string) => `Someone is blocking your P2P address
 export const UNREACHABLE = "Can't reach the P2P server"
 export const UNREACHABLE_TEXT = `${UNREACHABLE}, so contacts can't reach you. Trying again in the background.`
 export const ADDRESS_HIDDEN =
-  'This browser hides its network address, so P2P contacts may not reach you. If an extension does this, like uBlock Origin with "Prevent WebRTC from leaking local IP addresses" on, turn that off in its settings, or add a relay in Settings.'
-export const UNSUPPORTED = 'WebRTC is off'
-export const UNSUPPORTED_TEXT =
-  'This browser has WebRTC turned off, and P2P needs it. Turn it on (in Firefox: media.peerconnection.enabled in about:config) or use another browser.'
+  'Your network address is hidden. If contacts can’t reach you, add a relay in Settings.'
+export const UNSUPPORTED = 'WebRTC unavailable'
+export const webRtcHelp = (app: boolean) =>
+  app
+    ? 'The app couldn’t start WebRTC for P2P. Restart the app and check for system updates.'
+    : 'P2P uses WebRTC. Check whether your browser settings or extensions block WebRTC, then reload.'
 export const OTHER_HOST = (host: string) =>
   `Contact uses ${host}. P2P across instances isn't supported.`
 

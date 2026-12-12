@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Use the camera for video calls and scanning QR codes.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Use the microphone for calls and voice messages.</string>
+</dict>
+</plist>
