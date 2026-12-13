@@ -1,7 +1,7 @@
 import { nameWithUsername } from './display_name'
 import { shortcodeOf, type Emoji, type EmojiPrefs } from './emoji'
 import { notAName } from './names'
-import { sharedRules } from './perms'
+import { loaded, sharedRules } from './perms'
 import type { Message, Reaction, ServerDetail, UserRef } from './types'
 import { emojiKey, sameEmoji } from './reaction_key'
 
@@ -65,10 +65,12 @@ export const reacted = (m: Message, emoji: string) =>
 
 // The stored form of a reaction, or null when `text` is not one emoji; the server and the P2P
 // rooms take only these.
-export const reactionKey = (text: string) => sharedRules().content_reaction_key(text) ?? null
+export const reactionKey = (text: string) =>
+  loaded() ? (sharedRules().content_reaction_key(text) ?? null) : null
 
 // Adding a new emoji past the per-message cap is refused on both sides.
 export const canAddEmoji = (m: Message, emoji: string) => {
+  if (!loaded()) return false
   const list = m.reactions ?? EMPTY
   return sharedRules().content_reaction_takes(
     list.length,
@@ -77,6 +79,7 @@ export const canAddEmoji = (m: Message, emoji: string) => {
 }
 
 export const reactionsFullFor = (list: readonly { key: string }[], emoji: string) =>
+  loaded() &&
   !sharedRules().content_reaction_takes(
     list.length,
     list.some(r => sameEmoji(r.key, emoji))
@@ -87,10 +90,12 @@ export const readOnly = (detail: ServerDetail | undefined, channelId: number | n
   channelId !== null && (detail?.read_only?.includes(channelId) ?? false)
 
 export const reactionsFull = (m: Message) =>
-  !sharedRules().content_reaction_takes(m.reactions?.length ?? 0, false)
+  loaded() && !sharedRules().content_reaction_takes(m.reactions?.length ?? 0, false)
 
 export const fullTitle = () =>
-  notAName(`This message has ${sharedRules().content_reactions_max()} reactions already`)
+  notAName(
+    `This message has ${loaded() ? sharedRules().content_reactions_max() : 20} reactions already`
+  )
 
 export const reactorKey = (messageId: number, emoji: string) => `${messageId}:${emojiKey(emoji)}`
 

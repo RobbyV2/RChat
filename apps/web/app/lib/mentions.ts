@@ -1,4 +1,4 @@
-import { sharedRules } from './perms'
+import { loaded, sharedRules } from './perms'
 import { arr, jsonOr, str } from './schema'
 
 export interface MentionPart {
@@ -17,7 +17,8 @@ const MENTION_MAX = 20
 const CANDIDATES_MAX = 400
 
 // `text` with code (fenced blocks and backtick spans) blanked out, one space per character.
-export const maskCode = (text: string): string => sharedRules().content_mask_code(text)
+export const maskCode = (text: string): string =>
+  loaded() ? sharedRules().content_mask_code(text) : text
 
 const mentionRe = (username: string) =>
   new RegExp(`(^|(?!${WORD})[\\s\\S])(@${escapeRe(username)})(?!${WORD})`, 'giu')
@@ -71,7 +72,9 @@ const candidateNames = arr(str())
 // after an `@` that does not follow a word character, every run up to a character that is not
 // followed by a word character. Code is skipped.
 export const mentionCandidates = (content: string, max = CANDIDATES_MAX): string[] =>
-  jsonOr(sharedRules().content_mention_candidates(content), candidateNames, []).slice(0, max)
+  loaded() && content.includes('@')
+    ? jsonOr(sharedRules().content_mention_candidates(content), candidateNames, []).slice(0, max)
+    : []
 
 // Names worth fetching member info for so pills can render: the first `perAt` candidates of
 // each of the first `ats` mentions. Rendering itself checks every candidate.

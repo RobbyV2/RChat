@@ -1,6 +1,6 @@
 import type { Message } from './types'
 import { overlapsSpoiler, spoilerSpans } from './spoilers'
-import { sharedRules } from './perms'
+import { loaded, sharedRules } from './perms'
 import { arr, jsonOr, obj, str } from './schema'
 
 const SECRET_PARAMS = new Set([
@@ -71,7 +71,9 @@ const EMPTY_LINKS: { shown: string[]; hidden: string[] } = { shown: [], hidden: 
 // The links of `content` as the server reads them for previews: scrubbed and distinct, those in
 // the open (`shown`, at most `max`) and those that only appear inside spoilers (`hidden`).
 const linksOf = (content: string, max: number) =>
-  jsonOr(sharedRules().content_preview_links(content, max), previewLinks, EMPTY_LINKS)
+  !loaded() || (!content.includes('http://') && !content.includes('https://'))
+    ? EMPTY_LINKS
+    : jsonOr(sharedRules().content_preview_links(content, max), previewLinks, EMPTY_LINKS)
 
 // Scrubbed links the server fetches previews for (at most `max`, like `MAX_URLS`).
 export const previewUrls = (content: string, max = 3) => linksOf(content, max).shown

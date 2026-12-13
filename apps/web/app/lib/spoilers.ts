@@ -1,6 +1,6 @@
 import { defineSetting, fieldCodec } from './settings'
 import { arr, bool, choice, int, jsonOr, obj } from './schema'
-import { sharedRules } from './perms'
+import { loaded, sharedRules } from './perms'
 // `||spoilers||` in message markdown. One reader for everything: the message view, every
 // preview (replies, forwards, link cards, search, toasts) and the server's link preview fetcher
 // read them with the shared rules (`crates/content`). Rules:
@@ -28,7 +28,9 @@ const spanRows = arr(obj({ start: int(), end: int(), closed: bool }))
 // Spoilers of `text`. `cut`: the text is an excerpt, so an unclosed `||` at the end hides the
 // rest (the spoiler went on past the cut). The reader is the shared one (`crates/content`).
 export const spoilerSpans = (text: string, cut = false): SpoilerSpan[] =>
-  text.includes('||') ? jsonOr(sharedRules().content_spoiler_spans(text, cut), spanRows, []) : []
+  loaded() && text.includes('||')
+    ? jsonOr(sharedRules().content_spoiler_spans(text, cut), spanRows, [])
+    : []
 
 // `text` split into spoiler and plain parts, markers removed.
 export const spoilerParts = (text: string, cut = false): SpoilerPart[] => {
