@@ -106,7 +106,7 @@ export interface P2pDocHost {
   readonly me: string
   readonly local: Pick<Local, 'display'>
   sumOf(room: string): Summary
-  docsOf(room: string): Promise<Docs>
+  readonly docs: { roomDocs(room: string): Promise<Docs> }
   postDoc(
     room: string,
     kind: 'onb' | 'auto',
@@ -162,7 +162,7 @@ const p2pState = (docs: Docs): OnboardingState => {
 export const p2pOnboarding = (host: P2pDocHost, room: string): OnboardingSource => {
   const load = async () => {
     await ready()
-    return p2pState(await host.docsOf(room))
+    return p2pState(await host.docs.roomDocs(room))
   }
   // Posts the parts of `config` that changed; `bump` raises the rules version even when the rules
   // read the same.
@@ -410,16 +410,20 @@ export const hostedAutomations = (api: HostedAutomationApi, server: string): Aut
 
 // What the P2P adapter needs of a device's P2P servers.
 export interface P2pAutomationHost extends P2pDocHost {
-  setAutomationsPaused(room: string, paused: boolean): Promise<unknown>
-  automationRunsOf(
-    room: string,
-    automation: string
-  ): { at: number; event: string; carried: { aid: string; carried: string }[] }[]
+  readonly emitter: {
+    setAutomationsPaused(room: string, paused: boolean): Promise<unknown>
+    setRoleMemory(room: string, on: boolean): Promise<unknown>
+  }
+  readonly runLog: {
+    runsOf(
+      room: string,
+      automation: string
+    ): { at: number; event: string; carried: { aid: string; carried: string }[] }[]
+  }
   tryDoc(room: string, body: unknown, event: AutoEvent): Promise<DryRun>
-  setRoleMemory(room: string, on: boolean): Promise<unknown>
-  postPanel(room: string, doc: string): Promise<unknown>
+  readonly presses: { postPanel(room: string, doc: string): Promise<unknown> }
   // Who turned role memory on, null while it is off.
-  memorySetter(room: string): Promise<string | null>
+  readonly memory: { memorySetter(room: string): Promise<string | null> }
 }
 
 const p2pRun = (
@@ -487,13 +491,13 @@ const freshId = () => b64u(randomBytes(12))
 export const p2pAutomations = (host: P2pAutomationHost, room: string): AutomationSource => {
   const held = async () => {
     await ready()
-    return (await host.docsOf(room)).autos
+    return (await host.docs.roomDocs(room)).autos
   }
   const list = async (): Promise<AutomationState> => ({
     paused: autoPaused(host.sumOf(room).autoState),
     version: null,
     automations: (await held()).map(p2pRow),
-    roleMemory: await host.memorySetter(room),
+    roleMemory: await host.memory.memorySetter(room),
   })
   const managed = () => {
     const s = host.sumOf(room)
@@ -558,16 +562,16 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
     paused: async () => autoPaused(host.sumOf(room).autoState),
     setPaused: async paused => {
       managed()
-      await host.setAutomationsPaused(room, paused)
+      await host.emitter.setAutomationsPaused(room, paused)
     },
-    runs: async id => host.automationRunsOf(room, id).map(p2pRun),
+    runs: async id => host.runLog.runsOf(room, id).map(p2pRun),
     setRoleMemory: async on => {
       managed()
-      await host.setRoleMemory(room, on)
+      await host.emitter.setRoleMemory(room, on)
     },
     postPanel: async id => {
       managed()
-      await host.postPanel(room, id)
+      await host.presses.postPanel(room, id)
     },
     tryIt: async (body, event) => {
       const s = managed()
@@ -629,35 +633,37 @@ export const hostedJoinSteps = (api: HostedJoinApi, server: string): JoinSteps =
 
 // What the P2P adapter needs of a device's P2P servers.
 export interface P2pJoinHost {
-  myAdmission(room: string): Promise<{
-    state: 'in' | 'pending' | 'held'
-    missing: Record<string, unknown>[]
-    rulesVersion: number | null
-    rulesDue: number | null
-    answers: Record<string, string[]>
-  }>
-  answerOnboarding(
-    room: string,
-    v: number | null,
-    answers: Record<string, string[]> | null
-  ): Promise<boolean>
+  readonly admission: {
+    myAdmission(room: string): Promise<{
+      state: 'in' | 'pending' | 'held'
+      missing: Record<string, unknown>[]
+      rulesVersion: number | null
+      rulesDue: number | null
+      answers: Record<string, string[]>
+    }>
+    answer(
+      room: string,
+      v: number | null,
+      answers: Record<string, string[]> | null
+    ): Promise<boolean>
+  }
 }
 
 export const p2pJoinSteps = (host: P2pJoinHost, room: string): JoinSteps => {
-  const mine = () => host.myAdmission(room)
+  const mine = () => host.admission.myAdmission(room)
   return {
     mine,
     agree: async version => {
-      await host.answerOnboarding(room, version, null)
+      await host.admission.answer(room, version, null)
       return mine()
     },
     answer: async answers => {
-      await host.answerOnboarding(room, null, answers)
+      await host.admission.answer(room, null, answers)
       return mine()
     },
     check: async () => {
       const now = await mine()
-      if (now.state === 'pending') await host.answerOnboarding(room, now.rulesVersion, null)
+      if (now.state === 'pending') await host.admission.answer(room, now.rulesVersion, null)
       return mine()
     },
   }
@@ -720,17 +726,19 @@ export const hostedWaiting = (api: HostedWaitingApi, server: string): WaitingLis
 })
 
 export interface P2pWaitingHost {
-  waitingList(room: string): Promise<
-    {
-      ik: string
-      state: 'pending' | 'held'
-      joinedAt: number | null
-      missing: string[]
-      answers: Record<string, string[]>
-    }[]
-  >
-  letIn(room: string, ik: string): Promise<void>
-  holdMember(room: string, ik: string, reason?: string): Promise<void>
+  readonly admission: {
+    waitingList(room: string): Promise<
+      {
+        ik: string
+        state: 'pending' | 'held'
+        joinedAt: number | null
+        missing: string[]
+        answers: Record<string, string[]>
+      }[]
+    >
+    letIn(room: string, ik: string): Promise<void>
+    holdMember(room: string, ik: string, reason?: string): Promise<void>
+  }
 }
 
 // On a P2P server a moderator's Let in always lets in: the role is all a device can give.
@@ -740,7 +748,7 @@ export const p2pWaiting = (
   nameOf: (ik: string) => string = ik => ik
 ): WaitingList => ({
   list: async () =>
-    (await host.waitingList(room)).map(({ ik, ...row }) => ({ id: ik, name: nameOf(ik), ...row })),
-  letIn: id => host.letIn(room, id),
-  hold: (id, reason) => host.holdMember(room, id, reason),
+    (await host.admission.waitingList(room)).map(({ ik, ...row }) => ({ id: ik, name: nameOf(ik), ...row })),
+  letIn: id => host.admission.letIn(room, id),
+  hold: (id, reason) => host.admission.holdMember(room, id, reason),
 })

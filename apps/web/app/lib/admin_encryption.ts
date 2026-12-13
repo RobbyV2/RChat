@@ -1,10 +1,15 @@
 // What the site administration page says about the site's encryption keys.
 
 import { jobOf, type PlacedJob } from './sealing'
-import type { AdminEncryption as AdminEncryptionAnswer } from './api/gen'
+import type {
+  AdminDataKey,
+  AdminEncryption as AdminEncryptionAnswer,
+  RotationView,
+  SecretsReset,
+} from './api/gen'
 import { formatStamp, type FormatOptions } from './timestamps'
 
-export type { AdminDataKey, RotationView, SecretsReset } from './api/gen'
+export type { AdminDataKey, RotationView, SecretsReset }
 
 // The newest jobs over stored messages, newest first, each with the place it runs over.
 export type AdminEncryption = Omit<AdminEncryptionAnswer, 'jobs'> & { jobs: PlacedJob[] }

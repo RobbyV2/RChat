@@ -4,7 +4,9 @@
 // The site's own level (`profile_visibility`).
 export type ProfileLevel = 'everyone' | 'public_servers' | 'shared'
 
-export type { ProfileChoices } from './api/gen'
+import type { ProfileChoices } from './api/gen'
+
+export type { ProfileChoices }
 
 // An account's own choice; `default` follows the site.
 export type ProfileChoice = 'default' | 'friends' | 'shared' | 'everyone'

@@ -18,7 +18,7 @@ import type { InstanceAuditEntry } from '../../lib/types'
 import { Chips, Sentinel } from '../ui'
 import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 // What the site admin and the server config changed, newest first. With a filter on, the list
 // stops loading by itself after a few pages without a match.

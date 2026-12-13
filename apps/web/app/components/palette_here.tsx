@@ -18,6 +18,7 @@ import { Button, IconButton, SwitchRow, TextField, TextArea } from './controls'
 import { Inset, Row, Stack } from './layout'
 import { InlinePlaceLink, PlaceLinkScope } from './place_links'
 import { CopyButton } from './share_code'
+import { fieldCls } from './ui'
 
 export function PaletteHere({ request }: { request: HereRequest }) {
   const account = useAccount()

@@ -1,5 +1,6 @@
 import type { Api, ApiClient } from './api'
 import type { ArgsOf, Op, ResultOf } from './api/ops'
+export { ops } from './api/gen'
 
 // Screens never hold the client of an instance: they name a request with `ask` and hand it to a
 // load (components/loaded.tsx) or to `sendTo`.
@@ -13,8 +14,14 @@ export interface Ask<T> {
 
 type Asks = {
   [
-    K in keyof Api as Api[K] extends (...args: never[]) => Promise<unknown> ? K : never
+    K in keyof Api as K extends 'call'
+      ? never
+      : Api[K] extends (...args: never[]) => Promise<unknown>
+        ? K
+        : never
   ]: Api[K] extends (...args: infer A) => Promise<infer R> ? (...args: A) => Ask<R> : never
+} & {
+  call: typeof operation
 }
 
 // Every request the client can make, by its name: `ask.listPasswords(server)`.

@@ -16,9 +16,11 @@ import type { JoinReply, RoomFact } from './link'
 // What the bridge needs of the P2P servers of its node.
 export interface RoomServers {
   readonly me: string
-  redeem: (code: string) => Promise<string>
-  leave: (room: string) => Promise<unknown>
-  forget: (room: string) => Promise<unknown>
+  readonly codes: { redeem: (code: string) => Promise<string> }
+  readonly roles: {
+    leave: (room: string) => Promise<unknown>
+    forget: (room: string) => Promise<unknown>
+  }
   myMembership: (room: string) => string | null
   sumOf: (room: string) => Summary
   serverRooms: () => RoomRecord[]
@@ -144,8 +146,8 @@ export class BridgeRooms {
   // Leaves a room and forgets what the node held of it.
   private async drop(room: string) {
     const { servers } = this.deps
-    if (servers.myMembership(room) === 'join') await servers.leave(room).catch(() => {})
-    await servers.forget(room).catch(() => {})
+    if (servers.myMembership(room) === 'join') await servers.roles.leave(room).catch(() => {})
+    await servers.roles.forget(room).catch(() => {})
     if (this.published.delete(room)) await this.save()
   }
 
@@ -288,7 +290,7 @@ export class BridgeRooms {
     this.joining.add(room)
     const since = clock.now()
     try {
-      await servers.redeem(code)
+      await servers.codes.redeem(code)
       if (!(await this.joined(room, since))) throw new Error('not let in')
       const sum = servers.sumOf(room)
       const issuer = sum.members[servers.me]?.code

@@ -1,6 +1,5 @@
 'use client'
 
-import { codeAreaCls } from './code_box'
 import { ask, asked, sendTo } from '../lib/asks'
 import { instanceName, accountLabel } from '../lib/names'
 import { Name } from './name'
@@ -78,7 +77,7 @@ import { SlowNote } from './passphrase_fields'
 import { useInstanceLabel } from './instance_badge'
 import { time } from '../lib/platform/time'
 import { exportPersonalNotes, noteBook } from '../lib/personal_notes'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 import { useAction } from './loaded'
 
 // A secret stays covered until pressed, so it never shows by accident: in streamer mode always,

@@ -67,11 +67,12 @@ export const postedUrl = (content: string, embedUrl: string) =>
   postedLinks(content).find(link => scrubUrl(link) === embedUrl) ?? embedUrl
 
 const previewLinks = obj({ shown: arr(str()), hidden: arr(str()) })
+const EMPTY_LINKS: { shown: string[]; hidden: string[] } = { shown: [], hidden: [] }
 
 // The links of `content` as the server reads them for previews: scrubbed and distinct, those in
 // the open (`shown`, at most `max`) and those that only appear inside spoilers (`hidden`).
 const linksOf = (content: string, max: number) =>
-  jsonOr(sharedRules().content_preview_links(content, max), previewLinks, { shown: [], hidden: [] })
+  jsonOr(sharedRules().content_preview_links(content, max), previewLinks, EMPTY_LINKS)
 
 // Scrubbed links the server fetches previews for (at most `max`, like `MAX_URLS`).
 export const previewUrls = (content: string, max = 3) => linksOf(content, max).shown

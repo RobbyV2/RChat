@@ -24,6 +24,7 @@ import { WidgetSettings } from '../widget_settings'
 import { SettingSwitch } from '../settings_fields'
 import { GuestChatSwitch, GuestVoiceSwitch } from '../guest_switches'
 import { FieldError, Note } from '../ui'
+import { useAction } from '../loaded'
 
 // Guests and frames of a P2P server: whether it is published on this site through the site's
 // bridge. Publishing alone opens nothing to guests.

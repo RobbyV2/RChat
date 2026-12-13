@@ -14,7 +14,7 @@ import { Button } from '../controls'
 import { Refreshed, useAccountSource } from '../loaded'
 import { Row, Stack, Surface } from '../layout'
 import { CloseButton, FieldError, TopDialog } from '../ui'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 type Provider = { id: string; name: string }
 export interface SignInList {

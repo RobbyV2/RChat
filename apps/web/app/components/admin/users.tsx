@@ -27,7 +27,7 @@ import {
   useRefreshWhen,
 } from '../loaded'
 import { time } from '../../lib/platform/time'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 function UserServers({ username }: { username: string }) {
   const openServer = useStore(s => s.openServer)

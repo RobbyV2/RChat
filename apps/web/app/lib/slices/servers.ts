@@ -1362,7 +1362,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         const patch = { disappear_seconds: seconds }
         let saved
         if (kind === 'channel') {
-          const channel = await live(api.updateChannel(id, patch))
+          const channel = await live(api.call(ops.update_channel, { path: { id }, body: patch }))
           onChannelChange({ type: 'channel_updated', server, channel })
           saved = channel.disappear_seconds
         } else {

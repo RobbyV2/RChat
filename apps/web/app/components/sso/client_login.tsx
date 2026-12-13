@@ -100,7 +100,7 @@ export function ClientLogin({
           )
           return
         }
-        setReason(result.reason)
+        setReason(result.reason === 'taken' ? 'taken' : 'invalid')
         setName(username ?? result.suggestion ?? '')
         return
       }

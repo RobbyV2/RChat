@@ -70,7 +70,7 @@ import { Chips, Dialog, FieldError, fieldCls, sectionCls, DialogActions } from '
 import { time } from '../lib/platform/time'
 import { copyText } from '../lib/clipboard'
 import { useCopied } from '../lib/use_copied'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 import { useAction } from './loaded'
 
 const UNTITLED = 'Untitled password'

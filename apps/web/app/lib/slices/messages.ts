@@ -1807,8 +1807,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
                 id,
                 await cleanOf(head.pending.file),
                 p2pExpiry(head.p2pExpiresIn),
-                opts.p2p.sha256,
-                head.pending.relay ?? relayBook.prefs.choice
+                opts.p2p.sha256 ?? undefined,
+                head.pending.relay ?? relayBook.prefs.choice ?? undefined
               )
               if (mine !== draining) throw new Ended('The session ended')
               real = await head.send({ ...opts, p2p: { ...opts.p2p, p2p_id: id } })

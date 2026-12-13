@@ -53,7 +53,7 @@ export function StorageSettings({
   progress?: string | null
 }) {
   const [asking, setAsking] = useState<'on' | 'earlier' | null>(null)
-  const { busy, error, fail: setError, run: runAction } = useAction()
+  const { busy, error, run: runAction } = useAction()
   const reason = sealReasonText(state, place)
   const turn = (on: boolean) => {
     return runAction(() => onSwitch(on))

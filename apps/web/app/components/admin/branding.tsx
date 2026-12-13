@@ -36,7 +36,7 @@ import { Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
 import { useApplyConfig, useControl } from './config_state'
 import { type Said } from '../../lib/names'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 import { useAction } from '../loaded'
 
 type TextRow = Extract<BrandRow, { kind: 'text' }>

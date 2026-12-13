@@ -92,7 +92,7 @@ export type VisitPush =
 
 export interface VisitServers {
   readonly me: string
-  view: (room: string) => ServerView | null
+  readonly views: { view: (room: string) => ServerView | null }
   sumOf: (room: string) => Summary
   nameOf: (ik: string, room?: string) => string
   loadChannel: (
@@ -166,7 +166,7 @@ export class BridgeVisits {
       const had = this.told.get(room) ?? 'null'
       // What the room holds changed without a message arriving (an edit, a removal): visitors
       // read it again.
-      const seq = now === 'null' ? undefined : this.deps.servers.view(room)?.seq
+      const seq = now === 'null' ? undefined : this.deps.servers.views.view(room)?.seq
       const moved = seq !== undefined && seq !== this.seqs.get(room) && !this.fresh.delete(room)
       if (seq === undefined) this.seqs.delete(room)
       else this.seqs.set(room, seq)
@@ -187,7 +187,7 @@ export class BridgeVisits {
   }
 
   private channels(room: string, sum: Summary): VisitChannel[] {
-    const view = this.deps.servers.view(room)
+    const view = this.deps.servers.views.view(room)
     if (!view || view.me !== 'join') return []
     const F = chanFactsOf(sum)
     const joined = historyOf(sum) === 'joined'
@@ -222,7 +222,7 @@ export class BridgeVisits {
 
   view(room: string): VisitRoom | null {
     const sum = this.open(room)
-    const view = sum && this.deps.servers.view(room)
+    const view = sum && this.deps.servers.views.view(room)
     if (!sum || !view) return null
     const shown = parseVisitors(sum.visitors).members
     return {
@@ -307,7 +307,7 @@ export class BridgeVisits {
   // into voice, and a private read link any text channel this bridge views.
   private live(room: string, id: string): { frame: RoomFrame; shown: VisitFrame } | null {
     const sum = this.listed(room)
-    const view = sum && this.deps.servers.view(room)
+    const view = sum && this.deps.servers.views.view(room)
     if (!sum || !view || view.me !== 'join') return null
     const frame = roomFrames(sum.frames).find(f => f.id === id)
     const channel = frame?.on ? view.channels.find(c => c.id === frame.ch) : undefined

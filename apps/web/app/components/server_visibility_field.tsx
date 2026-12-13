@@ -3,6 +3,7 @@ import { notAName } from '../lib/names'
 import { MEMBERS_VISIBLE_LABEL } from '../lib/profile_choice'
 import { SettingSwitch } from './settings_fields'
 import { FieldError } from './ui'
+import { useAction } from './loaded'
 
 // "Members can be seen by people outside this server": on or off, for a server on an instance
 // and for a P2P server. `set` writes the choice and gives what went wrong, or null.

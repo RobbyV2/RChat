@@ -81,11 +81,13 @@ const held = (id: string, body: Record<string, unknown>) => ({
 
 const host = (bodies: Record<string, unknown>[]): GuardHost => ({
   sumOf: () => summary,
-  docsOf: () =>
-    Promise.resolve({
-      autos: bodies.map((b, i) => held(`d${i}`, b)),
-      onboarding: {},
-    } as Docs),
+  docs: {
+    roomDocs: () =>
+      Promise.resolve({
+        autos: bodies.map((b, i) => held(`d${i}`, b)),
+        onboarding: {},
+      } as Docs),
+  },
 })
 
 const draft = (body: string, sender = 'dan'): GuardDraft => ({

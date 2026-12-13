@@ -41,13 +41,9 @@ import {
   webLocks,
   type ServerArrival,
   type SearchQuery,
-  type ServerView,
   type Redeemer,
   type ServerDeps,
   type EmitOpts,
-  type Migrated,
-  type LostRoom,
-  type ChannelPatch,
   type Outgoing,
 } from './types'
 import { type Rt, type RtParts, syncPart, viewPart } from './rt'

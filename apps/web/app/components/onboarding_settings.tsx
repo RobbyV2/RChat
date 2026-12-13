@@ -73,7 +73,7 @@ function Editor({
   onSaved: (s: OnboardingState) => void
 }) {
   const [draft, setDraft] = useState<OnboardingConfig>(state.config)
-  const { busy, error, fail: setError, run: runAction } = useAction()
+  const { busy, error, run: runAction } = useAction()
   const [problems, setProblems] = useState<Problem[]>([])
   const [done, setDone] = useState<string | null>(null)
   const [hold, setHold] = useState(false)

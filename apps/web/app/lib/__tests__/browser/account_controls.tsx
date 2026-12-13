@@ -148,7 +148,7 @@ for (const account of [shown, owner]) {
   })
   answerOp(account.api, ops.cancel_job, a => (async id => {
     document.body.dataset.cancel = [account.conn.host, id].join('/')
-    return { ...job, status: 'cancelled' }
+    return { ...job, status: 'cancelled' as const }
   })(a.path.id))
   account.api.sendThreadMessage = async id => {
     document.body.dataset.post = [account.conn.host, 'thread', id].join('/')

@@ -53,7 +53,7 @@ import { PageRow } from '../settings_page'
 import { time } from '../../lib/platform/time'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { Dialog } from '../ui'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 const cardTitleCls = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 

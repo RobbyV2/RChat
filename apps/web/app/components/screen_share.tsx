@@ -25,7 +25,7 @@ import { useStore } from '../lib/store'
 import { Button, CallButton, ListRow } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
-import { Anchored, Dialog, type Anchor } from './ui'
+import { Anchored, Dialog, DialogActions, type Anchor } from './ui'
 
 // The screen share controls of a call: what to send before a share starts, and the share
 // button's menu while one runs.

@@ -87,7 +87,7 @@ import { WebhookProfile } from './webhooks'
 import { isKeyedAuthor } from '../lib/webhooks'
 import { time } from '../lib/platform/time'
 import { copyText } from '../lib/clipboard'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 
 export function Badge({ tone, children }: { tone: 'primary' | 'tertiary'; children: string }) {
   const cls =

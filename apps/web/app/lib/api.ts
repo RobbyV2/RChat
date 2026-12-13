@@ -11,8 +11,6 @@ import type {
   PollReq,
   RegisterReq as RegisterRequest,
   RolePatch,
-  ScheduleReq,
-  ScheduledPatch,
 } from './api/gen'
 export type {
   Assertion,
@@ -31,7 +29,6 @@ export type {
   SharedConfig,
 } from './api/gen'
 import { Refused, unavailable } from './refusal'
-import type { Parsed } from './schema'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
 import { localUntil } from './timeouts'
 import { DEFAULT_DM_QUERY, type DmQuery } from './dm_list'
@@ -152,17 +149,6 @@ async function answered<R>(
   if (!response.ok) return failed(response)
   if (!o.ok) throw new Refused(unavailable('answer', UNREADABLE))
   const read = o.ok.parse(await bodyOf<unknown>(response))
-  if (!read.ok) throw new Refused(unavailable('answer', UNREADABLE))
-  return read.value
-}
-
-// The answer of `response` read against `schema`, the generated decoder of its type.
-async function parsedAnswer<T>(
-  response: Response,
-  schema: { parse(x: unknown): Parsed<T> }
-): Promise<T> {
-  if (!response.ok) return failed(response)
-  const read = schema.parse(await bodyOf<unknown>(response))
   if (!read.ok) throw new Refused(unavailable('answer', UNREADABLE))
   return read.value
 }
@@ -289,7 +275,8 @@ export class ApiClient {
       retry: false,
     })
     if (!isJson(res)) throw new ApiError('No instance document', res.status)
-    return answered(res, ops.instance)
+    const doc = await answered(res, ops.instance)
+    return doc as InstanceInfo
   }
 
   // The one place a socket to this instance is opened. Credentials go in its first message,

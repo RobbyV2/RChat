@@ -824,29 +824,31 @@ describe('reactions on system lines', () => {
         x => x.system?.kind === kind && x.sender === b.node.ik
       )
     const id = (await line(a, ch))!.id
-    await a.servers.react(room, id, '👋', true, ch)
+    await a.servers.messages.react(room, id, '👋', true, undefined, ch)
     await pump(clock, async () => (await line(b, ch))?.reactions[0]?.count === 1, 'welcome')
     expect((await line(b, ch))?.reactions[0]?.by).toEqual([a.node.ik])
-    await b.servers.react(room, id, '👋', true, ch)
+    await b.servers.messages.react(room, id, '👋', true, undefined, ch)
     await pump(clock, async () => (await line(a, ch))?.reactions[0]?.count === 2, 'both')
     await a.servers.addChannel(room, 'other')
-    const other = a.servers.view(room)!.channels.find(c => c.name === 'other')!.id
+    const other = a.servers.views.view(room)!.channels.find(c => c.name === 'other')!.id
     // A modified client attempts to plant a reaction before a move.
     await forge(a, room, 'react', { ch: other, target: id, key: '🔥', on: true })
-    await a.servers.setSystem(room, { ch: other, join: true, leave: true })
+    await a.servers.emitter.setSystem(room, { ch: other, join: true, leave: true })
     expect(await line(a, ch)).toBeUndefined()
     expect((await line(a, other))?.reactions).toEqual([])
-    expect(await failure(a.servers.react(room, id, '🎉', true, ch))).toBe('Message not found')
-    await a.servers.react(room, id, '⭐', true, other)
+    expect(await failure(a.servers.messages.react(room, id, '🎉', true, undefined, ch))).toBe(
+      'Message not found'
+    )
+    await a.servers.messages.react(room, id, '⭐', true, undefined, other)
     expect((await line(a, other))?.reactions.map(r => r.key)).toEqual(['⭐'])
-    await a.servers.setSystem(room, { ch, join: false, leave: true })
-    expect(await failure(a.servers.react(room, id, '🎉', true))).toBe('Message not found')
-    await a.servers.setSystem(room, { ch, join: true, leave: true })
+    await a.servers.emitter.setSystem(room, { ch, join: false, leave: true })
+    expect(await failure(a.servers.messages.react(room, id, '🎉', true))).toBe('Message not found')
+    await a.servers.emitter.setSystem(room, { ch, join: true, leave: true })
     expect((await line(a, ch))?.reactions[0]).toMatchObject({ key: '👋', count: 2 })
-    await b.servers.leave(room)
+    await b.servers.roles.leave(room)
     await pump(clock, async () => !!(await line(a, ch, 'leave')), 'shared departure')
     const left = (await line(a, ch, 'leave'))!
-    await a.servers.react(room, left.id, '👋', true)
+    await a.servers.messages.react(room, left.id, '👋', true)
     expect((await line(a, ch, 'leave'))?.reactions[0]?.me).toBe(true)
   }, 90_000)
 
@@ -855,39 +857,43 @@ describe('reactions on system lines', () => {
     const old = (await a.servers.loadChannel(room, ch)).messages.find(
       m => m.system?.kind === 'join'
     )!
-    await a.servers.setHistory(room, 'joined')
+    await a.servers.emitter.setHistory(room, 'joined')
     const b = await makeMember(hub, 'Bob', clock)
     await joinWithCode(clock, a, room, b)
-    const mark = await a.servers.react(room, old.id, '🙌', true)
+    const mark = await a.servers.messages.react(room, old.id, '🙌', true)
     const link = a.servers.sync.linksOf(room).find(l => l.ik === b.node.ik)!
     const server = a.servers as unknown as {
       getFor: (l: unknown, ids: string[]) => Promise<unknown[]>
     }
     expect(await server.getFor(link, [mark])).toEqual([])
-    expect(await failure(b.servers.react(room, old.id, '👍', true))).toBe('Message not found')
+    expect(await failure(b.servers.messages.react(room, old.id, '👍', true))).toBe(
+      'Message not found'
+    )
     expect((await b.servers.loadChannel(room, ch)).messages.some(m => m.id === old.id)).toBe(false)
   }, 60_000)
 
   test('only a visible pin or storage change accepts a reaction, independent of the post', async () => {
     const { a, room, ch } = await solo()
-    const post = await a.servers.send(room, { ch, body: 'Notice' })
-    await a.servers.pin(room, post, true)
+    const post = await a.servers.messages.send(room, { ch, body: 'Notice' })
+    await a.servers.messages.pin(room, post, true)
     await a.servers.setStore(room, true)
     const rows = async () => (await a.servers.loadChannel(room, ch)).messages
     for (const kind of ['pin', 'storage']) {
       const line = (await rows()).find(m => m.system?.kind === kind)!
-      await a.servers.react(room, line.id, '👍', true)
+      await a.servers.messages.react(room, line.id, '👍', true)
       expect((await rows()).find(m => m.id === line.id)?.reactions[0]?.me).toBe(true)
       expect((await rows()).find(m => m.id === post)?.reactions).toEqual([])
-      await a.servers.setChannelFeatures(room, ch, { reactions: false })
-      expect(await failure(a.servers.react(room, line.id, '👋', true))).toContain('turned off')
-      await a.servers.react(room, line.id, '👍', false)
+      await a.servers.emitter.setChannelFeatures(room, ch, { reactions: false })
+      expect(await failure(a.servers.messages.react(room, line.id, '👋', true))).toContain(
+        'turned off'
+      )
+      await a.servers.messages.react(room, line.id, '👍', false)
       expect((await rows()).find(m => m.id === line.id)?.reactions).toEqual([])
-      await a.servers.setChannelFeatures(room, ch, { reactions: true })
+      await a.servers.emitter.setChannelFeatures(room, ch, { reactions: true })
     }
-    const off = await a.servers.pin(room, post, false)
-    expect(await failure(a.servers.react(room, off, '👋', true))).toBe('Message not found')
-    expect(await failure(a.servers.react(room, post + ':welcome', '👋', true))).toBe(
+    const off = await a.servers.messages.pin(room, post, false)
+    expect(await failure(a.servers.messages.react(room, off, '👋', true))).toBe('Message not found')
+    expect(await failure(a.servers.messages.react(room, post + ':welcome', '👋', true))).toBe(
       'Message not found'
     )
   }, 60_000)

@@ -24,7 +24,7 @@ import { Inset, Row, Surface } from '../layout'
 import { Sentinel } from '../ui'
 import { ServerEncryption } from './encryption'
 import { fieldCls } from '../ui'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 function NameForm({
   initial,

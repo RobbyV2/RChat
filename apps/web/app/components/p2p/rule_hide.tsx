@@ -132,8 +132,8 @@ export function RuleHideOffer({ room, latest }: { room: string; latest: string |
     const host = identity?.p2pServer.onboardingHost()
     if (!host || asked || choice.on) return
     let live = true
-    void host
-      .docsOf(room)
+    void host.docs
+      .roomDocs(room)
       .then(docs => {
         if (live) setGuarded(guardDocs(docs).length > 0)
       })

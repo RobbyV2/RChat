@@ -319,7 +319,7 @@ test('saving keeps the server copy and reports its errors', async () => {
       bio: null,
       appear_offline: false,
     }
-  })(a.body.display_name))
+  })(a.body?.display_name ?? ''))
   useStore.setState({ me: me('alice'), guest: false, settings: settings(true) })
   expect(await useStore.getState().setDisplayName('  Ally ')).toBe(null)
   expect(useStore.getState().me?.display_name).toBe('Ally')

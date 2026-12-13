@@ -24,7 +24,9 @@ export interface VoiceServers {
   >
   sumOf: (room: string) => Summary
   nameOf: (ik: string, room?: string) => string
-  voiceGuest: (room: string, ch: string, via: string, g: string) => { speak: boolean } | null
+  readonly searchOps: {
+    voiceGuest: (room: string, ch: string, via: string, g: string) => { speak: boolean } | null
+  }
   onChange: (fn: (room: string) => void) => () => void
 }
 
@@ -102,7 +104,7 @@ export class BridgeVoice {
   // Guest `g` may be in channel `ch` of the room through this bridge now.
   private rule(room: string, ch: string, g: string) {
     const { servers, published } = this.deps
-    return published(room) ? servers.voiceGuest(room, ch, servers.me, g) : null
+    return published(room) ? servers.searchOps.voiceGuest(room, ch, servers.me, g) : null
   }
 
   // Who is in the channel besides the guests seated here.

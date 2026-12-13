@@ -55,7 +55,7 @@ const hosted = (place: HostedServer): OnboardingAt => {
   const { store } = account
   const api = {
     serverOnboarding: (name: string) => sendTo(account, ask.call(ops.get_onboarding, { path: { name } })),
-    saveServerOnboarding: (name: string, config: Parameters<typeof ask.saveServerOnboarding>[1]) =>
+    saveServerOnboarding: (name: string, config: import('../api/gen').OnboardingConfig) =>
       sendTo(account, ask.call(ops.put_onboarding, { path: { name }, body: config })),
     askToAgreeAgain: (name: string, hold: boolean) =>
       sendTo(account, ask.call(ops.reprompt, { path: { name }, body: { hold } })),
@@ -110,15 +110,18 @@ const peer = (place: P2pRoom): OnboardingAt => {
       return host().local
     },
     sumOf: (r: string) => host().sumOf(r),
-    docsOf: (r: string) => host().docsOf(r),
+    docs: { roomDocs: (r: string) => host().docs.roomDocs(r) },
     postDoc: (r: string, kind: 'onb', ch: string, c: Record<string, unknown>) =>
       host().postDoc(r, kind, ch, c),
-    myAdmission: (r: string) => host().myAdmission(r),
-    answerOnboarding: (r: string, v: number | null, a: Record<string, string[]> | null) =>
-      host().answerOnboarding(r, v, a),
-    waitingList: (r: string) => host().waitingList(r),
-    letIn: (r: string, ik: string) => host().letIn(r, ik),
-    holdMember: (r: string, ik: string, reason?: string) => host().holdMember(r, ik, reason),
+    admission: {
+      myAdmission: (r: string) => host().admission.myAdmission(r),
+      answer: (r: string, v: number | null, a: Record<string, string[]> | null) =>
+        host().admission.answer(r, v, a),
+      waitingList: (r: string) => host().admission.waitingList(r),
+      letIn: (r: string, ik: string) => host().admission.letIn(r, ik),
+      holdMember: (r: string, ik: string, reason?: string) =>
+        host().admission.holdMember(r, ik, reason),
+    },
   }
   const view = () => app.useP2p.getState().servers[room]
   const nameOf = (ik: string) => view()?.members.find(m => m.ik === ik)?.name ?? ik.slice(0, 8)

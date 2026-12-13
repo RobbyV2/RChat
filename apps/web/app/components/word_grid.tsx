@@ -7,7 +7,7 @@ import { Grid, Row, Stack } from './layout'
 import { Loaded, useAccountRequest } from './loaded'
 import { Button, Chip, CardButton } from './controls'
 import { notAName } from '../lib/names'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 
 interface Props {
   words: string[]

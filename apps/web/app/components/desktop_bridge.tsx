@@ -12,7 +12,7 @@ import { updates } from '../lib/platform/update_feed'
 import { watchConfigFile } from '../lib/platform/desktop_files'
 import { Button } from './controls'
 import { Stack } from './layout'
-import { Dialog } from './ui'
+import { Dialog, DialogActions } from './ui'
 
 interface Ask {
   host: string

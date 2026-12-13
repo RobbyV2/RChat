@@ -34,7 +34,7 @@ import { ServerGlyph } from './server_rail'
 import { AboutLine } from './server_about'
 import { aboutText } from '../lib/server_about'
 import { time } from '../lib/platform/time'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 
 function AddServerDialog({
   join,

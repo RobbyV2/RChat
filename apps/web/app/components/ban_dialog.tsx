@@ -37,8 +37,6 @@ export default function BanDialogHost() {
   ) : null
 }
 
-const heading = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
-
 // The ban dialog of hosted servers and P2P rooms: how long, why, and how far back the member's
 // messages go. The place says what its side supports and bans.
 export function BanDialog({

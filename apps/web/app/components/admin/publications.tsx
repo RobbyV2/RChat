@@ -6,10 +6,10 @@ import { useAccount } from '../../lib/client/react'
 import { roomName } from '../../lib/names'
 import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { Loaded, useAccountSource } from '../loaded'
+import { Loaded, useAccountSource, useAction } from '../loaded'
 import { Name } from '../name'
 import { PageRow, type PageGroupOf } from '../settings_page'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 const open = (p: AdminPublication) =>
   [p.read && 'Visitors read', p.chat && 'Guest chat', p.voice && 'Guest voice'].filter(Boolean)
@@ -21,7 +21,7 @@ function Publications() {
   const [more, setMore] = useState<AdminPublication[]>([])
   const [next, setNext] = useState<string | null | undefined>(undefined)
   const [gone, setGone] = useState<string[]>([])
-  const { busy, error, fail: setError, run: runAction } = useAction()
+  const { busy, error, run: runAction } = useAction()
   const [load, source] = useAccountSource(() => ask.call(ops.admin_list_publications, { query: { cursor: null } }), [])
   const run = (work: () => Promise<void>) => {
     if (busy) return

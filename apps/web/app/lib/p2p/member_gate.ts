@@ -93,12 +93,14 @@ export const gatePlan = (s: Summary, setup: GateSetup): GatePlan => {
 // What the gate needs of a device's P2P servers.
 export interface GateHost {
   sumOf(room: string): Summary
-  createRole(
-    room: string,
-    role: { name: string; color: number | null; bits: number }
-  ): Promise<string>
-  setRoleBit(room: string, role: string, bit: number, on: boolean): Promise<unknown>
-  grandfatherRole(room: string, ik: string, role: string): Promise<unknown>
+  readonly roles: {
+    createRole(
+      room: string,
+      role: { name: string; color: number | null; bits: number }
+    ): Promise<string>
+    setRoleBit(room: string, role: string, bit: number, on: boolean): Promise<unknown>
+    grandfatherRole(room: string, ik: string, role: string): Promise<unknown>
+  }
   setOverwrite(
     room: string,
     ch: string,
@@ -131,7 +133,7 @@ export async function runGate(
 ): Promise<{ role: string } & GateProgress> {
   let plan = gatePlan(host.sumOf(room), setup)
   const role =
-    plan.role ?? (await host.createRole(room, { name: setup.name, color: null, bits: GATE_BITS }))
+    plan.role ?? (await host.roles.createRole(room, { name: setup.name, color: null, bits: GATE_BITS }))
   const blocked: string[] = []
   const at = (): GateProgress => {
     plan = gatePlan(host.sumOf(room), { ...setup, role })
@@ -145,9 +147,9 @@ export async function runGate(
   at()
   const held = host.sumOf(room).roles[role]?.bits ?? 0
   for (const bit of [P.ViewChannel, P.SendMessages])
-    if ((held & bit) === 0) await host.setRoleBit(room, role, bit, true)
+    if ((held & bit) === 0) await host.roles.setRoleBit(room, role, bit, true)
   for (const ik of plan.give.slice(0, Math.max(0, batch))) {
-    await host.grandfatherRole(room, ik, role).catch(() => blocked.push(ik))
+    await host.roles.grandfatherRole(room, ik, role).catch(() => blocked.push(ik))
     onProgress?.(at())
   }
   if (at().given < plan.total) return { role, ...at() }
@@ -155,7 +157,7 @@ export async function runGate(
   for (const ch of plan.rooms) await host.setOverwrite(room, ch, EVERYONE_RULE, allow, 0)
   for (const bit of [P.SendMessages, P.ViewChannel])
     if ((takenBits(setup) & bit) !== 0 && (host.sumOf(room).everyone & bit) !== 0)
-      await host.setRoleBit(room, EVERYONE, bit, false)
+      await host.roles.setRoleBit(room, EVERYONE, bit, false)
   const end = at()
   onProgress?.(end)
   return { role, ...end }

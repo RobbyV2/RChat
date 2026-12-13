@@ -83,7 +83,8 @@ const hosted = (place: HostedServer): AutomationsAt => {
       sendTo(account, ask.call(ops.take_over_automation, { path: { name, id } })),
     pauseAutomations: (name: string, paused: boolean) =>
       sendTo(account, ask.call(ops.pause_automations, { path: { name }, body: { paused } })),
-    automationRuns: (name: string, id: number) => sendTo(account, ask.call(ops.list_runs, { path: { name, id }, query: undefined === undefined ? {} : {} })),
+    automationRuns: (name: string, id: number) =>
+      sendTo(account, ask.call(ops.list_runs, { path: { name, id }, query: {} })),
     tryAutomation: (name: string, body: Record<string, unknown>, event: Record<string, unknown>) =>
       sendTo(account, ask.call(ops.try_automation, { path: { name }, body: { body, event } })),
     setRoleMemory: (name: string, on: boolean) => sendTo(account, ask.call(ops.set_role_memory, { path: { name }, body: { on } })),
@@ -141,14 +142,16 @@ const peer = (place: P2pRoom): AutomationsAt => {
       return host().local
     },
     sumOf: r => host().sumOf(r),
-    docsOf: r => host().docsOf(r),
+    docs: { roomDocs: r => host().docs.roomDocs(r) },
     postDoc: (r, kind, ch, c) => host().postDoc(r, kind, ch, c),
-    setAutomationsPaused: (r, paused) => host().setAutomationsPaused(r, paused),
-    automationRunsOf: (r, id) => host().automationRunsOf(r, id),
+    emitter: {
+      setAutomationsPaused: (r, paused) => host().emitter.setAutomationsPaused(r, paused),
+      setRoleMemory: (r, on) => host().emitter.setRoleMemory(r, on),
+    },
+    runLog: { runsOf: (r, id) => host().runLog.runsOf(r, id) },
     tryDoc: (r, body, event) => host().tryDoc(r, body, event),
-    setRoleMemory: (r, on) => host().setRoleMemory(r, on),
-    postPanel: (r, doc) => host().postPanel(r, doc),
-    memorySetter: r => host().memorySetter(r),
+    presses: { postPanel: (r, doc) => host().presses.postPanel(r, doc) },
+    memory: { memorySetter: r => host().memory.memorySetter(r) },
   }
   const view = () => app.useP2p.getState().servers[room]
   const nameOf = (ik: string) => view()?.members.find(m => m.ik === ik)?.name ?? ik.slice(0, 8)

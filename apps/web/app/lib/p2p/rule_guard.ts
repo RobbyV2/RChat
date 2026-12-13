@@ -11,7 +11,7 @@ import { memberOf, permsOf } from './state'
 
 export interface GuardHost {
   sumOf(room: string): Summary
-  docsOf(room: string): Promise<Docs>
+  readonly docs: { roomDocs(room: string): Promise<Docs> }
 }
 
 // One message as the rules read it.
@@ -88,7 +88,7 @@ const keptOf = (host: GuardHost) => {
 export async function roomGuards(host: GuardHost, room: string): Promise<RoomGuards | null> {
   const s = host.sumOf(room)
   if (s.rules === null) return null
-  const docs = guardDocs(await host.docsOf(room))
+  const docs = guardDocs(await host.docs.roomDocs(room))
   const rooms = keptOf(host)
   if (!docs.length) {
     rooms.get(room)?.guards.free()

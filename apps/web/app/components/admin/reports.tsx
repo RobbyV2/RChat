@@ -11,7 +11,7 @@ import { Row, Stack, Surface } from '../layout'
 import { Loaded, More, useAccountPages, useAccountSource, useRefreshWhen } from '../loaded'
 import { Name } from '../name'
 import { ReportStatuses, ReportSummary } from '../reports_panel'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 const when = (at: number) => new Date(at * 1000).toLocaleString()
 

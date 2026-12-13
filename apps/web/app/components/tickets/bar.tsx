@@ -99,7 +99,7 @@ export function TicketControls({
 }) {
   const [asking, setAsking] = useState<Asking | null>(null)
   const [menu, setMenu] = useState(false)
-  const { busy, error, fail: setError, run: runAction } = useAction()
+  const { busy, error, run: runAction } = useAction()
   const t = here.ticket
   const run: Run = go => {
     void runAction(() => go()

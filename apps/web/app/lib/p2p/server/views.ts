@@ -458,7 +458,7 @@ export async function inboxDisplay(cx: ServerCtx, pings: readonly PingRec[]): Pr
       ...new Set(
         items.flatMap(p => {
           const id = target(p)
-          return id && p.ch && cx.canViewCh(room, p.ch) ? [id] : []
+          return id && p.ch && canViewCh(cx, room, p.ch) ? [id] : []
         })
       ),
     ]
@@ -468,7 +468,7 @@ export async function inboxDisplay(cx: ServerCtx, pings: readonly PingRec[]): Pr
     const byId = new Map(ids.map((id, i) => [id, shown[i]]))
     for (const p of items) {
       const id = target(p)
-      if (!id || !p.ch || !cx.canViewCh(room, p.ch)) continue
+      if (!id || !p.ch || !canViewCh(cx, room, p.ch)) continue
       const sh = byId.get(id)
       if (!sh || sh.hidden || sh.follow) continue
       if (
@@ -539,19 +539,20 @@ export async function loadChannel(
   }
   const more = recs.length > limit
   const page = up ? recs.slice(0, limit) : recs.slice(0, limit).reverse()
-  const rows = await withReplies(cx, room, ch, await views.rows(cx, room, page))
+  const list = await withReplies(cx, room, ch, await rows(cx, room, page))
   const lo = more && !up ? page[0]?.sortKey : (opts.after ?? opts.from)
   const hi = more && up ? recs[limit].sortKey : opts.before
-  const pinRows = await views.pinRows(cx, 
+  const pinned = await pinRows(
+    cx,
     room,
     pins.filter(p => (lo === undefined || p.sortKey > lo) && (hi === undefined || p.sortKey < hi))
   )
-  rows.push(...pinRows)
+  list.push(...pinned)
   const sys = systemOf(cx.sumOf(room), cx.local.display)
   // An archive brings no system lines of the old copy.
-  if (sys.ch === ch && !opts.keep) rows.push(...(await systemRows(cx, room, lo, hi, sys)))
-  if (!opts.keep) rows.push(...(await autoRows(cx, room, ch, lo, hi).catch(() => [])))
-  rows.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
+  if (sys.ch === ch && !opts.keep) list.push(...(await systemRows(cx, room, lo, hi, sys)))
+  if (!opts.keep) list.push(...(await autoRows(cx, room, ch, lo, hi).catch(() => [])))
+  list.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
   // A new copy shows the old copy's messages of the same channel above its own, as
   // they are there (read-only).
   const prev = cx.rooms.get(room)?.prev
@@ -560,11 +561,11 @@ export async function loadChannel(
     const before = page[0]?.sortKey ?? opts.before
     const old = await cx.loadChannel(prev, ch, { before, limit: limit - page.length, keep })
     return {
-      messages: [...old.messages.map(m => ({ ...m, archived: true })), ...rows],
+      messages: [...old.messages.map(m => ({ ...m, archived: true })), ...list],
       more: old.more,
     }
   }
-  return { messages: rows, more }
+  return { messages: list, more }
 }
 
 // What an old copy shows after its transfer: each device's messages up to
@@ -792,8 +793,8 @@ export async function listThreads(cx: ServerCtx, room: string, ch: string) {
     )
       roots.push(r)
   }
-  const rows = await withReplies(cx, room, ch, await views.rows(cx, room, roots))
-  return rows.flatMap(m =>
+  const list = await withReplies(cx, room, ch, await rows(cx, room, roots))
+  return list.flatMap(m =>
     m.replies && !m.removed && !m.system ? [{ root: m, last: last.get(m.id) ?? '' }] : []
   )
 }
@@ -913,7 +914,7 @@ export async function reactionTarget(cx: ServerCtx, room: string, id: string, ex
   if (membershipOf(sum, cx.me) !== 'join' || sum.upgraded || cx.readOnly(room)) return
   const sys = rec.layer === 'a' ? systemOf(sum, cx.local.display) : null
   const ch = sys ? sys.ch : rec.chan
-  if (!ch || (expected !== undefined && ch !== expected) || !cx.canViewCh(room, ch)) return
+  if (!ch || (expected !== undefined && ch !== expected) || !canViewCh(cx, room, ch)) return
   if (sys) {
     if (!systemLine(rec.type, sys)) return
     const [line] = await sharedLines(cx, room, [rec], sys)
@@ -926,7 +927,7 @@ export async function reactionTarget(cx: ServerCtx, room: string, id: string, ex
   }
   if (rec.type !== 'msg' && rec.type !== 'fcopy') return
   if (!(await inMyHistory(cx, room, [id]))[0]) return
-  const [row] = await cx.rows(room, [rec])
+  const [row] = await rows(cx, room, [rec])
   if (row && sharedReactionTarget(row)) return { ch, row }
 }
 

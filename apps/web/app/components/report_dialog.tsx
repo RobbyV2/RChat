@@ -7,7 +7,7 @@ import { REPORT_NOTE_MAX, formFor, reasonsOf, type ReportAbout } from '../lib/re
 import { useStore } from '../lib/store'
 import { useSource, Loaded } from './loaded'
 import { Button, CheckRow, TextArea } from './controls'
-import { Row, Stack } from './layout'
+import { Stack } from './layout'
 import { Chips, Dialog, DialogActions, FieldError } from './ui'
 
 const heading = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'

@@ -773,7 +773,7 @@ export function createAccountPart(
       sv.onChange(room => {
         state.data?.postMessage({ room })
         parts.servers.scheduleServer(room)
-        const shown = sv.onlyYou(room)
+        const shown = sv.notices.noticesOf(room)
         if (useP2p.getState().onlyYou[room] !== shown)
           useP2p.setState(s => ({ onlyYou: { ...s.onlyYou, [room]: shown } }))
       })

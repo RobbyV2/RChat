@@ -67,7 +67,7 @@ import { Choice } from './settings_fields'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
 import { time } from '../lib/platform/time'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 
 // The unseen friend pings (requests and accepted requests), for badges.
 export const useFriendPings = () => useStore(s => scopePings(badgePings(s), FRIENDS_SCOPE))

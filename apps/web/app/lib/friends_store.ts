@@ -123,7 +123,7 @@ export const friendsSlice = (d: FriendsDeps) => {
     const asked = ++summaryAsked
     const at = sessionMark()
     const load = ownLoad(set, 'friend_summary')
-    let sum: Awaited<ReturnType<typeof api.friendSummary>>
+    let sum: Awaited<ReturnType<typeof api.call<typeof ops.summary>>>
     try {
       sum = await api.call(ops.summary, {})
     } catch (e) {

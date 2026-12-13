@@ -21,7 +21,7 @@ import { Stack } from './layout'
 import { SignInLinks } from './sso/sign_in_methods'
 import { StorageSettings } from './storage_settings'
 import { Dialog } from './ui'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 
 // The newest job of `place` in `direction`: asked when shown, taken from its progress as it
 // arrives (to whoever started it), and asked again every 2 seconds while it runs. A job that

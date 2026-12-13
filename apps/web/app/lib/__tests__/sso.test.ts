@@ -151,6 +151,7 @@ test('a mismatched pinned user is never entered, and a late exchange cannot reac
     user: me('jules'),
     token: 'fixture-jules',
     end_session: false,
+    confirmation: null,
   }
   const revoked: string[] = []
   acct.api.logout = async token => {
@@ -196,6 +197,7 @@ test('cancelling an issued login while book admission waits revokes only its tok
       user: me('alice'),
       token: 'abandoned',
       end_session: false,
+      confirmation: null,
     })
     actor.api.logout = async token => {
       revoked.push(plain(token)!)
@@ -553,6 +555,7 @@ for (const sibling of [false, true])
         user: me('alice'),
         token,
         end_session: false,
+        confirmation: null,
       })
       const entered = Promise.withResolvers<void>()
       const reply = Promise.withResolvers<ReturnType<typeof response>>()

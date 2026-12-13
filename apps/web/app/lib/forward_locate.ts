@@ -122,7 +122,7 @@ export const locateOnce = (owner: AccountSession, id: number): Promise<void> => 
   all.set(key, fresh)
   const session = owner.lifetime.sessionMark()
   fresh.pending = locateSource(id, {
-    messagePlace: at => sendTo(owner, ask.call(ops.message_lookup, { path: { id: at }, query: { preview: false } })),
+    call: (op, args) => sendTo(owner, ask.call(op, args)),
   }).then(found => {
     fresh.pending = undefined
     if (session !== owner.lifetime.sessionMark()) return

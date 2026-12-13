@@ -26,14 +26,14 @@ import { useStore } from '../../lib/store'
 import type { AccountServer, AddedServer, IssuedPassword, ServerSummaryLite } from '../../lib/types'
 import { Button, Chip, IconButton, ListRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { Dialog, FieldError, fieldCls } from '../ui'
+import { Dialog, DialogActions, FieldError, fieldCls } from '../ui'
 import { useCopied } from '../../lib/use_copied'
 import { useAccountChanges } from './account_state'
 import { useControl } from './config_state'
 import { AdminServerGlyph, ServerMatches } from './server_matches'
-import { Loaded, useAccountRequest } from '../loaded'
+import { Loaded, useAccountRequest, useAction } from '../loaded'
 import { time } from '../../lib/platform/time'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 const now = () => Math.floor(time().now() / 1000)
 
@@ -262,7 +262,7 @@ export function CreateAccountDialog() {
   const changed = useAccountChanges(s => s.changed)
   const [form, setForm] = useState<AccountForm>(emptyAccountForm)
   const [tried, setTried] = useState(false)
-  const { busy, error: refused, fail: setRefused, run: runAction } = useAction()
+  const { busy, error: refused, run: runAction } = useAction()
   const [made, setMade] = useState<{
     username: string
     issued: IssuedPassword
@@ -374,7 +374,7 @@ export function TempPasswordDialog({ username }: { username: string }) {
   const closeDialog = useStore(s => s.closeDialog)
   const loadAdminOverview = useStore(s => s.loadAdminOverview)
   const changed = useAccountChanges(s => s.changed)
-  const { busy, error: refused, fail: setRefused, run: runAction } = useAction()
+  const { busy, error: refused, run: runAction } = useAction()
   const [issued, setIssued] = useState<IssuedPassword | null>(null)
   if (issued)
     return (
@@ -424,7 +424,7 @@ export function AddToServerDialog({ username }: { username: string }) {
   const showToast = useStore(s => s.showToast)
   const changed = useAccountChanges(s => s.changed)
   const [servers, setServers] = useState<AccountServer[]>([])
-  const { busy, error: refused, fail: setRefused, run: runAction } = useAction()
+  const { busy, error: refused, run: runAction } = useAction()
   const entry = servers[0]
   return (
     <Dialog title="Add to Server" onClose={closeDialog} full>

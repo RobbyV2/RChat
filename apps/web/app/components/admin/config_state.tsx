@@ -10,7 +10,7 @@ import { time } from '../../lib/platform/time'
 import { useStore } from '../../lib/store'
 import type { AdminConfig, ConfigControl } from '../../lib/types'
 import { Loaded, useLoad } from '../loaded'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 // The server's config view, while the admin page is open.
 export const useConfigStore = accountBoundStore<AccountConfig>(account => account.adminConfig)

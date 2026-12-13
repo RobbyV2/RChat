@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react'
 import { looksLikeCard, type Card } from '../../lib/p2p/card'
 import { fingerprint } from '../../lib/p2p/keys'
 import { CodeBox, codeAreaCls } from '../code_box'
-import { Dialog, DialogActions, FieldError, fieldCls } from '../ui'
+import { Dialog, DialogActions, FieldError } from '../ui'
 import { KeyAvatar } from './p2p_badge'
 import { QrScan } from './qr_scan'
 

@@ -11,6 +11,7 @@ import { Button, CheckRow, RadioRow } from './controls'
 import { GateNote } from './gate_note'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError, sectionCls } from './ui'
+import { useAction } from './loaded'
 
 const REFRESH_MS = 30_000
 
@@ -104,7 +105,7 @@ function JoinSteps({
   const questions = (config.questions ?? []).filter(q => (q.when ?? 'before') === 'before')
   const [picks, setPicks] = useState<Record<string, string[]>>(mine.answers)
   const [agreed, setAgreed] = useState(false)
-  const { busy, error, fail: setError, run: runAction } = useAction()
+  const { busy, error, run: runAction } = useAction()
   const step = (run: () => Promise<MyJoining>) => {
     void runAction(() => run().then(onDone))
   }

@@ -96,17 +96,17 @@ describe('message timers', () => {
     const { a, clock, hub, room, ch } = await solo()
     const b = await makeMember(hub, 'Bob', clock)
     await joinWithCode(clock, a, room, b)
-    const crew = await a.servers.createRole(room, { name: 'Crew', bits: 0, color: null })
-    const day = await a.servers.createRole(room, { name: 'Day', bits: 0, color: null })
-    await a.servers.assignRole(room, b.node.ik, crew)
-    await a.servers.assignRole(room, b.node.ik, day)
-    await a.servers.editRole(room, crew, { disappear_seconds: 300 })
-    await a.servers.editRole(room, day, { disappear_seconds: 86_400 })
-    await a.servers.editRole(room, crew, { name: 'Readers' })
+    const crew = await a.servers.roles.createRole(room, { name: 'Crew', bits: 0, color: null })
+    const day = await a.servers.roles.createRole(room, { name: 'Day', bits: 0, color: null })
+    await a.servers.roles.assignRole(room, b.node.ik, crew)
+    await a.servers.roles.assignRole(room, b.node.ik, day)
+    await a.servers.roles.editRole(room, crew, { disappear_seconds: 300 })
+    await a.servers.roles.editRole(room, day, { disappear_seconds: 86_400 })
+    await a.servers.roles.editRole(room, crew, { name: 'Readers' })
     await pump(
       clock,
       () => {
-        const view = b.servers.view(room)
+        const view = b.servers.views.view(room)
         return (
           view?.myRoles?.length === 2 &&
           view.roles.some(r => r.name === 'Readers' && r.disappear_seconds === 300)
@@ -114,32 +114,32 @@ describe('message timers', () => {
       },
       'Bob has both rules'
     )
-    await expect(b.servers.editRole(room, crew, { disappear_seconds: 0 })).rejects.toThrow()
-    await expect(b.servers.editChannel(room, ch, { disappear_seconds: 300 })).rejects.toThrow()
-    const other = await a.servers.send(room, { ch, body: '@Readers' })
+    await expect(b.servers.roles.editRole(room, crew, { disappear_seconds: 0 })).rejects.toThrow()
+    await expect(b.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })).rejects.toThrow()
+    const other = await a.servers.messages.send(room, { ch, body: '@Readers' })
     expect((await a.store.event(other))?.disappearAt).toBeUndefined()
     const live = new Set<string>()
     a.servers.onArrive(arrival => {
       if (arrival.ping === 'mention') live.add(arrival.rec.id)
     })
-    const msg = await b.servers.send(room, { ch, body: 'Hi @Alice' })
+    const msg = await b.servers.messages.send(room, { ch, body: 'Hi @Alice' })
     const row = (await b.store.event(msg))!
     expect(row.disappearAt).toBe(Math.min(row.wire.ev.ts, row.receivedAt) + 300_000)
     await pump(clock, () => live.has(msg), 'the live mention arrives')
     expect((await readPings(a.store)).list.some(p => p.id === msg)).toBe(false)
-    expect(a.servers.view(room)?.chans[ch]?.pings ?? 0).toBe(0)
+    expect(a.servers.views.view(room)?.chans[ch]?.pings ?? 0).toBe(0)
     expect((await a.store.event(msg))?.disappearAt).toBe(row.disappearAt)
-    await a.servers.revokeRole(room, b.node.ik, crew)
-    await a.servers.editChannel(room, ch, { disappear_seconds: 3_600 })
+    await a.servers.roles.revokeRole(room, b.node.ik, crew)
+    await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 3_600 })
     await pump(
       clock,
       () => {
-        const v = b.servers.view(room)
+        const v = b.servers.views.view(room)
         return v?.channels[0]?.disappear_seconds === 3_600 && !v.myRoles?.includes(crew)
       },
       'the channel rule and role removal arrive'
     )
-    const later = await b.servers.send(room, { ch, body: 'next post' })
+    const later = await b.servers.messages.send(room, { ch, body: 'next post' })
     const next = (await b.store.event(later))!
     expect(next.disappearAt).toBe(Math.min(next.wire.ev.ts, next.receivedAt) + 3_600_000)
     expect((await b.store.event(msg))?.disappearAt).toBe(row.disappearAt)
@@ -147,7 +147,7 @@ describe('message timers', () => {
 
   test('a missing or exaggerated hint cannot extend the timer at the signed position', async () => {
     const { a, clock, room, ch } = await solo()
-    await a.servers.editChannel(room, ch, { disappear_seconds: 300 })
+    await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })
     const first = await signed(
       a,
       room,
@@ -174,7 +174,7 @@ describe('message timers', () => {
 
   test('a root received last shortens an already-held reply and its earlier edit', async () => {
     const { a, clock, room, ch } = await solo()
-    await a.servers.editChannel(room, ch, { disappear_seconds: 300 })
+    await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })
     const root = await signed(a, room, 'msg', { ch, body: 'root' }, { ts: clock.now() })
     clock.t += 20_000
     const reply = await signed(
@@ -216,10 +216,10 @@ describe('message timers', () => {
     }
     const shared = await upload(11)
     const secret = await upload(12)
-    const lasting = await a.servers.send(room, { ch, body: 'public', att: [shared] })
-    await a.servers.editChannel(room, ch, { disappear_seconds: 300 })
-    const post = await a.servers.send(room, { ch, body: 'private', att: [secret, shared] })
-    const edit = await a.servers.edit(room, post, 'new private')
+    const lasting = await a.servers.messages.send(room, { ch, body: 'public', att: [shared] })
+    await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })
+    const post = await a.servers.messages.send(room, { ch, body: 'private', att: [secret, shared] })
+    const edit = await a.servers.messages.edit(room, post, 'new private')
     const dump = await parseDump(await dumpBytes(db, clock.now()))
     const rows = dump.stores.get('events')!.map(r => r.value as EventRecord)
     expect(rows.find(r => r.id === lasting)?.wire.c).not.toBeNull()
@@ -243,25 +243,25 @@ describe('message timers', () => {
 
   test('deadline removes root, thread, edits, reactions, files, index and outbox without another post', async () => {
     const { a, clock, room, ch } = await solo()
-    await a.servers.editChannel(room, ch, { disappear_seconds: 300 })
+    await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })
     const h = b64u(randomBytes(32))
     const att = { h, size: 10, blocks: blockCount(10), name: 'draft.txt', mime: 'text/plain' }
-    const id = await a.servers.send(room, { ch, body: 'draft', att: [att] })
+    const id = await a.servers.messages.send(room, { ch, body: 'draft', att: [att] })
     const row = (await a.store.event(id))!
     const end = row.disappearAt!
-    await a.servers.editChannel(room, ch, { disappear_seconds: 0 })
+    await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 0 })
     clock.t += 20_000
-    const edit = await a.servers.edit(room, id, 'private revision')
-    const pin = await a.servers.pin(room, id, true)
-    const reaction = await a.servers.react(room, id, '✅', true)
-    const reply = await a.servers.send(room, { ch, body: 'in thread', thread: id })
-    const quote = await a.servers.send(room, { ch, body: 'public reply', reply: id })
+    const edit = await a.servers.messages.edit(room, id, 'private revision')
+    const pin = await a.servers.messages.pin(room, id, true)
+    const reaction = await a.servers.messages.react(room, id, '✅', true)
+    const reply = await a.servers.messages.send(room, { ch, body: 'in thread', thread: id })
+    const quote = await a.servers.messages.send(room, { ch, body: 'public reply', reply: id })
     const visible = (await a.servers.loadChannel(room, ch)).messages
     expect(visible.find(m => m.id === quote)?.reply?.body).toBeNull()
     expect(visible.find(m => m.id === id)?.expiresAt).toBe(Math.floor(end / 1000))
     for (const key of [id, edit, pin, reaction, reply])
       expect((await a.store.event(key))?.disappearAt).toBe(end)
-    expect((await a.servers.loadPins(room, ch)).map(m => m.id)).toEqual([id])
+    expect((await a.servers.views.loadPins(room, ch)).map(m => m.id)).toEqual([id])
     const search = async () =>
       (
         await a.servers.search({
@@ -279,9 +279,9 @@ describe('message timers', () => {
     clock.t = end
     expect(await bodies(a, room, ch)).toEqual(['public reply'])
     expect(await a.servers.loadThread(room, id)).toBeNull()
-    expect(await a.servers.loadPins(room, ch)).toEqual([])
+    expect(await a.servers.views.loadPins(room, ch)).toEqual([])
     expect(await search()).toEqual([])
-    await expect(a.servers.edit(room, id, 'restore')).rejects.toThrow()
+    await expect(a.servers.messages.edit(room, id, 'restore')).rejects.toThrow()
     await clock.advance(0)
     await eventually(async () => !!(await a.store.event(id))?.expired, 'timer removes bodies')
     for (const key of [id, edit, pin, reaction, reply]) {
@@ -303,24 +303,24 @@ describe('message timers', () => {
     await joinWithCode(clock, a, room, b)
     const dst = await b.servers.create('Shelf')
     const other = general(b, dst)
-    await a.servers.setAnnouncement(room, ch, { on: true })
+    await a.servers.emitter.setAnnouncement(room, ch, { on: true })
     await pump(
       clock,
-      () => b.servers.view(room)?.channels[0].announcement === true,
+      () => b.servers.views.view(room)?.channels[0].announcement === true,
       'the source allows follows',
       100
     )
-    await b.servers.editChannel(dst, other, { disappear_seconds: 3_600 })
-    const follow = await b.servers.followChannel(room, ch, dst, other)
-    const id = await a.servers.send(room, { ch, body: 'opening times' })
-    await a.servers.publish(room, id, true)
+    await b.servers.emitter.editChannel(dst, other, { disappear_seconds: 3_600 })
+    const follow = await b.servers.subscriptions.followChannel(room, ch, dst, other)
+    const id = await a.servers.messages.send(room, { ch, body: 'opening times' })
+    await a.servers.messages.publish(room, id, true)
     const copy = async () =>
       (await b.servers.loadChannel(dst, other)).messages.find(m => m.follow?.id === follow)
     await pump(clock, async () => !!(await copy()), 'delivered', 100)
     const post = (await copy())!
     const end = (await b.store.event(post.id))!.disappearAt!
-    await b.servers.editChannel(dst, other, { disappear_seconds: 0 })
-    await a.servers.edit(room, id, 'opening times changed')
+    await b.servers.emitter.editChannel(dst, other, { disappear_seconds: 0 })
+    await a.servers.messages.edit(room, id, 'opening times changed')
     await pump(clock, async () => (await copy())?.body === 'opening times changed', 'updated', 100)
     const edit = (await copy())!.follow!.edit!
     expect((await b.store.event(edit))?.disappearAt).toBe(end)
@@ -338,9 +338,9 @@ describe('message timers', () => {
 
   test('an older row missing its local deadline is bounded again before cold history opens', async () => {
     const { a, hub, clock, room, ch } = await solo()
-    await a.servers.editChannel(room, ch, { disappear_seconds: 300 })
-    const id = await a.servers.send(room, { ch, body: 'before shutdown' })
-    await a.servers.editChannel(room, ch, { disappear_seconds: 0 })
+    await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })
+    const id = await a.servers.messages.send(room, { ch, body: 'before shutdown' })
+    await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 0 })
     stopMember(a)
     const row = (await a.store.event(id))!
     clock.t = row.disappearAt! + 10_000

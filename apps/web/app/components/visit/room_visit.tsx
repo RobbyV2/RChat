@@ -99,7 +99,7 @@ function VisitMessages({
 function GuestComposer({ id, channel }: { id: string; channel: RoomChannel }) {
   const acct = useAccount()
   const [text, setText] = useState('')
-  const { busy, error, fail: setError, run: runAction } = useAction()
+  const { busy, error, run: runAction } = useAction()
   const send = () => {
     const content = text.trim()
     if (!content || busy) return

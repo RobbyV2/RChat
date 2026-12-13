@@ -14,7 +14,7 @@ import { Dialog } from '../ui'
 import { PhraseWords } from './phrase_words'
 import { ReAuthPrompt } from './reauth_prompt'
 import { WordCheck } from './word_check'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
   const [words, setWords] = useState<string[] | null>(null)

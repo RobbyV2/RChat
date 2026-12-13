@@ -101,6 +101,8 @@ export async function author(cx: ServerCtx) {
   return author
 }
 
+const readAuthor = author
+
 // Builds, decides, stores and sends an event of ours, within the room's lock and the device's
 // signing lock. `make` writes the content from the plan (its parents, identity-chain position,
 // watermark). The device's chain is read from the store and checked again in the transaction
@@ -122,7 +124,7 @@ export async function emitNow(
   make: (plan: Plan, signedMs: number) => Record<string, unknown>,
   opts: EmitOpts = {}
 ): Promise<string> {
-  const author = await emitter.author(cx)
+  const author = await readAuthor(cx)
   if (cx.readOnly(room)) throw new ServerError(cx.readOnly(room) as string)
   const rt = cx.ensureRt(room)
   await rt.loading
@@ -182,7 +184,7 @@ export async function emitOne(
   plan: Plan,
   signedMs?: number
 ): Promise<string> {
-  const author = await emitter.author(cx)
+  const author = await readAuthor(cx)
   const now = cx.clock.now()
   const seq = Math.max(chain?.seq ?? -1, plan.seq) + 1
   const fields: ChainFields = { seq, ap: plan.ap }
@@ -293,7 +295,7 @@ export async function create(
   name: string,
   coOwners: string[] = []
 ): Promise<string> {
-  const author = await emitter.author(cx)
+  const author = await readAuthor(cx)
   const clean = clip(name.trim(), cx.local.server.nameMax) || 'P2P server'
   const dk = keyId(author.dk.pk)
   if (coOwners.length > SERVER.coOwners) throw new ServerError(CO_OWNERS_MAX_TEXT)

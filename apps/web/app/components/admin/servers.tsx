@@ -26,12 +26,13 @@ import { PageGroups, PageRow } from '../settings_page'
 import { Button, IconButton, ListRow, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { FieldError, Sentinel, fieldCls } from '../ui'
+import { useAction } from '../loaded'
 import { useControl } from './config_state'
 import { AdminServerGlyph, ServerMatches } from './server_matches'
 import { ServerManage } from './server_manage'
 import { SourceNote } from './source'
 import { time } from '../../lib/platform/time'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 // Whether a server has the key `key`.
 const serverExists = (session: ReturnType<typeof useAccount>, key: string) =>

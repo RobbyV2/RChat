@@ -50,7 +50,7 @@ import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
 import { Chips, Dialog, DialogActions, FieldError, Masked } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { UserAvatar } from './user_avatar'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 
 const labelCls = 'text-sm text-on-surface-variant'
 

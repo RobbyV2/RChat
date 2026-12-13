@@ -55,7 +55,7 @@ import { ServerSettingsPage } from './server_settings_page'
 import { HostedServer } from '../lib/place/place'
 import { type ServerSettingsSection } from '../lib/server_settings_sections'
 import { Button, CheckRow, RadioRow, TextField } from './controls'
-import { ops } from '../lib/api/gen'
+import { ops } from '../lib/asks'
 
 function LockedNote() {
   return (

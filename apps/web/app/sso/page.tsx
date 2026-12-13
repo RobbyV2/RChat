@@ -122,7 +122,7 @@ function LocalReturn() {
             i.username,
             result.token,
             i.provider,
-            result.confirmation
+            result.confirmation ?? undefined
           )
           signedIn.store.getState().openDialog({ kind: 'settings', section: 'profile' })
         }

@@ -71,7 +71,7 @@ test('a hosted list opened below its unread part asks the instance once it is wa
   answerOp(account.api, ops.unread_count, a => (async (scope, after) => {
     asked.push([scope, after])
     return { count: 7, more: true, since: 5, latest: 9 }
-  })(a.path.scope, a.query.after))
+  })(a.path.scope, a.query?.after ?? 0))
   expect(list.unread.get()).toEqual({ divider: -1, banner: null })
   let changes = 0
   const off = list.unread.subscribe(() => void (changes += 1))

@@ -20,7 +20,7 @@ import { PhraseInput } from './phrase_input'
 import { Stack } from '../layout'
 import { FieldError } from '../ui'
 import { useConfirmation } from '../sso/use_confirmation'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 const confirmationError = (e: unknown) =>
   typeof e === 'string' ? (popupText(e as SsoErrorCode) ?? e) : errorText(e)

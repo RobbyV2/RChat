@@ -22,6 +22,7 @@ import { Button, SectionHeading, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { PageRow } from '../settings_page'
 import { FieldError } from '../ui'
+import { useAction } from '../loaded'
 
 // The compliance archive's export by a range of days, while a compliance service is registered.
 export function ComplianceExport() {
@@ -30,7 +31,7 @@ export function ComplianceExport() {
   const today = utcDay(time().now())
   const [from, setFrom] = useState(today)
   const [to, setTo] = useState(today)
-  const { busy, error, fail: setError, run: runAction } = useAction()
+  const { busy, error, run: runAction } = useAction()
   const problem = rangeProblem(from, to)
   const download = () => {
     void runAction(() => blobOf(owner, `${apiBaseOf(owner)}${exportPath(from, to)}`)

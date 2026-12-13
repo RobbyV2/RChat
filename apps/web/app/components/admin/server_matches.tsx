@@ -6,7 +6,7 @@ import type { ServerSummaryLite } from '../../lib/types'
 import { ServerGlyph } from '../server_rail'
 import { Stack } from '../layout'
 import { Loaded, useAccountRequest } from '../loaded'
-import { ops } from '../../lib/api/gen'
+import { ops } from '../../lib/asks'
 
 function Matches({
   text,
