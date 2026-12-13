@@ -5,37 +5,37 @@ sidebar:
   order: 6
 ---
 
-P2P chats live on the devices of the people in them. The instance helps devices find each other and never stores or reads the messages. P2P is on unless the site admin turned it off (`FEATURE_P2P`). The [P2P protocol](/docs/p2p/identities/) pages describe how it works.
+P2P chats live on the participants' devices. The instance helps devices find each other and never stores or reads messages. P2P is on unless the site admin disables `FEATURE_P2P`. The [P2P protocol](/docs/p2p/identities/) pages describe the protocol details.
 
 ## Your P2P identity
 
-The Peer-to-peer tile in the server rail opens your P2P contacts. The first time, Add a P2P identity creates one on this device, with a recovery phrase or without one. The identity is stored in this browser: to move it to another device, export an encrypted copy from Settings → Sync config. Safari on iPhone and iPad may delete site data after 7 days without a visit, and an installed app keeps it longer.
+The Peer-to-peer tile in the server rail opens your P2P contacts. The first time, Add a P2P identity creates an identity on this device, with or without a recovery phrase. The identity is stored in this browser; to move an identity to another device, export an encrypted copy from Settings → Sync config. Safari on iPhone and iPad may delete site data after 7 days without a visit, while an installed app retains data longer.
 
-An account can show an account badge on its P2P identity ("Confirmed as alice@host"), signed by its instance.
+An account can show an instance-signed account badge ("Confirmed as alice@host") on a P2P identity.
 
 Settings → P2P → When people reply to me tells your contacts and the members of your P2P servers whether replies to your messages start with the ping on or off.
 
 ## Contacts and DMs
 
-Add contact takes another person's code (Show my code shows yours, also as a QR code). The contact gets a request and sees it the next time you are both online. Accepting it makes you contacts, and you can start a P2P DM. Requests from people you haven't added land in Message requests, where you accept, ignore or block them.
+Add contact takes another person's code (Show my code shows yours, also as a QR code). The contact receives the request next time you are both online. Accepting the request makes you contacts and enables P2P DMs. Requests from people you haven't added land in Message requests, where you accept, ignore or block them.
 
 Verify a contact by comparing safety numbers, scanning each other's QR code, or, with both of you online, comparing emoji. A contact who shows a new key is marked "New key: verify before you trust it".
 
 ## P2P servers
 
-Create or join a P2P server from the server rail. A P2P server has channels, roles, permissions, threads, pins, reactions, voice and moderation like a hosted server. Invite people makes an invite code (shown as a QR code too), and Join with a code joins one. Members sync with each other directly: a server stays available while any member who holds it is online.
+Create or join a P2P server from the server rail. A P2P server has channels, roles, permissions, threads, pins, reactions, voice and moderation like a hosted server. Invite people makes an invite code (shown as a QR code too), and Join with a code joins a server. Members sync directly: a server stays available while any member holding the server is online.
 
-In a channel message, type `@` to choose a person or role. The channel’s **Mention everyone and roles** permission also lets you use `@everyone`, `@here` and any role. With **Allow anyone to mention this role** enabled, every member who can post there can mention that role. An encrypted `@here` reaches devices that receive the message within one minute of its timestamp. In a thread, personal mentions and replies can notify members.
+In a channel message, type `@` to choose a person or role. The channel’s **Mention everyone and roles** permission also lets you use `@everyone`, `@here` and any role. With **Allow anyone to mention this role** enabled, every member who can post in the channel can mention the role. An encrypted `@here` reaches devices that receive the message within one minute of the message timestamp. In a thread, personal mentions and replies can notify members.
 
 ## Calls and files
 
-P2P DMs and P2P servers have voice and video calls and file attachments, all between devices. A file stays on the sender's device and moves straight to the people who open it, in 1 MiB blocks checked against their hash. Members you connect with can see your IP address unless you use relay only (Settings → General → Connection helpers).
+P2P DMs and P2P servers have voice and video calls and file attachments, all between devices. A file stays on the sender's device and moves straight to recipients who open the file, in 1 MiB blocks verified by hash. Members you connect with can see your IP address unless you use relay only (Settings → General → Connection helpers).
 
-While someone fetches a file you sent, its card reads **Sending to 1 person** (or the number of people) with the share they have. The line goes away when they have the file, stop the download or disconnect.
+While someone fetches a file you sent, the file card reads **Sending to 1 person** (or the number of people) with progress. The status clears when recipients finish downloading, cancel or disconnect.
 
-Hosted channels and DMs can carry P2P attachments too, when the instance allows them: the message goes through the instance, and the file stays in the sender's browser while it is open.
+Hosted channels and DMs can carry P2P attachments too, when the instance allows them: the message goes through the instance, and the file stays in the sender's browser while the tab stays open.
 
-When forwarding a P2P message to a hosted conversation, open **Forward options** to choose **Include attachments**. Files start off. If you turn them on, **Upload and forward** decrypts a copy on your device and uploads it to the selected conversation. People there can download the files. Choosing **Copy text** sends only the text.
+When forwarding a P2P message to a hosted conversation, open **Forward options** to choose **Include attachments** (off by default). With attachments on, **Upload and forward** decrypts a copy on your device and uploads the files to the selected conversation so members can download them. Choosing **Copy text** sends only the text.
 
 ## Storage
 

@@ -7,7 +7,7 @@ sidebar:
 
 ## Database
 
-`DATABASE_URL` is a SQLite file (`rchat.db` by default) or a `postgres://` URL. SQLite fits one server process. Several processes, or several copies of the server, share one Postgres database. The server creates and upgrades its schema at start.
+`DATABASE_URL` is a SQLite file (`rchat.db` by default) or a `postgres://` URL. SQLite fits one server process. Several processes, or several copies of the server, share one Postgres database. The server creates and upgrades the schema at start.
 
 Pools and timeouts are settings: `DATABASE_MAX_CONNECTIONS`, `DATABASE_ACQUIRE_TIMEOUT_SECS`, `DATABASE_STATEMENT_TIMEOUT_SECS` and the others under Database in the [settings reference](/docs/reference/settings/). Indexed channel search on Postgres uses the `btree_gist` and `intarray` extensions: install them, or let the server's database user create them.
 
@@ -34,10 +34,10 @@ The server addresses the bucket by path (`https://s3.example.com/rchat/...`), wh
 | `AVATAR_UPLOAD_MAX_MIB`    | 8       | Largest profile picture upload, 1 to 64 MiB.                                  |
 | `FEATURE_PROFILE_PICTURES` | on      | Uploaded profile pictures.                                                    |
 
-A file is removed 1 day after upload unless its server chose a longer expiry. The message stays and shows that the file was removed. P2P attachments never reach the instance (see [Files](/docs/p2p/files/)).
+A file is removed 1 day after upload unless the server configured a longer expiry. The message stays and shows that the file was removed. P2P attachments never reach the instance (see [Files](/docs/p2p/files/)).
 
 Profile and server pictures live in the database. The server keeps a square crop of each at 64, 128 and 512 pixels and nothing else of the uploaded file. An animated upload also keeps animated GIFs at 128 and 512 pixels, within `AVATAR_ANIMATION_MAX_FRAMES` (250), `AVATAR_ANIMATION_MAX_SECS` (20) and `AVATAR_ANIMATION_MAX_MEGAPIXELS` (400, over all frames). An animation past a bound is refused. `FEATURE_ANIMATED_PROFILE_PICTURES=off` keeps only the first frame.
 
 ## Settings and keys
 
-The database also holds the instance's id and signing key, the admin page's choices and the secrets the server generates. `PASSWORD_PEPPER`, `RELAY_SECRET`, `P2P_SECRET` and `INSTANCE_SIGNING_KEY` keep them out of the database when set. Set the same values on every copy of the server.
+The database also holds the instance's id and signing key, the admin page's choices and the secrets the server generates. `PASSWORD_PEPPER`, `RELAY_SECRET`, `P2P_SECRET` and `INSTANCE_SIGNING_KEY` keep them out of the database when set. Set identical values on every copy of the server.

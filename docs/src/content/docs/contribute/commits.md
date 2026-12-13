@@ -9,13 +9,13 @@ sidebar:
 
 - One commit per feature or fix, with a title of a few words (for example `Staff hiding`) and no body.
 - Commits land on `main` only, with linear history and without force pushes.
-- Every commit passes the [gates](/docs/contribute/gates/) on its exact tree.
+- Every commit passes the [gates](/docs/contribute/gates/) on the committed tree.
 
 ## Rules every change keeps
 
-- Hosted servers and P2P rooms (and hosted and P2P DMs) get each feature in the same commit, through one shared implementation where the logic is the same.
+- Hosted servers and P2P rooms (and hosted and P2P DMs) get each feature in one commit, sharing an implementation wherever the logic matches.
 - The app reaches outside services at runtime only when the operator or user sets one up (S3, single sign-on, public STUN, relays). No request leaving the app carries anyone's email, name or other personal data.
-- Everything an instance serves, and everything instances say to each other, uses HTTPS and WebSocket on its one public address. Only WebRTC between clients goes elsewhere. Services on other protocols (the STUN and TURN relay, the media server) are off by default.
+- Everything an instance serves, and everything instances exchange, uses HTTPS and WebSocket on one public address. Only WebRTC between clients goes elsewhere. Services on other protocols (the STUN and TURN relay, the media server) are off by default.
 - Every endpoint that touches a server, channel or message checks access through the access gate (`apps/server/src/api/access.rs`), and denials are uniform 404s.
 - Invariants hold by construction: access, grants and similar properties are values that only the deciding code can make, and the code that relies on them takes such a value.
 - Realtime events never carry unbounded user lists. Member and server lists load 50 at a time.

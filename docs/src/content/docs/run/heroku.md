@@ -9,7 +9,7 @@ sidebar:
 
 ## First sign-in
 
-1. In the Heroku dashboard, open **Settings → Domains** and copy the app's HTTPS address, including the suffix Heroku assigned. Set `PUBLIC_URL` to that address in **Config Vars**. For a custom domain, use its HTTPS address instead.
+1. In the Heroku dashboard, open **Settings → Domains** and copy the app's HTTPS address (including the Heroku-assigned suffix), then set `PUBLIC_URL` in **Config Vars**. For a custom domain, set `PUBLIC_URL` to the custom domain's HTTPS address.
 2. Leave sign-up closed. Open **More → Run console** and run `/app/server user create yourname` with your chosen username. The first account administers the site. Save the temporary password privately.
 3. Open the address in `PUBLIC_URL`, sign in and change your password. To let people register, open sign-up in site administration.
 

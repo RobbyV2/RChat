@@ -17,22 +17,22 @@ curl -s https://chat.example.com/api/v1/auth/login \
   -d '{"username": "alice", "password": "correct horse"}'
 ```
 
-Send the token on every request as `Authorization: Bearer <token>`. A token is 64 hex characters and stays valid until one of these ends it:
+Send the token on every request as `Authorization: Bearer <token>`. A token is 64 hex characters and stays valid until ended by:
 
-- `POST /api/v1/auth/logout` with that token. It also closes the token's WebSocket connections.
+- `POST /api/v1/auth/logout` with the token (also closes the token's WebSocket connections).
 - A password change from another session of the account.
-- A sign-in with the account's backup phrase (`POST /api/v1/auth/recovery`). It ends every earlier session.
+- A sign-in with the account's backup phrase (`POST /api/v1/auth/recovery`), which ends every earlier session.
 - `SESSION_MAX_AGE_SECS` or `SESSION_IDLE_SECS`, when the instance sets them (both are 0, no limit, by default).
 
-Sign-up answers 404 unless `registration` is `open` and `password_login` is on in `GET /api/v1/settings`. With single sign-on set up, `GET /api/v1/auth/oidc/{provider}/start` starts a provider sign-in and `POST /api/v1/auth/oidc/exchange` turns its one-time code into a session token.
+Sign-up answers 404 unless `registration` is `open` and `password_login` is on in `GET /api/v1/settings`. With single sign-on set up, `GET /api/v1/auth/oidc/{provider}/start` starts a provider sign-in and `POST /api/v1/auth/oidc/exchange` turns the provider's one-time code into a session token.
 
 ## Login limits
 
-Each account admits one login or recovery attempt every 3 seconds (429 `Wait 3 seconds between attempts`) and 1000 attempts per UTC day, successful ones included. Past that, the account answers 423 until the next UTC day. Sign-ups count as rare requests: 20 an hour and 100 a day per client address by default (`RARE_REQUESTS_PER_HOUR`, `RARE_REQUESTS_PER_DAY`).
+Each account admits one login or recovery attempt every 3 seconds (429 `Wait 3 seconds between attempts`) and 1000 attempts per UTC day, successful ones included. Past 1000 attempts, the account answers 423 until the next UTC day. Sign-ups count as rare requests: 20 an hour and 100 a day per client address by default (`RARE_REQUESTS_PER_HOUR`, `RARE_REQUESTS_PER_DAY`).
 
 ## Temporary passwords
 
-`server user create` and `server user reset-password` set a temporary password on an account (see [Accounts from the command line](/docs/run/accounts-cli/)). `GET /api/v1/me` reports such a session with `password_temporary`. While `password_change` in `GET /api/v1/settings` is `required`, or once the temporary password expired, every request of that session except `GET /api/v1/me`, `POST /api/v1/me/password` and `POST /api/v1/auth/logout` answers 403 `Change your password first` with reason `off_account` and control `password_change`. Its WebSocket connections close with code 4403. `POST /api/v1/me/password` with the temporary password as `current` lifts this.
+`server user create` and `server user reset-password` set a temporary password on an account (see [Accounts from the command line](/docs/run/accounts-cli/)). `GET /api/v1/me` reports a temporary session with `password_temporary`. While `password_change` in `GET /api/v1/settings` is `required`, or once the temporary password expires, every request in the temporary session except `GET /api/v1/me`, `POST /api/v1/me/password` and `POST /api/v1/auth/logout` answers 403 `Change your password first` with reason `off_account` and control `password_change`. The session's WebSocket connections close with code 4403. Calling `POST /api/v1/me/password` with the temporary password as `current` lifts the block.
 
 ## Guests
 
@@ -42,7 +42,7 @@ For a password-protected server, guests send a guest grant too: `POST /api/v1/se
 
 ## WebSocket
 
-`GET /api/v1/ws` takes the token in its first frame, `{"type": "auth", "token": "<token>"}`, within 10 seconds. A frame without a token connects as a guest. See [Realtime events](/docs/api/realtime/).
+`GET /api/v1/ws` takes the token in the first frame, `{"type": "auth", "token": "<token>"}`, within 10 seconds. A frame without a token connects as a guest. See [Realtime events](/docs/api/realtime/).
 
 ## SCIM
 

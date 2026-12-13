@@ -8,7 +8,7 @@ sidebar:
 import RunAs from '../../../components/RunAs.astro'
 import Try from '../../../components/Try.astro'
 
-These docs run requests as an account when they are open from an instance or an app where you are signed in. The bar lists every account the app on this origin holds, with its instance. Reads run on click, and each write asks first and names its effect. The requests are ordinary API calls under the account's own limits.
+These docs run requests as an account when open from an instance or app where you are signed in. The bar lists every account stored on this origin and each account's instance. Reads run on click, and each write asks for confirmation and names the effect. Requests are ordinary API calls under the account's rate limits.
 
 <RunAs />
 

@@ -1,25 +1,25 @@
 ---
 title: Widget bridge
-description: The member device an instance runs to publish P2P servers, and the pipe that connects members to it.
+description: The member device an instance runs to publish P2P servers, and the pipe connecting members to the bridge.
 sidebar:
   order: 6
 ---
 
-An instance can run a bridge: a P2P member device without a screen, started beside the server. A P2P server that lists the bridge is published on that instance. The bridge is the only part of an instance that holds P2P content.
+An instance can run a bridge: a P2P member device without a screen, started beside the server. A P2P server that lists the bridge is published on the bridge's instance. The bridge is the only part of an instance that holds P2P content.
 
 ## Publishing a server
 
 A member with Manage server opens Server settings → Guests and frames and chooses Publish, or uses Publish on the server's menu. The app then does three things:
 
-1. It lists the bridge's identity in the server's `visitors` register (`bridges`, at most 4).
-2. It makes an invite code that lets in one device and lasts 10 minutes.
-3. It sends the code to `POST /api/v1/bridge/join`.
+1. Lists the bridge's identity in the server's `visitors` register (`bridges`, at most 4).
+2. Makes a single-device invite code lasting 10 minutes.
+3. Sends the code to `POST /api/v1/bridge/join`.
 
-The bridge joins with the code. It stays only when the code was made by a member who holds Manage server. A code from anyone else makes it leave and delete what it received. It also leaves a server that does not list it within a minute of joining.
+The bridge joins with the code and stays only if a member with Manage server created the code. A code from anyone else makes the bridge leave and delete received data. The bridge also leaves if the server does not list the bridge within a minute of joining.
 
-The bridge keeps a copy of everything the server holds, like any member device. The people who run the instance can read that copy. A server whose `store` register turns on encrypted storage is sealed in the bridge's store too.
+The bridge keeps a full copy of the server, like any member device, and instance operators can read the copy. If the server's `store` register enables encrypted storage, the bridge's store is sealed too.
 
-Stop publishing takes the bridge off the list. The bridge then leaves and deletes its copy. A ban or a kick has the same effect.
+Stop publishing removes the bridge from `bridges`, causing the bridge to leave and delete the local copy. Banning or kicking the bridge also makes the bridge leave and delete the copy.
 
 ## The `visitors` register
 
@@ -27,35 +27,35 @@ Stop publishing takes the bridge off the list. The bridge then leaves and delete
 
 ## Reading from outside
 
-"Anyone can read this server" in Guests and frames writes `read`. While it is on, people who are no members read the server at `/room/<publication id>` on the instance. Copy public link gives that address.
+"Anyone can read this server" in Guests and frames writes `read`. While `read` is on, non-members read the server at `/room/<publication id>` on the instance (copied by Copy public link).
 
 Reading requires three admin switches: `p2p`, `widget_bridge` and `public_reading`. A visitor without an account also requires `guests_enabled`. With one of them off, the address answers 404.
 
-Visitors see the text channels that a member without roles views, and its voice channels while guest voice is on. A channel with View channels denied for @everyone and a restricted channel stay hidden. A channel marked sensitive opens after the viewer agrees on that device.
+Visitors see the text channels visible to a member without roles, plus voice channels while guest voice is on. Channels with View channels denied for @everyone and restricted channels stay hidden. Sensitive channels open after the viewer confirms on the current device.
 
 Earlier messages show where @everyone holds Read history. Other channels show only the messages that arrive while the visitor has the channel open.
 
 `members: false` hides the member count from visitors. People who join with an invite still sync the member list.
 
-The instance serves visitors through `GET /api/v1/rooms/{publication}` and `GET /api/v1/rooms/{publication}/channels/{channel}/messages`, 50 messages a page. The bridge answers both. The instance filters none of the text and stores none of it. Files, reactions, polls and system lines are left out.
+The instance serves visitors through `GET /api/v1/rooms/{publication}` and `GET /api/v1/rooms/{publication}/channels/{channel}/messages`, 50 messages a page. The bridge answers both. The instance neither filters nor stores message text. Files, reactions, polls and system lines are left out.
 
 New messages reach visitors as `room_content` events on the realtime connection, after a `room_follow` frame names the publication. One connection follows at most 20 publications.
 
 ## Guest chat
 
-"Guests can send messages" in Guests and frames writes `chat`. While it and reading are on, a guest without an account can send text in the channels where a member without roles may send, from the public link or a Public chat frame.
+"Guests can send messages" in Guests and frames writes `chat`. While both `chat` and `read` are on, a guest without an account can send text in channels where a member without roles may send, from the public link or a Public chat frame.
 
 Guest chat requires the admin switches of reading plus `guests_enabled` and `guest_chat_enabled`. Signed-in accounts that are no members only read.
 
-The guest posts through `POST /api/v1/rooms/{publication}/channels/{channel}/guest-messages`. The instance keeps a session per guest and asks the bridge to post. The bridge posts the text under its own identity with the guest's 16-character id in the message's `g` field. Member devices show it as "Guest" and the first four characters of the id. A post naming a guest shows only while its author is a bridge the server lists and guests may send in that channel. A message from anyone else that names a guest shows as its author's own.
+The guest posts through `POST /api/v1/rooms/{publication}/channels/{channel}/guest-messages`. The instance keeps a session per guest and asks the bridge to post. The bridge posts under the bridge's identity with the guest's 16-character id in the message's `g` field. Member devices display the sender as "Guest" followed by the first four characters of the id. A guest-attributed post shows only while authored by a listed bridge in a channel where guests may send; otherwise the post shows as the author's message.
 
 The instance filters none of the text. Slow mode applies to each guest on their own. There are no files, reactions, edits or replies in threads for guests.
 
-Pause guest posting on a guest's message (Timeout members) writes the `guest_mod` register: `{g, chat_until, voice_until, muted_until, reason}`, times in Unix milliseconds. A pause lasts 10 minutes. The bridge refuses the guest's text and reports the pause to its instance, which also refuses new guest sessions from the guest's address until then.
+Pause guest posting on a guest's message (Timeout members) writes the `guest_mod` register: `{g, chat_until, voice_until, muted_until, reason}`, times in Unix milliseconds. A pause lasts 10 minutes. The bridge refuses the guest's text and reports the pause to the instance, which also refuses new guest sessions from the guest's address until the pause expires.
 
 ## Guest voice
 
-"Guests can use voice" in Guests and frames writes `voice`. While it and reading are on, a guest without an account can join the voice channels where a member without roles may view and connect, from the public link or a Voice room frame. Guests send audio only.
+"Guests can use voice" in Guests and frames writes `voice`. While both `voice` and `read` are on, a guest without an account can join the voice channels where a member without roles may view and connect, from the public link or a Voice room frame. Guests send audio only.
 
 Guest voice requires the admin switches of reading plus `guests_enabled`, `guest_voice_enabled` and `calls`. Signed-in accounts that are no members only read.
 
@@ -63,45 +63,45 @@ The guest joins with a `room_voice_join` frame on the realtime connection. The i
 
 The media runs between the guest and each member. A member device that has a relay connects to a guest through the relay only. The negotiation passes through the instance and the bridge, in `gvrtc` frames that carry the guest's id.
 
-On a guest's row or tile in the voice channel, Mute for everyone (Timeout members) and Disconnect (Kick) write the `guest_mod` register. A mute lasts 24 hours, a disconnect keeps the guest out of voice for 10 minutes. The bridge reports both to its instance, which applies them to the guest's address too.
+On a guest's row or tile in the voice channel, Mute for everyone (Timeout members) and Disconnect (Kick) write the `guest_mod` register. A mute lasts 24 hours, a disconnect keeps the guest out of voice for 10 minutes. The bridge reports both actions to the instance, which applies them to the guest's address too.
 
 ## Frames
 
-A published server can be embedded in other sites. A member with Manage server adds a frame under Server settings → Guests and frames → Frames, or through Widgets on the server's menu. Each frame names one channel, an access mode, whether it is on, and up to 20 parent origins. A server has at most 50 frames.
+A published server can be embedded in other sites. A member with Manage server adds a frame under Server settings → Guests and frames → Frames, or through Widgets on the server's menu. Each frame names one channel, an access mode, an enabled flag, and up to 20 parent origins. A server has at most 50 frames.
 
-| Mode              | Shows                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| Public read-only  | A text channel visitors read, while "Anyone can read this server" is on.                    |
-| Public chat       | The same, with a text box for guests while guest chat is on and the frame shows it.         |
-| Private read link | Any text channel the bridge views, to whoever has the link. The link needs a parent origin. |
-| Voice room        | A voice channel visitors see. Guests join it while guest voice is on.                       |
+| Mode              | Shows                                                                                                |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| Public read-only  | A text channel visitors read, while "Anyone can read this server" is on.                             |
+| Public chat       | A public read-only text channel, plus a text box for guests when guest chat and the composer are on. |
+| Private read link | Any text channel the bridge views, to whoever has the link. The link needs a parent origin.          |
+| Voice room        | A voice channel visitors see; guests may join while guest voice is on.                               |
 
 Every frame requires the admin switches `widgets`, `p2p` and `widget_bridge`. The public modes and the voice room also require `public_reading`, and a private read link requires `widget_read_links`. A viewer without an account requires `guests_enabled`. A server has no members-only frame.
 
-The frames are kept in the server's `frame` register, one record per frame: `{id, ch, mode, on, composer, origins, rev}`. The bridge reports them to its instance, which gives each frame an id starting with `r` and a secret for its sessions and its read key. A member with Manage server reads the embed addresses from the bridge with a `wbkey` request. New link raises `rev`, which ends the frame's sessions and its read key. Taking away a parent origin does the same.
+The frames are kept in the server's `frame` register, one record per frame: `{id, ch, mode, on, composer, origins, rev}`. The bridge reports frames to the instance, which assigns each frame an id starting with `r` and a secret for frame sessions and the read key. A member with Manage server reads the embed addresses from the bridge with a `wbkey` request. New link raises `rev`, ending the frame's sessions and read key; removing a parent origin also ends them.
 
-A frame page asks the bridge for its channel on every read. The instance filters none of the text and shows no link previews.
+A frame page fetches the channel from the bridge on every read. The instance filters none of the text and shows no link previews.
 
 ## How members reach the bridge
 
-The bridge has no WebRTC. A member device opens a WebSocket to `GET /api/v1/p2p/pipe` on its own instance, and the server passes the frames to the bridge. Both ends run the same handshake and encryption as any P2P connection. The server reads none of the frames.
+The bridge has no WebRTC. A member device opens a WebSocket to `GET /api/v1/p2p/pipe` on the device's instance, and the server passes the frames to the bridge. Both ends run the standard P2P handshake and encryption. The server reads none of the frames.
 
-The bridge reaches a device with a `PIPE` message on the device's PeerJS signaling connection. The device answers by opening a pipe. Apps that do not know `PIPE` ignore it.
+The bridge reaches a device with a `PIPE` message on the device's PeerJS signaling connection. The device answers by opening a pipe. Apps that do not support `PIPE` ignore the message.
 
-A device connects to a bridge only after it checked the instance's signed statement from `GET /api/v1/bridge` against the keys of its own instance. The member list shows that member as "Widget bridge (host)". A member who only chose that name shows like everyone else.
+A device connects to a bridge only after verifying `GET /api/v1/bridge` against the device's instance keys. The member list labels the verified bridge "Widget bridge (host)". A regular member who picks that display name renders like any other member.
 
 Members on other instances do not connect to the bridge. They sync with the server's other members as before.
 
-## Running it
+## Running the bridge
 
 | Setting                     | Default                             | Meaning                                                                                                           |
 | --------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `BRIDGE_ENABLED`            | `false`                             | The start script runs the bridge beside a single server process that has `PEERJS_BUILTIN` on.                     |
 | `WIDGET_BRIDGE`             | off                                 | The admin switch. Off: publishing answers 404, and no pipe opens. Published servers and the bridge's copies stay. |
 | `WIDGET_BRIDGE_SERVERS_MAX` | 50                                  | Servers the bridge joins.                                                                                         |
-| `BRIDGE_SECRET`             | made per start                      | The bridge shows it to open its link at `/api/internal/bridge/link`.                                              |
+| `BRIDGE_SECRET`             | made per start                      | Shared secret used by the bridge to open `/api/internal/bridge/link`.                                             |
 | `BRIDGE_API_URL`            | `http://127.0.0.1` on `SERVER_PORT` | Where the bridge reaches the server.                                                                              |
-| `BRIDGE_DATA_DIR`           | `/data/bridge`                      | The bridge's identity and its copies, in SQLite files.                                                            |
+| `BRIDGE_DATA_DIR`           | `/data/bridge`                      | The bridge's identity and server copies, in SQLite files.                                                         |
 
 Reverse proxies block `/api/internal/` (the bundled `deploy/nginx.conf` answers 404). The bridge listens on no port.
 

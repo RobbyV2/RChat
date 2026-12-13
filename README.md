@@ -24,24 +24,25 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 ## Features
 
 - Servers with text channels, voice channels, threads, categories and roles
-- Direct messages, friends and blocking
-- Voice, video and screen share, in channels and in DMs
+- Direct messages, friends, blocking and an email-style inbox with filters and spam controls
+- Voice, video and screen share, in channels and in DMs, with live microphone, camera and output switching
 - P2P contacts, DMs, servers, calls and files, kept on the members' devices
-- Replies, mentions, reactions, pins, forwarding, polls and link previews
+- Replies, mentions, reactions (including system messages), pins, forwarding, polls, link previews, scheduled messages and a combined GIF/emoji picker with a local GIF library
+- Disappearing messages per channel and per role (shortest timer wins)
 - File uploads and text-only channels
 - Restricted channels, slow mode, server passwords and invite links
 - Moderation, a profanity filter and a site admin panel
 - Onboarding with server rules, questions and a waiting list
-- Automations for filters, welcomes, role panels, tickets, starboards, sticky messages, logs and server commands
+- Server and client-side automations for filters, welcomes, role panels, tickets, starboards, sticky messages, logs and server commands
 - Reminders of messages and notes
 - Guests who read public servers, and post or talk where allowed
 - Chat and voice channels that other sites can embed
-- Sensitive channels that ask before they open
+- Sensitive channels that ask before opening
 - Spoilers and hidden previews
-- Accounts with no email or phone number
+- Accounts with no email or phone number, plus encrypted device transfer
 - Search, a command palette, notification settings and settings sync
-- Dark and light themes, a PWA, and desktop and mobile apps
-- Many instances, each with its own name and identity
+- Dark and light themes, responsive phone, foldable and desktop layouts, a PWA, and desktop (with auto-updates and custom streamer-mode program lists) and mobile apps
+- Many instances, each with an independent name and identity
 
 ## Setup
 
@@ -67,37 +68,37 @@ Every instance serves the docs at http://localhost:3000/docs/ (`/docs`), built b
 
 ## Deployment
 
-- [Deploy to Heroku](https://www.heroku.com/deploy?template=https://github.com/RobbyV2/RChat) with [app.json](app.json). The web dyno and Postgres cost money. Open the [setup guide](docs/src/content/docs/run/heroku.md) to create the first account.
-- From source: `just src prod` builds and serves it on http://localhost:3000 (`SERVER_PORT`).
-- Docker: `docker run -p 3000:3000 -v rchat-data:/data ghcr.io/robbyv2/rchat:latest` serves it on http://localhost:3000 (`weekly` for the newest weekly build).
-- Many copies with nginx, Postgres and Valkey: `docker compose -f deploy/compose.scale.yml up -d` serves it on http://localhost:8080. Its first lines say what to set.
-- Kubernetes: fill in `deploy/k8s/secrets.env` (from `secrets.env.example`), the `REPLACE` values in `deploy/k8s/config.yaml` and the host in `deploy/k8s/ingress.yaml`, then `kubectl apply -k deploy/k8s`. It serves on that host.
+- PaaS (`app.json`): [app.json](app.json) configures Dokku (zero-downtime `/api/ready` and `/api/health` checks plus `predeploy` migrations), [Heroku](https://www.heroku.com/deploy?template=https://github.com/RobbyV2/RChat) ([setup guide](docs/src/content/docs/run/heroku.md)), and other `app.json`-compatible platforms.
+- From source: `just src prod` builds and serves RChat on http://localhost:3000 (`SERVER_PORT`). For an opt-in PGO-optimized server binary, run `just src build-api-pgo` (`scripts/pgo-server.sh`).
+- Docker: `docker run -p 3000:3000 -v rchat-data:/data ghcr.io/robbyv2/rchat:latest` serves RChat on http://localhost:3000 (`weekly` for the newest weekly build).
+- Multi-replica with nginx, Postgres and Valkey: `docker compose -f deploy/compose.scale.yml up -d` serves RChat on http://localhost:8080; see the top of `deploy/compose.scale.yml` for required variables.
+- Kubernetes: fill in `deploy/k8s/secrets.env` (from `secrets.env.example`), the `REPLACE` values in `deploy/k8s/config.yaml` and the host in `deploy/k8s/ingress.yaml`, then run `kubectl apply -k deploy/k8s`.
 
-A proxy in front answers on one HTTPS address, the one in `PUBLIC_URL`. It sends every path to `SERVER_PORT` and passes the WebSocket upgrade for `/api/ws` and `/peerjs`.
+Put a reverse proxy in front of `SERVER_PORT` on the HTTPS address set in `PUBLIC_URL`, forwarding every path and WebSocket upgrades for `/api/ws` and `/peerjs`.
 
-`server user create <name>` makes an account with a temporary password and `server user reset-password <name>` resets one, also while the server runs (Docker: `docker exec <container> /app/server user create <name>`).
+`server user create <name>` makes an account with a temporary password and `server user reset-password <name>` resets a password, also while the server runs (Docker: `docker exec <container> /app/server user create <name>`).
 
 Never run an older release on a database that a newer release upgraded.
 
-An upgrade from 0.4.0 adds tables and changes no server until its owner sets up onboarding or automations. With several copies, finish restarting all of them before a server turns onboarding on.
+Upgrading from 0.3.x to 0.4.0 adds database tables and changes no existing server until an owner enables onboarding, disappearing messages or automations. With multiple replicas, finish restarting every replica before enabling onboarding.
 
-Encrypted storage is off until a server or DM turns it on; set `ENCRYPTION_KEYS` (see `.env.local.example`) to keep the key off the server.
+Encrypted storage is off until a server or DM enables encrypted storage; set `ENCRYPTION_KEYS` (see `.env.local.example`) to keep keys off the server.
 
-The compliance archive runs on the one copy where `E2EE_COMPLIANCE_KEY_FILE` and `E2EE_COMPLIANCE_DIR` are set; keep that folder on encrypted storage.
+The compliance archive runs on the replica where `E2EE_COMPLIANCE_KEY_FILE` and `E2EE_COMPLIANCE_DIR` are set; keep `E2EE_COMPLIANCE_DIR` on encrypted storage.
 
-Back up SQLite with `server db backup <path> --recipient age1...` (an encrypted file; `server db restore` reads it); on Postgres use `pg_dump`.
+Back up SQLite with `server db backup <path> --recipient age1...` (restored with `server db restore`); on Postgres use `pg_dump`.
 
 ### Sign-in (SSO)
 
-OIDC sign-in and SCIM provisioning are set in [.env.local.example](.env.local.example). Create the local site admin with `server user create <name>` first. [deploy/authentik](deploy/authentik/README.md) is a local example.
+OIDC sign-in and SCIM provisioning are configured in [.env.local.example](.env.local.example). Create the local site admin with `server user create <name>` first. [deploy/authentik](deploy/authentik/README.md) is a local example.
 
 ### Run only the app
 
-`just src client` builds the app alone and serves it on http://localhost:3000 (`PORT`), where you add the instances you use. `just src build-client` only builds it into `apps/web/out/`, to serve on a static host that returns `index.html` for unknown paths.
+`just src client` builds the web client alone and serves RChat on http://localhost:3000 (`PORT`), where you add instances manually. `just src build-client` outputs the static bundle into `apps/web/out/` for any static host that returns `index.html` for unknown paths.
 
 ## Configuration
 
-Every setting is in [.env.local.example](.env.local.example) with its default and range. Copy it to `.env.local`, or set the same names in the environment (`docker run -e NAME=value`). The Compose example reads `RCHAT_*` names from `deploy/.env`, and Kubernetes reads `deploy/k8s/config.yaml`.
+Every setting is documented in [.env.local.example](.env.local.example) with defaults and ranges. Copy `.env.local.example` to `.env.local`, or pass the environment variable names directly (`docker run -e NAME=value`). The Compose stack reads `RCHAT_*` variables from `deploy/.env`, and Kubernetes reads `deploy/k8s/config.yaml`.
 
 | Variable               | Default     | What it does                                                                           |
 | ---------------------- | ----------- | -------------------------------------------------------------------------------------- |

@@ -1,6 +1,6 @@
 ---
 title: Docker
-description: The server image, its tags, volume, ports and build arguments.
+description: The server image, tags, volume, ports and build arguments.
 sidebar:
   order: 3
 ---
@@ -27,11 +27,11 @@ An account from the command line, also while the container runs:
 docker exec <container> /app/server user create <name>
 ```
 
-A data volume that belongs to root stops the container at start, and the log prints the `chown` command that fixes it once.
+A data volume owned by root stops the container at start, and the log prints the `chown` command to fix ownership.
 
 ## Building the image
 
-`docker compose up` builds the image from the repository (`docker-compose.yml`) and starts it on port 3000. `just src docker` builds it as `rchat`. Build arguments:
+`docker compose up` builds the image from `docker-compose.yml` and starts the container on port 3000. `just src docker` builds the image as `rchat`. Build arguments:
 
 | Argument                                             | Effect                                                                                          |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |

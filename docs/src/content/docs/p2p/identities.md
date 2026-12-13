@@ -5,23 +5,23 @@ sidebar:
   order: 1
 ---
 
-A P2P identity is an Ed25519 key pair that lives in the browser. It belongs to no instance: the instance relays signaling and can vouch for it, and it never holds the private keys. The formats are in `apps/web/app/lib/p2p/keys.ts`, `chain.ts`, `card.ts` and `safety.ts`.
+A P2P identity is an Ed25519 key pair stored in the browser. The identity belongs to no instance: an instance relays signaling and can vouch for the identity, without ever holding the private keys. The formats are in `apps/web/app/lib/p2p/keys.ts`, `chain.ts`, `card.ts` and `safety.ts`.
 
 ## Keys
 
-| Key               | What it does                                                                                                                                               |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity key (IK) | The long-term "who". Its id is the base64url public key, 43 characters.                                                                                    |
-| Device key (DK)   | One per browser profile. It runs handshakes and signs events. The identity key certifies each device key with a certificate `{v, ik, dk, created, label}`. |
-| Recovery key      | Present on identities made with a recovery phrase. It signs the identity's key chain.                                                                      |
+| Key               | What it does                                                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Identity key (IK) | The long-term "who", identified by the 43-character base64url public key.                                                    |
+| Device key (DK)   | One per browser profile; runs handshakes and signs events. Certified by the identity key with `{v, ik, dk, created, label}`. |
+| Recovery key      | Present on identities made with a recovery phrase; signs the identity's key chain.                                           |
 
-An identity made with a recovery phrase has a key chain: a creation record signed by the identity key and the recovery key, then up to 8 chain records, each signed by the recovery key in force at that point. The chain lets the owner replace and revoke keys from the phrase. An identity made without a recovery phrase lives only on its devices, and an encrypted export from Sync config moves it to another device.
+An identity made with a recovery phrase has a key chain: a creation record signed by the identity key and the recovery key, then up to 8 chain records, each signed by the active recovery key. The chain lets the owner replace and revoke keys from the phrase. An identity made without a recovery phrase lives only on the enrolled devices, moved to another device via an encrypted Sync config export.
 
 ## Hybrid keys
 
-Each identity key and device key also has a hybrid key (Ed25519 and ML-DSA-65) made from the same seed. It holds the same Ed25519 key, so ids do not change. The identity's upgrade statement binds the two: the identity key signs the hybrid key, and the hybrid key signs back under the context `rchat-p2p-upgrade1`. A hybrid device certificate `{v, ik, dk, dkh}`, signed by the hybrid identity key, binds a device key to its hybrid key.
+Each identity key and device key also derives a hybrid key (Ed25519 and ML-DSA-65) from one seed, reusing the Ed25519 key so ids do not change. The identity's upgrade statement binds the two: the identity key signs the hybrid key, and the hybrid key signs back under the context `rchat-p2p-upgrade1`. A hybrid device certificate `{v, ik, dk, dkh}`, signed by the hybrid identity key, binds a device key to the matching hybrid key.
 
-Both travel in the hybrid handshake ([Rooms](/docs/p2p/rooms/)). A device keeps each identity at the first hybrid key it showed. From then on, a classical handshake from any device of that identity is refused, and so is a second, different statement, which the verify dialog shows as a warning. The verify dialog marks a contact quantum-safe once its identity has shown its hybrid key.
+Both travel in the hybrid handshake ([Rooms](/docs/p2p/rooms/)). A device pins each identity to the first hybrid key presented. Afterwards, any classical handshake from the identity is refused, and a conflicting upgrade statement triggers a warning in the verify dialog. The verify dialog marks a contact quantum-safe once the contact's identity has presented a hybrid key.
 
 Key chains are signed hybrid throughout. Records name keys by their Ed25519 ids and carry the hybrid keys a verifier checks against: the creation record `ikh`, `rkh` and `pkh`, a chain record `pkh` (and `rkh` on a reset), and v2 certificates and profiles their primary's `pkh`, which must match the chain's. A `{cr, chain}` holds at most 9 records and 144 KiB of canonical JSON.
 
@@ -41,14 +41,14 @@ Every signature covers a domain tag and the canonical JSON of the record. A sign
 
 ## Contact cards
 
-A contact card is `rcp1.` followed by base64url of the deflated canonical JSON. It carries the identity key, its device certificates, a claimed name and the instance whose signaling server the identity uses. Adding a card makes the contact outgoing until the other side accepts. An identity that reaches you first lands in Message requests, and accepting makes the contact mutual.
+A contact card is `rcp1.` followed by base64url of the deflated canonical JSON. The card carries the identity key, device certificates, a claimed name and the signaling instance. Adding a card makes the contact outgoing until the other side accepts. An identity that reaches you first lands in Message requests, and accepting makes the contact mutual.
 
-The name on a card is a claim. A name you choose for a contact replaces it on your device, and the safety number confirms the contact's key.
+The name on a card is only a claim. A custom contact name overrides the claimed name locally, and the safety number confirms the contact's key.
 
 ## Safety numbers
 
-A safety number is 60 digits in 12 groups of 5. Each identity contributes 30 digits: SHA-512 iterated 5200 times over a version, the identity key (with the digest of the recovery key, when it has one) and a fixed string. Both sides sort the two halves by key and see the same number. Comparing it, or scanning the other device's QR code (`rcv1.`), confirms the contact.
+A safety number is 60 digits in 12 groups of 5. Each identity contributes 30 digits: SHA-512 iterated 5200 times over a version, the identity key (plus the recovery key digest, if present) and a fixed string. Both sides sort the two halves by key to produce an identical number. Comparing the number, or scanning the other device's QR code (`rcv1.`), confirms the contact.
 
 ## Account badges
 
-An account on an instance can show "Confirmed as alice@host" on its P2P identity. `POST /api/v1/identity/p2p_binding` takes a signature by the identity key (or, for an identity with a key chain, by a primary key of one of its heads) and answers with a JWT that states `username@host` holds the key. The token lasts 7 days, and the app asks for a new one every day while the badge is on. Peers check it against `/.well-known/jwks.json` of the issuing instance. Nothing is stored: a binding can't be revoked before it expires.
+An account on an instance can show "Confirmed as alice@host" on a P2P identity. `POST /api/v1/identity/p2p_binding` takes a signature by the identity key (or, for an identity with a key chain, by a primary key of one of the chain heads) and answers with a JWT that states `username@host` holds the key. The token lasts 7 days, and the app requests a new JWT every day while the badge is on. Peers verify the JWT against `/.well-known/jwks.json` on the issuing instance. Nothing is stored, so a binding cannot be revoked before expiry.

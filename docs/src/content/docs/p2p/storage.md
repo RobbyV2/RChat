@@ -7,7 +7,7 @@ sidebar:
 
 ## On each device
 
-All P2P data lives in the browser, in one IndexedDB database per instance and account (`db.ts`). Another browser, profile or device holds nothing until it receives it from a peer or from an export.
+All P2P data lives in the browser, in one IndexedDB database per instance and account (`db.ts`). Another browser, profile or device holds no P2P data until synced from a peer or imported from an export.
 
 | Store                                   | What it holds                                                                                     |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -20,11 +20,11 @@ All P2P data lives in the browser, in one IndexedDB database per instance and ac
 | `search`                                | The local search index.                                                                           |
 | `meta`                                  | Settings and checks this browser made, such as account badge results.                             |
 
-Browsers may evict site data under storage pressure. The app asks the browser to keep it (`navigator.storage.persist()`), and Safari on iPhone and iPad may still delete it after 7 days without a visit. An installed app keeps it longer. Settings → Sync config exports an encrypted copy of an identity, and the app shows the space P2P data takes in Settings → P2P.
+Browsers may evict site data under storage pressure. The app requests persistent storage (`navigator.storage.persist()`), though Safari on iPhone and iPad may still clear site data after 7 days without a visit; an installed app retains data longer. Settings → Sync config exports an encrypted copy of an identity, and the app shows the space P2P data takes in Settings → P2P.
 
 ## On the instance
 
-P2P messages, files and room state stay off the instance. It keeps:
+P2P messages, files and room state stay off the instance. The instance keeps only:
 
 - The PeerJS registrations of connected tabs, in memory while they are connected.
 - For a P2P file attached to a message on the instance: the message, with the file's name, size, type, hash and expiry.

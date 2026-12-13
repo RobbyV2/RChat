@@ -5,13 +5,13 @@ sidebar:
   order: 2
 ---
 
-A server is a group of channels with its own members and roles. Hosted servers live on an instance, and [P2P servers](/docs/use/p2p/) on their members' devices. Every instance starts with a built-in server, `rchat`, that new accounts join unless the instance changed its default servers.
+A server is a group of channels with members and roles. Hosted servers live on an instance, and [P2P servers](/docs/use/p2p/) live on their members' devices. Every instance starts with a built-in server, `rchat`, that new accounts join unless the instance changed default servers.
 
 ## Joining and creating
 
-Add a server in the server rail opens a dialog with Create and Join tabs. The server name doubles as its invite code: Join takes a server name or an invite link, with the server's password when it has one. Who may create servers and how people join them at all are site settings.
+Add a server in the server rail opens a dialog with Create and Join tabs. The server name doubles as an invite code: Join takes a server name or an invite link, plus a password if the server requires one. Site settings control who may create and join servers.
 
-A server's managers choose how people join it under Server settings → Access:
+Server managers choose how people join under Server settings → Access:
 
 | Mode       | Who can join                                                      |
 | ---------- | ----------------------------------------------------------------- |
@@ -50,7 +50,7 @@ The gear next to the server name opens Server settings, and so does a right-clic
 
 ## Onboarding
 
-Server settings, Onboarding opens for members with Manage automations or Kick, and members with Manage automations and Manage channels change it. Ask new members to join step by step turns it on. New members then agree to the rules and answer the questions asked Before joining before they can talk; questions asked After joining come once they are in. An answer can give a role. Requirements set an account age and a time in the server, and on hosted servers a backup phrase or single sign-on. Member role is given to everyone who is let in.
+Server settings, Onboarding opens for members with Manage automations or Kick, and members with Manage automations and Manage channels can edit onboarding. Ask new members to join step by step enables onboarding. New members then agree to the rules and answer the questions asked Before joining before they can talk; questions asked After joining come once they are in. An answer can give a role. Requirements set an account age and a time in the server, and on hosted servers a backup phrase or single sign-on. Member role is given to everyone who is let in.
 
 Before they are let in, new members read everything everyone can read, or only the waiting room. A channel marked People can talk here before they're let in takes their messages.
 
@@ -58,4 +58,4 @@ With A moderator lets each new member in, new members wait in Waiting to be let 
 
 ## Moderation
 
-Members with the matching permissions kick, ban and time out members, and delete and pin messages. A timeout lasts from 1 second to 28 days. Until it ends, the member reads the server and can't send, react, edit, start threads, vote, type or join voice, and their DMs stay as they are. Moderation actions land in the server's audit log.
+Members with the matching permissions kick, ban and time out members, and delete and pin messages. A timeout lasts from 1 second to 28 days. While timed out, the member can read the server but can't send, react, edit, start threads, vote, type or join voice; DMs stay unaffected. Moderation actions land in the server's audit log.
