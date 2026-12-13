@@ -93,7 +93,7 @@ describe('desktop tray', () => {
         [
           'if [[ "$BUNDLES" == *rpm* ]]; then',
           '  bash apps/desktop/scripts/linux-package.sh target/release/bundle/rpm/*.rpm',
-          '  rpm -qp --requires target/release/bundle/rpm/*.rpm > "$RUNNER_TEMP/rpm-requires.txt"',
+          '  rpm -qp --nodigest --nosignature --requires target/release/bundle/rpm/*.rpm > "$RUNNER_TEMP/rpm-requires.txt"',
           '  [ -s "$RUNNER_TEMP/rpm-requires.txt" ]',
           '  if grep -i indicator "$RUNNER_TEMP/rpm-requires.txt"; then exit 1; fi',
           'fi',
