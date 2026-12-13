@@ -11,6 +11,8 @@ import { threads } from '../place/threads'
 import type { RChatState } from '../store_types'
 import type { View } from '../view'
 import { msg, user } from './fixtures'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 
 // Ann's side with one thread started by Bob in the conversation on screen, and what the side is
@@ -24,11 +26,12 @@ const seat = (world: ContractWorld, calls: unknown[][], open = true) => {
         : { kind: 'dm', dmId: world.dmId }
     const key = place.kind === 'hostedServer' ? 'c1' : `d${world.dmId}`
     const root = msg(5, { author: user('bob'), content: 'who brings the map', reply_count: 2 })
-    const page = async (...a: unknown[]) => {
-      calls.push(['page', ...a])
-      return { items: [{ root, last_reply_at: 9 }], next: null }
+    const page = async (a: unknown) => {
+      calls.push(['page', a])
+      return { items: [{ root, last_reply_at: 9, last_reply_id: 9 }], next: null }
     }
-    Object.assign(world.ann.account.api, { channelThreads: page, dmThreads: page })
+    answerOp(world.ann.account.api, ops.channel_threads, page)
+    answerOp(world.ann.account.api, ops.dm_threads, page)
     const state = {
       view,
       threads: open ? key : null,

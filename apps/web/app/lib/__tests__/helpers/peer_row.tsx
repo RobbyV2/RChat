@@ -50,7 +50,9 @@ export function PeerRow({
     },
   })
   const place = P2pDm.open(app, 'dm')
-  const row = { ...m, id: shownOf(place).get().num.get(p.id) ?? m.id }
+  const shown = shownOf(place).get()
+  const shownMsg = shown.rows[0]?.m
+  const row = { ...m, id: shown.num.get(p.id) ?? m.id }
   const flags = rowsAt(place, 'main')
   return (
     <PlaceProvider place={place}>
@@ -61,7 +63,7 @@ export function PeerRow({
         divider={false}
         flash={false}
         editing={false}
-        {...flags.get().of(row, { timedOut })}
+        {...flags.get().of(shownMsg ?? row, { timedOut })}
         on={NO_HANDLERS}
       />
     </PlaceProvider>

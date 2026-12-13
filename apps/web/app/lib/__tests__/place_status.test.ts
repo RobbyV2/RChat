@@ -11,6 +11,8 @@ import {
 } from '../place_presence'
 import type { RChatState } from '../store_types'
 import { serverDetail, user } from './fixtures'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 import { loadPerms } from './helpers/perms'
 
@@ -34,11 +36,9 @@ const seat = (
       },
       me: { ...me, servers: [{ name: world.server, is_admin: false }] },
     } as unknown as Partial<RChatState>)
-    Object.assign(account.api, {
-      setPresenceChoice: async (server: string, choice: string) => {
-        calls.push([server, choice])
-        return { server, choice }
-      },
+    answerOp(account.api, ops.put_presence, async ({ path, body }) => {
+      calls.push([path.name, body.choice])
+      return { server: path.name, choice: body.choice }
     })
   } else if (place.kind === 'p2pRoom') {
     account.store.setState({ me } as unknown as Partial<RChatState>)

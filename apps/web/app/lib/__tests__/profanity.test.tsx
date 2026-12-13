@@ -693,9 +693,9 @@ describe('in messages', () => {
       const owned = view('IK_ME')
       const labels = (v: ServerView) =>
         roleMenuItems(v, PEER as unknown as MemberView).map(i => i.label)
-      expect(labels(owned)).toEqual(['shit crew', 'shit squad'])
+      expect(labels(owned)).toEqual(['Assign shit crew', 'Assign shit squad'])
       const take = (v: ServerView) =>
-        roleMenuItems(v, ME as unknown as MemberView).find(i => i.checked)?.action
+        roleMenuItems(v, ME as unknown as MemberView).find(i => i.danger)?.action
       expect(said(() => take(owned)?.())).toBe(
         "Remove shit crew from yourself? You can't give it back to yourself."
       )
@@ -703,7 +703,7 @@ describe('in messages', () => {
         roleItems(v, crew as unknown as RoleView).find(i => i.label === 'Delete Role')?.action
       expect(said(() => remove(owned)?.())).toBe('Delete shit crew? Members who have it lose it.')
       const theirs = view('IK_OWNER')
-      expect(labels(theirs)).toEqual(['**** crew', '**** squad'])
+      expect(labels(theirs)).toEqual(['Assign **** crew', 'Assign **** squad'])
       expect(said(() => take(theirs)?.())).toContain('Remove **** crew from yourself?')
       expect(said(() => remove(theirs)?.())).toContain('Delete **** crew?')
     } finally {

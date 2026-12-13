@@ -5,6 +5,8 @@ import { featureAt, isUnsupported } from '../place/feature'
 import { frames, type FrameConfig } from '../place/frames'
 import { serverDetail } from './fixtures'
 import { P } from '../p2p/state'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 import { placeContract, type ContractWorld, type Seat } from './helpers/place_contract'
 
 const CONFIG: FrameConfig = {
@@ -33,8 +35,8 @@ const seat = (
     const detail = serverDetail(world.server)
     account.store.setState({ servers: { [world.server]: detail } } as never)
     const list: Record<string, unknown>[] = []
+    answerOp(account.api, ops.widget_list, async () => ({ items: list, next: null }) as never)
     Object.assign(account.api, {
-      widgets: async () => ({ items: list, next: null }),
       saveWidget: async (_s: string, id: string | null, body: Record<string, unknown>) => {
         calls.push(`${id === null ? 'create' : 'update'} ${body.mode}`)
         const w = { id: id ?? 'a'.repeat(32), read_key: null, ...body }

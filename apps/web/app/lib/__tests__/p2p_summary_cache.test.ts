@@ -2,14 +2,14 @@ import { describe, expect, test } from 'bun:test'
 import { sameSummary, toStored } from '../p2p/acl/summary'
 import { cacheKey, metaOf, readCache, sumMembersOf } from '../p2p/dag'
 import type { ServerCache } from '../p2p/db'
-import { cachedSummary } from '../p2p/server/load'
+import { cachedSummary, saveCache } from '../p2p/server/load'
+import type { ServerCtx } from '../p2p/server/context'
 import { Hub, joinWithCode, makeMember, ManualClock, pump, type Member } from './p2p_server_net'
 
 // A server's summary cache keeps each member under its own key: a save writes the top fields and
 // only the members that changed, and reads back as the summary it was written from.
 
-const save = (m: Member, room: string) =>
-  (m.servers as unknown as { saveCache: (room: string) => Promise<void> }).saveCache(room)
+const save = (m: Member, room: string) => saveCache(m.servers as unknown as ServerCtx, room)
 
 // Member keys written while `fn` runs.
 const written = async (fn: () => Promise<void>) => {

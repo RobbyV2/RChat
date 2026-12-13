@@ -10,6 +10,8 @@ import { invites } from '../place/invites'
 import type { RChatState } from '../store_types'
 import { Perm } from '../types'
 import { serverDetail, user } from './fixtures'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 import { testClock } from './helpers/test_clock'
 import { loadPerms } from './helpers/perms'
@@ -52,31 +54,40 @@ const seat = (world: ContractWorld, calls: unknown[][], may = true, manage = fal
       me: { ...user('ann'), servers: [{ name: world.server, is_admin: false }] },
     } as unknown as Partial<RChatState>)
     Object.assign(account.store.getInitialState(), account.store.getState())
-    Object.assign(account.api, {
-      listPasswords: async () => ({
-        protected: true,
-        permanent: false,
-        closed: false,
-        passwords: [password(1, 'ann'), password(2, 'cid'), password(3, 'ann', 'password')],
-      }),
-      createPassword: async (_s: string, body: unknown) => {
-        calls.push(['create', body])
-        return {
-          ...password(4, 'ann'),
-          password: 'abcdefgh',
-          link: { code: 'abcdefgh', path: '/i/abcdefgh/' },
-        }
-      },
-      revokePassword: async (_s: string, id: number) => void calls.push(['revoke', id]),
-      revokeLinksOf: async (_s: string, by: string) => void calls.push(['revokeAll', by]),
-      pauseInvites: async (_s: string, hours: number | null) => {
-        calls.push(['pause', hours])
-        return { until: null }
-      },
-      resumeInvites: async () => {
-        calls.push(['resume'])
-        return { ok: true }
-      },
+    answerOp(
+      account.api,
+      ops.list_passwords,
+      async () =>
+        ({
+          protected: true,
+          permanent: false,
+          closed: false,
+          passwords: [password(1, 'ann'), password(2, 'cid'), password(3, 'ann', 'password')],
+        }) as never
+    )
+    answerOp(account.api, ops.create_password, async ({ body }) => {
+      calls.push(['create', body])
+      return {
+        ...password(4, 'ann'),
+        password: 'abcdefgh',
+        link: { code: 'abcdefgh', path: '/i/abcdefgh/' },
+      } as never
+    })
+    answerOp(account.api, ops.revoke_password, async ({ path }) => {
+      calls.push(['revoke', path.id])
+      return { ok: true }
+    })
+    answerOp(account.api, ops.revoke_links_of, async ({ body }) => {
+      calls.push(['revokeAll', body.created_by])
+      return { ok: true } as never
+    })
+    answerOp(account.api, ops.pause_invites, async ({ body }) => {
+      calls.push(['pause', body.hours ?? null])
+      return { until: null }
+    })
+    answerOp(account.api, ops.resume_invites, async () => {
+      calls.push(['resume'])
+      return { ok: true }
     })
   } else if (place.kind === 'p2pRoom') {
     const view = {

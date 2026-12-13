@@ -1841,10 +1841,32 @@ describe('outside the store', () => {
 
   const view: InboxView = { unread: true, kind: null, place: null }
   const bound = (n: number) => ({ pings: n, groups: n, friends: n })
+  const pingItem = (id: number) => ({
+    source: 'ping' as const,
+    id,
+    kind: 'mention' as const,
+    unread: true,
+    created_at: id,
+    actor: user('carl'),
+    emoji: null,
+    role: null,
+    scope: 'c1',
+    server: 's',
+    server_name: 'S',
+    channel_name: 'general',
+    message_id: id,
+    thread_root_id: null,
+    content: 'hi',
+    media_filename: null,
+  })
   let posted: unknown[] = []
   const inbox: Reply = (who, method, path, body) => {
     if (method === 'GET' && path.startsWith('/inbox'))
-      return { items: [], next: null, until: bound(alices(who) ? 9000 : 10) }
+      return {
+        items: [pingItem(alices(who) ? 9000 : 10)],
+        next: null,
+        until: bound(alices(who) ? 9000 : 10),
+      }
     if (method === 'POST' && path === '/inbox/read_all') {
       posted.push((body as { until: unknown }).until)
       return { ok: true }
@@ -1856,25 +1878,35 @@ describe('outside the store', () => {
   })
 
   test('a first inbox page that answers after the session ended leaves "Mark all as read" alone', async () => {
+    let shown: Awaited<ReturnType<typeof instanceInbox.load>> | null = null
     await late({
       hold: 'GET /inbox',
       start: () => instanceInbox.load(view, null),
-      then: () => instanceInbox.load(view, null),
+      then: async () => {
+        shown = await instanceInbox.load(view, null)
+      },
       reply: inbox,
       keys: [],
     })
-    await instanceInbox.markAll?.(view, [])
+    await instanceInbox.markAll?.(view, shown!.entries)
     expect(posted).toEqual([bound(10)])
   })
 
   test('"Mark all as read" of the next session goes no further than what it was shown', async () => {
     reply = inbox
     signedIn('alice')
-    await instanceInbox.load(view, null)
+    const alicePage = await instanceInbox.load(view, null)
     signOut()
     signedIn('bob')
     await instanceInbox.markAll?.(view, [])
-    expect(posted).toEqual([bound(0)])
+    expect(posted).toEqual([])
+    expect(
+      await instanceInbox.markAll?.(view, alicePage.entries).then(
+        () => false,
+        e => e instanceof Ended
+      )
+    ).toBe(true)
+    expect(posted).toEqual([])
   })
 
   test('an API console request that answers after the session ended is not in the next history', async () => {

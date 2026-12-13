@@ -7,6 +7,8 @@ import { P2pStore } from '../p2p/db'
 import { keyId } from '../p2p/keys'
 import { applyImport, exportP2p, kdfBounds, unlockP2p, type Kdf } from '../p2p/transfer'
 import { LOCAL } from '../p2p/limits'
+import type { ServerCtx } from '../p2p/server/context'
+import { getFor as serveGetFor } from '../p2p/server/serve'
 import {
   bodies,
   deliver,
@@ -139,14 +141,22 @@ describe('P2P servers', () => {
     const room = await a.servers.create('One')
     await joinWithCode(clock, a, room, b)
     const servers = b.servers as unknown as {
-      emit: (room: string, t: string, make: () => Record<string, unknown>) => Promise<string>
-      profileContent: () => Record<string, unknown>
+      emit: (
+        room: string,
+        t: string,
+        make: () => Record<string, unknown>,
+        opts?: unknown
+      ) => Promise<string>
     }
     await servers.emit(room, 'profile', () => ({ name: 'Robert' }))
     let writes = 0
-    servers.profileContent = () => {
-      writes += 1
-      throw new Error('storage')
+    const realEmit = servers.emit.bind(b.servers)
+    servers.emit = (r, t, make, opts) => {
+      if (t === 'profile') {
+        writes += 1
+        return Promise.reject(new Error('storage'))
+      }
+      return realEmit(r, t, make, opts)
     }
     expect((await b.servers.roles.retire()).kept).toEqual([])
     expect(writes).toBe(1)
@@ -609,9 +619,8 @@ describe('history and files', () => {
     await pump(clock, () => !b.servers.views.pulling(room), 'b asked for older')
     expect((await b.store.db.getAll('events')).some(e => e.id === old.id)).toBe(false)
     const link = a.servers.sync.linksOf(room).find(l => l.ik === b.node.ik)!
-    const getFor = (
-      a.servers as unknown as { getFor: (l: unknown, ids: string[]) => Promise<unknown[]> }
-    ).getFor.bind(a.servers)
+    const getFor = (l: typeof link, ids: string[]) =>
+      serveGetFor(a.servers as unknown as ServerCtx, l, ids)
     expect(await getFor(link, [old.id])).toEqual([])
     // Files follow the same gate, asked again for every request.
     expect(await a.servers.serve.entitled(b.node.ik, oldFile.att.h)).toBe(false)

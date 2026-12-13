@@ -7,12 +7,13 @@ import type { AclRoom } from '../p2p/acl_room'
 import { buildEvent2, SEAL, signRevocation6, type ChainFields, type WireV2 } from '../p2p/event_v2'
 import { type Wire } from '../p2p/event_v1'
 import { serverWire } from '../p2p/db'
-import type { P2pMessage } from '../p2p/dm'
 import { keyId, newKeyPair, type KeyPair } from '../p2p/keys'
 import type { LocalHost } from '../p2p/resolve_host'
 import { LOCAL, type Local } from '../p2p/limits'
 import { oldestBodies } from '../p2p/dag'
 import { hashBytes } from '../p2p/hashing'
+import type { ServerCtx } from '../p2p/server/context'
+import { rows as viewRows } from '../p2p/server/views'
 import {
   bodies,
   deliver,
@@ -443,9 +444,10 @@ describe('eviction under pressure', () => {
       expect(await (a.servers as unknown as { host: LocalHost }).host.wanted(room)).toEqual([])
       expect((await stored(a, sent[49]))?.wire.c).not.toBeNull()
       // Only Bob's first three rows are viewed (rendered).
-      type Rows = { rows: (room: string, recs: unknown[]) => Promise<P2pMessage[]> }
-      const recs3 = await Promise.all(sent.slice(0, 3).map(x => stored(a, x)))
-      const shown = await (a.servers as unknown as Rows).rows(room, recs3)
+      const recs3 = (await Promise.all(sent.slice(0, 3).map(x => stored(a, x)))).filter(
+        (r): r is NonNullable<typeof r> => r !== undefined
+      )
+      const shown = await viewRows(a.servers as unknown as ServerCtx, room, recs3)
       expect(shown.map(x => [x.id, x.unavailable])).toEqual(sent.slice(0, 3).map(x => [x, true]))
       expect((await stored(a, cm.id))?.wire.c).not.toBeNull()
       const ours = (await a.store.db.getAll('events')).find(
@@ -705,11 +707,13 @@ describe('eviction details', () => {
         expect(got.ids.length).toBe(1)
         const before = await evictedOf(a, room)
         // Two evicted rows are viewed and fetched back from Bob; each restore evicts one body.
-        type Rows = { rows: (room: string, recs: unknown[]) => Promise<P2pMessage[]> }
         const two = before.slice(0, 2)
-        await (a.servers as unknown as Rows).rows(
+        await viewRows(
+          a.servers as unknown as ServerCtx,
           room,
-          await Promise.all(two.map(x => stored(a, x)))
+          (await Promise.all(two.map(x => stored(a, x)))).filter(
+            (r): r is NonNullable<typeof r> => r !== undefined
+          )
         )
         await b.node.setPaused(false)
         await pump(

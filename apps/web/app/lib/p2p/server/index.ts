@@ -428,6 +428,7 @@ export class Servers {
       onTyping: () => {},
       onState: room => this.changed(room),
       limits: { ...this.local.sync, ...deps.limits },
+      inbox: this.local.inbox,
       dag: () => this.storeLimits().dag,
     })
     this.gossip = new Gossip({

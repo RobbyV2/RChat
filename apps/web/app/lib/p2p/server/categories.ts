@@ -108,14 +108,8 @@ const LABEL_TEXT = `A separator label can have at most ${SEPARATOR_LABEL_MAX} ch
 
 // The content of a `chsep` write of separator `id`: the fields it has, with those of newer
 // versions.
-export const separatorContent = (id: string, sep: SeparatorSum) => ({
-  ...sep.extra,
-  id,
-  label: sep.label,
-  cat: sep.cat,
-  pos: sep.pos,
-  ...(sep.style ? { style: sep.style } : {}),
-})
+import { separatorContent } from './wire_helpers'
+export { separatorContent }
 
 const separatorOf = (cx: ServerCtx, room: string, id: string) => {
   const sep = cx.sumOf(room).separators?.[id]

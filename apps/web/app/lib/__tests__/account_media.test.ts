@@ -64,7 +64,8 @@ test('each RTC manager signals its own socket and releases only its own micropho
       value: {
         getUserMedia: async () => {
           const n = ++capture
-          return { getAudioTracks: () => [], getTracks: () => [{ stop: () => stopped.push(n) }] }
+          const track = { readyState: 'live', enabled: true, stop: () => stopped.push(n) }
+          return { getAudioTracks: () => [track], getTracks: () => [track] }
         },
       },
     })

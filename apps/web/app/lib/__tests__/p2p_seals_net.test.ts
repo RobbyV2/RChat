@@ -7,6 +7,8 @@ import { keyId, newKeyPair, type KeyPair } from '../p2p/keys'
 import { chainKey } from '../p2p/dag'
 import { STORAGE_FULL_TEXT } from '../p2p/dm'
 import { sealState } from '../p2p/server/seals'
+import type { ServerCtx } from '../p2p/server/context'
+import { stored as receiveStored } from '../p2p/server/receive'
 import {
   deliver,
   general,
@@ -34,10 +36,7 @@ const arrive = async (m: Member, room: string, wire: Wire, now: number) => {
   const v = await m.servers.check(room, wire)
   if (!v.ok) return 'malformed'
   const ins = await m.servers.receive.insert(room, v.id, v.wire, now)
-  const servers = m.servers as unknown as {
-    stored: (room: string, added: (typeof ins)[]) => Promise<void>
-  }
-  await servers.stored(room, [ins])
+  await receiveStored(m.servers as unknown as ServerCtx, room, [ins])
   return ins.status
 }
 

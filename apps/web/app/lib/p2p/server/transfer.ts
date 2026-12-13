@@ -1,5 +1,4 @@
-import * as emitter from './emit'
-import * as messages from './messages'
+import { author as readAuthor, roleMetaContent, separatorContent } from './wire_helpers'
 import { isRecord } from '../../bytes'
 import { parseP2pMemberList } from '../../member_list'
 import { genesisBundle, ownerKey } from '../acl/binding'
@@ -40,12 +39,10 @@ import { keyId } from '../keys'
 import type { Session } from '../session'
 import { channelsOf, knownChannel, knownSettings, membershipOf, EVERYONE, nameOf } from '../state'
 import { switchPages } from '../../features/register'
-import { separatorContent } from './categories'
 import type { ServerCtx } from './context'
 import { SYNC_TEXT, OLD_GONE_TEXT, ServerError, type Migrated } from './types'
 import { type Rt, syncPart, xferPart } from './rt'
 import { clip } from '../rate'
-import { roleMetaContent } from './roles'
 import { roomDocs } from './docs'
 import { mapAutomationRoles, ONB_PARTS } from '../../automation'
 import { malformed, readRoom } from '../strike'
@@ -495,7 +492,7 @@ export async function answerTransfer(cx: ServerCtx, key: string, yes: boolean) {
 // The genesis of a new copy of `room` that we own, with the room's name and what @everyone may
 // do (`from` names the room it follows).
 export async function successorOf(cx: ServerCtx, room: string): Promise<WireV2> {
-  const author = await emitter.author(cx)
+  const author = await readAuthor(cx)
   const dk = keyId(author.dk.pk)
   const s = cx.sumOf(room)
   const bare: Record<string, unknown> = {
@@ -573,7 +570,7 @@ export async function followTo(cx: ServerCtx, room: string, g: WireV2) {
   if (owner) {
     await cx.locked(next, async () => {
       if (await cx.db.get('events', next)) return
-      await cx.withDevice(keyId((await emitter.author(cx)).dk.pk), () =>
+      await cx.withDevice(keyId((await readAuthor(cx)).dk.pk), () =>
         cx.take(next, next, v.wire, now)
       )
     })
@@ -801,12 +798,17 @@ export async function carryOver(cx: ServerCtx, to: string) {
           const was = (await roomDocs(cx, from)).onboarding[part]
           if (!was?.channel || !cur().channels[was.channel]) return
           if ((await roomDocs(cx, to)).onboarding[part]) return
-          await messages.content(cx, to, 'onb', {
-            part,
-            v: 1,
-            body: carriedOnboarding(was.doc.body, carry.roles),
-            ch: was.channel,
-          })
+          await cx.emit(
+            to,
+            'onb',
+            () => ({
+              part,
+              v: 1,
+              body: carriedOnboarding(was.doc.body, carry.roles),
+              ch: was.channel,
+            }),
+            { L: 'c' }
+          )
         },
       ])
     // The automations that apply in the old copy, signed again by the new owner in the channel
@@ -825,7 +827,7 @@ export async function carryOver(cx: ServerCtx, to: string) {
           if ((await roomDocs(cx, to)).autos.some(a => a.doc.id === id)) return
           const body = mapAutomationRoles(was.doc.body, carry.roles)
           if (!body) return
-          await messages.content(cx, to, 'auto', { id, v: 1, body, ch: was.channel })
+          await cx.emit(to, 'auto', () => ({ id, v: 1, body, ch: was.channel }), { L: 'c' })
         },
       ])
     for (const ik of s.bans)

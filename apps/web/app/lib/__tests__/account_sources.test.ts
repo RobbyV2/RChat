@@ -2,8 +2,8 @@ import { createPeerFixture } from './peer_fixture'
 import { expect, test } from 'bun:test'
 import { closePalette, openPalette } from '../palette_store'
 import { Ended } from '../slices/ctx'
-import type { InboxPage, InboxUntil } from '../types'
-import { me, msg } from './fixtures'
+import type { InboxItem, InboxPage, InboxUntil } from '../types'
+import { me, msg, user } from './fixtures'
 import { testAccount } from './test_account'
 import { ops } from '../api/gen'
 import { answerOp } from './helpers/api_stub'
@@ -63,21 +63,40 @@ test('inbox watermarks and delayed responses belong to their requesting session'
       return { ok: true }
     })(a.body.until)
   )
+  const ping = (id: number): InboxItem => ({
+    source: 'ping',
+    id,
+    kind: 'mention',
+    unread: true,
+    created_at: id,
+    actor: user('carl'),
+    emoji: null,
+    role: null,
+    scope: 'c1',
+    server: 's',
+    server_name: 'S',
+    channel_name: 'general',
+    message_id: id,
+    thread_root_id: null,
+    content: 'hi',
+    media_filename: null,
+    expires_at: null,
+  })
   a.api.inbox = () => pending.promise
-  b.api.inbox = async () => ({ items: [], next: null, until: bound(2) })
+  b.api.inbox = async () => ({ items: [ping(1)], next: null, until: bound(2) })
   const late = a.inbox.instanceInbox.load(view, null)
   createPeerFixture(a, 'alice')
   expect(a.inbox.adapterOf('p2p:main')).not.toBeUndefined()
   expect(b.inbox.inboxAdapters().map(x => x.id)).toEqual(['instance'])
-  await b.inbox.instanceInbox.load(view, null)
+  const loaded = await b.inbox.instanceInbox.load(view, null)
   a.inbox.dispose()
-  pending.resolve({ items: [], next: null, until: bound(7) })
+  pending.resolve({ items: [ping(7)], next: null, until: bound(7) })
   const ended = await late.then(
     () => false,
     error => error instanceof Ended
   )
   expect(ended).toBe(true)
-  await b.inbox.instanceInbox.markAll(view, [])
+  await b.inbox.instanceInbox.markAll(view, loaded.entries)
   expect(marked).toEqual([bound(2)])
 })
 

@@ -17,6 +17,8 @@ import {
 import { automationManagerBits, RULES_VERSION } from '../p2p/acl/rules'
 import type { Summary } from '../p2p/acl/summary'
 import type { EventRecord } from '../p2p/db'
+import type { ServerCtx } from '../p2p/server/context'
+import { getFor as serveGetFor } from '../p2p/server/serve'
 import { managesAutomationsIn } from '../p2p/state'
 import { loadAutomation } from './helpers/automation'
 import { general, Hub, joinWithCode, makeMember, ManualClock, pump } from './p2p_server_net'
@@ -213,9 +215,8 @@ describe('serving docs under history `joined`', () => {
     b.servers.messages.loadOlder(room)
     await pump(clock, () => !b.servers.views.pulling(room), 'Bob asked for older')
     const link = a.servers.sync.linksOf(room).find(l => l.ik === b.node.ik)!
-    const getFor = (
-      a.servers as unknown as { getFor: (l: unknown, ids: string[]) => Promise<EventRecord[]> }
-    ).getFor.bind(a.servers)
+    const getFor = (l: typeof link, ids: string[]) =>
+      serveGetFor(a.servers as unknown as ServerCtx, l, ids)
     const old = (await a.store.db.getAll('events')).find(
       e => e.type === 'msg' && (e.wire.c as { body?: string }).body === 'old secret'
     )!.id

@@ -148,8 +148,8 @@ describe('what records make for automations', () => {
   })
 
   test('reactions carry the emoji and the counts on the message', async () => {
-    const on = rec('r1', 'react', 'carol', { target: 'm1', key: '👍', on: true })
-    const off = rec('r2', 'react', 'carol', { target: 'm1', key: '👍', on: false })
+    const on = rec('r1', 'react', 'carol', { target: 'm1', key: '👍', on: true }, { chan: 'c1' })
+    const off = rec('r2', 'react', 'carol', { target: 'm1', key: '👍', on: false }, { chan: 'c1' })
     const out = await autoEvents([on, off], look())
     expect(out.map(e => [e.event.kind, e.event.emoji, e.event.member?.name])).toEqual([
       ['reaction_added', '👍', 'carol'],

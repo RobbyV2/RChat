@@ -20,6 +20,8 @@ import type { RChatState } from '../store_types'
 import { SYSTEM_HERE_DONE, SYSTEM_HERE_TITLE } from '../system_messages'
 import { Perm, type Channel, type ServerSummary, type SystemMessages } from '../types'
 import { member, paged, role, serverDetail } from './fixtures'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 import { placeContract, type ContractWorld, type Seat } from './helpers/place_contract'
 
 beforeAll(registerAppActions)
@@ -97,13 +99,11 @@ const seat = (
     who.account.store.setState(state)
     Object.assign(who.account.store.getInitialState(), state)
     let saved = SAVED
-    Object.assign(who.account.api, {
-      systemMessages: async () => saved,
-      updateSystemMessages: async (server: string, patch: Partial<SystemMessages>) => {
-        calls.push([server, patch])
-        saved = { ...saved, ...patch }
-        return saved
-      },
+    answerOp(who.account.api, ops.get_system_messages, async () => saved)
+    answerOp(who.account.api, ops.update_system_messages, async ({ path, body }) => {
+      calls.push([path.name, body])
+      saved = { ...saved, ...(body as Partial<SystemMessages>) }
+      return saved
     })
     return place
   }
@@ -332,8 +332,7 @@ placeContract(systemMessages, (kind, world) => {
     const refuse = async () => {
       throw new Error('Not allowed')
     }
-    if (place.kind === 'hostedServer')
-      Object.assign(ann.account.api, { updateSystemMessages: refuse })
+    if (place.kind === 'hostedServer') answerOp(ann.account.api, ops.update_system_messages, refuse)
     else Object.assign(place.app.p2pServer, { setSystem: refuse })
     here(ann, random)!.action?.()
     await settle()

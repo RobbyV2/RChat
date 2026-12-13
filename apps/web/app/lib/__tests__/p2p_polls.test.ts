@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test'
 import type { PollReq } from '../api/gen'
 import { loadMessages, deriveMessage, dmRoomId } from '../p2p/dm'
 import type { EventRecord } from '../p2p/db'
+import type { ServerCtx } from '../p2p/server/context'
+import { getFor as serveGetFor } from '../p2p/server/serve'
 import type { MsgContent } from '../p2p/content'
 import {
   forwardedPoll,
@@ -211,9 +213,8 @@ test('two signed room identities see the same yes/no counts and read only their 
   expect(await c.store.event(id)).toBeUndefined()
   expect(await c.store.event(ballot)).toBeUndefined()
   const denied = a.servers.sync.linksOf(room).find(l => l.ik === c.node.ik)!
-  const get = (
-    a.servers as unknown as { getFor(l: typeof denied, ids: string[]): Promise<EventRecord[]> }
-  ).getFor.bind(a.servers)
+  const get = (l: typeof denied, ids: string[]) =>
+    serveGetFor(a.servers as unknown as ServerCtx, l, ids)
   expect(await get(denied, [id, ballot])).toEqual([])
   await a.servers.messages.pollAction(room, id, { type: 'poll_state', open: true })
   await pump(clock, async () => (await read(b))?.closed === false, 'Bob receives the reopen')

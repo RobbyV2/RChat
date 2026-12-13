@@ -11,7 +11,6 @@ import { isRemoval, purgeNames, readPurge, type Purge } from '../purge'
 import { hookOf, postMark, type RoomHook } from '../hooks'
 import { isGuestId } from '../guest_mod'
 import { parseVisitors } from '../visitors'
-import { LOCAL } from '../limits'
 import { systemLine, systemOf, type SystemContent } from '../state'
 import type { ProofHeader } from './admit'
 import { SEAL } from '../event_v2'
@@ -117,7 +116,7 @@ function systemAt(facts: Facts) {
       rules: facts.rules ?? null,
       channels: Object.fromEntries(facts.channels),
     },
-    LOCAL.display
+    { name: 1, topic: 0 }
   )
   systems.set(facts, sys)
   return sys

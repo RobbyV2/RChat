@@ -218,8 +218,8 @@ const recorder = () => {
     clock: { now: () => 1_700_000_000_000 },
     db: { get: (store: string) => Promise.resolve(store === 'events' ? post : undefined) },
     sync: { redactWaiting: () => {} },
-    content: (_room: string, t: string, c: Record<string, unknown>) => {
-      ops.push({ t, c })
+    emit: (_room: string, t: string, build: () => Record<string, unknown>) => {
+      ops.push({ t, c: build() })
       return Promise.resolve(`op${ops.length}`)
     },
   } as unknown as ServerCtx

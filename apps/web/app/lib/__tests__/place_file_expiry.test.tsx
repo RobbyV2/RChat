@@ -8,6 +8,8 @@ import { featureAt, isUnsupported } from '../place/feature'
 import { fileExpiry, roomChoice } from '../place/file_expiry'
 import type { UploadExpiry, UploadExpiryState } from '../upload_expiry'
 import { serverDetail } from './fixtures'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 import { placeContract, type ContractWorld, type Seat } from './helpers/place_contract'
 
 const DAY = 86400
@@ -26,12 +28,12 @@ const seat = (world: ContractWorld, who: Seat, perms: number, saved: unknown[]) 
   const { place, account } = who
   if (place.kind === 'hostedServer') {
     account.store.setState({ servers: { [world.server]: serverDetail(world.server) } } as never)
-    Object.assign(account.api, {
-      uploadExpiry: async () => hostedState({ mode: 'custom', seconds: 7 * DAY }),
-      setUploadExpiry: async (_server: string, choice: UploadExpiry) => {
-        saved.push(choice)
-        return hostedState(choice)
-      },
+    answerOp(account.api, ops.get_upload_expiry, async () =>
+      hostedState({ mode: 'custom', seconds: 7 * DAY })
+    )
+    answerOp(account.api, ops.set_upload_expiry, async ({ body }) => {
+      saved.push(body)
+      return hostedState(body as UploadExpiry)
     })
   } else if (place.kind === 'p2pRoom') {
     const view = {

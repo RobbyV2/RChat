@@ -14,6 +14,8 @@ import {
 import { b64u, randomBytes } from '../p2p/canonical'
 import { blockCount } from '../p2p/hashing'
 import { PIN_TEXT, PIN_THREAD_TEXT, THREAD_ROOT_TEXT, type SearchQuery } from '../p2p/server'
+import type { ServerCtx } from '../p2p/server/context'
+import { getFor } from '../p2p/server/serve'
 import { matches, rebuildStep, rowBytes, searchReady, words } from '../p2p/search'
 import { storedSize } from '../p2p/dag'
 import { PingLog } from '../p2p/ping_log'
@@ -873,10 +875,7 @@ describe('reactions on system lines', () => {
     await joinWithCode(clock, a, room, b)
     const mark = await a.servers.messages.react(room, old.id, '🙌', true)
     const link = a.servers.sync.linksOf(room).find(l => l.ik === b.node.ik)!
-    const server = a.servers as unknown as {
-      getFor: (l: unknown, ids: string[]) => Promise<unknown[]>
-    }
-    expect(await server.getFor(link, [mark])).toEqual([])
+    expect(await getFor(a.servers as unknown as ServerCtx, link, [mark])).toEqual([])
     expect(await failure(b.servers.messages.react(room, old.id, '👍', true))).toBe(
       'Message not found'
     )

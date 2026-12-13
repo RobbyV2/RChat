@@ -23,6 +23,11 @@ import { Gossip } from '../p2p/gossip'
 import type { Message } from '../p2p/frames'
 import { LONE_TEXT, TOO_BIG_TEXT } from '../p2p/flows'
 import { LEGACY_TEXT, parseCode, REDEEM_TEXT, UPDATE_TEXT } from '../p2p/server'
+import type { ServerCtx } from '../p2p/server/context'
+import { onInvite as codesOnInvite, takeInvite as codesTakeInvite } from '../p2p/server/codes'
+import { dropRows as loadDropRows } from '../p2p/server/load'
+import { onMember as receiveOnMember, stored as receiveStored } from '../p2p/server/receive'
+import { fillViews as serveFillViews } from '../p2p/server/serve'
 import { LOCAL } from '../p2p/limits'
 import type { Session } from '../p2p/session'
 import type { Link } from '../p2p/sync'
@@ -444,10 +449,7 @@ describe('storage', () => {
     const v = await a.servers.check(room, seal.wire)
     if (!v.ok) throw new Error('the seal')
     const ins = await a.servers.receive.insert(room, v.id, v.wire, clock.now())
-    const after = a.servers as unknown as {
-      stored: (r: string, l: (typeof ins)[]) => Promise<void>
-    }
-    await after.stored(room, [ins])
+    await receiveStored(a.servers as unknown as ServerCtx, room, [ins])
     await pump(clock, async () => (await stored(a, id))?.redacted === true, 'purged once sealed')
     // On a forked device chain (a seq used twice): void, it purges nothing.
     await b.node.setPaused(false)
@@ -592,13 +594,12 @@ describe('storage', () => {
     // A purged row that turns out not to be admitted takes its bytes along.
     const s = a.servers as unknown as {
       purge(room: string, ids: string[]): Promise<number>
-      dropRows(room: string, ids: string[]): Promise<void>
     }
     const msg = (await a.store.db.getAll('events')).find(r => r.room === room && r.type === 'msg')!
     expect(await s.purge(room, [msg.id])).toBe(1)
     const purged = (await stored(a, msg.id))!
     const before = await inStep()
-    await s.dropRows(room, [msg.id])
+    await loadDropRows(a.servers as unknown as ServerCtx, room, [msg.id])
     const after = await inStep()
     expect(after.bytes).toBe(before.bytes! - storedSize(purged.wire))
   }, 60_000)
@@ -993,7 +994,9 @@ describe('invite codes', () => {
     const room = await a.servers.create('Quiet')
     const code = await a.servers.issueCode(room, 60 * 60_000)
     // Xavier's client takes the code but doesn't join.
-    ;(x.servers as unknown as { postJoin: () => Promise<void> }).postJoin = async () => {}
+    const xEmit = emit(x)
+    ;(x.servers as unknown as { emit: Emit }).emit = (r, t, ...rest) =>
+      t === 'join' ? Promise.reject(new Error('skip join')) : xEmit(r, t, ...rest)
     await x.servers.codes.redeem(code)
     await pump(clock, () => membershipAt(a, room, x.node.ik) === 'invite', 'invited')
     const add = a.servers.sumOf(room).members[x.node.ik].adds![0]
@@ -1058,7 +1061,9 @@ describe('invite codes', () => {
     // Fresh identities that take the code and never join.
     const fresh = async (i: number) => {
       const x = await makeMember(hub, `Fresh${i}`, clock)
-      ;(x.servers as unknown as { postJoin: () => Promise<void> }).postJoin = async () => {}
+      const xEmit = emit(x)
+      ;(x.servers as unknown as { emit: Emit }).emit = (r, t, ...rest) =>
+        t === 'join' ? Promise.reject(new Error('skip join')) : xEmit(r, t, ...rest)
       return failure(x.servers.codes.redeem(code))
     }
     for (let i = 0; i < LOCAL.server.codeAddsPerHour; i += 1) expect(await fresh(i)).toBe('ok')
@@ -1101,14 +1106,14 @@ describe('invite codes', () => {
       joining: { at: now, via: 'code', ev: wire },
       since: now,
     })
-    await xs.takeInvite(room)
+    await codesTakeInvite(x.servers as unknown as ServerCtx, room)
     expect((await x.store.room(room))?.joining?.ev).not.toBeUndefined()
     // What it sits on arrives (here by hand): the next try takes it.
     const acl = (await a.store.db.getAll('events'))
       .filter(r => r.room === room && r.layer === 'a' && r.id !== add)
       .sort((p, q) => (p.aseq ?? 0) - (q.aseq ?? 0))
     for (const r of acl) expect(await deliver(x, room, r.wire, now)).toBe('new')
-    await xs.takeInvite(room)
+    await codesTakeInvite(x.servers as unknown as ServerCtx, room)
     expect(x.servers.myMembership(room)).toBe('invite')
     expect((await x.store.room(room))?.joining?.ev).toBeUndefined()
   }, 60_000)
@@ -1159,9 +1164,8 @@ describe('invite codes', () => {
     ).not.toBe('ok')
     expect(await e.store.room(empty)).toBeUndefined()
     // An invite naming it: ignored.
-    const onInvite = (
-      e.servers as unknown as { onInvite: (m: unknown, s: unknown) => Promise<void> }
-    ).onInvite.bind(e.servers)
+    const onInvite = (m: Message, sess: Session) =>
+      codesOnInvite(e.servers as unknown as ServerCtx, m, sess)
     const s = e.node.readySessions(a.node.ik)[0]
     const ev = buildEvent2(
       a.node.author()!,
@@ -1224,14 +1228,14 @@ describe('view answers', () => {
       await gate
       return out
     }
-    const asked = s.fillViews(room, ch)
+    const asked = serveFillViews(a.servers as unknown as ServerCtx, room, ch)
     // The state moves on while the answer is on its way.
     rt.sum = { ...rt.sum }
     release()
     await asked
     expect(rt.views.has(`${b.node.ik}\n${ch}`)).toBe(false)
     s.host.viewable = real
-    await s.fillViews(room, ch)
+    await serveFillViews(a.servers as unknown as ServerCtx, room, ch)
     expect(rt.views.get(`${b.node.ik}\n${ch}`)).toBe(true)
   }, 60_000)
 })
@@ -1249,7 +1253,6 @@ describe('removals sent to us directly', () => {
       to: b.node.ik,
       seen: (await planOf(a, room, 'kick', 'a', b.node.ik)).seen ?? {},
     })
-    const bs = b.servers as unknown as { onMember(m: Message, s: Session): Promise<void> }
     let checks = 0
     const check = b.servers.check.bind(b.servers)
     b.servers.check = (r, raw) => {
@@ -1259,10 +1262,22 @@ describe('removals sent to us directly', () => {
     let strikes = 0
     const session = (): Session => ({ strike: () => (strikes += 1) }) as unknown as Session
     const s1 = session()
-    await bs.onMember({ t: 'gmember', room, ev: kick.wire }, s1)
+    await receiveOnMember(
+      b.servers as unknown as ServerCtx,
+      { t: 'gmember', room, ev: kick.wire },
+      s1
+    )
     expect(b.servers.myMembership(room)).toBe('leave')
-    await bs.onMember({ t: 'gmember', room, ev: kick.wire }, s1)
-    await bs.onMember({ t: 'gmember', room, ev: kick.wire }, session())
+    await receiveOnMember(
+      b.servers as unknown as ServerCtx,
+      { t: 'gmember', room, ev: kick.wire },
+      s1
+    )
+    await receiveOnMember(
+      b.servers as unknown as ServerCtx,
+      { t: 'gmember', room, ev: kick.wire },
+      session()
+    )
     expect(checks).toBe(1)
     expect(strikes).toBe(0)
   }, 60_000)
@@ -1313,7 +1328,9 @@ describe('gossip abuse', () => {
     const room = await a.servers.create('Invited')
     const ch = general(a, room)
     // Dave's client never joins.
-    ;(d.servers as unknown as { postJoin: () => Promise<void> }).postJoin = async () => {}
+    const dEmit = emit(d)
+    ;(d.servers as unknown as { emit: Emit }).emit = (r, t, ...rest) =>
+      t === 'join' ? Promise.reject(new Error('skip join')) : dEmit(r, t, ...rest)
     await a.servers.codes.invite(room, d.node.ik)
     await pump(clock, () => d.servers.codes.invites().length === 1, 'd sees the invite')
     await d.servers.codes.acceptInvite(room)

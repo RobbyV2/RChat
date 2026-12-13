@@ -75,7 +75,7 @@ import {
   type JoinMode,
 } from '../../join_modes'
 import { isQuotaError } from '../sync'
-import { MOVED_TEXT, MOVING_TEXT, STORAGE_FULL_TEXT } from '../dm'
+import { STORAGE_FULL_TEXT } from '../dm'
 import type { ServerCtx } from './context'
 import { verifying } from './checkpoints'
 import {
@@ -94,14 +94,8 @@ import { clip } from '../rate'
 import { malformed, readWith } from '../strike'
 import { jsonObject, obj, str } from '../../schema'
 
-export async function author(cx: ServerCtx) {
-  const author = cx.deps.node.author()
-  if (!author) throw new ServerError(MOVED_TEXT)
-  if (await cx.deps.node.sendingPaused()) throw new ServerError(MOVING_TEXT)
-  return author
-}
-
-const readAuthor = author
+import { author as readAuthor } from './wire_helpers'
+export { author } from './wire_helpers'
 
 // Builds, decides, stores and sends an event of ours, within the room's lock and the device's
 // signing lock. `make` writes the content from the plan (its parents, identity-chain position,

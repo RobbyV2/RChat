@@ -3,6 +3,8 @@ import type { ServerView } from '../p2p/server'
 import { featureAt, isUnsupported } from '../place/feature'
 import { webhooks, type HookForm } from '../place/webhooks'
 import { serverDetail } from './fixtures'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 import { placeContract, type ContractWorld, type Seat } from './helpers/place_contract'
 
 const FORM: HookForm = { name: 'Deploys', channel: null, kind: 'identicon', color: '#5c6bc0' }
@@ -29,25 +31,25 @@ const seat = (world: ContractWorld, who: Seat, manages: boolean, calls: string[]
       kind: 'incoming',
     })
     const list: ReturnType<typeof hook>[] = []
-    Object.assign(account.api, {
-      listWebhooks: async () => list,
-      createWebhook: async (_s: string, body: { name: string; channel_id: number }) => {
-        calls.push(`create ${body.name}`)
-        list.push(hook(5, body.name, body.channel_id))
-        return { ...list[0], token: `t${++token}`, path: `/api/v1/webhooks/5/t${token}` }
-      },
-      updateWebhook: async (_s: string, _id: number, patch: { name: string }) => {
-        calls.push(`update ${patch.name}`)
-        list[0].name = patch.name
-      },
-      resetWebhookToken: async () => {
-        calls.push('reset')
-        return { ...list[0], token: `t${++token}`, path: `/api/v1/webhooks/5/t${token}` }
-      },
-      deleteWebhook: async () => {
-        calls.push('delete')
-        list.length = 0
-      },
+    answerOp(account.api, ops.list_webhooks, async () => list as never)
+    answerOp(account.api, ops.create_webhook, async ({ body }) => {
+      calls.push(`create ${body.name}`)
+      list.push(hook(5, body.name, body.channel_id))
+      return { ...list[0], token: `t${++token}`, path: `/api/v1/webhooks/5/t${token}` } as never
+    })
+    answerOp(account.api, ops.update_webhook, async ({ body }) => {
+      calls.push(`update ${body?.name}`)
+      if (body?.name) list[0].name = body.name
+      return list[0] as never
+    })
+    answerOp(account.api, ops.reset_token, async () => {
+      calls.push('reset')
+      return { ...list[0], token: `t${++token}`, path: `/api/v1/webhooks/5/t${token}` } as never
+    })
+    answerOp(account.api, ops.delete_webhook, async () => {
+      calls.push('delete')
+      list.length = 0
+      return { ok: true }
     })
   } else if (place.kind === 'p2pRoom') {
     const view = {
@@ -92,21 +94,20 @@ const seat = (world: ContractWorld, who: Seat, manages: boolean, calls: string[]
         return 'signed'
       },
     })
-    Object.assign(account.api, {
-      listP2pHooks: async () => kept,
-      createP2pHook: async (body: { ik: string; room: string; hook: string }) => {
-        calls.push(`url ${body.hook}`)
-        if (!kept.length) kept.push({ id: 9, ...body, pending: 2 })
-        return { ...kept[0], token: `t${++token}`, path: `/api/v1/p2p/hooks/9/t${token}` }
-      },
-      resetP2pHookToken: async () => {
-        calls.push('reset')
-        return { ...kept[0], token: `t${++token}`, path: `/api/v1/p2p/hooks/9/t${token}` }
-      },
-      deleteP2pHook: async () => {
-        calls.push('forget')
-        kept.length = 0
-      },
+    answerOp(account.api, ops.list_hooks, async () => kept as never)
+    answerOp(account.api, ops.create_hook, async ({ body }) => {
+      calls.push(`url ${body.hook}`)
+      if (!kept.length) kept.push({ id: 9, ...body, pending: 2 })
+      return { ...kept[0], token: `t${++token}`, path: `/api/v1/p2p/hooks/9/t${token}` } as never
+    })
+    answerOp(account.api, ops.reset_hook_token, async () => {
+      calls.push('reset')
+      return { ...kept[0], token: `t${++token}`, path: `/api/v1/p2p/hooks/9/t${token}` } as never
+    })
+    answerOp(account.api, ops.delete_hook, async () => {
+      calls.push('forget')
+      kept.length = 0
+      return { ok: true }
     })
     return { here: featureAt(webhooks, place), foreign: () => (view.hooks[0].keeper = 'other') }
   }

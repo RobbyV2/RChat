@@ -18,6 +18,13 @@ import { carriedBits, EVERYONE, P, RULES_TEXT_ONLY } from '../p2p/acl/rules'
 import { buildEvent2, signUpgrade } from '../p2p/event_v2'
 import { keyId, newKeyPair } from '../p2p/keys'
 import { parseCode, encodeCode, REDEEM_TEXT, Servers } from '../p2p/server'
+import type { ServerCtx } from '../p2p/server/context'
+import { saveCache as loadSaveCache } from '../p2p/server/load'
+import {
+  carryRoles as transferCarryRoles,
+  successorOf as transferSuccessorOf,
+  untilAllowed as transferUntilAllowed,
+} from '../p2p/server/transfer'
 import {
   bodies,
   createWith,
@@ -1694,7 +1701,11 @@ describe('transfer', () => {
       ...cur,
       carry: { ...(cur.carry as object), given: [] },
     }))
-    await Promise.all([1, 2, 3].map(() => srv.carryRoles(next).catch(() => {})))
+    await Promise.all(
+      [1, 2, 3].map(() =>
+        transferCarryRoles(b.servers as unknown as ServerCtx, next).catch(() => {})
+      )
+    )
     await pump(clock, () => held().length === 2, 'given back', 1_000)
     await clock.advance(10_000)
     expect(assigns).toBe(2)
@@ -1811,12 +1822,15 @@ describe('transfer', () => {
     const stay: Member[] = []
     for (const n of ['Xena', 'Yuri', 'Zoe', 'Dave']) {
       const m = await makeMember(hub, n, clock)
-      ;(m.servers as unknown as { follow: () => Promise<void> }).follow = async () => {}
       stay.push(m)
     }
     const [x, , z, d] = stay
     const room = await a.servers.create('Stay')
     for (const m of [b, ...stay]) await joinWithCode(clock, a, room, m)
+    for (const m of stay)
+      (m.servers as unknown as { ensureRt: (r: string) => { following: boolean } }).ensureRt(
+        room
+      ).following = true
     await d.node.setPaused(true)
     const next = await transferred(clock, room, a, b, [a, b])
     expect(x.servers.myMembership(next)).toBeNull()
@@ -1876,12 +1890,12 @@ describe('transfer', () => {
     const busy = new Map<Member, number>()
     for (const m of quiet) {
       const s = m.servers as unknown as {
-        ackCarry: (r: string, rt: AckRt) => void
+        changed: (r: string) => void
         emit: (r: string, ...x: unknown[]) => Promise<string>
       }
-      const ack = s.ackCarry.bind(m.servers)
-      s.ackCarry = (r, rt) => {
-        ack(r, rt)
+      const changed = s.changed.bind(m.servers)
+      s.changed = r => {
+        changed(r)
         seen.set(m, m.servers.sumOf(r).count)
       }
       const send = s.emit.bind(m.servers)
@@ -1943,7 +1957,7 @@ describe('transfer', () => {
 
   type AckRt = { carryAckAt: number; carryAckCount: number | null; carryAckLater?: unknown }
   const saveCache = (m: Member, room: string) =>
-    (m.servers as unknown as { saveCache: (room: string) => Promise<void> }).saveCache(room)
+    loadSaveCache(m.servers as unknown as ServerCtx, room)
   // Closed: nothing of its own runs or writes until it starts again.
   const closeApp = (m: Member) => {
     stopMember(m)
@@ -1974,9 +1988,16 @@ describe('transfer', () => {
         await pump(clock, async () => !!(await a.store.event(ack)), 'alice holds it', 1_000)
       }
     }
-    const srv = a.servers as unknown as { ackCarry: (room: string, rt: AckRt) => void }
-    const ack = srv.ackCarry.bind(a.servers)
-    srv.ackCarry = (r, rt) => check(() => ack(r, rt), a, r, rt)
+    const srv = a.servers as unknown as {
+      changed: (room: string) => void
+      rt: (room: string) => AckRt | undefined
+    }
+    const origChanged = srv.changed.bind(a.servers)
+    srv.changed = r => {
+      origChanged(r)
+      const rt = srv.rt(r)
+      if (rt) check(() => {}, a, r, rt)
+    }
     const next = await transferred(clock, room, a, b, [a, b])
     return { a, b, next }
   }
@@ -2219,17 +2240,8 @@ describe('transfer', () => {
         },
       },
     }
-    const until = (
-      Servers.prototype as unknown as {
-        untilAllowed: (
-          room: string,
-          step: () => Promise<unknown>,
-          waiting: (why: string) => Promise<void>
-        ) => Promise<string | null>
-      }
-    ).untilAllowed
-    const why = await until.call(
-      fake,
+    const why = await transferUntilAllowed(
+      fake as unknown as ServerCtx,
       'r',
       () => Promise.reject(new Error(LONE_TEXT)),
       async () => {}
@@ -2266,9 +2278,7 @@ describe('transfer', () => {
     void d.servers.transfer.answerTransfer((await ask(d, 'cosign')).key, true)
     expect(await t).toBe('ok')
     // Dora, a co-owner, upgraded too from before the first upgrade (owners racing).
-    const g2 = await (
-      b.servers as unknown as { successorOf: (r: string) => Promise<never> }
-    ).successorOf(room)
+    const g2 = await transferSuccessorOf(b.servers as unknown as ServerCtx, room)
     const sigs = { [a.node.ik]: signUpgrade(a.node.author()!.ik, room, g2, RULES_VERSION) }
     const up2 = await signed(d, room, 'upgrade', { g: g2, sigs }, { ap: preAp })
     for (const m of [a, b, d]) await deliver(m, room, up2.wire, clock.now())

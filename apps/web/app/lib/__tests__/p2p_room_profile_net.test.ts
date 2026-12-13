@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { CANT_TEXT } from '../p2p/flows'
-import { PROFILE_LOCKED_TEXT, PROFILE_OFTEN_TEXT } from '../p2p/server/storage'
+import { PROFILE_LOCKED_TEXT, PROFILE_OFTEN_TEXT, refreshMe } from '../p2p/server/storage'
+import type { ServerCtx } from '../p2p/server/context'
 import { memberOf } from '../p2p/state'
 import { Hub, ManualClock } from './p2p_net'
 import { joinWithCode, makeMember, pump, type Member } from './p2p_server_net'
@@ -100,11 +101,11 @@ describe('a room profile over the global one', () => {
     await inner(b).emit(room, 'profile', () => ({ name: 'Bob' }))
     await pump(clock, () => a.servers.nameOf(b.node.ik, room) === 'Bob', 'dropped')
     expect(Object.entries(stored(b, room, b.node.ik) ?? {})).toEqual([['name', 'Bob']])
-    await inner(b).refreshMe(room)
+    await refreshMe(b.servers as unknown as ServerCtx, room)
     await pump(clock, () => a.servers.nameOf(b.node.ik, room) === 'Robert', 'restored')
     expect(stored(a, room, b.node.ik)).toMatchObject({ name: 'Bob', nick: 'Robert' })
     const before = stored(b, room, b.node.ik)
-    await inner(b).refreshMe(room)
+    await refreshMe(b.servers as unknown as ServerCtx, room)
     expect(stored(b, room, b.node.ik)).toBe(before)
   }, 60_000)
 

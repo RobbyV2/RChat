@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { Loaded } from '../../components/loaded'
 import { FEED_RETRY_MS, announcementSource, type AnnouncementFeed } from '../announcements'
 import { ApiError } from '../api'
+import { ops } from '../api/gen'
 import type { AccountSession } from '../client/session'
 import { ManualTime } from '../clock'
 import { SUGGEST_DEBOUNCE } from '../mention_suggest'
@@ -42,9 +43,12 @@ const instance = (answers: (() => Promise<AnnouncementFeed>)[]) => {
     lifetime: { sessionMark: () => 'session' },
     api: {
       announcements: () => answers[Math.min(asked++, answers.length - 1)](),
-      dismissAnnouncement: (id: string) => {
-        dismissed.push(id)
-        return Promise.resolve()
+      call: (op: unknown, args: { path?: { id: string } }) => {
+        if (op === ops.dismiss && args?.path) {
+          dismissed.push(args.path.id)
+          return Promise.resolve({ ok: true })
+        }
+        return Promise.reject(new Error('unexpected op'))
       },
     },
   } as unknown as AccountSession

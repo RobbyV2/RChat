@@ -11,8 +11,12 @@ export const answerOp = <O extends AnyOp>(
   answer: (args: ArgsOf<O>) => ResultOf<O> | Promise<ResultOf<O>>
 ) => {
   const before = api.call
-  api.call = (async (asked: AnyOp, args: unknown) =>
-    asked === op
-      ? answer(args as ArgsOf<O>)
-      : before.call(api, asked as never, args as never)) as Api['call']
+  api.call = ((asked: AnyOp, args: unknown) => {
+    if (asked !== op) return before.call(api, asked as never, args as never)
+    try {
+      return Promise.resolve(answer(args as ArgsOf<O>))
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }) as Api['call']
 }

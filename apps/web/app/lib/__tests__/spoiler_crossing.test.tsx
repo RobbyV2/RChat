@@ -172,7 +172,8 @@ const seen = (html: string) => {
     } else if (part.startsWith('</')) {
       if (open.pop()) hiding -= 1
     } else if (!part.endsWith('/>')) {
-      const hides = part.includes('data-spoiler="hidden"')
+      const hides =
+        part.includes('data-spoiler="hidden"') || part.includes('data-spoiler-link="hidden"')
       open.push(hides)
       if (hides) hiding += 1
     }

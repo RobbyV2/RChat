@@ -83,7 +83,11 @@ const callFrame = tagged(
 
 // A `call` frame, `unknown` for a well-formed one whose op is newer than this version (dropped
 // without a strike), or the strike of its malformed field.
-export const readCallFrame = (x: unknown): Read<CallFrame> => readWith(callFrame, x, 'call')
+export const readCallFrame = (x: unknown): Read<CallFrame> => {
+  const base = readWith(plainCall, x, 'call')
+  if ('strike' in base) return base
+  return readWith(callFrame, x, 'call')
+}
 
 // The P2P side of rtc.ts's Signaler: each payload goes to the contact `to` (an identity key) as
 // an `rtc` frame of the current call, over the session the call is bound to.

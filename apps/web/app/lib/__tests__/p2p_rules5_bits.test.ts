@@ -202,7 +202,9 @@ describe('content under rules 5', () => {
 })
 
 const C = 'AAAAAAAAAAA'
-// The same room as the page reads it from its summary, with a voice channel 'v'.
+const V = 'BBBBBBBBBBA'
+
+// The same room as the page reads it from its summary, with a voice channel V.
 const summary = (
   rules: number,
   rows: Record<string, { allow?: number; deny?: number }> = {}
@@ -224,9 +226,9 @@ const summary = (
     everyone: later ? BASE : P.ViewChannel | P.SendMessages,
     channels: {
       [C]: { name: 'general', kind: 'text', slow: 30 } as unknown as AclContent,
-      v: { name: 'lounge', kind: 'voice' } as unknown as AclContent,
+      [V]: { name: 'lounge', kind: 'voice' } as unknown as AclContent,
     },
-    overwrites: { v: rows, [C]: rows } as unknown as Summary['overwrites'],
+    overwrites: { [V]: rows, [C]: rows } as unknown as Summary['overwrites'],
   }
 }
 
@@ -268,29 +270,29 @@ describe('what the page reads', () => {
       ({
         me: 'o',
         sumOf: () => s,
-        isVoiceChannel: (_room: string, ch: string) => ch === 'v',
+        frozen: () => false,
         myMembership: () => 'join',
         may: () => 'full',
-        ensureRt: () => ({ views: new Map([['p\nv', true]]), sum: s }),
+        ensureRt: () => ({ views: new Map([[`p\n${V}`, true]]), sum: s }),
       }) as unknown as ServerCtx
     const denied = { 'r:low': { deny: wire('Connect', 'Speak', 'Video') } }
-    expect(voiceAllowed(cx(summary(RULES_NEXT, denied)), 'r', 'v', 'p')).toBe(false)
-    expect(voiceAllowed(cx(summary(RULES_NEXT)), 'r', 'v', 'p')).toBe(true)
-    expect(voiceAllowed(cx(summary(RULES_TEXT_ONLY, denied)), 'r', 'v', 'p')).toBe(true)
-    expect(voiceRights(cx(summary(RULES_NEXT, denied)), 'r', 'v', 'p')).toEqual({
+    expect(voiceAllowed(cx(summary(RULES_NEXT, denied)), 'r', V, 'p')).toBe(false)
+    expect(voiceAllowed(cx(summary(RULES_NEXT)), 'r', V, 'p')).toBe(true)
+    expect(voiceAllowed(cx(summary(RULES_TEXT_ONLY, denied)), 'r', V, 'p')).toBe(true)
+    expect(voiceRights(cx(summary(RULES_NEXT, denied)), 'r', V, 'p')).toEqual({
       speak: false,
       video: false,
     })
     const mute = { 'r:low': { deny: wire('Speak') } }
-    expect(voiceRights(cx(summary(RULES_NEXT, mute)), 'r', 'v', 'p')).toEqual({
+    expect(voiceRights(cx(summary(RULES_NEXT, mute)), 'r', V, 'p')).toEqual({
       speak: false,
       video: true,
     })
-    expect(voiceRights(cx(summary(RULES_NEXT, mute)), 'r', 'v', 'o')).toEqual({
+    expect(voiceRights(cx(summary(RULES_NEXT, mute)), 'r', V, 'o')).toEqual({
       speak: true,
       video: true,
     })
-    expect(voiceRights(cx(summary(RULES_TEXT_ONLY, mute)), 'r', 'v', 'p')).toEqual({
+    expect(voiceRights(cx(summary(RULES_TEXT_ONLY, mute)), 'r', V, 'p')).toEqual({
       speak: true,
       video: true,
     })

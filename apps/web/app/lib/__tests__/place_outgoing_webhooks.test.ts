@@ -3,6 +3,8 @@ import type { ServerView } from '../p2p/server'
 import { featureAt, isUnsupported } from '../place/feature'
 import { outgoingWebhooks, type OutForm } from '../place/outgoing_webhooks'
 import { serverDetail } from './fixtures'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 import { placeContract, type ContractWorld, type Seat } from './helpers/place_contract'
 
 const FORM: OutForm = { name: 'Audit', url: 'https://example.com/in', events: ['message.created'] }
@@ -27,28 +29,38 @@ const seat = (world: ContractWorld, who: Seat, manages: boolean, calls: string[]
       created_at: 1,
     })
     const list: ReturnType<typeof hook>[] = []
-    Object.assign(account.api, {
-      listOutgoing: async () => ({ available: true, webhooks: list }),
-      createOutgoing: async (_s: string, body: OutForm) => {
-        calls.push(`create ${body.name}`)
-        list.push(hook(body.name, body.url, body.events))
-        return { ...list[0], secret: 'whsec_1' }
-      },
-      updateOutgoing: async (_s: string, _id: number, patch: Record<string, unknown>) => {
-        calls.push(`update ${Object.keys(patch).join(',')}`)
-        Object.assign(list[0], patch)
-      },
-      resetOutgoingSecret: async () => {
-        calls.push('secret')
-        return { ...list[0], secret: 'whsec_2' }
-      },
-      deleteOutgoing: async () => {
-        calls.push('delete')
-        list.length = 0
-      },
-      testOutgoing: async () => void calls.push('test'),
-      listDeliveries: async () => [delivery],
+    answerOp(
+      account.api,
+      ops.list_outgoing,
+      async () => ({ available: true, webhooks: list }) as never
+    )
+    answerOp(account.api, ops.create_outgoing, async ({ body }) => {
+      calls.push(`create ${body.name}`)
+      list.push(hook(body.name, body.url, body.events))
+      return { ...list[0], secret: 'whsec_1' } as never
     })
+    answerOp(account.api, ops.update_outgoing, async ({ body }) => {
+      const patch = Object.fromEntries(
+        Object.entries(body ?? {}).filter(([, v]) => v !== undefined)
+      )
+      calls.push(`update ${Object.keys(patch).join(',')}`)
+      Object.assign(list[0], patch)
+      return list[0] as never
+    })
+    answerOp(account.api, ops.reset_secret, async () => {
+      calls.push('secret')
+      return { ...list[0], secret: 'whsec_2' } as never
+    })
+    answerOp(account.api, ops.delete_outgoing, async () => {
+      calls.push('delete')
+      list.length = 0
+      return { ok: true }
+    })
+    answerOp(account.api, ops.test_outgoing, async () => {
+      calls.push('test')
+      return { ok: true } as never
+    })
+    answerOp(account.api, ops.list_deliveries, async () => [delivery] as never)
   } else if (place.kind === 'p2pRoom') {
     const view = {
       id: world.room,
@@ -90,29 +102,39 @@ const seat = (world: ContractWorld, who: Seat, manages: boolean, calls: string[]
         return null
       },
     })
-    Object.assign(account.api, {
-      listP2pOutHooks: async () => ({ available: true, webhooks: kept }),
-      createP2pOutHook: async (body: { ik: string; room: string; hook: string; url: string }) => {
-        calls.push(`keep ${body.hook} ${body.url}`)
-        kept.length = 0
-        kept.push({ id: 9, ...body, enabled: true, disabled_at: null, disabled_reason: null })
-        return { ...kept[0], secret: `whsec_${calls.length}` }
-      },
-      updateP2pOutHook: async (_id: number, patch: Record<string, unknown>) => {
-        calls.push(`update ${Object.keys(patch).join(',')}`)
-        Object.assign(kept[0], patch)
-      },
-      resetP2pOutSecret: async () => {
-        calls.push('secret')
-        return { ...kept[0], secret: 'whsec_2' }
-      },
-      deleteP2pOutHook: async () => {
-        calls.push('forget')
-        kept.length = 0
-      },
-      testP2pOutHook: async () => void calls.push('test'),
-      p2pOutDeliveries: async () => [delivery],
+    answerOp(
+      account.api,
+      ops.list_out_hooks,
+      async () => ({ available: true, webhooks: kept }) as never
+    )
+    answerOp(account.api, ops.create_out_hook, async ({ body }) => {
+      calls.push(`keep ${body.hook} ${body.url}`)
+      kept.length = 0
+      kept.push({ id: 9, ...body, enabled: true, disabled_at: null, disabled_reason: null })
+      return { ...kept[0], secret: `whsec_${calls.length}` } as never
     })
+    answerOp(account.api, ops.update_out_hook, async ({ body }) => {
+      const patch = Object.fromEntries(
+        Object.entries(body ?? {}).filter(([, v]) => v !== undefined)
+      )
+      calls.push(`update ${Object.keys(patch).join(',')}`)
+      Object.assign(kept[0], patch)
+      return kept[0] as never
+    })
+    answerOp(account.api, ops.reset_out_secret, async () => {
+      calls.push('secret')
+      return { ...kept[0], secret: 'whsec_2' } as never
+    })
+    answerOp(account.api, ops.delete_out_hook, async () => {
+      calls.push('forget')
+      kept.length = 0
+      return { ok: true }
+    })
+    answerOp(account.api, ops.test_out_hook, async () => {
+      calls.push('test')
+      return { ok: true } as never
+    })
+    answerOp(account.api, ops.list_out_deliveries, async () => [delivery] as never)
     return {
       here: featureAt(outgoingWebhooks, place),
       foreign: () => {

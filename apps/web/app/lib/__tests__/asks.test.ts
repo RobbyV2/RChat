@@ -27,14 +27,14 @@ describe('a named request', () => {
     const seen: unknown[][] = []
     const request = ask.call(ops.list_passwords, { path: { name: 'club' } })
     const here = session({
-      listPasswords: (...args: unknown[]) => {
+      call: (...args: unknown[]) => {
         seen.push(args)
         return Promise.resolve({ passwords: [] })
       },
     })
     expect(seen).toEqual([])
     expect(await sendTo(here, request)).toEqual({ passwords: [] } as never)
-    expect(seen).toEqual([['club']])
+    expect(seen).toEqual([[ops.list_passwords, { path: { name: 'club' } }]])
   })
 
   test('keeps the client as the receiver of the call', async () => {
@@ -49,8 +49,8 @@ describe('a named request', () => {
 
   test('can change its answer, and say what a refusal stands for', async () => {
     const here = session({
-      friendship: (name: string) =>
-        name === 'gone'
+      call: (_op: unknown, args: { path: { username: string } }) =>
+        args.path.username === 'gone'
           ? Promise.reject(new Error('missing'))
           : Promise.resolve({ status: 'friends' }),
     })

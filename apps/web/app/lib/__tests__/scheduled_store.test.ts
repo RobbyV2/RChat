@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { ManualTime } from './helpers/test_clock'
 import type { PollReq, ScheduledQuery, ScheduleReq } from '../api'
+import { ops } from '../api/gen'
 import type { AccountSession } from '../client/session'
 import { hostedTarget, scheduledInitial, scheduledSlice } from '../scheduled_store'
 import { useStore } from '../store'
@@ -78,23 +79,29 @@ const rig = () => {
       calls.listed.push(q)
       return pages.shift() ?? page([])
     },
-    patchScheduled: async (id: number, patch: { resume?: boolean }) => {
-      calls.patched.push([id, patch])
-      return row({ id, status: patch.resume ? 'waiting' : 'paused' })
-    },
-    createScheduled: async (req: ScheduleReq) => {
-      calls.created.push(req)
-      return row({
-        id: 9,
-        content: req.content,
-        at: req.at,
-        reply_to: req.reply_to ?? null,
-        media: req.media_id
-          ? { id: req.media_id, filename: 'cat.png', spoiler: !!req.media_spoiler, alt: null }
-          : null,
-        poll: req.poll ?? null,
-        ...(req.embeds ? { embeds: req.embeds } : {}),
-      })
+    call: async (op: unknown, args?: { path?: { id: number }; body?: unknown }) => {
+      if (op === ops.update_scheduled) {
+        const id = args!.path!.id
+        const patch = args!.body as { resume?: boolean }
+        calls.patched.push([id, patch])
+        return row({ id, status: patch.resume ? 'waiting' : 'paused' })
+      }
+      if (op === ops.create_scheduled) {
+        const req = args!.body as ScheduleReq
+        calls.created.push(req)
+        return row({
+          id: 9,
+          content: req.content,
+          at: req.at,
+          reply_to: req.reply_to ?? null,
+          media: req.media_id
+            ? { id: req.media_id, filename: 'cat.png', spoiler: !!req.media_spoiler, alt: null }
+            : null,
+          poll: req.poll ?? null,
+          ...(req.embeds ? { embeds: req.embeds } : {}),
+        })
+      }
+      throw new Error('unexpected op')
     },
     uploadMedia: async (file: File, place: string | null) => {
       calls.uploaded.push([file.name, place])
