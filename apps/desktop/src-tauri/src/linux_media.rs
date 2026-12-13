@@ -39,8 +39,12 @@ fn question(display: bool, audio: bool, video: bool) -> Option<&'static str> {
 
 pub fn configure(view: &WebView, dev: Option<Url>) {
     if let Some(settings) = WebViewExt::settings(view) {
+        let needs_reload = !settings.enables_webrtc() || !settings.enables_media_stream();
         settings.set_enable_media_stream(true);
         settings.set_enable_webrtc(true);
+        if needs_reload {
+            view.reload();
+        }
     }
 
     // Only the foreground document can ask. Reopening the same page or returning

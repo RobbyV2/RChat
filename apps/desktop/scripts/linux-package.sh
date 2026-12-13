@@ -4,6 +4,7 @@ set -euo pipefail
 package=$(realpath "$1")
 root=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rchat-package.XXXXXXXX")
 trap 'rm -rf -- "$root"' EXIT
+trap 'echo "linux-package.sh failed at line $LINENO on $package" >&2' ERR
 case "$package" in
   *.deb) dpkg-deb --extract "$package" "$root" ;;
   *.rpm) (cd "$root" && rpm2cpio "$package" | cpio --quiet -idm --no-absolute-filenames) ;;
