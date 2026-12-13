@@ -335,7 +335,7 @@ function Gallery({
       {empty ? (
         <Surface align="center" pad="md" gap="xs" tone="plain" look="text-center">
           <FilePlus2 size={28} aria-hidden className="text-on-surface-variant" />
-          <h3 className="text-base font-medium">Keep your GIFs on this device</h3>
+          <p className="text-base font-medium">Keep your GIFs on this device</p>
           <p className="text-sm text-on-surface-variant">
             Import up to {GIF_LIBRARY.batch} GIFs at once, {fmtSize(GIF_LIBRARY.file)} each.{' '}
             {action.kind === 'manage'

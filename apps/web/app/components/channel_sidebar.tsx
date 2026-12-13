@@ -57,7 +57,8 @@ import { ChannelListSkeleton, DmListSkeleton } from './skeletons'
 import { visibleVoiceUsers } from '../lib/place/voice'
 import { look } from '../lib/motion/play'
 
-const base = 'flex h-full w-60 shrink-0 flex-col bg-surface-container-low md:w-pane-channels'
+const base =
+  'flex h-full w-drawer-channels shrink-0 flex-col bg-surface-container-low md:w-pane-channels'
 
 export function DmRow({
   dm,

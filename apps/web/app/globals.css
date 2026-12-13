@@ -1066,8 +1066,8 @@ select:focus-visible {
   }
 }
 
-/* On phones the topic sits below the name. Extend its touch target up into the title. */
-@media (pointer: coarse) and (width < 48rem) {
+/* Below lg the topic sits below the name. Extend its touch target up into the title. */
+@media (pointer: coarse) and (width < 64rem) {
   header [data-topic] {
     padding-block: var(--space-xl) var(--space-2xs);
     margin-block: calc(-1 * var(--space-xl)) calc(-1 * var(--space-2xs));
@@ -1249,8 +1249,44 @@ body {
   --app-pane-panel: 320px;
 }
 
+/* Short viewports (mobile landscape): let the server rail scroll as one column so the top
+   switcher and bottom utilities never collapse the server list to zero height. */
+@media (height < 36rem) {
+  [data-server-rail] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  [data-server-rail] > [data-unread-edges] {
+    flex: none;
+  }
+
+  [data-server-rail] [data-rail-scroll] {
+    overflow-y: visible;
+  }
+}
+
+/* Dual-screen / unfolded book-mode foldables: align the channel sidebar to the left segment
+   and clear any physical hinge gap between horizontal segments. */
+@media (horizontal-viewport-segments: 2) {
+  :root {
+    --app-pane-channels: clamp(200px, calc(env(viewport-segment-width 0 0, 240px) - 4.5rem), 420px);
+  }
+
+  [data-shell-nav] {
+    margin-inline-end: max(
+      0px,
+      calc(env(viewport-segment-left 1 0, 0px) - env(viewport-segment-right 0 0, 0px))
+    );
+  }
+}
+
 @utility w-pane-channels {
   width: var(--app-pane-channels);
+}
+
+@utility w-drawer-channels {
+  width: min(15rem, calc(100vw - 4.5rem - env(safe-area-inset-left, 0px)));
 }
 
 @utility w-pane-members {
@@ -1725,6 +1761,7 @@ body {
 }
 
 [data-phone-shell]:has([data-phone-nav]):not(:has([data-composer]:focus), [data-composer-press])
+  main
   [data-app-dock] {
   margin-bottom: var(--space-md);
 }

@@ -436,9 +436,9 @@ function OverlayLayer() {
   )
 }
 
-// Phones: the side panel covers the screen; wider: it sits beside the messages at its width.
+// Phones and mid-width screens: the side panel covers the screen; wide screens: it sits beside the messages at its width.
 const sidePanelCls =
-  'fixed inset-x-0 top-app z-page h-app bg-surface max-md:safe-x md:relative md:z-auto md:grid md:w-pane-panel md:shrink-0 md:grid-cols-panel md:border-l md:border-outline-variant'
+  'fixed inset-x-0 top-app z-page h-app bg-surface max-lg:safe-x lg:relative lg:top-0 lg:z-auto lg:grid lg:h-full lg:w-pane-panel lg:shrink-0 lg:grid-cols-panel lg:border-l lg:border-outline-variant'
 
 const PANE_LABELS = {
   channels: 'Resize channel list',
@@ -697,7 +697,7 @@ function Chat() {
         aria-labelledby={narrow ? `${phoneId}-home` : undefined}
         className={`min-h-0 flex-1 overflow-hidden ${page === 'home' ? 'flex' : 'hidden'}`}
       >
-        <div className="relative hidden h-full md:flex">
+        <div data-shell-nav className="relative hidden h-full md:flex">
           <ServerRail />
           {p2pServer ? <P2pServerSidebar /> : (!p2pHome || p2pBeside) && <ChannelSidebar />}
           {(p2pServer || !p2pHome || p2pBeside) && <PaneHandle pane="channels" edge="end" />}
@@ -732,12 +732,12 @@ function Chat() {
         {p2pPanel && (
           <div ref={sidePanel} className={sidePanelCls}>
             {p2pPanel === 'thread' ? <P2pThreadPanel /> : <P2pSearchPanel />}
-            <PaneHandle pane="panel" edge="start" />
+            {!singleColumnMembers && <PaneHandle pane="panel" edge="start" />}
           </div>
         )}
         {panel && !p2pPanel && (
           <div ref={sidePanel} className={sidePanelCls}>
-            <PaneHandle pane="panel" edge="start" />
+            {!singleColumnMembers && <PaneHandle pane="panel" edge="start" />}
             {panel.kind === 'thread' ? (
               <ThreadPanel />
             ) : panel.kind === 'search' ? (

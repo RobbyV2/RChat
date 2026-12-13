@@ -57,3 +57,15 @@
 :root[data-theme='light'] {
   --sl-color-accent-high: var(--color-on-primary-container);
 }
+
+/* Respect safe-area insets on notched/folded mobile WebViews and prevent horizontal bleed. */
+header.header {
+  padding-inline-start: max(1rem, env(safe-area-inset-left, 0px));
+  padding-inline-end: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.main-pane {
+  padding-inline-start: env(safe-area-inset-left, 0px);
+  padding-inline-end: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

@@ -546,7 +546,10 @@ export function ServerRail() {
   const atHome = useStore(s => s.home && s.view === null) && !p2pHome
 
   return (
-    <nav className="flex h-full w-18 shrink-0 flex-col bg-surface-container-lowest">
+    <nav
+      data-server-rail
+      className="flex h-full w-18 shrink-0 flex-col bg-surface-container-lowest"
+    >
       <Surface
         data-rail="instance"
         pad="sm"
@@ -571,6 +574,7 @@ export function ServerRail() {
             )
               p2pView?.closeHome()
           }}
+          data-rail-scroll
           className="min-h-0 flex-1 overflow-y-auto"
         >
           <Stack gap="sm" align="center">

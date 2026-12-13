@@ -68,11 +68,11 @@ export function ChannelHeading({
   const described = !hiding && !!channel?.topic?.trim()
   const Icon = channel?.kind === 'voice' ? Volume2 : Hash
   return (
-    <Stack gap="none" rowFrom="md" rowGap="md" place="min-w-0 flex-1">
+    <Stack gap="none" rowFrom="lg" rowGap="md" place="min-w-0 flex-1">
       <Row
         as="span"
         gap="xs"
-        look={described ? 'font-medium md:max-w-1/2' : 'font-medium'}
+        look={described ? 'font-medium lg:max-w-1/2' : 'font-medium'}
         place="max-w-full min-w-0 shrink-0"
       >
         {channel?.announcement ? (
@@ -93,8 +93,8 @@ export function ChannelHeading({
         {children}
       </Row>
       {described && channel && (
-        <Row as="span" gap="md" align="stretch" place="min-w-0 md:flex-1">
-          <span aria-hidden className="hidden w-px shrink-0 bg-outline-variant md:block" />
+        <Row as="span" gap="md" align="stretch" place="min-w-0 lg:flex-1">
+          <span aria-hidden className="hidden w-px shrink-0 bg-outline-variant lg:block" />
           <ChannelTopic channel={channel} own={own} />
         </Row>
       )}
@@ -152,11 +152,11 @@ function TopicPreview({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         tone="muted"
-        place={variant === 'header' ? 'w-full md:w-fit' : undefined}
+        place={variant === 'header' ? 'w-full lg:w-fit' : undefined}
       >
         <span
           className={
-            variant === 'header' ? 'min-w-0 truncate text-xs md:text-sm' : 'line-clamp-2 text-sm'
+            variant === 'header' ? 'min-w-0 truncate text-xs lg:text-sm' : 'line-clamp-2 text-sm'
           }
         >
           <Masked text={line} />

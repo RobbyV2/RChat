@@ -14,6 +14,7 @@ import { measure } from './layout_audit_measure'
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
 const PASSWORD = 'layout-audit-password-9'
 const ONLY = (process.env.SCENES ?? '').split(',').filter(Boolean)
+const ONLY_FRAMES = (process.env.FRAMES ?? '').split(',').filter(Boolean)
 
 async function api(method: string, path: string, body?: unknown, token?: string) {
   const res = await fetch(`${BASE}/api/v1${path}`, {
@@ -145,13 +146,29 @@ interface Frame {
   height: number
   theme: 'dark' | 'light'
   phone: boolean
+  touch?: boolean
 }
+
+const isTouch = (f: Frame) => f.touch ?? f.phone
 
 const FRAMES: Frame[] = [
   { name: 'desktop-dark', width: 1280, height: 800, theme: 'dark', phone: false },
   { name: 'desktop-light', width: 1280, height: 800, theme: 'light', phone: false },
   { name: 'phone-dark', width: 390, height: 844, theme: 'dark', phone: true },
   { name: 'phone-light', width: 390, height: 844, theme: 'light', phone: true },
+  { name: 'zfold-cover-dark', width: 344, height: 882, theme: 'dark', phone: true },
+  { name: 'duo-folded-dark', width: 390, height: 700, theme: 'dark', phone: true },
+  { name: 'zfold-unfolded-dark', width: 717, height: 829, theme: 'dark', phone: true },
+  { name: 'zfold-wide-dark', width: 768, height: 829, theme: 'dark', phone: false, touch: true },
+  { name: 'duo-unfolded-dark', width: 820, height: 1080, theme: 'dark', phone: false, touch: true },
+  {
+    name: 'phone-landscape-dark',
+    width: 844,
+    height: 390,
+    theme: 'dark',
+    phone: false,
+    touch: true,
+  },
 ]
 
 type Scene = (page: Page, s: Seed, f: Frame) => Promise<void | 'skip'>
@@ -173,7 +190,7 @@ const channel: Scene = async (page, s) => {
 }
 
 const press = async (page: Page, f: Frame, target: ReturnType<Page['locator']>) => {
-  if (f.phone) {
+  if (isTouch(f)) {
     // Scroll the message into view and wait for the sheet or keyboard to finish moving.
     await target.click({ trial: true })
     const box = await target.boundingBox()
@@ -262,14 +279,14 @@ const SCENES: Record<string, Scene> = {
     await page
       .locator('[data-thread-chip]:visible')
       .first()
-      .evaluate((thread, phone) => {
+      .evaluate((thread, touch) => {
         const reaction = document.querySelector<HTMLElement>('[data-reaction]')
         if (!reaction || !(thread instanceof HTMLElement)) throw new Error('Missing message chip')
         if (thread.offsetHeight !== reaction.offsetHeight)
           throw new Error('The reply count and reaction chips differ in height')
-        if (phone && (thread.offsetHeight < 44 || thread.offsetWidth < 44))
+        if (touch && (thread.offsetHeight < 44 || thread.offsetWidth < 44))
           throw new Error('The reply count has a small tap target')
-      }, f.phone)
+      }, isTouch(f))
     const rounded = await page
       .locator('[data-composer-box]:visible')
       .first()
@@ -286,13 +303,13 @@ const SCENES: Record<string, Scene> = {
     await page
       .getByText('Audit hello')
       .first()
-      .evaluate((message, phone) => {
+      .evaluate((message, touch) => {
         let pane = message.parentElement
         while (pane && !['auto', 'scroll'].includes(getComputedStyle(pane).overflowY))
           pane = pane.parentElement
         if (!pane) throw new Error('The message has no scrolling pane')
         const width = getComputedStyle(pane, '::-webkit-scrollbar').width
-        if (phone) {
+        if (touch) {
           if (getComputedStyle(pane).scrollbarColor !== 'auto' || width !== 'auto')
             throw new Error('The touch message list overrides the native scrollbar')
         } else if (
@@ -301,7 +318,7 @@ const SCENES: Record<string, Scene> = {
         ) {
           throw new Error('The desktop message list has lost its thin rounded scrollbar')
         }
-      }, f.phone)
+      }, isTouch(f))
     if (!f.phone) {
       const sidebar = page.getByRole('button', { name: /^general\b/i }).first()
       const right = await sidebar.evaluate(row => {
@@ -525,9 +542,13 @@ const SCENES: Record<string, Scene> = {
     if (!f.phone) return 'skip'
     await channel(page, s, f)
     const y = f.height / 2
+    const leftStart = Math.round(f.width * 0.25)
+    const leftEnd = Math.round(f.width * 0.88)
+    const rightStart = Math.round(f.width * 0.75)
+    const rightEnd = Math.round(f.width * 0.12)
     for (const [x, endX, label] of [
-      [100, 350, 'Navigation'],
-      [290, 40, 'Members'],
+      [leftStart, leftEnd, 'Navigation'],
+      [rightStart, rightEnd, 'Members'],
     ] as const) {
       const panel = page.locator('[data-drawer-panel]')
       await swipe(page, x, endX, y, async () => {
@@ -576,7 +597,7 @@ const SCENES: Record<string, Scene> = {
         selected?.removeAllRanges()
         selected?.addRange(range)
       })
-    await swipe(page, 100, 350, y)
+    await swipe(page, leftStart, leftEnd, y)
     if (await page.locator('[data-drawer-panel]').count())
       throw new Error('A drawer took the gesture while text was selected')
   },
@@ -1162,10 +1183,11 @@ async function checkFixedClipping(browser: Awaited<ReturnType<typeof chromium.la
 }
 
 async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, f: Frame) {
+  const touch = isTouch(f)
   const ctx = await browser.newContext({
     viewport: { width: f.width, height: f.height },
-    hasTouch: f.phone,
-    isMobile: f.phone,
+    hasTouch: touch,
+    isMobile: touch,
     // Native controls must follow the chosen app theme even when the system disagrees.
     colorScheme: f.theme === 'light' ? 'dark' : 'light',
     serviceWorkers: 'block',
@@ -1197,6 +1219,7 @@ let faults = 0
 try {
   await checkFixedClipping(browser)
   for (const f of FRAMES) {
+    if (ONLY_FRAMES.length && !ONLY_FRAMES.includes(f.name)) continue
     const ctx = await context(browser, f)
     const page = await signIn(ctx)
     for (const [name, run] of Object.entries(SCENES)) {
