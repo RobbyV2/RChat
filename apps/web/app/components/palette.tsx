@@ -589,7 +589,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
         border="bottom"
         place="shrink-0 overflow-x-auto overscroll-contain"
       >
-        <Row gap="xs">
+        <Row gap="xs" wrap>
           {prefixes.map((p, index) => {
             const on = mode === p.mode
             return (

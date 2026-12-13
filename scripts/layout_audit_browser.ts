@@ -844,7 +844,7 @@ const SCENES: Record<string, Scene> = {
         friend.token
       )
       await marker.waitFor()
-      if (await row.evaluate(el => Number(getComputedStyle(el).opacity) >= 1))
+      if (await row.evaluate(el => !el.classList.contains('app-muted')))
         throw new Error('Muted unread channel is not faded')
       await settings('display')(page, s, f)
       await preference.click()

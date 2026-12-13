@@ -3,6 +3,7 @@ import { Composer } from '../../../components/composer'
 import { ContextMenu } from '../../../components/context_menu'
 import { ManageMyGifs } from '../../../components/gif_library'
 import type { ScheduleReq } from '../../api'
+import { ops } from '../../api/gen'
 import { client } from '../../client/client'
 import { P2pProvider } from '../../client/p2p_react'
 import { AccountProvider } from '../../client/react'
@@ -55,37 +56,43 @@ const page = async (q: string) => {
       : []
   return { items, next: null }
 }
+const createScheduled = async (req: ScheduleReq): Promise<ScheduledMessage> => {
+  evidence.scheduled = JSON.stringify(req)
+  return {
+    id: 3,
+    scope: 'd2',
+    channel_id: null,
+    dm_id: dm.id,
+    thread_root_id: null,
+    reply_to: null,
+    mention_reply: true,
+    content: req.content,
+    poll: null,
+    at: req.at,
+    next_at: req.at,
+    status: 'waiting',
+    error: null,
+    place: null,
+    created_at: 1,
+    updated_at: 1,
+    media: req.media_id
+      ? { id: req.media_id, filename: 'animation.gif', spoiler: !!req.media_spoiler, alt: null }
+      : null,
+  }
+}
+const call = account.api.call.bind(account.api)
 Object.assign(account.api, {
+  call: (op: unknown, args?: { body?: unknown }) =>
+    op === ops.create_scheduled
+      ? createScheduled(args?.body as ScheduleReq)
+      : call(op as never, args as never),
   searchGifs: page,
   trendingGifs: () => page(''),
   uploadMedia: async (file: File) => {
     evidence.uploaded = JSON.stringify([file.name, file.type, file.size])
     return { id: 'media' }
   },
-  createScheduled: async (req: ScheduleReq): Promise<ScheduledMessage> => {
-    evidence.scheduled = JSON.stringify(req)
-    return {
-      id: 3,
-      scope: 'd2',
-      channel_id: null,
-      dm_id: dm.id,
-      thread_root_id: null,
-      reply_to: null,
-      mention_reply: true,
-      content: req.content,
-      poll: null,
-      at: req.at,
-      next_at: req.at,
-      status: 'waiting',
-      error: null,
-      place: null,
-      created_at: 1,
-      updated_at: 1,
-      media: req.media_id
-        ? { id: req.media_id, filename: 'animation.gif', spoiler: !!req.media_spoiler, alt: null }
-        : null,
-    }
-  },
+  createScheduled,
 })
 account.store.setState(s => ({
   guest: false,
