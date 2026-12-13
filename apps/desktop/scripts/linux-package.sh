@@ -7,7 +7,11 @@ trap 'rm -rf -- "$root"' EXIT
 trap 'echo "linux-package.sh failed at line $LINENO on $package" >&2' ERR
 case "$package" in
   *.deb) dpkg-deb --extract "$package" "$root" ;;
-  *.rpm) (cd "$root" && rpm2cpio "$package" | cpio --quiet -idm --no-absolute-filenames) ;;
+  *.rpm)
+    rpm2cpio "$package" > "$root/payload.cpio"
+    (cd "$root" && cpio --quiet -idm --no-absolute-filenames < payload.cpio)
+    rm -f "$root/payload.cpio"
+    ;;
   *) exit 1 ;;
 esac
 

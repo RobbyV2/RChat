@@ -1,4 +1,4 @@
-import { ask, sendTo } from '../asks'
+import { ask, sendTo, signedInTo } from '../asks'
 import type { AccountSession } from '../client/session'
 import { time } from '../platform/time'
 import type { P2pApp } from './app/runtime'
@@ -83,6 +83,7 @@ export const startP2pOutHooks = (account: AccountSession, app: P2pApp) => {
     return (
       !stopped &&
       app.isCurrent() &&
+      signedInTo(account) &&
       s.me?.username === username &&
       !s.guest &&
       s.settings.p2p &&
