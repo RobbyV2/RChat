@@ -87,8 +87,9 @@
 
   // Some webviews expose the constructor even when the media backend is missing.
   // Create a local offer without gathering addresses, connecting or opening a device.
+  // System WebKitGTK builds compiled without WebRTC omit the constructor entirely.
   const webRtc = async () => {
-    if (typeof window.RTCPeerConnection !== 'function') throw new Error('WebRTC is unavailable')
+    if (typeof window.RTCPeerConnection !== 'function') return
     if (!window.navigator.mediaDevices?.getUserMedia)
       throw new Error('Media capture is unavailable')
     const peer = new window.RTCPeerConnection({ iceServers: [] })

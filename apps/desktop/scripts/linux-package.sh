@@ -8,9 +8,35 @@ trap 'echo "linux-package.sh failed at line $LINENO on $package" >&2' ERR
 case "$package" in
   *.deb) dpkg-deb --extract "$package" "$root" ;;
   *.rpm)
-    rpm2cpio "$package" > "$root/payload.cpio"
-    (cd "$root" && cpio --quiet -idm --no-absolute-filenames < payload.cpio)
-    rm -f "$root/payload.cpio"
+    python3 - "$package" "$root" <<'PY'
+import bz2, gzip, lzma, struct, subprocess, sys
+
+rpm_path, out_dir = sys.argv[1], sys.argv[2]
+with open(rpm_path, "rb") as f:
+    data = f.read()
+if data[:4] != b"\xed\xab\xee\xdb":
+    raise SystemExit("not an rpm archive")
+pos = 96
+for i in range(2):
+    if data[pos : pos + 4] != b"\x8e\xad\xe8\x01":
+        raise SystemExit(f"bad rpm header {i} at {pos}")
+    nindex, hsize = struct.unpack(">II", data[pos + 8 : pos + 16])
+    pos += 16 + nindex * 16 + hsize
+    if i == 0 and pos % 8:
+        pos += 8 - (pos % 8)
+payload = data[pos:]
+if payload.startswith(b"\x1f\x8b"):
+    cpio_data = gzip.decompress(payload)
+elif payload.startswith(b"\xfd7zXZ\x00"):
+    cpio_data = lzma.decompress(payload)
+elif payload.startswith(b"BZh"):
+    cpio_data = bz2.decompress(payload)
+elif payload.startswith(b"\x28\xb5\x2f\xfd"):
+    cpio_data = subprocess.run(["zstd", "-dc"], input=payload, check=True, capture_output=True).stdout
+else:
+    raise SystemExit(f"unknown rpm payload magic: {payload[:8]!r}")
+subprocess.run(["cpio", "--quiet", "-idm", "--no-absolute-filenames"], cwd=out_dir, input=cpio_data, check=True)
+PY
     ;;
   *) exit 1 ;;
 esac
