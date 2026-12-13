@@ -198,26 +198,31 @@ async fn a_move_past_its_bytes_closes_both_sockets() {
     joined(&mut old).await;
     let reader = tokio::spawn(async move {
         let mut seen = 0;
-        let closed = loop {
+        while seen < 16 * 64 * 1024 {
             match next(&mut old).await {
                 Got::Bytes(b) => seen += b.len(),
-                Got::Closed(c) => break c,
+                Got::Closed(c) => return (seen, c, None),
                 Got::Text(_) => {}
             }
-        };
-        (seen, closed)
-    });
-    for _ in 0..17 {
-        if new
-            .send(T::Binary(vec![0u8; 64 * 1024].into()))
-            .await
-            .is_err()
-        {
-            break;
         }
+        (seen, None, Some(old))
+    });
+    for _ in 0..16 {
+        new.send(T::Binary(vec![0u8; 64 * 1024].into()))
+            .await
+            .expect("within limit");
     }
-    let (seen, closed) = reader.await.expect("read");
+    let (seen, early, old) = reader.await.expect("read");
+    assert!(early.is_none(), "closed early: {early:?}");
     assert_eq!(seen, 16 * 64 * 1024);
+    let mut old = old.expect("still open at the limit");
+    let _ = new.send(T::Binary(vec![0u8; 64 * 1024].into())).await;
+    let closed = loop {
+        match next(&mut old).await {
+            Got::Closed(c) => break c,
+            Got::Bytes(_) | Got::Text(_) => {}
+        }
+    };
     let (code, reason) = closed.expect("a close frame");
     assert_eq!(code, 4008);
     assert_eq!(
