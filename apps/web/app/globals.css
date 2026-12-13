@@ -61,6 +61,7 @@
   --color-avatar: #9e9e9e;
   --color-on-avatar: #ffffff;
   --color-window-close: #c42b1c;
+  --app-field-surface: var(--color-surface-container-high);
   --app-tooltip-surface: var(--color-surface-container-high);
   --app-tooltip-ink: var(--color-on-surface);
   --app-scrollbar-thumb: color-mix(in srgb, var(--color-on-surface-variant) 50%, transparent);
