@@ -11,8 +11,8 @@ use crate::api::access::{Proof, ReactRight, ReactionTarget, resolve_message};
 use crate::api::messages::{Quotes, load_message};
 use crate::api::pings::{PingKind, PingScope, PingSpec, RETRACTED, announce_counts, create_pings};
 use crate::api::{
-    ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, UserRef, ok,
-    placeholders, require_guest_ok, user_from, user_refs,
+    ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, UserRef, ok, placeholders,
+    require_guest_ok, user_from, user_refs,
 };
 use crate::db::messages as store;
 pub(crate) use crate::db::messages::Reacted;
@@ -138,7 +138,12 @@ async fn reaction_event(
     );
     Ok(match added {
         true => WsEvent::ReactionAdded {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at: crate::ws::At {
+                server,
+                channel_id,
+                dm_id,
+                dm_users,
+            },
             message_id,
             line: Some(line),
             thread_root_id,
@@ -147,7 +152,12 @@ async fn reaction_event(
             count,
         },
         false => WsEvent::ReactionRemoved {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at: crate::ws::At {
+                server,
+                channel_id,
+                dm_id,
+                dm_users,
+            },
             message_id,
             line: Some(line),
             thread_root_id,
@@ -288,9 +298,16 @@ pub(crate) async fn react_as(
         Some(run) => right.for_run(run)?,
     };
     let mut tx = state.db.begin().await?;
-    let result = store::react(&state.db, &mut tx, &right, emoji, state.clock.unix_ms(), REACTIONS_MAX)
-        .await?
-        .ok_or_else(crate::api::access::not_found)?;
+    let result = store::react(
+        &state.db,
+        &mut tx,
+        &right,
+        emoji,
+        state.clock.unix_ms(),
+        REACTIONS_MAX,
+    )
+    .await?
+    .ok_or_else(crate::api::access::not_found)?;
     if result != Reacted::Added {
         tx.commit().await?;
         return Ok(result);
@@ -968,9 +985,16 @@ mod tests {
         .await;
         let mut tx = db.begin().await.unwrap();
         assert_eq!(
-            store::react(db, &mut tx, &right, "👍", state.clock.unix_ms(), REACTIONS_MAX)
-                .await
-                .unwrap(),
+            store::react(
+                db,
+                &mut tx,
+                &right,
+                "👍",
+                state.clock.unix_ms(),
+                REACTIONS_MAX
+            )
+            .await
+            .unwrap(),
             None,
             "expired after resolution"
         );
@@ -982,9 +1006,16 @@ mod tests {
         exec(db, &format!("DELETE FROM messages WHERE id = {id}")).await;
         let mut tx = db.begin().await.unwrap();
         assert_eq!(
-            store::react(db, &mut tx, &right, "👍", state.clock.unix_ms(), REACTIONS_MAX)
-                .await
-                .unwrap(),
+            store::react(
+                db,
+                &mut tx,
+                &right,
+                "👍",
+                state.clock.unix_ms(),
+                REACTIONS_MAX
+            )
+            .await
+            .unwrap(),
             None,
             "deleted after resolution"
         );
@@ -1158,7 +1189,13 @@ mod tests {
         let routed: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|ev| match ev {
                 WsEvent::ReactionAdded {
-                    at: crate::ws::At { server, dm_id, dm_users, .. },
+                    at:
+                        crate::ws::At {
+                            server,
+                            dm_id,
+                            dm_users,
+                            ..
+                        },
                     ..
                 } => Some((server, dm_id, dm_users)),
                 _ => None,

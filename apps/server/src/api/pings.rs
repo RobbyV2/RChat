@@ -1114,9 +1114,14 @@ mod tests {
         };
         let mut last = 0;
         for _ in 0..(PINGS_MAX + 5) {
-            let made = insert_pings(db, &spec, &["bob".to_string(), "carol".to_string()], crate::db::now())
-                .await
-                .expect("insert");
+            let made = insert_pings(
+                db,
+                &spec,
+                &["bob".to_string(), "carol".to_string()],
+                crate::db::now(),
+            )
+            .await
+            .expect("insert");
             assert_eq!(made.len(), 2);
             assert_eq!(made[0].1.excerpt, "hi @bob");
             last = made[0].1.id;

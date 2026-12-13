@@ -1238,9 +1238,11 @@ mod tests {
         assert_eq!(message_expiry(db, copy).await, Some(uploaded + DAY));
         assert_eq!(kept_by(db, &file).await, None);
         assert_eq!(kept(&state).await.bytes, 0);
-        assert!(check_budget(db, Charge::own("alice"), 1, 1, state.clock.unix())
+        assert!(
+            check_budget(db, Charge::own("alice"), 1, 1, state.clock.unix())
                 .await
-                .is_ok());
+                .is_ok()
+        );
         sweep(db, None).await.expect("sweep");
         assert_eq!(ttl(db, &file).await, None);
         done(state, path).await;
@@ -1922,8 +1924,7 @@ mod tests {
         assert_eq!(ttl(db, &file).await, Some(Some(0)));
         assert_eq!(kept_by(db, &file).await.as_deref(), Some("club"));
         let at = state.clock.unix();
-        let full =
-            |charge| async move { check_budget(db, charge, 1, 1, at).await.is_err() };
+        let full = |charge| async move { check_budget(db, charge, 1, 1, at).await.is_err() };
         assert!(full(hook("bob")).await, "the owner on the first day");
         assert!(
             full(hook("carol")).await,

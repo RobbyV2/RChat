@@ -4926,7 +4926,9 @@ pub(crate) async fn ws_guest_voice_channel(
     match resolve_channel(db, id, None, &proof).await {
         Ok(channel) => Ok(channel),
         Err(e) if e.failed() => Err(e),
-        Err(_) => Err(crate::api::access::missing(crate::api::access::Missing::Channel)),
+        Err(_) => Err(crate::api::access::missing(
+            crate::api::access::Missing::Channel,
+        )),
     }
 }
 

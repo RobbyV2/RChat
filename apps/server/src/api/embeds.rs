@@ -645,7 +645,12 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
             dm_users: Vec::new(),
         },
         (_, _) => WsEvent::EmbedsResolved {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at: crate::ws::At {
+                server,
+                channel_id,
+                dm_id,
+                dm_users,
+            },
             message_id,
             embeds,
         },
@@ -691,10 +696,17 @@ pub(crate) async fn delete_embed(
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(crate::api::access::missing(crate::api::access::Missing::Embed));
+        return Err(crate::api::access::missing(
+            crate::api::access::Missing::Embed,
+        ));
     }
     state.hub.broadcast(WsEvent::EmbedsRemoved {
-        at: crate::ws::At { server: scope.server().map(str::to_string), channel_id: scope.channel_id(), dm_id: scope.dm_id(), dm_users: scope.dm_users().map(<[String]>::to_vec) },
+        at: crate::ws::At {
+            server: scope.server().map(str::to_string),
+            channel_id: scope.channel_id(),
+            dm_id: scope.dm_id(),
+            dm_users: scope.dm_users().map(<[String]>::to_vec),
+        },
         message_id: id,
         ord,
         banner,

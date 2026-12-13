@@ -2419,7 +2419,8 @@ impl Settings {
             server_joining: ServerJoining::from_text(&stored(ServerJoining::KEY))
                 .unwrap_or(ServerJoining::Nobody),
             server_search: on(policy::SERVER_SEARCH),
-            dm_creation: DmCreation::from_text(&stored(DmCreation::KEY)).unwrap_or(DmCreation::Nobody),
+            dm_creation: DmCreation::from_text(&stored(DmCreation::KEY))
+                .unwrap_or(DmCreation::Nobody),
             friend_requests: on(policy::FRIEND_REQUESTS),
             public_reading: on(policy::PUBLIC_READING),
             builtin_server: match value(crate::db::BUILTIN_STATE).as_deref() {
@@ -2790,8 +2791,7 @@ pub(crate) fn change_first() -> ApiError {
 pub(crate) async fn restricted(db: &Db, user: &User, at: i64) -> bool {
     match user.temp {
         Some(temp) => {
-            temp.expired(at)
-                || Settings::cached(db).await.password_change == TempChange::Required
+            temp.expired(at) || Settings::cached(db).await.password_change == TempChange::Required
         }
         None => false,
     }
@@ -2815,7 +2815,9 @@ pub(crate) async fn session_for_token(
     token: &str,
 ) -> Result<Option<(User, i64)>, ApiError> {
     match any_session(state, token).await? {
-        Some((user, _)) if restricted(&state.read(), &user, state.clock.unix()).await => Err(change_first()),
+        Some((user, _)) if restricted(&state.read(), &user, state.clock.unix()).await => {
+            Err(change_first())
+        }
         session => Ok(session),
     }
 }
@@ -5341,7 +5343,12 @@ mod tests {
     #[test]
     fn media_removed_events_carry_no_file_name() {
         let ev = crate::ws::WsEvent::MediaRemoved {
-            at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(1), dm_id: None, dm_users: None },
+            at: crate::ws::At {
+                server: Some("rchat".to_string()),
+                channel_id: Some(1),
+                dm_id: None,
+                dm_users: None,
+            },
             message_id: 2,
             removed_by_author: false,
         };

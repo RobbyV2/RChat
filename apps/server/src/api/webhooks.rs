@@ -24,8 +24,8 @@ use zeroize::Zeroizing;
 use crate::api::access::perms::Perm;
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
-    Proof, ResolvedChannel, ServerAccess, plain_member_perms, resolve_channel,
-    resolve_message, resolve_server, timed_out_error, webhook_channel,
+    Proof, ResolvedChannel, ServerAccess, plain_member_perms, resolve_channel, resolve_message,
+    resolve_server, timed_out_error, webhook_channel,
 };
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
 use crate::api::budget::slow_down;
@@ -1523,7 +1523,12 @@ async fn post(
     }
     store_group_pings(state, &channel, &message).await;
     state.hub.broadcast(WsEvent::Message {
-        at: crate::ws::At { server, channel_id: Some(hook.channel_id), dm_id: None, dm_users: None },
+        at: crate::ws::At {
+            server,
+            channel_id: Some(hook.channel_id),
+            dm_id: None,
+            dm_users: None,
+        },
         message: Box::new(partial_quote(message.clone())),
     });
     ping_message_for(
@@ -1789,7 +1794,12 @@ pub(crate) async fn delete_hook_message(
     stored::delete_own(db, own).await?;
     announce_counts(&state, pinged).await;
     state.hub.broadcast(WsEvent::MessageDeleted {
-        at: crate::ws::At { server: Some(hook.server.clone()), channel_id: Some(hook.channel_id), dm_id: None, dm_users: None },
+        at: crate::ws::At {
+            server: Some(hook.server.clone()),
+            channel_id: Some(hook.channel_id),
+            dm_id: None,
+            dm_users: None,
+        },
         id: mid,
         thread_root_id: root,
         notice: Some(false),
@@ -2624,30 +2634,48 @@ pub fn wanted(ev: &WsEvent) -> bool {
         && matches!(
             ev,
             WsEvent::Message {
-                at: crate::ws::At { server: Some(_), .. },
+                at: crate::ws::At {
+                    server: Some(_),
+                    ..
+                },
                 ..
             } | WsEvent::MessageUpdated {
                 server: Some(_),
                 ..
             } | WsEvent::MessageDeleted {
-                at: crate::ws::At { server: Some(_), .. },
+                at: crate::ws::At {
+                    server: Some(_),
+                    ..
+                },
                 ..
             } | WsEvent::MessagesDeleted {
-                at: crate::ws::At { server: Some(_), .. },
+                at: crate::ws::At {
+                    server: Some(_),
+                    ..
+                },
                 ..
             } | WsEvent::MemberJoined { .. }
                 | WsEvent::MemberLeft { .. }
                 | WsEvent::MemberKicked { .. }
                 | WsEvent::ReactionAdded {
-                    at: crate::ws::At { server: Some(_), .. },
+                    at: crate::ws::At {
+                        server: Some(_),
+                        ..
+                    },
                     ..
                 }
                 | WsEvent::ReactionRemoved {
-                    at: crate::ws::At { server: Some(_), .. },
+                    at: crate::ws::At {
+                        server: Some(_),
+                        ..
+                    },
                     ..
                 }
                 | WsEvent::PollUpdated {
-                    at: crate::ws::At { server: Some(_), .. },
+                    at: crate::ws::At {
+                        server: Some(_),
+                        ..
+                    },
                     ..
                 }
         )
@@ -2847,7 +2875,12 @@ fn first_time(id: i64, poll: bool, version: Option<i64>) -> bool {
 fn fact(ev: WsEvent) -> Option<Fact> {
     match ev {
         WsEvent::Message {
-            at: crate::ws::At { server: Some(server), channel_id, .. },
+            at:
+                crate::ws::At {
+                    server: Some(server),
+                    channel_id,
+                    ..
+                },
             message,
             ..
         } if matches!(message.kind.as_str(), "user" | "poll") => Some(Fact::Created {
@@ -2880,7 +2913,12 @@ fn fact(ev: WsEvent) -> Option<Fact> {
             })
         }
         WsEvent::MessageDeleted {
-            at: crate::ws::At { server: Some(server), channel_id: Some(channel_id), .. },
+            at:
+                crate::ws::At {
+                    server: Some(server),
+                    channel_id: Some(channel_id),
+                    ..
+                },
             id,
             thread_root_id,
             ..
@@ -2891,7 +2929,12 @@ fn fact(ev: WsEvent) -> Option<Fact> {
             ids: vec![id],
         }),
         WsEvent::MessagesDeleted {
-            at: crate::ws::At { server: Some(server), channel_id: Some(channel_id), .. },
+            at:
+                crate::ws::At {
+                    server: Some(server),
+                    channel_id: Some(channel_id),
+                    ..
+                },
             thread_root_id,
             ids,
             ..
@@ -2922,7 +2965,12 @@ fn fact(ev: WsEvent) -> Option<Fact> {
             banned,
         }),
         WsEvent::ReactionAdded {
-            at: crate::ws::At { server: Some(server), channel_id, .. },
+            at:
+                crate::ws::At {
+                    server: Some(server),
+                    channel_id,
+                    ..
+                },
             message_id,
             thread_root_id,
             emoji,
@@ -2941,7 +2989,12 @@ fn fact(ev: WsEvent) -> Option<Fact> {
             count,
         }),
         WsEvent::ReactionRemoved {
-            at: crate::ws::At { server: Some(server), channel_id, .. },
+            at:
+                crate::ws::At {
+                    server: Some(server),
+                    channel_id,
+                    ..
+                },
             message_id,
             thread_root_id,
             emoji,
@@ -2960,7 +3013,12 @@ fn fact(ev: WsEvent) -> Option<Fact> {
             count,
         }),
         WsEvent::PollUpdated {
-            at: crate::ws::At { server: Some(server), channel_id, .. },
+            at:
+                crate::ws::At {
+                    server: Some(server),
+                    channel_id,
+                    ..
+                },
             message_id,
             thread_root_id,
             poll,
@@ -5818,7 +5876,12 @@ mod tests {
         };
         let event = |id: i64| async move {
             WsEvent::Message {
-                at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(cid), dm_id: None, dm_users: None },
+                at: crate::ws::At {
+                    server: Some("rchat".to_string()),
+                    channel_id: Some(cid),
+                    dm_id: None,
+                    dm_users: None,
+                },
                 message: Box::new(
                     load_message(db, id, Quotes::Skip)
                         .await
@@ -5886,7 +5949,12 @@ mod tests {
 
     async fn created(db: &Db, cid: i64, id: i64) -> WsEvent {
         WsEvent::Message {
-            at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(cid), dm_id: None, dm_users: None },
+            at: crate::ws::At {
+                server: Some("rchat".to_string()),
+                channel_id: Some(cid),
+                dm_id: None,
+                dm_users: None,
+            },
             message: Box::new(
                 load_message(db, id, Quotes::Skip)
                     .await

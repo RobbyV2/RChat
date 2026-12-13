@@ -295,7 +295,8 @@ pub(crate) async fn privacy_of(db: &Db, user: &str) -> Result<Privacy, ApiError>
     Ok(match row {
         Some(r) => Privacy {
             dms: DmPolicy::from_text(&r.try_get::<String, _>(0)?).unwrap_or_default(),
-            friend_requests: RequestPolicy::from_text(&r.try_get::<String, _>(1)?).unwrap_or_default(),
+            friend_requests: RequestPolicy::from_text(&r.try_get::<String, _>(1)?)
+                .unwrap_or_default(),
             profile: ProfilePolicy::parse(r.try_get::<Option<String>, _>(2)?.as_deref()),
         },
         None => Privacy::default(),
@@ -487,7 +488,9 @@ async fn befriend(state: &AppState, me: &User, other: &User) -> Result<Friend, A
     lock_users(&mut tx, &state.db, &[&me.username, &other.username]).await?;
     let taken = stored::drop_request(&mut *tx, &other.username, &me.username).await?;
     if taken == 0 || either_blocked(&mut tx, &me.username, &other.username).await? {
-        return Err(crate::api::access::missing(crate::api::access::Missing::FriendRequest));
+        return Err(crate::api::access::missing(
+            crate::api::access::Missing::FriendRequest,
+        ));
     }
     let most = state.limits.friends_max;
     for (user, msg) in [

@@ -3734,7 +3734,6 @@ pub(crate) async fn end_membership(
             .map(|r| r.try_get::<i64, _>(0))
             .transpose()?
             .is_none_or(|gate| gate != 1 && gate != 2);
-    let at = crate::db::db_now(&mut *conn).await?;
     match how {
         crate::automations::members::Left::Leave => {
             crate::automations::memory::remember(&mut *conn, server, username, at).await?
@@ -4311,15 +4310,8 @@ pub(crate) async fn update_server(
         Some(on) => {
             let sqlite = crate::db::is_sqlite(&state.db);
             let author = actor.named().unwrap_or("");
-            crate::api::seal::set_server(
-                &mut tx,
-                sqlite,
-                &new_key,
-                author,
-                on,
-                state.clock.unix(),
-            )
-            .await?
+            crate::api::seal::set_server(&mut tx, sqlite, &new_key, author, on, state.clock.unix())
+                .await?
         }
         None => crate::api::seal::Switched::Same,
     };
@@ -4500,7 +4492,9 @@ async fn rename_live(
     .await?
     .rows_affected();
     if renamed == 0 {
-        return Err(crate::api::access::missing(crate::api::access::Missing::Server));
+        return Err(crate::api::access::missing(
+            crate::api::access::Missing::Server,
+        ));
     }
     if new_key != key {
         sqlx::query("UPDATE media SET kept_by = $1 WHERE kept_by = $2")
@@ -4867,7 +4861,9 @@ pub(crate) async fn add_channel(
         .fetch_optional(&mut *tx)
         .await?
     else {
-        return Err(crate::api::access::missing(crate::api::access::Missing::Category));
+        return Err(crate::api::access::missing(
+            crate::api::access::Missing::Category,
+        ));
     };
     let id: i64 = row.try_get(0)?;
     let (synced, ruled) = match category_id {
@@ -5588,7 +5584,9 @@ pub(crate) async fn kick_member(
     let ended = kick_in(&mut tx, &kick, state.clock.unix()).await?;
     tx.commit().await?;
     match ended {
-        None => Err(crate::api::access::missing(crate::api::access::Missing::Member)),
+        None => Err(crate::api::access::missing(
+            crate::api::access::Missing::Member,
+        )),
         Some(ended) => {
             kicked(&state, &kick, ended).await;
             Ok(ok())
@@ -6171,7 +6169,9 @@ async fn set_admin(
     }
     tx.commit().await?;
     match changed {
-        0 => Err(crate::api::access::missing(crate::api::access::Missing::Member)),
+        0 => Err(crate::api::access::missing(
+            crate::api::access::Missing::Member,
+        )),
         _ => {
             state.hub.broadcast(WsEvent::AdminChanged {
                 server: server.to_string(),
@@ -6320,7 +6320,11 @@ pub(crate) async fn transfer_admin(
             crate::automations::members::rights(&mut tx, &key, &target).await?;
             r.try_get(0)?
         }
-        None => return Err(crate::api::access::missing(crate::api::access::Missing::Member)),
+        None => {
+            return Err(crate::api::access::missing(
+                crate::api::access::Missing::Member,
+            ));
+        }
     };
     let granted = perm_bits(true, stored, 0);
     if !can_grant(mine, user.staff().is_some(), granted) {
@@ -6439,7 +6443,11 @@ pub(crate) async fn set_admin_perms(
     .await?
     {
         Some(r) => r.try_get(0)?,
-        None => return Err(crate::api::access::missing(crate::api::access::Missing::Admin)),
+        None => {
+            return Err(crate::api::access::missing(
+                crate::api::access::Missing::Admin,
+            ));
+        }
     };
     let old = perm_bits(true, stored, 0);
     let perms = match sent {
@@ -6532,7 +6540,9 @@ async fn require_role(db: &Db, server: &str, id: i64) -> Result<i64, ApiError> {
         .await?
     {
         Some(r) => Ok(r.try_get(0)?),
-        None => Err(crate::api::access::missing(crate::api::access::Missing::Role)),
+        None => Err(crate::api::access::missing(
+            crate::api::access::Missing::Role,
+        )),
     }
 }
 
@@ -7443,7 +7453,9 @@ pub(crate) async fn assign_role(
     let key = access.name().to_string();
     let role_perms = require_role(&state.db, &key, id).await?;
     if !access.member_in(&state.db, &target).await? {
-        return Err(crate::api::access::missing(crate::api::access::Missing::Member));
+        return Err(crate::api::access::missing(
+            crate::api::access::Missing::Member,
+        ));
     }
     require_below(&state.db, &access, id).await?;
     if target != user.username {
@@ -7618,7 +7630,9 @@ pub(crate) async fn unassign_role(
     let removed = unassign_in(&mut tx, &key, &actor, id, &target, by).await?;
     tx.commit().await?;
     match removed {
-        0 => Err(crate::api::access::missing(crate::api::access::Missing::Assigned)),
+        0 => Err(crate::api::access::missing(
+            crate::api::access::Missing::Assigned,
+        )),
         _ => {
             announce_member_roles(&state, &key, &target).await;
             Ok(ok())
@@ -8480,7 +8494,9 @@ pub(crate) async fn clear_channel_perm(
     }
     tx.commit().await?;
     match removed {
-        0 => Err(crate::api::access::missing(crate::api::access::Missing::Rule)),
+        0 => Err(crate::api::access::missing(
+            crate::api::access::Missing::Rule,
+        )),
         _ => {
             state.hub.broadcast(WsEvent::ChannelPermsChanged {
                 server: server.clone(),

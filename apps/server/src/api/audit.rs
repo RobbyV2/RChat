@@ -197,8 +197,6 @@ impl Action {
     pub fn takes_reason(self) -> bool {
         !matches!(self, Action::MemberJoin)
     }
-
-
 }
 
 /// Who did it. Site admins acting through their instance powers are the unnamed staff. Only
@@ -925,7 +923,10 @@ fn filters(q: &AuditQuery) -> Result<(String, Vec<Bind>), ApiError> {
     };
     if let Some(action) = q.action.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
         let action = action.to_lowercase();
-        match (GROUPS.contains(&action.as_str()), Action::from_text(&action)) {
+        match (
+            GROUPS.contains(&action.as_str()),
+            Action::from_text(&action),
+        ) {
             (true, _) => add(
                 " AND action LIKE {}",
                 Bind::Text(format!("{action}.%")),

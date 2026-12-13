@@ -1636,7 +1636,12 @@ pub(crate) async fn update_event(db: &Db, id: i64) -> Result<Option<WsEvent>, Ap
         (_, _) => None,
     };
     Ok(Some(WsEvent::PollUpdated {
-        at: crate::ws::At { server: r.try_get(4)?, channel_id: r.try_get(0)?, dm_id: r.try_get(1)?, dm_users },
+        at: crate::ws::At {
+            server: r.try_get(4)?,
+            channel_id: r.try_get(0)?,
+            dm_id: r.try_get(1)?,
+            dm_users,
+        },
         message_id: id,
         thread_root_id: r.try_get(2)?,
         created_at: r.try_get(3)?,
@@ -3346,7 +3351,9 @@ mod tests {
         assert!(poll_events(&mut rx).is_empty());
         match update_event(&state.db, m.id).await.expect("event") {
             Some(WsEvent::PollUpdated {
-                at: crate::ws::At { server, channel_id, .. },
+                at: crate::ws::At {
+                    server, channel_id, ..
+                },
                 created_at,
                 ..
             }) => {

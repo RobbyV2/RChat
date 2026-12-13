@@ -88,7 +88,9 @@ async fn add_token(state: &AppState, name: &str, token: &str) {
 async fn sign_in(state: &AppState, name: &str, password: &str, t: i64) -> Result<String, ApiError> {
     let req: LoginReq =
         serde_json::from_value(json!({"username": name, "password": password})).expect("login");
-    login_at(state, req, t).await.map(|Json(resp)| resp.token.into_inner())
+    login_at(state, req, t)
+        .await
+        .map(|Json(resp)| resp.token.into_inner())
 }
 
 async fn count(state: &AppState, sql: &str) -> i64 {
@@ -377,9 +379,14 @@ async fn a_temporary_password_signs_in_until_it_expires() {
             wrong,
             "a replaced temporary password is a wrong password"
         );
-        sign_in(&state, "dana", forever.temp_password.expose(), T + 40_000_000)
-            .await
-            .expect("no expiry");
+        sign_in(
+            &state,
+            "dana",
+            forever.temp_password.expose(),
+            T + 40_000_000,
+        )
+        .await
+        .expect("no expiry");
         let stored: String = sqlx::query("SELECT password_hash FROM users WHERE username = 'dana'")
             .fetch_one(&state.db)
             .await
@@ -529,7 +536,12 @@ async fn choosing_a_password_ends_the_temporary_one() {
             .execute(&state.db)
             .await
             .expect("rewind");
-        let (status, body) = change(2, issued.temp_password.expose().clone(), "a password of my own").await;
+        let (status, body) = change(
+            2,
+            issued.temp_password.expose().clone(),
+            "a password of my own",
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(temp_password(&state.db, "dana").await.expect("mark"), None);
         assert_eq!(

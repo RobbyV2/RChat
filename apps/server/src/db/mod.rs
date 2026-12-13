@@ -48,8 +48,10 @@ pub(crate) use channel_index::tests::without_channel_index;
 pub(crate) use channel_index::{Tokenizer, has_long_span, term_bucket};
 pub use channel_index::{build_channel_index, has_channel_index};
 pub use indexes::{Built, build_online};
+pub(crate) use migrate::PINNED;
+#[cfg(test)]
+pub(crate) use migrate::ROLE_ORDER_INIT;
 pub use migrate::{ConfigChange, ConfigStart, SCHEMA_VERSION, trigger_version};
-pub(crate) use migrate::{PINNED, ROLE_ORDER_INIT};
 pub(crate) use pool::begin_write;
 pub(crate) use pool::pool_key;
 #[cfg(test)]

@@ -252,7 +252,12 @@ async fn a_chat_frame_hears_changes_in_its_channel_without_reading_the_room_each
     until(&mut frame, "widget_ready").await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let event = |channel_id: i64, message: Message| WsEvent::Message {
-        at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(channel_id), dm_id: None, dm_users: None },
+        at: crate::ws::At {
+            server: Some("rchat".to_string()),
+            channel_id: Some(channel_id),
+            dm_id: None,
+            dm_users: None,
+        },
         message: Box::new(message),
     };
     let away = post_message(db, other, "elsewhere").await;

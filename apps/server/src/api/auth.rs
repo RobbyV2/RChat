@@ -1989,7 +1989,7 @@ mod tests {
         let sign_in = |password: &'static str, nth: i64| {
             let req = LoginReq {
                 username: "alice".to_string(),
-                password: Some(password.to_string()),
+                password: Some(crate::secret::Secret::new(password.to_string())),
                 words: None,
             };
             let state = state.clone();
@@ -2694,7 +2694,12 @@ mod tests {
     #[tokio::test]
     async fn password_change_keeps_the_phrase_unless_told() {
         let (state, path) = temp_state("password_change_phrase").await;
-        let token = register_text(&state, "uma").await.expect("uma").0.token.into_inner();
+        let token = register_text(&state, "uma")
+            .await
+            .expect("uma")
+            .0
+            .token
+            .into_inner();
         let key = crate::api::test_util::PHRASE_KEY;
         sqlx::query(
             "UPDATE users SET recovery_pub = $1, recovery_set_at = 7 WHERE username = 'uma'",
@@ -2773,12 +2778,18 @@ mod tests {
     #[tokio::test]
     async fn password_change_switches_kinds_and_revokes_other_tokens() {
         let (state, path) = temp_state("password_change").await;
-        let other = register_text(&state, "bob").await.expect("bob").0.token.into_inner();
+        let other = register_text(&state, "bob")
+            .await
+            .expect("bob")
+            .0
+            .token
+            .into_inner();
         let mine = register_text(&state, "Tina")
             .await
             .expect("register")
             .0
-            .token.into_inner();
+            .token
+            .into_inner();
         add_token(&state, "tina", "stale").await;
         let mut rx = state.hub.subscribe();
         let words = word_set("tina");
@@ -2799,7 +2810,9 @@ mod tests {
             rx.try_recv(),
             Ok(WsEvent::TokensRevoked { username }) if username == "tina"
         ));
-        let me = me_payload(&state.db, &user, state.clock.unix()).await.expect("me");
+        let me = me_payload(&state.db, &user, state.clock.unix())
+            .await
+            .expect("me");
         assert_eq!(me.password_kind, "words");
         rewind(&state).await;
         let shouted: Vec<String> = seven.iter().map(|w| w.to_uppercase()).collect();
@@ -2814,7 +2827,8 @@ mod tests {
         .await
         .expect("login with words")
         .0
-        .token.into_inner();
+        .token
+        .into_inner();
         rewind(&state).await;
         let _ = change(&state, "tina", &second, picked(&shouted), text("new pass"))
             .await
@@ -2847,7 +2861,8 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token.into_inner();
+            .token
+            .into_inner();
         add_token(&state, "uma", "other").await;
         let before = tokens_of(&state, "uma").await;
         let hash = get_user(&state.db, "uma")
@@ -2941,7 +2956,8 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token.into_inner();
+            .token
+            .into_inner();
         add_token(&state, "vic", "thief").await;
         let stale = get_user(&state.db, "vic")
             .await
@@ -2996,7 +3012,8 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token.into_inner();
+            .token
+            .into_inner();
         let stale = get_user(&state.db, "lou")
             .await
             .expect("load")
@@ -3055,7 +3072,8 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token.into_inner();
+            .token
+            .into_inner();
         add_token(&state, "ann", "thief").await;
         for n in 0..1001 {
             let _ = throttle_sign_in(&state.db, &["ann".to_string()], CLOCK + 3 * n).await;
@@ -3103,7 +3121,7 @@ mod tests {
                     &state,
                     LoginReq {
                         username: "ann".to_string(),
-                        password: Some(password.to_string()),
+                        password: Some(crate::secret::Secret::new(password.to_string())),
                         words: None,
                     },
                     at,
@@ -3161,7 +3179,8 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token.into_inner();
+            .token
+            .into_inner();
         add_token(&state, "lea", "phone").await;
         let user = get_user(&state.db, "lea")
             .await
@@ -3228,7 +3247,9 @@ mod tests {
                 .await
                 .expect("load user")
                 .expect("user exists");
-            let me = me_payload(&state.db, &user, state.clock.unix()).await.expect("me payload");
+            let me = me_payload(&state.db, &user, state.clock.unix())
+                .await
+                .expect("me payload");
             let author = crate::api::user_refs(&state.db, &["olive".to_string()])
                 .await
                 .remove("olive")
@@ -3563,7 +3584,10 @@ mod tests {
                 .await
                 .expect("load user")
                 .expect("user exists");
-            let me = me_payload(&state.db, &user, state.clock.unix()).await.expect("me").bio;
+            let me = me_payload(&state.db, &user, state.clock.unix())
+                .await
+                .expect("me")
+                .bio;
             let profile = crate::api::users::profile(
                 State(state.clone()),
                 crate::api::MaybeAuthed(Some(user.clone())),

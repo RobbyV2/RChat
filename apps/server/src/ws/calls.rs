@@ -53,7 +53,12 @@ async fn broadcast_call_log(state: &AppState, dm_id: i64, dm_users: Vec<String>,
     if let Ok(Some(message)) = load_broadcast(&state.read(), log_id).await {
         crate::api::dms::reopen_for(state, dm_id, &message.author.username, &dm_users).await;
         state.hub.broadcast(WsEvent::Message {
-            at: crate::ws::At { server: None, channel_id: None, dm_id: Some(dm_id), dm_users: Some(dm_users) },
+            at: crate::ws::At {
+                server: None,
+                channel_id: None,
+                dm_id: Some(dm_id),
+                dm_users: Some(dm_users),
+            },
             message: Box::new(message),
         });
     }
@@ -652,17 +657,16 @@ pub(super) async fn send_voice_snapshot(state: &AppState, out: &Out, access: &mu
         } = &ev
             && !users.is_empty()
         {
-            let muted =
-                ws_voice_silenced(
-                    &crate::ws::LAYER,
-                    &state.read(),
-                    server,
-                    *channel_id,
-                    users,
-                    state.clock.unix(),
-                )
-                .await
-                    .unwrap_or_default();
+            let muted = ws_voice_silenced(
+                &crate::ws::LAYER,
+                &state.read(),
+                server,
+                *channel_id,
+                users,
+                state.clock.unix(),
+            )
+            .await
+            .unwrap_or_default();
             for username in users.iter().filter(|u| muted.contains(*u)) {
                 let ev = WsEvent::VoiceMuted {
                     server: server.clone(),

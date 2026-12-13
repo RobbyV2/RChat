@@ -101,7 +101,12 @@ pub(crate) async fn sweep(state: &AppState) -> Result<usize, ApiError> {
                 .bind(id).bind(link).execute(&mut *tx).await?.rows_affected();
             if n != 0 {
                 events.push(WsEvent::MessageDeleted {
-                    at: crate::ws::At { server: Some(row.try_get(2)?), channel_id: Some(ch), dm_id: None, dm_users: None },
+                    at: crate::ws::At {
+                        server: Some(row.try_get(2)?),
+                        channel_id: Some(ch),
+                        dm_id: None,
+                        dm_users: None,
+                    },
                     id,
                     thread_root_id: None,
                     notice: Some(false),

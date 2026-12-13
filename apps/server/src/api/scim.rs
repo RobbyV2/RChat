@@ -437,7 +437,9 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
         }
     }
     let changed = match p.active {
-        Some(active) => accounts::set_active_in(&mut tx, &user.username, active, state.clock.unix()).await?,
+        Some(active) => {
+            accounts::set_active_in(&mut tx, &user.username, active, state.clock.unix()).await?
+        }
         None => false,
     };
     let row =
@@ -539,8 +541,8 @@ async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Result
             hidden.finish(&state).await;
         }
         ScimDelete::Deactivate => {
-            let changed = accounts::set_active_in(&mut tx, &user.username, false, state.clock.unix())
-                .await?;
+            let changed =
+                accounts::set_active_in(&mut tx, &user.username, false, state.clock.unix()).await?;
             sqlx::query("UPDATE scim_users SET deleted_at=$2, updated_at=$2 WHERE id=$1")
                 .bind(id)
                 .bind(state.clock.unix())

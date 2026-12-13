@@ -219,16 +219,14 @@ async fn member_facts(
         Some(r) => {
             let roles = member_roles(db, &lite.name, username).await?;
             let timeout = match access.can_view(db, Perm::TimeoutMembers).await {
-                true => {
-                    crate::api::timeouts::running_timeouts(
-                        db,
-                        &lite.name,
-                        &[username.to_string()],
-                        state.clock.unix(),
-                    )
-                    .await?
-                        .remove(username)
-                }
+                true => crate::api::timeouts::running_timeouts(
+                    db,
+                    &lite.name,
+                    &[username.to_string()],
+                    state.clock.unix(),
+                )
+                .await?
+                .remove(username),
                 false => None,
             };
             let profile_locked_until = match access.can_view(db, Perm::ManageProfiles).await {

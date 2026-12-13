@@ -263,10 +263,7 @@ fn hosting_via_who(access: &mut Access, ev: &WsEvent) -> bool {
             access.who.soon(hoster, Instant::now());
             true
         }
-        WsEvent::Message {
-            at: _,
-            message,
-        } => {
+        WsEvent::Message { at: _, message } => {
             if let Some(media) = &message.media
                 && media.kind == MediaKind::P2p
                 && let Some(hoster) = &media.hoster
@@ -455,10 +452,7 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
 /// (embeds and media). `None` for events outside any thread.
 pub(super) fn event_thread(ev: &WsEvent) -> Option<InThread> {
     match ev {
-        WsEvent::Message {
-            at: _,
-            message,
-        } => message.thread_root_id.map(InThread::Root),
+        WsEvent::Message { at: _, message } => message.thread_root_id.map(InThread::Root),
         WsEvent::MessageUpdated {
             server: _,
             channel_id: _,
@@ -969,7 +963,13 @@ pub(super) fn wants(
             users,
         } => me.is_some_and(|user| users.iter().any(|u| u == user)),
         WsEvent::Typing {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
+            at:
+                crate::ws::At {
+                    server,
+                    channel_id: _,
+                    dm_id: _,
+                    dm_users,
+                },
             scope: _,
             username,
             display_name: _,

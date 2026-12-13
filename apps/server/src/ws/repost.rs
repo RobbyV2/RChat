@@ -80,12 +80,23 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
     let db = &state.read();
     match ev {
         WsEvent::Message {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at:
+                crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
             message,
         } => {
             let message = load_broadcast(db, message.id).await.ok().flatten()?;
             Some(WsEvent::Message {
-                at: crate::ws::At { server, channel_id, dm_id, dm_users },
+                at: crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
                 message: Box::new(message),
             })
         }
@@ -110,19 +121,36 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             })
         }
         WsEvent::EmbedsResolved {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at:
+                crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
             message_id,
             embeds: _,
         } => {
             let message = load_broadcast(db, message_id).await.ok().flatten()?;
             Some(WsEvent::EmbedsResolved {
-                at: crate::ws::At { server, channel_id, dm_id, dm_users },
+                at: crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
                 message_id,
                 embeds: message.embeds,
             })
         }
         WsEvent::ReactionAdded {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at:
+                crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
             message_id,
             thread_root_id,
             line,
@@ -135,7 +163,12 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                     .await
                     .ok()?;
             stored.then_some(WsEvent::ReactionAdded {
-                at: crate::ws::At { server, channel_id, dm_id, dm_users },
+                at: crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
                 message_id,
                 thread_root_id,
                 line,
@@ -145,7 +178,13 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             })
         }
         WsEvent::ReactionRemoved {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at:
+                crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
             message_id,
             thread_root_id,
             line,
@@ -158,7 +197,12 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                     .await
                     .ok()?;
             (!stored).then_some(WsEvent::ReactionRemoved {
-                at: crate::ws::At { server, channel_id, dm_id, dm_users },
+                at: crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
                 message_id,
                 thread_root_id,
                 line,
@@ -178,26 +222,48 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             .ok()
             .flatten(),
         WsEvent::MessagePinned {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at:
+                crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
             message_id,
             pinned_at: _,
             pinned_by,
         } => {
             let pinned_at = crate::api::pins::pinned_at(db, message_id).await.ok()??;
             Some(WsEvent::MessagePinned {
-                at: crate::ws::At { server, channel_id, dm_id, dm_users },
+                at: crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
                 message_id,
                 pinned_at,
                 pinned_by,
             })
         }
         WsEvent::MessageUnpinned {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at:
+                crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
             message_id,
         } => match crate::api::pins::pinned_at(db, message_id).await.ok()? {
             Some(_) => None,
             None => Some(WsEvent::MessageUnpinned {
-                at: crate::ws::At { server, channel_id, dm_id, dm_users },
+                at: crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
                 message_id,
             }),
         },
@@ -488,7 +554,13 @@ async fn repost_event(state: &AppState, event: WsEvent) {
             return;
         };
         let WsEvent::Message {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at:
+                crate::ws::At {
+                    server,
+                    channel_id,
+                    dm_id,
+                    dm_users,
+                },
             message,
         } = &ev
         else {
@@ -497,7 +569,12 @@ async fn repost_event(state: &AppState, event: WsEvent) {
         };
         let id = message.id;
         let deleted = WsEvent::MessageDeleted {
-            at: crate::ws::At { server: server.clone(), channel_id: *channel_id, dm_id: *dm_id, dm_users: dm_users.clone() },
+            at: crate::ws::At {
+                server: server.clone(),
+                channel_id: *channel_id,
+                dm_id: *dm_id,
+                dm_users: dm_users.clone(),
+            },
             id,
             thread_root_id: message.thread_root_id,
             notice: Some(crate::api::access::is_membership_notice(&message.kind)),

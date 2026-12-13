@@ -388,7 +388,12 @@ async fn sync(state: &AppState, job: &Claimed, at: i64) -> Result<Outcome, ApiEr
     .await?;
     if let Some(copy) = load_broadcast(db, posted.id).await? {
         state.hub.broadcast(WsEvent::Message {
-            at: crate::ws::At { server: Some(row.server), channel_id: Some(row.dest), dm_id: None, dm_users: None },
+            at: crate::ws::At {
+                server: Some(row.server),
+                channel_id: Some(row.dest),
+                dm_id: None,
+                dm_users: None,
+            },
             message: Box::new(copy),
         });
     }

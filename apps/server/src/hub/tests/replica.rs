@@ -1190,7 +1190,13 @@ fn ended_of(evs: &[WsEvent]) -> Vec<(i64, String, String)> {
     evs.iter()
         .filter_map(|ev| match ev {
             WsEvent::VoiceEnded {
-                at: crate::ws::At { server: None, channel_id: Some(cid), dm_id: None, dm_users: Some(users) },
+                at:
+                    crate::ws::At {
+                        server: None,
+                        channel_id: Some(cid),
+                        dm_id: None,
+                        dm_users: Some(users),
+                    },
                 reason,
             } => Some((*cid, users.join(","), reason.clone())),
             _ => None,

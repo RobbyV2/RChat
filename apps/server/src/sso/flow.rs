@@ -331,13 +331,15 @@ pub async fn verify_fresh(
     code: &str,
 ) -> Result<(), ApiError> {
     let denied = || ApiError::sign_in("Sign in again to continue");
-    let app = take_code(&state.db, code, state.clock.unix()).await.map_err(|e| {
-        if e.status() == axum::http::StatusCode::BAD_REQUEST {
-            denied()
-        } else {
-            e
-        }
-    })?;
+    let app = take_code(&state.db, code, state.clock.unix())
+        .await
+        .map_err(|e| {
+            if e.status() == axum::http::StatusCode::BAD_REQUEST {
+                denied()
+            } else {
+                e
+            }
+        })?;
     if app.kind != FlowKind::Reauth
         || app.identity.provider != provider
         || app.user.as_deref() != Some(&session.user.username)

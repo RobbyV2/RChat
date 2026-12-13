@@ -10,9 +10,9 @@ use crate::api::access::{Proof, acting_on, grants, resolve_server};
 use crate::api::audit::{self, Details, Entry, Target};
 use crate::api::{ApiError, ApiErrorBody, OkResp, ok};
 use crate::api::{Authed, check_len};
+use crate::db::Db;
 #[cfg(test)]
 use crate::db::now;
-use crate::db::Db;
 use crate::state::AppState;
 use crate::ws::{Hub, WsEvent};
 
@@ -193,7 +193,9 @@ pub(crate) async fn set_timeout(
     }
     let reason = clean_reason(reason)?;
     if !access.member_in(&state.db, &target).await? {
-        return Err(crate::api::access::missing(crate::api::access::Missing::Member));
+        return Err(crate::api::access::missing(
+            crate::api::access::Missing::Member,
+        ));
     }
     let timeout = granted.moderate(&state.db, &target).await?.acting();
     let t = state.clock.unix();

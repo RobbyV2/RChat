@@ -97,7 +97,7 @@ async fn a_grant_signs_the_new_device_in_once() {
         let answer = redeem_at(&state, ORIGIN, &grant.grant, &sig, AT + 1)
             .await
             .expect("redeemed");
-        assert_eq!(answer.token.len(), 64);
+        assert_eq!(answer.token.expose().len(), 64);
         assert_eq!(
             count(
                 &state,

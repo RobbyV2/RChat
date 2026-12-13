@@ -259,7 +259,10 @@ pub(crate) async fn redeem_at(
         .await?
         .ok_or_else(not_found)?;
     let me = me_payload(&state.db, &user, t).await?;
-    Ok(AuthResp { token, user: me })
+    Ok(AuthResp {
+        token: crate::secret::Handed::new(token),
+        user: me,
+    })
 }
 
 #[cfg(test)]

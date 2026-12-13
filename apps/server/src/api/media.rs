@@ -1295,7 +1295,14 @@ pub(crate) async fn save_within(
     let filename = &clean_filename(filename);
     let mime = &clean_mime(mime);
     // A cheap early refusal before the S3 write; `store_within` makes the binding check.
-    check_budget(&state.db, charge, data.len() as u64, budget, state.clock.unix()).await?;
+    check_budget(
+        &state.db,
+        charge,
+        data.len() as u64,
+        budget,
+        state.clock.unix(),
+    )
+    .await?;
     let id = fresh_id(&state.db).await?;
     let uploaded_at = state.clock.unix();
     let placeholder = placeholder_of(data).await;
@@ -1372,7 +1379,9 @@ pub(crate) async fn delete_media(
     let media_id = match media_id {
         Some(media_id) => media_id,
         None => {
-            return Err(crate::api::access::missing(crate::api::access::Missing::Attachment));
+            return Err(crate::api::access::missing(
+                crate::api::access::Missing::Attachment,
+            ));
         }
     };
     let entry = audit.map(|(server, actor, channel)| {
@@ -1415,7 +1424,12 @@ pub(crate) async fn delete_media(
         }
     }
     state.hub.broadcast(WsEvent::MediaRemoved {
-        at: crate::ws::At { server, channel_id, dm_id, dm_users },
+        at: crate::ws::At {
+            server,
+            channel_id,
+            dm_id,
+            dm_users,
+        },
         message_id: id,
         removed_by_author: true,
     });
@@ -2130,7 +2144,12 @@ async fn sweep_batch(db: &Db, at: i64) -> sqlx::Result<(Vec<String>, Vec<WsEvent
             (_, _) => None,
         };
         events.push(WsEvent::MediaRemoved {
-            at: crate::ws::At { server: r.try_get(3)?, channel_id: r.try_get(1)?, dm_id: r.try_get(2)?, dm_users },
+            at: crate::ws::At {
+                server: r.try_get(3)?,
+                channel_id: r.try_get(1)?,
+                dm_id: r.try_get(2)?,
+                dm_users,
+            },
             message_id: r.try_get(0)?,
             removed_by_author: false,
         });
@@ -2513,11 +2532,24 @@ mod tests {
         .expect("store");
         let budget = 4 * mib as u64;
         assert!(
-            check_budget(db, Charge::own("alice"), mib as u64, budget, state.clock.unix())
-                .await
-                .is_ok()
+            check_budget(
+                db,
+                Charge::own("alice"),
+                mib as u64,
+                budget,
+                state.clock.unix()
+            )
+            .await
+            .is_ok()
         );
-        let refused = check_budget(db, Charge::own("alice"), mib as u64 + 1, budget, state.clock.unix()).await;
+        let refused = check_budget(
+            db,
+            Charge::own("alice"),
+            mib as u64 + 1,
+            budget,
+            state.clock.unix(),
+        )
+        .await;
         match refused {
             Err(ApiError(code, msg, _)) => {
                 assert_eq!(code, StatusCode::TOO_MANY_REQUESTS);
@@ -3693,9 +3725,15 @@ mod tests {
             "the owner's own uploads share the budget"
         );
         assert!(refused(
-            check_budget(&state.db, hook("alice", "s3"), 6 * kib, budget, state.clock.unix())
-                .await
-                .map(|_| (String::new(), 0))
+            check_budget(
+                &state.db,
+                hook("alice", "s3"),
+                6 * kib,
+                budget,
+                state.clock.unix()
+            )
+            .await
+            .map(|_| (String::new(), 0))
         ));
         assert!(
             refused(save("@3", hook("bob", "s1")).await),

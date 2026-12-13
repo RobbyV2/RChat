@@ -367,7 +367,7 @@ async fn sign_in_once(
                 session_deadline,
                 t,
             )
-                .await?,
+            .await?,
         )
     } else {
         None
@@ -615,7 +615,8 @@ mod tests {
         .await
         .unwrap()
         .0
-        .token.into_inner()
+        .token
+        .into_inner()
     }
     async fn login(
         state: &AppState,

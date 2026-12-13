@@ -6,8 +6,8 @@ use rand::Rng;
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-use crate::api::auth::{note_change_failure, session_key, throttle_change, verify_password};
 use crate::api::access::Login;
+use crate::api::auth::{note_change_failure, session_key, throttle_change, verify_password};
 use crate::api::{ApiError, bearer_token, session_for_token, unauthorized};
 use crate::db::{Db, User};
 use crate::state::AppState;

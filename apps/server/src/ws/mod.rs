@@ -154,16 +154,15 @@ pub(crate) async fn member_voice_changed(state: &AppState, server: &str, usernam
             continue;
         }
         let one = [username.to_string()];
-        let Ok(silenced) =
-            ws_voice_silenced(
-                &crate::ws::LAYER,
-                &state.read(),
-                server,
-                cid,
-                &one,
-                state.clock.unix(),
-            )
-            .await
+        let Ok(silenced) = ws_voice_silenced(
+            &crate::ws::LAYER,
+            &state.read(),
+            server,
+            cid,
+            &one,
+            state.clock.unix(),
+        )
+        .await
         else {
             continue;
         };
@@ -206,16 +205,15 @@ pub(crate) async fn end_voice_mute(state: &AppState, server: &str, username: &st
 pub(crate) async fn voice_rules_changed(state: &AppState, server: &str, channel_id: Option<i64>) {
     evict_unviewable(state, server, channel_id).await;
     for (cid, users) in state.hub.rooms_in(server, channel_id) {
-        let Ok(silenced) =
-            ws_voice_silenced(
-                &crate::ws::LAYER,
-                &state.read(),
-                server,
-                cid,
-                &users,
-                state.clock.unix(),
-            )
-            .await
+        let Ok(silenced) = ws_voice_silenced(
+            &crate::ws::LAYER,
+            &state.read(),
+            server,
+            cid,
+            &users,
+            state.clock.unix(),
+        )
+        .await
         else {
             continue;
         };

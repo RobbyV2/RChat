@@ -261,7 +261,12 @@ pub(super) async fn sticky(run: &Run<'_>, aid: &str) -> Result<Acted, ApiError> 
         .rows_affected();
     if gone > 0 {
         run.state.hub.broadcast(WsEvent::MessageDeleted {
-            at: crate::ws::At { server: Some(run.server.to_string()), channel_id: Some(ch), dm_id: None, dm_users: None },
+            at: crate::ws::At {
+                server: Some(run.server.to_string()),
+                channel_id: Some(ch),
+                dm_id: None,
+                dm_users: None,
+            },
             id: after,
             thread_root_id: None,
             notice: Some(false),
@@ -367,7 +372,12 @@ pub(super) async fn post_panel(
             .rows_affected();
         if gone > 0 {
             run.state.hub.broadcast(WsEvent::MessageDeleted {
-                at: crate::ws::At { server: Some(run.server.to_string()), channel_id: Some(ch), dm_id: None, dm_users: None },
+                at: crate::ws::At {
+                    server: Some(run.server.to_string()),
+                    channel_id: Some(ch),
+                    dm_id: None,
+                    dm_users: None,
+                },
                 id,
                 thread_root_id: None,
                 notice: Some(false),

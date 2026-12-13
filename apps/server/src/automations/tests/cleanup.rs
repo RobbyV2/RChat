@@ -103,7 +103,9 @@ async fn a_cleanup_deletes_what_its_owner_may_of_old_messages_and_logs_it_once()
         let mut told = None;
         while let Ok(ev) = events.try_recv() {
             if let WsEvent::MessagesDeleted {
-                ids, at: crate::ws::At { channel_id, .. }, ..
+                ids,
+                at: crate::ws::At { channel_id, .. },
+                ..
             } = ev
             {
                 told = Some((ids, channel_id));

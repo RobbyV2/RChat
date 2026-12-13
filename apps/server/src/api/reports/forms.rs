@@ -1085,7 +1085,8 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token.into_inner();
+            .token
+            .into_inner();
         let config = AppConfig {
             roles: Roles {
                 web: false,

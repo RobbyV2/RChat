@@ -109,7 +109,13 @@ pub(super) async fn own_timeout(
 /// with the counts the shared event leaves out. `None` for everything else.
 pub(super) async fn poll_for(state: &AppState, access: &Access, ev: &WsEvent) -> Option<WsEvent> {
     let WsEvent::PollUpdated {
-        at: crate::ws::At { server, channel_id, dm_id, dm_users },
+        at:
+            crate::ws::At {
+                server,
+                channel_id,
+                dm_id,
+                dm_users,
+            },
         message_id,
         thread_root_id,
         created_at,
@@ -129,7 +135,12 @@ pub(super) async fn poll_for(state: &AppState, access: &Access, ev: &WsEvent) ->
         crate::api::polls::voter_results(&state.read(), *message_id, poll.anonymous, user, since)
             .await?;
     Some(WsEvent::PollUpdated {
-        at: crate::ws::At { server: server.clone(), channel_id: *channel_id, dm_id: *dm_id, dm_users: dm_users.clone() },
+        at: crate::ws::At {
+            server: server.clone(),
+            channel_id: *channel_id,
+            dm_id: *dm_id,
+            dm_users: dm_users.clone(),
+        },
         message_id: *message_id,
         thread_root_id: *thread_root_id,
         created_at: *created_at,
@@ -151,7 +162,13 @@ pub(super) async fn event_frame(
         return serde_json::to_string(&poll).ok().map(Utf8Bytes::from);
     }
     let WsEvent::MessagesDeleted {
-        at: crate::ws::At { server: Some(server), channel_id, dm_id, dm_users },
+        at:
+            crate::ws::At {
+                server: Some(server),
+                channel_id,
+                dm_id,
+                dm_users,
+            },
         thread_root_id,
         ids,
         created,
@@ -186,7 +203,12 @@ pub(super) async fn event_frame(
         return fanned.frame();
     }
     serde_json::to_string(&WsEvent::MessagesDeleted {
-        at: crate::ws::At { server: Some(server.clone()), channel_id: *channel_id, dm_id: *dm_id, dm_users: dm_users.clone() },
+        at: crate::ws::At {
+            server: Some(server.clone()),
+            channel_id: *channel_id,
+            dm_id: *dm_id,
+            dm_users: dm_users.clone(),
+        },
         thread_root_id: *thread_root_id,
         ids: kept,
         created: Vec::new(),

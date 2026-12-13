@@ -24,8 +24,6 @@ use crate::api::{
     STRICT_FILE_NAMES, ServerSummaryLite, UserRef, brand, check_profanity, decode_cursor,
     encode_cursor, ok, reports, upload_expiry,
 };
-#[cfg(test)]
-use crate::db::now;
 use crate::db::{AvatarKind, Db, User, get_user, purge_messages, recount_members, user_row};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -725,8 +723,16 @@ pub(crate) async fn patch_settings(
     {
         use rchat_settings::items as st;
         for (value, item, field) in [
-            (temp_password_hours, &st::TEMP_PASSWORD_HOURS, TEMP_PASSWORD_HOURS),
-            (follows_per_server, &st::FOLLOWS_PER_SERVER, "follows_per_server"),
+            (
+                temp_password_hours,
+                &st::TEMP_PASSWORD_HOURS,
+                TEMP_PASSWORD_HOURS,
+            ),
+            (
+                follows_per_server,
+                &st::FOLLOWS_PER_SERVER,
+                "follows_per_server",
+            ),
             (
                 followers_per_channel,
                 &st::FOLLOWERS_PER_CHANNEL,
@@ -743,7 +749,11 @@ pub(crate) async fn patch_settings(
                 &st::FOLLOW_PUBLISHES_PER_MINUTE,
                 "follow_publishes_per_minute",
             ),
-            (follows_per_channel, &st::FOLLOWS_PER_CHANNEL, "follows_per_channel"),
+            (
+                follows_per_channel,
+                &st::FOLLOWS_PER_CHANNEL,
+                "follows_per_channel",
+            ),
             (
                 upload_expiry_max_days,
                 &st::UPLOAD_EXPIRY_MAX_DAYS,
@@ -830,14 +840,54 @@ pub(crate) async fn patch_settings(
         };
     }
     let features = named![
-        server_reports, instance_reports, widgets, widget_chat, vanity_links,
-        guest_chat_enabled, guest_voice_enabled, widget_read_links, widget_bridge, e2ee,
-        e2ee_compliance, backup_phrase, p2p_backup, p2p_listings, display_names, onboarding,
-        password_login, sfu, p2p, client_other_instances, server_profiles, docs,
-        scheduled_messages, interactive_docs, member_lists, profile_pictures,
-        animated_profile_pictures, gifs, custom_embeds, threads, dm_threads, replies,
-        forwarding, following, server_onboarding, automations, reminders, device_move, reactions, pins,
-        polls, mention_everyone, edits, typing, video, screen_share, message_search, push,
+        server_reports,
+        instance_reports,
+        widgets,
+        widget_chat,
+        vanity_links,
+        guest_chat_enabled,
+        guest_voice_enabled,
+        widget_read_links,
+        widget_bridge,
+        e2ee,
+        e2ee_compliance,
+        backup_phrase,
+        p2p_backup,
+        p2p_listings,
+        display_names,
+        onboarding,
+        password_login,
+        sfu,
+        p2p,
+        client_other_instances,
+        server_profiles,
+        docs,
+        scheduled_messages,
+        interactive_docs,
+        member_lists,
+        profile_pictures,
+        animated_profile_pictures,
+        gifs,
+        custom_embeds,
+        threads,
+        dm_threads,
+        replies,
+        forwarding,
+        following,
+        server_onboarding,
+        automations,
+        reminders,
+        device_move,
+        reactions,
+        pins,
+        polls,
+        mention_everyone,
+        edits,
+        typing,
+        video,
+        screen_share,
+        message_search,
+        push,
     ];
     debug_assert!(
         features.len() == Feature::ALL.len()
@@ -1586,7 +1636,9 @@ pub(crate) async fn delete_server(
     }
     match remove_server(&state, &name).await? {
         true => Ok(ok()),
-        false => Err(crate::api::access::missing(crate::api::access::Missing::Server)),
+        false => Err(crate::api::access::missing(
+            crate::api::access::Missing::Server,
+        )),
     }
 }
 
@@ -1873,7 +1925,9 @@ pub(crate) async fn hide_user_in(
             .await?
             .is_some_and(|u| u.password_hash == PURGING_HASH);
         if !pending {
-            return Err(crate::api::access::missing(crate::api::access::Missing::User));
+            return Err(crate::api::access::missing(
+                crate::api::access::Missing::User,
+            ));
         }
         let changed = match kind {
             PurgeKind::Ban => {
@@ -2573,7 +2627,12 @@ pub(crate) async fn delete_message(
         msg.dm_users().map(<[String]>::to_vec),
     );
     state.hub.broadcast(WsEvent::MessageDeleted {
-        at: crate::ws::At { server, channel_id, dm_id, dm_users },
+        at: crate::ws::At {
+            server,
+            channel_id,
+            dm_id,
+            dm_users,
+        },
         id,
         thread_root_id,
         notice: Some(crate::api::access::is_membership_notice(&kind)),
@@ -3366,7 +3425,12 @@ mod tests {
 
         let (state, path) = temp_state("purging_hidden").await;
         let _ = reg(&state, "alice").await.expect("register alice");
-        let bob_token = reg(&state, "bob").await.expect("register bob").0.token.into_inner();
+        let bob_token = reg(&state, "bob")
+            .await
+            .expect("register bob")
+            .0
+            .token
+            .into_inner();
         let _ = reg(&state, "carol").await.expect("register carol");
         let db = &state.db;
         let cid: i64 = sqlx::query("SELECT id FROM channels WHERE server = 'rchat'")

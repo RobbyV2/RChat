@@ -82,7 +82,13 @@ async fn typing_follows_the_send_gate() {
     let shown = |evs: Vec<WsEvent>| match evs.as_slice() {
         [
             WsEvent::Typing {
-                at: crate::ws::At { server, channel_id, dm_id, dm_users },
+                at:
+                    crate::ws::At {
+                        server,
+                        channel_id,
+                        dm_id,
+                        dm_users,
+                    },
                 scope: _,
                 username,
                 display_name,
@@ -246,7 +252,12 @@ async fn typing_follows_the_send_gate() {
 #[test]
 fn typing_skips_the_typer_and_strangers() {
     let typing = |server: Option<&str>, dm_users: Option<Vec<String>>| WsEvent::Typing {
-        at: crate::ws::At { server: server.map(s), channel_id: server.map(|_| 3), dm_id: dm_users.as_ref().map(|_| 4), dm_users },
+        at: crate::ws::At {
+            server: server.map(s),
+            channel_id: server.map(|_| 3),
+            dm_id: dm_users.as_ref().map(|_| 4),
+            dm_users,
+        },
         scope: s("c3"),
         username: s("bob"),
         display_name: s("Bob"),

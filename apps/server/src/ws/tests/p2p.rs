@@ -295,7 +295,12 @@ async fn hosting_broadcasts_reach_others_only_through_p2p_who() {
         placeholder: None,
     });
     let created = WsEvent::Message {
-        at: crate::ws::At { server: None, channel_id: None, dm_id: Some(dm), dm_users: Some(vec![s("alice"), s("bob")]) },
+        at: crate::ws::At {
+            server: None,
+            channel_id: None,
+            dm_id: Some(dm),
+            dm_users: Some(vec![s("alice"), s("bob")]),
+        },
         message: Box::new(posted),
     };
     assert_eq!(on_event(&state, conn, &mut bob, &created).await, Some(true));

@@ -294,7 +294,9 @@ impl Cards {
             return Err(cards_changed());
         }
         if index >= self.0.len() {
-            return Err(crate::api::access::missing(crate::api::access::Missing::Embed));
+            return Err(crate::api::access::missing(
+                crate::api::access::Missing::Embed,
+            ));
         }
         self.0.remove(index);
         Ok(self)
@@ -345,8 +347,8 @@ pub(crate) async fn delete_rich_embed(
     let message = resolve_message(db, id, Some(&user), &Proof::none()).await?;
     let right = message.delete_right(db).await?;
     let scope = right.message().scope();
-    let index =
-        usize::try_from(index).map_err(|_| crate::api::access::missing(crate::api::access::Missing::Embed))?;
+    let index = usize::try_from(index)
+        .map_err(|_| crate::api::access::missing(crate::api::access::Missing::Embed))?;
     let (mut tx, _, writer) = begin_message_write(
         db,
         scope.channel_id(),

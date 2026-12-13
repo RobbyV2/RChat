@@ -265,7 +265,8 @@ pub(crate) async fn start(
         _ => return Err(ApiError::invalid("Invalid confirmation mode", "confirm")),
     };
     let (kind, user, session_key) = if let Some(value) = q.ticket {
-        let Some(ticket) = flow::take_ticket(&state.db, &value, &id, state.clock.unix()).await? else {
+        let Some(ticket) = flow::take_ticket(&state.db, &value, &id, state.clock.unix()).await?
+        else {
             return callback_error(&state, &id, ret, CallbackError::Expired);
         };
         (ticket.kind, Some(ticket.user), Some(ticket.session_key))
@@ -617,9 +618,7 @@ pub(crate) async fn client_consent(
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(
-            flow::client_consent(&state.db, &q.receipt, q.action, state.clock.unix()).await?,
-        ),
+        Json(flow::client_consent(&state.db, &q.receipt, q.action, state.clock.unix()).await?),
     )
         .into_response())
 }

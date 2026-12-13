@@ -21,8 +21,8 @@ use crate::api::access::members::Roster;
 use crate::api::access::subjects::{Caller, resolve_user};
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
-    HistoryFloor, Proof, ReportMode, ReportScope, not_found, report_scope,
-    report_servers, resolve_message, resolve_server,
+    HistoryFloor, Proof, ReportMode, ReportScope, not_found, report_scope, report_servers,
+    resolve_message, resolve_server,
 };
 use crate::api::features::Feature;
 use crate::api::policy::Policy;

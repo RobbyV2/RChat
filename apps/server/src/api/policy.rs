@@ -586,7 +586,9 @@ mod tests {
 
     async fn may(state: &AppState, who: &str) -> bool {
         let user = mem_user(who, who == "root");
-        let me = me_payload(&state.db, &user, state.clock.unix()).await.expect("me");
+        let me = me_payload(&state.db, &user, state.clock.unix())
+            .await
+            .expect("me");
         let asked = effective(&state.db, Some(&user))
             .await
             .can_create_servers()

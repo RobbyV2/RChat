@@ -165,7 +165,12 @@ pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, Ap
     }
     store_group_pings(state, &channel, &message).await;
     state.hub.broadcast(WsEvent::Message {
-        at: crate::ws::At { server: Some(server), channel_id: Some(id), dm_id: None, dm_users: None },
+        at: crate::ws::At {
+            server: Some(server),
+            channel_id: Some(id),
+            dm_id: None,
+            dm_users: None,
+        },
         message: Box::new(partial_quote(message.clone())),
     });
     ping_message_for(

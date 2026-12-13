@@ -186,9 +186,10 @@ fn error_frames_carry_the_reason_of_rest_errors() {
         wire(Refused::rate(crate::ws::p2p::TOO_FAST)),
         r#"{"type":"error","message":"Too many requests, slow down","reason":{"kind":"rate"}}"#
     );
-    let guests: serde_json::Value =
-        serde_json::from_str(&wire(Refused::guests_off("Guests can't use voice in this server")))
-            .expect("json");
+    let guests: serde_json::Value = serde_json::from_str(&wire(Refused::guests_off(
+        "Guests can't use voice in this server",
+    )))
+    .expect("json");
     assert_eq!(guests["reason"]["kind"], "off_server");
     assert_eq!(
         guests["reason"]["control"],
@@ -245,8 +246,9 @@ fn refused_call_commands_echo_the_requesting_attempt() {
             wire["request"],
             serde_json::json!({"type":"call", "attempt_id":12})
         );
-        let ended =
-            Refused::AfterJoin(Box::new(Refused::state("Calls are turned off on this site")));
+        let ended = Refused::AfterJoin(Box::new(Refused::state(
+            "Calls are turned off on this site",
+        )));
         let wire = serde_json::to_value(ended.frame(Some(msg.refusal_target()))).unwrap();
         assert_eq!(wire["request"], serde_json::json!({"type": "other"}));
     }
@@ -270,7 +272,13 @@ fn a_place_keeps_its_fields_beside_the_event_fields() {
         r#"{"type":"message_unpinned","server":"rchat","channel_id":4,"dm_id":null,"dm_users":null,"message_id":9}"#
     );
     assert_eq!(unpinned.at(), Some(&at));
-    assert!(WsEvent::TokensRevoked { username: "bob".to_string() }.at().is_none());
+    assert!(
+        WsEvent::TokensRevoked {
+            username: "bob".to_string()
+        }
+        .at()
+        .is_none()
+    );
     let back: WsEvent = serde_json::from_str(&wire).expect("reads its own bytes");
     assert!(matches!(
         back,

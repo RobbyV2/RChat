@@ -944,21 +944,41 @@ impl Access {
         let me = self.user.as_deref();
         let (server, about) = match ev {
             WsEvent::Message {
-                at: crate::ws::At { server: Some(server), channel_id: _, dm_id: _, dm_users: _ },
+                at:
+                    crate::ws::At {
+                        server: Some(server),
+                        channel_id: _,
+                        dm_id: _,
+                        dm_users: _,
+                    },
                 message,
             } if is_membership_notice(&message.kind) => return self.closes(server),
             WsEvent::ReactionAdded {
-                server: Some(server),
+                at:
+                    crate::ws::At {
+                        server: Some(server),
+                        ..
+                    },
                 line,
                 ..
             }
             | WsEvent::ReactionRemoved {
-                server: Some(server),
+                at:
+                    crate::ws::At {
+                        server: Some(server),
+                        ..
+                    },
                 line,
                 ..
             } if line.is_none_or(|line| line.membership()) => return self.closes(server),
             WsEvent::MessageDeleted {
-                at: crate::ws::At { server: Some(server), channel_id: _, dm_id: _, dm_users: _ },
+                at:
+                    crate::ws::At {
+                        server: Some(server),
+                        channel_id: _,
+                        dm_id: _,
+                        dm_users: _,
+                    },
                 id: _,
                 thread_root_id: _,
                 notice: None | Some(true),
@@ -1075,7 +1095,13 @@ impl Access {
                 payload: _,
             } => to == name,
             WsEvent::VoiceEnded {
-                at: crate::ws::At { server: None, channel_id: _, dm_id: _, dm_users: Some(users) },
+                at:
+                    crate::ws::At {
+                        server: None,
+                        channel_id: _,
+                        dm_id: _,
+                        dm_users: Some(users),
+                    },
                 reason: _,
             } => users.contains(name),
             _ => false,

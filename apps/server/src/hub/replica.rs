@@ -2491,7 +2491,12 @@ impl Replica {
                             audio: None,
                         });
                         evs.push(WsEvent::VoiceEnded {
-                            at: crate::ws::At { server: Some(room.server), channel_id: Some(cid), dm_id: None, dm_users: None },
+                            at: crate::ws::At {
+                                server: Some(room.server),
+                                channel_id: Some(cid),
+                                dm_id: None,
+                                dm_users: None,
+                            },
                             reason: format!("Voice ended after {idle}s alone"),
                         });
                     }
@@ -2507,7 +2512,12 @@ impl Replica {
                         ends.push(CallEnd::of(&call));
                         evs.push(call_state(id, &call, CallPhase::Ended));
                         evs.push(WsEvent::VoiceEnded {
-                            at: crate::ws::At { server: None, channel_id: None, dm_id: Some(id), dm_users: Some(call.dm_users) },
+                            at: crate::ws::At {
+                                server: None,
+                                channel_id: None,
+                                dm_id: Some(id),
+                                dm_users: Some(call.dm_users),
+                            },
                             reason: format!("Call ended after {idle}s with one participant"),
                         });
                     }
@@ -2563,7 +2573,12 @@ impl Replica {
                     }
                     self.left_voice(&user);
                     evs.push(WsEvent::VoiceEnded {
-                        at: crate::ws::At { server: None, channel_id: Some(channel_id), dm_id: None, dm_users: Some(vec![user]) },
+                        at: crate::ws::At {
+                            server: None,
+                            channel_id: Some(channel_id),
+                            dm_id: None,
+                            dm_users: Some(vec![user]),
+                        },
                         reason: reason.unwrap_or_else(|| {
                             "You no longer have access to this voice channel".to_string()
                         }),
@@ -2599,7 +2614,12 @@ impl Replica {
                 let ended: Vec<WsEvent> = seats
                     .into_iter()
                     .map(|(cid, user)| WsEvent::VoiceEnded {
-                        at: crate::ws::At { server: None, channel_id: Some(cid), dm_id: None, dm_users: Some(vec![user.clone()]) },
+                        at: crate::ws::At {
+                            server: None,
+                            channel_id: Some(cid),
+                            dm_id: None,
+                            dm_users: Some(vec![user.clone()]),
+                        },
                         reason: reason.clone(),
                     })
                     .collect();

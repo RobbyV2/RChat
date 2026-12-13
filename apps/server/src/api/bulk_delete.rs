@@ -239,7 +239,12 @@ impl Place {
             Place::Channel(_) | Place::Dm(_, _) => None,
         };
         WsEvent::MessagesDeleted {
-            at: crate::ws::At { server, channel_id, dm_id, dm_users },
+            at: crate::ws::At {
+                server,
+                channel_id,
+                dm_id,
+                dm_users,
+            },
             thread_root_id,
             ids,
             created,

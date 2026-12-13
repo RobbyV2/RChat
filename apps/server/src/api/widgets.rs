@@ -863,9 +863,10 @@ pub(crate) async fn view(
     };
     check_room_revision(&headers, &channel)?;
     if participate && user.is_none() && channel.kind() == ChannelKind::Text {
-        participate = guest_chat::paused_until(&state.db, &widget.server, &headers, state.clock.unix())
-            .await?
-            .is_none();
+        participate =
+            guest_chat::paused_until(&state.db, &widget.server, &headers, state.clock.unix())
+                .await?
+                .is_none();
     }
     let messages = if channel.kind() == ChannelKind::Text {
         messages::read_channel(

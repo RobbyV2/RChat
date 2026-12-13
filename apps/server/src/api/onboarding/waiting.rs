@@ -305,7 +305,14 @@ pub(crate) async fn admit(
     }
     let notice = match (from, to) {
         (Gate::Pending | Gate::Held, Gate::In) => {
-            post_system(&mut tx, &server, &target, SystemKind::Join, state.clock.unix()).await?
+            post_system(
+                &mut tx,
+                &server,
+                &target,
+                SystemKind::Join,
+                state.clock.unix(),
+            )
+            .await?
         }
         (_, _) => None,
     };

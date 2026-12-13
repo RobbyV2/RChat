@@ -1441,7 +1441,7 @@ async fn an_ordinary_day_never_meets_the_limits() {
         )
         .await;
         let token = match &made {
-            Ok(Json(resp)) => resp.token.into_inner(),
+            Ok(Json(resp)) => resp.token.expose().clone(),
             Err(e) => panic!("{name} signs up: {e:?}"),
         };
         tokens.insert(name.to_lowercase(), token);
