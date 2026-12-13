@@ -59,4 +59,18 @@ describe('web tests in a random order', () => {
       '::error title=Web tests failed (seed 7)::Run the same order again: SEED=7 bun run test:ui\n'
     )
   })
+
+  test('SHARD partitions web test files into disjoint shards covering every test file', () => {
+    const shards = [1, 2, 3, 4].map(k => {
+      const res = run({ SEED: '9', SHARD: `${k}/4` })
+      expect(res.status).toBe(0)
+      const tokens = res.call.split(' ')
+      const files = tokens.slice(1, tokens.indexOf('--randomize'))
+      expect(files.length).toBeGreaterThan(0)
+      return files
+    })
+    const all = shards.flat()
+    expect(new Set(all).size).toBe(all.length)
+    for (const file of all) expect(file).toMatch(/^app\/.*\.test\.tsx?$/)
+  })
 })

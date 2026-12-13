@@ -40,8 +40,10 @@ if (import.meta.main) {
         join(root, 'apps', 'web', 'public', 'wasm', `${name}_bg.wasm`),
         flags,
       ])
-  for (const [file, flags] of jobs) {
-    await optimize(file, flags)
-    console.log(`optimized ${file}`)
-  }
+  await Promise.all(
+    jobs.map(async ([file, flags]) => {
+      await optimize(file, flags)
+      console.log(`optimized ${file}`)
+    })
+  )
 }

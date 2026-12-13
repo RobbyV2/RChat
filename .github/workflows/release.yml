@@ -94,9 +94,23 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: server-${{ matrix.name }}
+          cache-on-failure: true
+      - if: startsWith(matrix.name, 'windows-')
+        name: Exclude build directories from Windows Defender
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP -ErrorAction Stop
+          } catch {
+            Write-Output "Defender exclusion skipped: $_"
+          }
+      - if: startsWith(matrix.name, 'linux-')
+        run: sudo apt-get update && sudo apt-get install -y lld
       - name: Build
         env:
           TARGETS: ${{ matrix.targets }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.name == 'linux-x86_64' && '-C link-arg=-fuse-ld=lld' || '' }}
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.name == 'linux-aarch64' && '-C link-arg=-fuse-ld=lld' || '' }}
         run: |
           for target in ${TARGETS//,/ }; do cargo build --release --bin server --target "$target"; done
       # The server as built for this runner starts here and reports ready.

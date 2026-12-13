@@ -46,6 +46,41 @@ repos:
         language: system
         types_or: [javascript, jsx, ts, tsx, json, markdown]
 
+      - id: generated-api-client
+        name: generated API client (gen.ts)
+        entry: bun test scripts/gen_api.test.ts
+        language: system
+        files: ^(assets/openapi\.json|scripts/gen_api\.ts|apps/web/app/lib/api/gen\.ts)$
+        pass_filenames: false
+
+      - id: generated-proto
+        name: generated proto TypeScript
+        entry: bun test scripts/proto.test.ts
+        language: system
+        files: ^(proto/|apps/web/app/lib/fed/gen/)
+        pass_filenames: false
+
+      - id: generated-app-manifest
+        name: generated app.json manifest
+        entry: cargo test -p rchat-settings --test deployment
+        language: system
+        files: ^(crates/settings/|app\.json$)
+        pass_filenames: false
+
+      - id: generated-pow-wasm
+        name: generated PoW WASM sidecar
+        entry: cargo test -p rchat-pow-wasm --test sidecar
+        language: system
+        files: ^(crates/pow/|crates/pow-wasm/|Cargo\.toml$|apps/web/public/pow/)
+        pass_filenames: false
+
+      - id: generated-openapi-docs
+        name: generated OpenAPI & CLI docs
+        entry: bash -c 'cargo test -p rust-next --lib api::openapi::tests && cargo test -p rust-next --bin server -- the_docs_site_has_the_current'
+        language: system
+        files: ^(apps/server/src/api/|apps/server/src/bin/server\.rs$|apps/server/Cargo\.toml$|assets/openapi\.json$|docs/generated/)
+        pass_filenames: false
+
       - id: cargo-test
         name: cargo test
         entry: cargo test --workspace --exclude rchat-desktop --exclude tauri-plugin-rchat-share

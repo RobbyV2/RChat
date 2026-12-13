@@ -331,17 +331,25 @@ describe('builds reused in CI', () => {
     expect(builds).toEqual({
       'checks.yml': ['wasm', 'wasm'],
       'ci.yml': ['wasm'],
+      'desktop.yml': ['wasm'],
       'docs.yml': ['docs'],
       'mobile.yml': ['wasm', 'wasm'],
     })
-    const mobile = read('.github/workflows/mobile.yml')
-      .split(/\n {2}(?=[\w-]+:\n)/)
-      .filter(job => job.includes('bun run tauri'))
-    expect(mobile.length).toBe(2)
-    for (const job of mobile) {
-      expect(uses(job)).toEqual(['wasm'])
-      expect(job.indexOf('actions/reuse-build')).toBeLessThan(job.indexOf('bun run tauri'))
-      expect(job.indexOf('install-wasm-tools.sh')).toBeLessThan(job.indexOf('actions/reuse-build'))
+    for (const [file, count] of [
+      ['desktop.yml', 1],
+      ['mobile.yml', 2],
+    ] as const) {
+      const jobs = read(`.github/workflows/${file}`)
+        .split(/\n {2}(?=[\w-]+:\n)/)
+        .filter(job => job.includes('bun run tauri'))
+      expect(jobs.length).toBe(count)
+      for (const job of jobs) {
+        expect(uses(job)).toEqual(['wasm'])
+        expect(job.indexOf('actions/reuse-build')).toBeLessThan(job.indexOf('bun run tauri'))
+        expect(job.indexOf('install-wasm-tools.sh')).toBeLessThan(
+          job.indexOf('actions/reuse-build')
+        )
+      }
     }
   })
 })

@@ -2,7 +2,7 @@
 FROM rust:1.99.1-slim-trixie@sha256:1a939748a7cbab172de91a014e3804a97af1394a8c844faa67fce9401c4e40fb AS chef
 RUN cargo install cargo-chef --version 0.1.78 --locked
 COPY scripts/install-wasm-tools.sh /tmp/install-wasm-tools.sh
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends curl lld && rm -rf /var/lib/apt/lists/* \
     && sh /tmp/install-wasm-tools.sh
 WORKDIR /app
 
@@ -14,7 +14,7 @@ RUN cargo chef prepare --bin server --recipe-path recipe.json
 # Stage 3: Build dependencies + server + WASM
 FROM chef AS rust-builder
 COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --release --recipe-path recipe.json --bin server
+RUN CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo chef cook --release --recipe-path recipe.json --bin server
 
 # The Rust and Wasm layers depend on workspace sources, protocol definitions and embedded assets.
 COPY Cargo.toml Cargo.lock ./
@@ -23,7 +23,7 @@ COPY apps/desktop/ apps/desktop/
 COPY crates/ crates/
 COPY proto/ proto/
 COPY assets/ assets/
-RUN cargo build --release --locked --bin server
+RUN CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo build --release --locked --bin server
 # no-install: the wasm-bindgen above, and no unchecked wasm-opt download (the module is ~6% larger).
 RUN wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release

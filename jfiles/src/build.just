@@ -25,9 +25,21 @@ build-docs: deps
 docs-refs:
   cd {{ROOT}} && RCHAT_DOCS_WRITE=1 cargo test --workspace {{DESKTOP_CRATES}} -- the_docs_site_has_the_current
 
+# Regenerate all committed generated artifacts (OpenAPI, API client, docs refs, app.json, PoW WASM)
+sync-generated:
+  cd {{ROOT}} && UPDATE_FIXTURES=1 cargo test -p rust-next --lib api::openapi::tests::the_generated_document_is_current
+  cd {{ROOT}} && bun scripts/gen_api.ts
+  cd {{ROOT}} && RCHAT_DOCS_WRITE=1 cargo test -p rust-next -- the_docs_site_has_the_current
+  cd {{ROOT}} && UPDATE_FIXTURES=1 cargo test -p rchat-settings --test deployment
+  cd {{ROOT}} && sh crates/pow-wasm/build.sh
+
 # Build the API server binary
 build-api:
   cd {{ROOT}} && cargo build --release --bin server
+
+# Build the API server binary with opt-in Profile-Guided Optimization (PGO)
+build-api-pgo:
+  cd {{ROOT}} && bash scripts/pgo-server.sh
 
 # Build Next.js for production (standalone)
 build-frontend: deps build-wasm

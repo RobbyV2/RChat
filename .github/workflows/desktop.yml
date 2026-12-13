@@ -36,6 +36,8 @@ env:
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: init.defaultBranch
   GIT_CONFIG_VALUE_0: main
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
   build:
@@ -63,7 +65,6 @@ jobs:
         shell: bash
     env:
       RCHAT_CHANNEL: ${{ inputs.channel == 'weekly' && 'weekly' || '' }}
-      MACOS_TEST_BUILD: ${{ matrix.os == 'macos' && inputs.version == '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -71,16 +72,29 @@ jobs:
           targets: ${{ matrix.os == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin,wasm32-unknown-unknown' || 'wasm32-unknown-unknown' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: desktop-${{ matrix.os }}${{ env.MACOS_TEST_BUILD == 'true' && '-thin-lto' || '' }}
+          key: desktop-${{ matrix.os }}
+          cache-on-failure: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - if: matrix.os == 'windows'
+        name: Exclude build directories from Windows Defender
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP -ErrorAction Stop
+          } catch {
+            Write-Output "Defender exclusion skipped: $_"
+          }
       - if: matrix.os == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info cpio rpm2cpio
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info cpio rpm2cpio lld
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
         with:
           mode: client
-      # The profanity filter's wasm, built by the Tauri beforeBuildCommand (`bun run build:tauri`).
+      # The wasm modules. The Tauri beforeBuildCommand (`bun run build:tauri`) finds them up to date.
       - run: bash scripts/install-wasm-tools.sh
+      - uses: ./.github/actions/reuse-build
+        with:
+          build: wasm
 
       # Signing runs after every third-party setup action. Their post steps (cache saves) still
       # run after the build, so the steps after Collect remove the certificate and key files
@@ -116,11 +130,14 @@ jobs:
 
       # The app's own server, started for real: paths, ports and file locks differ by system.
       - name: Core tests
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.os == 'linux' && '-C link-arg=-fuse-ld=lld' || '' }}
         run: cargo test -p rchat-desktop-core
 
       - name: Build
         working-directory: apps/desktop/src-tauri
         env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.os == 'linux' && '-C link-arg=-fuse-ld=lld' || '' }}
           BUNDLES: ${{ matrix.bundles || inputs.linux-bundles }}
           TARGET: ${{ matrix.target }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -155,9 +172,6 @@ jobs:
           fi
           args=(build --ci --config "$RUNNER_TEMP/tauri.ci.json" --bundles "$BUNDLES")
           if [ -n "$TARGET" ]; then args+=(--target "$TARGET"); fi
-          if [ "$MACOS_TEST_BUILD" = true ]; then
-            args+=(-- --config 'profile.release.lto="thin"')
-          fi
           bun run tauri "${args[@]}"
 
       # Tauri's required build has already produced the portable, instance-neutral web client.

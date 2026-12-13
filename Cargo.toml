@@ -43,8 +43,8 @@ tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
 
 [profile.release]
 opt-level = "z"
-lto = true
-codegen-units = 1
+lto = "thin"
+strip = true
 
 # The encryption protocol runs group operations over thousands of leaves, where speed matters
 # more than size. An override does not reach dependencies, so its crypto crates are named too.
@@ -141,4 +141,66 @@ opt-level = 3
 
 # The media server forwards every packet through str0m, where speed matters more than size.
 [profile.release.package.str0m]
+opt-level = 3
+
+# Optimize heavy crypto and hashing dependencies in dev/test builds so `cargo test` runs fast
+# while workspace crates stay unoptimized for fast incremental compilation.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.sha3]
+opt-level = 3
+
+[profile.dev.package.keccak]
+opt-level = 3
+
+[profile.dev.package.shake]
+opt-level = 3
+
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.aes-gcm]
+opt-level = 3
+
+[profile.dev.package.chacha20]
+opt-level = 3
+
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.ed25519-dalek]
+opt-level = 3
+
+[profile.dev.package.x25519-dalek]
+opt-level = 3
+
+[profile.dev.package.ml-dsa]
+opt-level = 3
+
+[profile.dev.package.ml-kem]
+opt-level = 3
+
+[profile.dev.package.module-lattice]
+opt-level = 3
+
+[profile.dev.package.openmls]
+opt-level = 3
+
+[profile.dev.package.openmls_rust_crypto]
+opt-level = 3
+
+[profile.dev.package.hpke-rs]
+opt-level = 3
+
+[profile.dev.package.hpke-rs-rust-crypto]
 opt-level = 3

@@ -85,8 +85,10 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev xvfb gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev xvfb gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice lld
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
         with:
@@ -96,10 +98,13 @@ jobs:
       - uses: ./.github/actions/reuse-build
         with:
           build: wasm
-      - run: cargo build --bin server
+      - env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
+        run: cargo build --bin server
       - uses: ./.github/actions/linux-desktop-session
       - name: Headless smoke run
         env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
           APP_MODE: api-only
           SERVER_PORT: '3470'
           DATABASE_URL: /tmp/rchat-smoke.db

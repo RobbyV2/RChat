@@ -36,18 +36,26 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
       - run: cargo clippy --workspace --exclude rchat-desktop --exclude tauri-plugin-rchat-share --all-targets -- -D warnings
 
   test:
     runs-on: ubuntu-latest
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - run: sudo apt-get update && sudo apt-get install -y lld
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-test
+          cache-on-failure: true
       # The emoji dataset test reads node_modules.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
-      - name: Run Rust tests
+      - name: Run server unit tests
         shell: bash
         run: |
           # Test programs create many short-lived SQLite databases. Cargo keeps its build files on disk.
@@ -57,7 +65,57 @@ jobs:
             export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env TMPDIR=$test_tmp"
             echo "Using $test_tmp for Rust test files"
           fi
-          cargo test --workspace --exclude rchat-desktop --exclude tauri-plugin-rchat-share
+          cargo test -p rust-next --lib
+
+  test-integration:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-test
+          cache-on-failure: true
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
+      - name: Run server integration tests
+        shell: bash
+        run: |
+          if [[ -w /dev/shm && $(df -Pk /dev/shm | awk 'NR == 2 {print $4}') -ge 1048576 ]] &&
+            test_tmp=$(mktemp -d /dev/shm/rchat-tests.XXXXXX); then
+            trap 'rm -rf -- "$test_tmp"' EXIT
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env TMPDIR=$test_tmp"
+            echo "Using $test_tmp for Rust test files"
+          fi
+          cargo test -p rust-next --tests
+
+  test-crates:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-test
+          cache-on-failure: true
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
+      - name: Run workspace crate tests
+        shell: bash
+        run: |
+          if [[ -w /dev/shm && $(df -Pk /dev/shm | awk 'NR == 2 {print $4}') -ge 1048576 ]] &&
+            test_tmp=$(mktemp -d /dev/shm/rchat-tests.XXXXXX); then
+            trap 'rm -rf -- "$test_tmp"' EXIT
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env TMPDIR=$test_tmp"
+            echo "Using $test_tmp for Rust test files"
+          fi
+          cargo test --workspace --exclude rust-next --exclude rchat-desktop --exclude tauri-plugin-rchat-share
 
   # The committed solver module, rebuilt with its pinned toolchain and compared byte for byte.
   pow-wasm:
@@ -71,6 +129,8 @@ jobs:
   # The desktop crates need the WebKitGTK headers and the static web build (Tauri embeds it).
   desktop-lint:
     runs-on: ubuntu-latest
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -79,8 +139,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: desktop-lint
+          cache-on-failure: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev lld
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
         with:
@@ -97,6 +158,19 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
       - run: bun run lint
+      - run: bun test scripts
+
+  web-test:
+    name: web-test (${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
       # The web tests load the shared permission rules from the built wasm module.
       - run: rustup target add wasm32-unknown-unknown
       - run: bash scripts/install-wasm-tools.sh
@@ -104,8 +178,9 @@ jobs:
         with:
           build: wasm
       # In a new random order each run (scripts/test-ui.sh); a failure prints the seed.
-      - run: bun run test:ui
-      - run: bun test scripts
+      - env:
+          SHARD: ${{ matrix.shard }}/6
+        run: bun run test:ui
 
   build:
     runs-on: ubuntu-latest
@@ -114,7 +189,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: wasm32-unknown-unknown
+      - run: sudo apt-get update && sudo apt-get install -y lld
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
@@ -131,4 +209,6 @@ jobs:
           RCHAT_WASM: required
       - run: wasm-pack test --mode no-install --release --headless --chrome crates/wasm
       - run: bun run build
-      - run: cargo build --release --bin server
+      - env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
+        run: cargo build --release --bin server

@@ -137,5 +137,5 @@ if (import.meta.main) {
     (await $`wasm-bindgen --version`.text()).trim(),
     hash(readFileSync(join(root, 'node_modules', 'binaryen', 'package.json'))),
   ])
-  for (const source of sources) await convert(source, tools, given.length === 0)
+  await Promise.all(sources.map(source => convert(source, tools, given.length === 0)))
 }
