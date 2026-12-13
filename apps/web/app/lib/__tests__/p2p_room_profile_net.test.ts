@@ -117,7 +117,9 @@ describe('a room profile over the global one', () => {
     expect(stored(a, room, b.node.ik)?.nick).toBeUndefined()
     expect((await b.store.room(room))?.profile).toBeUndefined()
     for (let i = 0; i < 8; i++) await b.servers.storage.setRoomProfile(room, { nick: `Rob${i}` })
-    expect(await refusal(b.servers.storage.setRoomProfile(room, { nick: 'Late' }))).toBe(PROFILE_OFTEN_TEXT)
+    expect(await refusal(b.servers.storage.setRoomProfile(room, { nick: 'Late' }))).toBe(
+      PROFILE_OFTEN_TEXT
+    )
     expect((await b.store.room(room))?.profile).toEqual({ nick: 'Rob7' })
   }, 60_000)
 
@@ -172,7 +174,9 @@ describe('a room profile over the global one', () => {
     expect(await refusal(a.servers.storage.resetRoomProfile(room, a.node.ik, ['name'], null))).toBe(
       CANT_TEXT
     )
-    expect(await refusal(a.servers.storage.resetRoomProfile(room, b.node.ik, [], null))).toBe(CANT_TEXT)
+    expect(await refusal(a.servers.storage.resetRoomProfile(room, b.node.ik, [], null))).toBe(
+      CANT_TEXT
+    )
 
     await a.servers.storage.resetRoomProfile(room, b.node.ik, ['name', 'banner'], 86400)
     expect(a.servers.nameOf(b.node.ik, room)).toBe('Bob')
@@ -250,7 +254,8 @@ describe('a room profile over the global one', () => {
     await b.servers.storage.setRoomProfile(room, mine)
     expect(b.servers.views.view(room)?.profile).toEqual(mine)
     expect(b.servers.myRoomProfile(room)).toEqual(mine)
-    const row = (m: Member, ik: string) => m.servers.views.view(room)?.members.find(x => x.ik === ik)
+    const row = (m: Member, ik: string) =>
+      m.servers.views.view(room)?.members.find(x => x.ik === ik)
     await pump(clock, () => row(a, b.node.ik)?.nick === 'Robert', 'nickname')
     expect(row(a, b.node.ik)).toMatchObject({
       name: 'Robert',

@@ -53,18 +53,22 @@ describe('P2P server voice channels', () => {
     const ch = await alice.servers.addChannel(room, 'Lounge', { kind: 'voice' })
     const limit = (m: Member) =>
       m.servers.views.view(room)?.channels.find(c => c.id === ch)?.userLimit ?? 0
-    expect(() => alice.servers.emitter.editChannel(room, general(alice, room), { userLimit: 2 })).toThrow(
-      'Only voice channels'
-    )
+    expect(() =>
+      alice.servers.emitter.editChannel(room, general(alice, room), { userLimit: 2 })
+    ).toThrow('Only voice channels')
     for (const invalid of [4, -1, 1.5])
-      expect(() => alice.servers.emitter.editChannel(room, ch, { userLimit: invalid })).toThrow('0 to 3')
+      expect(() => alice.servers.emitter.editChannel(room, ch, { userLimit: invalid })).toThrow(
+        '0 to 3'
+      )
     await alice.servers.emitter.editChannel(room, ch, { userLimit: 3 })
     await pump(
       clock,
       () => limit(bob) === 3,
       'the signed limit reaches a peer with a lower local maximum'
     )
-    expect(await failure(bob.servers.emitter.editChannel(room, ch, { userLimit: 0 }))).not.toBe('ok')
+    expect(await failure(bob.servers.emitter.editChannel(room, ch, { userLimit: 0 }))).not.toBe(
+      'ok'
+    )
     await alice.servers.emitter.editChannel(room, ch, { userLimit: 1 })
     await alice.servers.emitter.editChannel(room, ch, { name: 'Quiet' })
     expect(limit(alice)).toBe(1)
@@ -231,7 +235,11 @@ describe('P2P server voice channels', () => {
     expect(await failure(b.servers.voice.join(room, ch, { plan, muted: false }))).toBe(NO_VOICE)
     expect(await a.servers.searchOps.voiceAllowed(room, ch, b.node.ik)).toBe(false)
     await a.servers.emitter.setFeatures(room, { calls: true })
-    await pump(clock, () => b.servers.views.view(room)?.features.calls === true, 'the room reopens voice')
+    await pump(
+      clock,
+      () => b.servers.views.view(room)?.features.calls === true,
+      'the room reopens voice'
+    )
     await b.servers.voice.join(room, ch, { plan, muted: false })
     await a.servers.emitter.editChannel(room, ch, { gone: true })
     await pump(clock, () => b.servers.voice.current() === null, 'out of the deleted channel')

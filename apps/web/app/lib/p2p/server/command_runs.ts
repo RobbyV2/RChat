@@ -189,7 +189,11 @@ export async function runCommand(
   const event = commandEvent(s, nameOf, cx.me, ch, command, args, at)
   if (!(await tried(command.body, event)).verdict.fires)
     return { arg: '', text: "This command can't be used here", refused: true }
-  await messages.content(cx, room, 'cmd', { name, ...(Object.keys(args).length ? { args } : {}), ch })
+  await messages.content(cx, room, 'cmd', {
+    name,
+    ...(Object.keys(args).length ? { args } : {}),
+    ch,
+  })
   const vars = varsOf(s, nameOf, roomName(cx, room), cx.me, event)
   return {
     text: notifyTexts(command.body)

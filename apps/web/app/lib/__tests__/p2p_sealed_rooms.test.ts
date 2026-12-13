@@ -192,7 +192,8 @@ describe('encrypted storage of a P2P server', () => {
       texts.push(Array.from({ length: n }, () => vocabulary[next(vocabulary.length)]).join(' '))
     }
     for (const body of texts)
-      for (const room of [plain, sealed]) await a.servers.messages.send(room, { ch: general(a, room), body })
+      for (const room of [plain, sealed])
+        await a.servers.messages.send(room, { ch: general(a, room), body })
     await pump(
       clock,
       async () => (await bodies(a, sealed, general(a, sealed))).length === texts.length,

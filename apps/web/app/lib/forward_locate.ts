@@ -25,7 +25,10 @@ export const locateSource = async (
   accountApi: Pick<Api, 'call'>
 ): Promise<Located | undefined> => {
   try {
-    const place = await accountApi.call(ops.message_lookup, { path: { id }, query: { preview: false } })
+    const place = await accountApi.call(ops.message_lookup, {
+      path: { id },
+      query: { preview: false },
+    })
     if (place.server && place.channel_id != null)
       return {
         kind: 'channel',

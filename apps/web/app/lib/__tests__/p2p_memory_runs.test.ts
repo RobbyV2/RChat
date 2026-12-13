@@ -23,7 +23,11 @@ describe('role memory on the net', () => {
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, c)
     const fans = await a.servers.roles.createRole(room, { name: 'Fans', color: null, bits: 0 })
-    const helpers = await a.servers.roles.createRole(room, { name: 'Helpers', color: null, bits: KICK })
+    const helpers = await a.servers.roles.createRole(room, {
+      name: 'Helpers',
+      color: null,
+      bits: KICK,
+    })
     await a.servers.roles.assignRole(room, c.node.ik, fans)
     await a.servers.roles.assignRole(room, c.node.ik, helpers)
     const rolesOf = () => a.servers.sumOf(room).members[c.node.ik]?.roles ?? []

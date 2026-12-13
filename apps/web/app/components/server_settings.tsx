@@ -141,7 +141,10 @@ export function ServerPasswordField({
                 const keepGuests = choice === `keep${WITH_OPTION}`
                 sendTo(
                   account,
-                  ask.call(ops.update_server, { path: { name: server }, body: { password: next, members, keep_guests: keepGuests } })
+                  ask.call(ops.update_server, {
+                    path: { name: server },
+                    body: { password: next, members, keep_guests: keepGuests },
+                  })
                 ).then(
                   inSession(res => {
                     setPassword('')
@@ -233,10 +236,13 @@ export function ServerAppearance({
       save={change =>
         sendTo(
           account,
-          ask.call(ops.update_server, { path: { name: server }, body: {
-            ...('banner' in change ? { banner_color: change.banner } : {}),
-            ...('name' in change ? { name_color: change.name } : {}),
-          } })
+          ask.call(ops.update_server, {
+            path: { name: server },
+            body: {
+              ...('banner' in change ? { banner_color: change.banner } : {}),
+              ...('name' in change ? { name_color: change.name } : {}),
+            },
+          })
         ).then(
           inSession(() => refresh?.()),
           (err: unknown) => {
@@ -368,7 +374,8 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
               onChange={e => setReason(e.target.value)}
               maxLength={REASON_MAX}
               placeholder="Optional"
-              label="Reason" labelShown={false}
+              label="Reason"
+              labelShown={false}
             />
           </Stack>
         )}
@@ -409,7 +416,12 @@ function ServerProfilesSetting({ server }: { server: string }) {
   return (
     <ProfilesModeField
       mode={mode}
-      onChange={next => sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: { profiles_mode: next } }))}
+      onChange={next =>
+        sendTo(
+          account,
+          ask.call(ops.update_server, { path: { name: server }, body: { profiles_mode: next } })
+        )
+      }
     />
   )
 }

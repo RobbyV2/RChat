@@ -1,7 +1,13 @@
 import { shellInfo } from './platform/desktop'
 import type { WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
-import { decode, ops, type ApiErrorBody, type ModAction, type Status as ReportStatus } from './api/gen'
+import {
+  decode,
+  ops,
+  type ApiErrorBody,
+  type ModAction,
+  type Status as ReportStatus,
+} from './api/gen'
 import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
 import { sendWatched, watchable, type Sent } from './api/watched'
 import type { E2eeSend } from './api/gen'
@@ -34,7 +40,20 @@ import { localUntil } from './timeouts'
 import { DEFAULT_DM_QUERY, type DmQuery } from './dm_list'
 import { ALL_PERMS, ROLE_BITS } from './types'
 import { resetBody, type LockSecs, type ResetField } from './profile_reset'
-import type { AccountFilter, AuthResponse, InboxFilter, CategoryStyle, ChannelKind, InstanceInfo, ReAuthBody, ExchangeRequest, ExchangeResponse, Me, ServerSummary, RichEmbed } from './types'
+import type {
+  AccountFilter,
+  AuthResponse,
+  InboxFilter,
+  CategoryStyle,
+  ChannelKind,
+  InstanceInfo,
+  ReAuthBody,
+  ExchangeRequest,
+  ExchangeResponse,
+  Me,
+  ServerSummary,
+  RichEmbed,
+} from './types'
 import type { AvatarCrop } from './avatar_images'
 import { retrySeconds } from './rate_limit'
 import { TO_REQUEST, type Secret as Sealed } from './secret'
@@ -142,10 +161,7 @@ export const isJson = (res: Response) =>
 const bodyOf = async <T>(response: Response) => readJson(await response.text()) as T
 
 // The answer of an operation sent outside `call`, read against the operation's schema.
-async function answered<R>(
-  response: Response,
-  o: Op<never, never, unknown, R, false>
-): Promise<R> {
+async function answered<R>(response: Response, o: Op<never, never, unknown, R, false>): Promise<R> {
   if (!response.ok) return failed(response)
   if (!o.ok) throw new Refused(unavailable('answer', UNREADABLE))
   const read = o.ok.parse(await bodyOf<unknown>(response))

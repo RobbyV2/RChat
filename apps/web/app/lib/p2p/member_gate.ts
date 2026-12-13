@@ -133,7 +133,8 @@ export async function runGate(
 ): Promise<{ role: string } & GateProgress> {
   let plan = gatePlan(host.sumOf(room), setup)
   const role =
-    plan.role ?? (await host.roles.createRole(room, { name: setup.name, color: null, bits: GATE_BITS }))
+    plan.role ??
+    (await host.roles.createRole(room, { name: setup.name, color: null, bits: GATE_BITS }))
   const blocked: string[] = []
   const at = (): GateProgress => {
     plan = gatePlan(host.sumOf(room), { ...setup, role })

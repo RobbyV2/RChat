@@ -62,7 +62,8 @@ function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFa
             <label className="block text-sm">
               Widget
               <Select
-                label="Widget" labelShown={false}
+                label="Widget"
+                labelShown={false}
                 fill
                 value={selected}
                 onChange={e => setSelected(e.target.value)}
@@ -157,7 +158,8 @@ function WidgetForm({
       <label className="block text-sm">
         Widget channel
         <Select
-          label="Widget channel" labelShown={false}
+          label="Widget channel"
+          labelShown={false}
           fill
           value={channel}
           disabled={locked !== null}
@@ -177,7 +179,8 @@ function WidgetForm({
       <label className="block text-sm">
         Widget access
         <Select
-          label="Widget access" labelShown={false}
+          label="Widget access"
+          labelShown={false}
           fill
           value={mode}
           disabled={locked !== null}
@@ -269,8 +272,11 @@ function WidgetForm({
         <>
           <label className="block text-sm">
             Embed code
-            <TextArea mono textSize="xs"
-              label="Embed code" labelShown={false}
+            <TextArea
+              mono
+              textSize="xs"
+              label="Embed code"
+              labelShown={false}
               rows={3}
               readOnly
               value={code}

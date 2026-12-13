@@ -46,7 +46,8 @@ export function RelayPicker({
       <label htmlFor={id} className="shrink-0 text-sm text-on-surface-variant">
         {label}
       </label>
-      <Select surface="high"
+      <Select
+        surface="high"
         id={id}
         value={value}
         onChange={e => onChange(e.target.value)}
@@ -103,7 +104,8 @@ function AddRelay({ prefs }: { prefs: RelayPrefs }) {
           setError(null)
         }}
         placeholder="Address (stun:, turn: or turns:)"
-        label="Relay address" labelShown={false}
+        label="Relay address"
+        labelShown={false}
         aria-describedby={error ? errorId : undefined}
         autoComplete="off"
         spellCheck={false}
@@ -114,7 +116,8 @@ function AddRelay({ prefs }: { prefs: RelayPrefs }) {
           value={username}
           onChange={e => setUsername(e.target.value)}
           placeholder="Username (optional)"
-          label="Relay username" labelShown={false}
+          label="Relay username"
+          labelShown={false}
           autoComplete="off"
           disabled={full}
         />
@@ -123,7 +126,8 @@ function AddRelay({ prefs }: { prefs: RelayPrefs }) {
           value={credential}
           onChange={e => setCredential(e.target.value)}
           placeholder="Password (optional)"
-          label="Relay password" labelShown={false}
+          label="Relay password"
+          labelShown={false}
           autoComplete="new-password"
           disabled={full}
         />

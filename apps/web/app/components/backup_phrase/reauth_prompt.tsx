@@ -65,7 +65,8 @@ export function ReAuthPrompt({
   const [busy, setBusy] = useState(false),
     pending = useRef(false)
   const phrase = useAccountRequest(
-    () => (checkPhrase ? asked(ask.call(ops.recovery_status, {}), status => status.set) : known(false)),
+    () =>
+      checkPhrase ? asked(ask.call(ops.recovery_status, {}), status => status.set) : known(false),
     [checkPhrase]
   )
   const confirm = async (get: () => Promise<ReAuthBody>, freshProvider?: string) => {
@@ -105,7 +106,8 @@ export function ReAuthPrompt({
         <>
           <TextField
             type="password"
-            label={wordPassword ? 'Current 7 words' : 'Current password'} labelShown={false}
+            label={wordPassword ? 'Current 7 words' : 'Current password'}
+            labelShown={false}
             placeholder={wordPassword ? 'Current 7 words in order' : 'Current password'}
             autoComplete="current-password"
             value={password}

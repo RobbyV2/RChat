@@ -83,7 +83,11 @@ export const startP2pHooks = (account: AccountSession, app: P2pApp) => {
         }
       }
     } finally {
-      if (done.length) await sendTo(account, ask.call(ops.ack_posts, { path: { id: kept.id }, body: { ids: done } })).catch(() => {})
+      if (done.length)
+        await sendTo(
+          account,
+          ask.call(ops.ack_posts, { path: { id: kept.id }, body: { ids: done } })
+        ).catch(() => {})
     }
   }
   const pass = async () => {
@@ -94,7 +98,8 @@ export const startP2pHooks = (account: AccountSession, app: P2pApp) => {
     for (const kept of hooks) {
       if (!on()) return
       const state = keeping(kept, me, app.useP2p.getState().servers[kept.room])
-      if (state === 'drop') await sendTo(account, ask.call(ops.delete_hook, { path: { id: kept.id } })).catch(() => {})
+      if (state === 'drop')
+        await sendTo(account, ask.call(ops.delete_hook, { path: { id: kept.id } })).catch(() => {})
       else if (state === 'keep' && kept.pending > 0) await drain(kept).catch(() => {})
     }
   }

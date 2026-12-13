@@ -55,7 +55,10 @@ function Editor() {
         const ends_at = new Date(end).getTime() / 1000
         if (!Number.isFinite(ends_at) || ends_at <= starts_at)
           throw new Error('Choose an end time after the start.')
-        await sendTo(ownerSession, ask.call(ops.admin_schedule_announcement, { body: { message, starts_at, ends_at } }))
+        await sendTo(
+          ownerSession,
+          ask.call(ops.admin_schedule_announcement, { body: { message, starts_at, ends_at } })
+        )
         if (current()) {
           setMessage('')
           setStart('')

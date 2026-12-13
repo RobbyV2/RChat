@@ -113,7 +113,12 @@ describe('schedule slots on the net', () => {
       posting('Launch', ch, { kind: 'once', at: Math.floor(clock.now() / 1000) + 300 })
     )
     expect('ok' in every && 'ok' in once).toBe(true)
-    await pump(clock, async () => (await a.servers.docs.roomDocs(room)).autos.length === 2, 'saved', 1_000)
+    await pump(
+      clock,
+      async () => (await a.servers.docs.roomDocs(room)).autos.length === 2,
+      'saved',
+      1_000
+    )
     stopMember(a)
     await clock.advance(3 * 3_600_000)
     const back = await restart(hub, a, clock)

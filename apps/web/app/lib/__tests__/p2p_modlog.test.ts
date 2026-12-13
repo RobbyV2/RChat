@@ -25,7 +25,11 @@ describe('the moderation log', () => {
   test('lists changes with their reasons, newest first, a page at a time, to every member', async () => {
     const { clock, a, b, room } = await two()
     const bob = b.node.ik
-    const mods = await a.servers.roles.createRole(room, { name: 'Mods', color: null, bits: 0 }, 'helpers')
+    const mods = await a.servers.roles.createRole(
+      room,
+      { name: 'Mods', color: null, bits: 0 },
+      'helpers'
+    )
     await a.servers.roles.setRoleBit(room, mods, P.Kick, true, 'they kick')
     await a.servers.roles.setRoleBit(room, mods, P.Ban, true)
     await a.servers.roles.assignRole(room, bob, mods, '  trusted  ')
@@ -85,7 +89,8 @@ describe('the moderation log', () => {
 
     await pump(
       clock,
-      async () => (await b.servers.modlog.moderationLog(room, null)).events.length === all.events.length,
+      async () =>
+        (await b.servers.modlog.moderationLog(room, null)).events.length === all.events.length,
       'bob reads the same log'
     )
     const seen = await b.servers.modlog.moderationLog(room, null)

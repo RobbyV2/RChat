@@ -155,7 +155,8 @@ function Scan({ onClose }: { onClose: () => void }) {
             <QrScan label="Scan the new device's code" onCode={text => void read(text)} />
             <Stack as="form" gap="sm" onSubmit={e => (e.preventDefault(), void read(pasted))}>
               <TextField
-                label="Approval code" labelShown={false}
+                label="Approval code"
+                labelShown={false}
                 placeholder="rchat-approve:..."
                 value={pasted}
                 onChange={e => setPasted(e.target.value)}
@@ -303,7 +304,8 @@ function Rename({ id, label, onClose }: { id: string; label: string | null; onCl
     <Dialog title="Rename device" onClose={onClose} layer="confirm">
       <Stack as="form" gap="md" onSubmit={e => (e.preventDefault(), void save())}>
         <TextField
-          label="Device name" labelShown={false}
+          label="Device name"
+          labelShown={false}
           maxLength={64}
           value={text}
           onChange={e => setText(e.target.value)}

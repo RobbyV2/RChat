@@ -182,7 +182,10 @@ const hosted = (account: AccountSession): Messages => {
       const scope = scopeOf(false)
       return scope === null
         ? Promise.resolve(null)
-        : sendTo(account, ask.call(ops.unread_count, { path: { scope }, query: { after: marked().after } }))
+        : sendTo(
+            account,
+            ask.call(ops.unread_count, { path: { scope }, query: { after: marked().after } })
+          )
     }
   )
   const unread = built(

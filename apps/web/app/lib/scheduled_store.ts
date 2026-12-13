@@ -179,15 +179,17 @@ export const scheduledSlice = (d: ScheduledDeps) => {
         if (refusal) return refusal
         if (current && !current()) return BLOCKED.changed
         const row = await live(
-          api.call(ops.create_scheduled, {body:{
-            ...place,
-            content,
-            ...media,
-            ...(embeds.length ? { embeds: embeds.map(wireEmbed) } : {}),
-            reply_to: reply?.message.id,
-            mention_reply: reply ? reply.mention : undefined,
-            at: Math.ceil(at / 1000),
-          }})
+          api.call(ops.create_scheduled, {
+            body: {
+              ...place,
+              content,
+              ...media,
+              ...(embeds.length ? { embeds: embeds.map(wireEmbed) } : {}),
+              reply_to: reply?.message.id,
+              mention_reply: reply ? reply.mention : undefined,
+              at: Math.ceil(at / 1000),
+            },
+          })
         )
         if (session !== sessionMark()) return 'This account has changed.'
         patch(h => ({ ...h, items: { ...h.items, [hostedKey(row.id)]: fromHosted(row) } }))
@@ -212,12 +214,14 @@ export const scheduledSlice = (d: ScheduledDeps) => {
       if (!place) return stop
       const session = sessionMark()
       return run(async () => {
-        const row = await api.call(ops.create_scheduled, {body:{
-          ...place,
-          content: '',
-          poll,
-          at: Math.ceil(at / 1000),
-        }})
+        const row = await api.call(ops.create_scheduled, {
+          body: {
+            ...place,
+            content: '',
+            poll,
+            at: Math.ceil(at / 1000),
+          },
+        })
         if (session !== sessionMark()) return
         patch(h => ({ ...h, items: { ...h.items, [hostedKey(row.id)]: fromHosted(row) } }))
         d.toast(`Scheduled for ${whenText(at, acct.time.now())}`)
@@ -225,22 +229,34 @@ export const scheduledSlice = (d: ScheduledDeps) => {
     },
     editScheduled: (key: string, content: string) =>
       run(async () => {
-        const row = await api.call(ops.update_scheduled, { path: { id: idOf(key) }, body: { content } })
+        const row = await api.call(ops.update_scheduled, {
+          path: { id: idOf(key) },
+          body: { content },
+        })
         patch(h => ({ ...h, items: { ...h.items, [key]: keepLabel(h.items[key], row) } }))
       }),
     removeScheduledReply: (key: string) =>
       run(async () => {
-        const row = await api.call(ops.update_scheduled, { path: { id: idOf(key) }, body: { remove_reply: true } })
+        const row = await api.call(ops.update_scheduled, {
+          path: { id: idOf(key) },
+          body: { remove_reply: true },
+        })
         patch(h => ({ ...h, items: { ...h.items, [key]: keepLabel(h.items[key], row) } }))
       }),
     rescheduleScheduled: (key: string, at: number) =>
       run(async () => {
-        const row = await api.call(ops.update_scheduled, { path: { id: idOf(key) }, body: { at: Math.ceil(at / 1000) } })
+        const row = await api.call(ops.update_scheduled, {
+          path: { id: idOf(key) },
+          body: { at: Math.ceil(at / 1000) },
+        })
         patch(h => ({ ...h, items: { ...h.items, [key]: keepLabel(h.items[key], row) } }))
       }),
     resumeScheduled: (key: string) =>
       run(async () => {
-        const row = await api.call(ops.update_scheduled, { path: { id: idOf(key) }, body: { resume: true } })
+        const row = await api.call(ops.update_scheduled, {
+          path: { id: idOf(key) },
+          body: { resume: true },
+        })
         patch(h => ({ ...h, items: { ...h.items, [key]: keepLabel(h.items[key], row) } }))
         recountSoon()
       }),

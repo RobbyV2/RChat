@@ -68,12 +68,13 @@ function AutomationLine({
 }) {
   const { busy, error, fail: setError, run: runAction } = useAction()
   const act = (go: () => Promise<unknown>) => {
-    void runAction(() => go()
-      .then(r => {
+    void runAction(() =>
+      go().then(r => {
         if (r && typeof r === 'object' && 'problems' in r)
           setError('Fix this automation in the builder first.')
         onChanged()
-      }))
+      })
+    )
   }
   const trigger = specOf(TRIGGERS, triggerOf(row.body)).label
   const paused = row.status !== 'ok'
@@ -311,8 +312,10 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
       </Stack>
       {state.automations.length > 0 && (
         <Stack gap="sm">
-          <TextField maxWidth={72}
-            label="Search automations" labelShown={false}
+          <TextField
+            maxWidth={72}
+            label="Search automations"
+            labelShown={false}
             placeholder="Search"
             value={query}
             onChange={e => setQuery(e.target.value)}

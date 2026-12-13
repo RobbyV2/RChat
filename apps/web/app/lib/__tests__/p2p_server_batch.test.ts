@@ -186,7 +186,8 @@ async function backlog(n: number) {
   )
   await b.node.setPaused(true)
   const ids: string[] = []
-  for (let i = 0; i < n; i++) ids.push(await a.servers.messages.send(room, { ch, body: 'History ' + i }))
+  for (let i = 0; i < n; i++)
+    ids.push(await a.servers.messages.send(room, { ch, body: 'History ' + i }))
   const rows = await Promise.all(ids.map(id => a.store.db.get('events', id)))
   return { clock, hub, b, room, ch, ids, wires: rows.map(r => r!.wire) }
 }

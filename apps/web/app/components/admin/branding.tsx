@@ -275,17 +275,21 @@ function LinksControl() {
       {list.length === 0 && <p className={lineCls}>No links.</p>}
       {list.map((link, i) => (
         <Pair key={i}>
-          <TextField basis={28}
+          <TextField
+            basis={28}
             value={link.label}
             onChange={e => edit(i, { label: e.target.value })}
             placeholder="Label"
-            label="Link label" labelShown={false}
+            label="Link label"
+            labelShown={false}
           />
-          <TextField basis={48}
+          <TextField
+            basis={48}
             value={link.url}
             onChange={e => edit(i, { url: e.target.value })}
             placeholder="https://"
-            label="Link address" labelShown={false}
+            label="Link address"
+            labelShown={false}
             inputMode="url"
           />
           <RemoveButton
@@ -446,7 +450,9 @@ function ImageControl({
   const remove = () =>
     run(async () => {
       for (const kind of kinds)
-        await ownerSession.lifetime.live(sendTo(ownerSession, ask.call(ops.admin_delete_brand_asset, { path: { kind } })))
+        await ownerSession.lifetime.live(
+          sendTo(ownerSession, ask.call(ops.admin_delete_brand_asset, { path: { kind } }))
+        )
       setBrand(await ownerSession.lifetime.live(sendTo(ownerSession, ask.call(ops.get_brand, {}))))
     })
   return (

@@ -113,7 +113,8 @@ export function SeparatorForm({
               if (enterKey(e)) save()
             }}
             placeholder="Label (optional)"
-            label="Separator label" labelShown={false}
+            label="Separator label"
+            labelShown={false}
             aria-invalid={clean === null}
           />
           <FieldError

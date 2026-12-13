@@ -64,22 +64,30 @@ function DayRange({
         <label htmlFor={`${id}f`} className="text-xs text-on-surface-variant">
           From
         </label>
-        <TextField maxWidth={40} grow={false}
+        <TextField
+          maxWidth={40}
+          grow={false}
           id={`${id}f`}
           type="date"
           value={after === null ? '' : dayOf(after)}
           onChange={e => onChange(dayStart(e.target.value), before)}
-          size="sm" fill={false} named="outside"
+          size="sm"
+          fill={false}
+          named="outside"
         />
         <label htmlFor={`${id}t`} className="text-xs text-on-surface-variant">
           To
         </label>
-        <TextField maxWidth={40} grow={false}
+        <TextField
+          maxWidth={40}
+          grow={false}
           id={`${id}t`}
           type="date"
           value={before === null ? '' : lastDay(before)}
           onChange={e => onChange(after, dayEnd(e.target.value))}
-          size="sm" fill={false} named="outside"
+          size="sm"
+          fill={false}
+          named="outside"
         />
       </Row>
     </Stack>
@@ -103,12 +111,14 @@ export function MemberFilterBar({
   return (
     <Stack data-member-filters gap="sm">
       <Row gap="sm" wrap>
-        <TextField minWidth={40}
+        <TextField
+          minWidth={40}
           type="search"
           value={value.q}
           onChange={e => onChange({ ...value, q: e.target.value })}
           placeholder="Search members"
-          label="Search members" labelShown={false}
+          label="Search members"
+          labelShown={false}
         />
         <Button icon={SlidersHorizontal} aria-expanded={open} onClick={() => setOpen(o => !o)}>
           Filters
@@ -116,7 +126,8 @@ export function MemberFilterBar({
         <Select
           value={value.sort}
           onChange={e => onChange({ ...value, sort: e.target.value as MemberSort })}
-          label="Sort members" labelShown={false}
+          label="Sort members"
+          labelShown={false}
           title="Sort members"
           size="sm"
         >
@@ -193,10 +204,13 @@ export function MemberFilterBar({
           {choices.via && choices.via.length > 0 && (
             <Stack as="label" gap="2xs">
               <span className={label}>Joined with</span>
-              <Select place="max-w-full"
+              <Select
+                place="max-w-full"
                 value={value.via ?? ''}
                 onChange={e => onChange({ ...value, via: e.target.value || null })}
-                size="sm" fill named="outside"
+                size="sm"
+                fill
+                named="outside"
               >
                 <option value="">Any way</option>
                 {choices.via.map(v => (

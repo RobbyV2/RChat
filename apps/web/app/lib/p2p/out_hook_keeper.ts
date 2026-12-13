@@ -100,7 +100,10 @@ export const startP2pOutHooks = (account: AccountSession, app: P2pApp) => {
     const list: KeptOutHook[] = []
     for (const hook of listed.webhooks) {
       const state = keepingOut(hook, me, roomOf(hook.room))
-      if (state === 'drop') await sendTo(account, ask.call(ops.delete_out_hook, { path: { id: hook.id } })).catch(() => {})
+      if (state === 'drop')
+        await sendTo(account, ask.call(ops.delete_out_hook, { path: { id: hook.id } })).catch(
+          () => {}
+        )
       else list.push(hook)
     }
     kept = list
@@ -119,7 +122,10 @@ export const startP2pOutHooks = (account: AccountSession, app: P2pApp) => {
       for (const batch of batches(queue, events)) {
         if (!on()) return false
         try {
-          await sendTo(account, ask.call(ops.push_out_events, { path: { id: hook.id }, body: { events: batch } }))
+          await sendTo(
+            account,
+            ask.call(ops.push_out_events, { path: { id: hook.id }, body: { events: batch } })
+          )
         } catch {
           sent = false
           break

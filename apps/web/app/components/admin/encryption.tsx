@@ -275,7 +275,11 @@ function StorageSwitches({
             body: REQUIRE_SITE_HINT,
             purpose: 'seal-setting',
             context: `required:${onOff(next)}`,
-            run: body => sendTo(owner, ask.call(ops.admin_require_encryption,{body:{on: next,reauth: body}})),
+            run: body =>
+              sendTo(
+                owner,
+                ask.call(ops.admin_require_encryption, { body: { on: next, reauth: body } })
+              ),
           })
         }
       />
@@ -290,7 +294,11 @@ function StorageSwitches({
               body: COPIES_HINT,
               purpose: 'seal-setting',
               context: `copies:${onOff(next)}`,
-              run: body => sendTo(owner, ask.call(ops.admin_confirm_copies,{body:{confirmed:next,reauth:body}})),
+              run: body =>
+                sendTo(
+                  owner,
+                  ask.call(ops.admin_confirm_copies, { body: { confirmed: next, reauth: body } })
+                ),
             })
           }
         />
@@ -319,7 +327,8 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
             body: KEY_SAVED_CONFIRM,
             purpose: 'keys-saved',
             context: '',
-            run: body => sendTo(owner, ask.call(ops.admin_keys_backed_up, { body: { reauth: body } })),
+            run: body =>
+              sendTo(owner, ask.call(ops.admin_keys_backed_up, { body: { reauth: body } })),
           })
         }
       >
@@ -438,7 +447,14 @@ export function ServerEncryption({
       body: REQUIRE_SERVER_HINT,
       purpose: 'seal-setting',
       context: `server:${server}:${onOff(on)}`,
-      run: body => sendTo(owner, ask.call(ops.admin_require_server_encryption, { path:{ name:server }, body:{on,reauth: body}})),
+      run: body =>
+        sendTo(
+          owner,
+          ask.call(ops.admin_require_server_encryption, {
+            path: { name: server },
+            body: { on, reauth: body },
+          })
+        ),
     })
   return (
     <>
@@ -463,7 +479,11 @@ export function ServerEncryption({
               body: UNSEAL_SERVER_CONFIRM,
               purpose: 'seal-data',
               context: `unseal:${place}`,
-              run: body => sendTo(owner, ask.call(ops.start_job,{body:{ place, direction:'unseal', reauth:body }})),
+              run: body =>
+                sendTo(
+                  owner,
+                  ask.call(ops.start_job, { body: { place, direction: 'unseal', reauth: body } })
+                ),
             })
           }
         >

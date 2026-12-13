@@ -27,7 +27,7 @@ export const onlyYouSlice = (d: OnlyYouDeps) => {
   const load = async () => {
     const at = sessionMark()
     try {
-      const page = await live(api.call(ops.list_notices, { query: undefined === undefined ? {} : {} }))
+      const page = await live(api.call(ops.list_notices, { query: {} }))
       if (at !== sessionMark()) return
       patch(o => takeNotices(o, page.notices))
     } catch (e) {

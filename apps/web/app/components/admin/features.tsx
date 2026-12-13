@@ -145,7 +145,9 @@ function NumberControl({ row }: { row: NumberRow }) {
         htmlFor={id}
         control={
           <Row as="span" gap="sm">
-            <TextField maxWidth={24} grow={false}
+            <TextField
+              maxWidth={24}
+              grow={false}
               id={id}
               type="number"
               inputMode="numeric"

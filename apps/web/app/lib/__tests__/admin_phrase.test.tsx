@@ -99,10 +99,12 @@ test('the confirm dialog says it only removes a way back in', () => {
 test('removing a phrase says whether one was set', async () => {
   const asked: string[] = []
   let removed = true
-  answerOp(api, ops.admin_remove_phrase, a => (async (username: string) => {
-    asked.push(username)
-    return { removed }
-  })(a.path.username))
+  answerOp(api, ops.admin_remove_phrase, a =>
+    (async (username: string) => {
+      asked.push(username)
+      return { removed }
+    })(a.path.username)
+  )
   useStore.setState({ token: Secret.of('tok'), me: me('root', { is_site_admin: true }) })
   await useStore.getState().adminRemovePhrase('bob')
   expect(useStore.getState().toast?.text).toBe('Backup phrase removed')

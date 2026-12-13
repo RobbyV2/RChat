@@ -366,9 +366,17 @@ const modRoom = async (names: string[]) => {
     bits: P.Ban | P.Kick | P.ManageMessages,
   }))
   await emit(a)(room, 'assign', () => ({ to: m.node.ik, role }))
-  await pump(clock, () => ((m.servers.views.view(room)?.perms ?? 0) & P.ManageMessages) !== 0, 'mod')
+  await pump(
+    clock,
+    () => ((m.servers.views.view(room)?.perms ?? 0) & P.ManageMessages) !== 0,
+    'mod'
+  )
   for (const x of [a, ...others])
-    await pump(clock, () => x.servers.views.view(room)?.joined === names.length + 1, `${x.name} sees all`)
+    await pump(
+      clock,
+      () => x.servers.views.view(room)?.joined === names.length + 1,
+      `${x.name} sees all`
+    )
   return { clock, hub, a, others, room, ch, role }
 }
 
@@ -1053,7 +1061,11 @@ describe('serving', () => {
     for (const x of [b, c]) await joinWithCode(clock, a, room, x)
     const role = await emit(a)(room, 'role_create', () => ({ pos: 1, bits: P.ManageChannels }))
     await emit(a)(room, 'assign', () => ({ to: c.node.ik, role }))
-    await pump(clock, () => ((c.servers.views.view(room)?.perms ?? 0) & P.ManageChannels) !== 0, 'c')
+    await pump(
+      clock,
+      () => ((c.servers.views.view(room)?.perms ?? 0) & P.ManageChannels) !== 0,
+      'c'
+    )
     const secret = await a.servers.messages.send(room, { ch: priv, body: 'secret' })
     const hello = await a.servers.messages.send(room, { ch, body: 'hello' })
     await pump(clock, async () => !!(await stored(c, secret)) && !!(await stored(b, hello)), 'sync')
@@ -1085,7 +1097,11 @@ describe('serving', () => {
     const role2 = await emit(a)(room, 'role_create', () => ({ pos: 2, bits: P.ManageChannels }))
     await joinWithCode(clock, a, room, e)
     await emit(a)(room, 'assign', () => ({ to: e.node.ik, role: role2 }))
-    await pump(clock, () => ((e.servers.views.view(room)?.perms ?? 0) & P.ManageChannels) !== 0, 'e')
+    await pump(
+      clock,
+      () => ((e.servers.views.view(room)?.perms ?? 0) & P.ManageChannels) !== 0,
+      'e'
+    )
     e.servers.sync.loadOlder(room)
     d.servers.sync.loadOlder(room)
     await pump(clock, async () => !!(await stored(e, hello2)), 'e has the copy')

@@ -185,7 +185,11 @@ describe('files past their time between devices', () => {
 
     // Shortened: the file is past the time on the next look, an hour after the last one at most.
     await a.servers.emitter.setFileKeep(room, HOUR)
-    await pump(clock, () => b.servers.views.view(room)?.fileKeep === HOUR, 'Bob reads the shorter time')
+    await pump(
+      clock,
+      () => b.servers.views.view(room)?.fileKeep === HOUR,
+      'Bob reads the shorter time'
+    )
     await clock.advance(SWEEP_MS + 60_000)
     await pump(
       clock,

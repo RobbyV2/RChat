@@ -146,10 +146,12 @@ for (const account of [shown, owner]) {
     messages: { c1: [root], t12: [reply] },
     bulkJobs: { c1: job },
   })
-  answerOp(account.api, ops.cancel_job, a => (async id => {
-    document.body.dataset.cancel = [account.conn.host, id].join('/')
-    return { ...job, status: 'cancelled' as const }
-  })(a.path.id))
+  answerOp(account.api, ops.cancel_job, a =>
+    (async id => {
+      document.body.dataset.cancel = [account.conn.host, id].join('/')
+      return { ...job, status: 'cancelled' as const }
+    })(a.path.id)
+  )
   account.api.sendThreadMessage = async id => {
     document.body.dataset.post = [account.conn.host, 'thread', id].join('/')
     return new Promise(resolve => {

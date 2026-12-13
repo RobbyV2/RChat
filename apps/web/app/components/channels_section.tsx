@@ -132,7 +132,8 @@ function NameField({
         onKeyDown={e => {
           if (enterKey(e) && dirty) void settings.rename(row.key, trimmed).then(setError)
         }}
-        label={notAName(`Name of ${label}`)} labelShown={false}
+        label={notAName(`Name of ${label}`)}
+        labelShown={false}
       />
       {dirty && (
         <Button onClick={() => void settings.rename(row.key, trimmed).then(setError)}>
@@ -177,7 +178,8 @@ function ParticipantLimit({
         <label htmlFor={id} className="text-sm">
           Participant limit
         </label>
-        <TextField width={24}
+        <TextField
+          width={24}
           id={id}
           type="number"
           inputMode="numeric"
@@ -192,7 +194,9 @@ function ParticipantLimit({
             setText(e.target.value)
             setError(null)
           }}
-          size="sm" fill={false} named="outside"
+          size="sm"
+          fill={false}
+          named="outside"
         />
         <Button type="submit" disabled={!change}>
           Save limit
@@ -392,17 +396,20 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
         <Select
           value={kind}
           onChange={e => setKind(e.target.value === 'voice' ? 'voice' : 'text')}
-          label="New channel type" labelShown={false}
+          label="New channel type"
+          labelShown={false}
         >
           <option value="text">Text</option>
           <option value="voice">Voice</option>
         </Select>
-        <TextField minWidth={40}
+        <TextField
+          minWidth={40}
           value={fresh}
           maxLength={state.nameMax}
           onChange={e => setFresh(e.target.value)}
           placeholder="new-channel"
-          label="New channel name" labelShown={false}
+          label="New channel name"
+          labelShown={false}
         />
         <Button
           variant="filled"
@@ -417,12 +424,14 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
         </Button>
       </Row>
       <Row gap="sm" wrap>
-        <TextField minWidth={40}
+        <TextField
+          minWidth={40}
           value={category}
           maxLength={state.nameMax}
           onChange={e => setCategory(e.target.value)}
           placeholder="Category name"
-          label="Category name" labelShown={false}
+          label="Category name"
+          labelShown={false}
         />
         <Button
           disabled={!category.trim()}

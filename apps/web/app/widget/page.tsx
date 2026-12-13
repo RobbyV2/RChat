@@ -104,7 +104,8 @@ function AccessForm({ client }: { client: WidgetConnection }) {
               <TextField
                 name="username"
                 autoComplete="username"
-                label="Username" labelShown={false}
+                label="Username"
+                labelShown={false}
                 placeholder="Username"
                 required
               />
@@ -113,7 +114,8 @@ function AccessForm({ client }: { client: WidgetConnection }) {
               name="password"
               type="password"
               autoComplete={choice === 'account' ? 'current-password' : 'off'}
-              label="Password" labelShown={false}
+              label="Password"
+              labelShown={false}
               placeholder="Password"
               required
             />

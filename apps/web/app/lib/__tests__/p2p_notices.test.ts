@@ -43,7 +43,12 @@ describe('notices on the net', () => {
     await pump(clock, () => true, 'a message no rule matches', 10)
     expect(c.servers.notices.noticesOf(room)).toEqual([])
     await c.servers.messages.send(room, { ch, body: 'help please' })
-    await pump(clock, () => c.servers.notices.noticesOf(room).length > 0, 'Cora sees the notice', 1_000)
+    await pump(
+      clock,
+      () => c.servers.notices.noticesOf(room).length > 0,
+      'Cora sees the notice',
+      1_000
+    )
     const [shown] = c.servers.notices.noticesOf(room)
     expect(shown).toMatchObject({
       channel: ch,

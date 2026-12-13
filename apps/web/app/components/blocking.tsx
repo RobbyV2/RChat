@@ -208,7 +208,8 @@ function BlockByName() {
             setError(null)
           }}
           placeholder="Username"
-          label="Username to block" labelShown={false}
+          label="Username to block"
+          labelShown={false}
           aria-invalid={error !== null}
           autoCapitalize="none"
           autoCorrect="off"
@@ -245,7 +246,8 @@ export function BlockedUsersSection() {
         value={q}
         onChange={e => setQ(e.target.value)}
         placeholder="Search blocked users"
-        label="Search blocked users" labelShown={false}
+        label="Search blocked users"
+        labelShown={false}
       />
       <Stack gap="2xs">
         {page.list.map(({ user }) => (

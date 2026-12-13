@@ -39,7 +39,8 @@ export function PassphrasePair({
         value={value.pass}
         onChange={e => onChange({ ...value, pass: e.target.value })}
         placeholder={`Passphrase (at least ${limits.passMin} characters)`}
-        label="Passphrase" labelShown={false}
+        label="Passphrase"
+        labelShown={false}
       />
       <TextField
         type="password"
@@ -47,7 +48,8 @@ export function PassphrasePair({
         value={value.again}
         onChange={e => onChange({ ...value, again: e.target.value })}
         placeholder="Passphrase again"
-        label="Passphrase again" labelShown={false}
+        label="Passphrase again"
+        labelShown={false}
       />
       {value.pass && (
         <p data-strength={strength.score} className={`text-xs ${strengthCls[strength.score]}`}>

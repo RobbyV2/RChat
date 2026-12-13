@@ -106,12 +106,19 @@ describe('about between devices', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('Readers')
     await joinWithCode(clock, a, room, b)
-    await a.servers.emitter.setAbout(room, { text: '  Monthly books\n\n\n\nand tea ', icon: 'identicon' })
+    await a.servers.emitter.setAbout(room, {
+      text: '  Monthly books\n\n\n\nand tea ',
+      icon: 'identicon',
+    })
     expect(a.servers.views.view(room)?.about).toEqual({
       text: 'Monthly books\n\nand tea',
       icon: 'identicon',
     })
-    await pump(clock, () => b.servers.views.view(room)?.about.icon === 'identicon', 'b sees the icon')
+    await pump(
+      clock,
+      () => b.servers.views.view(room)?.about.icon === 'identicon',
+      'b sees the icon'
+    )
     expect(b.servers.views.view(room)?.about.text).toBe('Monthly books\n\nand tea')
     await a.servers.emitter.setAbout(room, { text: null })
     expect(a.servers.views.view(room)?.about).toEqual({ text: null, icon: 'identicon' })

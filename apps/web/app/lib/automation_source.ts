@@ -748,7 +748,11 @@ export const p2pWaiting = (
   nameOf: (ik: string) => string = ik => ik
 ): WaitingList => ({
   list: async () =>
-    (await host.admission.waitingList(room)).map(({ ik, ...row }) => ({ id: ik, name: nameOf(ik), ...row })),
+    (await host.admission.waitingList(room)).map(({ ik, ...row }) => ({
+      id: ik,
+      name: nameOf(ik),
+      ...row,
+    })),
   letIn: id => host.admission.letIn(room, id),
   hold: (id, reason) => host.admission.holdMember(room, id, reason),
 })

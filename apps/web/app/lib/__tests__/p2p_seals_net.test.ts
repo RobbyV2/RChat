@@ -233,7 +233,9 @@ describe('seals', () => {
       a,
       store => store === 'outbox',
       async () => {
-        const result = await a.servers.messages.send(room, { ch, body: 'uncommitted' }).catch(e => e.message)
+        const result = await a.servers.messages
+          .send(room, { ch, body: 'uncommitted' })
+          .catch(e => e.message)
         expect(result).toBe(STORAGE_FULL_TEXT)
       }
     )

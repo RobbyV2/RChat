@@ -1478,7 +1478,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           ready.flatMap(([id, place]) => (place ? [[id, viewKey(place)]] : []))
         )
         return ready.length
-          ? api.call(ops.message_locations, { body: { ids: ready.map(([id]) => id), expected: Object.keys(expected).length ? expected : undefined } })
+          ? api.call(ops.message_locations, {
+              body: {
+                ids: ready.map(([id]) => id),
+                expected: Object.keys(expected).length ? expected : undefined,
+              },
+            })
           : []
       }
       void read()
@@ -2712,7 +2717,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     setPreviewsHidden: (id, hidden) =>
       act(async () => {
-        applyUpdated(await live(api.call(ops.edit_message, { path: { id }, body: { embeds_hidden: hidden } })))
+        applyUpdated(
+          await live(api.call(ops.edit_message, { path: { id }, body: { embeds_hidden: hidden } }))
+        )
       }),
 
     removeEmbed: (m, index) =>
@@ -2846,7 +2853,13 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     confirmStaffView: async (reauth, reason) => {
       const channel = get().staffAsk
       if (channel === null) return
-      const { remaining } = await live(api.call(ops.admin_staff_view, { path: { id: channel }, body: { reauth }, headers: staffReasonHeader(reason) ?? {} }))
+      const { remaining } = await live(
+        api.call(ops.admin_staff_view, {
+          path: { id: channel },
+          body: { reauth },
+          headers: staffReasonHeader(reason) ?? {},
+        })
+      )
       endStaffView(channel, remaining)
       set(s => staffOpened(s, channel))
       const { view, panel } = get()
@@ -3078,7 +3091,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     deleteEmbed: (messageId, ord, banner) =>
       act(async () => {
-        await live(api.call(ops.delete_embed, { path: { id: messageId, ord }, query: { banner: banner ? 1 : undefined } }))
+        await live(
+          api.call(ops.delete_embed, {
+            path: { id: messageId, ord },
+            query: { banner: banner ? 1 : undefined },
+          })
+        )
         patchMessage(messageId, m => ({ ...m, embeds: withoutEmbed(m.embeds, ord, banner) }))
       }),
 
@@ -3144,10 +3162,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const key = reactorKey(messageId, emoji)
       const known = reactorCache.get(key)
       if (known) return known
-      const req = api.call(ops.list_reactors, { path: { id: messageId, emoji }, query: { limit: 100 } }).catch(e => {
-        if (reactorCache.get(key) === req) reactorCache.delete(key)
-        throw e
-      })
+      const req = api
+        .call(ops.list_reactors, { path: { id: messageId, emoji }, query: { limit: 100 } })
+        .catch(e => {
+          if (reactorCache.get(key) === req) reactorCache.delete(key)
+          throw e
+        })
       reactorCache.set(key, req)
       if (reactorCache.size > REACTOR_CACHE) {
         const oldest = reactorCache.keys().next().value

@@ -356,14 +356,17 @@ const hosted = (account: AccountSession, server: string): Invites => {
       try {
         const res = await sendTo(
           account,
-          ask.call(ops.create_password, { path: { name: server }, body: {
-            kind: 'link',
-            ...(guestsOnly ? { guests_only: true } : {}),
-            ...(ms === null ? {} : { expires_in: Math.round(ms / 1000) }),
-            ...(uses === null ? {} : { max_uses: uses }),
-            ...(channel === null ? {} : { channel_id: Number(channel) }),
-            ...(label.trim() ? { label: label.trim() } : {}),
-          } })
+          ask.call(ops.create_password, {
+            path: { name: server },
+            body: {
+              kind: 'link',
+              ...(guestsOnly ? { guests_only: true } : {}),
+              ...(ms === null ? {} : { expires_in: Math.round(ms / 1000) }),
+              ...(uses === null ? {} : { max_uses: uses }),
+              ...(channel === null ? {} : { channel_id: Number(channel) }),
+              ...(label.trim() ? { label: label.trim() } : {}),
+            },
+          })
         )
         if (!res.link) return { error: "Couldn't make the invite." }
         const link: Made = { kind: 'link', url: codeUrl(res.link.code, account.shareOrigin) }
@@ -376,7 +379,10 @@ const hosted = (account: AccountSession, server: string): Invites => {
     },
     revoke: async id => {
       try {
-        await sendTo(account, ask.call(ops.revoke_password, { path: { name: server, id: Number(id) } }))
+        await sendTo(
+          account,
+          ask.call(ops.revoke_password, { path: { name: server, id: Number(id) } })
+        )
         list.refresh()
         return null
       } catch (e) {
@@ -398,14 +404,20 @@ const hosted = (account: AccountSession, server: string): Invites => {
     },
     revokeAll: async maker => {
       try {
-        await sendTo(account, ask.call(ops.revoke_links_of, { path: { name: server }, body: { created_by: maker } }))
+        await sendTo(
+          account,
+          ask.call(ops.revoke_links_of, { path: { name: server }, body: { created_by: maker } })
+        )
         list.refresh()
         return null
       } catch (e) {
         return errorOf(e)
       }
     },
-    pause: hours => changePause(() => sendTo(account, ask.call(ops.pause_invites, { path: { name: server }, body: { hours } }))),
+    pause: hours =>
+      changePause(() =>
+        sendTo(account, ask.call(ops.pause_invites, { path: { name: server }, body: { hours } }))
+      ),
     resume: () =>
       changePause(async () => {
         await sendTo(account, ask.call(ops.resume_invites, { path: { name: server } }))

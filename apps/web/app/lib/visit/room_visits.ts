@@ -182,7 +182,13 @@ export function createRoomVisits(deps: RoomVisitDeps) {
     // What the instance shows of the published room `id`.
     room(id: string): LoadSource<RoomView> {
       let source = rooms.get(id)
-      if (!source) rooms.set(id, (source = fromRequest(time(), () => deps.send(ask.call(ops.room_view, { path: { publication: id } })))))
+      if (!source)
+        rooms.set(
+          id,
+          (source = fromRequest(time(), () =>
+            deps.send(ask.call(ops.room_view, { path: { publication: id } }))
+          ))
+        )
       return source
     },
 
@@ -194,7 +200,12 @@ export function createRoomVisits(deps: RoomVisitDeps) {
         const timer = deadlineList(time(), () => pages.get(key)?.change(page => live(key, page)))
         timers.set(key, timer)
         source = fromRequest(time(), async () => {
-          const page = await deps.send(ask.call(ops.room_messages,{path:{publication:id,channel:ch},query:{before:null}}))
+          const page = await deps.send(
+            ask.call(ops.room_messages, {
+              path: { publication: id, channel: ch },
+              query: { before: null },
+            })
+          )
           if (timers.get(key) !== timer) return { ...page, messages: [] }
           return live(key, page)
         })
@@ -252,7 +263,9 @@ export function createRoomVisits(deps: RoomVisitDeps) {
     async older(id: string, ch: string, before: string) {
       const source = pages.get(pageKey(id, ch))
       if (!source) return
-      const got = await deps.send(ask.call(ops.room_messages,{path:{publication:id,channel:ch},query:{before}}))
+      const got = await deps.send(
+        ask.call(ops.room_messages, { path: { publication: id, channel: ch }, query: { before } })
+      )
       source.change(page =>
         live(pageKey(id, ch), {
           messages: withOlder(page.messages, got.messages),

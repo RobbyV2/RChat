@@ -247,7 +247,8 @@ export function RoleNameForm({
         value={name}
         onChange={e => setName(e.target.value)}
         placeholder="Role name"
-        label="Role name" labelShown={false}
+        label="Role name"
+        labelShown={false}
         maxLength={maxLength}
         disabled={!!locked}
       />
@@ -292,7 +293,8 @@ export function RoleCreateForm({
         maxLength={maxLength}
         onChange={e => setName(e.target.value)}
         placeholder="New role"
-        label="New role name" labelShown={false}
+        label="New role name"
+        labelShown={false}
       />
       <Button type="submit">Add</Button>
     </Row>
@@ -333,7 +335,8 @@ export function SlowmodeField({
             setCustom(false)
             apply(Number(e.target.value))
           }}
-          size="sm" named="outside"
+          size="sm"
+          named="outside"
         >
           {SLOWMODE_PRESETS.map(n => (
             <option key={n} value={n}>
@@ -354,14 +357,17 @@ export function SlowmodeField({
             else apply(n)
           }}
         >
-          <TextField width={20}
+          <TextField
+            width={20}
             value={text}
             onChange={e => setText(e.target.value)}
             inputMode="numeric"
             placeholder="Seconds"
-            label="Slow mode seconds" labelShown={false}
+            label="Slow mode seconds"
+            labelShown={false}
             title={`1 to ${SLOWMODE_MAX} seconds`}
-            size="sm" fill={false}
+            size="sm"
+            fill={false}
           />
           <Button type="submit">Set</Button>
         </Row>

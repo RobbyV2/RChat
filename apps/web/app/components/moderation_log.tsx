@@ -264,7 +264,8 @@ function AutomationFilter({
         value={value.automation}
         onChange={e => onChange({ ...value, automation: e.target.value })}
         title="Only what this automation did"
-        label="Automation" labelShown={false}
+        label="Automation"
+        labelShown={false}
         fill
       >
         <option value="">Any automation or member</option>

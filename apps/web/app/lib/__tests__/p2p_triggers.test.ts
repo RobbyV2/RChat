@@ -255,7 +255,11 @@ describe('the runners of a P2P server', () => {
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
-    const mods = await a.servers.roles.createRole(room, { name: 'Mods', color: 0x2e7d32, bits: ROLES })
+    const mods = await a.servers.roles.createRole(room, {
+      name: 'Mods',
+      color: 0x2e7d32,
+      bits: ROLES,
+    })
     await a.servers.roles.assignRole(room, b.node.ik, mods)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
     const saved = await p2pAutomations(a.servers, room).create(

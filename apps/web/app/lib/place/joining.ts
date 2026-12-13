@@ -108,7 +108,10 @@ const hosted = (account: AccountSession, server: string): Joining => {
       try {
         await sendTo(
           account,
-          ask.call(ops.update_server, { path: { name: server }, body: { join: mode, ...(password ? { password } : {}) } })
+          ask.call(ops.update_server, {
+            path: { name: server },
+            body: { join: mode, ...(password ? { password } : {}) },
+          })
         )
         return null
       } catch (e) {
@@ -118,7 +121,10 @@ const hosted = (account: AccountSession, server: string): Joining => {
     setLetIn: () => {},
     setListed: async on => {
       try {
-        await sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: { listed: on } }))
+        await sendTo(
+          account,
+          ask.call(ops.update_server, { path: { name: server }, body: { listed: on } })
+        )
         return null
       } catch (e) {
         return errorOf(e)
@@ -128,7 +134,10 @@ const hosted = (account: AccountSession, server: string): Joining => {
       try {
         await sendTo(
           account,
-          ask.call(ops.set_everyone_perms, { path: { name: server }, body: { perms: on ? Perm.CreateInvites : 0n, mask: Perm.CreateInvites } })
+          ask.call(ops.set_everyone_perms, {
+            path: { name: server },
+            body: { perms: on ? Perm.CreateInvites : 0n, mask: Perm.CreateInvites },
+          })
         )
         return null
       } catch (e) {

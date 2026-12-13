@@ -96,7 +96,8 @@ function Destinations({
         <Stack as="label" gap="2xs">
           Choose one attachment for this draft
           <Select
-            label="Choose one attachment for this draft" labelShown={false}
+            label="Choose one attachment for this draft"
+            labelShown={false}
             value={fileIndex}
             onChange={e => {
               request.current++
@@ -115,7 +116,8 @@ function Destinations({
       <Stack as="label" gap="2xs">
         Destination
         <Select
-          label="Destination" labelShown={false}
+          label="Destination"
+          labelShown={false}
           value={dest?.key ?? ''}
           disabled={busy}
           onChange={e => setRoom(e.target.value)}
@@ -241,7 +243,8 @@ function Picker({
             <Stack as="label" gap="2xs">
               As
               <Select
-                label="As" labelShown={false}
+                label="As"
+                labelShown={false}
                 value={selected?.key ?? ''}
                 onChange={e => void select(e.target.value)}
               >

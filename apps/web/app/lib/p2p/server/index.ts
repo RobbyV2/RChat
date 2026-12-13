@@ -27,7 +27,16 @@ import { RateWindow, clip } from '../rate'
 import { LocalHost, type AclHost, type WorkerLike } from '../resolve_host'
 import { WorkerPool } from '../worker_pool'
 import { realClock, type Clock, type Session } from '../session'
-import { can, channelPermsOf, memberOf, membershipOf, membersOf, MOD_BITS, mayGiveAdmin, P } from '../state'
+import {
+  can,
+  channelPermsOf,
+  memberOf,
+  membershipOf,
+  membersOf,
+  MOD_BITS,
+  mayGiveAdmin,
+  P,
+} from '../state'
 import { Sync, type Check } from '../sync'
 import { rebuildStep } from '../search'
 import { Voice } from '../voice'
@@ -183,15 +192,8 @@ export class Servers {
     'setRoomProfile',
     'unlockRoomProfile',
   ])
-  readonly receive = bindModule(receive, ctx(this), [
-    'batch',
-    'insert',
-  ])
-  readonly serve = bindModule(serve, ctx(this), [
-    'entitled',
-    'holdersOf',
-    'sweepFiles',
-  ])
+  readonly receive = bindModule(receive, ctx(this), ['batch', 'insert'])
+  readonly serve = bindModule(serve, ctx(this), ['entitled', 'holdersOf', 'sweepFiles'])
   readonly emitter = bindModule(emitter, ctx(this), [
     'answerCoOwner',
     'coOwnerAsks',
@@ -213,16 +215,9 @@ export class Servers {
     'setSystem',
     'setVisitors',
   ])
-  readonly memory = bindModule(memory, ctx(this), [
-    'memorySetter',
-  ])
-  readonly commandRuns = bindModule(commandRuns, ctx(this), [
-    'roomCommands',
-  ])
-  readonly tickets = bindModule(tickets, ctx(this), [
-    'roomTickets',
-    'ticketDo',
-  ])
+  readonly memory = bindModule(memory, ctx(this), ['memorySetter'])
+  readonly commandRuns = bindModule(commandRuns, ctx(this), ['roomCommands'])
+  readonly tickets = bindModule(tickets, ctx(this), ['roomTickets', 'ticketDo'])
   readonly hooks = bindModule(hooks, ctx(this), [
     'changeHook',
     'createHook',
@@ -235,10 +230,7 @@ export class Servers {
     'createOutHook',
     'outHooksOf',
   ])
-  readonly frames = bindModule(frames, ctx(this), [
-    'frameLinks',
-    'saveFrame',
-  ])
+  readonly frames = bindModule(frames, ctx(this), ['frameLinks', 'saveFrame'])
   readonly guestMods = bindModule(guestMods, ctx(this), [
     'disconnectVoiceGuest',
     'muteVoiceGuest',
@@ -270,9 +262,7 @@ export class Servers {
     'syncChannel',
     'syncWidens',
   ])
-  readonly modlog = bindModule(modlog, ctx(this), [
-    'moderationLog',
-  ])
+  readonly modlog = bindModule(modlog, ctx(this), ['moderationLog'])
   readonly roles = bindModule(roles, ctx(this), [
     'assignRole',
     'createRole',
@@ -335,29 +325,17 @@ export class Servers {
     'myAdmission',
     'waitingList',
   ])
-  readonly runner = bindModule(runner, ctx(this), [
-    'runnables',
-  ])
+  readonly runner = bindModule(runner, ctx(this), ['runnables'])
   readonly reports = bindModule(reports, ctx(this), [
     'queued',
     'report',
     'reportsOf',
     'setReportStatus',
   ])
-  readonly notices = bindModule(notices, ctx(this), [
-    'dismissNotice',
-    'noticesOf',
-  ])
-  readonly runLog = bindModule(runLog, ctx(this), [
-    'runsOf',
-  ])
-  readonly presses = bindModule(presses, ctx(this), [
-    'panelOf',
-    'postPanel',
-  ])
-  readonly docs = bindModule(docs, ctx(this), [
-    'roomDocs',
-  ])
+  readonly notices = bindModule(notices, ctx(this), ['dismissNotice', 'noticesOf'])
+  readonly runLog = bindModule(runLog, ctx(this), ['runsOf'])
+  readonly presses = bindModule(presses, ctx(this), ['panelOf', 'postPanel'])
+  readonly docs = bindModule(docs, ctx(this), ['roomDocs'])
   readonly messages = bindModule(messages, ctx(this), [
     'edit',
     'loadOlder',
@@ -376,10 +354,7 @@ export class Servers {
     'threadOf',
     'typing',
   ])
-  readonly purges = bindModule(purges, ctx(this), [
-    'purge',
-    'purgeCount',
-  ])
+  readonly purges = bindModule(purges, ctx(this), ['purge', 'purgeCount'])
   readonly views = bindModule(views, ctx(this), [
     'listThreads',
     'loadAround',
@@ -514,7 +489,8 @@ export class Servers {
     this.voice = new Voice({
       clock: this.clock,
       me: () => node.ik,
-      sessions: room => node.allReady().filter(s => search.voiceMember(ctx(this), room, s.remote?.ik)),
+      sessions: room =>
+        node.allReady().filter(s => search.voiceMember(ctx(this), room, s.remote?.ik)),
       links: room =>
         this.sync
           .linksOf(room)
@@ -848,7 +824,8 @@ export class Servers {
         reapply: [],
         joinWait: null,
         // Kept in the room record until this device is set up anew (its key changes).
-        conflict: !!storage.myDev(ctx(this)) && this.rooms.get(room)?.conflict === storage.myDev(ctx(this)),
+        conflict:
+          !!storage.myDev(ctx(this)) && this.rooms.get(room)?.conflict === storage.myDev(ctx(this)),
         following: false,
         carrying: false,
         migrateDiff: null,

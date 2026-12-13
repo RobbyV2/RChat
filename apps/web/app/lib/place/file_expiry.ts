@@ -84,9 +84,13 @@ const hosted = (account: AccountSession, server: string): PlaceFileExpiry => {
       initial: facts(true),
       subscribe: changed => store.subscribe(changed),
     },
-    load: async () => state(await sendTo(account, ask.call(ops.get_upload_expiry, { path: { name: server } }))),
+    load: async () =>
+      state(await sendTo(account, ask.call(ops.get_upload_expiry, { path: { name: server } }))),
     save: async choice => {
-      const saved = await sendTo(account, ask.call(ops.set_upload_expiry, { path: { name: server }, body: choice }))
+      const saved = await sendTo(
+        account,
+        ask.call(ops.set_upload_expiry, { path: { name: server }, body: choice })
+      )
       store.setState(st => {
         const detail = st.servers[server]
         return detail

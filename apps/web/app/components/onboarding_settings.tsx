@@ -159,8 +159,10 @@ function Editor({
       </Stack>
       <Stack gap="sm">
         <p className={sectionCls}>Before they are let in</p>
-        <Select maxWidth={80}
-          label="What new members see before they are let in" labelShown={false}
+        <Select
+          maxWidth={80}
+          label="What new members see before they are let in"
+          labelShown={false}
           value={draft.pending_view ?? 'read_only'}
           disabled={locked}
           onChange={e => set({ pending_view: e.target.value as OnboardingConfig['pending_view'] })}
@@ -198,7 +200,8 @@ function Editor({
           {!p2p && (
             <Stack as="label" gap="2xs" text="sm">
               Account age (minutes)
-              <TextField maxWidth={40}
+              <TextField
+                maxWidth={40}
                 type="number"
                 min={0}
                 named="outside"
@@ -214,7 +217,8 @@ function Editor({
           )}
           <Stack as="label" gap="2xs" text="sm">
             Time in the server (minutes)
-            <TextField maxWidth={40}
+            <TextField
+              maxWidth={40}
               type="number"
               min={0}
               named="outside"
@@ -250,8 +254,10 @@ function Editor({
             Members without this role wait. The devices of members who give roles let people in.
           </p>
           <Row gap="sm" wrap>
-            <Select maxWidth={60}
-              label="Member role" labelShown={false}
+            <Select
+              maxWidth={60}
+              label="Member role"
+              labelShown={false}
               value={typeof draft.member_role === 'string' ? draft.member_role : ''}
               disabled={locked}
               onChange={e => set({ member_role: e.target.value || undefined })}
@@ -277,7 +283,8 @@ function Editor({
       <Stack gap="sm">
         <p className={sectionCls}>Rules</p>
         <TextArea
-          label="Rules intro" labelShown={false}
+          label="Rules intro"
+          labelShown={false}
           rows={2}
           value={rules.intro ?? ''}
           disabled={locked}
@@ -287,7 +294,8 @@ function Editor({
         {items.map((r, i) => (
           <Row key={r.id} gap="sm">
             <TextField
-              label={notAName(`Rule ${i + 1}`)} labelShown={false}
+              label={notAName(`Rule ${i + 1}`)}
+              labelShown={false}
               value={r.text}
               disabled={locked}
               onChange={e =>
@@ -341,7 +349,8 @@ function Editor({
           <Surface key={q.id} pad="sm" gap="sm" tone="plain" radius="lg" data-question>
             <Row gap="sm">
               <TextField
-                label={notAName(`Question ${i + 1}`)} labelShown={false}
+                label={notAName(`Question ${i + 1}`)}
+                labelShown={false}
                 value={q.title ?? ''}
                 disabled={locked}
                 placeholder="What brings you here?"
@@ -355,8 +364,11 @@ function Editor({
               />
             </Row>
             <Row gap="md" wrap>
-              <Select minWidth={36} maxWidth={48}
-                label="Answers" labelShown={false}
+              <Select
+                minWidth={36}
+                maxWidth={48}
+                label="Answers"
+                labelShown={false}
                 value={q.kind ?? 'single'}
                 disabled={locked}
                 onChange={e => setQuestion(i, { kind: e.target.value as Question['kind'] })}
@@ -364,8 +376,11 @@ function Editor({
                 <option value="single">One answer</option>
                 <option value="multiple">Several answers</option>
               </Select>
-              <Select minWidth={36} maxWidth={48}
-                label="Asked" labelShown={false}
+              <Select
+                minWidth={36}
+                maxWidth={48}
+                label="Asked"
+                labelShown={false}
                 value={q.when ?? 'before'}
                 disabled={locked}
                 onChange={e => setQuestion(i, { when: e.target.value as Question['when'] })}
@@ -384,13 +399,17 @@ function Editor({
             {(q.options ?? []).map((o, k) => (
               <Row key={o.id} gap="sm" wrap>
                 <TextField
-                  label={notAName(`Answer ${k + 1}`)} labelShown={false}
+                  label={notAName(`Answer ${k + 1}`)}
+                  labelShown={false}
                   value={o.label ?? ''}
                   disabled={locked}
                   onChange={e => setChoice(i, k, { label: e.target.value })}
                 />
-                <Select minWidth={36} maxWidth={48}
-                  label="Role it gives" labelShown={false}
+                <Select
+                  minWidth={36}
+                  maxWidth={48}
+                  label="Role it gives"
+                  labelShown={false}
                   value={o.roles?.[0] === undefined ? '' : String(o.roles[0])}
                   disabled={locked}
                   onChange={e =>
@@ -459,7 +478,8 @@ function Editor({
       <Stack gap="sm">
         <p className={sectionCls}>Welcome</p>
         <TextArea
-          label="Welcome message" labelShown={false}
+          label="Welcome message"
+          labelShown={false}
           rows={3}
           value={draft.welcome?.message ?? ''}
           disabled={locked}

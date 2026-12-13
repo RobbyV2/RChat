@@ -101,7 +101,8 @@ async function releaseRemovals(cx: ServerCtx, room: string, marked: EventRecord[
   if (removals.length) {
     if (removals.some(r => r.type === 'purge')) await storageOps.purgePass(cx, room, false)
     else
-      await storageOps.purgePass(cx, 
+      await storageOps.purgePass(
+        cx,
         room,
         false,
         removals.flatMap(r => (r.target ? [r.target] : []))

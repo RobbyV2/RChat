@@ -22,7 +22,10 @@ function Publications() {
   const [next, setNext] = useState<string | null | undefined>(undefined)
   const [gone, setGone] = useState<string[]>([])
   const { busy, error, run: runAction } = useAction()
-  const [load, source] = useAccountSource(() => ask.call(ops.admin_list_publications, { query: { cursor: null } }), [])
+  const [load, source] = useAccountSource(
+    () => ask.call(ops.admin_list_publications, { query: { cursor: null } }),
+    []
+  )
   const run = (work: () => Promise<void>) => {
     if (busy) return
     void runAction(() => work())
@@ -52,7 +55,10 @@ function Publications() {
                     disabled={busy}
                     onClick={() =>
                       run(async () => {
-                        await sendTo(account, ask.call(ops.admin_remove_publication, { path: { id: p.id } }))
+                        await sendTo(
+                          account,
+                          ask.call(ops.admin_remove_publication, { path: { id: p.id } })
+                        )
                         setGone(ids => [...ids, p.id])
                       })
                     }
@@ -68,7 +74,10 @@ function Publications() {
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
-                    const page = await sendTo(account, ask.call(ops.admin_list_publications, { query: { cursor } }))
+                    const page = await sendTo(
+                      account,
+                      ask.call(ops.admin_list_publications, { query: { cursor } })
+                    )
                     setMore(had => [...had, ...page.items])
                     setNext(page.next)
                   })

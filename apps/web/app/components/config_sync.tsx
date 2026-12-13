@@ -489,7 +489,8 @@ function ExportBlock({
                 readOnly
                 rows={3}
                 value={text}
-                label="Config string" labelShown={false}
+                label="Config string"
+                labelShown={false}
                 onFocus={e => e.currentTarget.select()}
                 code
               />
@@ -532,7 +533,10 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
       const blob = await encodeConfig(linkDoc(doc))
       if (blob.length > LINK_MAX)
         throw new Error('Too large for a link. Leave out some sections or use the text below')
-      const made = await sendTo(account, ask.call(ops.create_share, { body: { blob, expires_in: expiry } }))
+      const made = await sendTo(
+        account,
+        ask.call(ops.create_share, { body: { blob, expires_in: expiry } })
+      )
       setShown(made.id)
       source.refresh()
     })
@@ -558,8 +562,10 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
         <label className="min-w-40 flex-1">
           <Stack as="span" gap="2xs">
             <span className="text-xs text-on-surface-variant">Expires after</span>
-            <Select surface="high"
-              label="Expires after" labelShown={false}
+            <Select
+              surface="high"
+              label="Expires after"
+              labelShown={false}
               value={expiry}
               onChange={e => setExpiry(Number(e.target.value))}
               fill
@@ -597,10 +603,13 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
                 Config link
               </span>
             ) : (
-              <TextField mono textSize="xs"
+              <TextField
+                mono
+                textSize="xs"
                 readOnly
                 value={shownUrl}
-                label="Config link" labelShown={false}
+                label="Config link"
+                labelShown={false}
                 onFocus={e => e.currentTarget.select()}
               />
             )}

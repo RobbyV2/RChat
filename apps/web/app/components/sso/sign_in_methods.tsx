@@ -143,7 +143,10 @@ export function SignInMethods({
                   context={op.p.id}
                   links={links}
                   onBody={async reauth => {
-                    await sendTo(acct, ask.call(ops.unlink,{path:{provider: op.p.id},body:{reauth}}))
+                    await sendTo(
+                      acct,
+                      ask.call(ops.unlink, { path: { provider: op.p.id }, body: { reauth } })
+                    )
                     if (current()) {
                       cancel()
                       list.refresh()
@@ -221,7 +224,10 @@ function LinkPrompt({
       context={provider}
       links={links}
       onBody={async reauth => {
-        const { ticket } = await sendTo(acct, ask.call(ops.ticket, { body: { provider, purpose: 'link', reauth } }))
+        const { ticket } = await sendTo(
+          acct,
+          ask.call(ops.ticket, { body: { provider, purpose: 'link', reauth } })
+        )
         if (!current()) return
         const result = await beginPopup(acct, provider, 'link', ticket, current)
         if (!current()) return

@@ -116,7 +116,10 @@ export function createBridgePart(
     // The public address of `room` on this instance, or null while it is not published here.
     async publicLink(room: string): Promise<string | null> {
       try {
-        const publication = await sendTo(scope.owner, ask.call(ops.bridge_publication, { path: { room } }))
+        const publication = await sendTo(
+          scope.owner,
+          ask.call(ops.bridge_publication, { path: { room } })
+        )
         return `${scope.owner.conn.origin}/room/${publication.id}`
       } catch {
         return null

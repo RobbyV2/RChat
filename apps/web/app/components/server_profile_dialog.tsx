@@ -428,7 +428,10 @@ function HostedProfileDialog({ server }: { server: string }) {
   const removePicture = useStore(s => s.removeMyProfilePicture)
   // Read when the dialog opens: a lock or a reset may be newer than what the page holds, and a
   // server that isn't open here holds nothing. What the page learns meanwhile replaces it.
-  const [load, source] = useAccountSource(() => ask.call(ops.get_profile, { path: { name: server } }), [server])
+  const [load, source] = useAccountSource(
+    () => ask.call(ops.get_profile, { path: { name: server } }),
+    [server]
+  )
   useEffect(() => {
     if (stored) source.change(() => stored)
   }, [source, stored])
@@ -605,7 +608,8 @@ export function ProfileReset({
           <label className="block text-xs font-medium tracking-wide text-on-surface-variant uppercase">
             <Stack as="span" gap="xs">
               Reason
-              <TextField plainCase
+              <TextField
+                plainCase
                 value={reason}
                 maxLength={REASON_MAX}
                 onChange={e => setReason(e.target.value)}

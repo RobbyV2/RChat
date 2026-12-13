@@ -95,16 +95,20 @@ function Seconds({
   return (
     <Labelled label={label}>
       <Row gap="xs">
-        <TextField maxWidth={28}
+        <TextField
+          maxWidth={28}
           type="number"
           min={0}
-          label={notAName(label)} labelShown={false}
+          label={notAName(label)}
+          labelShown={false}
           value={Number.isInteger(amount) ? amount : Number(amount.toFixed(2))}
           disabled={disabled}
           onChange={e => onChange(toSeconds(Number(e.target.value) || 0, unit))}
         />
-        <Select maxWidth={32}
-          label={notAName(`${label}, unit`)} labelShown={false}
+        <Select
+          maxWidth={32}
+          label={notAName(`${label}, unit`)}
+          labelShown={false}
           value={unit}
           disabled={disabled}
           onChange={e => {
@@ -140,8 +144,10 @@ function Json({
   const [bad, setBad] = useState(false)
   return (
     <Labelled label={label}>
-      <TextArea mono
-        label={notAName(label)} labelShown={false}
+      <TextArea
+        mono
+        label={notAName(label)}
+        labelShown={false}
         rows={Math.min(8, Math.max(2, draft.split('\n').length))}
         value={draft}
         disabled={disabled}
@@ -184,8 +190,10 @@ function ChannelPick({
   const kind = voice ? 'voice' : 'text'
   return (
     <Labelled label={label}>
-      <Select maxWidth={72}
-        label={notAName(label)} labelShown={false}
+      <Select
+        maxWidth={72}
+        label={notAName(label)}
+        labelShown={false}
         value={current}
         disabled={picks.disabled}
         onChange={e => {
@@ -261,8 +269,10 @@ function ScopePick({
   return (
     <Stack gap="xs">
       <Labelled label={label}>
-        <Select maxWidth={72}
-          label={notAName(label)} labelShown={false}
+        <Select
+          maxWidth={72}
+          label={notAName(label)}
+          labelShown={false}
           value={view.mode}
           disabled={picks.disabled}
           onChange={e =>
@@ -314,9 +324,11 @@ function SchedulePick({
   const set = (patch: Rec) => onChange({ ...s, ...patch })
   const at = (
     <Labelled label="At">
-      <TextField maxWidth={36}
+      <TextField
+        maxWidth={36}
         type="time"
-        label="At" labelShown={false}
+        label="At"
+        labelShown={false}
         value={text(s.at)}
         disabled={disabled}
         onChange={e => set({ at: e.target.value })}
@@ -325,9 +337,11 @@ function SchedulePick({
   )
   const count = (key: string, label: string, min: number, max: number) => (
     <Labelled label={label}>
-      <TextField maxWidth={28}
+      <TextField
+        maxWidth={28}
         type="number"
-        label={notAName(label)} labelShown={false}
+        label={notAName(label)}
+        labelShown={false}
         min={min}
         max={max}
         value={num(s[key], min)}
@@ -345,8 +359,10 @@ function SchedulePick({
   return (
     <Stack gap="xs">
       <Labelled label="Repeat">
-        <Select maxWidth={72}
-          label="Repeat" labelShown={false}
+        <Select
+          maxWidth={72}
+          label="Repeat"
+          labelShown={false}
           value={kind}
           disabled={disabled}
           onChange={e =>
@@ -363,9 +379,11 @@ function SchedulePick({
       <Row gap="md" wrap>
         {kind === 'once' && (
           <Labelled label="On">
-            <TextField maxWidth={60}
+            <TextField
+              maxWidth={60}
               type="datetime-local"
-              label="On" labelShown={false}
+              label="On"
+              labelShown={false}
               value={local}
               disabled={disabled}
               onChange={e => {
@@ -422,8 +440,10 @@ export function NestedCondition({
   const spec = specOf(CONDITIONS, item)
   return (
     <Surface pad="sm" gap="xs" tone="lowest" border>
-      <Select maxWidth={72}
-        label="Condition" labelShown={false}
+      <Select
+        maxWidth={72}
+        label="Condition"
+        labelShown={false}
         value={spec.type}
         disabled={picks.disabled}
         onChange={e => {
@@ -462,15 +482,18 @@ function FieldEditor({
         <Labelled label={f.label}>
           {f.kind === 'long' ? (
             <TextArea
-              label={notAName(f.label)} labelShown={false}
+              label={notAName(f.label)}
+              labelShown={false}
               rows={3}
               value={text(v)}
               disabled={off}
               onChange={e => set(e.target.value)}
             />
           ) : (
-            <TextField maxWidth={96}
-              label={notAName(f.label)} labelShown={false}
+            <TextField
+              maxWidth={96}
+              label={notAName(f.label)}
+              labelShown={false}
               value={text(v)}
               disabled={off}
               onChange={e => set(e.target.value)}
@@ -481,10 +504,12 @@ function FieldEditor({
     case 'number':
       return (
         <Labelled label={f.label}>
-          <TextField maxWidth={28}
+          <TextField
+            maxWidth={28}
             type="number"
             min={0}
-            label={notAName(f.label)} labelShown={false}
+            label={notAName(f.label)}
+            labelShown={false}
             value={num(v)}
             disabled={off}
             onChange={e => set(Number(e.target.value) || 0)}
@@ -507,8 +532,10 @@ function FieldEditor({
       const current = idOf(v)
       return (
         <Labelled label={f.label}>
-          <Select maxWidth={72}
-            label={notAName(f.label)} labelShown={false}
+          <Select
+            maxWidth={72}
+            label={notAName(f.label)}
+            labelShown={false}
             value={current}
             disabled={off}
             onChange={e => set(e.target.value === '' ? 0 : picks.wireId(e.target.value))}
@@ -532,8 +559,10 @@ function FieldEditor({
       const current = idOf(v)
       return (
         <Labelled label={f.label}>
-          <Select maxWidth={72}
-            label={notAName(f.label)} labelShown={false}
+          <Select
+            maxWidth={72}
+            label={notAName(f.label)}
+            labelShown={false}
             value={current}
             disabled={off}
             onChange={e => set(e.target.value === '' ? 0 : picks.wireId(e.target.value))}
@@ -565,7 +594,8 @@ function FieldEditor({
       return (
         <Labelled label={f.label}>
           <TextArea
-            label={notAName(f.label)} labelShown={false}
+            label={notAName(f.label)}
+            labelShown={false}
             rows={3}
             value={Array.isArray(v) ? v.join('\n') : ''}
             disabled={off}
@@ -591,8 +621,10 @@ function FieldEditor({
     case 'choice':
       return (
         <Labelled label={f.label}>
-          <Select maxWidth={72}
-            label={notAName(f.label)} labelShown={false}
+          <Select
+            maxWidth={72}
+            label={notAName(f.label)}
+            labelShown={false}
             value={text(v)}
             disabled={off}
             onChange={e => set(e.target.value)}
@@ -610,8 +642,10 @@ function FieldEditor({
       const side = 'over' in t ? 'over' : 'under'
       return (
         <Row gap="xs" wrap>
-          <Select maxWidth={36}
-            label={notAName(`${f.label}, under or over`)} labelShown={false}
+          <Select
+            maxWidth={36}
+            label={notAName(`${f.label}, under or over`)}
+            labelShown={false}
             value={side}
             disabled={off}
             onChange={e => set({ [e.target.value]: num(t[side]) })}
@@ -619,10 +653,12 @@ function FieldEditor({
             <option value="under">Under</option>
             <option value="over">Over</option>
           </Select>
-          <TextField maxWidth={28}
+          <TextField
+            maxWidth={28}
             type="number"
             min={0}
-            label={notAName(f.label)} labelShown={false}
+            label={notAName(f.label)}
+            labelShown={false}
             value={num(t[side])}
             disabled={off}
             onChange={e => set({ [side]: Number(e.target.value) || 0 })}
@@ -644,9 +680,11 @@ function FieldEditor({
     case 'clock':
       return (
         <Labelled label={f.label}>
-          <TextField maxWidth={36}
+          <TextField
+            maxWidth={36}
             type="time"
-            label={notAName(f.label)} labelShown={false}
+            label={notAName(f.label)}
+            labelShown={false}
             value={text(v)}
             disabled={off}
             onChange={e => set(e.target.value)}

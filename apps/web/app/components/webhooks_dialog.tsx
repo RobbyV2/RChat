@@ -169,7 +169,8 @@ function ChannelSelect({
   return (
     <Stack as="label" gap="2xs">
       <span className="text-sm text-on-surface-variant">Channel</span>
-      <Select surface="high"
+      <Select
+        surface="high"
         value={value ?? ''}
         onChange={e => onChange(e.target.value)}
         named="outside"

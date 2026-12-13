@@ -88,7 +88,9 @@ describe('reports in a room', () => {
       async () => (await a.servers.loadChannel(room, ch)).messages.some(x => x.id === id),
       'Alice has it too'
     )
-    expect(await b.servers.reports.report(room, { kind: 'message', id, ch }, 'spam', 'again')).toBe(1)
+    expect(await b.servers.reports.report(room, { kind: 'message', id, ch }, 'spam', 'again')).toBe(
+      1
+    )
     const kept = await a.servers.reports.reportsOf(room)
     expect(kept.map(r => [r.from, r.form, r.reason, r.note, r.status])).toEqual([
       [b.node.ik, 'message', 'spam', 'again', 'open'],
@@ -113,7 +115,8 @@ describe('reports in a room', () => {
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
     const about = { kind: 'member' as const, ik: c.node.ik }
-    for (let i = 0; i < 10; i++) expect(await b.servers.reports.report(room, about, 'spam', '')).toBe(1)
+    for (let i = 0; i < 10; i++)
+      expect(await b.servers.reports.report(room, about, 'spam', '')).toBe(1)
     expect(await b.servers.reports.report(room, about, 'spam', '')).toBe(0)
     const kept = await a.servers.reports.reportsOf(room)
     expect(kept.length).toBe(10)
@@ -130,7 +133,9 @@ describe('reports in a room', () => {
     const room = await a.servers.create('Club')
     await joinWithCode(clock, a, room, b)
     stopMember(a)
-    expect(await b.servers.reports.report(room, { kind: 'member', ik: a.node.ik }, 'other', '')).toBe(0)
+    expect(
+      await b.servers.reports.report(room, { kind: 'member', ik: a.node.ik }, 'other', '')
+    ).toBe(0)
     expect(await b.servers.reports.queued(room)).toBe(1)
     const back = await restart(hub, a, clock)
     await pump(

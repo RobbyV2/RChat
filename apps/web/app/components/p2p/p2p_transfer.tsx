@@ -244,13 +244,15 @@ function P2pImportBody({
           align="stretch"
           wrap
         >
-          <TextField minWidth={48}
+          <TextField
+            minWidth={48}
             type="password"
             autoComplete="current-password"
             value={pass}
             onChange={e => setPass(e.target.value)}
             placeholder="Passphrase"
-            label="Passphrase for the P2P data" labelShown={false}
+            label="Passphrase for the P2P data"
+            labelShown={false}
           />
           <Button type="submit" variant="filled" size="md" disabled={!pass || busy !== null}>
             {busy !== 'unlock' ? 'Unlock' : 'Unlocking…'}

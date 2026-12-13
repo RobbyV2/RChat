@@ -71,9 +71,11 @@ export function ServerStatusRow({ place, name }: { place: Place; name: NameValue
             {FORCED_ONLINE}
           </span>
         ) : (
-          <Select place="shrink-0"
+          <Select
+            place="shrink-0"
             id={id}
-            label={notAName(`Your status in ${called}`)} labelShown={false}
+            label={notAName(`Your status in ${called}`)}
+            labelShown={false}
             value={state.choice}
             onChange={e =>
               void feature.set(statusChoice(e.target.value)).then(error => {

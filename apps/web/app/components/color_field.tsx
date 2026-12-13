@@ -69,7 +69,8 @@ export function ColorField({
         <label htmlFor={hexId} className="sr-only">
           {label} hex code
         </label>
-        <TextField width={24}
+        <TextField
+          width={24}
           id={hexId}
           value={text}
           maxLength={7}
@@ -83,7 +84,9 @@ export function ColorField({
             if (validColor(hex)) onChange(hex.toLowerCase())
           }}
           onBlur={() => setText(value ?? '')}
-          size="sm" fill={false} named="outside"
+          size="sm"
+          fill={false}
+          named="outside"
         />
         {value === null ? (
           <span className="text-xs text-on-surface-variant">{defaultNote}</span>

@@ -90,8 +90,8 @@ describe('joining through a checkpoint', () => {
     expect(checkpoints.verifyState(cx(b), room)).toBe('verifying')
     expect(b.servers.views.view(room)?.name).toBe('Big 14')
     expect(
-      b.servers
-        .views.view(room)
+      b.servers.views
+        .view(room)
         ?.members.map(m => m.ik)
         .sort()
     ).toEqual([a.node.ik, b.node.ik].sort())

@@ -148,9 +148,14 @@ const hosted = (account: AccountSession, server: string): PlaceAbout => {
           },
           (e: unknown) => errorText(e)
         ),
-    save: change => sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: hostedAboutPatch(change) })),
+    save: change =>
+      sendTo(
+        account,
+        ask.call(ops.update_server, { path: { name: server }, body: hostedAboutPatch(change) })
+      ),
     upload: (file, crop) => failed(sendTo(account, ask.putServerIcon(server, file as File, crop))),
-    removePicture: () => failed(sendTo(account, ask.call(ops.delete_server_icon, { path: { name: server } }))),
+    removePicture: () =>
+      failed(sendTo(account, ask.call(ops.delete_server_icon, { path: { name: server } }))),
   }
 }
 

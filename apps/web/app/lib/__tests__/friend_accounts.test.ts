@@ -84,7 +84,12 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
   })
   const accepted = Promise.withResolvers<typeof friend>()
   answerOp(owner.api, ops.accept_request, () => accepted.promise)
-  answerOp(owner.api, ops.summary, async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 }))
+  answerOp(owner.api, ops.summary, async () => ({
+    incoming: 0,
+    outgoing: 0,
+    pings: 0,
+    pings_until: 0,
+  }))
   const accepting = state().acceptFriend(peer)
   expect(state().incomingRequests.list).toEqual([request])
   accepted.resolve(friend)
@@ -112,10 +117,8 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
     })
     const held = Promise.withResolvers<{ user: typeof peer; blocked_at: number }>()
     answerOp(owner.api, ops.block_user, () => held.promise)
-    answerOp(owner.api, ops.deny_request, () =>
-      held.promise.then(() => ({ ok: true })))
-    answerOp(owner.api, ops.cancel_request, () =>
-      held.promise.then(() => ({ ok: true })))
+    answerOp(owner.api, ops.deny_request, () => held.promise.then(() => ({ ok: true })))
+    answerOp(owner.api, ops.cancel_request, () => held.promise.then(() => ({ ok: true })))
     const pending =
       op === 'block'
         ? state().blockUser('bob')
@@ -138,7 +141,12 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
 test('held accept respects echoed events, later removal, and a replacement session', async () => {
   const owner = testAccount('alice')
   const state = owner.store.getState
-  answerOp(owner.api, ops.summary, async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 }))
+  answerOp(owner.api, ops.summary, async () => ({
+    incoming: 0,
+    outgoing: 0,
+    pings: 0,
+    pings_until: 0,
+  }))
   answerOp(owner.api, ops.remove_friend, async () => ({ ok: true }))
   for (const after of ['echo', 'remove', 'session'] as const) {
     owner.store.setState({
@@ -212,7 +220,12 @@ test('parked accept preserves newer profile and presence before its first friend
         incomingRequests: page([request]),
         friendCounts: { incoming: 1, outgoing: 0 },
       })
-      answerOp(b.api, ops.summary, async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 }))
+      answerOp(b.api, ops.summary, async () => ({
+        incoming: 0,
+        outgoing: 0,
+        pings: 0,
+        pings_until: 0,
+      }))
       const held = Promise.withResolvers<typeof friend>()
       answerOp(b.api, ops.accept_request, () => held.promise)
       const state = b.store.getState
@@ -249,7 +262,12 @@ for (const status of ['sent', 'accepted', 'friends'] as const) {
     const fresh = user('bob', { display_name: 'Updated Bob' })
     const held = Promise.withResolvers<ResultOf<typeof ops.send_request>>()
     answerOp(owner.api, ops.send_request, () => held.promise)
-    answerOp(owner.api, ops.summary, async () => ({ incoming: 0, outgoing: 1, pings: 0, pings_until: 0 }))
+    answerOp(owner.api, ops.summary, async () => ({
+      incoming: 0,
+      outgoing: 1,
+      pings: 0,
+      pings_until: 0,
+    }))
     answerOp(owner.api, ops.list_requests, async () => ({ items: [], next: null }))
     owner.api.friends = async () => ({ items: [], next: null })
     const sending = owner.store.getState().sendFriendRequest('bob')

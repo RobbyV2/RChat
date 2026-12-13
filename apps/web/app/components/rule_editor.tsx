@@ -217,7 +217,8 @@ export function RuleEditor({
                 value={adding}
                 onChange={e => setAdding(e.target.value)}
                 title="Add role"
-                label="Add role" labelShown={false}
+                label="Add role"
+                labelShown={false}
               >
                 <option value="">Add role…</option>
                 {choices.map(c => (
@@ -287,7 +288,8 @@ export function RuleEditor({
               value={q}
               onChange={e => setQ(e.target.value)}
               placeholder="Search permissions"
-              label="Search permissions" labelShown={false}
+              label="Search permissions"
+              labelShown={false}
             />
           )}
           {shown.map(g => (
@@ -321,10 +323,12 @@ export function RuleEditor({
       <Surface pad="sm" gap="2xs" tone="plain" radius="none" border="top">
         <Row as="label" gap="sm">
           <span className="text-xs text-on-surface-variant">View as</span>
-          <Select grow
+          <Select
+            grow
             value={viewed ?? ''}
             onChange={e => setAs(e.target.value)}
-            label="View as" labelShown={false}
+            label="View as"
+            labelShown={false}
             size="sm"
           >
             <option value="">Choose…</option>

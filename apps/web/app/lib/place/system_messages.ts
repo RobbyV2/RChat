@@ -112,7 +112,10 @@ const hosted = ({ account, server }: HostedServer): SystemMessagesAt => {
     const mine = ++turn
     if (typeof before !== 'string') set({ ...before, ...body })
     try {
-      const next = await sendTo(account, ask.call(ops.update_system_messages, { path: { name: server }, body }))
+      const next = await sendTo(
+        account,
+        ask.call(ops.update_system_messages, { path: { name: server }, body })
+      )
       if (mine === turn) set(next)
     } catch (err) {
       if (mine === turn) set(before)

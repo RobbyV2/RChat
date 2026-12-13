@@ -60,13 +60,19 @@ test('a phone requests its own provider token only for the matching site and ins
   const builtin = await installedPush(f.call)
   expect(matchingMobile(builtin, { apns: 'org.example.ios', fcm: null })).toBe(false)
   expect(matchingMobile(builtin, { apns: null, fcm: 'someone-else' })).toBe(false)
-  const refused = await mobileSubscription(device, { apns: null, fcm: 'someone-else' }, f.call).then(
+  const refused = await mobileSubscription(
+    device,
+    { apns: null, fcm: 'someone-else' },
+    f.call
+  ).then(
     () => false,
     () => true
   )
   expect(refused).toBe(true)
   expect(f.requests.some(([key]) => key.endsWith('|token'))).toBe(false)
-  expect(await mobileSubscription(device, { apns: null, fcm: 'own-android-project' }, f.call)).toEqual({
+  expect(
+    await mobileSubscription(device, { apns: null, fcm: 'own-android-project' }, f.call)
+  ).toEqual({
     provider: 'fcm',
     application: 'own-android-project',
     token: 'local-token',

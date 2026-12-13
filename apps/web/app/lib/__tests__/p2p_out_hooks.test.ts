@@ -241,29 +241,48 @@ describe('outgoing webhooks between devices', () => {
 
   test('a keeper who loses the right hands nothing over; a takeover moves the webhook', async () => {
     const { clock, a, b, c, room, ch, rows, hooksOf, told, hears } = await world()
-    const role = await a.servers.roles.createRole(room, { name: 'Hooks', color: null, bits: WEBHOOKS })
+    const role = await a.servers.roles.createRole(room, {
+      name: 'Hooks',
+      color: null,
+      bits: WEBHOOKS,
+    })
     await a.servers.roles.assignRole(room, c.node.ik, role)
-    await pump(clock, () => c.servers.views.view(room)?.hooksManaged === true, 'Cora manages webhooks')
-    const id = await c.servers.outHooks.createOutHook(room, { name: 'Audit', events: ['message.created'] })
+    await pump(
+      clock,
+      () => c.servers.views.view(room)?.hooksManaged === true,
+      'Cora manages webhooks'
+    )
+    const id = await c.servers.outHooks.createOutHook(room, {
+      name: 'Audit',
+      events: ['message.created'],
+    })
     await pump(clock, () => hooksOf(a).length === 1 && hooksOf(b).length === 1, 'all read it')
     await clock.advance(10)
     await b.servers.messages.send(room, { ch, body: 'first' })
     await hears('c', 'message.created', 'Cora hears it')
 
     await a.servers.roles.revokeRole(room, c.node.ik, role)
-    await pump(clock, () => c.servers.views.view(room)?.hooksManaged === false, 'Cora lost the right')
+    await pump(
+      clock,
+      () => c.servers.views.view(room)?.hooksManaged === false,
+      'Cora lost the right'
+    )
     const heardBefore = told('c').length
     await clock.advance(10)
     await b.servers.messages.send(room, { ch, body: 'second' })
     await pump(clock, async () => (await rows(c)).some(x => x.body === 'second'), 'arrived')
     expect(told('c').length).toBe(heardBefore)
-    expect(await refusal(c.servers.outHooks.changeOutHook(room, id, { remove: true }))).toBe(HOOKS_CANT_TEXT)
+    expect(await refusal(c.servers.outHooks.changeOutHook(room, id, { remove: true }))).toBe(
+      HOOKS_CANT_TEXT
+    )
 
     await a.servers.outHooks.changeOutHook(room, id, { takeOver: true })
     await pump(clock, () => hooksOf(c)[0]?.keeper === a.node.ik, 'Alice keeps it now')
     const kept = { id: 1, ik: c.node.ik, room, hook: id, enabled: true }
     expect(keepingOut(kept, c.node.ik, c.servers.views.view(room))).toBe('drop')
-    expect(keepingOut({ ...kept, ik: a.node.ik }, a.node.ik, a.servers.views.view(room))).toBe('keep')
+    expect(keepingOut({ ...kept, ik: a.node.ik }, a.node.ik, a.servers.views.view(room))).toBe(
+      'keep'
+    )
     await clock.advance(10)
     await b.servers.messages.send(room, { ch, body: 'third' })
     await hears('a', 'message.created', 'the new keeper hears it')

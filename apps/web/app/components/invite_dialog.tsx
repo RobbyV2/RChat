@@ -241,7 +241,8 @@ function PauseBlock({ invites }: { invites: Invites }) {
                 <Select
                   value={pick}
                   onChange={e => setPick(Number(e.target.value))}
-                  label="Pause for" labelShown={false}
+                  label="Pause for"
+                  labelShown={false}
                 >
                   {PAUSE_CHOICES.map((c, n) => (
                     <option key={c.label} value={n}>
@@ -401,7 +402,8 @@ function InviteForm({
                     <Select
                       value={lifeIndex}
                       onChange={e => setLife(Number(e.target.value))}
-                      label="Expire after" labelShown={false}
+                      label="Expire after"
+                      labelShown={false}
                     >
                       {state.lifetimes.map((t, n) => (
                         <option key={t.label} value={n}>
@@ -415,7 +417,8 @@ function InviteForm({
                     <Select
                       value={uses ?? ''}
                       onChange={e => setUses(e.target.value === '' ? null : Number(e.target.value))}
-                      label="Max uses" labelShown={false}
+                      label="Max uses"
+                      labelShown={false}
                     >
                       {state.uses.map(u => (
                         <option key={u ?? 'none'} value={u ?? ''}>

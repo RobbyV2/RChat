@@ -90,7 +90,8 @@ export async function purgeCount(
 export function purge(cx: ServerCtx, room: string, ch: string, req: PurgeReq, via?: Via) {
   return cx.locked(room, async () => {
     const sum = cx.sumOf(room)
-    if (!sum.channels[ch] || !views.canViewCh(cx, room, ch)) throw new ServerError('Channel not found')
+    if (!sum.channels[ch] || !views.canViewCh(cx, room, ch))
+      throw new ServerError('Channel not found')
     let ids = req.ids
     if (ids) {
       const recs = await getEvents(cx.db, room, ids)

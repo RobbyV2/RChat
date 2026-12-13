@@ -167,7 +167,9 @@ const hosted = (account: AccountSession, server: string): Reports => {
         if (detail === undefined) return WAITING
         const canManage = hasPerm(perms, Perm.ManageReports)
         if (canManage)
-          count.want(rev, () => sendTo(account, ask.call(ops.server_open, { path: { name: server } })).then(o => o.open))
+          count.want(rev, () =>
+            sendTo(account, ask.call(ops.server_open, { path: { name: server } })).then(o => o.open)
+          )
         const rights: ReportRights = canManage
           ? {
               ban: hasPerm(perms, Perm.BanMembers),
@@ -206,14 +208,16 @@ const hosted = (account: AccountSession, server: string): Reports => {
       try {
         await sendTo(
           account,
-          ask.call(ops.create_report, { body: {
-            to: about.kind === 'server' ? 'instance' : 'server',
-            target: targetOf(about),
-            form: formIdOf(about.kind),
-            reason,
-            ...(note.trim() ? { note: note.trim() } : {}),
-            ...(about.kind === 'message' && context ? { context: 10 } : {}),
-          } })
+          ask.call(ops.create_report, {
+            body: {
+              to: about.kind === 'server' ? 'instance' : 'server',
+              target: targetOf(about),
+              form: formIdOf(about.kind),
+              reason,
+              ...(note.trim() ? { note: note.trim() } : {}),
+              ...(about.kind === 'message' && context ? { context: 10 } : {}),
+            },
+          })
         )
         return { ok: true, line: SENT }
       } catch (e) {
@@ -234,7 +238,10 @@ const hosted = (account: AccountSession, server: string): Reports => {
     },
     remove: r =>
       act(async () => {
-        const detail = await sendTo(account, ask.call(ops.get_report, { path: { id: Number(r.id) } }))
+        const detail = await sendTo(
+          account,
+          ask.call(ops.get_report, { path: { id: Number(r.id) } })
+        )
         const id = detail.snapshot.message?.id
         if (id === undefined) throw new Error('That message is gone')
         await sendTo(account, ask.call(ops.delete_message, { path: { id } }))
@@ -243,11 +250,28 @@ const hosted = (account: AccountSession, server: string): Reports => {
     muteReporter: r =>
       act(async () => {
         if (!r.from) throw new Error('This report doesn’t say who sent it')
-        await sendTo(account, ask.call(ops.mute_reporter, { path: { name: server, username: r.from } }))
+        await sendTo(
+          account,
+          ask.call(ops.mute_reporter, { path: { name: server, username: r.from } })
+        )
       }),
     escalate: (r, note) =>
-      act(() => sendTo(account, ask.call(ops.escalate, { path: { id: Number(r.id) }, body: (note.trim() || undefined) ? { note: note.trim() || undefined } : {} }))),
-    addNote: (r, text) => act(() => sendTo(account, ask.call(ops.add_note, { path: { id: Number(r.id) }, body: { text: text.trim() } }))),
+      act(() =>
+        sendTo(
+          account,
+          ask.call(ops.escalate, {
+            path: { id: Number(r.id) },
+            body: note.trim() || undefined ? { note: note.trim() || undefined } : {},
+          })
+        )
+      ),
+    addNote: (r, text) =>
+      act(() =>
+        sendTo(
+          account,
+          ask.call(ops.add_note, { path: { id: Number(r.id) }, body: { text: text.trim() } })
+        )
+      ),
   }
 }
 
@@ -417,15 +441,17 @@ const direct = (account: AccountSession, dm: number): Reports => {
           return { ok: false, error: "This message couldn't be opened on this device." }
         await sendTo(
           account,
-          ask.call(ops.create_report, { body: {
-            to: 'instance',
-            target: { kind: 'message', id: at.m.id },
-            form: formIdOf('message'),
-            reason,
-            ...(note.trim() ? { note: note.trim() } : {}),
-            ...(context ? { context: CONTEXT } : {}),
-            ...(evidence ? { evidence } : {}),
-          } })
+          ask.call(ops.create_report, {
+            body: {
+              to: 'instance',
+              target: { kind: 'message', id: at.m.id },
+              form: formIdOf('message'),
+              reason,
+              ...(note.trim() ? { note: note.trim() } : {}),
+              ...(context ? { context: CONTEXT } : {}),
+              ...(evidence ? { evidence } : {}),
+            },
+          })
         )
         return { ok: true, line: SENT }
       } catch (e) {

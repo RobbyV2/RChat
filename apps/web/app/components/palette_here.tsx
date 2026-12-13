@@ -133,11 +133,7 @@ export function PaletteHere({ request }: { request: HereRequest }) {
           <>
             {result.share && !unavailable && (
               <Row gap="sm">
-                <TextField
-                  readOnly
-                  label="Invite link" labelShown={false}
-                  value={result.share}
-                />
+                <TextField readOnly label="Invite link" labelShown={false} value={result.share} />
                 <CopyButton label="Copy invite link" text={result.share} />
               </Row>
             )}

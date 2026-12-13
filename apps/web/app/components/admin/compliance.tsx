@@ -34,11 +34,18 @@ export function ComplianceExport() {
   const { busy, error, run: runAction } = useAction()
   const problem = rangeProblem(from, to)
   const download = () => {
-    void runAction(() => blobOf(owner, `${apiBaseOf(owner)}${exportPath(from, to)}`)
-      .then(blob => blob.text())
-      .then(
-        text => void sharing(owner).saveFile(exportName(from, to), text, 'application/x-ndjson')
-      ), { guard: owner.lifetime.inSession, text: (e: unknown) => missing(e) ? COMPLIANCE_ELSEWHERE : errorText(e) })
+    void runAction(
+      () =>
+        blobOf(owner, `${apiBaseOf(owner)}${exportPath(from, to)}`)
+          .then(blob => blob.text())
+          .then(
+            text => void sharing(owner).saveFile(exportName(from, to), text, 'application/x-ndjson')
+          ),
+      {
+        guard: owner.lifetime.inSession,
+        text: (e: unknown) => (missing(e) ? COMPLIANCE_ELSEWHERE : errorText(e)),
+      }
+    )
   }
   return (
     <PageRow id="compliance">

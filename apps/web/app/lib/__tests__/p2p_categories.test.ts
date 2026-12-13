@@ -205,13 +205,28 @@ describe('categories in the app', () => {
       roomGroups(m.servers.views.view(room)!, true)
         .categories.find(g => g.category.id === cat)
         ?.items.map(i => (i.kind === 'channel' ? i.channel.id : i.separator.id))
-    await a.servers.categories.moveInList(room, { kind: 'separator', key: sep, category: first, index: 1 })
+    await a.servers.categories.moveInList(room, {
+      kind: 'separator',
+      key: sep,
+      category: first,
+      index: 1,
+    })
     expect(items(a, first)).toEqual([voice, sep, text])
-    await a.servers.categories.moveInList(room, { kind: 'channel', key: text, category: first, index: 0 })
+    await a.servers.categories.moveInList(room, {
+      kind: 'channel',
+      key: text,
+      category: first,
+      index: 0,
+    })
     expect(items(a, first)).toEqual([text, voice, sep])
     expect(a.servers.sumOf(room).chcats[text].sync).toBe(true)
     await a.servers.categories.moveInList(room, { kind: 'category', key: last, index: 0 })
-    await a.servers.categories.moveInList(room, { kind: 'channel', key: voice, category: last, index: 0 })
+    await a.servers.categories.moveInList(room, {
+      kind: 'channel',
+      key: voice,
+      category: last,
+      index: 0,
+    })
     await pump(clock, () => items(b, last)?.[0] === voice, 'both see the move')
     expect(items(b, first)).toEqual([text, sep])
     expect(b.servers.views.view(room)!.categories.map(c => c.id)).toEqual([last, first])
@@ -220,8 +235,8 @@ describe('categories in the app', () => {
       sync: false,
       userLimit: 3,
     })
-    const refusal = await b.servers
-      .categories.moveInList(room, { kind: 'category', key: first, index: 0 })
+    const refusal = await b.servers.categories
+      .moveInList(room, { kind: 'category', key: first, index: 0 })
       .then(
         () => '',
         (error: Error) => error.message
@@ -295,7 +310,11 @@ describe('categories in the app', () => {
     await a.servers.setCategoryOverwrite(room, team, `r:${top}`, P.ViewChannel, 0)
     const side = await a.servers.addChannel(room, 'side')
     await a.servers.categories.placeChannel(room, side, team)
-    await pump(clock, () => b.servers.views.view(room)?.categories.length === 1, 'bob sees the category')
+    await pump(
+      clock,
+      () => b.servers.views.view(room)?.categories.length === 1,
+      'bob sees the category'
+    )
     await pump(clock, () => b.servers.sumOf(room).chcats[side]?.cat === team, 'bob sees side moved')
     await pump(
       clock,
@@ -325,7 +344,12 @@ describe('categories in the app', () => {
     const team = await a.servers.categories.createCategory(room, 'Team')
     await a.servers.categories.editCategory(room, team, { style: 'dots' })
     const plans = await a.servers.addChannelIn(room, 'plans', team)
-    const top = await a.servers.categories.createSeparator(room, '  \u27a4 Updates \u2605  ', 'dots', null)
+    const top = await a.servers.categories.createSeparator(
+      room,
+      '  \u27a4 Updates \u2605  ',
+      'dots',
+      null
+    )
     const inner = await a.servers.categories.createSeparator(room, '', 'line', team)
     const later = await a.servers.addChannelIn(room, 'later', team)
     await pump(
@@ -347,7 +371,11 @@ describe('categories in the app', () => {
         i.kind === 'channel' ? i.channel.id : `|${i.separator.id}`
       )
     expect(order(seen)).toEqual([plans, `|${inner}`, later])
-    await a.servers.categories.editSeparator(room, inner, { pos: -1, label: 'Head', style: 'plain' })
+    await a.servers.categories.editSeparator(room, inner, {
+      pos: -1,
+      label: 'Head',
+      style: 'plain',
+    })
     expect(order(a.servers.views.view(room)!)).toEqual([`|${inner}`, plans, later])
     expect(a.servers.sumOf(room).separators[inner]).toMatchObject({ label: 'Head', style: 'plain' })
     await a.servers.categories.editSeparator(room, top, { cat: team })
@@ -357,9 +385,9 @@ describe('categories in the app', () => {
         () => 'ok',
         (e: Error) => e.message
       )
-    expect(await fails(a.servers.categories.createSeparator(room, 'x'.repeat(101), 'dots', null))).toBe(
-      'A separator label can have at most 100 characters, without line breaks.'
-    )
+    expect(
+      await fails(a.servers.categories.createSeparator(room, 'x'.repeat(101), 'dots', null))
+    ).toBe('A separator label can have at most 100 characters, without line breaks.')
     await a.servers.categories.deleteCategory(room, team)
     expect(a.servers.views.view(room)!.separators.map(p => p.cat)).toEqual([null, null])
     await a.servers.categories.deleteSeparator(room, inner)

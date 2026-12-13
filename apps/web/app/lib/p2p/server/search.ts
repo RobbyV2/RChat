@@ -109,7 +109,8 @@ export async function search(
     }
     const shown = new Map<string, P2pMessage>()
     for (const room of new Set([...recs.values()].map(r => r.room)))
-      for (const m of await views.rows(cx, 
+      for (const m of await views.rows(
+        cx,
         room,
         [...recs.values()].filter(r => r.room === room)
       ))

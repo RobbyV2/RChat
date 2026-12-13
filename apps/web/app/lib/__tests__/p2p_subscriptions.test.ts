@@ -56,14 +56,18 @@ test('two rooms keep the same subscription id through signing, a restart and rem
     expect(followed()?.sch).toBe(sch)
     expect(followed()?.keeper).toBe(keyId(b.node.author()!.ik.pk))
     expect(
-      (await b.servers.subscriptions.followChannel(src, sch, dst, ch).catch((e: unknown) => e)) instanceof Error
+      (await b.servers.subscriptions
+        .followChannel(src, sch, dst, ch)
+        .catch((e: unknown) => e)) instanceof Error
     ).toBe(true)
     stopMember(b)
     b = await restart(hub, b, clock)
     await pump(clock, () => followed()?.src === src, 'subscription restored')
     const unknown = b64u(randomBytes(16))
     expect(
-      (await b.servers.subscriptions.removeFollower(src, sch, unknown).catch((e: unknown) => e)) instanceof Error
+      (await b.servers.subscriptions
+        .removeFollower(src, sch, unknown)
+        .catch((e: unknown) => e)) instanceof Error
     ).toBe(true)
     await a.servers.subscriptions.removeFollower(src, sch, id)
     await pump(clock, () => follower() === undefined, 'source removed subscription')
@@ -99,7 +103,10 @@ test('an announcement reaches a reader who only belongs to the receiving room an
     const id = await b.servers.subscriptions.followChannel(src, sch, dst, ch)
     const rows = async () =>
       (await reader.servers.loadChannel(dst, ch)).messages.filter(m => m.follow?.id === id)
-    const original = await a.servers.messages.send(src, { ch: sch, body: 'The library reopens at nine' })
+    const original = await a.servers.messages.send(src, {
+      ch: sch,
+      body: 'The library reopens at nine',
+    })
     await a.servers.messages.publish(src, original, true)
     await pump(
       clock,

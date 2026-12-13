@@ -72,7 +72,9 @@ describe('commands on the net', () => {
       'Cora has the docs',
       1_000
     )
-    expect((await c.servers.commandRuns.roomCommands(room)).map(x => [x.name, x.args.map(d => d.kind)])).toEqual([
+    expect(
+      (await c.servers.commandRuns.roomCommands(room)).map(x => [x.name, x.args.map(d => d.kind)])
+    ).toEqual([
       ['team', ['choice']],
       ['thanks', ['member']],
     ])

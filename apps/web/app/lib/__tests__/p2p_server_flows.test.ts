@@ -123,7 +123,12 @@ describe('moderation waits for sync', () => {
     const unban = a.servers.moderate(room, { act: 'Lift the ban of', who: c.node.ik }, () =>
       a.servers.roles.unban(room, c.node.ik)
     )
-    await pump(clock, () => a.servers.views.view(room)?.mods.length === 1, 'waiting once more', 1_000)
+    await pump(
+      clock,
+      () => a.servers.views.view(room)?.mods.length === 1,
+      'waiting once more',
+      1_000
+    )
     // One applied anyway behind another that waits goes at once.
     const later = a.servers.moderate(room, { act: 'Mark' }, () => emit(a)(room, 'mark', () => ({})))
     await pump(clock, () => a.servers.views.view(room)?.mods.length === 2, 'two waiting', 1_000)
@@ -736,7 +741,11 @@ describe('devices', () => {
     expect(first.failed.map(f => f.room)).toEqual([room])
     const made = keyId(b.node.author()!.dk.pk)
     expect(made).not.toBe(before)
-    expect(await b.servers.devices.disownDevice(dk, trusted)).toEqual({ late: [], failed: [], unsent: 0 })
+    expect(await b.servers.devices.disownDevice(dk, trusted)).toEqual({
+      late: [],
+      failed: [],
+      unsent: 0,
+    })
     const fresh = keyId(b.node.author()!.dk.pk)
     expect(fresh).toBe(made)
     for (const m of [a, c])
@@ -865,7 +874,11 @@ describe('devices', () => {
     const [p] = await b.servers.devices.lostPreview(dk, trusted)
     // Exactly what is signed again: the code that still works.
     expect(p.resign.map(x => [x.id, x.t])).toEqual([[k2code[0], 'code']])
-    expect(await b.servers.devices.disownDevice(dk, trusted)).toEqual({ late: [], failed: [], unsent: 0 })
+    expect(await b.servers.devices.disownDevice(dk, trusted)).toEqual({
+      late: [],
+      failed: [],
+      unsent: 0,
+    })
     const k3 = keyId(b.node.author()!.dk.pk)
     // The stolen device and k2 go (k2 came after the cut-off); the first key and the newest stay.
     await pump(
@@ -918,7 +931,11 @@ describe('transfer', () => {
     const talk = (await a.servers.addChannel(room, 'talk', { kind: 'voice' })) as string
     const stranger = keyId(crypto.getRandomValues(new Uint8Array(32)))
     await a.servers.ban(room, stranger)
-    await pump(clock, () => ((c.servers.views.view(room)?.perms ?? 0) & 32) !== 0, 'carol holds the role')
+    await pump(
+      clock,
+      () => ((c.servers.views.view(room)?.perms ?? 0) & 32) !== 0,
+      'carol holds the role'
+    )
     const ask = async (m: Member, kind: 'take' | 'cosign') => {
       await pump(
         clock,
@@ -1116,7 +1133,11 @@ describe('transfer', () => {
       m => m.body === 'before'
     )!
     await a.servers.messages.pin(room, kept.id, true)
-    await pump(clock, () => ((c.servers.views.view(room)?.perms ?? 0) & P.ManageMessages) !== 0, 'carol')
+    await pump(
+      clock,
+      () => ((c.servers.views.view(room)?.perms ?? 0) & P.ManageMessages) !== 0,
+      'carol'
+    )
     const plan = await planOf(c, room, 'msg', 'c')
     const at = plan.ap
     const next = await transferred(clock, room, a, b, [a, b, c])
@@ -1202,7 +1223,9 @@ describe('transfer', () => {
     expect(state(c, next, d.node.ik)).not.toBe('ban')
     await pump(
       clock,
-      () => c.servers.views.view(next)?.reapply.some(r => r.t === 'ban' && r.c.to === d.node.ik) === true,
+      () =>
+        c.servers.views.view(next)?.reapply.some(r => r.t === 'ban' && r.c.to === d.node.ik) ===
+        true,
       'offered',
       1_000
     )
@@ -1222,7 +1245,11 @@ describe('transfer', () => {
     for (const m of [b, c, d]) await joinWithCode(clock, a, room, m)
     await giveRole(a, room, c, 16, 5)
     const helper = await giveRole(a, room, d, 4 | 32, 1)
-    await pump(clock, () => ((c.servers.views.view(room)?.perms ?? 0) & 16) !== 0, 'carol manages roles')
+    await pump(
+      clock,
+      () => ((c.servers.views.view(room)?.perms ?? 0) & 16) !== 0,
+      'carol manages roles'
+    )
     await pump(clock, () => ((d.servers.views.view(room)?.perms ?? 0) & 4) !== 0, 'dave may kick')
     // Carol, away, takes Helper from Dave and Ban off Helper; Dave is away for the transfer too.
     await c.node.setPaused(true)
@@ -1252,7 +1279,13 @@ describe('transfer', () => {
         5_000,
         90_000
       )
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 90_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      90_000
+    )
     await pump(
       clock,
       () => ((c.servers.views.view(next)?.perms ?? 0) & 16) !== 0,
@@ -1268,8 +1301,9 @@ describe('transfer', () => {
     await pump(
       clock,
       () =>
-        c.servers.views.view(next)?.reapply.some(r => r.t === 'role_bits' && r.c.role === newHelper) ===
-        true,
+        c.servers.views
+          .view(next)
+          ?.reapply.some(r => r.t === 'role_bits' && r.c.role === newHelper) === true,
       'offered',
       1_000
     )
@@ -1295,7 +1329,9 @@ describe('transfer', () => {
     const other = await emit(a)(room, 'role_create', () => ({ pos: 2, bits: 32, name: 'Other' }))
     await pump(
       clock,
-      () => !!c.servers.sumOf(room).roles[other] && ((c.servers.views.view(room)?.perms ?? 0) & 16) !== 0,
+      () =>
+        !!c.servers.sumOf(room).roles[other] &&
+        ((c.servers.views.view(room)?.perms ?? 0) & 16) !== 0,
       'carol manages roles'
     )
     await c.node.setPaused(true)
@@ -1309,7 +1345,13 @@ describe('transfer', () => {
     await pump(clock, () => !!c.servers.views.view(room)?.next, 'carol follows', 1_000)
     const next = c.servers.views.view(room)!.next!
     await pump(clock, () => c.servers.myMembership(next) === 'join', 'carol in', 5_000, 90_000)
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 90_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      90_000
+    )
     await pump(
       clock,
       () => ((c.servers.views.view(next)?.perms ?? 0) & 16) !== 0,
@@ -1374,8 +1416,9 @@ describe('transfer', () => {
     await pump(
       clock,
       () =>
-        c.servers.views.view(next)?.reapply.some(r => r.t === 'role_bits' && r.c.role === EVERYONE) ===
-        true,
+        c.servers.views
+          .view(next)
+          ?.reapply.some(r => r.t === 'role_bits' && r.c.role === EVERYONE) === true,
       'offered',
       1_000
     )
@@ -1400,7 +1443,11 @@ describe('transfer', () => {
     // Carol holds what the role she gives holds.
     await giveRole(a, room, c, 16 | 4, 5)
     const helper = await giveRole(a, room, d, 4, 1)
-    await pump(clock, () => ((c.servers.views.view(room)?.perms ?? 0) & 16) !== 0, 'carol manages roles')
+    await pump(
+      clock,
+      () => ((c.servers.views.view(room)?.perms ?? 0) & 16) !== 0,
+      'carol manages roles'
+    )
     await pump(
       clock,
       () => c.servers.sumOf(room).members[d.node.ik]?.roles.includes(helper) === true,
@@ -1425,7 +1472,13 @@ describe('transfer', () => {
         5_000,
         90_000
       )
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 90_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      90_000
+    )
     const newHelper = Object.entries(b.servers.sumOf(next).roles).find(([, r]) => r.pos === 1)![0]
     await pump(
       clock,
@@ -1455,7 +1508,11 @@ describe('transfer', () => {
     // A channel Bob can't view, where only Alice and Carol write.
     const mods = await a.servers.addChannel(room, 'mods', { restrictView: true })
     await a.servers.setOverwrite(room, mods, `u:${c.node.ik}`, P.ViewChannel, 0)
-    await pump(clock, () => !!c.servers.views.view(room)?.channels.some(x => x.id === mods), 'carol')
+    await pump(
+      clock,
+      () => !!c.servers.views.view(room)?.channels.some(x => x.id === mods),
+      'carol'
+    )
     await c.servers.messages.send(room, { ch: mods, body: 'carol in mods' })
     await pump(clock, async () => (await bodies(a, room, mods)).length === 1, 'mods sent')
     await joinWithCode(clock, a, room, b)
@@ -1564,7 +1621,12 @@ describe('transfer', () => {
     for (const m of [a, c])
       await pump(clock, () => m.servers.myMembership(next) === 'join', `${m.name} in`, 500)
     for (const m of [a, c]) await m.node.setPaused(true)
-    await pump(clock, () => b.servers.views.view(next)?.carry?.state === 'waiting', 'it waits', 5_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry?.state === 'waiting',
+      'it waits',
+      5_000
+    )
     expect(b.servers.views.view(next)?.carry?.why).toBe(LONE_TEXT)
     // When they come back they joined long ago (a big carry-over outlasts an hour): they
     // acknowledge all the same, and it finishes.
@@ -1572,7 +1634,13 @@ describe('transfer', () => {
       await updateRoom(m)(next, cur => ({ ...cur, since: (cur.since as number) - 2 * 3_600_000 }))
       await m.node.setPaused(false)
     }
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 120_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      120_000
+    )
     expect(b.servers.views.view(next)!.channels.length).toBe(61)
     // Done: the owner's next changes are acknowledged by nobody for the carry-over's sake.
     await clock.advance(120_000)
@@ -1593,7 +1661,11 @@ describe('transfer', () => {
     await joinWithCode(clock, a, room, c)
     await giveRole(a, room, c, 32, 1)
     await giveRole(a, room, c, 4, 2)
-    await pump(clock, () => ((c.servers.views.view(room)?.perms ?? 0) & 36) === 36, 'carol has both')
+    await pump(
+      clock,
+      () => ((c.servers.views.view(room)?.perms ?? 0) & 36) === 36,
+      'carol has both'
+    )
     const next = await transferred(clock, room, a, b, [a, b, c])
     await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 1_000)
     const held = () => b.servers.sumOf(next).members[c.node.ik]?.roles ?? []
@@ -1931,13 +2003,24 @@ describe('transfer', () => {
     const { b, next, ...rest } = await away.lone
     let { a } = rest
     await pump(clock, away.due, 'alice holds 10 unacknowledged', 200, 120_000)
-    await pump(clock, () => b.servers.views.view(next)?.carry?.state === 'waiting', 'bob waits', 5_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry?.state === 'waiting',
+      'bob waits',
+      5_000
+    )
     // Her page's copy of the state is up to date when she reloads.
     await saveCache(a, next)
     stopMember(a)
     a = await restart(hub, a, clock)
     await a.node.setPaused(false)
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 120_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      120_000
+    )
     expect(b.servers.views.view(next)!.channels.length).toBe(81)
   }, 300_000)
 
@@ -1948,7 +2031,12 @@ describe('transfer', () => {
     const { next, ...rest } = await away.lone
     let { a, b } = rest
     await pump(clock, away.due, 'alice holds 10 unacknowledged', 200, 120_000)
-    await pump(clock, () => b.servers.views.view(next)?.carry?.state === 'waiting', 'bob waits', 5_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry?.state === 'waiting',
+      'bob waits',
+      5_000
+    )
     for (const m of [a, b]) await saveCache(m, next)
     closeApp(a)
     closeApp(b)
@@ -1956,7 +2044,13 @@ describe('transfer', () => {
     a = await restart(hub, a, clock)
     b = await restart(hub, b, clock)
     await a.node.setPaused(false)
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 120_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      120_000
+    )
     expect(b.servers.views.view(next)!.channels.length).toBe(81)
   }, 300_000)
 
@@ -1990,7 +2084,13 @@ describe('transfer', () => {
     await clock.advance(25 * 60 * 60_000)
     a = await restart(hub, a, clock)
     b = await restart(hub, b, clock)
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 120_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      120_000
+    )
     expect(b.servers.views.view(next)!.channels.length).toBe(81)
   }, 300_000)
 
@@ -2006,7 +2106,13 @@ describe('transfer', () => {
     let n = 0
     srv.emit = (room, t, ...x) =>
       t === 'mark' && n++ === 1 ? Promise.reject(new Error('Not now')) : post(room, t, ...x)
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 120_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      120_000
+    )
     expect(n).toBeGreaterThan(2)
     expect(b.servers.views.view(next)!.channels.length).toBe(81)
   }, 300_000)
@@ -2045,7 +2151,13 @@ describe('transfer', () => {
     ).toBe(200)
     await ack()
     const next = await transferred(clock, room, a, b, [a, b, c])
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 240_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      240_000
+    )
     expect(
       Object.values(b.servers.sumOf(next).overwrites).reduce((k, o) => k + Object.keys(o).length, 0)
     ).toBe(200)
@@ -2187,7 +2299,11 @@ describe('transfer', () => {
     }
     const r1 = await giveRole(a, room, c, 32, 1)
     const r2 = await giveRole(a, room, c, 4, 2)
-    await pump(clock, () => ((c.servers.views.view(room)?.perms ?? 0) & 4) !== 0, 'carol has both roles')
+    await pump(
+      clock,
+      () => ((c.servers.views.view(room)?.perms ?? 0) & 4) !== 0,
+      'carol has both roles'
+    )
     const channels = a.servers.views.view(room)!.channels.length
     expect(channels).toBe(31)
     const t = failure(a.servers.transfer.transfer(room, b.node.ik))
@@ -2197,7 +2313,12 @@ describe('transfer', () => {
     // Bob stops partway and starts again: the carry-over resumes.
     await pump(clock, () => !!b.servers.views.view(room)?.next, 'bob follows', 1_000)
     const next = b.servers.views.view(room)!.next!
-    await pump(clock, () => (b.servers.views.view(next)?.channels.length ?? 0) >= 1, 'a channel', 500)
+    await pump(
+      clock,
+      () => (b.servers.views.view(next)?.channels.length ?? 0) >= 1,
+      'a channel',
+      500
+    )
     stopMember(b)
     await clock.advance(1_000)
     b = await restart(hub, b, clock)
@@ -2216,7 +2337,13 @@ describe('transfer', () => {
       5_000,
       120_000
     )
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 60_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      60_000
+    )
     expect(Object.keys(b.servers.sumOf(next).roles).length).toBe(2)
     await pump(
       clock,

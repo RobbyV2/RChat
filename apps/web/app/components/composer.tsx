@@ -85,7 +85,8 @@ function ExpiryDialog({
           </Row>
         </Stack>
         <Row gap="sm">
-          <TextField width={24}
+          <TextField
+            width={24}
             type="number"
             min={1}
             value={amount}

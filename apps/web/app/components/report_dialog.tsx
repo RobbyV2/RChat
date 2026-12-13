@@ -117,7 +117,8 @@ function ReportForm({
               </Stack>
               <Stack as="label" gap="xs">
                 <span className={heading}>Note</span>
-                <TextArea resize="none"
+                <TextArea
+                  resize="none"
                   value={note}
                   maxLength={REPORT_NOTE_MAX}
                   rows={3}

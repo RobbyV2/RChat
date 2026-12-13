@@ -76,8 +76,9 @@ function VisitMessages({
               onClick={() => {
                 const before = page.next
                 if (!before || busy) return
-                void runAction(() => acct.rooms
-                  .older(id, channel.id, before), { ignore: () => true })
+                void runAction(() => acct.rooms.older(id, channel.id, before), {
+                  ignore: () => true,
+                })
               }}
             >
               Show earlier messages
@@ -103,14 +104,14 @@ function GuestComposer({ id, channel }: { id: string; channel: RoomChannel }) {
   const send = () => {
     const content = text.trim()
     if (!content || busy) return
-    void runAction(() => acct.rooms
-      .post(id, channel.id, content).then(() => setText('')))
+    void runAction(() => acct.rooms.post(id, channel.id, content).then(() => setText('')))
   }
   return (
     <Stack gap="xs" data-visit-composer>
       <Row gap="sm" align="end">
         <TextArea
-          label={notAName(`Message #${channel.name} as a guest`)} labelShown={false}
+          label={notAName(`Message #${channel.name} as a guest`)}
+          labelShown={false}
           placeholder={`Message #${channel.name} as a guest`}
           rows={2}
           value={text}

@@ -116,9 +116,11 @@ export function AltField({
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder="Describe this image"
-        label="Describe this image" labelShown={false}
+        label="Describe this image"
+        labelShown={false}
         aria-invalid={tooLong !== null}
-        size="sm" fill={false}
+        size="sm"
+        fill={false}
       />
       {(tooLong || count > ALT_MAX - 50) && (
         <span

@@ -321,7 +321,11 @@ describe('onboarding at an upgrade', () => {
     await a.servers.addChannel(room, 'general')
     await joinWithCode(clock, a, room, b)
     const members = await a.servers.roles.createRole(room, { name: 'Member', color: null, bits: 0 })
-    const artists = await a.servers.roles.createRole(room, { name: 'Artists', color: null, bits: 0 })
+    const artists = await a.servers.roles.createRole(room, {
+      name: 'Artists',
+      color: null,
+      bits: 0,
+    })
     const saved = await p2pOnboarding(a.servers, room).save({
       enabled: true,
       member_role: members,
@@ -379,7 +383,11 @@ describe('automations at an upgrade', () => {
     const room = await rules5Room(a, clock)
     const main = await a.servers.addChannel(room, 'general')
     await joinWithCode(clock, a, room, b)
-    const artists = await a.servers.roles.createRole(room, { name: 'Artists', color: null, bits: 0 })
+    const artists = await a.servers.roles.createRole(room, {
+      name: 'Artists',
+      color: null,
+      bits: 0,
+    })
     const members = await a.servers.roles.createRole(room, { name: 'Member', color: null, bits: 0 })
     const source = p2pAutomations(a.servers, room)
     const saved = await source.create({

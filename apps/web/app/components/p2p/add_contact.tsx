@@ -157,13 +157,15 @@ function AddContactDialogBody({
               {card && (
                 <>
                   <Preview card={card} />
-                  <TextArea resize="none"
+                  <TextArea
+                    resize="none"
                     value={intro}
                     maxLength={p2p.limits().contacts.introMax}
                     onChange={e => setIntro(e.target.value)}
                     rows={2}
                     placeholder="Say who you are (optional)"
-                    label="Introduction" labelShown={false}
+                    label="Introduction"
+                    labelShown={false}
                   />
                   <p className="text-xs text-on-surface-variant">
                     They see your request the next time you are both online.

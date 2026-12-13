@@ -14,7 +14,10 @@ async function hostedForwardSource(
 ) {
   const source = clip.source
   if (clip.p2p || !source || source.kind === 'p2p' || !current()) return null
-  const place = await sendTo(account, ask.call(ops.message_lookup, { path: { id: clip.id }, query: { preview: false } })).catch(() => null)
+  const place = await sendTo(
+    account,
+    ask.call(ops.message_lookup, { path: { id: clip.id }, query: { preview: false } })
+  ).catch(() => null)
   if (
     !current() ||
     !place ||

@@ -108,7 +108,8 @@ function JoinBar({ name, compose }: { name: string; compose: Compose }) {
             </span>
           </Row>
           {locked && (
-            <TextField maxWidth={56}
+            <TextField
+              maxWidth={56}
               type="password"
               value={password}
               onChange={e => setPassword(e.target.value)}

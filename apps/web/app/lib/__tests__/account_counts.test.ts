@@ -330,7 +330,11 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     })
     const mention = async () => {
       await alice.servers.messages.send(room, { ch, body: 'hey @Bob' })
-      await pump(clock, () => bob.servers.views.view(room)?.chans[ch]?.pings === 1, 'mention arrival')
+      await pump(
+        clock,
+        () => bob.servers.views.view(room)?.chans[ch]?.pings === 1,
+        'mention arrival'
+      )
     }
     await mention()
     peer.writeOn('bob', true)
@@ -364,7 +368,11 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     await eventually(() => a.counts.value() === 0, 'reader sees channel read', 3000)
     await mention()
     await eventually(() => a.counts.value() === 1, 'reader sees next mention', 3000)
-    const role = await alice.servers.roles.createRole(room, { name: 'Readers', bits: 0, color: null })
+    const role = await alice.servers.roles.createRole(room, {
+      name: 'Readers',
+      bits: 0,
+      color: null,
+    })
     const group = await alice.servers.messages.send(room, { ch, body: '@Readers' })
     await pump(
       clock,

@@ -261,19 +261,24 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
           const error = createServerError(form)
           setWrong(error)
           if (error !== null || busy) return
-          void runAction(() => sendTo(
-            ownerSession,
-            ask.call(ops.admin_create_server, { body: {
-              name: form.name.trim(),
-              owner: form.owner.trim().replace(/^@+/, ''),
-              ...(form.password === '' ? {} : { password: form.password }),
-            } })
+          void runAction(
+            () =>
+              sendTo(
+                ownerSession,
+                ask.call(ops.admin_create_server, {
+                  body: {
+                    name: form.name.trim(),
+                    owner: form.owner.trim().replace(/^@+/, ''),
+                    ...(form.password === '' ? {} : { password: form.password }),
+                  },
+                })
+              ).then(detail => {
+                setForm(EMPTY_FORM)
+                showToast('Server created:', detail.display_name)
+                onCreated()
+              }),
+            { guard: ownerSession.lifetime.inSession }
           )
-            .then(detail => {
-              setForm(EMPTY_FORM)
-              showToast('Server created:', detail.display_name)
-              onCreated()
-            }), { guard: ownerSession.lifetime.inSession })
         }}
       >
         <p className="text-sm text-on-surface-variant">
@@ -302,7 +307,8 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
             value={form.password}
             onChange={field('password')}
             placeholder="Password (optional)"
-            label="Password (optional)" labelShown={false}
+            label="Password (optional)"
+            labelShown={false}
             autoComplete="new-password"
           />
         </Row>

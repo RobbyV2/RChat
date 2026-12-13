@@ -280,7 +280,8 @@ function MemberPickerBody({
           setShown(PAGE)
         }}
         placeholder="Search members"
-        label="Search members" labelShown={false}
+        label="Search members"
+        labelShown={false}
       />
       <div className="max-h-48 overflow-y-auto rounded-lg bg-surface-container">
         <PickRows

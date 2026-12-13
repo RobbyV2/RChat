@@ -27,7 +27,10 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 // changed), and the state is left alone from then on. `run` answers what the work answered, or
 // undefined for work that threw or never started. `fail` shows a line of the caller's own; said
 // while work runs, it stays when the work ends.
-export const actionRunner = (set: (state: ActionState) => void, live: () => boolean = () => true) => {
+export const actionRunner = (
+  set: (state: ActionState) => void,
+  live: () => boolean = () => true
+) => {
   let running = false
   let error: string | null = null
   // Whether the run under way has said a line of its own.

@@ -243,7 +243,6 @@ function BadgeSetting() {
   )
 }
 
-
 const autoLabel = (n: number) => (n === 0 ? 'Never' : `Up to ${fmtSize(n)}`)
 
 function AutoSelect({
@@ -265,7 +264,9 @@ function AutoSelect({
       <label htmlFor={id} className="text-sm">
         {label}
       </label>
-      <Select fit surface="high"
+      <Select
+        fit
+        surface="high"
         id={id}
         value={value}
         onChange={e => onChange(Number(e.target.value))}

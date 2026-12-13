@@ -916,7 +916,8 @@ export function createServersPart(
       p2pServer.open(room)
     },
 
-    declineInvite: (room: string) => withServers(s => s.codes.declineInvite(room)).then(refreshServers),
+    declineInvite: (room: string) =>
+      withServers(s => s.codes.declineInvite(room)).then(refreshServers),
 
     async leave(room: string) {
       await withServers(s => s.roles.leave(room))
@@ -938,7 +939,8 @@ export function createServersPart(
       opts: { ch?: string; max?: number } = {},
       checked = false
     ) => withServers(s => s.issueCode(room, ttl, label, opts), checked),
-    revokeCode: (room: string, hash: string) => withServers(s => s.codes.revokeCodeSynced(room, hash)),
+    revokeCode: (room: string, hash: string) =>
+      withServers(s => s.codes.revokeCodeSynced(room, hash)),
     codes: (room: string) => withServers(s => s.codes.codes(room)),
     rename: (room: string, name: string) => withServers(s => s.emitter.setName(room, name)),
     setAbout: (room: string, change: AboutChange) =>
@@ -951,7 +953,9 @@ export function createServersPart(
     pauseInvites: (room: string, hours: number | null) => {
       const until = pauseUntil(hours, Math.floor(time().now() / 1000))
       if (until === undefined) return Promise.resolve('Choose a pause duration.')
-      return tryServers(s => s.emitter.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
+      return tryServers(s =>
+        s.emitter.setJoinsPause(room, { until: until === null ? null : until * 1000 })
+      )
     },
     resumeInvites: (room: string) => tryServers(s => s.emitter.setJoinsPause(room, null)),
     // A new incoming webhook of the room that this identity keeps; null when it could not be made.
@@ -1001,7 +1005,9 @@ export function createServersPart(
     // The public ids and read keys the bridge's instance keeps for the room's frames; null when
     // no bridge answers.
     frameLinks: (room: string) =>
-      state.servers ? state.servers.frames.frameLinks(room).catch(() => null) : Promise.resolve(null),
+      state.servers
+        ? state.servers.frames.frameLinks(room).catch(() => null)
+        : Promise.resolve(null),
     setAnnouncement: (
       room: string,
       ch: string,
@@ -1043,7 +1049,8 @@ export function createServersPart(
     // What a server's automation screens act through, the same way.
     automationsHost: (): P2pAutomationHost | null => state.servers ?? null,
     commands: (room: string) => withServers(s => s.commandRuns.roomCommands(room), true),
-    panelOf: (room: string, target: string) => withServers(s => s.presses.panelOf(room, target), true),
+    panelOf: (room: string, target: string) =>
+      withServers(s => s.presses.panelOf(room, target), true),
     press: (room: string, target: string, cid: string, values: string[]) =>
       withServers(s => s.press(room, target, cid, values), true),
     runCommand: (room: string, ch: string, name: string, args: Record<string, string>) =>
@@ -1086,7 +1093,8 @@ export function createServersPart(
       state.writeStatus(state.useP2p.getState().account, room, choice)
       state.servers?.statusChanged(room)
     },
-    setHistory: (room: string, vis: HistoryVis) => withServers(s => s.emitter.setHistory(room, vis)),
+    setHistory: (room: string, vis: HistoryVis) =>
+      withServers(s => s.emitter.setHistory(room, vis)),
     setStore: (room: string, on: boolean, earlier = false) =>
       withServers(s => s.setStore(room, on, earlier)),
     // Encrypts the earlier messages this device stored of `room` without changing its switch:
@@ -1132,16 +1140,19 @@ export function createServersPart(
     // Categories: a category's overwrites reach the channels that copy them.
     addChannelIn: (room: string, name: string, cat: string, kind: 'text' | 'voice' = 'text') =>
       withServers(s => s.addChannelIn(room, name, cat, { kind })),
-    createCategory: (room: string, name: string) => withServers(s => s.categories.createCategory(room, name)),
+    createCategory: (room: string, name: string) =>
+      withServers(s => s.categories.createCategory(room, name)),
     editCategory: (room: string, id: string, patch: CategoryPatch) =>
       withServers(s => s.categories.editCategory(room, id, patch)),
-    deleteCategory: (room: string, id: string) => withServers(s => s.categories.deleteCategory(room, id)),
+    deleteCategory: (room: string, id: string) =>
+      withServers(s => s.categories.deleteCategory(room, id)),
     // Separators of the channel list.
     createSeparator: (room: string, label: string, style: SeparatorStyle, cat: string | null) =>
       withServers(s => s.categories.createSeparator(room, label, style, cat)),
     editSeparator: (room: string, id: string, patch: SeparatorPatch) =>
       withServers(s => s.categories.editSeparator(room, id, patch)),
-    deleteSeparator: (room: string, id: string) => withServers(s => s.categories.deleteSeparator(room, id)),
+    deleteSeparator: (room: string, id: string) =>
+      withServers(s => s.categories.deleteSeparator(room, id)),
     moveInList: (room: string, move: import('../../categories').SidebarMove) =>
       withServers(s => s.categories.moveInList(room, move)),
     placeChannel: (room: string, ch: string, cat: string | null) =>
@@ -1153,7 +1164,8 @@ export function createServersPart(
       o: { allow: number; deny: number }
     ) => withServers(s => s.setCategoryOverwrite(room, cat, subj, o.allow, o.deny)),
     syncChannel: (room: string, ch: string) => withServers(s => s.categories.syncChannel(room, ch)),
-    syncWidens: (room: string, ch: string) => withServers(async s => s.categories.syncWidens(room, ch)),
+    syncWidens: (room: string, ch: string) =>
+      withServers(async s => s.categories.syncWidens(room, ch)),
     moderationLog: (room: string, before: number | null = null) =>
       withServers(s => s.modlog.moderationLog(room, before)),
     // Roles. Taking a role from someone is a removal: it waits for sync too.
@@ -1168,7 +1180,8 @@ export function createServersPart(
     // Display positions, one `role_meta` each (null follows the role's position).
     async showRoles(room: string, moves: { role: string; dpos: number | null }[]) {
       for (const m of moves)
-        if ((await withServers(s => s.roles.editRole(room, m.role, { dpos: m.dpos }))) === null) return
+        if ((await withServers(s => s.roles.editRole(room, m.role, { dpos: m.dpos }))) === null)
+          return
     },
     setRoleBit: (room: string, role: string, bit: number, on: boolean) =>
       withServers(s => s.roles.setRoleBit(room, role, bit, on)),
@@ -1209,7 +1222,9 @@ export function createServersPart(
     // Moderation waits for sync: signed after a fresh heads exchange with a member, or
     // once Apply anyway is chosen.
     kick: (room: string, ik: string, reason?: string) =>
-      withServers(s => s.moderate(room, { act: 'Kick', who: ik }, () => s.roles.kick(room, ik, reason))),
+      withServers(s =>
+        s.moderate(room, { act: 'Kick', who: ik }, () => s.roles.kick(room, ik, reason))
+      ),
     withdraw: (room: string, ik: string) =>
       withServers(s =>
         s.moderate(room, { act: 'Withdraw the invite of', who: ik }, () => s.roles.kick(room, ik))
@@ -1230,11 +1245,15 @@ export function createServersPart(
       ),
     timeout: (room: string, ik: string, seconds: number, reason?: string) =>
       withServers(s =>
-        s.moderate(room, { act: 'Time out', who: ik }, () => s.roles.timeout(room, ik, seconds, reason))
+        s.moderate(room, { act: 'Time out', who: ik }, () =>
+          s.roles.timeout(room, ik, seconds, reason)
+        )
       ),
     untimeout: (room: string, ik: string) =>
       withServers(s =>
-        s.moderate(room, { act: 'Remove the timeout of', who: ik }, () => s.roles.timeout(room, ik, 0))
+        s.moderate(room, { act: 'Remove the timeout of', who: ik }, () =>
+          s.roles.timeout(room, ik, 0)
+        )
       ),
     mayGiveAdmin: (room: string, ik: string, mask: bigint) =>
       state.servers?.mayGiveAdmin(room, ik, mask) ?? false,
@@ -1248,7 +1267,8 @@ export function createServersPart(
     applyAnyway: (room: string, id: number) => state.servers?.moderation.applyAnyway(room, id),
     cancelMod: (room: string, id: number) => state.servers?.moderation.cancelMod(room, id),
     inviteAgain: (room: string, by: string) => withServers(s => s.moderation.inviteAgain(room, by)),
-    dismissReached: (room: string, by: string) => state.servers?.moderation.dismissReached(room, by),
+    dismissReached: (room: string, by: string) =>
+      state.servers?.moderation.dismissReached(room, by),
     reapply: (room: string) =>
       withServers(s =>
         s.moderate(room, { act: 'Re-apply moderation actions' }, () => s.devices.reapplyAll(room))
@@ -1271,7 +1291,8 @@ export function createServersPart(
       const ok = await withServers(s => s.transfer.transfer(room, ik).then(() => true))
       if (ok) p2pHost.toast('Transferred. Everyone moves to the new copy.')
     },
-    answerTransfer: (key: string, yes: boolean) => withServers(s => s.transfer.answerTransfer(key, yes)),
+    answerTransfer: (key: string, yes: boolean) =>
+      withServers(s => s.transfer.answerTransfer(key, yes)),
     successors: (room: string) => withServers(s => s.transfer.successors(room)),
     async followTo(room: string, g: WireV2) {
       await withServers(s => s.transfer.followTo(room, g))
@@ -1317,7 +1338,8 @@ export function createServersPart(
       const a = state.node?.author()
       return a ? keyId(a.dk.pk) : null
     },
-    preview: async (dk: string, t: number) => (await withServers(s => s.devices.lostPreview(dk, t))) ?? [],
+    preview: async (dk: string, t: number) =>
+      (await withServers(s => s.devices.lostPreview(dk, t))) ?? [],
     async disown(dk: string, t: number) {
       const out = await withServers(s => s.devices.disownDevice(dk, t))
       if (out?.failed.length) p2pHost.toast(failedText(out.failed))

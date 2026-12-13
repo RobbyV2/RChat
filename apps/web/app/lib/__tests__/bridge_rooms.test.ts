@@ -61,8 +61,9 @@ describe('the widget bridge', () => {
     await pump(
       clock,
       () =>
-        owner.servers.views.view(room)?.members.some(m => m.ik === me && m.m === 'join' && !m.owner) ===
-        true,
+        owner.servers.views
+          .view(room)
+          ?.members.some(m => m.ik === me && m.m === 'join' && !m.owner) === true,
       'the owner sees the bridge'
     )
     expect(owner.servers.nameOf(me, room)).toBe(BRIDGE_NAME)
@@ -111,7 +112,8 @@ describe('the widget bridge', () => {
     expect(bridge.rooms.facts()).toEqual([])
     await pump(
       clock,
-      () => owner.servers.views.view(room)?.members.some(m => m.ik === me && m.m === 'join') !== true,
+      () =>
+        owner.servers.views.view(room)?.members.some(m => m.ik === me && m.m === 'join') !== true,
       'the bridge is not a member'
     )
     expect(await asked('not a code')).toMatchObject({ ok: false, why: 'refused' })

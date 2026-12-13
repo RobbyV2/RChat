@@ -1,11 +1,5 @@
 // Sign-in and account administration shapes the client keeps besides the API types.
-import type {
-  AuthResp,
-  Confirmation,
-  ExchangeReq,
-  ExchangeResp,
-  ServerResult,
-} from './api/gen'
+import type { AuthResp, Confirmation, ExchangeReq, ExchangeResp, ServerResult } from './api/gen'
 
 export type AuthResponse = AuthResp
 

@@ -723,7 +723,8 @@ export async function loadThread(
   const limit = opts.limit ?? 100
   const r = await cx.db.get('events', root)
   if (cx.readOnly(room) || !r || r.room !== room || r.type !== 'msg' || !r.chan) return null
-  if (expired(r, cx.clock.now()) || !canViewCh(cx, room, r.chan) || (await cx.rootOf(r))) return null
+  if (expired(r, cx.clock.now()) || !canViewCh(cx, room, r.chan) || (await cx.rootOf(r)))
+    return null
   const range = IDBKeyRange.bound(
     [room, root, opts.after ?? ''],
     [room, root, opts.before ?? '￿'],
@@ -731,7 +732,9 @@ export async function loadThread(
     !!opts.before
   )
   // A transferred copy: its archive only.
-  const keep = cx.sumOf(room).upgraded ? await archiveKeep(cx, room, cx.rooms.get(room)?.next) : null
+  const keep = cx.sumOf(room).upgraded
+    ? await archiveKeep(cx, room, cx.rooms.get(room)?.next)
+    : null
   if (keep && !keep(r)) return null
   const recs: EventRecord[] = []
   let cursor = await cx.db
@@ -754,7 +757,9 @@ export async function loadThread(
 // its newest reply.
 export async function listThreads(cx: ServerCtx, room: string, ch: string) {
   if (cx.readOnly(room) || !canViewCh(cx, room, ch)) return []
-  const keep = cx.sumOf(room).upgraded ? await archiveKeep(cx, room, cx.rooms.get(room)?.next) : null
+  const keep = cx.sumOf(room).upgraded
+    ? await archiveKeep(cx, room, cx.rooms.get(room)?.next)
+    : null
   const recs = await cx.db.getAllFromIndex(
     'events',
     'room_thread_sort',
@@ -1203,7 +1208,9 @@ export async function loadPins(cx: ServerCtx, room: string, ch: string) {
   const shown = await cx.host.display(room, targets)
   const on = targets.filter((_t, i) => shown[i]?.pin?.on && !shown[i]?.hidden)
   // A transferred copy pins only what its archive shows.
-  const keep = cx.sumOf(room).upgraded ? await archiveKeep(cx, room, cx.rooms.get(room)?.next) : null
+  const keep = cx.sumOf(room).upgraded
+    ? await archiveKeep(cx, room, cx.rooms.get(room)?.next)
+    : null
   const recs: EventRecord[] = []
   for (const r of await getEvents(cx.db, room, on))
     if (r.type === 'msg' && r.chan === ch && !(await cx.rootOf(r)) && (!keep || keep(r)))

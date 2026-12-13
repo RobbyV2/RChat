@@ -373,7 +373,9 @@ export async function transfer(cx: ServerCtx, room: string, to: string) {
     if (o === cx.me) continue
     // A co-owner who is a member is dialed for the room; one who left only as a contact.
     const os =
-      membershipOf(s, o) === 'join' ? await sessionTo(cx, room, o) : cx.deps.node.readySessions(o)[0]
+      membershipOf(s, o) === 'join'
+        ? await sessionTo(cx, room, o)
+        : cx.deps.node.readySessions(o)[0]
     const r = os
       ? await cx.request(os, { t: 'gcosign', room, g, genesis }, cx.local.server.coOwnerMs)
       : null
@@ -571,7 +573,9 @@ export async function followTo(cx: ServerCtx, room: string, g: WireV2) {
   if (owner) {
     await cx.locked(next, async () => {
       if (await cx.db.get('events', next)) return
-      await cx.withDevice(keyId((await emitter.author(cx)).dk.pk), () => cx.take(next, next, v.wire, now))
+      await cx.withDevice(keyId((await emitter.author(cx)).dk.pk), () =>
+        cx.take(next, next, v.wire, now)
+      )
     })
     void carryOver(cx, next).catch(() => {})
   } else {

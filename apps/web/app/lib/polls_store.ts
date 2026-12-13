@@ -13,7 +13,7 @@ import type { RChatState } from './store_types'
 import type { Message, Poll, WsEvent } from './types'
 import type { Cancel } from './clock'
 import { preparePoll } from './p2p/polls'
-import {ops} from './api/gen'
+import { ops } from './api/gen'
 import { dmDelivery, dmLockOf } from './slices/e2ee'
 
 // Where a new poll goes.

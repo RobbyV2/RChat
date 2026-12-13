@@ -109,7 +109,8 @@ function IntakeFields({
         <label htmlFor={id} className="text-sm">
           Maximum followed channels
         </label>
-        <TextField width={24}
+        <TextField
+          width={24}
           id={id}
           type="number"
           min={0}
@@ -118,7 +119,9 @@ function IntakeFields({
           inputMode="numeric"
           aria-describedby={`${id}-hint`}
           aria-invalid={invalid}
-          size="sm" fill={false} named="outside"
+          size="sm"
+          fill={false}
+          named="outside"
           disabled={busy}
           value={text}
           onChange={e => {

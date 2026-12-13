@@ -91,7 +91,10 @@ export function SealJobConfirm({
             links={links ?? []}
             onBody={async (body: ReAuthBody) => {
               if (alsoOn) await turnOn()
-              await sendTo(acct, ask.call(ops.start_job, { body: { place, direction: 'seal', reauth: body } }))
+              await sendTo(
+                acct,
+                ask.call(ops.start_job, { body: { place, direction: 'seal', reauth: body } })
+              )
               onStarted()
             }}
           />
@@ -110,7 +113,8 @@ export function ServerStorage({ server }: { server: string }) {
   const place = serverPlace(server)
   const { job, refresh } = useSealJob(place)
   const state = hostedServerSeal(seal, canManage, settings)
-  const turn = (on: boolean) => sendTo(acct, ask.call(ops.update_server, { path: { name: server }, body: { seal: on } }))
+  const turn = (on: boolean) =>
+    sendTo(acct, ask.call(ops.update_server, { path: { name: server }, body: { seal: on } }))
   return (
     <StorageSettings
       state={state}

@@ -1013,7 +1013,8 @@ export function createDmsPart(
       return onTarget(
         key,
         (d, r, thread) => d.purgeCount(r, { ...req, ...(thread ? { thread } : {}) }),
-        (sv, r, ch, thread) => sv.purges.purgeCount(r, ch, { ...req, ...(thread ? { thread } : {}) }),
+        (sv, r, ch, thread) =>
+          sv.purges.purgeCount(r, ch, { ...req, ...(thread ? { thread } : {}) }),
         true
       )
     },
@@ -1133,7 +1134,8 @@ export function createDmsPart(
     typing(room: string, on: boolean) {
       if (!p2pHost.typingOn()) return
       const t = targetOf(room)
-      if (t.kind === 'server') state.servers?.messages.typing(t.room, t.ch, on, t.thread ?? undefined)
+      if (t.kind === 'server')
+        state.servers?.messages.typing(t.room, t.ch, on, t.thread ?? undefined)
       else state.dms?.typing(t.room, on, t.thread)
     },
   }

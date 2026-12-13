@@ -62,7 +62,10 @@ function ReportItem({ row }: { row: ReportRow }) {
 // an encrypted message's reveal, and its status.
 export function ReportPage({ id }: { id: string }) {
   const rev = useStore(s => s.reportsRev[''] ?? 0)
-  const [load, source] = useAccountSource(() => ask.call(ops.get_report, { path: { id: Number(id) } }), [id])
+  const [load, source] = useAccountSource(
+    () => ask.call(ops.get_report, { path: { id: Number(id) } }),
+    [id]
+  )
   useRefreshWhen(source, rev)
   return (
     <Loaded load={load} what="the report">

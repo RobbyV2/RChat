@@ -54,7 +54,8 @@ const hosted = (place: HostedServer): OnboardingAt => {
   const { account, server } = place
   const { store } = account
   const api = {
-    serverOnboarding: (name: string) => sendTo(account, ask.call(ops.get_onboarding, { path: { name } })),
+    serverOnboarding: (name: string) =>
+      sendTo(account, ask.call(ops.get_onboarding, { path: { name } })),
     saveServerOnboarding: (name: string, config: import('../api/gen').OnboardingConfig) =>
       sendTo(account, ask.call(ops.put_onboarding, { path: { name }, body: config })),
     askToAgreeAgain: (name: string, hold: boolean) =>
@@ -63,13 +64,17 @@ const hosted = (place: HostedServer): OnboardingAt => {
       sendTo(account, ask.call(ops.agree_rules, { path: { name }, body: { version } })),
     answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>
       sendTo(account, ask.call(ops.put_answers, { path: { name }, body: { answers } })),
-    checkServerOnboarding: (name: string) => sendTo(account, ask.call(ops.check_onboarding, { path: { name } })),
+    checkServerOnboarding: (name: string) =>
+      sendTo(account, ask.call(ops.check_onboarding, { path: { name } })),
     waitingMembers: (name: string, cursor?: string) =>
       sendTo(account, ask.call(ops.list_waiting, { path: { name }, query: { cursor } })),
     letIn: (name: string, username: string, anyway: boolean) =>
       sendTo(account, ask.call(ops.admit, { path: { name, username }, body: { anyway } })),
     sendToWaitingRoom: (name: string, username: string, reason?: string) =>
-      sendTo(account, ask.call(ops.hold, { path: { name, username }, body: reason ? { reason } : {} })),
+      sendTo(
+        account,
+        ask.call(ops.hold, { path: { name, username }, body: reason ? { reason } : {} })
+      ),
   }
   const detail = () => store.getState().servers[server]
   return {

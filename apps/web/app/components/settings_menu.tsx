@@ -636,7 +636,8 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
               onChange={e => edit(setCurrent)(e.target.value)}
               autoComplete="current-password"
               placeholder="Current password"
-              label="Current password" labelShown={false}
+              label="Current password"
+              labelShown={false}
             />
           </SecretField>
         )}
@@ -654,7 +655,8 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
             onChange={e => edit(setNext)(e.target.value)}
             autoComplete="new-password"
             placeholder="New password"
-            label="New password" labelShown={false}
+            label="New password"
+            labelShown={false}
           />
           <TextField
             type="password"
@@ -662,7 +664,8 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
             onChange={e => edit(setConfirm)(e.target.value)}
             autoComplete="new-password"
             placeholder="Confirm new password"
-            label="Confirm new password" labelShown={false}
+            label="Confirm new password"
+            labelShown={false}
           />
         </SecretField>
         <Stack gap="md">

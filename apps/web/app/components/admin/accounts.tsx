@@ -293,16 +293,22 @@ export function CreateAccountDialog() {
           e.preventDefault()
           setTried(true)
           if (wrong || busy) return
-          void runAction(() => sendTo(account, ask.call(ops.admin_create_account, { body: accountRequest(form) }))
-            .then(created => {
-              setMade({
-                username: created.user.username,
-                issued: { temp_password: created.temp_password, expires_at: created.expires_at },
-                servers: created.servers,
-              })
-              changed()
-              void loadAdminOverview()
-            }), { guard: inSession })
+          void runAction(
+            () =>
+              sendTo(
+                account,
+                ask.call(ops.admin_create_account, { body: accountRequest(form) })
+              ).then(created => {
+                setMade({
+                  username: created.user.username,
+                  issued: { temp_password: created.temp_password, expires_at: created.expires_at },
+                  servers: created.servers,
+                })
+                changed()
+                void loadAdminOverview()
+              }),
+            { guard: inSession }
+          )
         }}
       >
         {!passwords && (
@@ -398,12 +404,17 @@ export function TempPasswordDialog({ username }: { username: string }) {
             size="md"
             disabled={busy}
             onClick={() => {
-              void runAction(() => sendTo(account, ask.call(ops.admin_temp_password, { path: { username } }))
-                .then(made => {
-                  setIssued(made)
-                  changed()
-                  void loadAdminOverview()
-                }), { guard: inSession })
+              void runAction(
+                () =>
+                  sendTo(account, ask.call(ops.admin_temp_password, { path: { username } })).then(
+                    made => {
+                      setIssued(made)
+                      changed()
+                      void loadAdminOverview()
+                    }
+                  ),
+                { guard: inSession }
+              )
             }}
           >
             New password
@@ -434,12 +445,18 @@ export function AddToServerDialog({ username }: { username: string }) {
         onSubmit={e => {
           e.preventDefault()
           if (!entry || busy) return
-          void runAction(() => sendTo(account, ask.call(ops.admin_add_to_server, { path: { username }, body: entry }))
-            .then(() => {
-              changed()
-              showToast('Added to the server')
-              closeDialog()
-            }), { guard: inSession })
+          void runAction(
+            () =>
+              sendTo(
+                account,
+                ask.call(ops.admin_add_to_server, { path: { username }, body: entry })
+              ).then(() => {
+                changed()
+                showToast('Added to the server')
+                closeDialog()
+              }),
+            { guard: inSession }
+          )
         }}
       >
         <p className="text-sm text-on-surface-variant">

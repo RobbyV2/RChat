@@ -156,7 +156,8 @@ export function SystemMessagesSection({ place }: { place: SystemPlace }) {
         <label htmlFor={selectId} className="text-sm text-on-surface">
           {SYSTEM_CHANNEL_LABEL}
         </label>
-        <Select maxWidth={80}
+        <Select
+          maxWidth={80}
           id={selectId}
           value={settings.channel}
           disabled={locked}

@@ -204,7 +204,9 @@ describe('limits that reach their readers', () => {
     for (let i = 0; i < 3; i++) ids.push(await a.servers.messages.send(room, { ch, body: `m${i}` }))
     await a.servers.messages.pin(room, ids[0], true)
     await a.servers.messages.pin(room, ids[1], true)
-    expect(await failure(a.servers.messages.pin(room, ids[2], true))).toBe('You can pin up to 2 messages')
+    expect(await failure(a.servers.messages.pin(room, ids[2], true))).toBe(
+      'You can pin up to 2 messages'
+    )
   }, 60_000)
 
   test('an invite counts at most `display.codeTtl` past its own time where it is redeemed', async () => {

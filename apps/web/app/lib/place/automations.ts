@@ -70,7 +70,8 @@ const hosted = (place: HostedServer): AutomationsAt => {
   const { account, server } = place
   const { store } = account
   const api = {
-    automations: (name: string) => sendTo(account, ask.call(ops.list_automations, { path: { name } })),
+    automations: (name: string) =>
+      sendTo(account, ask.call(ops.list_automations, { path: { name } })),
     createAutomation: (name: string, body: Record<string, unknown>) =>
       sendTo(account, ask.call(ops.create_automation, { path: { name }, body: { body } })),
     updateAutomation: (
@@ -78,7 +79,8 @@ const hosted = (place: HostedServer): AutomationsAt => {
       id: number,
       change: { enabled?: boolean; body?: Record<string, unknown> }
     ) => sendTo(account, ask.call(ops.update_automation, { path: { name, id }, body: change })),
-    deleteAutomation: (name: string, id: number) => sendTo(account, ask.call(ops.delete_automation, { path: { name, id } })),
+    deleteAutomation: (name: string, id: number) =>
+      sendTo(account, ask.call(ops.delete_automation, { path: { name, id } })),
     takeOverAutomation: (name: string, id: number) =>
       sendTo(account, ask.call(ops.take_over_automation, { path: { name, id } })),
     pauseAutomations: (name: string, paused: boolean) =>
@@ -87,7 +89,8 @@ const hosted = (place: HostedServer): AutomationsAt => {
       sendTo(account, ask.call(ops.list_runs, { path: { name, id }, query: {} })),
     tryAutomation: (name: string, body: Record<string, unknown>, event: Record<string, unknown>) =>
       sendTo(account, ask.call(ops.try_automation, { path: { name }, body: { body, event } })),
-    setRoleMemory: (name: string, on: boolean) => sendTo(account, ask.call(ops.set_role_memory, { path: { name }, body: { on } })),
+    setRoleMemory: (name: string, on: boolean) =>
+      sendTo(account, ask.call(ops.set_role_memory, { path: { name }, body: { on } })),
     postRolePanel: (name: string, id: number) =>
       sendTo(account, operation(ops.post_role_panel, { path: { name, id } })),
   }

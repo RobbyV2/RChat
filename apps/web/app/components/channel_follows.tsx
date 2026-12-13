@@ -212,7 +212,8 @@ function Add({ r, f, close }: { r: Req; f: Following; close: () => void }) {
           <label className="block">
             Server
             <Select
-              label="Server" labelShown={false}
+              label="Server"
+              labelShown={false}
               value={server}
               onChange={e => {
                 setServer(e.target.value)
@@ -235,7 +236,8 @@ function Add({ r, f, close }: { r: Req; f: Following; close: () => void }) {
           <label className="block">
             Channel
             <Select
-              label="Channel" labelShown={false}
+              label="Channel"
+              labelShown={false}
               value={ch}
               disabled={!selected}
               onChange={e => setCh(e.target.value)}

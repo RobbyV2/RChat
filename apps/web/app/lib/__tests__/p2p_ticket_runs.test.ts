@@ -33,7 +33,11 @@ describe('tickets on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c]) await joinWithCode(clock, a, room, m)
-    const helpers = await a.servers.roles.createRole(room, { name: 'Helpers', color: null, bits: 0 })
+    const helpers = await a.servers.roles.createRole(room, {
+      name: 'Helpers',
+      color: null,
+      bits: 0,
+    })
     const support = await a.servers.categories.createCategory(room, 'Support')
     const ch = general(a, room)
     const automations = p2pAutomations(a.servers, room)
@@ -121,17 +125,20 @@ describe('tickets on the net', () => {
     expect(canView(facts, c.node.ik, ticket)).toBe(true)
     expect(canView(facts, b.node.ik, ticket)).toBe(false)
     const sees = (m: Member) => canView(chanFactsOf(a.servers.sumOf(room)), m.node.ik, ticket)
-    const listed = async () => (await a.servers.tickets.roomTickets(room)).map(t => [t.number, t.status])
+    const listed = async () =>
+      (await a.servers.tickets.roomTickets(room)).map(t => [t.number, t.status])
     expect(await listed()).toEqual([[1, 'open']])
 
     await a.servers.tickets.ticketDo(room, ticket, { kind: 'add', who: b.node.ik })
     await pump(clock, async () => sees(b), 'Bob is added', 1_000)
     await a.servers.tickets.ticketDo(room, ticket, { kind: 'remove', who: b.node.ik })
     await pump(clock, async () => !sees(b), 'and removed', 1_000)
-    const refused = await a.servers.tickets.ticketDo(room, ticket, { kind: 'remove', who: c.node.ik }).then(
-      () => '',
-      (e: unknown) => String(e)
-    )
+    const refused = await a.servers.tickets
+      .ticketDo(room, ticket, { kind: 'remove', who: c.node.ik })
+      .then(
+        () => '',
+        (e: unknown) => String(e)
+      )
     expect(refused).toContain("That is the ticket's opener")
     await a.servers.tickets.ticketDo(room, ticket, { kind: 'close' })
     await pump(clock, async () => !sees(c), 'closing shuts the opener out', 1_000)

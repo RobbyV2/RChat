@@ -52,7 +52,11 @@ export const hostedPoll = (account: AccountSession, m: Message): PollOps => {
     add: (text, emoji) => store.getState().addPollOption(m.id, text, emoji),
     setOpen: open =>
       ok(open ? store.getState().reopenPoll(m.id) : store.getState().closePoll(m.id)),
-    voters: (option, cursor) => sendTo(account, ask.call(ops.list_voters, { path: { id: m.id }, query: { limit: 50, option, cursor } })),
+    voters: (option, cursor) =>
+      sendTo(
+        account,
+        ask.call(ops.list_voters, { path: { id: m.id }, query: { limit: 50, option, cursor } })
+      ),
   }
 }
 

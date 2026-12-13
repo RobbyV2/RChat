@@ -57,10 +57,12 @@ test('inbox watermarks and delayed responses belong to their requesting session'
   const bound = (pings: number) => ({ pings, groups: 0, friends: 0 })
   const pending = Promise.withResolvers<InboxPage>()
   const marked: InboxUntil[] = []
-  answerOp(b.api, ops.read_all, a => (async until => {
-    marked.push(until)
-    return { ok: true }
-  })(a.body.until))
+  answerOp(b.api, ops.read_all, a =>
+    (async until => {
+      marked.push(until)
+      return { ok: true }
+    })(a.body.until)
+  )
   a.api.inbox = () => pending.promise
   b.api.inbox = async () => ({ items: [], next: null, until: bound(2) })
   const late = a.inbox.instanceInbox.load(view, null)

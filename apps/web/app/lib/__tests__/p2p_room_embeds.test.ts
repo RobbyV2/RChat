@@ -33,7 +33,8 @@ describe('embeds in a P2P room', () => {
     await pump(
       clock,
       async () =>
-        b.servers.views.view(room)?.channels.find(c => c.id === ch)?.features?.custom_embeds === false,
+        b.servers.views.view(room)?.channels.find(c => c.id === ch)?.features?.custom_embeds ===
+        false,
       'channel settings arrive'
     )
     const refuse = (action: Promise<unknown>) =>
@@ -44,9 +45,9 @@ describe('embeds in a P2P room', () => {
     expect(await refuse(b.servers.messages.send(room, { ch, body: 'new card', emb: [card] }))).toBe(
       'Custom embeds are turned off in this channel.'
     )
-    expect(await refuse(b.servers.messages.edit(room, id, 'add card', undefined, [{ title: 'New' }]))).toBe(
-      'Custom embeds are turned off in this channel.'
-    )
+    expect(
+      await refuse(b.servers.messages.edit(room, id, 'add card', undefined, [{ title: 'New' }]))
+    ).toBe('Custom embeds are turned off in this channel.')
     await b.servers.messages.edit(room, id, 'updated text')
     const message = async (p: typeof a) =>
       (await p.servers.loadChannel(room, ch)).messages.find(m => m.id === id)
@@ -55,9 +56,9 @@ describe('embeds in a P2P room', () => {
     stopMember(a)
     const again = await restart(hub, a, clock)
     expect((await message(again))?.emb).toEqual([card])
-    expect(again.servers.views.view(room)?.channels.find(c => c.id === ch)?.features?.custom_embeds).toBe(
-      false
-    )
+    expect(
+      again.servers.views.view(room)?.channels.find(c => c.id === ch)?.features?.custom_embeds
+    ).toBe(false)
   })
   test('the author restores a moderator-hidden link after both devices reopen the room', async () => {
     const hub = new Hub()

@@ -205,11 +205,13 @@ function hostedSource() {
   let currentMessage = msgAt
   const calls: string[] = []
   const place = { channel_id: null, dm_id: 8, thread_root_id: null, server: null, shown: null }
-  answerOp(account.api, ops.message_lookup, a => (async id => {
-    expect(id).toBe(msgAt.id)
-    calls.push('locate')
-    return place
-  })(a.path.id))
+  answerOp(account.api, ops.message_lookup, a =>
+    (async id => {
+      expect(id).toBe(msgAt.id)
+      calls.push('locate')
+      return place
+    })(a.path.id)
+  )
   account.api.dmMessages = async (id, page) => {
     expect(id).toBe(8)
     expect(page).toEqual({ around: 64, limit: 1 })

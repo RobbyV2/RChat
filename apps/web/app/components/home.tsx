@@ -75,7 +75,16 @@ import { RowTyping } from './typing_indicator'
 import { ServerGlyph } from './server_rail'
 import StatusClock from './status_clock'
 import { UserAvatar } from './user_avatar'
-import { Button, IconButton, ListRow, Chip, LinkButton, CardButton, MediaButton, TextField } from './controls'
+import {
+  Button,
+  IconButton,
+  ListRow,
+  Chip,
+  LinkButton,
+  CardButton,
+  MediaButton,
+  TextField,
+} from './controls'
 import { Masked } from './ui'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Grid } from './layout'
@@ -480,7 +489,8 @@ function QuickActions({
         >
           <TextField
             autoFocus
-            label="Username" labelShown={false}
+            label="Username"
+            labelShown={false}
             value={name}
             onChange={e => {
               setName(e.target.value)

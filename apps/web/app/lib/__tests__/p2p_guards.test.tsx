@@ -294,7 +294,10 @@ describe('guards on the net', () => {
       'Alice and Bob see each other and the guard',
       1_000
     )
-    const id = await c.servers.messages.send(room, { ch: general(c, room), body: 'free nitro inside' })
+    const id = await c.servers.messages.send(room, {
+      ch: general(c, room),
+      body: 'free nitro inside',
+    })
     const gone = async (m: Member) => {
       const r = await m.servers.loadChannel(room, general(m, room))
       return !r.messages.some(x => x.id === id)

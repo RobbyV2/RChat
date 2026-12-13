@@ -552,7 +552,9 @@ describe('storage', () => {
     const sent = ['m0', 'm1', 'm2', 'm3', 'm4']
     const ids: string[] = []
     for (const body of sent) ids.push(await a.servers.messages.send(room, { ch, body }))
-    expect(await failure(a.servers.messages.send(room, { ch, body: 'one too many' }))).not.toBe('ok')
+    expect(await failure(a.servers.messages.send(room, { ch, body: 'one too many' }))).not.toBe(
+      'ok'
+    )
     expect(await bodies(a, room, ch)).toEqual(sent)
     expect((await a.store.db.getAll('events')).some(r => r.purged)).toBe(false)
     const b = await makeMember(hub, 'Bob', clock)
@@ -613,7 +615,10 @@ describe('storage', () => {
     await emit(a)(room, 'add', () => ({ to: keyId(newKeyPair().pk) }))
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
-    await a.servers.messages.send(room, { ch: general(a, room), body: 'a body the evaluator never reads' })
+    await a.servers.messages.send(room, {
+      ch: general(a, room),
+      body: 'a body the evaluator never reads',
+    })
     await clock.advance(5_000)
     // The cache is kept apart from the room record (which every stored event rewrites).
     const cache = (await a.store.meta<ServerCache>(cacheKey(room)))!
@@ -775,7 +780,9 @@ describe('our own events (wire checks)', () => {
       mime: 'image/png',
     }))
     const n = (await a.store.db.getAll('events')).length
-    expect(await failure(a.servers.messages.send(room, { ch, body, att: named }))).toBe(TOO_BIG_TEXT)
+    expect(await failure(a.servers.messages.send(room, { ch, body, att: named }))).toBe(
+      TOO_BIG_TEXT
+    )
     expect((await a.store.db.getAll('events')).length).toBe(n)
   }, 60_000)
 })
@@ -938,7 +945,9 @@ describe('rules versions', () => {
       RULES_VERSION
     )
     expect(await deliver(capped, room, one.wire as unknown as Wire, clock.now())).toBe('full')
-    expect(await failure(a.servers.messages.send(room, { ch: 'AAAAAAAAAAA', body: 'x' }))).toBe(UPDATE_TEXT)
+    expect(await failure(a.servers.messages.send(room, { ch: 'AAAAAAAAAAA', body: 'x' }))).toBe(
+      UPDATE_TEXT
+    )
   }, 60_000)
 
   test('a server made under test rules this build does not run is read-only and can be removed', async () => {
@@ -1008,7 +1017,8 @@ describe('invite codes', () => {
       await pump(
         clock,
         () =>
-          a.servers.views.view(room)?.members.some(m => m.ik === x.node.ik && m.m === 'join') === true,
+          a.servers.views.view(room)?.members.some(m => m.ik === x.node.ik && m.m === 'join') ===
+          true,
         `alice sees student ${i}`,
         1_000
       )

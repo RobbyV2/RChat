@@ -113,8 +113,8 @@ const room3 = async () => {
   await pump(
     clock,
     () =>
-      !!b.servers
-        .views.view(room)
+      !!b.servers.views
+        .view(room)
         ?.members.find(m => m.ik === b.node.ik)
         ?.roles?.includes(mod),
     'Bob is a moderator'
@@ -256,8 +256,8 @@ test('a purge signed after its signer lost the permission deletes nothing; an ea
   await pump(
     clock,
     () =>
-      !b.servers
-        .views.view(room)
+      !b.servers.views
+        .view(room)
         ?.members.find(m => m.ik === b.node.ik)
         ?.roles?.includes(mod),
     'Bob is demoted'

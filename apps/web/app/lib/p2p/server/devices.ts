@@ -52,7 +52,8 @@ const ended = (cx: ServerCtx, room: string, r: Reapply) => {
 export async function reapplyOf(cx: ServerCtx, room: string) {
   const prev = cx.rooms.get(room)?.prev
   const rt = cx.ensureRt(room)
-  const up = prev && cx.rooms.has(prev) ? (rt.upgrade ?? (await transfer.upgradeOf(cx, prev, room))) : null
+  const up =
+    prev && cx.rooms.has(prev) ? (rt.upgrade ?? (await transfer.upgradeOf(cx, prev, room))) : null
   if (up) xferPart(rt).upgrade = up
   const list = await cx.host.reapply(
     room,

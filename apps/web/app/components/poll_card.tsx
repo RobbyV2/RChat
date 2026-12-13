@@ -413,7 +413,8 @@ function AddOption({ add, onDone }: { add: PollOps['add']; onDone: () => void })
             if (e.key === 'Escape') onDone()
           }}
           placeholder="New option"
-          label="New option" labelShown={false}
+          label="New option"
+          labelShown={false}
         />
         <Button onClick={() => void submit()} disabled={!text.trim() || busy}>
           Add

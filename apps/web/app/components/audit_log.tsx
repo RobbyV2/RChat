@@ -24,7 +24,6 @@ import { time } from '../lib/platform/time'
 const TEXT_DEBOUNCE = 300
 const SUGGESTIONS = 5
 
-
 export default function AuditLogDialog() {
   const dialog = useStore(s => s.activeDialog)
   return dialog?.kind === 'audit_log' ? <AuditLog server={dialog.server} /> : null
@@ -76,11 +75,13 @@ export function AuditFilterBar({
     <Grid cols={2} gap="sm">
       <label className="col-span-2 sm:col-span-1">
         <span className="sr-only">Action type</span>
-        <Select surface="high"
+        <Select
+          surface="high"
           value={value.group}
           onChange={e => set({ group: e.target.value as AuditGroup | '' })}
           title="Action type"
-          fill named="outside"
+          fill
+          named="outside"
         >
           <option value="">All actions</option>
           {AUDIT_GROUPS.map(g => (
@@ -92,13 +93,15 @@ export function AuditFilterBar({
       </label>
       <ActorField server={server} value={value.actor} onChange={actor => set({ actor })} />
       {automations}
-      <TextField place="col-span-2"
+      <TextField
+        place="col-span-2"
         type="search"
         value={targetText}
         onChange={e => setTargetText(e.target.value)}
         placeholder="Target name"
         title="Only entries whose target name contains this"
-        label="Target name" labelShown={false}
+        label="Target name"
+        labelShown={false}
       />
       <label className="min-w-0 text-xs text-on-surface-variant">
         <Row as="span" gap="sm">

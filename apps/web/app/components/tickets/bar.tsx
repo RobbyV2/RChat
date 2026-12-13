@@ -57,7 +57,8 @@ function AskDialog({
             if (enterKey(e)) go()
           }}
           placeholder={a.optional ? `${a.field} (optional)` : a.field}
-          label={notAName(a.field)} labelShown={false}
+          label={notAName(a.field)}
+          labelShown={false}
         />
         <DialogActions onCancel={onClose} size="md">
           <Button variant="filled" size="md" onClick={go} disabled={!ready}>
@@ -102,8 +103,7 @@ export function TicketControls({
   const { busy, error, run: runAction } = useAction()
   const t = here.ticket
   const run: Run = go => {
-    void runAction(() => go()
-      .then(refresh))
+    void runAction(() => go().then(refresh))
   }
   const acts = actsOf(at, here, setAsking, run)
   const answer = (text: string) => {

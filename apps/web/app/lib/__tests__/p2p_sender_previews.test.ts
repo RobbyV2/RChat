@@ -235,7 +235,11 @@ describe('previews in a P2P room', () => {
     await pump(clock, async () => !(await read(b, id))?.prev, 'the author lost Embed links')
     expect((await read(a, id))?.prev).toBeUndefined()
     expect((await read(a, id))?.body).toBe('https://a.example/')
-    const plain = await b.servers.messages.send(room, { ch, body: 'https://a.example/ again', prev })
+    const plain = await b.servers.messages.send(room, {
+      ch,
+      body: 'https://a.example/ again',
+      prev,
+    })
     await pump(clock, async () => !!(await read(a, plain)), 'second message')
     expect((await read(a, plain))?.prev).toBeUndefined()
   })

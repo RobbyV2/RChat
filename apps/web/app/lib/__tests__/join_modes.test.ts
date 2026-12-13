@@ -158,8 +158,12 @@ describe('joining a room with its link', () => {
           await a.servers.emitter.setJoinMode(room, 'password', 'open sesame')
           const link = a.servers.codes.linkText(room)
           for (let i = 0; i < 5; i++)
-            expect(await refusal(c.servers.codes.joinByLink(link, `guess ${i}!`))).toBe(REDEEM_TEXT.wrong)
-          expect(await refusal(c.servers.codes.joinByLink(link, 'open sesame'))).toBe(REDEEM_TEXT.busy)
+            expect(await refusal(c.servers.codes.joinByLink(link, `guess ${i}!`))).toBe(
+              REDEEM_TEXT.wrong
+            )
+          expect(await refusal(c.servers.codes.joinByLink(link, 'open sesame'))).toBe(
+            REDEEM_TEXT.busy
+          )
           await clock.advance(16 * 60_000)
           expect(await refusal(c.servers.codes.joinByLink(link, 'open sesame'))).toBeNull()
         }

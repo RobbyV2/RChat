@@ -139,7 +139,8 @@ const world = async () => {
   const ch = (await owner.servers.addChannel(room, 'Stage', { kind: 'voice' })) as string
   await pump(
     clock,
-    () => [ann, bridge.parts].every(m => m.servers.views.view(room)?.channels.some(c => c.id === ch)),
+    () =>
+      [ann, bridge.parts].every(m => m.servers.views.view(room)?.channels.some(c => c.id === ch)),
     'everyone holds the voice channel'
   )
   const media = new Map<Member, FakeMedia>()

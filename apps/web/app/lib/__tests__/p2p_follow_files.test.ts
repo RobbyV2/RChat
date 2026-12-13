@@ -60,7 +60,11 @@ test('a reader of the receiving room downloads a copied file that an outsider ca
     const id = await b.servers.subscriptions.followChannel(src, sch, dst, ch)
     const f = await fileOf(7, 2 * 1024 * 1024 + 3, 'tides.bin', 'application/octet-stream')
     await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed)
-    const original = await a.servers.messages.send(src, { ch: sch, body: 'Tide tables', att: [f.att] })
+    const original = await a.servers.messages.send(src, {
+      ch: sch,
+      body: 'Tide tables',
+      att: [f.att],
+    })
     await a.servers.messages.publish(src, original, true)
     const copy = async () =>
       (await reader.servers.loadChannel(dst, ch)).messages.find(m => m.follow?.id === id)

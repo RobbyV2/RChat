@@ -191,7 +191,9 @@ const hostedAt = (ctx: ActionCtx): MessageAt | null => {
             channel: String(m.channel_id ?? m.dm_id),
           })
       : null,
-    pauseGuest: guest ? () => void sendTo(acct, ask.call(ops.pause,{path:{id:m.id}})).catch(failed) : null,
+    pauseGuest: guest
+      ? () => void sendTo(acct, ask.call(ops.pause, { path: { id: m.id } })).catch(failed)
+      : null,
     poll: {
       voters:
         (sealedNow ? votersShown(sealedNow) : m.kind === 'poll' && votersShown(m.poll)) &&

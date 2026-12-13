@@ -307,7 +307,8 @@ describe('search index', () => {
 
   test('moving to a new browser twice counts the rebuilt index once', async () => {
     const { clock, hub, a, room, ch } = await solo()
-    for (let i = 0; i < 20; i++) await a.servers.messages.send(room, { ch, body: `move words ${i} here` })
+    for (let i = 0; i < 20; i++)
+      await a.servers.messages.send(room, { ch, body: `move words ${i} here` })
     // Room bytes, the servers' total, and what events and rows really take, in one snapshot.
     const real = async (m: Member) => {
       const tx = m.store.db.transaction(['events', 'search', 'rooms', 'meta'])
@@ -436,14 +437,14 @@ describe('threads', () => {
     expect(hit).toMatchObject({ room, ch, thread: root })
     // Threads start only on top-level messages of the same channel.
     const reply = t.messages[0].id
-    expect(await failure(b.servers.messages.send(room, { ch, body: 'nested', thread: reply }))).toBe(
-      THREAD_ROOT_TEXT
-    )
+    expect(
+      await failure(b.servers.messages.send(room, { ch, body: 'nested', thread: reply }))
+    ).toBe(THREAD_ROOT_TEXT)
     await a.servers.addChannel(room, 'other')
     const other = a.servers.views.view(room)!.channels.find(c => c.name === 'other')!.id
-    expect(await failure(a.servers.messages.send(room, { ch: other, body: 'x', thread: root }))).toBe(
-      THREAD_ROOT_TEXT
-    )
+    expect(
+      await failure(a.servers.messages.send(room, { ch: other, body: 'x', thread: root }))
+    ).toBe(THREAD_ROOT_TEXT)
     // A deleted reply comes off the count.
     await b.servers.messages.redact(room, reply)
     await pump(
@@ -477,7 +478,9 @@ describe('threads', () => {
     const newest = [...list].sort((x, y) => (x.last < y.last ? 1 : -1))
     expect(newest[0].root.id).toBe(second)
     expect(newest[0].last).toBe((await a.store.event(last))!.sortKey)
-    expect((await a.servers.views.listThreads(room, other)).map(t => t.root.id)).toEqual([elsewhere])
+    expect((await a.servers.views.listThreads(room, other)).map(t => t.root.id)).toEqual([
+      elsewhere,
+    ])
   }, 90_000)
 
   test('a reply naming a root that is missing, elsewhere or itself a reply shows in its channel', async () => {
@@ -545,9 +548,9 @@ describe('threads', () => {
     const c = a.servers.views.view(room)!.chans[ch]
     expect(c).toMatchObject({ unread: 2, pings: 0 })
     expect(c.threads).toBeUndefined()
-    expect(await failure(a.servers.messages.pin(room, main.find(m => m.body === 'nested')!.id, true))).toBe(
-      'ok'
-    )
+    expect(
+      await failure(a.servers.messages.pin(room, main.find(m => m.body === 'nested')!.id, true))
+    ).toBe('ok')
   }, 90_000)
 
   test('a root whose body was evicted keeps its reply count and "View thread"', async () => {
@@ -670,7 +673,9 @@ describe('thread pings that stop counting', () => {
     ]
     const replies: string[] = []
     for (const [i, r] of roots.entries())
-      replies.push(await b.servers.messages.send(room, { ch, body: `@Alice reply ${i}`, thread: r }))
+      replies.push(
+        await b.servers.messages.send(room, { ch, body: `@Alice reply ${i}`, thread: r })
+      )
     await pump(
       clock,
       () => Object.keys(a.servers.views.view(room)!.chans[ch]?.threads ?? {}).length === 3,
@@ -730,7 +735,10 @@ describe('reading a channel again', () => {
     await b.servers.messages.send(room, { ch, body: '@Alice again', thread: root })
     await pump(clock, () => a.servers.views.view(room)!.chans[ch]?.threads?.[root] === 1, 'again')
     expect(await a.servers.readChannel(room, ch, [], {})).toEqual([])
-    expect(a.servers.views.view(room)!.chans[ch]).toMatchObject({ pings: 1, threads: { [root]: 1 } })
+    expect(a.servers.views.view(room)!.chans[ch]).toMatchObject({
+      pings: 1,
+      threads: { [root]: 1 },
+    })
     // Unread messages always read; with nothing left there is nothing to do.
     expect(channelReadSkips({ unread: 1, pings: 0 }, 5, undefined)).toBe(false)
     expect(channelReadSkips({ unread: 0, pings: 0 }, 5, undefined)).toBe(true)
@@ -755,7 +763,10 @@ describe('the ping log with thread pings', () => {
       ].sort()
     )
     expect(await log.mark([one])).toBe(1)
-    expect(a.servers.views.view(room)!.chans[ch]).toMatchObject({ pings: 1, threads: { [root]: 1 } })
+    expect(a.servers.views.view(room)!.chans[ch]).toMatchObject({
+      pings: 1,
+      threads: { [root]: 1 },
+    })
     await log.seen([two])
     expect(await log.threadPings(room, ch)).toEqual([])
     expect(a.servers.views.view(room)!.chans[ch]).toMatchObject({ pings: 1 })

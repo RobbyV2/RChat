@@ -105,8 +105,8 @@ test('both devices apply a signed intake change before signing their next messag
     await joinWithCode(clock, a, room, b)
     const ch = a.servers.views.view(room)!.channels[0].id
     const early = await b.servers.messages.send(room, { ch, body: 'earlier' })
-    const denied = await b.servers
-      .emitter.setChannelIntake(room, ch, { members: false })
+    const denied = await b.servers.emitter
+      .setChannelIntake(room, ch, { members: false })
       .catch((error: unknown) => error)
     expect(denied instanceof Error).toBe(true)
     await a.servers.emitter.setChannelIntake(room, ch, { members: false, max: 3 })
@@ -114,8 +114,8 @@ test('both devices apply a signed intake change before signing their next messag
       b.servers.views.view(room)?.channels.find(c => c.id === ch)?.memberPosts === false
     await pump(clock, closed, 'member sees the posting settings')
     for (const side of [a, b]) {
-      const refusal = await side.servers
-        .messages.send(room, { ch, body: 'refused' })
+      const refusal = await side.servers.messages
+        .send(room, { ch, body: 'refused' })
         .catch((error: unknown) => error)
       expect(refusal instanceof Refused).toBe(true)
       expect((refusal as Refused).refusal.reason?.control).toBe('member_posts')

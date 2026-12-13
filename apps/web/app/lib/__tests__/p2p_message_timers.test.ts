@@ -115,7 +115,9 @@ describe('message timers', () => {
       'Bob has both rules'
     )
     await expect(b.servers.roles.editRole(room, crew, { disappear_seconds: 0 })).rejects.toThrow()
-    await expect(b.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })).rejects.toThrow()
+    await expect(
+      b.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })
+    ).rejects.toThrow()
     const other = await a.servers.messages.send(room, { ch, body: '@Readers' })
     expect((await a.store.event(other))?.disappearAt).toBeUndefined()
     const live = new Set<string>()

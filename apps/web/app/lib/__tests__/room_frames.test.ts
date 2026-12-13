@@ -241,14 +241,18 @@ describe('frames between devices', () => {
     expect(await refusal(a.servers.frames.saveFrame(room, null, { ...change, ch: voice }))).toBe(
       'Choose a channel of the right kind'
     )
-    expect(await refusal(a.servers.frames.saveFrame(room, null, { ...change, mode: 'voice' }))).toBe(
-      'Choose a channel of the right kind'
-    )
     expect(
-      await refusal(a.servers.frames.saveFrame(room, null, { ...change, mode: 'read_link', origins: [] }))
+      await refusal(a.servers.frames.saveFrame(room, null, { ...change, mode: 'voice' }))
+    ).toBe('Choose a channel of the right kind')
+    expect(
+      await refusal(
+        a.servers.frames.saveFrame(room, null, { ...change, mode: 'read_link', origins: [] })
+      )
     ).toBe('Set at least one allowed origin for this widget')
     expect(
-      await refusal(a.servers.frames.saveFrame(room, null, { ...change, origins: ['site.example'] }))
+      await refusal(
+        a.servers.frames.saveFrame(room, null, { ...change, origins: ['site.example'] })
+      )
     ).not.toBeNull()
 
     const id = await a.servers.frames.saveFrame(room, null, change)
@@ -401,7 +405,9 @@ describe('frames through the bridge', () => {
 
     const bob = await member('Bob')
     await joinWithCode(clock, owner, room, bob)
-    expect(await refusal(bob.servers.frames.frameLinks(room))).toBe('Needs the Manage server permission')
+    expect(await refusal(bob.servers.frames.frameLinks(room))).toBe(
+      'Needs the Manage server permission'
+    )
 
     await owner.servers.frames.saveFrame(room, pub, {
       ch,

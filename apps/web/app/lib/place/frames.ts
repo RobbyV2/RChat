@@ -128,7 +128,10 @@ const hosted = (account: AccountSession, server: string): PlaceFrames => {
       subscribe: changed => store.subscribe(changed),
     },
     page: async (cursor, signal) => {
-      const got = await sendTo(account, ask.call(ops.widget_list, { path: { name: server }, query: { cursor }, signal }))
+      const got = await sendTo(
+        account,
+        ask.call(ops.widget_list, { path: { name: server }, query: { cursor }, signal })
+      )
       return { items: got.items.map(w => hostedRow(conn.origin, w)), next: got.next }
     },
     save: async (key, c) =>

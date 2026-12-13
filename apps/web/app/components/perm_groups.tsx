@@ -32,7 +32,8 @@ export function PermGroups({
           value={q}
           onChange={e => setQ(e.target.value)}
           placeholder="Search permissions"
-          label="Search permissions" labelShown={false}
+          label="Search permissions"
+          labelShown={false}
         />
       )}
       {groups.map(g => (

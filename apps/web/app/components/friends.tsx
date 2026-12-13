@@ -268,11 +268,13 @@ function FriendList({ online, add }: { online: boolean; add?: () => void }) {
   return (
     <Stack gap="sm">
       <Surface tone="plain" radius="none" pad="sm">
-        <TextField grow={false}
+        <TextField
+          grow={false}
           value={q}
           onChange={e => setQ(e.target.value)}
           placeholder="Search friends"
-          label="Search friends" labelShown={false}
+          label="Search friends"
+          labelShown={false}
         />
       </Surface>
       <Stack gap="none">
@@ -451,7 +453,8 @@ export function AddFriendBox({
             setUnknown('')
           }}
           placeholder="Username"
-          label="Usernames to add" labelShown={false}
+          label="Usernames to add"
+          labelShown={false}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}

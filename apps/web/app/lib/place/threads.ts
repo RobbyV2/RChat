@@ -48,8 +48,16 @@ export interface Threads {
 const hosted = (account: AccountSession): Threads => {
   const { store } = account
   const lists: ThreadLists = {
-    channelThreads: (id, q, cursor) => sendTo(account, ask.call(ops.channel_threads, { path: { id }, query: { q: q.trim() || undefined, cursor } })),
-    dmThreads: (id, q, cursor) => sendTo(account, ask.call(ops.dm_threads, { path: { id }, query: { q: q.trim() || undefined, cursor } })),
+    channelThreads: (id, q, cursor) =>
+      sendTo(
+        account,
+        ask.call(ops.channel_threads, { path: { id }, query: { q: q.trim() || undefined, cursor } })
+      ),
+    dmThreads: (id, q, cursor) =>
+      sendTo(
+        account,
+        ask.call(ops.dm_threads, { path: { id }, query: { q: q.trim() || undefined, cursor } })
+      ),
   }
   const state = (initial: boolean) =>
     built(

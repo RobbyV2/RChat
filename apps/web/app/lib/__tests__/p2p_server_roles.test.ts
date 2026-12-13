@@ -1080,7 +1080,11 @@ describe('roles in the app (server.ts)', () => {
       bits: P.Kick,
     })
     await a.servers.roles.assignRole(room, b.node.ik, mod)
-    await pump(clock, () => ((b.servers.views.view(room)?.perms ?? 0) & P.Kick) !== 0, 'bob may kick')
+    await pump(
+      clock,
+      () => ((b.servers.views.view(room)?.perms ?? 0) & P.Kick) !== 0,
+      'bob may kick'
+    )
     const vb = b.servers.views.view(room)!
     expect(vb.roles.map(r => [r.name, r.color, r.holders, r.below])).toEqual([
       ['Moderator', 0x2e7d32, 1, false],
@@ -1107,7 +1111,11 @@ describe('roles in the app (server.ts)', () => {
     expect(roles[1].id).toBe(vip)
     // The owner takes the role from Bob (a removal: it carries Bob's watermark).
     await a.servers.roles.revokeRole(room, b.node.ik, mod)
-    await pump(clock, () => ((b.servers.views.view(room)?.perms ?? 0) & P.Kick) === 0, 'bob demoted')
+    await pump(
+      clock,
+      () => ((b.servers.views.view(room)?.perms ?? 0) & P.Kick) === 0,
+      'bob demoted'
+    )
     expect(b.servers.views.view(room)!.members.find(m => m.ik === b.node.ik)!.top).toBeNull()
     // Bob, without the role now, may give none.
     expect(b.servers.views.view(room)!.roles.find(r => r.id === vip)?.below).toBe(false)
@@ -1118,7 +1126,11 @@ describe('roles in the app (server.ts)', () => {
     const r = await a.servers.roles.createRole(room, { name: 'Crew', color: 0x112233, bits: 0 })
     await a.servers.roles.assignRole(room, b.node.ik, r)
     await a.servers.roles.editRole(room, r, { name: 'Staff', color: 0x445566 })
-    await pump(clock, () => b.servers.views.view(room)?.roles[0]?.name === 'Staff', 'bob sees the name')
+    await pump(
+      clock,
+      () => b.servers.views.view(room)?.roles[0]?.name === 'Staff',
+      'bob sees the name'
+    )
     expect(b.servers.views.view(room)!.roles[0].color).toBe(0x445566)
     expect(await failure(b.servers.roles.editRole(room, r, { name: 'Mine', color: null }))).toBe(
       CANT_TEXT
@@ -1126,7 +1138,9 @@ describe('roles in the app (server.ts)', () => {
     // A rename keeps the color it is given; the role keeps its holders and position.
     await a.servers.roles.editRole(room, r, { name: 'Team', color: 0x445566 })
     await pump(clock, () => b.servers.views.view(room)?.roles[0]?.name === 'Team', 'renamed again')
-    expect(b.servers.views.view(room)!.roles.map(x => [x.color, x.holders])).toEqual([[0x445566, 1]])
+    expect(b.servers.views.view(room)!.roles.map(x => [x.color, x.holders])).toEqual([
+      [0x445566, 1],
+    ])
   }, 120_000)
 
   test('a moved role changes the order; a deleted role is gone from its holders', async () => {
@@ -1226,7 +1240,13 @@ describe('transfer', () => {
         5_000,
         90_000
       )
-    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 90_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(next)?.carry === null,
+      'carried over',
+      5_000,
+      90_000
+    )
     await pump(
       clock,
       () => !!chOf(c, next, 'staff'),

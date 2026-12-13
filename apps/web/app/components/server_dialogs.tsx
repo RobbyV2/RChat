@@ -99,9 +99,15 @@ function AddServerDialog({
           const site = acting.store.getState().settings
           const listings = !guest && site.p2p && site.p2p_listings && site.server_search !== false
           const [matches, found] = await Promise.all([
-            sendTo(acting, ask.call(ops.search_servers, { query: { q: id }, signal: controller.signal })),
+            sendTo(
+              acting,
+              ask.call(ops.search_servers, { query: { q: id }, signal: controller.signal })
+            ),
             listings
-              ? sendTo(acting, ask.call(ops.search_listings, { query: { q: id }, signal: controller.signal })).catch(() => [])
+              ? sendTo(
+                  acting,
+                  ask.call(ops.search_listings, { query: { q: id }, signal: controller.signal })
+                ).catch(() => [])
               : [],
           ])
           if (valid()) {
@@ -109,7 +115,10 @@ function AddServerDialog({
             setRooms(found)
           }
         } else {
-          const result = await sendTo(acting, ask.call(ops.server_available, { path: { name: id }, signal: controller.signal }))
+          const result = await sendTo(
+            acting,
+            ask.call(ops.server_available, { path: { name: id }, signal: controller.signal })
+          )
           if (valid()) setTaken({ id, taken: !result.available })
         }
       } catch (error) {
@@ -324,7 +333,8 @@ function AddServerDialog({
                 if (enterKey(e)) void submit()
               }}
               placeholder={creating ? 'password (optional)' : 'password'}
-              label={creating ? 'Password (optional)' : 'Server password'} labelShown={false}
+              label={creating ? 'Password (optional)' : 'Server password'}
+              labelShown={false}
             />
           )}
           {joining && <p className="text-xs text-on-surface-variant">{JOIN_NOTE}</p>}

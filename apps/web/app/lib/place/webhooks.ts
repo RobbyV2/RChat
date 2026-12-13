@@ -199,7 +199,10 @@ const hosted = (account: AccountSession, server: string): PlaceWebhooks => {
       reveal(
         await sendTo(
           account,
-          ask.call(ops.create_webhook, { path: { name: server }, body: { channel_id: Number(f.channel), ...patch(f) } })
+          ask.call(ops.create_webhook, {
+            path: { name: server },
+            body: { channel_id: Number(f.channel), ...patch(f) },
+          })
         )
       )
       bump()
@@ -207,20 +210,31 @@ const hosted = (account: AccountSession, server: string): PlaceWebhooks => {
     update: async (r, f) => {
       await sendTo(
         account,
-        ask.call(ops.update_webhook, { path: { name: server, id: Number(r.key) }, body: {
-          ...patch(f),
-          channel_id: Number(f.channel ?? r.channel),
-        } })
+        ask.call(ops.update_webhook, {
+          path: { name: server, id: Number(r.key) },
+          body: {
+            ...patch(f),
+            channel_id: Number(f.channel ?? r.channel),
+          },
+        })
       )
       bump()
     },
     ownerNote: r => (takesOver(known.get(r.key)?.creator ?? null, me()) ? OWNER_NOTE : null),
     newUrl: async r => {
-      reveal(await sendTo(account, ask.call(ops.reset_token, { path: { name: server, id: Number(r.key) } })))
+      reveal(
+        await sendTo(
+          account,
+          ask.call(ops.reset_token, { path: { name: server, id: Number(r.key) } })
+        )
+      )
       bump()
     },
     remove: async r => {
-      await sendTo(account, ask.call(ops.delete_webhook, { path: { name: server, id: Number(r.key) } }))
+      await sendTo(
+        account,
+        ask.call(ops.delete_webhook, { path: { name: server, id: Number(r.key) } })
+      )
       box.forget(r.key)
       bump()
     },
@@ -365,7 +379,8 @@ const peer = (app: P2pApp, room: string): PlaceWebhooks => {
     remove: async r => {
       const own = r.mine ? (await kept().catch(() => [])).find(k => k.hook === r.key) : undefined
       refused(await p2pServer.changeHook(room, r.key, { remove: true }))
-      if (own) await sendTo(account, ask.call(ops.delete_hook, { path: { id: own.id } })).catch(() => {})
+      if (own)
+        await sendTo(account, ask.call(ops.delete_hook, { path: { id: own.id } })).catch(() => {})
       box.forget(r.key)
       bump()
     },

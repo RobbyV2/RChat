@@ -79,8 +79,16 @@ describe('member_list between devices', () => {
     const ch = 'c1'
     await a.servers.emitter.setMemberList(room, { hide: true })
     await a.servers.emitter.setMemberList(room, { channel: ch, hide: true })
-    expect(a.servers.views.view(room)?.memberList).toEqual({ hide: true, roles: null, channels: [ch] })
-    await pump(clock, () => b.servers.views.view(room)?.memberList.hide === true, 'b sees it hidden')
+    expect(a.servers.views.view(room)?.memberList).toEqual({
+      hide: true,
+      roles: null,
+      channels: [ch],
+    })
+    await pump(
+      clock,
+      () => b.servers.views.view(room)?.memberList.hide === true,
+      'b sees it hidden'
+    )
     expect(b.servers.views.view(room)?.memberList.channels).toEqual([ch])
     const refused = await b.servers.emitter.setMemberList(room, { hide: false }).then(
       () => 'ok',

@@ -134,7 +134,8 @@ describe("replacing this device's key", () => {
 
   test('a room of more than one step of events is sealed again whole', async () => {
     const { clock, a, room, ch } = await sealedRoom('Long')
-    for (let i = 0; i < 205; i += 1) await a.servers.messages.send(room, { ch, body: `needle ${i}` })
+    for (let i = 0; i < 205; i += 1)
+      await a.servers.messages.send(room, { ch, body: `needle ${i}` })
     const old = (await a.store.sealing.inUse())!
     expect(await replaceDeviceKey(a.store, LOCAL.search)).toBe(true)
     await pump(clock, async () => (await a.store.meta(REKEY_META)) === undefined, 'replaced')

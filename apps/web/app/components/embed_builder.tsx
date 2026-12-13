@@ -108,15 +108,18 @@ function FieldRows({
           <ControlTextField
             value={f.name}
             maxLength={FIELD_NAME_MAX * 2}
-            label={notAName(`Field ${i + 1} name`)} labelShown={false}
+            label={notAName(`Field ${i + 1} name`)}
+            labelShown={false}
             placeholder="Name"
             onChange={e => set(i, { name: e.target.value })}
           />
-          <TextArea resize="y"
+          <TextArea
+            resize="y"
             value={f.value}
             rows={2}
             maxLength={FIELD_VALUE_MAX * 2}
-            label={notAName(`Field ${i + 1} value`)} labelShown={false}
+            label={notAName(`Field ${i + 1} value`)}
+            labelShown={false}
             placeholder="Value"
             onChange={e => set(i, { value: e.target.value })}
           />
@@ -231,7 +234,8 @@ export function EmbedBuilderDialog({
             />
             <Stack as="label" gap="xs" htmlFor={descId}>
               <span className="text-sm text-on-surface">Description</span>
-              <TextArea resize="y"
+              <TextArea
+                resize="y"
                 id={descId}
                 value={d.description}
                 rows={4}

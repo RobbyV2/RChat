@@ -226,7 +226,9 @@ export function SearchView({
           value={value}
           max={max}
           onChange={e => onChange(e.target.value)}
-          size="sm" fill={false} named="outside"
+          size="sm"
+          fill={false}
+          named="outside"
         />
       </Row>
     </label>
@@ -247,7 +249,8 @@ export function SearchView({
           value={q}
           onChange={e => setQ(e.target.value)}
           data-message-search
-          label="Search messages" labelShown={false}
+          label="Search messages"
+          labelShown={false}
           placeholder="Search messages"
           autoFocus
         />
@@ -275,17 +278,22 @@ export function SearchView({
           </Row>
         )}
         <Row gap="sm" wrap>
-          <TextField width={28}
+          <TextField
+            width={28}
             value={from}
             onChange={e => setFrom(e.target.value)}
             placeholder="from: user"
-            size="sm" fill={false} named="outside"
+            size="sm"
+            fill={false}
+            named="outside"
           />
           {channels && (
-            <Select muted
+            <Select
+              muted
               value={channelId}
               onChange={e => setChannelId(e.target.value)}
-              size="sm" named="outside"
+              size="sm"
+              named="outside"
             >
               <option value="">in: any channel</option>
               {channels.map(c => (

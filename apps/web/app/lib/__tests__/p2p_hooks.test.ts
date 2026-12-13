@@ -155,7 +155,9 @@ const world = async () => {
 describe('webhooks between devices', () => {
   test('only who manages webhooks writes the record; a post shows as the webhook once', async () => {
     const { clock, a, b, c, room, ch, rows, sees, hooksOf } = await world()
-    expect(await refusal(b.servers.hooks.createHook(room, { name: 'Deploys', ch }))).toBe(HOOKS_CANT_TEXT)
+    expect(await refusal(b.servers.hooks.createHook(room, { name: 'Deploys', ch }))).toBe(
+      HOOKS_CANT_TEXT
+    )
     expect(await refusal(a.servers.hooks.createHook(room, { name: ' ', ch }))).not.toBeNull()
     const id = await a.servers.hooks.createHook(room, { name: 'Deploys', ch, av: '#5c6bc0' })
     await pump(clock, () => hooksOf(b).length === 1 && hooksOf(c).length === 1, 'all read it')
@@ -169,12 +171,12 @@ describe('webhooks between devices', () => {
     expect(hooksOf(a)[0].name).toBe('Deploys')
     for (const l of a.servers.sync.linksOf(room)) expect(l.session.strikes).toBe(0)
 
-    expect(await a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })).toBe(
-      'signed'
-    )
-    expect(await a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })).toBe(
-      'held'
-    )
+    expect(
+      await a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })
+    ).toBe('signed')
+    expect(
+      await a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })
+    ).toBe('held')
     expect(await b.servers.hooks.signPost(room, id, { hp: '2', body: 'x', emb: [] })).toBe(
       'not_keeper'
     )
@@ -237,9 +239,17 @@ describe('webhooks between devices', () => {
 
   test('a keeper who loses the right posts as themselves; a takeover moves the webhook', async () => {
     const { clock, a, b, c, room, ch, rows, sees, hooksOf } = await world()
-    const role = await a.servers.roles.createRole(room, { name: 'Hooks', color: null, bits: WEBHOOKS })
+    const role = await a.servers.roles.createRole(room, {
+      name: 'Hooks',
+      color: null,
+      bits: WEBHOOKS,
+    })
     await a.servers.roles.assignRole(room, c.node.ik, role)
-    await pump(clock, () => c.servers.views.view(room)?.hooksManaged === true, 'Cora manages webhooks')
+    await pump(
+      clock,
+      () => c.servers.views.view(room)?.hooksManaged === true,
+      'Cora manages webhooks'
+    )
     const id = await c.servers.hooks.createHook(room, { name: 'Alerts', ch })
     await pump(clock, () => hooksOf(a).length === 1 && hooksOf(b).length === 1, 'all read it')
     expect(hooksOf(a)[0].keeper).toBe(c.node.ik)
@@ -247,7 +257,11 @@ describe('webhooks between devices', () => {
     await sees(b, 'disk full', 'Bob has the alert')
 
     await a.servers.roles.revokeRole(room, c.node.ik, role)
-    await pump(clock, () => c.servers.views.view(room)?.hooksManaged === false, 'Cora lost the right')
+    await pump(
+      clock,
+      () => c.servers.views.view(room)?.hooksManaged === false,
+      'Cora lost the right'
+    )
     expect(await c.servers.hooks.signPost(room, id, { hp: '2', body: 'x', emb: [] })).toBe(
       'not_keeper'
     )
@@ -257,7 +271,9 @@ describe('webhooks between devices', () => {
     const seen = await rows(b)
     expect(seen.find(x => x.body === 'late alert')?.hook).toBeUndefined()
     expect(seen.find(x => x.body === 'disk full')?.hook?.name).toBe('Alerts')
-    expect(await refusal(c.servers.hooks.changeHook(room, id, { remove: true }))).toBe(HOOKS_CANT_TEXT)
+    expect(await refusal(c.servers.hooks.changeHook(room, id, { remove: true }))).toBe(
+      HOOKS_CANT_TEXT
+    )
 
     await a.servers.hooks.changeHook(room, id, { takeOver: true })
     await pump(clock, () => hooksOf(c)[0]?.keeper === a.node.ik, 'Alice keeps it now')

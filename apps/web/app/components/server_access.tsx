@@ -245,12 +245,15 @@ function PermanentPassword({
               const keepGuests = choice === `keep${WITH_OPTION}`
               sendTo(
                 account,
-                ask.call(ops.update_server, { path: { name: server }, body: {
-                  password: next,
-                  protected: true,
-                  members,
-                  keep_guests: keepGuests,
-                } })
+                ask.call(ops.update_server, {
+                  path: { name: server },
+                  body: {
+                    password: next,
+                    protected: true,
+                    members,
+                    keep_guests: keepGuests,
+                  },
+                })
               ).then(
                 res => {
                   setPassword('')
@@ -277,7 +280,8 @@ function PermanentPassword({
             setDone(null)
           }}
           autoComplete="new-password"
-          label="Permanent password" labelShown={false}
+          label="Permanent password"
+          labelShown={false}
           placeholder={has ? 'New password (blank removes it)' : 'Set a permanent password'}
         />
         <Button type="submit" variant="filled" size="md" disabled={!password.trim() && !has}>
@@ -457,10 +461,12 @@ function NewPasswordDialog({
           </Stack>
           <Stack as="label" gap="2xs">
             <span className="text-xs text-on-surface-variant">Expires after</span>
-            <Select surface="high"
+            <Select
+              surface="high"
               value={expiry}
               onChange={e => setExpiry(e.target.value as ExpiryChoice)}
-              fill named="outside"
+              fill
+              named="outside"
             >
               <option value="never">Never</option>
               {EXPIRY_PRESETS.map(p => (
@@ -478,15 +484,18 @@ function NewPasswordDialog({
               min={toLocalInput(nowMs + 60_000)}
               max={toLocalInput(nowMs + EXPIRY_MAX * 1000)}
               onChange={e => setExpiryAt(e.target.value)}
-              label="Expiry date and time" labelShown={false}
+              label="Expiry date and time"
+              labelShown={false}
             />
           )}
           <Stack as="label" gap="2xs">
             <span className="text-xs text-on-surface-variant">Max uses</span>
-            <Select surface="high"
+            <Select
+              surface="high"
               value={uses}
               onChange={e => setUses(e.target.value as UsesChoice)}
-              fill named="outside"
+              fill
+              named="outside"
             >
               <option value="unlimited">Unlimited</option>
               {USE_PRESETS.map(n => (
@@ -502,7 +511,8 @@ function NewPasswordDialog({
               inputMode="numeric"
               value={usesRaw}
               onChange={e => setUsesRaw(e.target.value)}
-              label="Number of uses" labelShown={false}
+              label="Number of uses"
+              labelShown={false}
               placeholder="1 to 10000"
             />
           )}
@@ -537,7 +547,13 @@ function PublicReading({
   const label = 'Anyone can read this server'
   const pick = (choice: ReadingChoice) => {
     if (choice === choiceOf(option)) return
-    void sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: { public_read: optionOf(choice) } })).then(
+    void sendTo(
+      account,
+      ask.call(ops.update_server, {
+        path: { name: server },
+        body: { public_read: optionOf(choice) },
+      })
+    ).then(
       () => setError(null),
       (err: unknown) => setError(errorText(err))
     )
@@ -566,7 +582,10 @@ export function GuestParticipation({ server }: { server: string }) {
   const site = useStore(s => s.settings)
   const { busy, error, run: runAction } = useAction()
   const pick = (patch: { guest_voice_opt_in?: boolean; guest_chat_opt_in?: boolean }) => {
-    void runAction(() => sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: patch })), { keep: true })
+    void runAction(
+      () => sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: patch })),
+      { keep: true }
+    )
   }
   return (
     <div>
@@ -597,7 +616,10 @@ function MemberPrivacy({ server, visible }: { server: string; visible: boolean }
       visible={visible}
       hint={membersVisibleLine(visible)}
       set={next =>
-        sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: { members_visible: next } })).then(
+        sendTo(
+          account,
+          ask.call(ops.update_server, { path: { name: server }, body: { members_visible: next } })
+        ).then(
           () => null,
           (err: unknown) => errorText(err)
         )
@@ -618,7 +640,15 @@ export function MemberListSwitch({ server, hide }: { server: string; hide: boole
           hide={hide}
           disabled={busy}
           onChange={allow =>
-            run(() => sendTo(account, ask.call(ops.update_server,{path:{name:server},body:{hide_members:!allow}})))
+            run(() =>
+              sendTo(
+                account,
+                ask.call(ops.update_server, {
+                  path: { name: server },
+                  body: { hide_members: !allow },
+                })
+              )
+            )
           }
         />
       </div>
@@ -693,9 +723,10 @@ function AccessBody({
       body: `Revoke "${passwordName(p.label)}"? Nobody new can join with it and guests who used it lose access. Members stay.`,
       confirm: 'Revoke',
       action: () =>
-        void sendTo(account, ask.call(ops.revoke_password, { path: { name: server, id: p.id } })).then(refresh, (err: unknown) =>
-          setError(errorText(err))
-        ),
+        void sendTo(
+          account,
+          ask.call(ops.revoke_password, { path: { name: server, id: p.id } })
+        ).then(refresh, (err: unknown) => setError(errorText(err))),
     })
 
   const live = data.passwords.filter(p => statusAt(p, now) === 'live').length
@@ -817,7 +848,12 @@ export function CustomCodeField({
         ? await sendTo(owner, ask.call(ops.remove_invite_code, { path: { name: server } }))
         : await sendTo(
             owner,
-            admin ? ask.call(ops.admin_set_invite_code, { path: { name: server }, body: { code: text } }) : ask.call(ops.set_invite_code, { path: { name: server }, body: { code: text } })
+            admin
+              ? ask.call(ops.admin_set_invite_code, {
+                  path: { name: server },
+                  body: { code: text },
+                })
+              : ask.call(ops.set_invite_code, { path: { name: server }, body: { code: text } })
           )
       setText(result.custom ? result.code : '')
       onChange?.(result)
@@ -830,7 +866,8 @@ export function CustomCodeField({
         <Row gap="xs">
           <span>/i/</span>
           <TextField
-            label="Custom code" labelShown={false}
+            label="Custom code"
+            labelShown={false}
             value={text}
             onChange={e => {
               setText(e.target.value)
@@ -870,7 +907,10 @@ function StandingInvite({
   custom: boolean
 }) {
   const mode = useStore(s => s.servers[server]?.join_mode)
-  const [load, source] = useAccountSource(() => ask.call(ops.get_standing_invite, { path: { name: server } }), [server, mode])
+  const [load, source] = useAccountSource(
+    () => ask.call(ops.get_standing_invite, { path: { name: server } }),
+    [server, mode]
+  )
   return (
     <>
       <p className={sectionCls}>Server link</p>
@@ -918,7 +958,10 @@ function StandingLink({
         await sendTo(account, ask.call(ops.delete_standing_invite, { path: { name: server } }))
         onChange(null)
       } else {
-        const invite = await sendTo(account, ask.call(ops.make_standing_invite, { path: { name: server } }))
+        const invite = await sendTo(
+          account,
+          ask.call(ops.make_standing_invite, { path: { name: server } })
+        )
         onChange(invite)
       }
     } catch (err) {
@@ -1002,7 +1045,8 @@ function InviteLinkField({ server, hasPassword }: { server: string; hasPassword:
             onChange={e => setPassword(e.target.value)}
             placeholder="Server password (optional)"
             autoComplete="off"
-            label="Include the server password in the link" labelShown={false}
+            label="Include the server password in the link"
+            labelShown={false}
           />
         )}
         <p className="text-xs text-on-surface-variant">

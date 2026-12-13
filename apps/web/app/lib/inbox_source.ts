@@ -16,7 +16,7 @@ import { groupKindsShown, pingShown, type NotifyPrefs } from './notify'
 import { holderSources } from './place/holder'
 import { inboxSource } from './place/inbox_source'
 import { Ended } from './slices/ctx'
-import {ops} from './api/gen'
+import { ops } from './api/gen'
 import { hasBit } from './perms'
 import { channelMask } from './selectors'
 import type { RChatState } from './store_types'
@@ -251,7 +251,9 @@ export function createInboxSources(acct: AccountSession) {
       const item = entry.raw as InboxItem
       const page = pages.get(item)
       if (!page || page.session !== sessionMark() || page.access !== access) throw new Ended()
-      await live(sendTo(acct, ask.call(ops.read_item, {body:{source: item.source,id:item.id}})))
+      await live(
+        sendTo(acct, ask.call(ops.read_item, { body: { source: item.source, id: item.id } }))
+      )
     },
     markAll: async (view, shown) => {
       if (disposed) throw new Ended()

@@ -40,7 +40,6 @@ export const scrubUrl = (raw: string): string | null => {
   return url.toString()
 }
 
-
 const TRAIL = /[.,;:!?)\]"']+$/
 const WORD = /[^\s<>]+/g
 

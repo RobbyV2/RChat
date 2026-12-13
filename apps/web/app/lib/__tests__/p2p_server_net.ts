@@ -124,7 +124,8 @@ export const bodies = async (m: Member, room: string, ch: string) =>
     .filter(x => !x.system && !x.removed)
     .map(x => x.body)
 
-export const general = (m: Member, room: string) => m.servers.views.view(room)?.channels[0]?.id as string
+export const general = (m: Member, room: string) =>
+  m.servers.views.view(room)?.channels[0]?.id as string
 
 // `owner` creates a server with co-owners, each of whom agrees when asked.
 export const createWith = async (clock: ManualClock, owner: Member, name: string, co: Member[]) => {
@@ -139,7 +140,10 @@ export const createWith = async (clock: ManualClock, owner: Member, name: string
       `${m.name} asked`,
       1_000
     )
-    m.servers.emitter.answerCoOwner(m.servers.emitter.coOwnerAsks().find(x => x.from === owner.node.ik)!.key, true)
+    m.servers.emitter.answerCoOwner(
+      m.servers.emitter.coOwnerAsks().find(x => x.from === owner.node.ik)!.key,
+      true
+    )
   }
   return made
 }
@@ -157,7 +161,8 @@ export const joinWithCode = async (
   await pump(
     clock,
     () =>
-      owner.servers.views.view(room)?.members.some(m => m.ik === who.node.ik && m.m === 'join') === true,
+      owner.servers.views.view(room)?.members.some(m => m.ik === who.node.ik && m.m === 'join') ===
+      true,
     `${owner.name} sees ${who.name} join`
   )
   return code

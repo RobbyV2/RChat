@@ -21,12 +21,7 @@ function Choose({ dialog, close }: { dialog: InstanceLinkDialog; close: () => vo
       <Stack gap="lg">
         <Stack as="label" gap="sm">
           Open this link as
-          <Select
-            autoFocus
-            value={user}
-            named="outside"
-            onChange={e => setUser(e.target.value)}
-          >
+          <Select autoFocus value={user} named="outside" onChange={e => setUser(e.target.value)}>
             {dialog.users.map((name, index) => (
               <option key={name} value={name}>
                 {label.line(

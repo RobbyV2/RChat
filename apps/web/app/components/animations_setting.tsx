@@ -105,9 +105,12 @@ function SlotChoice({ slot, anim, onChange }: SlotProps) {
       >
         {slot.label}
       </label>
-      <Select width={40} place="shrink-0"
+      <Select
+        width={40}
+        place="shrink-0"
         id={id}
-        size="sm" named="outside"
+        size="sm"
+        named="outside"
         value={anim.custom[slot.id] ?? OWN}
         onChange={e => onChange(withChoice(anim, slot.id, e.target.value))}
       >

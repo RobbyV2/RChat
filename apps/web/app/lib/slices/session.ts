@@ -1922,7 +1922,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     patchMe: (avatar_kind, avatar_color, banner_color) =>
       act(async () => {
         const mark = sessionMark()
-        const user = await api.call(ops.patch_me, { body: { avatar_kind, avatar_color, banner_color } })
+        const user = await api.call(ops.patch_me, {
+          body: { avatar_kind, avatar_color, banner_color },
+        })
         if (mark !== sessionMark()) return
         set(s => (s.me ? { me: { ...s.me, ...user } } : {}))
       }),
@@ -2551,7 +2553,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         }
       }
       if (!(await viaGrant())) {
-        const { grant } = await live(api.call(ops.server_guest_access, { path: { name: id }, body: { password } }))
+        const { grant } = await live(
+          api.call(ops.server_guest_access, { path: { name: id }, body: { password } })
+        )
         if (grant) persistGrants({ ...get().guestGrants, [id]: Secret.of(grant) })
         await fetchServer(id)
       }

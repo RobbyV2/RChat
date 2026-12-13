@@ -41,7 +41,8 @@ function Confirm({ channel }: { channel: number }) {
             onChange={e => setReason(e.target.value)}
             maxLength={STAFF_REASON_MAX}
             placeholder="Reason (optional)"
-            label="Reason" labelShown={false}
+            label="Reason"
+            labelShown={false}
           />
         </Row>
         <SignInLinks>

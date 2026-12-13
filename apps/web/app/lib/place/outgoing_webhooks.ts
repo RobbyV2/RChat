@@ -123,28 +123,46 @@ const hosted = (account: AccountSession, server: string): PlaceOutgoing => {
     create: async f => {
       const made = await sendTo(
         account,
-        ask.call(ops.create_outgoing, { path: { name: server }, body: { name: f.name.trim(), url: f.url.trim(), events: f.events } })
+        ask.call(ops.create_outgoing, {
+          path: { name: server },
+          body: { name: f.name.trim(), url: f.url.trim(), events: f.events },
+        })
       )
       return { name: made.name, value: made.secret }
     },
     update: async (row, f) => {
       await sendTo(
         account,
-        ask.call(ops.update_outgoing, { path: { name: server, id: id(row) }, body: {
-          name: f.name.trim(),
-          url: outgoingUrl({ url: row.url, events: row.events, url_hidden: row.urlHidden }, f.url),
-          events: f.events,
-        } })
+        ask.call(ops.update_outgoing, {
+          path: { name: server, id: id(row) },
+          body: {
+            name: f.name.trim(),
+            url: outgoingUrl(
+              { url: row.url, events: row.events, url_hidden: row.urlHidden },
+              f.url
+            ),
+            events: f.events,
+          },
+        })
       )
     },
     enable: async (row, on, url) => {
       await sendTo(
         account,
-        ask.call(ops.update_outgoing, { path: { name: server, id: id(row) }, body: url === undefined ? { enabled: on } : { enabled: on, url } })
+        ask.call(ops.update_outgoing, {
+          path: { name: server, id: id(row) },
+          body: url === undefined ? { enabled: on } : { enabled: on, url },
+        })
       )
     },
     newSecret: async (row, url) => {
-      const made = await sendTo(account, ask.call(ops.reset_secret, { path: { name: server, id: id(row) }, body: url === undefined ? undefined : { url } }))
+      const made = await sendTo(
+        account,
+        ask.call(ops.reset_secret, {
+          path: { name: server, id: id(row) },
+          body: url === undefined ? undefined : { url },
+        })
+      )
       return { name: made.name, value: made.secret }
     },
     remove: async row => {
@@ -153,7 +171,8 @@ const hosted = (account: AccountSession, server: string): PlaceOutgoing => {
     test: async row => {
       await sendTo(account, ask.call(ops.test_outgoing, { path: { name: server, id: id(row) } }))
     },
-    deliveries: key => sendTo(account, ask.call(ops.list_deliveries,{path:{name:server,id:Number(key)}})),
+    deliveries: key =>
+      sendTo(account, ask.call(ops.list_deliveries, { path: { name: server, id: Number(key) } })),
     menu: (row, x, y) =>
       openActionMenu(
         x,
@@ -225,7 +244,10 @@ const peer = (app: P2pApp, room: string): PlaceOutgoing => {
   const keep = async (hook: string, name: string, url: string, events: string[]) => {
     const ik = me()
     if (!ik) throw new Error('P2P is not ready')
-    const made = await sendTo(account, ask.call(ops.create_out_hook, { body: { ik, room, hook, url, events } }))
+    const made = await sendTo(
+      account,
+      ask.call(ops.create_out_hook, { body: { ik, room, hook, url, events } })
+    )
     return { name, value: made.secret }
   }
   const takeOver = async (row: OutRow, url: string) => {
@@ -290,22 +312,35 @@ const peer = (app: P2pApp, room: string): PlaceOutgoing => {
         const url = f.url.trim()
         await sendTo(
           account,
-          ask.call(ops.update_out_hook, { path: { id: (await own(row)).id }, body: {
-            events: f.events,
-            ...(url && url !== row.url ? { url } : {}),
-          } })
+          ask.call(ops.update_out_hook, {
+            path: { id: (await own(row)).id },
+            body: {
+              events: f.events,
+              ...(url && url !== row.url ? { url } : {}),
+            },
+          })
         )
       }
       bump()
     },
     enable: async (row, on, url) => {
       if (url !== undefined && on) await takeOver(row, url)
-      else await sendTo(account, ask.call(ops.update_out_hook, { path: { id: (await own(row)).id }, body: { enabled: on } }))
+      else
+        await sendTo(
+          account,
+          ask.call(ops.update_out_hook, {
+            path: { id: (await own(row)).id },
+            body: { enabled: on },
+          })
+        )
       bump()
     },
     newSecret: async (row, url) => {
       if (url !== undefined) return takeOver(row, url)
-      const made = await sendTo(account, ask.call(ops.reset_out_secret, { path: { id: (await own(row)).id } }))
+      const made = await sendTo(
+        account,
+        ask.call(ops.reset_out_secret, { path: { id: (await own(row)).id } })
+      )
       return { name: row.name, value: made.secret }
     },
     remove: async row => {
@@ -313,7 +348,10 @@ const peer = (app: P2pApp, room: string): PlaceOutgoing => {
         ? (await kept().catch(() => null))?.hooks.find(k => k.hook === row.key)
         : undefined
       refused(await p2pServer.changeOutHook(room, row.key, { remove: true }))
-      if (held) await sendTo(account, ask.call(ops.delete_out_hook, { path: { id: held.id } })).catch(() => {})
+      if (held)
+        await sendTo(account, ask.call(ops.delete_out_hook, { path: { id: held.id } })).catch(
+          () => {}
+        )
       bump()
     },
     test: async row => {
@@ -321,7 +359,9 @@ const peer = (app: P2pApp, room: string): PlaceOutgoing => {
     },
     deliveries: async key => {
       const found = (await kept()).hooks.find(k => k.hook === key)
-      return found ? sendTo(account, ask.call(ops.list_out_deliveries, { path: { id: found.id } })) : []
+      return found
+        ? sendTo(account, ask.call(ops.list_out_deliveries, { path: { id: found.id } }))
+        : []
     },
     menu: (row, x, y) =>
       openActionMenu(

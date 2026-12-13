@@ -757,7 +757,11 @@ describe('pings, presence and typing', () => {
     expect(view.chans[ch].unread).toBe(3)
     const before = view.chans[ch].readSeq
     await b.servers.unping(room, ch, 1)
-    expect(b.servers.views.view(room)!.chans[ch]).toMatchObject({ unread: 3, pings: 2, readSeq: before })
+    expect(b.servers.views.view(room)!.chans[ch]).toMatchObject({
+      unread: 3,
+      pings: 2,
+      readSeq: before,
+    })
     expect((await b.store.room(room))?.chans?.[ch]).toMatchObject({ pings: 2, readSeq: before })
     await b.servers.markRead(room, ch)
     expect(b.servers.views.view(room)!.chans[ch]).toMatchObject({ unread: 0, pings: 0 })
@@ -801,7 +805,13 @@ describe('pings, presence and typing', () => {
     expect(seen).toEqual([])
     // Carol paused: Bob still counts her only while someone reports her (one hop, 60 s).
     await c.node.setPaused(true)
-    await pump(clock, () => b.servers.views.view(room)!.online === 2, 'b sees carol go', 20_000, 30_000)
+    await pump(
+      clock,
+      () => b.servers.views.view(room)!.online === 2,
+      'b sees carol go',
+      20_000,
+      30_000
+    )
   }, 60_000)
 
   test('typing in a channel goes only to members who may view it', async () => {
@@ -815,7 +825,11 @@ describe('pings, presence and typing', () => {
     await joinWithCode(clock, a, room, c)
     const mods = await a.servers.addChannel(room, 'mods', { restrictView: true })
     await a.servers.setOverwrite(room, mods, `u:${c.node.ik}`, P.ViewChannel, 0)
-    await pump(clock, () => !!c.servers.views.view(room)?.channels.some(x => x.id === mods), 'carol')
+    await pump(
+      clock,
+      () => !!c.servers.views.view(room)?.channels.some(x => x.id === mods),
+      'carol'
+    )
     await pump(
       clock,
       () => b.servers.sumOf(room).overwrites?.[mods] !== undefined,
@@ -964,7 +978,11 @@ describe('checks before storage', () => {
     const seenBy = (m: typeof a) => m.servers.views.view(room)?.system.ch
     const agreed = (ch: string) =>
       pump(clock, () => [a, b, c].every(m => seenBy(m) === ch), `everyone sends lines to ${ch}`)
-    await pump(clock, () => c.servers.views.view(room)?.channels.length === 3, 'carol has the channels')
+    await pump(
+      clock,
+      () => c.servers.views.view(room)?.channels.length === 3,
+      'carol has the channels'
+    )
     expect(seenBy(a)).toBe(first)
 
     // The owner.
@@ -985,7 +1003,8 @@ describe('checks before storage', () => {
     })
     await a.servers.roles.assignRole(room, b.node.ik, lead)
     await a.servers.roles.assignRole(room, c.node.ik, crew)
-    const holds = (m: typeof a, bit: number) => ((m.servers.views.view(room)?.perms ?? 0) & bit) !== 0
+    const holds = (m: typeof a, bit: number) =>
+      ((m.servers.views.view(room)?.perms ?? 0) & bit) !== 0
     await pump(
       clock,
       () => holds(b, P.ManageServer) && holds(c, P.ManageChannels),
