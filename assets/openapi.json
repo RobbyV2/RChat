@@ -50006,6 +50006,41 @@
           }
         }
       },
+      "At": {
+        "type": "object",
+        "description": "Where the message an event is about lives: a channel of a server, or a DM with its two\npeople.",
+        "properties": {
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "dm_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "dm_users": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "AuditEntry": {
         "type": "object",
         "description": "An audit log entry.",
@@ -70966,51 +71001,36 @@
       "WsEvent": {
         "oneOf": [
           {
-            "type": "object",
-            "required": [
-              "message",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "message": {
+                    "$ref": "#/components/schemas/Message"
+                  }
                 }
               },
-              "message": {
-                "$ref": "#/components/schemas/Message"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "message"
-                ]
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "message"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
             "allOf": [
@@ -71052,589 +71072,442 @@
             ]
           },
           {
-            "type": "object",
-            "required": [
-              "id",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "id"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "thread_root_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int64"
+                  }
                 }
               },
-              "id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "thread_root_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "type"
                 ],
-                "format": "int64"
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "message_deleted"
-                ]
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "message_deleted"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
-            "type": "object",
-            "description": "Messages of one channel, thread (`thread_root_id`) or DM deleted together by a bulk\ndelete; ids only. A viewer without read history of some of them gets only the ids it\ncould read (`created` is routing only).",
-            "required": [
-              "ids",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "ids"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "thread_root_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int64"
+                  }
                 }
               },
-              "ids": {
-                "type": "array",
-                "items": {
-                  "type": "integer",
-                  "format": "int64"
-                }
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "thread_root_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "description": "Messages of one channel, thread (`thread_root_id`) or DM deleted together by a bulk\ndelete; ids only. A viewer without read history of some of them gets only the ids it\ncould read (`created` is routing only).",
+                "required": [
+                  "type"
                 ],
-                "format": "int64"
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "messages_deleted"
-                ]
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "messages_deleted"
+                    ]
+                  }
+                }
               }
-            }
+            ],
+            "description": "Messages of one channel, thread (`thread_root_id`) or DM deleted together by a bulk\ndelete; ids only. A viewer without read history of some of them gets only the ids it\ncould read (`created` is routing only)."
           },
           {
-            "type": "object",
-            "required": [
-              "message_id",
-              "removed_by_author",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "removed_by_author"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "removed_by_author": {
+                    "type": "boolean"
+                  }
                 }
               },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "removed_by_author": {
-                "type": "boolean"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "media_removed"
-                ]
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "media_removed"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
-            "type": "object",
-            "required": [
-              "message_id",
-              "embeds",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "embeds"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "embeds": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Embed"
+                    }
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
                 }
               },
-              "embeds": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Embed"
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "embeds_resolved"
+                    ]
+                  }
                 }
-              },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "embeds_resolved"
-                ]
               }
-            }
+            ]
           },
           {
-            "type": "object",
-            "required": [
-              "message_id",
-              "ord",
-              "banner",
-              "type"
-            ],
-            "properties": {
-              "banner": {
-                "type": "boolean"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "ord",
+                  "banner"
                 ],
-                "format": "int64"
-              },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "banner": {
+                    "type": "boolean"
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "ord": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
                 }
               },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "ord": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "embeds_removed"
-                ]
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "embeds_removed"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
-            "type": "object",
-            "description": "An encrypted annotation of message `message_id`: an edit, reaction, vote or poll close.\nTo the connections that announced `e2ee1` among those `reaction_added` reaches.",
-            "required": [
-              "message_id",
-              "annotation",
-              "type"
-            ],
-            "properties": {
-              "annotation": {
-                "$ref": "#/components/schemas/Annotation"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "annotation"
                 ],
-                "format": "int64"
-              },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "annotation": {
+                    "$ref": "#/components/schemas/Annotation"
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
                 }
               },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "e2ee_annotation"
-                ]
+              {
+                "type": "object",
+                "description": "An encrypted annotation of message `message_id`: an edit, reaction, vote or poll close.\nTo the connections that announced `e2ee1` among those `reaction_added` reaches.",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "e2ee_annotation"
+                    ]
+                  }
+                }
               }
-            }
+            ],
+            "description": "An encrypted annotation of message `message_id`: an edit, reaction, vote or poll close.\nTo the connections that announced `e2ee1` among those `reaction_added` reaches."
           },
           {
-            "type": "object",
-            "description": "The encrypted annotation `id` of message `message_id` was taken back.",
-            "required": [
-              "message_id",
-              "id",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "id"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
                 }
               },
-              "id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "e2ee_annotation_removed"
-                ]
+              {
+                "type": "object",
+                "description": "The encrypted annotation `id` of message `message_id` was taken back.",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "e2ee_annotation_removed"
+                    ]
+                  }
+                }
               }
-            }
+            ],
+            "description": "The encrypted annotation `id` of message `message_id` was taken back."
           },
           {
-            "type": "object",
-            "required": [
-              "message_id",
-              "emoji",
-              "username",
-              "count",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "count": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "emoji",
+                  "username",
+                  "count"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "emoji": {
+                    "type": "string"
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "thread_root_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int64"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
                 }
               },
-              "emoji": {
-                "type": "string"
-              },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "thread_root_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "type"
                 ],
-                "format": "int64"
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "reaction_added"
-                ]
-              },
-              "username": {
-                "type": "string"
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "reaction_added"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
-            "type": "object",
-            "required": [
-              "message_id",
-              "emoji",
-              "username",
-              "count",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "count": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "emoji",
+                  "username",
+                  "count"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "emoji": {
+                    "type": "string"
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "thread_root_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int64"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
                 }
               },
-              "emoji": {
-                "type": "string"
-              },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "thread_root_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "type"
                 ],
-                "format": "int64"
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "reaction_removed"
-                ]
-              },
-              "username": {
-                "type": "string"
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "reaction_removed"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
-            "type": "object",
-            "required": [
-              "message_id",
-              "created_at",
-              "poll",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "created_at": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "created_at",
+                  "poll"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "created_at": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "poll": {
+                    "$ref": "#/components/schemas/Poll"
+                  },
+                  "thread_root_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int64"
+                  }
                 }
               },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "poll": {
-                "$ref": "#/components/schemas/Poll"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "thread_root_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "type"
                 ],
-                "format": "int64"
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "poll_updated"
-                ]
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "poll_updated"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
             "type": "object",
@@ -71755,109 +71628,79 @@
             }
           },
           {
-            "type": "object",
-            "required": [
-              "message_id",
-              "pinned_at",
-              "pinned_by",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id",
+                  "pinned_at",
+                  "pinned_by"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "pinned_at": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "pinned_by": {
+                    "type": "string"
+                  }
                 }
               },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "pinned_at": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "pinned_by": {
-                "type": "string"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "message_pinned"
-                ]
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "message_pinned"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
-            "type": "object",
-            "required": [
-              "message_id",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "message_id"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
                 }
               },
-              "message_id": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "message_unpinned"
-                ]
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "message_unpinned"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
             "type": "object",
@@ -73076,51 +72919,36 @@
             }
           },
           {
-            "type": "object",
-            "required": [
-              "reason",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "reason"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
                 }
               },
-              "reason": {
-                "type": "string"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "voice_ended"
-                ]
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "voice_ended"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           },
           {
             "type": "object",
@@ -74426,65 +74254,51 @@
             }
           },
           {
-            "type": "object",
-            "description": "Someone is typing in `scope` (`c{channel}`, `t{root}` or `d{dm}`) until `until` (unix\nseconds), or stopped when `until` is 0. Never sent to the typer's own connections.",
-            "required": [
-              "scope",
-              "username",
-              "display_name",
-              "until",
-              "type"
-            ],
-            "properties": {
-              "channel_id": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/At"
               },
-              "display_name": {
-                "type": "string"
-              },
-              "dm_id": {
-                "type": [
-                  "integer",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "scope",
+                  "username",
+                  "display_name",
+                  "until"
                 ],
-                "format": "int64"
-              },
-              "dm_users": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "type": "string"
+                "properties": {
+                  "display_name": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "until": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
                 }
               },
-              "scope": {
-                "type": "string"
-              },
-              "server": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "typing"
-                ]
-              },
-              "until": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "username": {
-                "type": "string"
+              {
+                "type": "object",
+                "description": "Someone is typing in `scope` (`c{channel}`, `t{root}` or `d{dm}`) until `until` (unix\nseconds), or stopped when `until` is 0. Never sent to the typer's own connections.",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "typing"
+                    ]
+                  }
+                }
               }
-            }
+            ],
+            "description": "Someone is typing in `scope` (`c{channel}`, `t{root}` or `d{dm}`) until `until` (unix\nseconds), or stopped when `until` is 0. Never sent to the typer's own connections."
           }
         ]
       }

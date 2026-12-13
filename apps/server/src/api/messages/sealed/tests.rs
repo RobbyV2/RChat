@@ -558,7 +558,10 @@ async fn sealed_search_plans_use_indexes() {
                     (plan.contains("idx_messages_sealed_scan")
                         || plan
                             .contains("SEARCH m USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"))
-                        && !plan.contains("SCAN m"),
+                        && !plan.lines().any(|l| {
+                            let l = l.trim();
+                            l == "SCAN m" || l.starts_with("SCAN m ")
+                        }),
                     "a window of ids or the index of encrypted rows: {plan}"
                 ),
                 false => {

@@ -1384,7 +1384,7 @@ mod tests {
     fn a_device_id_needs_a_fresh_proof_by_its_own_key() {
         let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
         let id = device_peer(&key.verifying_key().to_bytes());
-        let now = Instant::now();
+        let now = *EPOCH + Duration::from_secs(1);
         let challenge = challenge_at(now);
         assert_eq!(claim_of("alice", "anything", now), Some(Claim::Open));
         assert_eq!(claim_of("rcp-bridge", "anything", now), Some(Claim::Open));

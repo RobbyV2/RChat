@@ -229,6 +229,13 @@ export interface AssertionRequest {
   nonce?: string | null
 }
 
+export interface At {
+  channel_id: number | null
+  dm_id: number | null
+  dm_users: string[] | null
+  server: string | null
+}
+
 export interface AuditEntry {
   action: string
   actor: UserRef | null
@@ -4397,106 +4404,73 @@ export interface WordsResp {
   words: string[]
 }
 
-export type WsEvent = {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+export type WsEvent = At & {
   message: Message
-  server: string | null
+} & {
   type: 'message'
 } | Updated & {
   channel_id: number | null
   server: string | null
 } & {
   type: 'message_updated'
-} | {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+} | At & {
   id: number
-  server: string | null
   thread_root_id: number | null
+} & {
   type: 'message_deleted'
-} | {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+} | At & {
   ids: number[]
-  server: string | null
   thread_root_id: number | null
+} & {
   type: 'messages_deleted'
-} | {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+} | At & {
   message_id: number
   removed_by_author: boolean
-  server: string | null
+} & {
   type: 'media_removed'
-} | {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+} | At & {
   embeds: Embed[]
   message_id: number
-  server: string | null
+} & {
   type: 'embeds_resolved'
-} | {
+} | At & {
   banner: boolean
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
   message_id: number
   ord: number
-  server: string | null
+} & {
   type: 'embeds_removed'
-} | {
+} | At & {
   annotation: Annotation
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
   message_id: number
-  server: string | null
+} & {
   type: 'e2ee_annotation'
-} | {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+} | At & {
   id: number
   message_id: number
-  server: string | null
+} & {
   type: 'e2ee_annotation_removed'
-} | {
-  channel_id: number | null
+} | At & {
   count: number
-  dm_id: number | null
-  dm_users: string[] | null
   emoji: string
   message_id: number
-  server: string | null
   thread_root_id: number | null
+  username: string
+} & {
   type: 'reaction_added'
-  username: string
-} | {
-  channel_id: number | null
+} | At & {
   count: number
-  dm_id: number | null
-  dm_users: string[] | null
   emoji: string
   message_id: number
-  server: string | null
   thread_root_id: number | null
-  type: 'reaction_removed'
   username: string
-} | {
-  channel_id: number | null
+} & {
+  type: 'reaction_removed'
+} | At & {
   created_at: number
-  dm_id: number | null
-  dm_users: string[] | null
   message_id: number
   poll: Poll
-  server: string | null
   thread_root_id: number | null
+} & {
   type: 'poll_updated'
 } | {
   channel_id: number
@@ -4519,21 +4493,15 @@ export type WsEvent = {
   id: number
   server: string
   type: 'message_unpublished'
-} | {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+} | At & {
   message_id: number
   pinned_at: number
   pinned_by: string
-  server: string | null
+} & {
   type: 'message_pinned'
-} | {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+} | At & {
   message_id: number
-  server: string | null
+} & {
   type: 'message_unpinned'
 } | {
   channel: Channel
@@ -4747,12 +4715,9 @@ export type WsEvent = {
   payload: Record<string, unknown>
   to: string
   type: 'rtc_signal'
-} | {
-  channel_id: number | null
-  dm_id: number | null
-  dm_users: string[] | null
+} | At & {
   reason: string
-  server: string | null
+} & {
   type: 'voice_ended'
 } | {
   message: string
@@ -4977,16 +4942,13 @@ export type WsEvent = {
   type: 'p2p_peer'
 } | {
   type: 'resync'
-} | {
-  channel_id: number | null
+} | At & {
   display_name: string
-  dm_id: number | null
-  dm_users: string[] | null
   scope: string
-  server: string | null
-  type: 'typing'
   until: number
   username: string
+} & {
+  type: 'typing'
 }
 
 // Every schema by name.
@@ -5021,6 +4983,7 @@ export interface Decoded {
   ApproveReq: ApproveReq
   Assertion: Assertion
   AssertionRequest: AssertionRequest
+  At: At
   AuditEntry: AuditEntry
   AuditTarget: AuditTarget
   AuthInfo: AuthInfo
@@ -5638,6 +5601,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ApproveReq: ref((): Schema<ApproveReq> => obj({ cert: ref(() => decode.Cert), reauth: opt(nullable(ref(() => decode.ReAuthBody))), secrets: opt(nullable(str())) }) as Schema<ApproveReq>),
   Assertion: ref((): Schema<Assertion> => obj({ expires_at: int(), iss: str(), sub: str(), token: str() }) as Schema<Assertion>),
   AssertionRequest: ref((): Schema<AssertionRequest> => obj({ aud: str(), nonce: opt(nullable(str())) }) as Schema<AssertionRequest>),
+  At: ref((): Schema<At> => obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), server: orNull(str()) }) as Schema<At>),
   AuditEntry: ref((): Schema<AuditEntry> => obj({ action: str(), actor: orNull(ref(() => decode.UserRef)), created_at: int(), details: jsonObject, hidden: bool, id: int(), staff: bool, target: orNull(ref(() => decode.AuditTarget)) }) as Schema<AuditEntry>),
   AuditTarget: ref((): Schema<AuditTarget> => obj({ deleted: bool, id: orNull(int()), kind: str(), name: orNull(str()), staff: bool, user: orNull(ref(() => decode.UserRef)) }) as Schema<AuditTarget>),
   AuthInfo: ref((): Schema<AuthInfo> => obj({ client_return: orNull(bool), confirm_login: orNull(bool), password_login: bool, providers: arr(ref(() => decode.ProviderInfo)), registration: ref(() => decode.Registration) }) as Schema<AuthInfo>),
@@ -6248,24 +6212,24 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   WidgetPost: ref((): Schema<WidgetPost> => obj({ message: orNull(ref(() => decode.Message)), session: orNull(str()) }) as Schema<WidgetPost>),
   WordsResp: ref((): Schema<WordsResp> => obj({ words: arr(str()) }) as Schema<WordsResp>),
   WsEvent: ref((): Schema<WsEvent> => tagged('type', {
-    message: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message: ref(() => decode.Message), server: orNull(str()), type: choice('message') }),
+    message: merged(ref(() => decode.At), obj({ message: ref(() => decode.Message) }), obj({ type: choice('message') })),
     message_updated: merged(ref(() => decode.Updated), obj({ channel_id: orNull(int()), server: orNull(str()) }), obj({ type: choice('message_updated') })),
-    message_deleted: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), id: int(), server: orNull(str()), thread_root_id: orNull(int()), type: choice('message_deleted') }),
-    messages_deleted: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), ids: arr(int()), server: orNull(str()), thread_root_id: orNull(int()), type: choice('messages_deleted') }),
-    media_removed: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), removed_by_author: bool, server: orNull(str()), type: choice('media_removed') }),
-    embeds_resolved: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), embeds: arr(ref(() => decode.Embed)), message_id: int(), server: orNull(str()), type: choice('embeds_resolved') }),
-    embeds_removed: obj({ banner: bool, channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), ord: int(), server: orNull(str()), type: choice('embeds_removed') }),
-    e2ee_annotation: obj({ annotation: ref(() => decode.Annotation), channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), server: orNull(str()), type: choice('e2ee_annotation') }),
-    e2ee_annotation_removed: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), id: int(), message_id: int(), server: orNull(str()), type: choice('e2ee_annotation_removed') }),
-    reaction_added: obj({ channel_id: orNull(int()), count: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), emoji: str(), message_id: int(), server: orNull(str()), thread_root_id: orNull(int()), type: choice('reaction_added'), username: str() }),
-    reaction_removed: obj({ channel_id: orNull(int()), count: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), emoji: str(), message_id: int(), server: orNull(str()), thread_root_id: orNull(int()), type: choice('reaction_removed'), username: str() }),
-    poll_updated: obj({ channel_id: orNull(int()), created_at: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), poll: ref(() => decode.Poll), server: orNull(str()), thread_root_id: orNull(int()), type: choice('poll_updated') }),
+    message_deleted: merged(ref(() => decode.At), obj({ id: int(), thread_root_id: orNull(int()) }), obj({ type: choice('message_deleted') })),
+    messages_deleted: merged(ref(() => decode.At), obj({ ids: arr(int()), thread_root_id: orNull(int()) }), obj({ type: choice('messages_deleted') })),
+    media_removed: merged(ref(() => decode.At), obj({ message_id: int(), removed_by_author: bool }), obj({ type: choice('media_removed') })),
+    embeds_resolved: merged(ref(() => decode.At), obj({ embeds: arr(ref(() => decode.Embed)), message_id: int() }), obj({ type: choice('embeds_resolved') })),
+    embeds_removed: merged(ref(() => decode.At), obj({ banner: bool, message_id: int(), ord: int() }), obj({ type: choice('embeds_removed') })),
+    e2ee_annotation: merged(ref(() => decode.At), obj({ annotation: ref(() => decode.Annotation), message_id: int() }), obj({ type: choice('e2ee_annotation') })),
+    e2ee_annotation_removed: merged(ref(() => decode.At), obj({ id: int(), message_id: int() }), obj({ type: choice('e2ee_annotation_removed') })),
+    reaction_added: merged(ref(() => decode.At), obj({ count: int(), emoji: str(), message_id: int(), thread_root_id: orNull(int()), username: str() }), obj({ type: choice('reaction_added') })),
+    reaction_removed: merged(ref(() => decode.At), obj({ count: int(), emoji: str(), message_id: int(), thread_root_id: orNull(int()), username: str() }), obj({ type: choice('reaction_removed') })),
+    poll_updated: merged(ref(() => decode.At), obj({ created_at: int(), message_id: int(), poll: ref(() => decode.Poll), thread_root_id: orNull(int()) }), obj({ type: choice('poll_updated') })),
     follows_changed: obj({ channel_id: int(), counts: ref(() => decode.FollowCounts), server: str(), type: choice('follows_changed') }),
     followers_changed: obj({ channel_id: int(), count: int(), server: str(), type: choice('followers_changed') }),
     message_published: obj({ channel_id: int(), id: int(), published_at: int(), server: str(), type: choice('message_published') }),
     message_unpublished: obj({ channel_id: int(), id: int(), server: str(), type: choice('message_unpublished') }),
-    message_pinned: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), pinned_at: int(), pinned_by: str(), server: orNull(str()), type: choice('message_pinned') }),
-    message_unpinned: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), server: orNull(str()), type: choice('message_unpinned') }),
+    message_pinned: merged(ref(() => decode.At), obj({ message_id: int(), pinned_at: int(), pinned_by: str() }), obj({ type: choice('message_pinned') })),
+    message_unpinned: merged(ref(() => decode.At), obj({ message_id: int() }), obj({ type: choice('message_unpinned') })),
     channel_created: obj({ channel: ref(() => decode.Channel), server: str(), type: choice('channel_created') }),
     channel_renamed: obj({ channel: ref(() => decode.Channel), server: str(), type: choice('channel_renamed') }),
     channel_updated: obj({ channel: ref(() => decode.Channel), server: str(), type: choice('channel_updated') }),
@@ -6310,7 +6274,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     call_state: obj({ answered_at: orNull(int()), call_id: orNull(str()), dm_id: int(), dm_users: arr(str()), from: str(), kind: ref(() => decode.CallKind), peers: opt(arr(ref(() => decode.CallPeer))), relays: opt(arr(ref(() => decode.CallRelays))), state: ref(() => decode.CallPhase), type: choice('call_state'), video: opt(bool) }),
     p2p_availability: obj({ hoster: str(), ids: arr(str()), online: bool, peer_id: orNull(str()), type: choice('p2p_availability') }),
     rtc_signal: obj({ channel_id: orNull(int()), dm_id: orNull(int()), from: str(), payload: jsonObject, to: str(), type: choice('rtc_signal') }),
-    voice_ended: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), reason: str(), server: orNull(str()), type: choice('voice_ended') }),
+    voice_ended: merged(ref(() => decode.At), obj({ reason: str() }), obj({ type: choice('voice_ended') })),
     error: obj({ message: str(), reason: orNull(ref(() => decode.Reason)), request: orNull(ref(() => decode.RefusedRequest)), type: choice('error') }),
     guest_name: obj({ name: str(), type: choice('guest_name') }),
     dm_created: obj({ dm_id: int(), dm_users: arr(str()), type: choice('dm_created') }),
@@ -6358,7 +6322,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     p2p_hosted: obj({ checked: arr(str()), key: str(), live: arr(str()), now: int(), peer_id: str(), type: choice('p2p_hosted') }),
     p2p_peer: obj({ error: orNull(str()), expires_at: orNull(int()), message_id: int(), peer_id: orNull(str()), relays: opt(arr(str())), token: orNull(str()), type: choice('p2p_peer') }),
     resync: obj({ type: choice('resync') }),
-    typing: obj({ channel_id: orNull(int()), display_name: str(), dm_id: orNull(int()), dm_users: orNull(arr(str())), scope: str(), server: orNull(str()), type: choice('typing'), until: int(), username: str() }),
+    typing: merged(ref(() => decode.At), obj({ display_name: str(), scope: str(), until: int(), username: str() }), obj({ type: choice('typing') })),
   }) as Schema<WsEvent>),
 }
 

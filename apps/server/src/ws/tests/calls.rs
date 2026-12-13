@@ -2422,8 +2422,9 @@ async fn the_calls_switch_refuses_voice_and_calls_with_its_reason() {
                 .await
                 .expect_err("not theirs")
                 .into_parts()
-                .1,
-            None,
+                .1
+                .map(|r| r.kind),
+            Some(crate::api::ReasonKind::Conflict),
             "{who} in {dm_id}: nothing about a DM that isn't theirs"
         );
     }

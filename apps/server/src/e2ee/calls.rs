@@ -258,7 +258,9 @@ mod tests {
             e2ee_verify_starts_per_day: starts,
             ..Default::default()
         }));
-        sqlx::query("INSERT INTO settings(key, value) VALUES('e2ee', '1')")
+        sqlx::query(
+            "INSERT INTO settings(key, value) VALUES('e2ee', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
             .execute(&state.db)
             .await
             .expect("switch");
