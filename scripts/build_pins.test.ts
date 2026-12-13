@@ -101,7 +101,7 @@ describe('wasm builds', () => {
     const checks = read('.github/workflows/checks.yml')
     expect(checks).not.toContain('wasm-pack build')
     expect(checks).not.toContain('bun run build:wasm')
-    expect(uses(checks)).toEqual(['wasm', 'wasm'])
+    expect(uses(checks)).toEqual(['wasm', 'wasm', 'wasm'])
   })
 
   test('release downloads keep the checksum on fallback and source builds pin the version', () => {
@@ -329,7 +329,7 @@ describe('builds reused in CI', () => {
       if (uses(text).length > 0) builds[f] = uses(text)
     }
     expect(builds).toEqual({
-      'checks.yml': ['wasm', 'wasm'],
+      'checks.yml': ['wasm', 'wasm', 'wasm'],
       'ci.yml': ['wasm'],
       'desktop.yml': ['wasm'],
       'docs.yml': ['docs'],
