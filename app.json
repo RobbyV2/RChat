@@ -11,7 +11,7 @@
       "value": "closed"
     },
     "DATABASE_MAX_CONNECTIONS": {
-      "description": "Maximum connections for this web dyno. Leave room for maintenance and a second dyno during restarts.",
+      "description": "Maximum database connections for this web process. Leave room for maintenance and rolling restarts.",
       "value": "8"
     },
     "INSTANCE_NAME": {
@@ -23,11 +23,12 @@
       "generator": "secret"
     },
     "PGSSLMODE": {
-      "description": "Require TLS for connections to Heroku Postgres.",
-      "value": "require"
+      "description": "TLS mode for PostgreSQL connections (prefer uses TLS when available; set require for managed Postgres).",
+      "required": false,
+      "value": "prefer"
     },
     "PUBLIC_URL": {
-      "description": "Your public HTTPS address. If Heroku assigns the address, leave this blank and set it after deployment.",
+      "description": "Your public HTTPS address (for example https://chat.example.org). Leave blank if your platform assigns the address, then set it after deployment.",
       "required": false
     }
   },
@@ -37,10 +38,37 @@
       "size": "basic"
     }
   },
-  "keywords": ["chat", "webrtc", "rust", "postgresql"],
+  "healthchecks": {
+    "web": [
+      {
+        "attempts": 10,
+        "description": "Verify the server, database and realtime paths are ready",
+        "name": "ready",
+        "path": "/api/ready",
+        "timeout": 5,
+        "type": "startup",
+        "wait": 5
+      },
+      {
+        "description": "Verify the HTTP server responds",
+        "name": "health",
+        "path": "/api/health",
+        "timeout": 5,
+        "type": "liveness",
+        "wait": 30
+      }
+    ]
+  },
+  "keywords": ["chat", "webrtc", "rust", "postgresql", "self-hosted", "dokku"],
   "logo": "https://raw.githubusercontent.com/RobbyV2/RChat/main/assets/rchat_r.png",
   "name": "RChat",
   "repository": "https://github.com/RobbyV2/RChat",
+  "scripts": {
+    "dokku": {
+      "predeploy": "/app/server db migrate"
+    }
+  },
   "stack": "container",
-  "success_url": "/docs/run/heroku/"
+  "success_url": "/docs/",
+  "website": "https://github.com/RobbyV2/RChat"
 }

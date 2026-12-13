@@ -23,13 +23,40 @@ fn deployment() -> Value {
     json!({
         "name": "RChat",
         "description": "Self-hosted chat with channels, direct messages, voice and peer-to-peer rooms. Sign-up starts closed.",
+        "website": "https://github.com/RobbyV2/RChat",
         "repository": "https://github.com/RobbyV2/RChat",
         "logo": "https://raw.githubusercontent.com/RobbyV2/RChat/main/assets/rchat_r.png",
-        "keywords": ["chat", "webrtc", "rust", "postgresql"],
+        "keywords": ["chat", "webrtc", "rust", "postgresql", "self-hosted", "dokku"],
         "stack": "container",
         "formation": { "web": { "quantity": 1, "size": "basic" } },
         "addons": [{ "plan": "heroku-postgresql:essential-0" }],
-        "success_url": "/docs/run/heroku/",
+        "success_url": "/docs/",
+        "scripts": {
+            "dokku": {
+                "predeploy": "/app/server db migrate"
+            }
+        },
+        "healthchecks": {
+            "web": [
+                {
+                    "type": "startup",
+                    "name": "ready",
+                    "description": "Verify the server, database and realtime paths are ready",
+                    "path": "/api/ready",
+                    "attempts": 10,
+                    "wait": 5,
+                    "timeout": 5
+                },
+                {
+                    "type": "liveness",
+                    "name": "health",
+                    "description": "Verify the HTTP server responds",
+                    "path": "/api/health",
+                    "wait": 30,
+                    "timeout": 5
+                }
+            ]
+        },
         "env": {
             (st::INSTANCE_NAME.env()): {
                 "description": format!("Choose {}",
@@ -37,7 +64,7 @@ fn deployment() -> Value {
                 "value": st::INSTANCE_NAME.default()
             },
             (st::PUBLIC_URL.env()): {
-                "description": "Your public HTTPS address. If Heroku assigns the address, leave this blank and set it after deployment.",
+                "description": "Your public HTTPS address (for example https://chat.example.org). Leave blank if your platform assigns the address, then set it after deployment.",
                 "required": false
             },
             (st::AUTH_REGISTRATION.env()): {
@@ -49,19 +76,20 @@ fn deployment() -> Value {
                 "generator": "secret"
             },
             (st::DATABASE_MAX_CONNECTIONS.env()): {
-                "description": "Maximum connections for this web dyno. Leave room for maintenance and a second dyno during restarts.",
+                "description": "Maximum database connections for this web process. Leave room for maintenance and rolling restarts.",
                 "value": connections.to_string()
             },
             "PGSSLMODE": {
-                "description": "Require TLS for connections to Heroku Postgres.",
-                "value": "require"
+                "description": "TLS mode for PostgreSQL connections (prefer uses TLS when available; set require for managed Postgres).",
+                "value": "prefer",
+                "required": false
             }
         }
     })
 }
 
 #[test]
-fn heroku_manifest_matches_the_settings() {
+fn app_manifest_matches_the_settings() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app.json");
     let want = deployment();
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
