@@ -105,7 +105,9 @@ jobs:
             Write-Output "Defender exclusion skipped: $_"
           }
       - if: startsWith(matrix.name, 'linux-')
-        run: sudo apt-get update && sudo apt-get install -y lld
+        uses: ./.github/actions/apt-install
+        with:
+          packages: lld
       - name: Build
         env:
           TARGETS: ${{ matrix.targets }}

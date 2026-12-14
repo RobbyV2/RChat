@@ -47,7 +47,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: lld
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: rust-test
@@ -74,7 +76,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: lld
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: rust-test
@@ -99,7 +103,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: lld
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: rust-test
@@ -141,7 +147,9 @@ jobs:
           key: desktop-lint
           cache-on-failure: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev lld
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev lld
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
         with:
@@ -195,7 +203,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: wasm32-unknown-unknown
-      - run: sudo apt-get update && sudo apt-get install -y lld
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: lld
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true

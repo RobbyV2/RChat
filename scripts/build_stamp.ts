@@ -107,7 +107,7 @@ export const BUILDS: Record<string, Omit<StampArgs, 'name'>> = {
     files: ['.env', '.env.local'],
     env: ['NEXT_PUBLIC_*', 'PUBLIC_URL'],
     tools: [],
-    outputs: ['apps/web/out/index.html', 'apps/web/public/wasm'],
+    outputs: ['apps/web/out', 'apps/web/public/wasm'],
     command:
       'bun scripts/build_stamp.ts wasm && bun run build:desktop && bun scripts/bundle_docs.ts',
   },

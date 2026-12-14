@@ -331,9 +331,9 @@ describe('builds reused in CI', () => {
     expect(builds).toEqual({
       'checks.yml': ['wasm', 'wasm', 'wasm'],
       'ci.yml': ['wasm'],
-      'desktop.yml': ['wasm'],
+      'desktop.yml': ['wasm', 'tauri'],
       'docs.yml': ['docs'],
-      'mobile.yml': ['wasm', 'wasm'],
+      'mobile.yml': ['wasm', 'tauri', 'wasm', 'tauri'],
     })
     for (const [file, count] of [
       ['desktop.yml', 1],
@@ -344,7 +344,7 @@ describe('builds reused in CI', () => {
         .filter(job => job.includes('bun run tauri'))
       expect(jobs.length).toBe(count)
       for (const job of jobs) {
-        expect(uses(job)).toEqual(['wasm'])
+        expect(uses(job)).toEqual(['wasm', 'tauri'])
         expect(job.indexOf('actions/reuse-build')).toBeLessThan(job.indexOf('bun run tauri'))
         expect(job.indexOf('install-wasm-tools.sh')).toBeLessThan(
           job.indexOf('actions/reuse-build')

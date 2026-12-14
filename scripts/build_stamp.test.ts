@@ -121,7 +121,7 @@ test("the app build's package script runs under Bun's shell", () => {
   expect([r.status, r.stderr.includes('no matches found')]).toEqual([0, false])
   const [key, ...paths] = r.stdout.trim().split('\n')
   expect(key).toMatch(/^[0-9a-f]{64}$/)
-  expect(paths.slice(0, 2)).toEqual(['apps/web/out/index.html', 'apps/web/public/wasm'])
+  expect(paths.slice(0, 2)).toEqual(['apps/web/out', 'apps/web/public/wasm'])
 }, 60_000)
 
 test('the version a tool prints is an input', () => {

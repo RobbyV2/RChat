@@ -75,6 +75,9 @@ jobs:
       - uses: ./.github/actions/reuse-build
         with:
           build: wasm
+      - uses: ./.github/actions/reuse-build
+        with:
+          build: tauri
       - run: bun apps/desktop/scripts/mobile.ts init android
       - name: Cache Android build dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -173,6 +176,9 @@ jobs:
       - uses: ./.github/actions/reuse-build
         with:
           build: wasm
+      - uses: ./.github/actions/reuse-build
+        with:
+          build: tauri
       - name: Typecheck the opt-in notification service
         run: |
           sdk=$(xcrun --sdk iphoneos --show-sdk-path)

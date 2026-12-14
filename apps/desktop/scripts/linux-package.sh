@@ -38,6 +38,18 @@ else:
 subprocess.run(["cpio", "--quiet", "-idm", "--no-absolute-filenames"], cwd=out_dir, input=cpio_data, check=True)
 PY
     ;;
+  *.AppImage)
+    (cd "$root" && APPIMAGE_EXTRACT_AND_RUN=1 "$package" --appimage-extract >/dev/null)
+    appdir="$root/squashfs-root"
+    test -x "$appdir/usr/bin/rchat"
+    desktop_file=$(find "$appdir" -maxdepth 1 -name '*.desktop' | head -n 1)
+    test -n "$desktop_file"
+    grep -Eq '^Categories=.' "$desktop_file"
+    desktop-file-validate "$desktop_file"
+    (cd "$root" && "$appdir/usr/bin/rchat" --server-smoke >"$root/appimage-smoke.log")
+    grep -q '^SERVER SMOKE PASS' "$root/appimage-smoke.log"
+    exit 0
+    ;;
   *) exit 1 ;;
 esac
 

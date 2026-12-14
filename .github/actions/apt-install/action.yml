@@ -1,0 +1,33 @@
+name: Install apt packages
+description: Update apt indexes without translation/AppStream metadata and install packages with retries.
+inputs:
+  packages:
+    description: Space-separated list of apt packages to install
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        APT_PACKAGES: ${{ inputs.packages }}
+      run: |
+        set -euo pipefail
+        update() {
+          sudo apt-get update \
+            -o Acquire::Languages=none \
+            -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+            -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false
+        }
+        install_pkgs() {
+          # shellcheck disable=SC2086
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $APT_PACKAGES
+        }
+        for attempt in 1 2 3; do
+          if update && install_pkgs; then
+            exit 0
+          fi
+          if [ "$attempt" -eq 3 ]; then
+            exit 1
+          fi
+          sleep $((attempt * 5))
+        done

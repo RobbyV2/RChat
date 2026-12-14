@@ -85,16 +85,29 @@ jobs:
             Write-Output "Defender exclusion skipped: $_"
           }
       - if: matrix.os == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info cpio rpm2cpio lld
+        uses: ./.github/actions/apt-install
+        with:
+          packages: libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info cpio rpm2cpio lld
+      - if: matrix.os == 'linux'
+        name: Cache Tauri bundler tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/tauri
+          key: tauri-tools-${{ matrix.runner }}-${{ hashFiles('bun.lock', 'Cargo.lock') }}
+          restore-keys: |
+            tauri-tools-${{ matrix.runner }}-
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
         with:
           mode: client
-      # The wasm modules. The Tauri beforeBuildCommand (`bun run build:tauri`) finds them up to date.
+      # The wasm modules and static desktop web/docs bundle. Tauri's beforeBuildCommand (`bun run build:tauri`) finds them up to date.
       - run: bash scripts/install-wasm-tools.sh
       - uses: ./.github/actions/reuse-build
         with:
           build: wasm
+      - uses: ./.github/actions/reuse-build
+        with:
+          build: tauri
 
       # Signing runs after every third-party setup action. Their post steps (cache saves) still
       # run after the build, so the steps after Collect remove the certificate and key files
@@ -243,10 +256,9 @@ jobs:
             if grep -i indicator "$RUNNER_TEMP/rpm-requires.txt"; then exit 1; fi
           fi
 
-      # Every signed release needs an AppImage. Allow runner-specific linuxdeploy failures in dev.
+      # Every Linux build verifies AppImage packaging and smoke-tests the extracted AppImage binary.
       - name: Build AppImage
         if: matrix.os == 'linux'
-        continue-on-error: ${{ inputs.channel == 'dev' }}
         working-directory: apps/desktop/src-tauri
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -257,6 +269,9 @@ jobs:
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           # Reuse the binary and web assets already exercised by the tray smoke test.
           bun run tauri bundle --ci --verbose --config "$RUNNER_TEMP/tauri.ci.json" --bundles appimage
+      - name: Inspect AppImage package
+        if: matrix.os == 'linux'
+        run: bash apps/desktop/scripts/linux-package.sh target/release/bundle/appimage/*.AppImage
 
       - name: Collect
         env:
