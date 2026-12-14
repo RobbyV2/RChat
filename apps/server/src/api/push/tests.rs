@@ -2,6 +2,13 @@ mod mobile_devices;
 mod peer_wakes;
 use super::*;
 use crate::api::test_util::each_db;
+use aws_lc_rs::{
+    aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
+    agreement::{ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral},
+    hkdf,
+    rand::SystemRandom,
+    signature,
+};
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -11,13 +18,6 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use rchat_crypto::{Suite, hpke, kem::DecapsulationKey};
-use ring::{
-    aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
-    agreement::{ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral},
-    hkdf,
-    rand::SystemRandom,
-    signature,
-};
 use serde_json::{Value, json};
 use std::{
     net::SocketAddr,
@@ -111,14 +111,15 @@ impl Subscription {
         }
         let ikm = agree_ephemeral(
             self.private,
-            &UnparsedPublicKey::new(&ECDH_P256, server),
+            UnparsedPublicKey::new(&ECDH_P256, server),
+            (),
             |shared| {
-                expand(
+                Ok(expand(
                     &self.auth,
                     shared,
                     &[b"WebPush: info\0", &self.public, server],
                     32,
-                )
+                ))
             },
         )
         .unwrap();

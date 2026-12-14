@@ -2,7 +2,7 @@ use super::*;
 use aws_lc_rs::{
     encoding::{AsDer, Pkcs8V1Der},
     rsa::{KeyPair as RsaPair, KeySize},
-    signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair},
+    signature::{self, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair},
 };
 use axum::{
     body::{Body, to_bytes},
@@ -13,7 +13,6 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use ring::signature;
 use std::{
     convert::Infallible,
     sync::{

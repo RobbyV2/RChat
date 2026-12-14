@@ -1,14 +1,14 @@
 //! VAPID signs for the relay's origin (RFC 8292). A new ECDH key and salt encrypt a single
 //! padded aes128gcm record for the recipient's subscription (RFC 8291 and RFC 8188).
 
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use hkdf::Hkdf;
-use ring::{
+use aws_lc_rs::{
     aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     agreement::{ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral},
     rand::{SecureRandom, SystemRandom},
     signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair},
 };
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use hkdf::Hkdf;
 use sha2::Sha256;
 use url::Url;
 
@@ -34,14 +34,17 @@ impl Keys {
     /// Registration also checks that the uncompressed point lies on the P-256 curve.
     pub(super) fn valid(&self) -> bool {
         EphemeralPrivateKey::generate(&ECDH_P256, &SystemRandom::new())
+            .ok()
             .and_then(|key| {
                 agree_ephemeral(
                     key,
-                    &UnparsedPublicKey::new(&ECDH_P256, &self.public),
-                    |_| (),
+                    UnparsedPublicKey::new(&ECDH_P256, &self.public),
+                    (),
+                    |_| Ok(()),
                 )
+                .ok()
             })
-            .is_ok()
+            .is_some()
     }
 }
 
@@ -57,7 +60,7 @@ impl Vapid {
 
     pub(super) fn read(encoded: &str) -> Option<Self> {
         let der = zeroize::Zeroizing::new(B64.decode(encoded).ok()?);
-        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &SystemRandom::new())
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der)
             .ok()
             .map(Self)
     }
@@ -139,8 +142,9 @@ pub(super) fn encrypt(keys: &Keys, payload: &[u8], size: usize) -> Option<Vec<u8
     let public = private.compute_public_key().ok()?;
     agree_ephemeral(
         private,
-        &UnparsedPublicKey::new(&ECDH_P256, &keys.public),
-        |secret| record(keys, secret, public.as_ref(), salt, payload, size),
+        UnparsedPublicKey::new(&ECDH_P256, &keys.public),
+        (),
+        |secret| Ok(record(keys, secret, public.as_ref(), salt, payload, size)),
     )
     .ok()?
 }
