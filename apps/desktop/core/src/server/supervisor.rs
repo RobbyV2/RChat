@@ -647,11 +647,13 @@ mod tests {
         listener.local_addr().expect("addr").port()
     }
 
+    // Fields drop in order: the supervisor's own drop closes the shared log, so the next
+    // bench may start only after it.
     struct Bench {
-        _one: MutexGuard<'static, ()>,
         dir: PathBuf,
         settings: ServerSettings,
         supervisor: Supervisor,
+        _one: MutexGuard<'static, ()>,
     }
 
     impl Bench {
@@ -666,10 +668,10 @@ mod tests {
             };
             let supervisor = Supervisor::new(dir.join("unused"), Some(site()), LOGS.clone());
             Bench {
-                _one: one,
                 dir,
                 settings,
                 supervisor,
+                _one: one,
             }
         }
 
@@ -846,10 +848,15 @@ mod tests {
         )
         .expect("send");
         std::thread::sleep(Duration::from_millis(500));
+        let from = LOGS.after(0).next;
         let began = std::time::Instant::now();
         assert_eq!(bench.stop().state, State::Off);
         let took = began.elapsed();
-        assert!(took < SHUTDOWN + Duration::from_secs(10), "{took:?}");
+        assert!(
+            took < SHUTDOWN + Duration::from_secs(10),
+            "{took:?} {:?}",
+            LOGS.after(from).lines
+        );
         assert_eq!(open_under(&bench.data()), 0);
         // Windows renames no folder with a file open in it.
         let aside = bench.dir.join("aside");
