@@ -65,22 +65,29 @@ describe('desktop tray', () => {
         expect(at(name)).toBeGreaterThan(at('Build'))
         expect(at(name)).toBeLessThan(at('Collect'))
       }
-      const others = step('Tray smoke')
-      expect(others).toContain("if: matrix.os != 'linux'")
-      expect(others).toContain('"$app" --tray-smoke | tee "$RUNNER_TEMP/tray-smoke.log"')
-      expect(others).toContain("grep -q '^TRAY SMOKE PASS'")
-      expect(others).toContain('RChat.app/Contents/MacOS/rchat')
-      expect(others).toContain('target/release/rchat.exe')
+      for (const name of ['Tray smoke (macOS)', 'Server smoke (macOS)']) {
+        expect(at(name)).toBeGreaterThan(at('Bundle'))
+        expect(at(name)).toBeLessThan(at('Collect (macOS)'))
+      }
+      const windows = step('Tray smoke')
+      expect(windows).toContain("if: matrix.os == 'windows'")
+      expect(windows).toContain('target/release/rchat.exe')
       const server = step('Server smoke')
-      expect(server).not.toContain('if:')
-      expect(server).toContain('"$app" --server-smoke | tee "$RUNNER_TEMP/server-smoke.log"')
-      expect(server).toContain("grep -q '^SERVER SMOKE PASS'")
-      for (const app of [
-        'app=target/release/rchat\n',
-        'target/release/rchat.exe',
-        'RChat.app/Contents/MacOS/rchat',
-      ])
+      expect(server).toContain("if: matrix.os != 'macos'")
+      for (const app of ['app=target/release/rchat\n', 'target/release/rchat.exe'])
         expect(server).toContain(app)
+      const macTray = step('Tray smoke (macOS)')
+      const macServer = step('Server smoke (macOS)')
+      for (const tray of [windows, macTray]) {
+        expect(tray).toContain('"$app" --tray-smoke | tee "$RUNNER_TEMP/tray-smoke.log"')
+        expect(tray).toContain("grep -q '^TRAY SMOKE PASS'")
+      }
+      for (const smoke of [server, macServer]) {
+        expect(smoke).toContain('"$app" --server-smoke | tee "$RUNNER_TEMP/server-smoke.log"')
+        expect(smoke).toContain("grep -q '^SERVER SMOKE PASS'")
+      }
+      for (const smoke of [macTray, macServer])
+        expect(smoke).toContain('RChat.app/Contents/MacOS/rchat')
       const linux = step('Tray smoke (Linux)')
       expect(linux).toContain("if: matrix.os == 'linux'")
       expect(linux).toContain('sudo apt-get install -y xvfb dbus python3-dbus python3-gi rpm')

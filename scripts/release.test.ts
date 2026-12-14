@@ -160,7 +160,7 @@ describe('app builds', () => {
         .split(/\n {2}(?=[\w-]+:\n)/)
         .slice(1)
       expect(jobs.length).toBeGreaterThan(0)
-      for (const job of jobs.filter(j => j.includes('bun run tauri'))) {
+      for (const job of jobs.filter(j => /bun run tauri (?!bundle )/.test(j))) {
         expect(job).toContain('bash scripts/install-wasm-tools.sh')
         expect(job).toContain('wasm32-unknown-unknown')
       }

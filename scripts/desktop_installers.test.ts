@@ -113,8 +113,12 @@ describe('packaged desktop metadata', () => {
     const workflow = read('../../../.github/workflows/desktop.yml')
     for (const path of ['macos-package.py', 'windows-package.ps1', 'linux-package.sh']) {
       const at = workflow.indexOf('apps/desktop/scripts/' + path)
-      expect(at).toBeGreaterThan(workflow.indexOf('- name: Build\n'))
-      expect(at).toBeLessThan(workflow.indexOf('- name: Collect\n'))
+      const built = Math.max(
+        workflow.lastIndexOf('- name: Build\n', at),
+        workflow.lastIndexOf('- name: Bundle\n', at)
+      )
+      expect(built).toBeGreaterThan(0)
+      expect(workflow.indexOf('- name: Collect', at)).toBeGreaterThan(at)
     }
     const mac = read('../scripts/macos-package.py')
     expect(mac).toContain(base.identifier)

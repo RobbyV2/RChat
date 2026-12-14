@@ -25,6 +25,8 @@ runs:
       with:
         path: ${{ steps.stamp.outputs.paths }}
         key: build-${{ inputs.build }}-${{ steps.stamp.outputs.key }}
+        # The outputs are the same on every system, so Windows may restore a Linux or macOS save.
+        enableCrossOsArchive: true
     # The stamp decides, after a restore too: this builds unless the inputs and the outputs match it.
     - shell: bash
       env:
@@ -35,3 +37,4 @@ runs:
       with:
         path: ${{ steps.stamp.outputs.paths }}
         key: ${{ steps.restore.outputs.cache-primary-key }}
+        enableCrossOsArchive: true

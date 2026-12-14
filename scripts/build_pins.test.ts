@@ -34,7 +34,9 @@ describe('wasm builds', () => {
       const text = read(file)
       const jobs = file === 'Dockerfile' ? [text] : text.split(/\n {2}(?=[\w-]+:\n)/)
       const builders = jobs.filter(job =>
-        /wasm-pack build|build: wasm\n|bun run tauri |apps\/desktop\/scripts\/smoke\.sh/.test(job)
+        /wasm-pack build|build: wasm\n|bun run tauri (?!bundle )|apps\/desktop\/scripts\/smoke\.sh/.test(
+          job
+        )
       )
       expect(builders.length).toBeGreaterThan(0)
       for (const job of builders) expect(job).toContain('install-wasm-tools.sh')
@@ -284,6 +286,7 @@ describe('builds reused in CI', () => {
     expect(restore.with).toEqual({
       path: '${{ steps.stamp.outputs.paths }}',
       key: 'build-${{ inputs.build }}-${{ steps.stamp.outputs.key }}',
+      enableCrossOsArchive: true,
     })
     expect(build.if).toBeUndefined()
     expect(build.run).toBe('bun scripts/build_stamp.ts "$BUILD"')
@@ -291,6 +294,7 @@ describe('builds reused in CI', () => {
     expect(save.with).toEqual({
       path: restore.with?.path ?? '',
       key: '${{ steps.restore.outputs.cache-primary-key }}',
+      enableCrossOsArchive: true,
     })
   })
 
@@ -341,7 +345,7 @@ describe('builds reused in CI', () => {
     ] as const) {
       const jobs = read(`.github/workflows/${file}`)
         .split(/\n {2}(?=[\w-]+:\n)/)
-        .filter(job => job.includes('bun run tauri'))
+        .filter(job => /bun run tauri (?!bundle )/.test(job))
       expect(jobs.length).toBe(count)
       for (const job of jobs) {
         expect(uses(job)).toEqual(['wasm', 'tauri'])
