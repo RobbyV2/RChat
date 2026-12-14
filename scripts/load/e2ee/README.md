@@ -26,7 +26,7 @@ It costs a day of a 5,000-leaf group at the default limits with the sizes of a `
 
 ```sh
 TEST_POSTGRES_URL=postgres://postgres:pw@127.0.0.1:55411/postgres \
-  cargo test -p rust-next --lib api::e2ee::load_tests -- --ignored
+  cargo test -p rchat-server --lib api::e2ee::load_tests -- --ignored
 ```
 
 It runs 200 concurrent joins into 200 DM groups and 50 concurrent committers and 20 racing resyncs in one group, on SQLite and, with `TEST_POSTGRES_URL`, on Postgres. It fails on any error other than a lost race.

@@ -45,8 +45,8 @@ COPY . ./
 COPY --from=rust-builder /app/apps/web/public/wasm ./apps/web/public/wasm
 # The same modules as JavaScript, for pages without WebAssembly (binaryen comes from bun.lock).
 COPY --from=rust-builder /usr/local/cargo/bin/wasm-bindgen /usr/local/bin/wasm-bindgen
-COPY --from=rust-builder /app/target/wasm32-unknown-unknown/release/rust_next_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_picture_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_media_strip_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_automation_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_crypto_wasm.wasm /tmp/
-RUN bun scripts/wasm_js.ts /tmp/rust_next_wasm.wasm /tmp/rchat_picture_wasm.wasm /tmp/rchat_media_strip_wasm.wasm /tmp/rchat_automation_wasm.wasm /tmp/rchat_crypto_wasm.wasm
+COPY --from=rust-builder /app/target/wasm32-unknown-unknown/release/rchat_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_picture_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_media_strip_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_automation_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_crypto_wasm.wasm /tmp/
+RUN bun scripts/wasm_js.ts /tmp/rchat_wasm.wasm /tmp/rchat_picture_wasm.wasm /tmp/rchat_media_strip_wasm.wasm /tmp/rchat_automation_wasm.wasm /tmp/rchat_crypto_wasm.wasm
 # The encryption module is optimized for speed with the same binaryen.
 RUN bun scripts/wasm_opt.ts
 # The crypto module for the push worker, as classic scripts.

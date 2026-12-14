@@ -126,7 +126,7 @@ fn free_udp_port() -> u16 {
     loop {
         let socket = UdpSocket::bind("0.0.0.0:0").expect("udp");
         let port = socket.local_addr().expect("addr").port();
-        if !(rust_next::relay::DEFAULT_MIN_PORT..=rust_next::relay::DEFAULT_MAX_PORT)
+        if !(rchat_server::relay::DEFAULT_MIN_PORT..=rchat_server::relay::DEFAULT_MAX_PORT)
             .contains(&port)
         {
             return port;

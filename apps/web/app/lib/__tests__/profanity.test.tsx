@@ -957,7 +957,7 @@ describe('P2P paths', () => {
 })
 
 describe('the compiled matcher', () => {
-  const built = existsSync(join(WASM, 'rust_next_wasm_bg.wasm'))
+  const built = existsSync(join(WASM, 'rchat_wasm_bg.wasm'))
   // CI's build job sets RCHAT_WASM=required right after building the module.
   const required = process.env.RCHAT_WASM === 'required'
 
@@ -965,13 +965,13 @@ describe('the compiled matcher', () => {
   test(`matches the Rust fixture${built ? '' : ' (wasm not built, skipped)'}`, async () => {
     expect(built || !required).toBe(true)
     if (!built) return
-    const mod = (await import(join(WASM, 'rust_next_wasm.js'))) as {
+    const mod = (await import(join(WASM, 'rchat_wasm.js'))) as {
       initSync: (init: { module: Uint8Array }) => unknown
       mask_profanity: Matcher
       mask_file_name: Matcher
       is_profane: (text: string) => boolean
     }
-    mod.initSync({ module: readFileSync(join(WASM, 'rust_next_wasm_bg.wasm')) })
+    mod.initSync({ module: readFileSync(join(WASM, 'rchat_wasm_bg.wasm')) })
     for (const s of SAMPLES) {
       expect(mod.mask_profanity(s.text)).toBe(s.masked)
       expect(mod.mask_file_name(s.text)).toBe(s.file_name)

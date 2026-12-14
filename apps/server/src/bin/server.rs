@@ -1,9 +1,9 @@
 use clap::{Parser, Subcommand};
-use rust_next::api::admin_cli::{self, UserCommand};
-use rust_next::config::{AppConfig, CliOverrides};
-use rust_next::crypt::cli::{self as keys_cli, KeysCommand};
-use rust_next::db::cli::{self as db_cli, DbCommand};
-use rust_next::run::{self, RunOptions};
+use rchat_server::api::admin_cli::{self, UserCommand};
+use rchat_server::config::{AppConfig, CliOverrides};
+use rchat_server::crypt::cli::{self as keys_cli, KeysCommand};
+use rchat_server::db::cli::{self as db_cli, DbCommand};
+use rchat_server::run::{self, RunOptions};
 use tracing::info;
 
 /// The server's command line: with no command it runs the server.
@@ -46,14 +46,14 @@ fn process_env(name: &str) -> Option<String> {
 }
 
 fn main() -> anyhow::Result<()> {
-    let runtime = rust_next::threads::runtime().build()?;
-    rust_next::threads::block_on(&runtime, "server", command_line)?
+    let runtime = rchat_server::threads::runtime().build()?;
+    rchat_server::threads::block_on(&runtime, "server", command_line)?
 }
 
 /// Does what the command line asks for: a command, or the server until it is told to stop.
 async fn command_line() -> anyhow::Result<()> {
-    rust_next::env_file::load(".env.local")?;
-    rust_next::env_file::load(".env")?;
+    rchat_server::env_file::load(".env.local")?;
+    rchat_server::env_file::load(".env")?;
 
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -114,11 +114,11 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use clap::{CommandFactory, Parser};
-    use rust_next::api::admin_cli::UserCommand;
+    use rchat_server::api::admin_cli::UserCommand;
     use serde_json::{Value, json};
 
-    use rust_next::crypt::cli::KeysCommand;
-    use rust_next::db::cli::DbCommand;
+    use rchat_server::crypt::cli::KeysCommand;
+    use rchat_server::db::cli::DbCommand;
 
     use super::{Cli, Command};
 

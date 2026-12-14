@@ -85,8 +85,8 @@ describe("the desktop app's own server", () => {
     const computers = core.split(
       `[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]\n`
     )[1]
-    expect(computers).toContain('rust-next = { path = "../../server", optional = true }')
-    expect(core.split('[target.')[0]).not.toContain('rust-next = ')
+    expect(computers).toContain('rchat-server = { path = "../../server", optional = true }')
+    expect(core.split('[target.')[0]).not.toContain('rchat-server = ')
     expect(read('apps/desktop/core/src/lib.rs')).toContain(
       '#[cfg(all(feature = "server", not(any(target_os = "android", target_os = "ios"))))]\npub mod server;'
     )

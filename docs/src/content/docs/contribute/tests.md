@@ -22,7 +22,7 @@ async fn the_switch_hides_it() {
 
 With `TEST_POSTGRES_URL` set to a `postgres://` URL, Postgres-aware tests also run against an empty database on that Postgres server. A schema change gets a test that starts from the old schema with data, runs server startup twice and checks the new columns, defaults and old rows.
 
-Run them with `cargo test --workspace --exclude rchat-desktop --exclude tauri-plugin-rchat-share`, or one module with a name filter, for example `cargo test -p rust-next --lib server::docs`.
+Run them with `cargo test --workspace --exclude rchat-desktop --exclude tauri-plugin-rchat-share`, or one module with a name filter, for example `cargo test -p rchat-server --lib server::docs`.
 
 ## Web
 

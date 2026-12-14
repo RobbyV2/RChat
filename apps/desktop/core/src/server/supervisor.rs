@@ -9,8 +9,8 @@ use crate::server::logs::Logs;
 use crate::server::ports;
 use crate::settings::ServerSettings;
 use crate::tray_menu;
-use rust_next::config::AppConfig;
-use rust_next::run::{self, Frontend, RunOptions, Running};
+use rchat_server::config::AppConfig;
+use rchat_server::run::{self, Frontend, RunOptions, Running};
 use serde::Serialize;
 use std::net::SocketAddr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -176,9 +176,9 @@ async fn serve(
     mut stop: oneshot::Receiver<()>,
 ) -> Result<(), String> {
     if let Some(dir) = &sqlite {
-        let found = backups::before_start(dir, rust_next::db::SCHEMA_VERSION, now()).await;
+        let found = backups::before_start(dir, rchat_server::db::SCHEMA_VERSION, now()).await;
         let stored =
-            rust_next::db::stored_schema_version(Some(&env::sqlite_url(&dir.to_string_lossy())))
+            rchat_server::db::stored_schema_version(Some(&env::sqlite_url(&dir.to_string_lossy())))
                 .await
                 .ok()
                 .flatten();
@@ -192,7 +192,7 @@ async fn serve(
     let running = run::start(config, RunOptions { frontend })
         .await
         .map_err(|e| format!("{e:#}"))?;
-    lock(&inner.live).schema = Some(rust_next::db::SCHEMA_VERSION);
+    lock(&inner.live).schema = Some(rchat_server::db::SCHEMA_VERSION);
     watch(&running, seen).await;
     let _ = started.send(Ok(running.addr));
     let mut tick = tokio::time::interval(WATCH);
@@ -244,11 +244,11 @@ fn spawn(
     started: mpsc::Sender<Result<SocketAddr, String>>,
     stop: oneshot::Receiver<()>,
 ) -> std::io::Result<JoinHandle<()>> {
-    rust_next::threads::thread()
+    rchat_server::threads::thread()
         .name(THREAD.into())
         .spawn(move || {
             let ended = catch_unwind(AssertUnwindSafe(|| {
-                let runtime = rust_next::threads::runtime()
+                let runtime = rchat_server::threads::runtime()
                     .worker_threads(workers())
                     .thread_name(THREAD)
                     .build()
@@ -776,7 +776,7 @@ mod tests {
                 status.listen,
                 Some(format!("127.0.0.1:{}", bench.settings.port))
             );
-            assert_eq!(status.schema, Some(rust_next::db::SCHEMA_VERSION));
+            assert_eq!(status.schema, Some(rchat_server::db::SCHEMA_VERSION));
             assert!(!status.postgres && !status.needs_restart);
             assert!(status.db_bytes.is_some_and(|bytes| bytes > 0));
             assert_eq!(status.data_dir, bench.settings.data_dir);
@@ -816,7 +816,7 @@ mod tests {
         let line = verdict.expect("the smoke start passes");
         assert!(line.contains("/api/ready 200, stopped"), "{line}");
         assert!(
-            line.contains(&format!("schema {}", rust_next::db::SCHEMA_VERSION)),
+            line.contains(&format!("schema {}", rchat_server::db::SCHEMA_VERSION)),
             "{line}"
         );
     }
@@ -971,7 +971,7 @@ mod tests {
         bench.start();
         bench.stop();
         let db = bench.data().join("rchat.db");
-        let older = rust_next::db::SCHEMA_VERSION - 1;
+        let older = rchat_server::db::SCHEMA_VERSION - 1;
         wait(run(
             &db,
             &format!("UPDATE settings SET value = '{older}' WHERE key = 'schema_version'"),
@@ -983,7 +983,7 @@ mod tests {
             fs::write(backups.join(name), "old").expect("file");
         }
         let status = bench.start();
-        assert_eq!(status.schema, Some(rust_next::db::SCHEMA_VERSION));
+        assert_eq!(status.schema, Some(rchat_server::db::SCHEMA_VERSION));
         let names: Vec<&str> = status.backups.iter().map(|b| b.name.as_str()).collect();
         assert_eq!(names.len(), 3, "{names:?}");
         let made = names
@@ -998,7 +998,7 @@ mod tests {
         bench.stop();
         assert_eq!(
             wait(value(&db, "schema_version")),
-            Some(rust_next::db::SCHEMA_VERSION.to_string())
+            Some(rchat_server::db::SCHEMA_VERSION.to_string())
         );
     }
 

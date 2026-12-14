@@ -255,7 +255,7 @@ fn every_event_keeps_its_client_and_bus_bytes() {
     have.sort();
     assert_eq!(
         have, tags,
-        "{FILE} lists another set of events: run `UPDATE_FIXTURES=1 cargo test -p rust-next wire`"
+        "{FILE} lists another set of events: run `UPDATE_FIXTURES=1 cargo test -p rchat-server wire`"
     );
     for (tag, v) in &stored {
         let bus = v["bus"].as_str().expect("bus");

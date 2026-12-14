@@ -68,7 +68,7 @@ jobs:
             export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env TMPDIR=$test_tmp"
             echo "Using $test_tmp for Rust test files"
           fi
-          cargo test -p rust-next --lib
+          cargo test -p rchat-server --lib
 
   test-integration:
     runs-on: ubuntu-latest
@@ -95,7 +95,7 @@ jobs:
             export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env TMPDIR=$test_tmp"
             echo "Using $test_tmp for Rust test files"
           fi
-          cargo test -p rust-next --tests
+          cargo test -p rchat-server --tests
 
   test-crates:
     runs-on: ubuntu-latest
@@ -122,7 +122,7 @@ jobs:
             export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env TMPDIR=$test_tmp"
             echo "Using $test_tmp for Rust test files"
           fi
-          cargo test --workspace --exclude rust-next --exclude rchat-desktop --exclude tauri-plugin-rchat-share
+          cargo test --workspace --exclude rchat-server --exclude rchat-desktop --exclude tauri-plugin-rchat-share
 
   # The committed solver module, rebuilt with its pinned toolchain and compared byte for byte.
   pow-wasm:

@@ -131,7 +131,7 @@ fn in_a_child_loads_the_env_file_of_its_directory() {
     if std::env::var_os(CHILD).is_none() {
         return;
     }
-    let error = rust_next::env_file::load(".env.local")
+    let error = rchat_server::env_file::load(".env.local")
         .err()
         .map(|e| e.to_string());
     let vars: BTreeMap<String, String> = std::env::vars().filter(|(k, _)| k != CHILD).collect();

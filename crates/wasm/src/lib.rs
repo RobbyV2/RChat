@@ -229,7 +229,7 @@ mod tests {
             .collect()
     }
 
-    // `UPDATE_FIXTURES=1 cargo test -p rust-next-wasm` rewrites the bun fixture (then prettier it).
+    // `UPDATE_FIXTURES=1 cargo test -p rchat-wasm` rewrites the bun fixture (then prettier it).
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn bun_fixture_matches_the_matcher() {
@@ -243,10 +243,7 @@ mod tests {
         let got: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).expect("read fixture"))
                 .expect("fixture json");
-        assert_eq!(
-            got, want,
-            "run UPDATE_FIXTURES=1 cargo test -p rust-next-wasm"
-        );
+        assert_eq!(got, want, "run UPDATE_FIXTURES=1 cargo test -p rchat-wasm");
     }
 
     #[cfg(target_arch = "wasm32")]

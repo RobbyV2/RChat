@@ -182,7 +182,7 @@ printf damaged > "$2"`
     expect(script).toContain('rchat_e2ee_wasm: OPT_FLAGS')
     expect(script).toContain('rchat_crypto_wasm: OPT_FLAGS')
     for (const name of [
-      'rust_next_wasm',
+      'rchat_wasm',
       'rchat_picture_wasm',
       'rchat_automation_wasm',
       'rchat_media_strip_wasm',

@@ -76,7 +76,7 @@ repos:
 
       - id: generated-openapi-docs
         name: generated OpenAPI & CLI docs
-        entry: bash -c 'cargo test -p rust-next --lib api::openapi::tests && cargo test -p rust-next --bin server -- the_docs_site_has_the_current'
+        entry: bash -c 'cargo test -p rchat-server --lib api::openapi::tests && cargo test -p rchat-server --bin server -- the_docs_site_has_the_current'
         language: system
         files: ^(apps/server/src/api/|apps/server/src/bin/server\.rs$|apps/server/Cargo\.toml$|assets/openapi\.json$|docs/generated/)
         pass_filenames: false

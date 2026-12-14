@@ -13,7 +13,7 @@ const root = resolve(import.meta.dir, '..')
 // picture; the photo details reader, loaded when a device sends a file; and the onboarding and
 // automation rules and the crypto roles, loaded when a device first needs them.
 export const MODULES = [
-  'rust_next_wasm',
+  'rchat_wasm',
   'rchat_picture_wasm',
   'rchat_media_strip_wasm',
   'rchat_automation_wasm',

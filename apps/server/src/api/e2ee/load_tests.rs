@@ -1,5 +1,5 @@
 //! The delivery service under concurrent load, on SQLite and on Postgres. Run with
-//! `cargo test -p rust-next --lib api::e2ee::load_tests -- --ignored` (set `TEST_POSTGRES_URL`
+//! `cargo test -p rchat-server --lib api::e2ee::load_tests -- --ignored` (set `TEST_POSTGRES_URL`
 //! for Postgres).
 
 use std::sync::Arc;

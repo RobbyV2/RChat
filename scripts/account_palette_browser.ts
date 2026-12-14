@@ -121,7 +121,7 @@ try {
     const { pathname: path, searchParams } = new URL(route.request().url())
     if (path === '/bundle.js')
       return route.fulfill({ contentType: 'application/javascript', body: js })
-    if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(path))
+    if (/^\/wasm\/rchat_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(path))
       return route.fulfill({
         path: fileURLToPath(new URL('../apps/web/public' + path, import.meta.url)),
         contentType: path.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',

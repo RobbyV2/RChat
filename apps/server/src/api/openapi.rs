@@ -1292,7 +1292,7 @@ pub(crate) mod tests {
         let committed = std::fs::read_to_string(&file).unwrap_or_default();
         assert!(
             committed == json,
-            "assets/openapi.json is out of date: run `UPDATE_FIXTURES=1 cargo test -p rust-next openapi`, then `bun scripts/gen_api.ts`"
+            "assets/openapi.json is out of date: run `UPDATE_FIXTURES=1 cargo test -p rchat-server openapi`, then `bun scripts/gen_api.ts`"
         );
         let doc: Value = serde_json::from_str(&json).expect("parse");
         let schemas = &doc["components"]["schemas"];

@@ -4938,7 +4938,7 @@ mod tests {
     fn client_matcher_agrees_with_the_server_filter() {
         let all = settings_with(true, ProfanityTargets::ALL);
         for text in rchat_profanity::SAMPLES.lines() {
-            let profane = rust_next_wasm::is_profane(text);
+            let profane = rchat_wasm::is_profane(text);
             assert_eq!(
                 all.blocks(ProfanityTarget::ServerNames, text),
                 profane,
@@ -4949,10 +4949,10 @@ mod tests {
                 profane,
                 "{text}"
             );
-            let masked = rust_next_wasm::mask_profanity(text);
+            let masked = rchat_wasm::mask_profanity(text);
             assert_eq!(masked.chars().count(), text.chars().count(), "{text}");
             assert_eq!(masked != text, profane, "{text:?} -> {masked:?}");
-            let name = rust_next_wasm::mask_file_name(text);
+            let name = rchat_wasm::mask_file_name(text);
             assert_eq!(name.chars().count(), text.chars().count(), "{text}");
             assert_eq!(
                 name != text,

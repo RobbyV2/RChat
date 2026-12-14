@@ -16,7 +16,7 @@ export const OPTIMIZED = {
   rchat_crypto_wasm: OPT_FLAGS,
   rchat_e2ee_wasm: OPT_FLAGS,
   rchat_picture_wasm: OPT_FLAGS,
-  rust_next_wasm: SIZE_FLAGS,
+  rchat_wasm: SIZE_FLAGS,
   rchat_automation_wasm: SIZE_FLAGS,
   rchat_media_strip_wasm: SIZE_FLAGS,
 } as const

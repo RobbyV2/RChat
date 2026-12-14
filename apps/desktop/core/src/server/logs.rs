@@ -18,7 +18,7 @@ const FILE_BYTES: u64 = 5 * 1024 * 1024;
 // Rotated files kept next to the current one.
 const KEPT: usize = 3;
 // The server's own lines, and this crate's about it.
-const SOURCES: [&str; 2] = ["rust_next", "rchat_desktop_core"];
+const SOURCES: [&str; 2] = ["rchat_server", "rchat_desktop_core"];
 
 fn ours(target: &str) -> bool {
     SOURCES.iter().any(|source| target.starts_with(source))
@@ -462,9 +462,9 @@ mod tests {
         let logs = Logs::new();
         let subscriber = tracing_subscriber::registry().with(logs.layer());
         tracing::subscriber::with_default(subscriber, || {
-            tracing::info!(target: "rust_next::run", "Listening on http://127.0.0.1:3470");
-            tracing::warn!(target: "rust_next::db", port = 5, kind = "slow", "A warning");
-            tracing::debug!(target: "rust_next::run", "noise");
+            tracing::info!(target: "rchat_server::run", "Listening on http://127.0.0.1:3470");
+            tracing::warn!(target: "rchat_server::db", port = 5, kind = "slow", "A warning");
+            tracing::debug!(target: "rchat_server::run", "noise");
             tracing::error!(target: "sqlx::query", "another crate");
         });
         let page = logs.after(0);

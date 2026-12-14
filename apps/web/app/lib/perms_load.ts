@@ -27,6 +27,6 @@ export const builtModule =
     return wasm
   }
 
-export const moduleAt = (from: string) => builtModule<PermsModule>(from, 'rust_next_wasm')
+export const moduleAt = (from: string) => builtModule<PermsModule>(from, 'rchat_wasm')
 
 export const loadPermissionRules = (from = rulesBase()) => ready(moduleAt(from))

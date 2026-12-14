@@ -84,7 +84,7 @@ try {
         previews.push(url.searchParams.get('u') ?? '')
         return route.fulfill({ contentType: 'image/gif', body: gif })
       }
-      if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
+      if (/^\/wasm\/rchat_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
         return route.fulfill({
           path: fileURLToPath(new URL('../apps/web/public' + url.pathname, import.meta.url)),
           contentType: url.pathname.endsWith('.wasm')

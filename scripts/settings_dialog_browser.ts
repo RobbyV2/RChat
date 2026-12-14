@@ -112,7 +112,7 @@ const open = async (
     }
     if (url.pathname === '/bundle.js')
       return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: js })
-    if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname)) {
+    if (/^\/wasm\/rchat_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname)) {
       return route.fulfill({
         path: local('apps/web/public' + url.pathname),
         contentType: url.pathname.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',

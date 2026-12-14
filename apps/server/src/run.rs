@@ -462,7 +462,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         false => roles.names().join(","),
     };
 
-    info!("Starting rust-next server [roles: {mode_label}]");
+    info!("Starting rchat-server server [roles: {mode_label}]");
     info!("Listening on http://{addr}");
 
     if let Some(url) = proxy_url {

@@ -153,7 +153,7 @@ pub async fn copy_db(from: &Path, to: &Path) -> Result<(), String> {
 // first, and one from a newer build is refused untouched. `build` is this build's schema version.
 pub async fn before_start(dir: &Path, build: i64, now: u64) -> Result<Found, String> {
     let url = env::sqlite_url(&dir.to_string_lossy());
-    let stored = rust_next::db::stored_schema_version(Some(&url))
+    let stored = rchat_server::db::stored_schema_version(Some(&url))
         .await
         .map_err(|e| format!("Can't read the database: {e:#}"))?;
     match stored {

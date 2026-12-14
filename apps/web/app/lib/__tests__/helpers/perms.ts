@@ -20,8 +20,8 @@ export const built = (file: string) => {
 }
 
 export const wasmBuild = async (): Promise<PermsModule> => {
-  const bytes = readFileSync(built('rust_next_wasm_bg.wasm'))
-  const mod = (await import(built('rust_next_wasm.js'))) as PermsModule & {
+  const bytes = readFileSync(built('rchat_wasm_bg.wasm'))
+  const mod = (await import(built('rchat_wasm.js'))) as PermsModule & {
     initSync: (init: { module: Uint8Array }) => unknown
   }
   mod.initSync({ module: bytes })
@@ -29,7 +29,7 @@ export const wasmBuild = async (): Promise<PermsModule> => {
 }
 
 export const jsBuild = async (): Promise<PermsModule> =>
-  (await import(built('rust_next_wasm_js.js'))) as PermsModule
+  (await import(built('rchat_wasm_js.js'))) as PermsModule
 
 // Loads the permission rules for a test file, through WebAssembly unless `build` says otherwise.
 export const loadPerms = async (build: () => Promise<PermsModule> = wasmBuild) => {

@@ -887,7 +887,7 @@ impl AppConfig {
 }
 
 #[derive(Debug, clap::Parser)]
-#[command(name = "rust-next", about = "Rust + Next.js server")]
+#[command(name = "rchat-server", about = "RChat server")]
 pub struct CliOverrides {
     #[arg(long, short = 'H', help = "Server host")]
     pub host: Option<String>,

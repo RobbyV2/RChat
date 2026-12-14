@@ -60,7 +60,7 @@ try {
       await page.route('**/*', async route => {
         const req = route.request()
         const url = new URL(req.url())
-        if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
+        if (/^\/wasm\/rchat_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
           return route.fulfill({
             path: local('apps/web/public' + url.pathname),
             contentType: url.pathname.endsWith('.wasm')
