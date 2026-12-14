@@ -63,8 +63,10 @@ jobs:
     if: needs.meta.outputs.skip != 'true'
     uses: ./.github/workflows/checks.yml
 
+  # The builds run beside the checks; publish waits for both.
   server:
-    needs: [meta, checks]
+    needs: [meta]
+    if: needs.meta.outputs.skip != 'true'
     name: server-${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -76,9 +78,13 @@ jobs:
           - name: linux-aarch64
             runner: ubuntu-22.04-arm
             targets: aarch64-unknown-linux-gnu
-          - name: macos-universal
+          # Each architecture on its own runner; server-macos joins them into one universal binary.
+          - name: macos-aarch64
             runner: macos-latest
-            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            targets: aarch64-apple-darwin
+          - name: macos-x86_64
+            runner: macos-latest
+            targets: x86_64-apple-darwin
           - name: windows-x86_64
             runner: windows-latest
             targets: x86_64-pc-windows-msvc
@@ -113,16 +119,16 @@ jobs:
           TARGETS: ${{ matrix.targets }}
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.name == 'linux-x86_64' && '-C link-arg=-fuse-ld=lld' || '' }}
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.name == 'linux-aarch64' && '-C link-arg=-fuse-ld=lld' || '' }}
-        run: |
-          for target in ${TARGETS//,/ }; do cargo build --release --bin server --target "$target"; done
+        run: cargo build --release --bin server --target "$TARGETS"
       # The server as built for this runner starts here and reports ready.
       - name: Start
+        if: matrix.name != 'macos-x86_64'
         env:
           TARGETS: ${{ matrix.targets }}
           APP_MODE: api-only
           SERVER_PORT: '3480'
         run: |
-          server="$PWD/target/${TARGETS%%,*}/release/server"
+          server="$PWD/target/$TARGETS/release/server"
           mkdir start && cd start
           "$server" > server.log 2>&1 &
           pid=$!
@@ -136,7 +142,15 @@ jobs:
           kill "$pid" || true
           cat server.log
           exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(matrix.name, 'macos-')
+        with:
+          name: macos-server-${{ matrix.targets }}
+          path: target/${{ matrix.targets }}/release/server
+          if-no-files-found: error
+          retention-days: 1
       - name: Package
+        if: ${{ !startsWith(matrix.name, 'macos-') }}
         env:
           NAME: ${{ matrix.name }}
           TARGETS: ${{ matrix.targets }}
@@ -145,7 +159,6 @@ jobs:
           mkdir -p stage dist
           archive="rchat-server_${VERSION}_${NAME}"
           case "$NAME" in
-            macos-*) lipo -create -output stage/rchat-server target/{aarch64,x86_64}-apple-darwin/release/server ;;
             windows-*) cp "target/$TARGETS/release/server.exe" stage/rchat-server.exe ;;
             *) cp "target/$TARGETS/release/server" stage/rchat-server ;;
           esac
@@ -156,14 +169,45 @@ jobs:
           fi
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !startsWith(matrix.name, 'macos-') }}
         with:
           name: server-${{ matrix.name }}
           path: dist/*
           if-no-files-found: error
           retention-days: 7
 
+  server-macos:
+    needs: [meta, server]
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: macos-server-*
+          path: bin
+      - name: Package
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          mkdir -p stage dist
+          lipo -create -output stage/rchat-server \
+            bin/macos-server-aarch64-apple-darwin/server bin/macos-server-x86_64-apple-darwin/server
+          chmod +x stage/rchat-server
+          lipo stage/rchat-server -verify_arch arm64 x86_64
+          tar -czf "dist/rchat-server_${VERSION}_macos-universal.tar.gz" -C stage rchat-server
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-macos-universal
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
   desktop:
-    needs: [meta, checks]
+    needs: [meta]
+    if: needs.meta.outputs.skip != 'true'
     uses: ./.github/workflows/desktop.yml
     with:
       version: ${{ needs.meta.outputs.version }}
@@ -174,7 +218,8 @@ jobs:
     secrets: inherit
 
   mobile:
-    needs: [meta, checks]
+    needs: [meta]
+    if: needs.meta.outputs.skip != 'true'
     uses: ./.github/workflows/mobile.yml
     with:
       release: true
@@ -193,7 +238,7 @@ jobs:
       tags: ${{ needs.meta.outputs.docker_tags }}
 
   publish:
-    needs: [meta, server, desktop, mobile, docker]
+    needs: [meta, checks, server, server-macos, desktop, mobile, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write
