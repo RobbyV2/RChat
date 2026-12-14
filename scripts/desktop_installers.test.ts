@@ -25,6 +25,7 @@ describe('Linux desktop identity', () => {
     }
     const old = read(deb.desktopTemplate)
     expect(old).toContain('NoDisplay=true')
+    expect(old).toContain('Categories=')
     expect(old).not.toContain('MimeType=')
   })
 

@@ -2,6 +2,7 @@
 # Keep old pinned launchers working. The application-ID entry owns the menu and associations.
 Type=Application
 Name=RChat
+Categories=Network;InstantMessaging;Chat;
 NoDisplay=true
 Exec=rchat %u
 Icon=rchat
