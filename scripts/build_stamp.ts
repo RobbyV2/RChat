@@ -201,7 +201,7 @@ export const inputHash = (a: StampArgs): string => {
   return h.digest('hex')
 }
 
-// What the outputs are now: names, sizes and modification times, or null when one is missing.
+// What the outputs are now: normalized paths, sizes and contents, or null when one is missing.
 export const outputMark = (a: StampArgs): string | null => {
   const h = new Bun.CryptoHasher('sha256')
   for (const out of a.outputs) {
@@ -209,7 +209,8 @@ export const outputMark = (a: StampArgs): string | null => {
     if (!existsSync(path)) return null
     walk(path, file => {
       const s = statSync(file)
-      h.update(`${relative(ROOT, file)}\0${s.size}\0${s.mtimeMs}\0`)
+      h.update(`${relative(ROOT, file).replaceAll('\\', '/')}\0${s.size}\0`)
+      h.update(readFileSync(file))
     })
   }
   return h.digest('hex')

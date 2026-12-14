@@ -283,7 +283,7 @@ describe('builds reused in CI', () => {
     ])
     expect(restore.with).toEqual({
       path: '${{ steps.stamp.outputs.paths }}',
-      key: 'build-${{ inputs.build }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.stamp.outputs.key }}',
+      key: 'build-${{ inputs.build }}-${{ steps.stamp.outputs.key }}',
     })
     expect(build.if).toBeUndefined()
     expect(build.run).toBe('bun scripts/build_stamp.ts "$BUILD"')

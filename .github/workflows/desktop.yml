@@ -72,7 +72,7 @@ jobs:
           targets: ${{ matrix.os == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin,wasm32-unknown-unknown' || 'wasm32-unknown-unknown' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: desktop-${{ matrix.os }}
+          shared-key: desktop-${{ matrix.os }}
           cache-on-failure: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - if: matrix.os == 'windows'
@@ -142,10 +142,12 @@ jobs:
           cat "$RUNNER_TEMP/tauri.ci.json"
 
       # The app's own server, started for real: paths, ports and file locks differ by system.
+      # Runs in --release so its compiled deps are reused directly by `tauri build` below.
       - name: Core tests
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ matrix.os == 'linux' && '-C link-arg=-fuse-ld=lld' || '' }}
-        run: cargo test -p rchat-desktop-core
+          CORE_TEST_TARGET: ${{ matrix.os == 'macos' && '--target aarch64-apple-darwin' || '' }}
+        run: cargo test -p rchat-desktop-core --release $CORE_TEST_TARGET
 
       - name: Build
         working-directory: apps/desktop/src-tauri
