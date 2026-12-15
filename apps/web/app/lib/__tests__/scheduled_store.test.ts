@@ -109,11 +109,19 @@ const rig = () => {
     },
   }
   let session = 1
+  const time = new ManualTime(1_000_000)
   const acct = {
     api,
     conn: { scoped: (key: string) => `test:${key}` },
-    lifetime: { live: <T>(p: Promise<T>) => p, sessionMark: () => session },
-    time: new ManualTime(1_000_000),
+    lifetime: {
+      live: <T>(p: Promise<T>) => p,
+      sessionMark: () => session,
+      inSession: <A extends unknown[], R>(fn: (...a: A) => R) => {
+        const at = session
+        return (...a: A) => (at === session ? fn(...a) : undefined)
+      },
+    },
+    time,
   } as unknown as AccountSession
   const slice = scheduledSlice({
     acct,
@@ -133,6 +141,7 @@ const rig = () => {
     calls,
     toasts,
     pages,
+    time,
     get: () => state,
     set: (p: Partial<RChatState>) => {
       state = { ...state, ...p }
@@ -333,6 +342,18 @@ describe('hosted scheduled messages', () => {
     r.slice.onEvent({ ...theirs, username: 'alice' })
     expect(r.get().scheduled.items).toEqual({})
     expect(r.slice.onEvent({ type: 'resync' } as WsEvent)).toBe(false)
+    r.slice.forget()
+  })
+
+  test('a recount asked for before signing out asks nothing after it', async () => {
+    const r = rig()
+    r.slice.onEvent({ type: 'scheduled_updated', username: 'alice', scheduled: row() })
+    r.signOut()
+    await r.time.advance(1000)
+    expect(r.calls.listed).toEqual([])
+    r.slice.onEvent({ type: 'scheduled_updated', username: 'alice', scheduled: row() })
+    await r.time.advance(1000)
+    expect(r.calls.listed).toEqual([{ limit: 1 }])
     r.slice.forget()
   })
 

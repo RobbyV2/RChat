@@ -63,7 +63,7 @@ const placeName = (s: RChatState, label: ScheduledLabel | null) => {
 export const scheduledSlice = (d: ScheduledDeps) => {
   const { acct, set, get } = d
   const api = acct.api
-  const { live, sessionMark } = acct.lifetime
+  const { live, sessionMark, inSession } = acct.lifetime
   const toasted = new Set<string>()
   let recount: Cancel | null = null
 
@@ -97,11 +97,13 @@ export const scheduledSlice = (d: ScheduledDeps) => {
     }
   }
 
+  // A recount asked for in one session never runs in the next.
   const recountSoon = () => {
     if (recount) return
+    const load = inSession(() => void loadSummary())
     recount = acct.time.after(250, () => {
       recount = null
-      void loadSummary()
+      load()
     })
   }
 
