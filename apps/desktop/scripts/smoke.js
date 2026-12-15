@@ -85,21 +85,47 @@
       throw new Error('own server: settings without the secret flags')
   }
 
-  // Some webviews expose the constructor even when the media backend is missing.
-  // Create a local offer without gathering addresses, connecting or opening a device.
-  // System WebKitGTK builds compiled without WebRTC omit the constructor entirely.
+  // Two peers in the page open a data channel over host candidates and exchange a message.
+  // WebKitGTK has no WebRTC of its own; on Linux the shell's plugin provides it.
   const webRtc = async () => {
-    if (typeof window.RTCPeerConnection !== 'function') return
+    if (typeof window.RTCPeerConnection !== 'function') throw new Error('WebRTC is unavailable')
     if (!window.navigator.mediaDevices?.getUserMedia)
       throw new Error('Media capture is unavailable')
-    const peer = new window.RTCPeerConnection({ iceServers: [] })
+    const within = (what, promise) =>
+      Promise.race([promise, sleep(20000).then(() => Promise.reject(new Error(what)))])
+    const a = new window.RTCPeerConnection({ iceServers: [] })
+    const b = new window.RTCPeerConnection({ iceServers: [] })
     try {
-      peer.createDataChannel('smoke')
-      const offer = await peer.createOffer()
-      if (!offer.sdp?.includes('m=application'))
-        throw new Error('WebRTC data channels are unavailable')
+      // Candidates wait until the other side has the description they belong to.
+      const relay = (from, to) => {
+        const held = []
+        from.onicecandidate = e => {
+          if (!e.candidate) return
+          if (to.remoteDescription) to.addIceCandidate(e.candidate)
+          else held.push(e.candidate)
+        }
+        return () => held.splice(0).forEach(c => to.addIceCandidate(c))
+      }
+      const toB = relay(a, b)
+      const toA = relay(b, a)
+      const sent = a.createDataChannel('smoke')
+      const opened = new Promise(resolve => (sent.onopen = resolve))
+      const heard = new Promise(resolve => {
+        b.ondatachannel = e => (e.channel.onmessage = m => resolve(m.data))
+      })
+      await a.setLocalDescription(await a.createOffer())
+      await b.setRemoteDescription(a.localDescription)
+      toB()
+      await b.setLocalDescription(await b.createAnswer())
+      await a.setRemoteDescription(b.localDescription)
+      toA()
+      await within('the data channel did not open', opened)
+      sent.send('ping')
+      if ((await within('no message arrived', heard)) !== 'ping')
+        throw new Error('the data channel changed the message')
     } finally {
-      peer.close()
+      a.close()
+      b.close()
     }
   }
 

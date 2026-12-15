@@ -1,7 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "rchat",
-  "app": { "enableGTKAppId": true },
+  "app": {
+    "enableGTKAppId": true,
+    "security": {
+      "csp": {
+        "script-src": "'self' 'wasm-unsafe-eval' blob:"
+      }
+    }
+  },
   "bundle": {
     "linux": {
       "appimage": {

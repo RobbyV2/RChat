@@ -873,6 +873,20 @@ name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+dependencies = [
+ "bytemuck_derive",
+]
+
+[[package]]
+name = "bytemuck_derive"
+version = "1.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
 
 [[package]]
 name = "byteorder"
@@ -988,6 +1002,18 @@ dependencies = [
  "jobserver",
  "libc",
  "shlex 2.0.1",
+]
+
+[[package]]
+name = "ccm"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ae3c82e4355234767756212c570e29833699ab63e6ffd161887314cc5b43847"
+dependencies = [
+ "aead 0.5.2",
+ "cipher 0.4.4",
+ "ctr 0.9.2",
+ "subtle",
 ]
 
 [[package]]
@@ -1766,6 +1792,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid 0.9.6",
+ "der_derive 0.7.3",
+ "flagset",
  "pem-rfc7468 0.7.0",
  "zeroize",
 ]
@@ -1777,7 +1805,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
 dependencies = [
  "const-oid 0.10.2",
- "der_derive",
+ "der_derive 0.8.0",
  "flagset",
  "pem-rfc7468 1.0.0",
  "zeroize",
@@ -1795,6 +1823,17 @@ dependencies = [
  "num-bigint",
  "num-traits",
  "rusticata-macros",
+]
+
+[[package]]
+name = "der_derive"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8034092389675178f570469e6c3b0465d3d30b4505c294a6550db47f3c17ad18"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1836,6 +1875,7 @@ dependencies = [
  "quote",
  "rustc_version",
  "syn 2.0.119",
+ "unicode-xid",
 ]
 
 [[package]]
@@ -1865,6 +1905,40 @@ dependencies = [
 
 [[package]]
 name = "dimpl"
+version = "0.7.4"
+source = "git+https://github.com/crabnebula-dev/qrtc?branch=main#058b1af828c97237ecfb717bee91efcf55a181ff"
+dependencies = [
+ "aes 0.8.4",
+ "aes-gcm 0.10.3",
+ "arrayvec",
+ "ccm 0.5.0",
+ "chacha20 0.9.1",
+ "chacha20poly1305 0.10.1",
+ "der 0.7.10",
+ "ecdsa",
+ "generic-array",
+ "hkdf 0.12.4",
+ "hmac 0.12.1",
+ "log",
+ "nom 8.0.0",
+ "once_cell",
+ "p256 0.13.2",
+ "p384 0.13.1",
+ "pkcs8 0.10.2",
+ "rand 0.9.5",
+ "rand_core 0.6.4",
+ "sec1 0.7.3",
+ "sha2 0.10.9",
+ "signature 2.2.0",
+ "spki 0.7.3",
+ "subtle",
+ "time",
+ "x25519-dalek 2.0.1",
+ "x509-cert 0.2.5",
+]
+
+[[package]]
+name = "dimpl"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b2c7b707106416bb46237cf25b702975015079fc5fa8791232b639bc4619c2de"
@@ -1872,7 +1946,7 @@ dependencies = [
  "aes 0.9.4",
  "arrayvec",
  "aws-lc-rs",
- "ccm",
+ "ccm 0.6.1",
  "der 0.8.3",
  "log",
  "nom 8.0.0",
@@ -1885,7 +1959,7 @@ dependencies = [
  "spki 0.8.1",
  "subtle",
  "time",
- "x509-cert",
+ "x509-cert 0.3.1",
 ]
 
 [[package]]
@@ -3226,7 +3300,7 @@ dependencies = [
  "log",
  "serde",
  "subtle",
- "tls_codec",
+ "tls_codec 0.5.0",
  "zeroize",
 ]
 
@@ -3630,6 +3704,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.13.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b2eeee38fef3aa9b4cc5f1beea8a2444fc00e7377cafae396de3f5c2065e24"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3784,13 +3868,25 @@ dependencies = [
 
 [[package]]
 name = "is"
+version = "0.11.1"
+source = "git+https://github.com/crabnebula-dev/qrtc?branch=main#058b1af828c97237ecfb717bee91efcf55a181ff"
+dependencies = [
+ "crc",
+ "serde",
+ "str0m-proto 0.7.0",
+ "subtle",
+ "tracing",
+]
+
+[[package]]
+name = "is"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04258fe9dc0a6452010c36db2fd2bb63ab98554aaaac46bd9daa3696ccbfbc00"
 dependencies = [
  "crc",
  "serde",
- "str0m-proto",
+ "str0m-proto 0.8.0",
  "subtle",
  "tracing",
 ]
@@ -4211,7 +4307,7 @@ dependencies = [
  "libcrux-curve25519",
  "libcrux-p256",
  "rand 0.10.3",
- "tls_codec",
+ "tls_codec 0.5.0",
 ]
 
 [[package]]
@@ -4294,7 +4390,7 @@ dependencies = [
  "libcrux-sha3",
  "libcrux-traits",
  "rand 0.10.3",
- "tls_codec",
+ "tls_codec 0.5.0",
 ]
 
 [[package]]
@@ -4747,6 +4843,16 @@ dependencies = [
  "ctutils",
  "hybrid-array",
  "num-traits",
+ "zeroize",
+]
+
+[[package]]
+name = "moduletto"
+version = "0.1.0"
+source = "git+https://github.com/crabnebula-dev/moduletto?branch=main#8b42a269a821c3a995862ed9d81e343f3bae9847"
+dependencies = [
+ "libm",
+ "subtle",
  "zeroize",
 ]
 
@@ -5257,7 +5363,7 @@ dependencies = [
  "serde",
  "serde_bytes",
  "thiserror 2.0.21",
- "tls_codec",
+ "tls_codec 0.5.0",
  "web-time",
  "zeroize",
 ]
@@ -5275,7 +5381,7 @@ dependencies = [
  "p384 0.13.1",
  "rand_core 0.6.4",
  "serde",
- "tls_codec",
+ "tls_codec 0.5.0",
  "zeroize",
 ]
 
@@ -5316,7 +5422,7 @@ dependencies = [
  "rand_core 0.6.4",
  "sha2 0.11.1",
  "thiserror 2.0.21",
- "tls_codec",
+ "tls_codec 0.5.0",
 ]
 
 [[package]]
@@ -5338,7 +5444,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac13edad8698eb1917cbc1dab99591fa1594d84320904fe3fc5121854f95831c"
 dependencies = [
  "serde",
- "tls_codec",
+ "tls_codec 0.5.0",
 ]
 
 [[package]]
@@ -5380,7 +5486,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.45.0",
 ]
 
 [[package]]
@@ -6135,6 +6241,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
+name = "qrtc"
+version = "0.1.0"
+source = "git+https://github.com/crabnebula-dev/qrtc?branch=main#058b1af828c97237ecfb717bee91efcf55a181ff"
+dependencies = [
+ "crc32fast",
+ "dimpl 0.7.4",
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
+ "if-addrs",
+ "log",
+ "md-5 0.10.6",
+ "moduletto",
+ "rand 0.9.5",
+ "rustls",
+ "rustls-native-certs",
+ "rusty-opus",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "socket2",
+ "sonora",
+ "str0m 0.24.0",
+ "str0m-rust-crypto",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "webpki-roots",
+ "x25519-dalek 2.0.1",
+ "zeroize",
+]
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6549,6 +6688,7 @@ dependencies = [
  "tauri-plugin-rchat-share",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tauri-plugin-webrtc",
  "tauri-plugin-window-state",
  "tempfile",
  "time",
@@ -6610,7 +6750,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tls_codec",
+ "tls_codec 0.5.0",
  "x25519-dalek 2.0.1",
 ]
 
@@ -6814,7 +6954,7 @@ dependencies = [
  "sha2 0.11.1",
  "socket2",
  "sqlx",
- "str0m",
+ "str0m 0.26.0",
  "stun",
  "subtle",
  "tar",
@@ -7319,6 +7459,12 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "rusty-opus"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa2cbb720cf9bed36712efbae9ffc89d8977bf51b05687b792c1f98a33add8e2"
 
 [[package]]
 name = "ryu"
@@ -7952,6 +8098,79 @@ dependencies = [
 ]
 
 [[package]]
+name = "sonora"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e1ce442ab5cb392c4067b8f2cced20be4cf12e479f6dfbf44acbe9b14ac9250"
+dependencies = [
+ "sonora-aec3",
+ "sonora-agc2",
+ "sonora-common-audio",
+ "sonora-ns",
+ "sonora-simd",
+ "tracing",
+]
+
+[[package]]
+name = "sonora-aec3"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50280e31256d09f7838aff6715ed4b7640e514dc1092a1e14013c01e552380db"
+dependencies = [
+ "sonora-common-audio",
+ "sonora-fft",
+ "sonora-simd",
+]
+
+[[package]]
+name = "sonora-agc2"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a93a9fa8373a33e61a7fb441d8a9e725ac6024079d2c77a845cf6abe1790b9f"
+dependencies = [
+ "bytemuck",
+ "derive_more",
+ "sonora-common-audio",
+ "sonora-fft",
+ "sonora-simd",
+ "tracing",
+]
+
+[[package]]
+name = "sonora-common-audio"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6635bc61b24807ceac93ad0807b1292b6b0620caa6cd360d3be89fc616b833cc"
+dependencies = [
+ "derive_more",
+ "sonora-simd",
+]
+
+[[package]]
+name = "sonora-fft"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27e272c70f34363afb5382dd1818c05f8f63ef6785635736a14e9ccbbb5ba012"
+
+[[package]]
+name = "sonora-ns"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d511feef19302c716d245c4555087d161ba91c178735ea11107dcce0d0b7a86f"
+dependencies = [
+ "sonora-fft",
+]
+
+[[package]]
+name = "sonora-simd"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7cf0804e4752a5562262e143014f53043080ead4cd5a98f9278d3ceaf32d868"
+dependencies = [
+ "cpufeatures 0.3.1",
+]
+
+[[package]]
 name = "soup3"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8213,6 +8432,26 @@ dependencies = [
 
 [[package]]
 name = "str0m"
+version = "0.24.0"
+source = "git+https://github.com/crabnebula-dev/qrtc?branch=main#058b1af828c97237ecfb717bee91efcf55a181ff"
+dependencies = [
+ "arrayvec",
+ "base64ct",
+ "combine",
+ "dimpl 0.7.4",
+ "fastrand",
+ "is 0.11.1",
+ "sctp-proto",
+ "serde",
+ "str0m-proto 0.7.0",
+ "str0m-rust-crypto",
+ "subtle",
+ "time",
+ "tracing",
+]
+
+[[package]]
+name = "str0m"
 version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "83d8ae460e1e5b327b60abc80ac8ef9c97f0ed8148d92df4c6e1294d9b8a58e0"
@@ -8220,13 +8459,13 @@ dependencies = [
  "arrayvec",
  "base64ct",
  "combine",
- "dimpl",
+ "dimpl 0.9.0",
  "fastrand",
- "is",
+ "is 0.12.1",
  "sctp-proto",
  "serde",
  "str0m-aws-lc-rs",
- "str0m-proto",
+ "str0m-proto 0.8.0",
  "subtle",
  "time",
  "tracing",
@@ -8239,8 +8478,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ec90dfd6ceb4b82131b494e21ee555ad35d565bdf9ab4077fd67924a0e8a5fe"
 dependencies = [
  "aws-lc-rs",
- "dimpl",
- "str0m-proto",
+ "dimpl 0.9.0",
+ "str0m-proto 0.8.0",
+ "time",
+]
+
+[[package]]
+name = "str0m-proto"
+version = "0.7.0"
+source = "git+https://github.com/crabnebula-dev/qrtc?branch=main#058b1af828c97237ecfb717bee91efcf55a181ff"
+dependencies = [
+ "base64ct",
+ "dimpl 0.7.4",
+ "fastrand",
+ "serde",
+ "subtle",
  "time",
 ]
 
@@ -8251,11 +8503,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6a9a46a0f013add7a1d0d53d9bc92c85c1ac95243140fe0d073fb6e57c99b63"
 dependencies = [
  "base64ct",
- "dimpl",
+ "dimpl 0.9.0",
  "fastrand",
  "serde",
  "subtle",
  "time",
+]
+
+[[package]]
+name = "str0m-rust-crypto"
+version = "0.6.0"
+source = "git+https://github.com/crabnebula-dev/qrtc?branch=main#058b1af828c97237ecfb717bee91efcf55a181ff"
+dependencies = [
+ "aes 0.8.4",
+ "aes-gcm 0.10.3",
+ "ctr 0.9.2",
+ "dimpl 0.7.4",
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
+ "p256 0.13.2",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "str0m-proto 0.7.0",
+ "time",
+ "x509-cert 0.2.5",
 ]
 
 [[package]]
@@ -8850,6 +9121,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-webrtc"
+version = "0.1.0"
+source = "git+https://github.com/crabnebula-dev/tauri-plugin-webrtc?rev=5edeaa7863e0f7a8bbc8ac18cdc080a80470bb11#5edeaa7863e0f7a8bbc8ac18cdc080a80470bb11"
+dependencies = [
+ "log",
+ "qrtc",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "tauri-plugin-window-state"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9129,14 +9414,35 @@ checksum = "b130bd8a58c163224b44e217b4239ca7b927d82bf6cc2fea1fc561d15056e3f7"
 
 [[package]]
 name = "tls_codec"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0de2e01245e2bb89d6f05801c564fa27624dbd7b1846859876c7dad82e90bf6b"
+dependencies = [
+ "tls_codec_derive 0.4.2",
+ "zeroize",
+]
+
+[[package]]
+name = "tls_codec"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "18cc98286004cea38f717e2b03d990fc774fbfd38a82720de40e5c94365067c8"
 dependencies = [
  "serde",
  "serde_bytes",
- "tls_codec_derive",
+ "tls_codec_derive 0.5.0",
  "zeroize",
+]
+
+[[package]]
+name = "tls_codec_derive"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d2e76690929402faae40aebdda620a2c0e25dd6d3b9afe48867dfd95991f4bd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -9675,6 +9981,12 @@ name = "unicode-width"
 version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
+
+[[package]]
+name = "unicode-xid"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "universal-hash"
@@ -10506,6 +10818,15 @@ dependencies = [
 
 [[package]]
 name = "windows-sys"
+version = "0.59.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
+dependencies = [
+ "windows-targets 0.52.6",
+]
+
+[[package]]
+name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
@@ -10847,6 +11168,20 @@ dependencies = [
  "curve25519-dalek 5.1.0",
  "rand_core 0.10.1",
  "zeroize",
+]
+
+[[package]]
+name = "x509-cert"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1301e935010a701ae5f8655edc0ad17c44bad3ac5ce8c39185f75453b720ae94"
+dependencies = [
+ "const-oid 0.9.6",
+ "der 0.7.10",
+ "sha1 0.10.7",
+ "signature 2.2.0",
+ "spki 0.7.3",
+ "tls_codec 0.4.2",
 ]
 
 [[package]]

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "webrtc",
+  "description": "WebRTC for the main window on Linux, where the webview has none of its own.",
+  "windows": ["main"],
+  "platforms": ["linux"],
+  "permissions": ["webrtc:default"]
+}

@@ -55,6 +55,8 @@ gtk = "0.18"
 sha2 = "0.10"
 webkit2gtk = { version = "2.0.2", features = ["v2_38"] }
 zbus = "5"
+# WebKitGTK builds ship without WebRTC; this adds it to the webview from a Rust engine.
+tauri-plugin-webrtc = { git = "https://github.com/crabnebula-dev/tauri-plugin-webrtc", rev = "5edeaa7863e0f7a8bbc8ac18cdc080a80470bb11" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

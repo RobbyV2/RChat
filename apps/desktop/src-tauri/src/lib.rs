@@ -889,6 +889,15 @@ pub fn run() {
         .plugin(tauri_plugin_rchat_share::init())
         .plugin(tauri_plugin_deep_link::init());
     let builder = builder.plugin(tauri_plugin_notification::init());
+    // One WebRTC engine on every distro: most WebKitGTK builds have none, and the rest have an
+    // incomplete one. The cap sits above the P2P node's own session and handshake limits.
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(
+        tauri_plugin_webrtc::Builder::new()
+            .force_shim(true)
+            .max_peers_per_webview(256)
+            .build(),
+    );
     // The mobile delegate forwards local alerts to the notification plugin.
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_rchat_push::init());

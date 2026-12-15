@@ -2,12 +2,58 @@ use gtk::{
     ButtonsType, DialogFlags, MessageDialog, MessageType, ResponseType,
     prelude::{Cast, DialogExt, DialogExtManual, GtkWindowExt, WidgetExt},
 };
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    ffi::{CStr, c_char, c_void},
+    rc::Rc,
+};
 use url::Url;
 use webkit2gtk::{
-    LoadEvent, PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
+    LoadEvent, PermissionRequestExt, Settings, SettingsExt, UserMediaPermissionRequest,
     UserMediaPermissionRequestExt, WebView, WebViewExt, glib::translate::ToGlibPtr,
 };
+
+// The feature list API (WebKitGTK 2.42), which the generated bindings predate.
+unsafe extern "C" {
+    fn webkit_settings_get_all_features() -> *mut c_void;
+    fn webkit_feature_list_get_length(list: *mut c_void) -> usize;
+    fn webkit_feature_list_get(list: *mut c_void, index: usize) -> *mut c_void;
+    fn webkit_feature_list_unref(list: *mut c_void);
+    fn webkit_feature_get_identifier(feature: *mut c_void) -> *const c_char;
+    fn webkit_settings_set_feature_enabled(
+        settings: *mut webkit2gtk::ffi::WebKitSettings,
+        feature: *mut c_void,
+        enabled: i32,
+    );
+}
+
+// WebKitGTK before 2.52 ends its web process when a page asks WebCodecs what it supports, which
+// the WebRTC plugin does as it loads. Without WebCodecs it still carries data and audio.
+fn without_webcodecs(settings: &Settings) {
+    // SAFETY: version queries with no arguments.
+    let version = unsafe {
+        (
+            webkit2gtk::ffi::webkit_get_major_version(),
+            webkit2gtk::ffi::webkit_get_minor_version(),
+        )
+    };
+    if version >= (2, 52) {
+        return;
+    }
+    // SAFETY: the list is owned here and released at the end; its features stay valid while it
+    // lives, and their identifiers are static strings.
+    unsafe {
+        let list = webkit_settings_get_all_features();
+        for index in 0..webkit_feature_list_get_length(list) {
+            let feature = webkit_feature_list_get(list, index);
+            let id = CStr::from_ptr(webkit_feature_get_identifier(feature));
+            if id.to_bytes().starts_with(b"WebCodecs") {
+                webkit_settings_set_feature_enabled(settings.to_glib_none().0, feature, 0);
+            }
+        }
+        webkit_feature_list_unref(list);
+    }
+}
 
 fn trusted(uri: &str, dev: Option<&Url>) -> bool {
     Url::parse(uri).is_ok_and(|url| crate::links::is_app_url(&url, dev))
@@ -42,6 +88,7 @@ pub fn configure(view: &WebView, dev: Option<Url>) {
         let needs_reload = !settings.enables_webrtc() || !settings.enables_media_stream();
         settings.set_enable_media_stream(true);
         settings.set_enable_webrtc(true);
+        without_webcodecs(&settings);
         if needs_reload {
             view.reload();
         }
