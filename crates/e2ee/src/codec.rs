@@ -41,6 +41,20 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// Base64url without padding.
+pub fn b64u(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// The bytes of canonical base64url without padding; `None` for anything else.
+pub fn unb64u(text: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(text)
+        .ok()
+}
+
 /// Who holds a leaf: an account's device, a guest, or the compliance member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -485,6 +499,16 @@ mod tests {
             ..group()
         };
         assert_eq!(RChatGroup::decode(&keyless.encode()), Err(Error::Group));
+    }
+
+    #[test]
+    fn base64url_reads_only_its_canonical_form() {
+        assert_eq!(b64u(&[0xfb, 0xff]), "-_8");
+        assert_eq!(unb64u("-_8"), Some(vec![0xfb, 0xff]));
+        for bad in ["-_9", "-_8=", "a", "+/8", "ab cd"] {
+            assert_eq!(unb64u(bad), None, "{bad}");
+        }
+        assert_eq!(unb64u(""), Some(Vec::new()));
     }
 
     #[test]
