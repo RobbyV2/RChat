@@ -2423,10 +2423,7 @@ impl Settings {
                 .unwrap_or(DmCreation::Nobody),
             friend_requests: on(policy::FRIEND_REQUESTS),
             public_reading: on(policy::PUBLIC_READING),
-            builtin_server: match value(crate::db::BUILTIN_STATE).as_deref() {
-                Some("removed") => Builtin::Removed,
-                Some(_) | None => Builtin::Kept,
-            },
+            builtin_server: Builtin::from_stored(value(crate::db::BUILTIN_STATE).as_deref()),
             calls: on(policy::CALLS),
             incoming_webhooks: on(policy::INCOMING_WEBHOOKS),
             profile_visibility: Level::parse(&stored(Level::KEY)).unwrap_or(Level::Shared),

@@ -4,13 +4,14 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
 
-use crate::api::access::{Proof, ServerAccess, grants, not_found, resolve_channel, resolve_server};
+use crate::api::access::grants::ServerManager;
+use crate::api::access::{Proof, not_found, resolve_channel};
 use crate::api::audit;
 use crate::api::messages::load_broadcast;
 use crate::api::{ApiError, ApiErrorBody, Authed};
+use crate::db::ChannelKind;
 #[cfg(test)]
 use crate::db::now;
-use crate::db::{ChannelKind, Db, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -183,20 +184,20 @@ pub struct SystemMessagesPatch {
     leave_messages: Option<bool>,
 }
 
-async fn manage(state: &AppState, user: &User, name: &str) -> Result<ServerAccess, ApiError> {
-    let access = resolve_server(&state.db, name, Some(user), &Proof::none()).await?;
-    let _may_manage_server = access.grant::<grants::ManageServer>(&state.db).await?;
-    Ok(access)
-}
-
-async fn channel_at(db: &Db, id: Option<i64>) -> Result<Option<audit::ChannelRef>, ApiError> {
+async fn channel_at(
+    conn: &mut sqlx::AnyConnection,
+    id: Option<i64>,
+) -> Result<Option<audit::ChannelRef>, ApiError> {
     Ok(match id {
-        Some(id) => audit::channel_ref(db, id).await?,
+        Some(id) => audit::channel_ref(conn, id).await?,
         None => None,
     })
 }
 
-async fn load(db: &Db, server: &str) -> Result<SystemMessages, ApiError> {
+async fn load<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
+    server: &str,
+) -> Result<SystemMessages, ApiError> {
     let sql = format!(
         "SELECT {CONFIGURED}, s.join_messages, s.leave_messages FROM servers s WHERE s.name = $1"
     );
@@ -236,8 +237,8 @@ pub(crate) async fn get_system_messages(
     Authed(user): Authed,
     Path(name): Path<String>,
 ) -> Result<Json<SystemMessages>, ApiError> {
-    let access = manage(&state, &user, &name).await?;
-    Ok(Json(load(&state.db, access.name()).await?))
+    let manager = ServerManager::open(&state.db, &name, &user).await?;
+    Ok(Json(load(&state.db, manager.access().name()).await?))
 }
 
 /// Update join and leave message settings
@@ -274,71 +275,39 @@ pub(crate) async fn update_system_messages(
         join_messages,
         leave_messages,
     } = req;
-    let access = manage(&state, &user, &name).await?;
-    let key = access.name().to_string();
-    let mut bypassed = false;
-    if let Some(Some(id)) = channel_id {
-        let channel = resolve_channel(&state.db, id, Some(&user), &Proof::none()).await?;
-        if channel.server().name() != key || channel.kind() != ChannelKind::Text {
-            return Err(not_found());
+    let manager = ServerManager::open(&state.db, &name, &user).await?;
+    let selected = match channel_id {
+        Some(Some(id)) => {
+            let channel = resolve_channel(&state.db, id, Some(&user), &Proof::none()).await?;
+            if channel.kind() != ChannelKind::Text {
+                return Err(not_found());
+            }
+            Some(channel)
         }
-        if let Some(member) = access.as_member().as_ref().and_then(|m| m.viewer()) {
-            bypassed = resolve_channel(&state.db, id, Some(member), &Proof::none())
-                .await
-                .is_err();
-        }
-    }
-    let actor = access
-        .grant::<grants::ManageServer>(&state.db)
-        .await?
-        .actor()
-        .clone()
-        .staff_if(bypassed);
-    let was = load(&state.db, &key).await?;
-    let moved = match channel_id {
-        Some(to) if to != was.channel_id => Some((
-            channel_at(&state.db, was.channel_id).await?,
-            channel_at(&state.db, to).await?,
-        )),
-        _ => None,
+        Some(None) | None => None,
     };
-    let mut tx = state.db.begin().await?;
-    if let Some(id) = channel_id {
-        sqlx::query("UPDATE servers SET system_channel_id = $1 WHERE name = $2")
-            .bind(id)
-            .bind(&key)
-            .execute(&mut *tx)
-            .await?;
+    let mut edit = manager.grant().editing(&state.db).await?;
+    if let Some(channel) = &selected {
+        edit.channel(channel).await?;
     }
-    for (sql, value) in [
-        (
-            "UPDATE servers SET join_messages = $1 WHERE name = $2",
-            join_messages,
-        ),
-        (
-            "UPDATE servers SET leave_messages = $1 WHERE name = $2",
-            leave_messages,
-        ),
-    ] {
-        if let Some(on) = value {
-            sqlx::query(sql)
-                .bind(i64::from(on))
-                .bind(&key)
-                .execute(&mut *tx)
-                .await?;
-        }
-    }
+    let key = edit.server();
+    let was = load(edit.conn(), key).await?;
+    let next = SystemMessages {
+        channel_id: channel_id.unwrap_or(was.channel_id),
+        join_messages: join_messages.unwrap_or(was.join_messages),
+        leave_messages: leave_messages.unwrap_or(was.leave_messages),
+    };
+    let moved = if next.channel_id != was.channel_id {
+        Some((
+            channel_at(edit.conn(), was.channel_id).await?,
+            channel_at(edit.conn(), next.channel_id).await?,
+        ))
+    } else {
+        None
+    };
     let mut details = audit::Details::new()
-        .change(
-            "join_messages",
-            was.join_messages,
-            join_messages.unwrap_or(was.join_messages),
-        )
-        .change(
-            "leave_messages",
-            was.leave_messages,
-            leave_messages.unwrap_or(was.leave_messages),
-        );
+        .change("join_messages", was.join_messages, next.join_messages)
+        .change("leave_messages", was.leave_messages, next.leave_messages);
     if let Some((from, to)) = moved {
         for channel in [&from, &to].into_iter().flatten() {
             details = details.mention(channel);
@@ -350,16 +319,19 @@ pub(crate) async fn update_system_messages(
         details = details.change("system_channel", value(&from), value(&to));
     }
     if details.has_changes() {
-        audit::record(
-            &mut tx,
-            audit::Entry::new(&key, &actor, audit::Action::SystemMessages)
-                .target(audit::Target::server(&access.lite().display_name))
-                .details(details),
+        sqlx::query(
+            "UPDATE servers SET system_channel_id = $1, join_messages = $2, leave_messages = $3 WHERE name = $4"
         )
+        .bind(next.channel_id)
+        .bind(i64::from(next.join_messages))
+        .bind(i64::from(next.leave_messages))
+        .bind(key)
+        .execute(edit.conn())
         .await?;
+        edit.record(audit::Action::SystemMessages, details).await?;
     }
-    tx.commit().await?;
-    Ok(Json(load(&state.db, &key).await?))
+    edit.commit().await?;
+    Ok(Json(next))
 }
 
 #[cfg(test)]
@@ -377,7 +349,7 @@ mod tests {
     };
     use crate::api::test_util::{add_member, done, mem_user, pg_done, pg_state, temp_state};
     use crate::api::{MaybeAuthed, Message};
-    use crate::db::Db;
+    use crate::db::{Db, User};
 
     async fn exec(db: &Db, sql: &str) {
         sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))

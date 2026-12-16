@@ -4,12 +4,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
 
-use crate::api::access::{Proof, ServerAccess, grants, resolve_server};
+use crate::api::access::grants::ServerManager;
 use crate::api::audit;
 use crate::api::{ApiError, ApiErrorBody, Authed, Settings};
+use crate::db::Db;
 use crate::db::kept::{self, kept_bytes, owner_bytes, owner_of};
 pub(crate) use crate::db::kept::{clamp, lock_kept, release};
-use crate::db::{Db, User};
 use crate::limits::Limits;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -367,12 +367,6 @@ pub(crate) async fn stored_cap(conn: &mut sqlx::AnyConnection) -> Option<i64> {
     days.map(|d| d.clamp(0, CAP_DAYS_MAX))
 }
 
-async fn manage(state: &AppState, user: &User, name: &str) -> Result<ServerAccess, ApiError> {
-    let access = resolve_server(&state.db, name, Some(user), &Proof::none()).await?;
-    let _may_manage_server = access.grant::<grants::ManageServer>(&state.db).await?;
-    Ok(access)
-}
-
 /// Get a server's upload expiry
 ///
 /// How long files uploaded in the server stay, what that means for new files under the
@@ -405,7 +399,8 @@ pub(crate) async fn get_upload_expiry(
     Authed(user): Authed,
     Path(name): Path<String>,
 ) -> Result<Json<UploadExpiryState>, ApiError> {
-    let access = manage(&state, &user, &name).await?;
+    let manager = ServerManager::open(&state.db, &name, &user).await?;
+    let access = manager.access();
     let choice = stored(&state.db, access.name()).await?;
     let mut conn = state.db.acquire().await?;
     let (kept, owner_kept) = kept_spaces(
@@ -470,44 +465,32 @@ pub(crate) async fn set_upload_expiry(
     Path(name): Path<String>,
     Json(req): Json<UploadExpiry>,
 ) -> Result<Json<UploadExpiryState>, ApiError> {
-    let access = manage(&state, &user, &name).await?;
+    let manager = ServerManager::open(&state.db, &name, &user).await?;
     let settings = Settings::cached(&state.db).await;
     let cap = settings.upload_expiry_max_days;
     if let Err(problem) = refusal(req, cap) {
         return Err(ApiError::invalid(&problem, "upload_expiry"));
     }
-    let key = access.name().to_string();
-    let actor = access
-        .grant::<grants::ManageServer>(&state.db)
-        .await?
-        .actor()
-        .clone();
     let limits = KeptLimits::of(&state.limits);
-    let mut tx = state.db.begin().await?;
-    lock_kept(&mut tx, &key).await?;
-    let was = choice_of(&mut tx, &key).await?;
+    let mut edit = manager.edit_uploads(&state.db).await?;
+    let key = edit.server().to_owned();
+    let was = choice_of(edit.conn(), &key).await?;
     // Whoever sets a longer time, or lengthens it, is charged for it from then on. Shortening
     // it charges nobody new, and a time no longer than the default charges nobody.
-    let charged = match (extends(req.ttl(0)), owner_of(&mut tx, &key).await?) {
+    let charged = match (extends(req.ttl(0)), owner_of(edit.conn(), &key).await?) {
         (false, _) => None,
         (true, Some(by)) if req.span() <= was.span() => Some(by),
         (true, _) => Some(user.username.clone()),
     };
-    kept::set_choice(&mut tx, &key, req.stored(), charged).await?;
-    let extended = retime(&mut tx, &key, req.ttl(cap), limits).await?;
+    kept::set_choice(edit.conn(), &key, req.stored(), charged).await?;
+    let extended = retime(edit.conn(), &key, req.ttl(cap), limits).await?;
     let details = audit::Details::new().change("upload_expiry", audit_value(was), audit_value(req));
     if details.has_changes() {
-        audit::record(
-            &mut tx,
-            audit::Entry::new(&key, &actor, audit::Action::ServerUpdate)
-                .target(audit::Target::server(&access.lite().display_name))
-                .details(details),
-        )
-        .await?;
+        edit.record(audit::Action::ServerUpdate, details).await?;
     }
     let (kept, owner_kept) =
-        kept_spaces(&mut tx, &key, Some(&user.username), &state.limits).await?;
-    tx.commit().await?;
+        kept_spaces(edit.conn(), &key, Some(&user.username), &state.limits).await?;
+    edit.commit().await?;
     state
         .hub
         .broadcast(WsEvent::UploadExpiryChanged { server: key });

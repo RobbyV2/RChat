@@ -153,15 +153,15 @@ async fn write(
 
 /// When `actor` last wrote an entry of `action` on `target` after `since` whose detail `same`
 /// accepts.
-async fn latest(
-    db: &Db,
+async fn latest<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
     actor: &str,
     action: &str,
     target: &str,
     since: i64,
     same: impl Fn(&Value) -> bool,
 ) -> Result<Option<i64>, ApiError> {
-    let rows = crate::db::instance::audit_by(&primary(db), actor, (action, target), since, RECENT)
+    let rows = crate::db::instance::audit_by(db, actor, (action, target), since, RECENT)
         .await
         .map_err(not_recorded)?;
     for r in &rows {
@@ -183,7 +183,7 @@ async fn recent(
     since: i64,
     same: impl Fn(&Value) -> bool,
 ) -> Result<bool, ApiError> {
-    Ok(latest(db, actor, action, target, since, same)
+    Ok(latest(&primary(db), actor, action, target, since, same)
         .await?
         .is_some())
 }
@@ -228,6 +228,15 @@ pub(crate) async fn view_server(
 /// their last confirmation, or `None` when it is closed.
 pub(crate) async fn open_until(
     db: &Db,
+    admin: &str,
+    server: &str,
+    channel: i64,
+) -> Result<Option<i64>, ApiError> {
+    open_until_on(&primary(db), admin, server, channel).await
+}
+
+pub(crate) async fn open_until_on<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
     admin: &str,
     server: &str,
     channel: i64,

@@ -151,25 +151,38 @@ pub(super) async fn standing(
     caps: Mask,
 ) -> sqlx::Result<Standing> {
     let settings = crate::api::Settings::cached(db).await;
+    let mut conn = db.acquire().await?;
+    standing_in(&mut conn, server, user, caps, &settings).await
+}
+
+pub(super) async fn standing_in(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    user: Option<&User>,
+    caps: Mask,
+    settings: &crate::api::Settings,
+) -> sqlx::Result<Standing> {
     let Some(user) = user else {
-        return Ok(Standing::visitor(None, caps).within(waiting_room(db, server, &settings).await?));
+        return Ok(
+            Standing::visitor(None, caps).within(waiting_room(&mut *conn, server, settings).await?)
+        );
     };
     let staff = || Standing::of(Who::Staff, vec![format!("u:{}", user.username)]);
     let rows = sqlx::query("SELECT m.is_admin, m.perms, ur.role_id, r.perms, m.gate FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.server = $1 AND m.username = $2")
         .bind(server)
         .bind(&user.username)
-        .fetch_all(db)
+        .fetch_all(&mut *conn)
         .await?;
     let Some(first) = rows.first() else {
         return Ok(match user.staff().is_some() {
             true => staff(),
             false => Standing::visitor(Some(&user.username), caps)
-                .within(waiting_room(db, server, &settings).await?),
+                .within(waiting_room(&mut *conn, server, settings).await?),
         });
     };
-    if Joined::applied(first.try_get(4)?, &settings).waits() {
+    if Joined::applied(first.try_get(4)?, settings).waits() {
         return Ok(Standing::waiting(
-            waiting_room(db, server, &settings).await?,
+            waiting_room(&mut *conn, server, settings).await?,
         ));
     }
     if user.staff().is_some() {

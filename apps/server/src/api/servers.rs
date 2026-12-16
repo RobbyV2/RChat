@@ -1,3 +1,5 @@
+mod settings;
+
 use std::collections::{HashMap, HashSet};
 
 use crate::api::access::joining::Joined;
@@ -13,14 +15,14 @@ use crate::api::access::keys::ServerKey;
 use crate::api::access::members::{ListPlace, MemberList, Roster, refusal, seen_authors};
 use crate::api::access::overwrite_sql::private_sql;
 use crate::api::access::perms::{
-    ALL_PERMS, ChannelAccess, EVERYONE, EVERYONE_BITS, PRE_DELEGATION_PERMS, PRE_REPORT_PERMS,
-    Perm, PermRow, ROLE_BITS, Restrict, can_grant, channel_mask, everyone_mask, perm_bits,
-    perm_columns, perm_row, reflag, row_flags, rule_narrows, update_bits, update_role_bits,
+    ALL_PERMS, EVERYONE, EVERYONE_BITS, PRE_DELEGATION_PERMS, PRE_REPORT_PERMS, Perm, PermRow,
+    ROLE_BITS, Restrict, can_grant, channel_mask, everyone_mask, perm_bits, perm_columns, perm_row,
+    reflag, row_flags, rule_narrows, update_bits, update_role_bits,
 };
 use crate::api::access::{
-    BANNED, Caller, GuestPass, InviteView, JoinPass, Proof, ResolvedChannel, ServerAccess, Via,
-    acting_on, grants, lifts_ban, ranks, resolve_channel, resolve_invite, resolve_join,
-    resolve_reading, resolve_server, seen_among,
+    BANNED, Caller, ChannelRights, GuestPass, InviteView, JoinPass, Proof, ResolvedChannel,
+    ServerAccess, Via, acting_on, grants, lifts_ban, ranks, resolve_channel, resolve_invite,
+    resolve_join, resolve_reading, resolve_server, seen_among,
 };
 use crate::api::admin::{is_fuzzy, like_pattern, name_hit};
 use crate::api::audit::{self, ChannelRef, Details, Entry, Target, TargetKind};
@@ -1323,7 +1325,7 @@ where
 /// reacting either). Non-members cannot send anywhere and get none.
 fn read_only_channels(
     access: &ServerAccess,
-    rights: &HashMap<i64, ChannelAccess>,
+    rights: &ChannelRights,
     channels: &[Channel],
 ) -> Vec<i64> {
     if access.viewer().is_some() && !access.is_member() {
@@ -1332,7 +1334,7 @@ fn read_only_channels(
     channels
         .iter()
         .filter(|c| c.kind == ChannelKind::Text)
-        .filter(|c| rights.get(&c.id).is_some_and(|a| a.view() && !a.send()))
+        .filter(|c| rights.viewed(c.id).is_some_and(|a| !a.send()))
         .map(|c| c.id)
         .collect()
 }
@@ -1425,12 +1427,12 @@ async fn server_detail(
     let mut channels = Vec::new();
     for r in &rows {
         let id: i64 = r.try_get(0)?;
-        if rights.get(&id).is_some_and(|a| !a.view()) {
+        let Some(decision) = rights.viewed(id) else {
             continue;
-        }
+        };
         channels.push(Channel {
             features: features_by_channel.remove(&id).unwrap_or_default(),
-            my_perms: rights.get(&id).map(|a| a.mask() & shown),
+            my_perms: Some(decision.mask() & shown),
             ..channel_row(r)?
         });
     }
@@ -3906,7 +3908,7 @@ pub(crate) async fn leave_server(
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage server settings permission, missing Kick for `members: remove`, a password or `join` change on the protected rchat server, enabling guest text or voice while its site switch is off, or `public_read: true` while the instance has public reading off (`Public reading is turned off on this site`, with reason `off_site` and control `public_reading`), or `seal: false` while the site requires encrypted storage (`Required by this site`, with reason `forced`)", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
-        (status = 409, description = "The new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`", body = ApiErrorBody),
+        (status = 409, description = "Settings changed during the edit, or the new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict or the general bucket, or `Too many attempts. Try again later` (JSON) while the server is busy checking passwords. With `seal`, `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): a switch posts a system message, so it counts against `MESSAGE_RATE_BURST` and `MESSAGE_RATE_PER_MINUTE` like one", body = ApiErrorBody)
     ),
@@ -3969,17 +3971,8 @@ pub(crate) async fn update_server(
     needs_invites(allowed.server_joining(), join)?;
     let key = access.name().to_string();
     let lite = access.lite().clone();
-    let stored = match sqlx::query("SELECT join_mode FROM servers WHERE name = $1")
-        .bind(&key)
-        .fetch_optional(&state.db)
-        .await?
-    {
-        Some(row) => row
-            .try_get::<Option<String>, _>(0)?
-            .as_deref()
-            .and_then(JoinMode::parse),
-        None => None,
-    };
+    let before = settings::Version::prepare(&state.db, &may_manage_server).await?;
+    let stored = before.stored;
     let typed = password.as_deref().map(str::trim).filter(|p| !p.is_empty());
     if let Some(mode) = join {
         match (mode, typed) {
@@ -4003,8 +3996,6 @@ pub(crate) async fn update_server(
     if purge {
         let _may_kick = access.grant::<grants::Kick>(&state.db).await?;
     }
-    let mine = access.perms(&state.db).await?;
-    let own = access.member_own_perms(&state.db).await?;
     let display = match &name {
         Some(n) => {
             let display = n.trim().to_string();
@@ -4086,116 +4077,60 @@ pub(crate) async fn update_server(
     };
     let closing = join == Some(JoinMode::Closed);
     let public_now = matches!(password_hash, Some(None));
-    let actor = may_manage_server.actor().clone();
-    let had_permanent = match password_hash {
-        Some(_) => access.has_permanent_password(&state.db).await?,
-        None => false,
-    };
+    let had_permanent = before.permanent();
     let rename_links = if key != new_key && !closing {
         Some(crate::api::passwords::RenameLinks::prepare(&state.db, access.key(), &new_key).await?)
     } else {
         None
     };
-    let mut tx = state.db.begin().await?;
-    rename_live(&mut tx, &key, &new_key, &display, password_hash.as_ref()).await?;
-    if new_key != key {
-        crate::api::policy::move_creator_roles(&mut tx, &key, Some(&new_key)).await?;
-        crate::api::policy::move_default_server(&mut tx, &key, Some(&new_key)).await?;
-    }
-    set_colors(
-        &mut tx,
-        &new_key,
-        banner_color.as_ref(),
-        name_color.as_ref(),
-    )
-    .await?;
-    if let Some(option) = public_read {
-        sqlx::query("UPDATE servers SET public_read = $1 WHERE name = $2")
-            .bind(option.map(i64::from))
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
-    }
-    for (choice, opt_in) in [
-        (guest_chat_opt_in, GuestOptIn::Chat),
-        (guest_voice, GuestOptIn::Voice),
-    ] {
-        if let Some(on) = choice {
-            set_guest_opt_in(&mut tx, &new_key, opt_in, on).await?;
-        }
-    }
-    if let Some(visible) = members_visible {
-        sqlx::query("UPDATE servers SET members_visible = $1 WHERE name = $2")
-            .bind(i64::from(visible))
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if let Some(hide) = hide_members {
-        sqlx::query("UPDATE servers SET hide_members = $1 WHERE name = $2")
-            .bind(i64::from(hide))
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if let Some(mode) = profiles_mode {
-        sqlx::query("UPDATE servers SET profiles_mode = $1 WHERE name = $2")
-            .bind(mode.as_str())
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if stored_after != stored {
-        sqlx::query("UPDATE servers SET join_mode = $1 WHERE name = $2")
-            .bind(stored_after.map(JoinMode::as_str))
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if let Some(list) = list {
-        sqlx::query("UPDATE servers SET listed = $1 WHERE name = $2")
-            .bind(i64::from(list))
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if let Some(text) = &description {
-        sqlx::query("UPDATE servers SET description = $1 WHERE name = $2")
-            .bind(text)
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if let Some(kind) = icon_kind {
-        sqlx::query("UPDATE servers SET icon_kind = $1 WHERE name = $2")
-            .bind(kind.as_str())
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
-    }
-    let (removed, kept, bypassed) = match purge {
-        true => purge_members(&mut tx, &new_key, &user, mine, own).await?,
-        false => (
-            Vec::new(),
-            other_members(&mut tx, &new_key, &user.username).await?,
-            false,
-        ),
+    let old = &before.fields;
+    let next = settings::Fields {
+        display: display.clone(),
+        banner_color: banner_color.unwrap_or_else(|| old.banner_color.clone()),
+        name_color: name_color.unwrap_or_else(|| old.name_color.clone()),
+        public_read: public_read.unwrap_or(old.public_read),
+        guest_chat: guest_chat_opt_in.unwrap_or(old.guest_chat),
+        guest_voice: guest_voice.unwrap_or(old.guest_voice),
+        members_visible: members_visible.unwrap_or(old.members_visible),
+        hide_members: hide_members.unwrap_or(old.hide_members),
+        profiles_mode: profiles_mode.unwrap_or(old.profiles_mode),
+        description: description.unwrap_or_else(|| old.description.clone()),
+        icon_kind: icon_kind.unwrap_or(old.icon_kind),
+        listed: list.unwrap_or(old.listed),
     };
-    let actor = actor.staff_if(bypassed);
+    let mut edit = may_manage_server.edit_settings(&state.db, &new_key).await?;
+    before.apply(&mut edit, &next, stored_after).await?;
+    let (removed, kept, bypassed) = if purge {
+        purge_members(edit.removal()?).await?
+    } else {
+        (
+            Vec::new(),
+            other_members(edit.conn(), &key, &user.username).await?,
+            false,
+        )
+    };
+    let actor = edit.actor().clone().staff_if(bypassed);
+    if new_key != key || display != old.display || password_hash.is_some() {
+        rename_live(&mut edit, &new_key, &display, password_hash.as_ref()).await?;
+    }
+    let tx = edit.conn();
+    if new_key != key {
+        crate::api::policy::move_creator_roles(tx, &key, Some(&new_key)).await?;
+        crate::api::policy::move_default_server(tx, &key, Some(&new_key)).await?;
+    }
     let guests_revoked =
         password_hash.is_some() && !(keep_guests && members == PasswordMembers::Keep);
     let renamed = ServerKey::named(&NAMING, &new_key);
     if guests_revoked {
-        crate::db::invites::end_all_grants(&mut tx, renamed).await?;
+        crate::db::invites::end_all_grants(tx, renamed).await?;
     }
     let passwords_revoked = public_now || closing || new_key != key;
     if public_now || closing {
-        crate::api::passwords::revoke_for_mode(&mut tx, renamed, !closing, state.clock.unix())
-            .await?;
+        crate::api::passwords::revoke_for_mode(tx, renamed, !closing, state.clock.unix()).await?;
     }
     if let Some(links) = rename_links {
         links
-            .apply(&state.db, &mut tx, renamed, state.clock.unix())
+            .apply(&state.db, tx, renamed, state.clock.unix())
             .await?;
     }
     let join_mode = match mode_after {
@@ -4204,66 +4139,14 @@ pub(crate) async fn update_server(
             crate::db::invites::has_live_extra(&mut *tx, renamed, state.clock.unix()).await?,
         ),
     };
-    let changed = audit::Details::new()
-        .change("name", lite.display_name.as_str(), display.as_str())
-        .change(
-            "banner_color",
-            lite.banner_color.clone(),
-            banner_color.clone().unwrap_or(lite.banner_color.clone()),
-        )
-        .change(
-            "name_color",
-            lite.name_color.clone(),
-            name_color.clone().unwrap_or(lite.name_color.clone()),
-        )
-        .change(
-            "public_read",
-            reading_word(lite.public_read),
-            reading_word(public_read.unwrap_or(lite.public_read)),
-        )
-        .change(
-            "guest_chat",
-            lite.guest_chat,
-            guest_chat_opt_in.unwrap_or(lite.guest_chat),
-        )
-        .change(
-            "guest_voice",
-            on_word(lite.guest_voice),
-            on_word(guest_voice.unwrap_or(lite.guest_voice)),
-        )
-        .change(
-            "members_visible",
-            lite.members_visible,
-            members_visible.unwrap_or(lite.members_visible),
-        )
-        .change(
-            "hide_members",
-            lite.hide_members,
-            hide_members.unwrap_or(lite.hide_members),
-        )
-        .change("listed", lite.listed, list.unwrap_or(lite.listed))
-        .change(
-            "profiles_mode",
-            lite.profiles_mode.as_str(),
-            profiles_mode.unwrap_or(lite.profiles_mode).as_str(),
-        )
-        .change(
-            "description",
-            lite.description.clone(),
-            description.clone().unwrap_or(lite.description.clone()),
-        )
-        .change(
-            "icon_kind",
-            lite.icon_kind.as_str(),
-            icon_kind.unwrap_or(lite.icon_kind).as_str(),
-        );
+    let changed = old.changes(&next);
     if changed.has_changes() {
         let changed = match passwords_revoked && password_hash.is_none() {
             true => changed.set("passwords_revoked", true),
             false => changed,
         };
         audit::record(
-            &mut tx,
+            tx,
             audit::Entry::new(&new_key, &actor, audit::Action::ServerUpdate)
                 .target(audit::Target::server(&display))
                 .details(changed),
@@ -4271,21 +4154,16 @@ pub(crate) async fn update_server(
         .await?;
     }
     if password_hash.is_some() || join_mode != lite.join_mode {
-        let hash = match &password_hash {
-            Some(hash) => hash.clone(),
-            None => lite.has_password.then(|| NO_PERMANENT_HASH.to_string()),
-        };
-        let permanent = match &password_hash {
-            Some(hash) => hash.as_deref().is_some_and(|h| h != NO_PERMANENT_HASH),
-            None => lite.join_mode == JoinMode::Password,
-        };
-        let had_permanent = match password_hash {
-            Some(_) => had_permanent,
-            None => permanent,
+        let (protected, permanent) = match &password_hash {
+            Some(hash) => (
+                hash.is_some(),
+                crate::api::access::real_hash(hash.as_deref()).is_some(),
+            ),
+            None => (lite.has_password, had_permanent),
         };
         let details = audit::Details::new()
             .change("join_mode", lite.join_mode.as_str(), join_mode.as_str())
-            .change("protected", lite.has_password, hash.is_some())
+            .change("protected", lite.has_password, protected)
             .set(
                 "permanent_password",
                 match (had_permanent, permanent) {
@@ -4299,7 +4177,7 @@ pub(crate) async fn update_server(
             .set("guests_revoked", guests_revoked)
             .set("passwords_revoked", passwords_revoked);
         audit::record(
-            &mut tx,
+            tx,
             audit::Entry::new(&new_key, &actor, audit::Action::AccessMode)
                 .target(audit::Target::server(&display))
                 .details(details),
@@ -4310,12 +4188,12 @@ pub(crate) async fn update_server(
         Some(on) => {
             let sqlite = crate::db::is_sqlite(&state.db);
             let author = actor.named().unwrap_or("");
-            crate::api::seal::set_server(&mut tx, sqlite, &new_key, author, on, state.clock.unix())
+            crate::api::seal::set_server(tx, sqlite, &new_key, author, on, state.clock.unix())
                 .await?
         }
         None => crate::api::seal::Switched::Same,
     };
-    tx.commit().await?;
+    edit.commit().await?;
     if let crate::api::seal::Switched::Changed(notice) = storage {
         crate::api::seal::forget_site(&state.db);
         announce_system(&state, &new_key, notice).await;
@@ -4362,11 +4240,10 @@ pub(crate) enum GuestOptIn {
     Voice,
 }
 
-/// Sets a server's guest opt-in in `tx`. Turning one on needs its site switch on (403 with
+/// Sets a server's guest opt-in in its locked edit. Turning one on needs its site switch on (403 with
 /// reason `off_site`), unless it is on already.
 pub(crate) async fn set_guest_opt_in(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    server: &str,
+    edit: &mut grants::ServerEdit<'_>,
     opt_in: GuestOptIn,
     on: bool,
 ) -> Result<(), ApiError> {
@@ -4387,9 +4264,9 @@ pub(crate) async fn set_guest_opt_in(
     );
     let changed = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(i64::from(on))
-        .bind(server)
+        .bind(edit.server())
         .bind(feature.key())
-        .execute(&mut **tx)
+        .execute(edit.conn())
         .await?
         .rows_affected();
     match changed {
@@ -4448,47 +4325,21 @@ fn server_color(
     }
 }
 
-async fn set_colors(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    key: &str,
-    banner: Option<&Option<String>>,
-    name: Option<&Option<String>>,
-) -> Result<(), ApiError> {
-    for (sql, color) in [
-        (
-            "UPDATE servers SET banner_color = $1 WHERE name = $2",
-            banner,
-        ),
-        ("UPDATE servers SET name_color = $1 WHERE name = $2", name),
-    ] {
-        if let Some(color) = color {
-            sqlx::query(sql)
-                .bind(color)
-                .bind(key)
-                .execute(&mut **tx)
-                .await?;
-        }
-    }
-    Ok(())
-}
-
 async fn rename_live(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    key: &str,
+    edit: &mut grants::ServerEdit<'_>,
     new_key: &str,
     display: &str,
     password_hash: Option<&Option<String>>,
 ) -> Result<(), ApiError> {
-    if new_key != key {
-        crate::api::upload_expiry::lock_kept(tx, key).await?;
-    }
+    let key = edit.server();
+    let tx = edit.conn();
     let renamed = sqlx::query(
         "UPDATE servers SET name = $1, display_name = $2 WHERE name = $3 AND COALESCE(password_hash, '') <> '!purging'",
     )
     .bind(new_key)
     .bind(display)
     .bind(key)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if renamed == 0 {
@@ -4500,12 +4351,12 @@ async fn rename_live(
         sqlx::query("UPDATE media SET kept_by = $1 WHERE kept_by = $2")
             .bind(new_key)
             .bind(key)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
         sqlx::query("UPDATE seal_jobs SET place = $1 WHERE place = $2")
             .bind(format!("s:{new_key}"))
             .bind(format!("s:{key}"))
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
     }
     if let Some(hash) = password_hash {
@@ -4514,7 +4365,7 @@ async fn rename_live(
         )
         .bind(hash)
         .bind(new_key)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     }
     Ok(())
@@ -4541,7 +4392,7 @@ async fn name_free(db: &Db, key: &str) -> Result<(), ApiError> {
 }
 
 async fn other_members(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    tx: &mut AnyConnection,
     server: &str,
     username: &str,
 ) -> Result<i64, ApiError> {
@@ -4549,7 +4400,7 @@ async fn other_members(
         sqlx::query("SELECT COUNT(*) FROM members WHERE server = $1 AND username <> $2")
             .bind(server)
             .bind(username)
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *tx)
             .await?
             .try_get(0)?,
     )
@@ -4558,24 +4409,24 @@ async fn other_members(
 /// Removes the members `actor` may moderate. Also says whether that needed instance powers:
 /// `own` is the site admin's permissions as a plain member.
 async fn purge_members(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    server: &str,
-    actor: &User,
-    mine: i64,
-    own: Option<i64>,
+    right: grants::RemoveMembers<'_, '_>,
 ) -> Result<(Vec<String>, i64, bool), ApiError> {
+    let server = right.server();
+    let actor = right.viewer();
+    let (mine, own) = right.masks();
+    let tx = right.into_conn();
     let rows = sqlx::query(
         "SELECT username, is_admin, perms FROM members WHERE server = $1 AND username <> $2",
     )
     .bind(server)
     .bind(&actor.username)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     let role_rows = sqlx::query(
         "SELECT ur.username, r.perms FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1",
     )
     .bind(server)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     let mut roles: HashMap<String, i64> = HashMap::new();
     for r in &role_rows {
@@ -4584,7 +4435,7 @@ async fn purge_members(
     let mut removed = Vec::new();
     let mut kept = 0;
     let mut bypassed = own.is_some_and(|o| o & Perm::Kick as i64 == 0);
-    let guard = ranks::guard_in(&mut **tx, server).await?;
+    let guard = ranks::guard_in(&mut *tx, server).await?;
     let mut names = Vec::with_capacity(rows.len());
     for r in &rows {
         names.push(r.try_get::<String, _>(0)?);
@@ -4635,7 +4486,7 @@ async fn purge_members(
             for name in chunk {
                 query = query.bind(name);
             }
-            let n = query.execute(&mut **tx).await?.rows_affected();
+            let n = query.execute(&mut *tx).await?.rows_affected();
             if table == "members" {
                 gone += n as i64;
             }
@@ -4676,12 +4527,14 @@ pub(crate) async fn delete_server(
     let key = name.to_lowercase();
     guard_rchat(&state.db, &key).await?;
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
-    let _may_delete_server = access.grant::<grants::DeleteServer>(&state.db).await?;
+    let grant = access.grant::<grants::DeleteServer>(&state.db).await?;
     rare::take(&state, Rare::DeletedServer, Some(&user))?;
-    match crate::api::admin::remove_server(&state, access.name()).await? {
-        true => Ok(ok()),
-        false => Err(access.gone()),
-    }
+    grant
+        .remove_server(&state.db, state.clock.unix())
+        .await?
+        .finish(&state)
+        .await;
+    Ok(ok())
 }
 
 fn check_voice_user_limit(kind: ChannelKind, limit: i64, site: usize) -> Result<(), ApiError> {
@@ -9989,6 +9842,14 @@ mod tests {
         let (state, path) = temp_state("rename_race").await;
         let _ = make_server(&state, "gone").await.expect("gone");
         let _ = make_server(&state, "live").await.expect("live");
+        let alice = mem_user("alice", false);
+        let access = resolve_server(&state.db, "gone", Some(&alice), &Proof::none())
+            .await
+            .unwrap();
+        let grant = access
+            .grant::<grants::ManageServer>(&state.db)
+            .await
+            .unwrap();
         sqlx::query("UPDATE servers SET password_hash = '!purging' WHERE name = 'gone'")
             .execute(&state.db)
             .await
@@ -9997,10 +9858,8 @@ mod tests {
             rename(&state, "gone", "fresh").await,
             Err(ApiError(StatusCode::NOT_FOUND, _, _))
         ));
-        let mut tx = state.db.begin().await.expect("tx");
-        let raced = rename_live(&mut tx, "gone", "fresh", "Fresh", Some(&None)).await;
+        let raced = grant.edit_settings(&state.db, "fresh").await;
         assert!(matches!(raced, Err(ApiError(StatusCode::NOT_FOUND, _, _))));
-        drop(tx);
         let row =
             sqlx::query("SELECT name, password_hash FROM servers WHERE name IN ('gone', 'fresh')")
                 .fetch_all(&state.db)
@@ -10015,11 +9874,7 @@ mod tests {
                 .as_deref(),
             Some("!purging")
         );
-        let mut tx = state.db.begin().await.expect("tx");
-        rename_live(&mut tx, "live", "lively", "Lively", None)
-            .await
-            .expect("live rename");
-        tx.commit().await.expect("commit");
+        rename(&state, "live", "Lively").await.expect("live rename");
         assert!(lite_opt(&state.db, "lively").await.is_some());
         done(state, path).await;
     }

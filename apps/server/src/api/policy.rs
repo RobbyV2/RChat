@@ -100,6 +100,15 @@ pub enum Builtin {
     Removed,
 }
 
+impl Builtin {
+    pub(crate) fn from_stored(value: Option<&str>) -> Self {
+        match value {
+            Some("removed") => Self::Removed,
+            _ => Self::Kept,
+        }
+    }
+}
+
 /// The control that lists the servers every new account joins, by key and in order.
 pub const DEFAULT_SERVERS: &str = rchat_settings::items::DEFAULT_SERVERS.key();
 

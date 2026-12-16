@@ -512,7 +512,7 @@ async fn paths_agree(db: &Db, w: &World, stored: Option<i64>, model: bool) {
                 .await
                 .expect("access");
             assert_eq!(got.mask as Mask, want, "channel_access: {what}");
-            assert_eq!(rights[id].mask as Mask, want, "channel_rights: {what}");
+            assert_eq!(rights.0[id].mask as Mask, want, "channel_rights: {what}");
             match resolve_channel(db, *id, user.as_ref(), &Proof::none()).await {
                 Ok(channel) => {
                     let shown = match (staff, plain_history) {

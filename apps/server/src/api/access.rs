@@ -67,6 +67,39 @@ pub use subjects::{
     view_user,
 };
 
+/// All channel decisions for one server. A channel absent from the snapshot has no
+/// permission to display. The account-wide exceptions in member_channel_rights are sparse.
+pub struct ChannelRights(HashMap<i64, ChannelAccess>);
+
+impl ChannelRights {
+    pub fn viewed(&self, id: i64) -> Option<&ChannelAccess> {
+        self.0.get(&id).filter(|decision| decision.view())
+    }
+
+    pub fn shows(&self, id: i64) -> bool {
+        self.viewed(id).is_some()
+    }
+
+    pub(crate) fn closed(self) -> Vec<i64> {
+        self.0
+            .into_iter()
+            .filter_map(|(id, rights)| (!rights.view()).then_some(id))
+            .collect()
+    }
+}
+
+#[test]
+fn channel_visibility_requires_a_current_view_grant() {
+    let decisions = ChannelRights(HashMap::from([
+        (1, ChannelAccess::of(masks::VIEW | masks::HISTORY)),
+        (2, ChannelAccess::of(masks::SEND)),
+    ]));
+    assert!(decisions.viewed(1).is_some_and(ChannelAccess::history));
+    assert!(!decisions.shows(2));
+    assert!(!decisions.shows(3));
+    assert_eq!(decisions.closed(), [2]);
+}
+
 pub const DENIED: &str = "Server not found or wrong password";
 pub const PASSWORD_REQUIRED: &str = "Password required";
 pub const NOT_FOUND: &str = "Not found";
@@ -675,7 +708,7 @@ async fn extra_password(db: &Db, key: &str, lookup: &str) -> sqlx::Result<Option
     row.map(|r| Extra::of(&r, 0)).transpose()
 }
 
-fn real_hash(hash: Option<&str>) -> Option<&str> {
+pub(super) fn real_hash(hash: Option<&str>) -> Option<&str> {
     hash.filter(|h| !h.starts_with('!'))
 }
 
@@ -1064,6 +1097,43 @@ pub(crate) fn public_read(row: &AnyRow, idx: usize) -> sqlx::Result<Option<bool>
 /// The `servers` columns that `lite_row` reads, in its order.
 pub(crate) const LITE_COLUMNS: &str = "name, display_name, creator, password_hash, banner_color, name_color, public_read, guest_voice_opt_in, members_visible, guest_chat_opt_in, join_mode, listed, profiles_mode, description, icon_kind, seal, seal_forced, hide_members, icon_image, joins_paused_at, joins_paused_until";
 
+#[derive(Clone, PartialEq)]
+pub(super) struct ServerFields {
+    pub(super) display: String,
+    pub(super) banner_color: Option<String>,
+    pub(super) name_color: Option<String>,
+    pub(super) public_read: Option<bool>,
+    pub(super) guest_chat: bool,
+    pub(super) guest_voice: bool,
+    pub(super) members_visible: bool,
+    pub(super) hide_members: bool,
+    pub(super) listed: bool,
+    pub(super) profiles_mode: ProfilesMode,
+    pub(super) description: Option<String>,
+    pub(super) icon_kind: crate::api::server_about::IconKind,
+}
+
+impl ServerFields {
+    pub(super) fn read(row: &AnyRow, at: usize) -> sqlx::Result<Self> {
+        Ok(Self {
+            display: row.try_get(at + 1)?,
+            banner_color: row.try_get(at + 4)?,
+            name_color: row.try_get(at + 5)?,
+            public_read: public_read(row, at + 6)?,
+            guest_voice: row.try_get::<i64, _>(at + 7)? != 0,
+            members_visible: row.try_get::<i64, _>(at + 8)? != 0,
+            guest_chat: row.try_get::<i64, _>(at + 9)? != 0,
+            listed: row.try_get::<i64, _>(at + 11)? != 0,
+            profiles_mode: ProfilesMode::parse(&row.try_get::<String, _>(at + 12)?),
+            description: row.try_get(at + 13)?,
+            icon_kind: crate::api::server_about::IconKind::stored(
+                row.try_get::<Option<String>, _>(at + 14)?.as_deref(),
+            ),
+            hide_members: row.try_get::<i64, _>(at + 17)? != 0,
+        })
+    }
+}
+
 /// The summary of a server from the columns of `LITE_COLUMNS` in `row`, starting at `at`. A
 /// server whose join mode the row doesn't say (a server without a permanent password from
 /// before join modes) is an invite server while it has a live extra password.
@@ -1102,10 +1172,20 @@ async fn lite_with_features(
         Some(mode) => mode,
         None => legacy_mode(invites::has_live_extra(db, ServerKey::deciding(&name), now()).await?),
     };
-    let profiles_mode = ProfilesMode::parse(&row.try_get::<String, _>(at + 12)?);
-    let guest_chat = row.try_get::<i64, _>(at + 9)? != 0;
-    let guest_voice = row.try_get::<i64, _>(at + 7)? != 0;
-    let hide_members = row.try_get::<i64, _>(at + 17)? != 0;
+    let ServerFields {
+        display,
+        banner_color,
+        name_color,
+        public_read,
+        guest_chat,
+        guest_voice,
+        members_visible,
+        hide_members,
+        listed,
+        profiles_mode,
+        description,
+        icon_kind,
+    } = ServerFields::read(row, at)?;
     features.extend(switches::linked(
         profiles_mode,
         guest_chat,
@@ -1113,19 +1193,17 @@ async fn lite_with_features(
         hide_members,
     ));
     Ok(ServerSummaryLite {
-        display_name: row.try_get(at + 1)?,
+        display_name: display,
         creator: row.try_get(at + 2)?,
         has_password: hash.is_some(),
-        banner_color: row.try_get(at + 4)?,
-        name_color: row.try_get(at + 5)?,
-        public_read: public_read(row, at + 6)?,
-        members_visible: row.try_get::<i64, _>(at + 8)? != 0,
+        banner_color,
+        name_color,
+        public_read,
+        members_visible,
         join_mode,
-        listed: row.try_get::<i64, _>(at + 11)? != 0,
-        description: row.try_get(at + 13)?,
-        icon_kind: crate::api::server_about::IconKind::stored(
-            row.try_get::<Option<String>, _>(at + 14)?.as_deref(),
-        ),
+        listed,
+        description,
+        icon_kind,
         seal: crate::api::seal::server_view(db, row.try_get(at + 15)?, row.try_get(at + 16)?).await,
         hide_members,
         icon_image: row.try_get(at + 18)?,
@@ -1939,24 +2017,37 @@ impl ServerAccess {
     }
 
     /// The viewer's rights in each channel of this server.
-    pub async fn channel_rights(&self, db: &Db) -> Result<HashMap<i64, ChannelAccess>, ApiError> {
+    pub async fn channel_rights(&self, db: &Db) -> Result<ChannelRights, ApiError> {
+        let settings = crate::api::Settings::cached(db).await;
+        let mut conn = db.acquire().await?;
+        self.channel_rights_in(&mut conn, &settings, self.viewer())
+            .await
+    }
+
+    async fn channel_rights_in(
+        &self,
+        conn: &mut AnyConnection,
+        settings: &crate::api::Settings,
+        viewer: Option<&User>,
+    ) -> Result<ChannelRights, ApiError> {
         let channels = sqlx::query(
             "SELECT c.id, c.restrict_view, c.restrict_send, c.kind FROM channels c WHERE c.server = $1",
         )
         .bind(self.name())
-        .fetch_all(db)
+        .fetch_all(&mut *conn)
         .await?;
         if channels.is_empty() {
-            return Ok(HashMap::new());
+            return Ok(ChannelRights(HashMap::new()));
         }
-        let standing = self.standing(db).await?;
-        let everyone = self.everyone(db).await?;
+        let standing =
+            rules::standing_in(conn, self.name(), viewer, VISITOR_CAPS, settings).await?;
+        let everyone = server_everyone(&mut *conn, self.name()).await?;
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT cp.channel_id, {} FROM channel_perms cp JOIN channels c ON c.id = cp.channel_id WHERE c.server = $1",
             perm_columns("cp")
         )))
         .bind(self.name())
-        .fetch_all(db)
+        .fetch_all(&mut *conn)
         .await?;
         let rules = rules_by_channel(&rows)?;
         let mut out = HashMap::with_capacity(channels.len());
@@ -1975,7 +2066,7 @@ impl ServerAccess {
             );
             out.insert(id, ChannelAccess::of(mask));
         }
-        Ok(out)
+        Ok(ChannelRights(out))
     }
 
     /// For one statement that reads this server's messages for a viewer who doesn't manage
@@ -4587,13 +4678,7 @@ pub async fn report_scope(
     let all_channels = staff || view.manages_channels(db).await?;
     let closed = match all_channels {
         true => Vec::new(),
-        false => view
-            .channel_rights(db)
-            .await?
-            .into_iter()
-            .filter(|(_, rights)| !rights.view)
-            .map(|(id, _)| id)
-            .collect(),
+        false => view.channel_rights(db).await?.closed(),
     };
     if let Some(admin) = user.staff().filter(|_| staff) {
         staff_audit::report_view(db, admin, view.name()).await?;
@@ -5667,11 +5752,7 @@ mod tests {
             let rights = access.channel_rights(db).await.unwrap();
             let mut want: Vec<(i64, bool)> = text
                 .iter()
-                .filter_map(|id| match rights.get(id) {
-                    Some(r) if r.view => Some((*id, r.history)),
-                    Some(_) => None,
-                    None => Some((*id, true)),
-                })
+                .filter_map(|id| rights.viewed(*id).map(|r| (*id, r.history())))
                 .collect();
             want.sort();
             let start = now();

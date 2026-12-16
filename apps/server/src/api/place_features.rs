@@ -13,7 +13,6 @@ use crate::api::audit;
 use crate::api::profiles::ProfilesMode;
 use crate::api::servers::{GuestOptIn, set_guest_opt_in};
 use crate::api::{ApiError, ApiErrorBody, Authed};
-use crate::db::is_sqlite;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -81,20 +80,12 @@ pub(crate) async fn update_server_features(
     let access = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
     let grant = access.grant::<grants::ManageServer>(db).await?;
     let plan = planned(req, |f| f.server)?;
-    let server = access.name().to_string();
-    let mut tx = crate::db::begin_write(db).await?;
-    // Serialize writers of this server's choices, including the linked settings endpoints,
-    // before reading the values that the audit entry will describe.
-    let read = match is_sqlite(db) {
-        true => {
-            "SELECT profiles_mode, guest_chat_opt_in, guest_voice_opt_in, hide_members FROM servers WHERE name = $1"
-        }
-        false => {
-            "SELECT profiles_mode, guest_chat_opt_in, guest_voice_opt_in, hide_members FROM servers WHERE name = $1 FOR UPDATE"
-        }
-    };
-    let row = sqlx::query(read).bind(&server).fetch_one(&mut *tx).await?;
-    let mut before = super::access::feature_rows(&mut *tx, std::slice::from_ref(&server))
+    let mut edit = grant.editing(db).await?;
+    let server = edit.server().to_owned();
+    let row = sqlx::query(
+        "SELECT profiles_mode, guest_chat_opt_in, guest_voice_opt_in, hide_members FROM servers WHERE name = $1"
+    ).bind(&server).fetch_one(edit.conn()).await?;
+    let mut before = super::access::feature_rows(edit.conn(), std::slice::from_ref(&server))
         .await?
         .remove(&server)
         .unwrap_or_default();
@@ -114,7 +105,7 @@ pub(crate) async fn update_server_features(
                 sqlx::query("DELETE FROM server_features WHERE server = $1 AND feature = $2")
                     .bind(&server)
                     .bind(f.key)
-                    .execute(&mut *tx)
+                    .execute(edit.conn())
                     .await?;
             }
             Level::Rows { default_on: _ } => {
@@ -122,28 +113,28 @@ pub(crate) async fn update_server_features(
                     .bind(&server)
                     .bind(f.key)
                     .bind(i64::from(on))
-                    .execute(&mut *tx)
+                    .execute(edit.conn())
                     .await?;
             }
             Level::Linked(Link::ProfilesModeOff) => {
                 sqlx::query("UPDATE servers SET profiles_mode = CASE WHEN $1 = 0 THEN 'off' WHEN profiles_mode = 'off' THEN 'all' ELSE profiles_mode END WHERE name = $2")
                     .bind(i64::from(on))
                     .bind(&server)
-                    .execute(&mut *tx)
+                    .execute(edit.conn())
                     .await?;
             }
             Level::Linked(Link::MemberListVisible) => {
                 sqlx::query("UPDATE servers SET hide_members = $1 WHERE name = $2")
                     .bind(i64::from(!on))
                     .bind(&server)
-                    .execute(&mut *tx)
+                    .execute(edit.conn())
                     .await?;
             }
             Level::Linked(Link::GuestChatOptIn) => {
-                set_guest_opt_in(&mut tx, &server, GuestOptIn::Chat, on).await?;
+                set_guest_opt_in(&mut edit, GuestOptIn::Chat, on).await?;
             }
             Level::Linked(Link::GuestVoiceOptIn) => {
-                set_guest_opt_in(&mut tx, &server, GuestOptIn::Voice, on).await?;
+                set_guest_opt_in(&mut edit, GuestOptIn::Voice, on).await?;
             }
             Level::No => unreachable!("planned keeps features with a server level"),
         }
@@ -157,15 +148,9 @@ pub(crate) async fn update_server_features(
         details = details.change(f.key, was, after);
     }
     if changed {
-        audit::record(
-            &mut tx,
-            audit::Entry::new(&server, grant.actor(), audit::Action::ServerFeatures)
-                .target(audit::Target::server(&access.lite().display_name))
-                .details(details),
-        )
-        .await?;
+        edit.record(audit::Action::ServerFeatures, details).await?;
     }
-    tx.commit().await?;
+    edit.commit().await?;
     if following_changed {
         super::follows::switches_changed(&state, Some(&server), None).await?;
     }
@@ -228,18 +213,9 @@ pub(crate) async fn update_channel_features(
     let grant = channel.server().grant::<grants::ManageChannels>(db).await?;
     let server = channel.server().name();
     let plan = planned(req, |f| f.channel)?;
-    let mut tx = crate::db::begin_write(db).await?;
-    let lock = if is_sqlite(db) {
-        "SELECT 1 FROM channels WHERE id = $1"
-    } else {
-        "SELECT 1 FROM channels WHERE id = $1 FOR UPDATE"
-    };
-    sqlx::query(lock)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| super::access::missing(crate::api::access::Missing::Channel))?;
-    let before = super::access::channel_features(&mut *tx, id).await?;
+    let mut edit = grant.editing(db).await?;
+    edit.channel(&channel).await?;
+    let before = super::access::channel_features(edit.conn(), id).await?;
     let mut changed = false;
     let mut following_changed = false;
     let mut details = audit::Details::new();
@@ -251,12 +227,12 @@ pub(crate) async fn update_channel_features(
             sqlx::query("DELETE FROM channel_features WHERE channel_id = $1 AND feature = $2")
                 .bind(id)
                 .bind(feature.key)
-                .execute(&mut *tx)
+                .execute(edit.conn())
                 .await?;
             Value::Null
         } else {
             sqlx::query("INSERT INTO channel_features(channel_id, server, feature, enabled) VALUES($1, $2, $3, $4) ON CONFLICT(channel_id, feature) DO UPDATE SET enabled = $4")
-                .bind(id).bind(server).bind(feature.key).bind(i64::from(on)).execute(&mut *tx).await?;
+                .bind(id).bind(server).bind(feature.key).bind(i64::from(on)).execute(edit.conn()).await?;
             Value::Bool(on)
         };
         let was = recorded(&before, feature.key);
@@ -265,17 +241,14 @@ pub(crate) async fn update_channel_features(
         details = details.change(feature.key, was, after);
     }
     if changed {
-        let at = audit::channel_ref(&mut *tx, id)
+        let at = audit::channel_ref(edit.conn(), id)
             .await?
             .ok_or_else(|| super::access::missing(crate::api::access::Missing::Channel))?;
-        audit::record(
-            &mut tx,
-            audit::channel_entry(server, grant.actor(), audit::Action::ChannelFeatures, &at)
-                .details(details.channel(&at)),
-        )
-        .await?;
+        let entry = audit::channel_entry(server, edit.actor(), audit::Action::ChannelFeatures, &at)
+            .details(details.channel(&at));
+        audit::record(edit.conn(), entry).await?;
     }
-    tx.commit().await?;
+    edit.commit().await?;
     if following_changed {
         super::follows::switches_changed(&state, None, Some(id)).await?;
     }

@@ -27434,7 +27434,7 @@
             }
           },
           "409": {
-            "description": "The new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`",
+            "description": "Settings changed during the edit, or the new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`",
             "content": {
               "application/json": {
                 "schema": {

@@ -13,7 +13,8 @@ use rand::Rng;
 use serde::Deserialize;
 use utoipa::IntoParams;
 
-use crate::api::access::{Proof, ServerAccess, grants, not_found, resolve_server};
+use crate::api::access::grants::ServerManager;
+use crate::api::access::{Proof, not_found, resolve_server};
 use crate::api::audit;
 use crate::api::auth::MeUpdated;
 use crate::api::features::Feature;
@@ -300,48 +301,29 @@ pub(crate) async fn delete_my_avatar(
 /// transaction with its audit line. Gives whether a picture was there before.
 async fn replace_icon(
     state: &AppState,
-    access: &ServerAccess,
-    user: &User,
+    manager: &ServerManager,
     next: Option<&Picture>,
 ) -> Result<bool, ApiError> {
-    let key = access.name();
-    let actor = access
-        .grant::<grants::ManageServer>(&state.db)
-        .await?
-        .actor()
-        .clone();
-    let mut tx = state.db.begin().await?;
-    let before = pictures::server_icon(&mut tx, access.key()).await?;
+    let access = manager.access();
+    let mut edit = manager.grant().editing(&state.db).await?;
+    let before = pictures::server_icon(edit.conn(), access.key()).await?;
     let id = match next {
-        Some(picture) => Some(store(&state.db, &mut tx, &user.username, Some(key), picture).await?),
+        Some(picture) => {
+            let owner = &access.viewer().ok_or_else(not_found)?.username;
+            Some(store(&state.db, edit.conn(), owner, Some(access.name()), picture).await?)
+        }
         None => None,
     };
-    pictures::set_server_icon(&mut tx, access.key(), id.as_deref()).await?;
+    pictures::set_server_icon(edit.conn(), access.key(), id.as_deref()).await?;
     if let Some(old) = &before {
-        discard(&mut tx, old).await?;
+        discard(edit.conn(), old).await?;
     }
     if before.is_some() || id.is_some() {
-        audit::record(
-            &mut tx,
-            audit::Entry::new(key, &actor, audit::Action::ServerUpdate)
-                .target(audit::Target::server(&access.lite().display_name))
-                .details(audit::Details::new().change(
-                    "icon_picture",
-                    before.is_some(),
-                    id.is_some(),
-                )),
-        )
-        .await?;
+        let details = audit::Details::new().change("icon_picture", before.is_some(), id.is_some());
+        edit.record(audit::Action::ServerUpdate, details).await?;
     }
-    tx.commit().await?;
+    edit.commit().await?;
     Ok(before.is_some())
-}
-
-/// The server a manager opens to change its picture.
-async fn managed(state: &AppState, user: &User, name: &str) -> Result<ServerAccess, ApiError> {
-    let access = resolve_server(&state.db, name, Some(user), &Proof::none()).await?;
-    access.grant::<grants::ManageServer>(&state.db).await?;
-    Ok(access)
 }
 
 /// The server after its picture changed: tells everyone who sees it, and gives the answer.
@@ -377,10 +359,10 @@ pub(crate) async fn put_server_icon(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<ServerSummaryLite>, ApiError> {
-    let access = managed(&state, &user, &name).await?;
+    let manager = ServerManager::open(&state.db, &name, &user).await?;
     let picture = uploaded(&state, &user, &headers, crop, body).await?;
-    replace_icon(&state, &access, &user, Some(&picture)).await?;
-    icon_changed(&state, &user, access.name()).await
+    replace_icon(&state, &manager, Some(&picture)).await?;
+    icon_changed(&state, &user, manager.access().name()).await
 }
 
 /// Remove a server picture
@@ -395,10 +377,10 @@ pub(crate) async fn delete_server_icon(
     Authed(user): Authed,
     Path(name): Path<String>,
 ) -> Result<Json<ServerSummaryLite>, ApiError> {
-    let access = managed(&state, &user, &name).await?;
-    match replace_icon(&state, &access, &user, None).await? {
-        true => icon_changed(&state, &user, access.name()).await,
-        false => Ok(Json(access.lite().clone())),
+    let manager = ServerManager::open(&state.db, &name, &user).await?;
+    match replace_icon(&state, &manager, None).await? {
+        true => icon_changed(&state, &user, manager.access().name()).await,
+        false => Ok(Json(manager.access().lite().clone())),
     }
 }
 

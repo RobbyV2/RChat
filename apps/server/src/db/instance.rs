@@ -171,8 +171,8 @@ pub(crate) async fn audit_page(
 
 /// The time and detail of the last `limit` entries `actor` made with `action` on `target`
 /// since `since`, newest first.
-pub(crate) async fn audit_by(
-    db: &Db,
+pub(crate) async fn audit_by<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
     actor: &str,
     (action, target): (&str, &str),
     since: i64,

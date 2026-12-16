@@ -105,7 +105,7 @@ pub(crate) async fn list(
         }));
     }
     let rights = access.channel_rights(db).await?;
-    let viewed = |id: &i64| rights.get(id).is_some_and(|r| r.view());
+    let viewed = |id: &i64| rights.shows(*id);
     let mut conn = db.acquire().await?;
     let (version, listed) = commands::listed(&mut conn, &state, access.name()).await?;
     let mut out = Vec::new();

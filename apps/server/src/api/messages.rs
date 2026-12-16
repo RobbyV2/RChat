@@ -8147,12 +8147,7 @@ mod tests {
                 let rchat = resolve_server(db, "rchat", Some(&user), &Proof::none())
                     .await
                     .expect("rchat");
-                let listed = rchat
-                    .channel_rights(db)
-                    .await
-                    .expect("visible")
-                    .get(&cid)
-                    .is_none_or(|a| a.view());
+                let listed = rchat.channel_rights(db).await.expect("visible").shows(cid);
                 let searched = found(&state, Some(user), HeaderMap::new(), query(Some(word)))
                     .await
                     .contains(&msg);
@@ -9908,7 +9903,7 @@ mod tests {
         let alice = || Some(mem_user("alice", false));
         let like = found(&state, alice(), HeaderMap::new(), query(Some("needle"))).await;
         assert_eq!(like.len(), 10);
-        state.db.close().await;
+        crate::db::close(&state.db).await;
         for _ in 0..2 {
             let state = reopened(
                 crate::db::open_started(path.to_str())
@@ -9920,7 +9915,7 @@ mod tests {
             fts_ok(&state.db).await;
             let got = found(&state, alice(), HeaderMap::new(), query(Some("needle"))).await;
             assert_eq!(got, like);
-            state.db.close().await;
+            crate::db::close(&state.db).await;
         }
         let state = reopened(
             crate::db::open_started(path.to_str())
@@ -11563,7 +11558,7 @@ mod tests {
                     FROM n, (SELECT 1 AS k UNION ALL SELECT 2)")
                     .bind(channel).bind(phrase).execute(&state.db).await.unwrap();
             }
-            state.db.close().await;
+            crate::db::close(&state.db).await;
             let state = reopened(
                 crate::db::open_started(path.to_str())
                     .await
@@ -11901,7 +11896,7 @@ mod tests {
             .map(|r| r.try_get(0).expect("id"))
             .collect();
         want.truncate(1200);
-        state.db.close().await;
+        crate::db::close(&state.db).await;
         let state = reopened(
             crate::db::open_started(path.to_str())
                 .await

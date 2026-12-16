@@ -572,10 +572,7 @@ pub(crate) async fn list(
         for r in &rows {
             let t = ticket_of(r)?;
             before = t.id;
-            let shows = t
-                .channel_id
-                .and_then(|c| rights.get(&c))
-                .is_some_and(|r| r.view());
+            let shows = t.channel_id.is_some_and(|id| rights.shows(id));
             if shows {
                 tickets.push(t);
                 if tickets.len() as i64 == PAGE {

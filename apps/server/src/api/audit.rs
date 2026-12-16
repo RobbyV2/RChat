@@ -1030,13 +1030,7 @@ pub(crate) async fn list_audit(
     let hidden = match access.manages_channels(db).await? {
         true => "0".to_string(),
         false => {
-            let closed: Vec<i64> = access
-                .channel_rights(db)
-                .await?
-                .into_iter()
-                .filter(|(_, r)| !r.view())
-                .map(|(id, _)| id)
-                .collect();
+            let closed = access.channel_rights(db).await?.closed();
             let closed_sql = match closed.is_empty() {
                 true => String::new(),
                 false => format!(

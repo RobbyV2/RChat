@@ -770,7 +770,7 @@ pub struct ApiDoc;
         super::announcements::schedule,
         super::announcements::remove,
     ),
-    modifiers(&Bearer, &Busy, &AuditReason),
+    modifiers(&Bearer, &Busy, &AuditReason, &Discriminators),
     tags(
         (name = "Admin", description = "Site administration: settings, accounts, servers, reports to the instance, the instance audit log, branding, announcements and encryption keys. Every route answers 404 `Not found` to an account that is not a site administrator."),
     )

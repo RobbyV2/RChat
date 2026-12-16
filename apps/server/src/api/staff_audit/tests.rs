@@ -478,6 +478,45 @@ async fn an_admin_who_is_no_member_reads_open_channels_as_staff_and_confirms_pri
 }
 
 #[tokio::test]
+async fn staff_channel_edits_lose_access_when_the_confirmation_expires() {
+    use crate::api::access::grants::ServerManager;
+    for (state, temp) in each_db("staff_edit_expiry").await {
+        let Places { general, hidden } = places(&state).await;
+        let db = &state.db;
+        for name in ["sage", "root"] {
+            let admin = user(db, name).await;
+            let manager = ServerManager::open(db, "club", &admin).await.unwrap();
+            confirmed(db, name, "club", hidden).await;
+            let channel = resolve_channel(db, hidden, Some(&admin), &Proof::none())
+                .await
+                .unwrap();
+            let mut edit = manager.grant().editing(db).await.unwrap();
+            let visible = edit.plain_channel_rights().await.unwrap();
+            assert!(visible.shows(general));
+            assert!(!visible.shows(hidden));
+            edit.channel(&channel).await.unwrap();
+            edit.commit().await.unwrap();
+
+            sqlx::query("UPDATE instance_audit SET at = $1 WHERE actor = $2 AND action = $3")
+                .bind(now() - CHANNEL_OPEN_SECS)
+                .bind(name)
+                .bind(VIEW_CHANNEL)
+                .execute(db)
+                .await
+                .unwrap();
+            let mut edit = manager.grant().editing(db).await.unwrap();
+            assert!(
+                edit.channel(&channel)
+                    .await
+                    .is_err_and(|e| asks_to_confirm(&e))
+            );
+            drop(edit);
+        }
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn group_mentions_and_unreads_of_a_private_channel_wait_for_a_confirmation() {
     use crate::api::inbox::{InboxQuery, list_inbox};
     use crate::api::messages::{UnreadsQuery, unreads};

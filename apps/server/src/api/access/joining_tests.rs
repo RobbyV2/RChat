@@ -128,6 +128,7 @@ impl Club {
             .expect("a member opens the server");
         let rights = access.channel_rights(db).await.expect("rights");
         let seen: BTreeSet<i64> = rights
+            .0
             .iter()
             .filter(|(_, a)| a.view())
             .map(|(id, _)| *id)
@@ -727,6 +728,7 @@ async fn people_outside_see_what_a_waiting_member_sees() {
                 .expect("public");
             let rights = access.channel_rights(db).await.expect("rights");
             let seen: BTreeSet<i64> = rights
+                .0
                 .iter()
                 .filter(|(_, a)| a.view())
                 .map(|(id, _)| *id)

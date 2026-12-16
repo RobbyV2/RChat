@@ -64,6 +64,270 @@ pub struct Granted<'a, B: Bit> {
     _bit: PhantomData<fn() -> B>,
 }
 
+/// An authenticated manager. Reads and costly preparation use the initial
+/// decision. Writes reopen that decision under the server lock.
+pub(crate) struct ServerManager {
+    access: ServerAccess,
+    actor: Actor,
+}
+
+impl ServerManager {
+    pub(crate) async fn open(
+        db: &Db,
+        name: &str,
+        user: &crate::db::User,
+    ) -> Result<Self, ApiError> {
+        let access = super::resolve_server(db, name, Some(user), &super::Proof::none()).await?;
+        let actor = access.grant::<ManageServer>(db).await?.actor;
+        Ok(Self { access, actor })
+    }
+
+    pub(crate) fn access(&self) -> &ServerAccess {
+        &self.access
+    }
+
+    pub(crate) fn grant(&self) -> Granted<'_, ManageServer> {
+        Granted {
+            access: &self.access,
+            actor: self.actor.clone(),
+            _bit: PhantomData,
+        }
+    }
+
+    pub(crate) async fn edit_uploads(&self, db: &Db) -> Result<ServerEdit<'_>, ApiError> {
+        self.grant().locked(db, true).await
+    }
+}
+
+/// A permission rechecked after taking the server lock. The decision owns
+/// that write transaction and expires with it.
+pub(crate) struct LockedGrant<'a, B: Bit> {
+    access: &'a ServerAccess,
+    actor: Actor,
+    viewer: &'a crate::db::User,
+    bits: i64,
+    own: Option<i64>,
+    display: String,
+    settings: crate::api::Settings,
+    tx: sqlx::Transaction<'static, sqlx::Any>,
+    _bit: PhantomData<fn() -> B>,
+}
+
+pub(crate) type ServerEdit<'a> = LockedGrant<'a, ManageServer>;
+
+impl<'a, B: Bit> Granted<'a, B> {
+    pub(crate) async fn editing(&self, db: &Db) -> Result<LockedGrant<'a, B>, ApiError> {
+        self.locked(db, false).await
+    }
+
+    async fn locked(&self, db: &Db, lock_uploads: bool) -> Result<LockedGrant<'a, B>, ApiError> {
+        let access = self.access;
+        let viewer = access.viewer().ok_or_else(super::denied)?;
+        let settings = crate::api::Settings::cached(db).await;
+        let mut tx = crate::db::begin_write(db).await?;
+        if lock_uploads {
+            crate::api::upload_expiry::lock_kept(&mut tx, self.server()).await?;
+        }
+        crate::db::lock_server(&mut tx, self.server()).await?;
+        let row = sqlx::query(
+            "SELECT m.gate, s.display_name FROM servers s
+             LEFT JOIN members m ON m.server = s.name AND m.username = $1
+             WHERE s.name = $2 AND COALESCE(s.password_hash, '') <> '!purging'",
+        )
+        .bind(&viewer.username)
+        .bind(self.server())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(super::denied)?;
+        match row.try_get::<Option<i64>, _>(0)? {
+            Some(gate) => super::Joined::applied(gate, &settings).check()?,
+            None if access.is_member() => return Err(super::denied()),
+            None => {}
+        }
+        let (bits, member) = access.role_authority_in(&mut tx, B::PERM).await?;
+        let own = (viewer.staff().is_some() && access.via() != super::Via::Staff).then_some(member);
+        let bypassed = own.is_some_and(|mask| mask & B::PERM as i64 == 0);
+        Ok(LockedGrant {
+            access,
+            actor: self.actor.clone().staff_if(bypassed),
+            display: row.try_get(1)?,
+            viewer,
+            bits,
+            own,
+            settings,
+            tx,
+            _bit: PhantomData,
+        })
+    }
+}
+
+impl<'a> Granted<'a, ManageServer> {
+    pub(crate) async fn edit_settings(
+        &self,
+        db: &Db,
+        new_key: &str,
+    ) -> Result<ServerEdit<'a>, ApiError> {
+        self.locked(db, self.server() != new_key).await
+    }
+}
+
+impl Granted<'_, DeleteServer> {
+    /// Hide the server and queue its purge before releasing the lock that
+    /// protects the member's permission. Only a committed removal can notify.
+    pub(crate) async fn remove_server(
+        &self,
+        db: &Db,
+        at: i64,
+    ) -> Result<crate::api::admin::RemovedServer, ApiError> {
+        use crate::api::policy::Builtin;
+        let mut edit = self.editing(db).await?;
+        let name = edit.server();
+        if name == crate::db::BUILTIN_SERVER {
+            let value = crate::db::instance::setting(edit.conn(), crate::db::BUILTIN_STATE).await?;
+            if Builtin::from_stored(value.as_deref()) == Builtin::Kept {
+                return Err(ApiError::forced("The rchat server is protected"));
+            }
+        }
+        let removed = crate::api::admin::remove_server_in(&mut edit.tx, name, at)
+            .await?
+            .ok_or_else(super::denied)?;
+        edit.commit().await?;
+        Ok(removed)
+    }
+}
+
+impl<'a, B: Bit> LockedGrant<'a, B> {
+    pub(crate) fn server(&self) -> &'a str {
+        self.access.name()
+    }
+
+    pub(crate) fn actor(&self) -> &Actor {
+        &self.actor
+    }
+
+    pub(crate) fn display(&self) -> &str {
+        &self.display
+    }
+
+    pub(crate) fn conn(&mut self) -> &mut sqlx::AnyConnection {
+        &mut self.tx
+    }
+
+    /// A server card can only link channels the editor sees without instance
+    /// powers. A single channel edit may separately prove a staff confirmation.
+    pub(crate) async fn plain_channel_rights(&mut self) -> Result<super::ChannelRights, ApiError> {
+        let plain = self.viewer.staff().map(|_| self.viewer.plain());
+        let viewer = plain.as_ref().unwrap_or(self.viewer);
+        self.access
+            .channel_rights_in(&mut self.tx, &self.settings, Some(viewer))
+            .await
+    }
+
+    /// Keep the channel-opening decision, including staff confirmation, and
+    /// check its membership and visibility again at the point of use.
+    pub(crate) async fn channel(&mut self, channel: &ResolvedChannel) -> Result<(), ApiError> {
+        if channel.server().name() != self.server()
+            || channel.server().viewer().map(|u| &u.username) != Some(&self.viewer.username)
+        {
+            return Err(super::not_found());
+        }
+        let sql = match self.tx.backend_name() {
+            "PostgreSQL" => "SELECT kind FROM channels WHERE id = $1 AND server = $2 FOR UPDATE",
+            _ => "SELECT kind FROM channels WHERE id = $1 AND server = $2",
+        };
+        let kind = sqlx::query_scalar::<_, String>(sql)
+            .bind(channel.id())
+            .bind(self.server())
+            .fetch_optional(self.conn())
+            .await?
+            .ok_or_else(super::not_found)?;
+        if kind != channel.kind().as_str() {
+            return Err(super::not_found());
+        }
+        let rights = self.plain_channel_rights().await?;
+        if !rights.shows(channel.id()) {
+            if !channel.staff_view() || self.viewer.staff().is_none() {
+                return Err(super::not_found());
+            }
+            if crate::api::staff_audit::open_until_on(
+                &mut *self.tx,
+                &self.viewer.username,
+                self.access.name(),
+                channel.id(),
+            )
+            .await?
+            .is_none()
+            {
+                return Err(crate::api::staff_audit::confirm_first(channel.id()));
+            }
+            self.actor = self.actor.clone().staff_if(true);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn commit(self) -> sqlx::Result<()> {
+        self.tx.commit().await
+    }
+}
+
+/// Bulk removal additionally needs Kick on the same server and transaction.
+pub(crate) struct RemoveMembers<'edit, 'a>(&'edit mut ServerEdit<'a>);
+
+impl<'a> ServerEdit<'a> {
+    pub(crate) async fn readable_by_name(
+        &mut self,
+        reading: super::Reading,
+    ) -> Result<bool, ApiError> {
+        let sql = format!(
+            "SELECT 1 FROM servers s WHERE s.name = $1 AND {}",
+            reading.readable_sql()
+        );
+        Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(self.server())
+            .fetch_optional(self.conn())
+            .await?
+            .is_some())
+    }
+
+    pub(crate) async fn record(
+        &mut self,
+        action: crate::api::audit::Action,
+        details: crate::api::audit::Details,
+    ) -> Result<(), ApiError> {
+        use crate::api::audit;
+        let entry = audit::Entry::new(self.server(), self.actor(), action)
+            .target(audit::Target::server(self.display()))
+            .details(details);
+        audit::record(self.conn(), entry).await?;
+        Ok(())
+    }
+
+    pub(crate) fn removal(&mut self) -> Result<RemoveMembers<'_, 'a>, ApiError> {
+        if self.bits & Perm::Kick as i64 == 0 {
+            return Err(ApiError::perm("Missing permission", Perm::Kick.name()));
+        }
+        Ok(RemoveMembers(self))
+    }
+}
+
+impl<'edit, 'a> RemoveMembers<'edit, 'a> {
+    pub(crate) fn server(&self) -> &'a str {
+        self.0.server()
+    }
+
+    pub(crate) fn viewer(&self) -> &'a crate::db::User {
+        self.0.viewer
+    }
+
+    pub(crate) fn masks(&self) -> (i64, Option<i64>) {
+        (self.0.bits, self.0.own)
+    }
+
+    pub(crate) fn into_conn(self) -> &'edit mut sqlx::AnyConnection {
+        self.0.conn()
+    }
+}
+
 /// The decision that the viewer may use `B` on the member `target`: a grant, and a rank above
 /// them. Only `Granted::moderate` makes one.
 pub struct Moderated<'a, B: Bit> {

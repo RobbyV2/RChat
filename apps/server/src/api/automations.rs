@@ -297,7 +297,7 @@ async fn refs_of(db: &Db, access: &ServerAccess, user: &User) -> Result<Refs, Ap
         owner_bits: member_bits(db, access, user).await?,
         views: channels
             .iter()
-            .filter(|(id, _)| rights.get(id).is_some_and(|a| a.view()))
+            .filter(|(id, _)| rights.shows(*id))
             .map(|(id, _)| Id::Num(*id))
             .collect(),
     })

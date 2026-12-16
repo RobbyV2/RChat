@@ -199,7 +199,7 @@ async fn place_of(db: &Db, access: &ServerAccess) -> Result<onboarding::Server, 
     Ok(onboarding::Server {
         views: text
             .iter()
-            .filter(|id| rights.get(id).is_some_and(|a| a.view()))
+            .filter(|id| rights.shows(**id))
             .map(|id| Id::Num(*id))
             .collect(),
         text_channels: text.into_iter().map(Id::Num).collect(),

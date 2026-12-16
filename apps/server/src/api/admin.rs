@@ -1753,7 +1753,7 @@ impl RemovedServer {
 }
 
 pub(crate) async fn remove_server(state: &AppState, name: &str) -> Result<bool, ApiError> {
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     let Some(removed) = remove_server_in(&mut tx, name, state.clock.unix()).await? else {
         return Ok(false);
     };
