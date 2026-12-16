@@ -273,7 +273,7 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
                 return next.run(req).await;
             }
             super::policy::Said::Deny => return crate::api::access::not_found().into_response(),
-            super::policy::Said::Challenge => challenged = true,
+            super::policy::Said::Challenge(_) => challenged = true,
             super::policy::Said::Weigh(_) => {}
         }
     }

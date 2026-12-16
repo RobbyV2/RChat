@@ -48,8 +48,9 @@ pub enum Said {
     /// No rule decided: the gate goes on. WEIGH rules act on the work a challenge asks for,
     /// with this weight.
     Weigh(i32),
-    /// A CHALLENGE rule matched: the request needs a token whatever the settings say.
-    Challenge,
+    /// A CHALLENGE rule matched: the request needs a token whatever the settings say. The
+    /// weight of the WEIGH rules before it still acts on the work.
+    Challenge(i32),
     /// Let through without a token.
     Allow,
     /// Answer the uniform 404.
@@ -87,7 +88,7 @@ pub fn judge(
     match verdict.action {
         Some(Action::Allow) => Said::Allow,
         Some(Action::Deny) => Said::Deny,
-        Some(Action::Challenge) => Said::Challenge,
+        Some(Action::Challenge) => Said::Challenge(verdict.weight),
         Some(Action::Weigh) | None => Said::Weigh(verdict.weight),
     }
 }

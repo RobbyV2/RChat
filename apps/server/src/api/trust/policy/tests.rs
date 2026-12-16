@@ -155,3 +155,21 @@ async fn a_challenge_rule_asks_a_token_of_callers_the_settings_leave_free() {
     assert!(paid.header("x-trust-remaining").is_some());
     done(state, path).await;
 }
+
+#[test]
+fn a_challenge_keeps_the_weight_of_the_rules_before_it() {
+    let text = "bots:\n  - name: odd\n    scope: api\n    user_agent_regex: ^odd\n    action: WEIGH\n    weight:\n      adjust: 8\n  - name: watched\n    scope: api\n    user_agent_regex: ^odd\n    action: CHALLENGE\n";
+    let (_f, path) = file(text);
+    let loaded = Loaded::from_env(Some(path)).unwrap().unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("user-agent", "odd/1".parse().unwrap());
+    let said = judge(
+        &loaded,
+        &axum::http::Method::POST,
+        "/pow/challenge",
+        &headers,
+        [192, 0, 2, 1].into(),
+        false,
+    );
+    assert_eq!(said, Said::Challenge(8));
+}
