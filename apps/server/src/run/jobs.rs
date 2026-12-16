@@ -171,6 +171,15 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
             }
         }),
     );
+    held.spawn(
+        Schedule::new(3600, 3_500_000).run(state.clone(), "trust-keys", async |job| {
+            match api::trust::keys::rotate_due(job).await {
+                Ok(false) => {}
+                Ok(true) => info!("rotated the trust keys"),
+                Err(e) => warn!("trust key rotation failed: {e}"),
+            }
+        }),
+    );
     held.spawn(sealing(state.clone()));
     held.spawn(PURGES.run(state.clone(), "purge-sweep", async |job| {
         match api::admin::resume_purges(job.state()).await {

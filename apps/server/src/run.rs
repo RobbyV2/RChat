@@ -384,6 +384,12 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         bus.spawn_workers(&state);
     }
     crate::api::controls::config_applied(&state).await;
+    if roles.api || roles.gateway {
+        let now = u64::try_from(state.clock.unix()).unwrap_or(0);
+        if let Err(e) = crate::api::trust::keys::load(&state.db, now).await {
+            tracing::warn!("the first trust key could not be made: {e}");
+        }
+    }
     crate::e2ee::started(&state.db).await;
     let state = match (roles.compliance, &config.e2ee_compliance) {
         (true, Some(paths)) => {

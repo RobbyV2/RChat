@@ -508,3 +508,18 @@ fn who_solves_has_four_words() {
     }
     assert_eq!(Who::parse("everyone"), None);
 }
+
+#[test]
+fn a_string_of_a_key_the_ring_lacks_is_told_apart_from_one_it_holds() {
+    let t = service();
+    let held = crate::seal(&[1; 32], "t1", "1", b"{}");
+    let other = crate::seal(&[1; 32], "c1", "2", b"{}");
+    assert!(!t.unknown_key(&held));
+    assert!(t.unknown_key(&other));
+    assert!(t.unknown_key(&crate::seal(&[1; 32], "g1", "99999999", b"{}")));
+    for plain in ["", "t1.1", "x1.2.e30.AAAA"] {
+        assert!(!t.unknown_key(plain), "{plain}");
+    }
+    assert_eq!(t.settings().k, 4);
+    assert_eq!(t.keys().metadata(T).count(), 1);
+}

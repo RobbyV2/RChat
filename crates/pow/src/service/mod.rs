@@ -357,6 +357,23 @@ impl Trust {
         self.keys = keys;
     }
 
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn keys(&self) -> &Keys {
+        &self.keys
+    }
+
+    /// Whether a sealed string names a key this ring doesn't hold: a reason to read the stored
+    /// keys again.
+    pub fn unknown_key(&self, sealed: &str) -> bool {
+        ["c1", "t1", "g1"]
+            .into_iter()
+            .find_map(|kind| crate::kid_of(kind, sealed))
+            .is_some_and(|kid| !self.keys.contains(kid))
+    }
+
     fn advance(&mut self, now: u64) -> Result<(), Error> {
         if now < self.last || now > u64::MAX - 2 * DAY {
             return Err(Error::Unavailable);
