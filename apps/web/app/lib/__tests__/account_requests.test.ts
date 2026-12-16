@@ -256,6 +256,7 @@ for (const stage of ['discovery', 'settings'] as const) {
         token: 'issued',
         end_session: false,
         confirmation: null,
+        trust: null,
       })
       sibling.api.logout = async token => {
         revoked.push(plain(token)!)

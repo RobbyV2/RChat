@@ -202,3 +202,25 @@ fn cache_key(db: &Db) -> String {
 pub(crate) fn pool_key(db: &Db) -> String {
     Opened::get(db).map_or_else(|| cache_key(db), |state| state.key.clone())
 }
+
+#[cfg(test)]
+static SESSION_LOOKUPS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, u64>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Counts a session lookup on `db`, for tests that check a request reads its session once.
+pub(crate) fn count_session_lookup(_db: &Db) {
+    #[cfg(test)]
+    if let Ok(mut seen) = SESSION_LOOKUPS.lock() {
+        *seen.entry(pool_key(_db)).or_default() += 1;
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn session_lookups(db: &Db) -> u64 {
+    SESSION_LOOKUPS
+        .lock()
+        .ok()
+        .and_then(|seen| seen.get(&pool_key(db)).copied())
+        .unwrap_or(0)
+}

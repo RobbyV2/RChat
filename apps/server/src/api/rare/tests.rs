@@ -409,6 +409,7 @@ impl Route {
                     address,
                     register(
                         state(),
+                        Default::default(),
                         body(json!({
                             "username": format!("new{i}x{n}"),
                             "password": "pw",
@@ -458,6 +459,7 @@ impl Route {
                     address,
                     recover(
                         state(),
+                        Default::default(),
                         body(json!({
                             "username": format!("alice{n}"),
                             "nonce": "x",
@@ -862,6 +864,7 @@ async fn sign_up(state: &AppState, from: &str, name: &str) -> Answer {
             ip(from),
             register(
                 State(state.clone()),
+                Default::default(),
                 body(json!({ "username": name, "password": "pw", "avatar_kind": "identicon" })),
             ),
         )
@@ -1112,6 +1115,7 @@ async fn refusals_by_other_limits_and_for_capacity_give_the_count_back() {
             ip(from),
             recover(
                 State(state.clone()),
+                Default::default(),
                 body(json!({
                     "username": name,
                     "nonce": "x",
@@ -1432,6 +1436,7 @@ async fn an_ordinary_day_never_meets_the_limits() {
             home,
             register(
                 st(),
+                Default::default(),
                 body(json!({
                     "username": name,
                     "password": format!("pw of {name}"),

@@ -49,6 +49,7 @@ const KINDS: Record<ReasonKind, true> = {
   encryption: true,
   blocked: true,
   perm: true,
+  trust_required: true,
 }
 
 const body = (b: Omit<Refusal, 'rule_message'>): Refusal => ({ ...b, rule_message: null })

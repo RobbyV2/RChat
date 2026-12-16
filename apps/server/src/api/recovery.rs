@@ -125,10 +125,12 @@ fn wrong_phrase() -> ApiError {
 #[utoipa::path(post, path = "/api/v1/auth/recovery", tag = "Auth", request_body = RecoverReq, responses((status = 200, description = "Recovered: the password is replaced, every other session of the account is revoked and its live connections close, and the new session token is returned. The backup phrase stays set", body = AuthResp), (status = 400, description = "Empty new password, new words that are not 7 words from the word set of the name given, or not exactly one of `password` and `words` in `new`; the nonce stays unused. Also new words outside the account's word set, after the signature is checked; the nonce is used up. Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 401, description = "`Wrong username or backup phrase`: an unknown account, a name that passes for several accounts, one without a backup phrase, a used, expired or foreign nonce, or a wrong signature. The nonce is used up", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 423, description = "Over 1000 login and recovery attempts today (UTC) for this account or a look-alike key of the name given; locked until the next day", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Less than 3 seconds since the last login or recovery attempt for this account or a look-alike key of the name given (JSON `Wait 3 seconds between attempts`), or too many requests in the strict or general bucket", body = ApiErrorBody)), security(()))]
 pub(crate) async fn recover(
     State(state): State<AppState>,
+    paid: crate::api::trust::SigninPaid,
     Json(req): Json<RecoverReq>,
 ) -> Result<Json<AuthResp>, ApiError> {
     let held = rare::hold(&state, Rare::Recovery, None)?;
-    rare::counted(held, recover_at(&state, req, state.clock.unix()).await)
+    let Json(recovered) = rare::counted(held, recover_at(&state, req, state.clock.unix()).await)?;
+    Ok(Json(recovered.with_trust(&state, &paid).await))
 }
 
 pub(crate) async fn recover_at(
@@ -211,6 +213,7 @@ pub(crate) async fn recover_at(
     Ok(Json(AuthResp {
         token: crate::secret::Handed::new(token),
         user: me,
+        trust: None,
     }))
 }
 
@@ -742,7 +745,7 @@ mod tests {
         let mut rx = state.hub.subscribe();
         let nonce = nonce_for(&state, "Alice", T).await;
         let sig = sign(RECOVER, "alice", &nonce);
-        let Json(AuthResp { token, user }) =
+        let Json(AuthResp { token, user, .. }) =
             recover_at(&state, recovery("Alice", &nonce, &sig, text("new pass")), T)
                 .await
                 .expect("recovered");
@@ -973,7 +976,7 @@ mod tests {
 
         let nonce = nonce_for(state, "RN0M", T).await;
         let sig = sign(RECOVER, "rn0m", &nonce);
-        let Json(AuthResp { token, user }) =
+        let Json(AuthResp { token, user, .. }) =
             recover_at(state, recovery("RN0M", &nonce, &sig, text("new pass")), T)
                 .await
                 .expect("recovered by a look-alike");
@@ -1424,7 +1427,7 @@ mod tests {
         )
         .await;
         for (name, result) in names.iter().zip(results) {
-            let Json(AuthResp { token, user }) = match result {
+            let Json(AuthResp { token, user, .. }) = match result {
                 Ok(done) => done,
                 Err(ApiError(code, msg, _)) => panic!("{name}: {code} {msg}"),
             };

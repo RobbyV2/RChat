@@ -3,7 +3,10 @@ mod opened;
 use std::sync::Arc;
 
 use opened::Opened;
+pub(crate) use opened::count_session_lookup;
 pub(crate) use opened::pool_key;
+#[cfg(test)]
+pub(crate) use opened::session_lookups;
 #[cfg(test)]
 pub(crate) use opened::set_fts;
 pub(super) use opened::{ReplicaBinding, cache_pepper, cached_pepper};

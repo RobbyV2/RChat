@@ -234,6 +234,7 @@ if (location.pathname === '/sso/') {
     token: 'fixture-token',
     end_session: false,
     confirmation: null,
+    trust: null,
   })
   void callback.store
     .getState()

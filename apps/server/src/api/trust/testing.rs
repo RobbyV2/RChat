@@ -14,7 +14,7 @@ pub const DEVICE_B: &str = "EBESExQVFhcYGRobHB0eHw";
 pub const AT: i64 = 1_800_000_000;
 
 pub struct Served {
-    addr: SocketAddr,
+    pub addr: SocketAddr,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -119,8 +119,10 @@ pub async fn send(
             method.parse().expect("method"),
             format!("http://{}{path}", served.addr),
         )
-        .header("x-forwarded-for", who.from)
         .header("user-agent", who.agent);
+    if !who.from.is_empty() {
+        req = req.header("x-forwarded-for", who.from);
+    }
     if let Some(session) = &who.bearer {
         req = req.header("authorization", format!("Bearer {session}"));
     }
@@ -221,7 +223,19 @@ pub async fn general(served: &Served, who: &Who) -> String {
 
 /// A new account's session token.
 pub async fn sign_up(served: &Served, from: &'static str, name: &str) -> String {
-    let who = Who::guest(from, DEVICE_A);
+    let device = Who::guest(from, DEVICE_A);
+    let status = get(served, &device, "/pow/status").await;
+    let who = match status.status {
+        200 if status.body["needs"]["signin"] == json!(true) => device.with(
+            &token(
+                served,
+                &device,
+                json!({"class": "signin", "username": name}),
+            )
+            .await,
+        ),
+        _ => device,
+    };
     let made = post(
         served,
         &who,

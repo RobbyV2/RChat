@@ -434,13 +434,15 @@ fn viewing_bursts_deplete_even_on_unmetered_sockets() {
 }
 
 #[test]
-fn an_anonymous_gateway_pays_the_write_cost() {
+fn callers_without_an_account_pay_for_writes_like_accounts() {
     let mut t = service();
     let req = guest(A);
-    assert!(matches!(
-        t.gate(&req, None, Action::Write, 0, T),
-        Ok(Decision::NotNeeded)
-    ));
+    for action in [Action::Write, Action::Create, Action::Upload] {
+        assert_eq!(
+            t.gate(&req, None, action, 0, T).err(),
+            Some(Error::Required(Purpose::General, None))
+        );
+    }
     assert_eq!(
         t.gate(&req, None, Action::GatewayWrite, 0, T).err(),
         Some(Error::Required(Purpose::General, None))

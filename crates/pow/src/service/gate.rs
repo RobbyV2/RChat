@@ -152,7 +152,6 @@ impl Rates {
 
     pub(super) fn charge(self, action: Action<'_>, account: bool) -> Option<Cost> {
         let rate = match action {
-            Action::Write | Action::Create | Action::Upload if !account => return None,
             Action::Media if account => return None,
             Action::Read => self.read,
             Action::Write | Action::GatewayWrite => self.write,

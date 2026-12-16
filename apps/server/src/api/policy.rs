@@ -858,7 +858,7 @@ mod tests {
             json!({"username": name, "password": "pw", "avatar_kind": "identicon"}),
         )
         .expect("req");
-        let _ = crate::api::auth::register(State(state.clone()), Json(req))
+        let _ = crate::api::auth::register(State(state.clone()), Default::default(), Json(req))
             .await
             .expect("sign-up");
     }

@@ -117,6 +117,24 @@ pub struct AuthResp {
     pub token: crate::secret::Handed,
     /// The signed-in user's account, as returned by `GET /api/v1/me`.
     pub user: Me,
+    /// A general trust token of the new session, when a sign-in trust token paid for the
+    /// request. Older servers send none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub trust: Option<crate::api::trust::TrustGrant>,
+}
+
+impl AuthResp {
+    /// The answer with the general trust token of its new session, when `paid` holds the
+    /// sign-in token that paid for the request.
+    pub(crate) async fn with_trust(
+        mut self,
+        state: &AppState,
+        paid: &crate::api::trust::SigninPaid,
+    ) -> AuthResp {
+        self.trust = paid.for_new_session(state, self.token.expose()).await;
+        self
+    }
 }
 
 /// The candidate words of a word-password account.
@@ -683,8 +701,14 @@ fn lock_order(defaults: &[String]) -> Vec<&str> {
 #[utoipa::path(post, path = "/api/v1/auth/register", tag = "Auth", request_body = RegisterReq, responses((status = 200, description = "Account created; returns a session token and the new user's profile", body = AuthResp), (status = 400, description = "Blank (also a name of only marks or variation selectors), too long (over 100 characters, also in lower case), NUL-containing, `@`-containing or profanity-filtered username; a username that holds control, format or invisible characters (`Username has invalid characters`); one that holds a variation selector or a space other than U+0020, starts or ends with a space, or is or passes for another account's username in another case or in look-alike characters, or mixes letters so that it would pass for more names than an account stores (a capital that passes for l next to a Cherokee letter, for example) (`Username is taken`); one that is or passes for a banned username (`Username is banned`); empty password; not exactly one of `password` and `words`; words that are not 7 words from the word set; a missing or invalid avatar color for `color` avatars; or an invalid background color for `identicon` avatars. Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 404, description = "`Not found`: password sign-up is off (`registration` is not `open`, or `password_login` is off)", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. `Too many new accounts from your network. Try again later.` (JSON, reason `rate`, with `Retry-After`): past `SIGNUPS_PER_NETWORK_PER_DAY`. Too many requests in the strict bucket", body = ApiErrorBody)), security(()))]
 pub(crate) async fn register(
     State(state): State<AppState>,
+    paid: crate::api::trust::SigninPaid,
     Json(req): Json<RegisterReq>,
 ) -> Result<Json<AuthResp>, ApiError> {
+    let Json(made) = register_unpaid(&state, req).await?;
+    Ok(Json(made.with_trust(&state, &paid).await))
+}
+
+async fn register_unpaid(state: &AppState, req: RegisterReq) -> Result<Json<AuthResp>, ApiError> {
     let RegisterReq {
         username,
         password,
@@ -695,7 +719,7 @@ pub(crate) async fn register(
     if !Settings::cached(&state.db).await.password_signup() {
         return Err(not_found());
     }
-    rare::take(&state, Rare::SignUp, None)?;
+    rare::take(state, Rare::SignUp, None)?;
     let key = username_key(&username)?;
     if password.as_ref().is_some_and(|p| p.expose().is_empty()) {
         return Err(ApiError::invalid("Password required", "password"));
@@ -708,7 +732,7 @@ pub(crate) async fn register(
         .await
         .default_servers
         .clone();
-    crate::api::network_caps::take(&state, crate::api::network_caps::Kind::SignUp).await?;
+    crate::api::network_caps::take(state, crate::api::network_caps::Kind::SignUp).await?;
     let mut tx = crate::db::begin_write(&state.db).await?;
     let t = state.clock.unix();
     let joined = add_account(
@@ -735,10 +759,11 @@ pub(crate) async fn register(
         None => return Err(anyhow::anyhow!("user missing after insert").into()),
     };
     let me = me_payload(&state.db, &user, state.clock.unix()).await?;
-    announce_account(&state, &user, joined).await;
+    announce_account(state, &user, joined).await;
     Ok(Json(AuthResp {
         token: crate::secret::Handed::new(token),
         user: me,
+        trust: None,
     }))
 }
 
@@ -1033,9 +1058,11 @@ fn wrong_password() -> ApiError {
 #[utoipa::path(post, path = "/api/v1/auth/login", tag = "Auth", request_body = LoginReq, responses((status = 200, description = "Credentials accepted; returns a new session token and the user's profile", body = AuthResp), (status = 400, description = "Not exactly one of `password` and `words`. Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 401, description = "Unknown username, a name that passes for several accounts, a name over 100 characters, or wrong password, or a temporary password that has expired (`Invalid credentials`)", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 423, description = "Over 1000 login and recovery attempts today (UTC) for this account or a look-alike key of the name given; locked until the next day", body = ApiErrorBody), (status = 429, description = "Less than 3 seconds since the last login or recovery attempt for this account or a look-alike key of the name given (JSON `Wait 3 seconds between attempts`), or too many requests in the strict or general bucket", body = ApiErrorBody)), security(()))]
 pub(crate) async fn login(
     State(state): State<AppState>,
+    paid: crate::api::trust::SigninPaid,
     Json(req): Json<LoginReq>,
 ) -> Result<Json<AuthResp>, ApiError> {
-    login_at(&state, req, state.clock.unix()).await
+    let Json(signed) = login_at(&state, req, state.clock.unix()).await?;
+    Ok(Json(signed.with_trust(&state, &paid).await))
 }
 
 pub(crate) async fn login_at(
@@ -1079,6 +1106,7 @@ pub(crate) async fn login_at(
     Ok(Json(AuthResp {
         token: crate::secret::Handed::new(token),
         user: me,
+        trust: None,
     }))
 }
 
@@ -2049,6 +2077,7 @@ mod tests {
     async fn register_text(state: &AppState, name: &str) -> Result<Json<AuthResp>, ApiError> {
         register(
             State(state.clone()),
+            Default::default(),
             Json(RegisterReq {
                 username: name.to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
@@ -2067,6 +2096,7 @@ mod tests {
         let picked = words[..7].to_vec();
         let resp = register(
             State(state.clone()),
+            Default::default(),
             Json(RegisterReq {
                 username: "Wendy".to_string(),
                 password: None,
@@ -2082,6 +2112,7 @@ mod tests {
         assert!(!resp.token.expose().is_empty());
         let bad_words = register(
             State(state.clone()),
+            Default::default(),
             Json(RegisterReq {
                 username: "mallory".to_string(),
                 password: None,
@@ -2098,6 +2129,7 @@ mod tests {
         let shouted: Vec<String> = picked.iter().map(|w| w.to_uppercase()).collect();
         let ok = login(
             State(state.clone()),
+            Default::default(),
             Json(LoginReq {
                 username: "WENDY".to_string(),
                 password: None,
@@ -2160,6 +2192,7 @@ mod tests {
         switch(serde_json::json!({"registration": "closed", "password_login": false})).await;
         let back = login(
             State(state.clone()),
+            Default::default(),
             Json(LoginReq {
                 username: "alice".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
@@ -2177,6 +2210,7 @@ mod tests {
         let (state, path) = temp_state("empty_password").await;
         let empty = register(
             State(state.clone()),
+            Default::default(),
             Json(RegisterReq {
                 username: "erin".to_string(),
                 password: Some(crate::secret::Secret::new(String::new())),
@@ -2330,7 +2364,7 @@ mod tests {
                 .await;
             // The names share a look-alike key, and with it the pace of sign-ins.
             t += 10;
-            let Json(AuthResp { token, user }) = login_at(
+            let Json(AuthResp { token, user, .. }) = login_at(
                 &state,
                 LoginReq {
                     username: name.clone(),
@@ -2818,6 +2852,7 @@ mod tests {
         let shouted: Vec<String> = seven.iter().map(|w| w.to_uppercase()).collect();
         let second = login(
             State(state.clone()),
+            Default::default(),
             Json(LoginReq {
                 username: "tina".to_string(),
                 password: None,
@@ -2843,6 +2878,7 @@ mod tests {
         rewind(&state).await;
         let ok = login(
             State(state.clone()),
+            Default::default(),
             Json(LoginReq {
                 username: "tina".to_string(),
                 password: Some(crate::secret::Secret::new("new pass".to_string())),
@@ -3473,6 +3509,7 @@ mod tests {
         assert_eq!(stored(state.clone()).await, (AvatarKind::Identicon, None));
         let fresh = register(
             State(state.clone()),
+            Default::default(),
             Json(RegisterReq {
                 username: "June".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
@@ -3488,6 +3525,7 @@ mod tests {
         assert_eq!(fresh.user.avatar_color.as_deref(), Some("#00ff7f"));
         let refused = register(
             State(state.clone()),
+            Default::default(),
             Json(RegisterReq {
                 username: "Kit".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
@@ -4935,6 +4973,7 @@ mod tests {
         let picked = new[3..10].to_vec();
         let _ = register(
             State(state.clone()),
+            Default::default(),
             Json(RegisterReq {
                 username: "Sam".to_string(),
                 password: None,

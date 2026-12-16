@@ -605,6 +605,7 @@ mod tests {
     pub(super) async fn account(state: &AppState, name: &str) -> String {
         auth::register(
             State(state.clone()),
+            Default::default(),
             Json(
                 serde_json::from_value(
                     json!({"username":name,"password":"test","avatar_kind":"identicon"}),

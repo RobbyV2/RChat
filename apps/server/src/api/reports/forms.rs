@@ -1081,12 +1081,13 @@ mod tests {
             json!({"username": "alice", "password": "a", "avatar_kind": "identicon"}),
         )
         .expect("register req");
-        let token = crate::api::auth::register(State(state.clone()), axum::Json(req))
-            .await
-            .expect("register")
-            .0
-            .token
-            .into_inner();
+        let token =
+            crate::api::auth::register(State(state.clone()), Default::default(), axum::Json(req))
+                .await
+                .expect("register")
+                .0
+                .token
+                .into_inner();
         let mut config = AppConfig::without_frontend();
         config.proxy_trust = ProxyTrust::Any;
         let app = resolve_versions(api_router(&config, state.clone()));

@@ -1,0 +1,293 @@
+//! The gate: what each API request pays before its handler runs. Handlers never check tokens.
+
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::extract::{FromRequestParts, Request};
+use axum::http::request::Parts;
+use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use rchat_pow::BulkAsk;
+use rchat_pow::service::{Action, Decision, Error, Payment, Purpose, Session};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::asker::{self, Asker};
+use super::classes::{Class, classify};
+use super::settings::PowSettings;
+use crate::api::{ApiError, ResolvedCaller, media_cookie, resolve_caller};
+use crate::server::client_ip::ClientIp;
+use crate::state::AppState;
+
+/// The most a sign-in class request may send: the gate reads its body for the username.
+pub const SIGNIN_BODY_MAX: usize = 16 * 1024;
+
+/// What the gate decided for a request, for a handler that wants more than the gate asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrustInfo {
+    /// The caller is exempt: its network, its account, or this computer.
+    Exempt,
+    /// The settings ask no token of this caller for this class.
+    NotNeeded,
+    /// A general token of this level paid.
+    General { lvl: u64 },
+    /// A sign-in token of this level paid.
+    Signin { lvl: u64 },
+}
+
+/// Proof that the request's token proved at least the level a handler asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrustLevel(u64);
+
+impl TrustLevel {
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// Asks that the request's general token proved at least `least` tries. A caller with a lower
+/// token is told to solve again at that level; one the gate asked no token of gets a plain
+/// 400, which an app from before trust tokens shows once.
+pub fn require_level(extensions: &Extensions, least: u64) -> Result<TrustLevel, ApiError> {
+    match extensions.get::<TrustInfo>() {
+        Some(TrustInfo::General { lvl }) if *lvl >= least => Ok(TrustLevel(*lvl)),
+        Some(TrustInfo::General { lvl: _ }) => {
+            Err(ApiError::trust_required("general", Some(least)))
+        }
+        Some(TrustInfo::Exempt) => Ok(TrustLevel(least)),
+        Some(TrustInfo::NotNeeded | TrustInfo::Signin { lvl: _ }) | None => Err(ApiError::invalid(
+            "This needs a newer version of the app",
+            "x-trust-token",
+        )),
+    }
+}
+
+/// The general token a sign-in answer carries for the session it made.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct TrustGrant {
+    /// A general trust token of the new session. Send it in `X-Trust-Token`.
+    pub token: String,
+    /// When it stops being accepted, in Unix seconds.
+    pub expires_at: u64,
+    /// The units it pays for.
+    pub budget: u32,
+    /// When to get the next one.
+    pub renew_at: u64,
+    /// The work its sign-in token proved.
+    pub level: u64,
+}
+
+struct Paid {
+    payment: Payment,
+    asker: Asker,
+}
+
+/// The sign-in token that paid for this request, which the handler trades for a general token
+/// of the session it makes.
+#[derive(Clone, Default)]
+pub struct SigninPaid(Arc<Mutex<Option<Paid>>>);
+
+impl SigninPaid {
+    /// The general token for the session `token` this sign-in made: none when no sign-in token
+    /// paid for the request, and once per request.
+    pub async fn for_new_session(&self, state: &AppState, token: &str) -> Option<TrustGrant> {
+        let Paid { payment, asker } = self.0.lock().ok()?.take()?;
+        let original = asker.request().ok()?;
+        let stored = crate::db::secret_key(token);
+        let now = state.clock.unix();
+        let session = Session::resolved(&stored, u64::try_from(now).unwrap_or(0), false)?;
+        let issued = state
+            .trust
+            .run(state, &[], |trust, now| {
+                trust.after_signin(&original, payment, session, now)
+            })
+            .await
+            .ok()?
+            .ok()?;
+        Some(TrustGrant {
+            token: issued.token,
+            expires_at: issued.expires_at,
+            budget: issued.budget,
+            renew_at: issued.renew_at,
+            level: issued.level,
+        })
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for SigninPaid {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<SigninPaid, Self::Rejection> {
+        Ok(parts
+            .extensions
+            .get::<SigninPaid>()
+            .cloned()
+            .unwrap_or_default())
+    }
+}
+
+/// The caller the gate resolved for this request: the extractors take it instead of reading
+/// the session again.
+#[derive(Clone)]
+pub(crate) struct Resolved(pub Option<ResolvedCaller>);
+
+fn required(error: Error) -> Response {
+    match error {
+        Error::Required(purpose, level) => ApiError::trust_required(purpose.name(), level),
+        Error::Unavailable => ApiError::unavailable("Try again soon", None),
+        _ => ApiError::trust_required(Purpose::General.name(), None),
+    }
+    .into_response()
+}
+
+/// Whether the caller's network, this computer or its account needs no token.
+fn exempt(
+    settings: &PowSettings,
+    key: &ClientIp,
+    extensions: &Extensions,
+    headers: &HeaderMap,
+    caller: Option<&ResolvedCaller>,
+    now: i64,
+) -> bool {
+    let local = settings.exempt_loopback
+        && ClientIp::peer(extensions).is_some_and(|peer| peer.is_loopback())
+        && !ClientIp::forwarded(headers);
+    let listed = key.exact(extensions, headers).is_some_and(|ip| {
+        settings
+            .exempt_ranges
+            .iter()
+            .any(|range| range.contains(ip))
+    });
+    let account = caller.is_some_and(|caller| {
+        let days = i64::from(settings.exempt_account_days);
+        let old = days > 0 && now - caller.user.created_at >= days * 86_400;
+        old || (settings.exempt_sso && caller.sso)
+    });
+    local || listed || account
+}
+
+/// The body of a sign-in class request and the username it names.
+async fn signin_body(req: Request) -> Result<(Request, Option<String>), Box<Response>> {
+    let (parts, body) = req.into_parts();
+    let bytes = axum::body::to_bytes(body, SIGNIN_BODY_MAX)
+        .await
+        .map_err(|_| {
+            let refusal = ApiError::limit(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Sign-in requests are at most 16 KiB",
+                crate::api::error::Cap::SigninBodyKib,
+            )
+            .into_response();
+            Box::new(refusal)
+        })?;
+    let username = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .and_then(|body| body.get("username")?.as_str().map(str::to_string));
+    Ok((Request::from_parts(parts, Body::from(bytes)), username))
+}
+
+pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next: Next) -> Response {
+    let settings = PowSettings::cached(&state.db, &state.limits).await;
+    if !settings.core.enabled {
+        return next.run(req).await;
+    }
+    let class = classify(req.method(), req.uri().path());
+    if matches!(class, Class::Exempt(_) | Class::Realtime) {
+        return next.run(req).await;
+    }
+    let caller = match resolve_caller(&state, req.headers()).await {
+        Ok(caller) => caller,
+        Err(e) => return e.into_response(),
+    };
+    req.extensions_mut().insert(Resolved(caller.clone()));
+    if class == Class::Media && caller.is_none() {
+        match media_cookie::reader(&state, req.headers()).await {
+            Ok(Some(_)) => return next.run(req).await,
+            Ok(None) => {}
+            Err(e) => return e.into_response(),
+        }
+    }
+    if exempt(
+        &settings,
+        &key,
+        req.extensions(),
+        req.headers(),
+        caller.as_ref(),
+        state.clock.unix(),
+    ) {
+        req.extensions_mut().insert(TrustInfo::Exempt);
+        return next.run(req).await;
+    }
+    let mut username = None;
+    if matches!(class, Class::Signin | Class::Register) {
+        (req, username) = match signin_body(req).await {
+            Ok(read) => read,
+            Err(refusal) => return *refusal,
+        };
+    }
+    let action = match class {
+        Class::Read => Action::Read,
+        Class::Write => Action::Write,
+        Class::Create => Action::Create,
+        Class::Search => Action::Search,
+        Class::Upload => Action::Upload,
+        Class::Media => Action::Media,
+        Class::Signin => Action::Signin(username.as_deref()),
+        Class::Register => Action::Register(username.as_deref().unwrap_or_default()),
+        Class::Bulk => Action::Bulk(BulkAsk::page(None)),
+        Class::Exempt(_) | Class::Realtime => return next.run(req).await,
+    };
+    let asker = Asker::of(req.headers(), caller.as_ref());
+    let sent = asker::token(req.headers()).map(str::to_string);
+    let decided = {
+        let request = match asker.request() {
+            Ok(request) => request,
+            Err(e) => return e.into_response(),
+        };
+        state
+            .trust
+            .run(&state, sent.as_deref().as_slice(), |trust, now| {
+                trust.gate(&request, sent.as_deref(), action, 0, now)
+            })
+            .await
+    };
+    let payment = match decided {
+        Err(e) => return e.into_response(),
+        Ok(Err(refusal)) => return required(refusal),
+        Ok(Ok(Decision::NotNeeded)) => {
+            req.extensions_mut().insert(TrustInfo::NotNeeded);
+            return next.run(req).await;
+        }
+        Ok(Ok(Decision::Paid(payment))) => payment,
+    };
+    let (remaining, renew, lvl) = (
+        payment.status().remaining,
+        payment.renew(),
+        payment.status().level,
+    );
+    match payment.status().kind {
+        Purpose::Signin => {
+            req.extensions_mut().insert(TrustInfo::Signin { lvl });
+            req.extensions_mut()
+                .insert(SigninPaid(Arc::new(Mutex::new(Some(Paid {
+                    payment,
+                    asker,
+                })))));
+        }
+        Purpose::General | Purpose::Page => {
+            req.extensions_mut().insert(TrustInfo::General { lvl });
+        }
+    }
+    let mut res = next.run(req).await;
+    res.headers_mut()
+        .insert("x-trust-remaining", HeaderValue::from(remaining));
+    if renew {
+        res.headers_mut()
+            .insert("x-trust-renew", HeaderValue::from_static("1"));
+    }
+    res
+}
+
+#[cfg(test)]
+mod tests;

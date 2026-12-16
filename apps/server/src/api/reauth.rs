@@ -920,7 +920,7 @@ mod tests {
             json!({"username": "Alice", "password": "pw", "avatar_kind": "identicon"}),
         )
         .expect("register body");
-        let Json(resp) = register(State(state.clone()), Json(req))
+        let Json(resp) = register(State(state.clone()), Default::default(), Json(req))
             .await
             .expect("register");
         let token = resp.token.into_inner();

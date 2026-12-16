@@ -263,6 +263,7 @@ async fn pending_identity_retains_only_the_fields_used_at_exchange() {
     .await;
     let _registered = crate::api::auth::register(
         axum::extract::State(f.state.clone()),
+        Default::default(),
         axum::Json(
             serde_json::from_value(json!({
                 "username": f.name, "password": "test", "avatar_kind": "identicon"
@@ -371,6 +372,7 @@ async fn a_directory_account_links_only_to_its_own_subject() {
     .await;
     let _registered = crate::api::auth::register(
         axum::extract::State(f.state.clone()),
+        Default::default(),
         axum::Json(
             serde_json::from_value(json!({
                 "username": f.name, "password": "test", "avatar_kind": "identicon"
@@ -528,6 +530,7 @@ async fn pick_username_keeps_code_and_suspension_blocks_session() {
     // Create a different account with the generated claim name to force the picker.
     let _registered = crate::api::auth::register(
         axum::extract::State(f.state.clone()),
+        Default::default(),
         axum::Json(
             serde_json::from_value(
                 json!({"username":f.name,"password":"test","avatar_kind":"identicon"}),
@@ -816,6 +819,7 @@ impl Fixture {
     async fn password_account(&self, name: &str) -> String {
         crate::api::auth::register(
             axum::extract::State(self.state.clone()),
+            Default::default(),
             axum::Json(
                 serde_json::from_value(
                     json!({"username":name,"password":"test","avatar_kind":"identicon"}),
@@ -1201,7 +1205,9 @@ async fn changed_provider_membership_policy_requires_fresh_sign_in() {
         username: None,
         confirm_as: None,
     };
-    let err = exchange(State(restarted), Json(request)).await.unwrap_err();
+    let err = exchange(State(restarted), Default::default(), Json(request))
+        .await
+        .unwrap_err();
     assert_eq!(err.0, StatusCode::BAD_REQUEST);
     assert_eq!(err.1, "Sign-in expired. Try again");
     let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE username=$1")

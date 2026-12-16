@@ -363,6 +363,11 @@ pub enum ExchangeResp {
         /// Fresh Settings proof when explicitly requested at sign-in.
         #[serde(skip_serializing_if = "Option::is_none")]
         confirmation: Option<flow::Confirmation>,
+        /// A general trust token of the new session, when a sign-in trust token paid for the
+        /// request.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(required = false)]
+        trust: Option<crate::api::trust::TrustGrant>,
     },
     /// A local account name is required to finish this exchange.
     PickUsername {
@@ -385,9 +390,10 @@ pub enum ExchangeResp {
 #[utoipa::path(post, path = "/api/v1/auth/oidc/exchange", tag = "Auth",request_body=ExchangeReq, responses((status=200,description="Session, linked provider or username selection",body=ExchangeResp),(status=400,description="Sign-in expired. Try again, or invalid username"),(status=403,description="Account or registration policy denied sign-in")), security(()))]
 pub(crate) async fn exchange(
     State(state): State<AppState>,
+    paid: crate::api::trust::SigninPaid,
     Json(q): Json<ExchangeReq>,
 ) -> Result<Response, ApiError> {
-    exchange_code(state, q, false).await
+    exchange_code(state, paid, q, false).await
 }
 
 /// Exchange a fresh saved-account login code for a session and Settings proof.
@@ -396,13 +402,15 @@ pub(crate) async fn exchange(
 #[utoipa::path(post, path = "/api/v1/auth/oidc/exchange/confirmation", tag = "Auth", request_body=ExchangeReq, responses((status=200,description="Session and one-use proof for the saved account",body=ExchangeResp),(status=400,description="Invalid, expired or incompatible exchange"),(status=403,description="Account or provider link does not permit sign-in")), security(()))]
 pub(crate) async fn exchange_confirmation(
     State(state): State<AppState>,
+    paid: crate::api::trust::SigninPaid,
     Json(q): Json<ExchangeReq>,
 ) -> Result<Response, ApiError> {
-    exchange_code(state, q, true).await
+    exchange_code(state, paid, q, true).await
 }
 
 async fn exchange_code(
     state: AppState,
+    paid: crate::api::trust::SigninPaid,
     q: ExchangeReq,
     confirm: bool,
 ) -> Result<Response, ApiError> {
@@ -462,11 +470,13 @@ async fn exchange_code(
                     .metadata(state.sso.http())
                     .await
                     .is_ok_and(|m| m.end_session_endpoint.is_some());
+            let trust = paid.for_new_session(&state, &token).await;
             ExchangeResp::Session {
                 token,
                 user: Box::new(me),
                 end_session,
                 confirmation,
+                trust,
             }
         }
         Ok(SignIn::NeedsUsername { suggestion, reason }) => {

@@ -74,6 +74,10 @@ pub enum ReasonKind {
     /// `device` commits a removal first; send again after it lands), `peer_pending` or
     /// `peer_no_keypackage` (the other side's devices aren't in the group yet).
     Encryption,
+    /// The request needs a trust token it didn't send, or the one it sent isn't accepted.
+    /// `control` is the kind to solve for: `general` or `signin`. Solve for it and send the
+    /// request again.
+    TrustRequired,
 }
 
 /// Why a request was refused, for programs. An error without one is a denial about a server,
@@ -157,6 +161,7 @@ pub enum Cap {
     Blocks,
     ConfigShares,
     SfuCalls,
+    SigninBodyKib,
 }
 
 impl Cap {
@@ -181,6 +186,7 @@ impl Cap {
             Cap::Blocks => "blocks",
             Cap::ConfigShares => "config_shares",
             Cap::SfuCalls => "sfu_calls",
+            Cap::SigninBodyKib => "signin_body_kib",
         }
     }
 }
@@ -485,6 +491,21 @@ impl ApiError {
         )
     }
 
+    /// 429: the request needs a trust token of `kind` (`general` or `signin`), of at least
+    /// `level` tries when it says. `X-Trust-Required` carries both.
+    pub fn trust_required(kind: &str, level: Option<u64>) -> ApiError {
+        let reason = Reason {
+            retry_after: Some(300),
+            detail: level.map(|n| format!("level={n}")),
+            ..Reason::by(ReasonKind::TrustRequired, kind)
+        };
+        ApiError::because(
+            StatusCode::TOO_MANY_REQUESTS,
+            "This instance needs a newer version of the app",
+            reason,
+        )
+    }
+
     /// 429: too many requests.
     pub fn rate(error: impl Into<String>, retry_after: Option<u64>) -> ApiError {
         let reason = Reason {
@@ -637,6 +658,16 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let ApiError(status, error, reason) = self;
         let wait = reason.as_ref().and_then(|r| r.retry_after);
+        let trust = reason
+            .as_ref()
+            .filter(|r| r.kind == ReasonKind::TrustRequired)
+            .and_then(|r| {
+                let kind = r.control.as_deref()?;
+                Some(match &r.detail {
+                    Some(level) => format!("{kind}; {level}"),
+                    None => kind.to_string(),
+                })
+            });
         let reason = reason.map(|r| *r);
         let rule_message = reason.as_ref().and_then(|r| r.rule_message.clone());
         let body = ApiErrorBody {
@@ -647,6 +678,9 @@ impl IntoResponse for ApiError {
         let mut res = (status, axum::Json(body)).into_response();
         if let Some(secs) = wait {
             res.headers_mut().insert(header::RETRY_AFTER, secs.into());
+        }
+        if let Some(value) = trust.and_then(|v| header::HeaderValue::from_str(&v).ok()) {
+            res.headers_mut().insert("x-trust-required", value);
         }
         res
     }
@@ -758,6 +792,7 @@ mod tests {
             Cap::BulkDeleteJobs,
             Cap::BrandImageBytes,
             Cap::SfuCalls,
+            Cap::SigninBodyKib,
         ] {
             assert!(
                 rchat_settings::ALL
@@ -927,6 +962,10 @@ mod tests {
             (ApiError::forced("a"), "forced"),
             (ApiError::keys("a"), "keys"),
             (
+                ApiError::trust_required("general", None).retext("a"),
+                "trust_required",
+            ),
+            (
                 ApiError::service("a", &rchat_settings::items::FEATURE_CALLS),
                 "service",
             ),
@@ -960,7 +999,10 @@ mod tests {
             );
             assert_eq!(
                 reason.control.as_deref(),
-                controlled.then_some("calls"),
+                match reason.kind {
+                    ReasonKind::TrustRequired => Some("general"),
+                    _ => controlled.then_some("calls"),
+                },
                 "{kind}"
             );
             assert_eq!(
@@ -980,7 +1022,7 @@ mod tests {
             );
             let fixed = match reason.kind {
                 ReasonKind::Invalid | ReasonKind::Service => Some(StatusCode::BAD_REQUEST),
-                ReasonKind::Rate => Some(StatusCode::TOO_MANY_REQUESTS),
+                ReasonKind::Rate | ReasonKind::TrustRequired => Some(StatusCode::TOO_MANY_REQUESTS),
                 ReasonKind::SignIn => Some(StatusCode::UNAUTHORIZED),
                 ReasonKind::Unavailable => Some(StatusCode::SERVICE_UNAVAILABLE),
                 ReasonKind::Perm | ReasonKind::Locked => Some(StatusCode::FORBIDDEN),
@@ -1009,7 +1051,7 @@ mod tests {
         }
         kinds.sort();
         kinds.dedup();
-        assert_eq!(kinds.len(), 21);
+        assert_eq!(kinds.len(), 22);
     }
 
     #[test]

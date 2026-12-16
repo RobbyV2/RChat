@@ -2776,6 +2776,7 @@ async fn session_row(
     key: &'static str,
     value: &str,
 ) -> sqlx::Result<Option<AnyRow>> {
+    crate::db::count_session_lookup(db);
     let (born_after, used_after) = limits.session_cutoffs(now);
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, (SELECT COUNT(*) FROM sso_links l WHERE l.username = u.username) AS sso_links, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE {key} = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
@@ -2961,7 +2962,11 @@ async fn bearer_user(parts: &Parts, state: &AppState) -> Result<Option<User>, Ap
     let Some(token) = bearer_token(&parts.headers) else {
         return Ok(None);
     };
-    let user = any_session(state, token).await?.map(|caller| caller.user);
+    let user = match parts.extensions.get::<trust::gate::Resolved>() {
+        Some(resolved) => resolved.0.clone(),
+        None => any_session(state, token).await?,
+    }
+    .map(|caller| caller.user);
     if let Some(user) = &user
         && !restricted_may(parts)
         && restricted(&state.read(), user, state.clock.unix()).await
@@ -3301,8 +3306,12 @@ pub fn routes(
         );
     }
     router
-        .layer(from_fn_with_state(state, staff_audit::with_request))
+        .layer(from_fn_with_state(state.clone(), staff_audit::with_request))
         .layer(from_fn(audit::with_reason))
+        .layer(from_fn({
+            let key = key.clone();
+            move |req: Request, next: Next| trust::gate::gate(state.clone(), key.clone(), req, next)
+        }))
         .layer(from_fn(move |req: Request, next: Next| {
             let ip = key.exact(req.extensions(), req.headers());
             let budget_ip = ip
@@ -4108,6 +4117,11 @@ pub(crate) mod test_util {
         crate::api::Settings::forget(db);
     }
 
+    /// How many session lookups the state's reads made so far.
+    pub(crate) fn session_lookups(state: &AppState) -> u64 {
+        crate::db::session_lookups(&state.read())
+    }
+
     /// Closes the state's database early. The test's thread owns the file (`temp_db_path`).
     pub(crate) async fn done(state: AppState, _path: PathBuf) {
         crate::db::close(&state.db).await;
@@ -4786,6 +4800,7 @@ mod tests {
         let register = |name: &str| {
             auth::register(
                 st(),
+                Default::default(),
                 req(json!({"username": name, "password": "a", "avatar_kind": "identicon"})),
             )
         };

@@ -2688,7 +2688,7 @@ mod tests {
             "avatar_kind": "identicon"
         }))
         .expect("register req");
-        register(State(state.clone()), Json(req)).await
+        register(State(state.clone()), Default::default(), Json(req)).await
     }
 
     #[test]
@@ -3526,7 +3526,7 @@ mod tests {
         let login_req: LoginReq =
             serde_json::from_value(json!({"username": "bob", "password": "a"})).expect("login");
         assert!(matches!(
-            login(State(state.clone()), Json(login_req)).await,
+            login(State(state.clone()), Default::default(), Json(login_req)).await,
             Err(ApiError(StatusCode::UNAUTHORIZED, _, _))
         ));
         let card = profile(

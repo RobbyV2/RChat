@@ -217,12 +217,12 @@ pub(crate) async fn redeem(
     State(state): State<AppState>,
     Peer(peer): Peer,
     headers: HeaderMap,
+    paid: crate::api::trust::SigninPaid,
     Json(MoveRedeem { grant, sig }): Json<MoveRedeem>,
 ) -> Result<Json<AuthResp>, ApiError> {
     let origin = state.instance.origin(peer, &headers);
-    redeem_at(&state, &origin, &grant, &sig, state.clock.unix())
-        .await
-        .map(Json)
+    let redeemed = redeem_at(&state, &origin, &grant, &sig, state.clock.unix()).await?;
+    Ok(Json(redeemed.with_trust(&state, &paid).await))
 }
 
 pub(crate) async fn redeem_at(
@@ -262,6 +262,7 @@ pub(crate) async fn redeem_at(
     Ok(AuthResp {
         token: crate::secret::Handed::new(token),
         user: me,
+        trust: None,
     })
 }
 

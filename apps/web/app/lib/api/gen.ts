@@ -268,6 +268,7 @@ export interface AuthInfo {
 
 export interface AuthResp {
   token: string
+  trust: TrustGrant | null
   user: Me
 }
 
@@ -1138,15 +1139,16 @@ export type ExchangeResp = {
   end_session: boolean
   kind: 'session'
   token: string
+  trust: TrustGrant | null
   user: Me
 } & { provider?: never; reason?: never; suggestion?: never } | {
   kind: 'pick_username'
   reason: string
   suggestion: string | null
-} & { confirmation?: never; end_session?: never; provider?: never; token?: never; user?: never } | {
+} & { confirmation?: never; end_session?: never; provider?: never; token?: never; trust?: never; user?: never } | {
   kind: 'linked'
   provider: string
-} & { confirmation?: never; end_session?: never; reason?: never; suggestion?: never; token?: never; user?: never }
+} & { confirmation?: never; end_session?: never; reason?: never; suggestion?: never; token?: never; trust?: never; user?: never }
 
 export interface ExecuteReq {
   allowed_mentions?: AllowedMentions | null
@@ -3005,7 +3007,7 @@ export interface Reason extends ReasonExtra {
   until: number | null
 }
 
-export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'ended' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys' | 'service' | 'blocked' | 'encryption'
+export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'ended' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys' | 'service' | 'blocked' | 'encryption' | 'trust_required'
 
 export interface RecoverReq {
   new: AccountPassword
@@ -4342,6 +4344,14 @@ export interface TokenStatus {
   level: number | null
   remaining: number | null
   valid: boolean
+}
+
+export interface TrustGrant {
+  budget: number
+  expires_at: number
+  level: number
+  renew_at: number
+  token: string
 }
 
 export interface TrustInfo {
@@ -5697,6 +5707,7 @@ export interface Decoded {
   TokenAnswer: TokenAnswer
   TokenNeeds: TokenNeeds
   TokenStatus: TokenStatus
+  TrustGrant: TrustGrant
   TrustInfo: TrustInfo
   TrustStatus: TrustStatus
   TryReq: TryReq
@@ -5767,7 +5778,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AuditEntry: ref((): Schema<AuditEntry> => obj({ action: str(), actor: orNull(ref(() => decode.UserRef)), created_at: int(), details: jsonObject, hidden: bool, id: int(), staff: bool, target: orNull(ref(() => decode.AuditTarget)) }) as Schema<AuditEntry>),
   AuditTarget: ref((): Schema<AuditTarget> => obj({ deleted: bool, id: orNull(int()), kind: str(), name: orNull(str()), staff: bool, user: orNull(ref(() => decode.UserRef)) }) as Schema<AuditTarget>),
   AuthInfo: ref((): Schema<AuthInfo> => obj({ client_return: orNull(bool), confirm_login: orNull(bool), password_login: bool, providers: arr(ref(() => decode.ProviderInfo)), registration: ref(() => decode.Registration) }) as Schema<AuthInfo>),
-  AuthResp: ref((): Schema<AuthResp> => obj({ token: str(), user: ref(() => decode.Me) }) as Schema<AuthResp>),
+  AuthResp: ref((): Schema<AuthResp> => obj({ token: str(), trust: orNull(ref(() => decode.TrustGrant)), user: ref(() => decode.Me) }) as Schema<AuthResp>),
   AutomationChange: ref((): Schema<AutomationChange> => obj({ body: opt(nullable(jsonObject)), enabled: opt(nullable(bool)) }) as Schema<AutomationChange>),
   AutomationRun: ref((): Schema<AutomationRun> => obj({ at: int(), detail: jsonObject, id: int(), outcome: str() }) as Schema<AutomationRun>),
   AutomationRuns: ref((): Schema<AutomationRuns> => obj({ next: orNull(int()), runs: arr(ref(() => decode.AutomationRun)) }) as Schema<AutomationRuns>),
@@ -5909,7 +5920,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Evidence: ref((): Schema<Evidence> => obj({ annotation_id: opt(nullable(int())), context: opt(arr(ref(() => decode.EvidenceContext))), fk: str(), inner: str(), message_id: int() }) as Schema<Evidence>),
   EvidenceContext: ref((): Schema<EvidenceContext> => obj({ fk: str(), inner: str(), message_id: int() }) as Schema<EvidenceContext>),
   ExchangeReq: ref((): Schema<ExchangeReq> => obj({ code: str(), confirm_as: opt(nullable(str())), username: opt(nullable(str())), verifier: str() }) as Schema<ExchangeReq>),
-  ExchangeResp: ref((): Schema<ExchangeResp> => union(obj({ confirmation: orNull(ref(() => decode.Confirmation)), end_session: bool, kind: choice('session'), token: str(), user: ref(() => decode.Me) }), obj({ kind: choice('pick_username'), reason: str(), suggestion: orNull(str()) }), obj({ kind: choice('linked'), provider: str() })) as Schema<ExchangeResp>),
+  ExchangeResp: ref((): Schema<ExchangeResp> => union(obj({ confirmation: orNull(ref(() => decode.Confirmation)), end_session: bool, kind: choice('session'), token: str(), trust: orNull(ref(() => decode.TrustGrant)), user: ref(() => decode.Me) }), obj({ kind: choice('pick_username'), reason: str(), suggestion: orNull(str()) }), obj({ kind: choice('linked'), provider: str() })) as Schema<ExchangeResp>),
   ExecuteReq: ref((): Schema<ExecuteReq> => obj({ allowed_mentions: opt(nullable(ref(() => decode.AllowedMentions))), avatar: opt(nullable(str())), content: opt(str()), embeds: opt(arr(ref(() => decode.RichEmbed))), media_spoiler: opt(nullable(bool)), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_id: opt(nullable(int())), username: opt(nullable(str())) }) as Schema<ExecuteReq>),
   ExpiryMode: ref((): Schema<ExpiryMode> => choice('default', 'custom', 'never') as Schema<ExpiryMode>),
   Extended: ref((): Schema<Extended> => obj({ bytes: int(), files: int(), left_bytes: int(), left_files: int() }) as Schema<Extended>),
@@ -6194,7 +6205,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ReadState: ref((): Schema<ReadState> => obj({ last_read: int(), scope: str() }) as Schema<ReadState>),
   Readiness: ref((): Schema<Readiness> => obj({ bus: bool, db: bool, draining: bool, ok: bool, sockets: bool }) as Schema<Readiness>),
   Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), detail: orNull(str()), device: orNull(str()), epoch: orNull(int()), field: orNull(str()), kind: ref(() => decode.ReasonKind), problems: orNull(arr(ref(() => decode.Problem))), retry_after: orNull(int()), until: orNull(int()) }) as Schema<Reason>),
-  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'ended', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys', 'service', 'blocked', 'encryption') as Schema<ReasonKind>),
+  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'ended', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys', 'service', 'blocked', 'encryption', 'trust_required') as Schema<ReasonKind>),
   RecoverReq: ref((): Schema<RecoverReq> => obj({ new: ref(() => decode.AccountPassword), nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
   RecoveryRemove: ref((): Schema<RecoveryRemove> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoveryRemove>),
   RecoverySet: ref((): Schema<RecoverySet> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoverySet>),
@@ -6363,6 +6374,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TokenAnswer: ref((): Schema<TokenAnswer> => obj({ budget: int(), expires_at: int(), kind: str(), level: int(), renew_at: int(), token: str() }) as Schema<TokenAnswer>),
   TokenNeeds: ref((): Schema<TokenNeeds> => obj({ general: bool, signin: bool }) as Schema<TokenNeeds>),
   TokenStatus: ref((): Schema<TokenStatus> => obj({ expires_at: orNull(int()), kind: orNull(str()), level: orNull(int()), remaining: orNull(int()), valid: bool }) as Schema<TokenStatus>),
+  TrustGrant: ref((): Schema<TrustGrant> => obj({ budget: int(), expires_at: int(), level: int(), renew_at: int(), token: str() }) as Schema<TrustGrant>),
   TrustInfo: ref((): Schema<TrustInfo> => obj({ algs: arr(str()), forward_auth: bool, header: str(), page_gate: bool, version: int(), wasm: str() }) as Schema<TrustInfo>),
   TrustStatus: ref((): Schema<TrustStatus> => obj({ enabled: bool, needs: ref(() => decode.TokenNeeds), token: orNull(ref(() => decode.TokenStatus)) }) as Schema<TrustStatus>),
   TryReq: ref((): Schema<TryReq> => obj({ body: jsonObject, event: jsonObject }) as Schema<TryReq>),

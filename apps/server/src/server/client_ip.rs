@@ -185,6 +185,23 @@ impl ClientIp {
             .map(crate::api::budget::group)
     }
 
+    /// The address of the connection itself.
+    pub(crate) fn peer(extensions: &Extensions) -> Option<IpAddr> {
+        extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip().to_canonical())
+            .or_else(|| {
+                extensions
+                    .get::<SocketAddr>()
+                    .map(|a| a.ip().to_canonical())
+            })
+    }
+
+    /// Whether the request names a client address in a forwarded header.
+    pub(crate) fn forwarded(headers: &HeaderMap) -> bool {
+        !hops(headers).is_empty()
+    }
+
     pub(crate) fn exact(&self, extensions: &Extensions, headers: &HeaderMap) -> Option<IpAddr> {
         let peer = extensions
             .get::<ConnectInfo<SocketAddr>>()

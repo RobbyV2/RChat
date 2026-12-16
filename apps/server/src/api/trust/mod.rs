@@ -3,6 +3,7 @@
 pub(crate) mod asker;
 pub mod classes;
 pub mod endpoints;
+pub mod gate;
 pub mod keys;
 pub mod settings;
 mod state;
@@ -10,4 +11,5 @@ mod state;
 pub(crate) mod testing;
 
 pub use endpoints::redeem;
+pub use gate::{SigninPaid, TrustGrant, TrustInfo, TrustLevel, require_level};
 pub use state::{KeyShown, TrustState};
