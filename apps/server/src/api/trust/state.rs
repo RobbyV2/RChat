@@ -81,6 +81,7 @@ impl TrustState {
             (None, _) => {}
         }
         let trust = inner.trust.as_mut().ok_or_else(try_again)?;
+        let now = u64::try_from(state.clock.unix()).unwrap_or(0);
         if *trust.settings() != settings.core && trust.configure(settings.core).is_err() {
             tracing::warn!("the proof-of-work settings could not be applied");
         }

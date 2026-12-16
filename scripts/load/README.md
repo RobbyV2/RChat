@@ -83,6 +83,19 @@ Run `mem.ts` against a freshly started server. `PHASES` with `presence` or `send
 | `FED_NEIGHBOUR`            | `fed.ts`                       | Calls a second from a host on the `pressed` host's network. Default 50.                                                                                                      |
 | `FED_STAMP_WORK`           | `fed.ts`                       | Work of a stamp the target did not size. Default 2000000.                                                                                                                    |
 
+## Proof of work
+
+Start the server with `FEATURE_POW=on` and `TRUST_PROXY=true`, then run `bun scripts/load/trust.ts`. Each client solves a challenge, trades it for a token and makes gated reads. With `FEATURE_POW=off` the same reads run without tokens. For several copies, start them on one Postgres with one `REDIS_URL` and list them in `BASES`; the script then reads each token's spent units after the copies flush their counts.
+
+| Variable   | Meaning                                                              |
+| ---------- | -------------------------------------------------------------------- |
+| `CLIENTS`  | Clients, each with its own address and token. Default 2000.          |
+| `REQUESTS` | Gated reads per client. Default 100.                                 |
+| `CONC`     | Requests in flight. Default 200.                                     |
+| `READ`     | Path of the gated read. Default `/api/v1/report_forms`.              |
+| `BASES`    | Comma list of copies. Default: `BASE`.                               |
+| `BUDGET`   | Units of a guest token, as `POW_GUEST_BUDGET` sets it. Default 3000. |
+
 ## Replica visibility
 
 Set `DATABASE_URL` and `REPLICA_URL` to the benchmark primary and its streaming replica, then run `bun scripts/load/replica.ts`. Set `SAMPLES` for the number of writes (default 100). It writes to a scratch table and reports first-read misses and visibility latency. Run it again during `PHASES=storm,send` to measure replication under load.
