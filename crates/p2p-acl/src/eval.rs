@@ -219,6 +219,18 @@ pub struct CauseView<'a> {
     later: Option<Rc<HashSet<usize>>>,
 }
 
+impl<'a> CauseView<'a> {
+    /// V_γ of cause `g` under the decisions `st`.
+    pub fn new(ix: &'a Ix, g: usize, st: Strat<'a>) -> CauseView<'a> {
+        CauseView {
+            ix,
+            g,
+            st,
+            later: None,
+        }
+    }
+}
+
 impl Sets for CauseView<'_> {
     fn in_e(&self, x: usize) -> bool {
         self.st.in_s(x) && !self.ix.has(x, self.g)

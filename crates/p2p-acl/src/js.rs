@@ -101,6 +101,12 @@ impl Fields for Content {
 
 /// Wire permission bits from a JSON number, as `x >>> 0` reads it; absent or not a number reads
 /// as 0.
+/// `Number.isSafeInteger`: a whole number within ±(2^53 - 1).
+pub fn safe_int(v: &Value) -> Option<i64> {
+    let n = v.as_f64()?;
+    (n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0).then_some(n as i64)
+}
+
 pub fn wire(v: Option<&Value>) -> u32 {
     v.and_then(Value::as_f64).map_or(0, uint32)
 }

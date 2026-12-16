@@ -24,6 +24,7 @@ pub mod parse;
 pub mod pictures;
 pub mod presence;
 pub mod protection;
+pub mod purge;
 pub mod reconcile;
 pub mod registers;
 pub mod rng;

@@ -14,6 +14,7 @@ import { recordedDiagnostics } from './helpers/logs'
 import { aclVectors } from './p2p_vectors_acl'
 import { checkpointVectors } from './p2p_vectors_checkpoint'
 import { protectionVectors } from './p2p_vectors_protection'
+import { visibilityVectors } from './p2p_vectors_visibility'
 
 // assets/p2p/*.json hold what this build's P2P protocol code makes of fixed inputs. Every file
 // but the stored records is made again here and must not have changed; `UPDATE_FIXTURES=1`
@@ -67,6 +68,19 @@ describe('P2P vectors', () => {
     const refused = new Set(transfer.cases.map(c => (c.parsed ? c.refused : 'parse')))
     for (const r of [null, 'impl', 'srv', 'signer', 'sig', 'records', 'frontier', 'front', 'parse'])
       expect(refused).toContain(r)
+  }, 300_000)
+
+  test('assets/p2p/visibility.json is what this build makes', () => {
+    const text = `${JSON.stringify(visibilityVectors())}\n`
+    if (UPDATE) writeFileSync(assetPath('visibility'), text)
+    expect(read('visibility') === text).toBe(true)
+    const { universes } = json<{
+      universes: { events: { hidden?: { why: string } }[] }[]
+    }>('visibility')
+    expect(universes.length).toBeGreaterThanOrEqual(100)
+    const why = new Set(universes.flatMap(u => u.events.map(e => e.hidden?.why ?? 'shown')))
+    for (const w of ['shown', 'fork', 'revoked', 'removed', 'redacted', 'slow', 'off', 'wipe'])
+      expect(why).toContain(w)
   }, 300_000)
 
   test('assets/p2p/protection.json is what this build makes', () => {
