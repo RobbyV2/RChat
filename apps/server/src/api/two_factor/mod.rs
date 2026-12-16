@@ -2,6 +2,7 @@
 //! holds the account's row from its first read to its commit, so two changes of one account never
 //! interleave on any copy.
 
+pub(crate) mod devices;
 pub(crate) mod ready;
 pub(crate) mod sign_in;
 
@@ -50,6 +51,8 @@ pub struct TwoFactorStatus {
     pub since: Option<i64>,
     /// Recovery codes not used yet.
     pub recovery_codes_left: i64,
+    /// Devices that skip the code now.
+    pub remembered_devices: i64,
 }
 
 /// A confirmation of who is asking.
@@ -133,7 +136,8 @@ impl<'a> Held<'a> {
         })
     }
 
-    async fn status(&mut self) -> Result<TwoFactorStatus, ApiError> {
+    async fn status(&mut self, t: i64) -> Result<TwoFactorStatus, ApiError> {
+        let remembered_devices = devices::count(&mut self.tx, self.uid, t).await?;
         let left: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM recovery_codes WHERE uid = $1 AND used_at IS NULL",
         )
@@ -144,6 +148,7 @@ impl<'a> Held<'a> {
             on: self.totp_at.is_some(),
             since: self.totp_at,
             recovery_codes_left: left,
+            remembered_devices,
         })
     }
 
@@ -181,9 +186,10 @@ fn changed(state: &AppState, username: &str, on: bool) {
 pub(crate) async fn status_at(
     state: &AppState,
     session: &Session,
+    t: i64,
 ) -> Result<TwoFactorStatus, ApiError> {
     let mut held = Held::open(state, session).await?;
-    let status = held.status().await?;
+    let status = held.status(t).await?;
     held.tx.commit().await?;
     Ok(status)
 }
@@ -343,7 +349,7 @@ pub(crate) async fn confirm_at(
         false => 0,
     };
     held.audit("two_factor.on", t).await?;
-    let two_factor = held.status().await?;
+    let two_factor = held.status(t).await?;
     held.tx.commit().await?;
     if others > 0 {
         state.hub.broadcast(WsEvent::TokensRevoked {
@@ -382,6 +388,7 @@ pub(crate) async fn off_at(
     for sql in [
         "DELETE FROM account_factors WHERE uid = $1 AND kind = 'totp'",
         "DELETE FROM recovery_codes WHERE uid = $1",
+        "DELETE FROM trusted_devices WHERE uid = $1",
         "UPDATE users SET totp_at = NULL WHERE uid = $1",
     ] {
         sqlx::query(sql)
@@ -391,7 +398,7 @@ pub(crate) async fn off_at(
     }
     held.totp_at = None;
     held.audit("two_factor.off", t).await?;
-    let status = held.status().await?;
+    let status = held.status(t).await?;
     held.tx.commit().await?;
     changed(state, &session.user.username, false);
     Ok(status)
@@ -424,7 +431,7 @@ pub(crate) async fn new_codes_at(
     }
     let recovery_codes = held.new_codes(&pepper, t).await?;
     held.audit("recovery_codes.new", t).await?;
-    let two_factor = held.status().await?;
+    let two_factor = held.status(t).await?;
     held.tx.commit().await?;
     Ok(RecoveryCodes {
         recovery_codes,
@@ -555,7 +562,9 @@ pub(crate) async fn status(
     State(state): State<AppState>,
     AuthedSession(session): AuthedSession,
 ) -> Result<Json<TwoFactorStatus>, ApiError> {
-    status_at(&state, &session).await.map(Json)
+    status_at(&state, &session, state.clock.unix())
+        .await
+        .map(Json)
 }
 
 /// Start setting up an authenticator

@@ -2293,7 +2293,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         return signupFailure(e)
       }
     },
-    enterSsoSession: (res, current) => enterIssued(res, current, res.end_session),
+    enterSsoSession: (res, current) =>
+      enterIssued({ ...res, device: null }, current, res.end_session),
     ssoExchange: async (body, current) => {
       const mark = sessionMark()
       const signedOut = body.confirm_as ? confirmationLoginGuard(acct, body.confirm_as) : undefined

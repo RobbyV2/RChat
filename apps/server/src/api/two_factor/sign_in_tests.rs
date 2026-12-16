@@ -216,7 +216,7 @@ fn ip(text: &str) -> IpAddr {
 }
 
 #[tokio::test]
-async fn wrong_codes_lock_one_network_then_the_account_and_the_phrase_still_works() {
+async fn wrong_codes_lock_one_network_then_the_account_and_the_phrase_passes_the_lock() {
     let (state, path) = temp_state("second_factor_caps").await;
     let state = state.with_clock(Clock::fixed(T));
     let db = &state.db;
@@ -374,4 +374,181 @@ fn the_code_step_answer_carries_the_step_and_the_mark_the_proof_of_work_score_re
     );
     let wrong = crate::api::auth::invalid_credentials().into_response();
     assert!(wrong.extensions().get::<SecondFactorAsked>().is_none());
+}
+
+async fn login_with(
+    state: &AppState,
+    body: serde_json::Value,
+    t: i64,
+) -> Result<Json<AuthResp>, ApiError> {
+    let mut full = json!({ "username": "alice", "password": PASSWORD });
+    for (k, v) in body.as_object().expect("object") {
+        full[k] = v.clone();
+    }
+    login_at(state, serde_json::from_value(full).expect("login"), t).await
+}
+
+async fn devices_of(db: &Db) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM trusted_devices")
+        .fetch_one(db)
+        .await
+        .expect("devices")
+}
+
+#[tokio::test]
+async fn a_remembered_device_skips_the_code_next_to_the_password_only() {
+    for (state, temp) in each_db("remembered_devices").await {
+        let state = state.with_clock(Clock::fixed(T));
+        let db = &state.db;
+        let (key, _) = alice(&state).await;
+        let Json(signed) = login_with(
+            &state,
+            json!({"code": code_at(&key, T), "remember": true}),
+            T,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("sign-in: {}", e.error()));
+        let device = signed
+            .device
+            .expect("a remembered device")
+            .expose()
+            .to_string();
+        assert!(device.starts_with("rct_"));
+        let Json(quiet) = login_with(&state, json!({"code": code_at(&key, T + 30)}), T + 30)
+            .await
+            .unwrap_or_else(|e| panic!("sign-in: {}", e.error()));
+        assert!(quiet.device.is_none(), "only when asked");
+        assert_eq!(devices_of(db).await, 1);
+        assert_eq!(
+            amr(
+                db,
+                login_with(&state, json!({"device": device}), T + 33).await
+            )
+            .await,
+            "pwd",
+            "the device stands in for the code"
+        );
+        let skipped: Option<i64> = sqlx::query_scalar("SELECT last_used_at FROM trusted_devices")
+            .fetch_one(db)
+            .await
+            .expect("used");
+        assert_eq!(skipped, Some(T + 33));
+        let wrong = login_at(
+            &state,
+            serde_json::from_value(
+                json!({"username": "alice", "password": "nope", "device": device}),
+            )
+            .expect("login"),
+            T + 36,
+        )
+        .await;
+        assert_eq!(
+            says(wrong),
+            (StatusCode::UNAUTHORIZED, "Invalid credentials".to_string())
+        );
+        let foreign = step(login_with(&state, json!({"device": "rct_not-a-device"}), T + 39).await);
+        assert_eq!(
+            foreign.1,
+            crate::api::reauth::CODE_NEEDED,
+            "an unknown device is ignored"
+        );
+        assert_eq!(
+            says(login_with(&state, json!({"device": device}), T + 30 * 86400).await).0,
+            StatusCode::UNAUTHORIZED,
+            "remembered for 30 days from when it was remembered"
+        );
+        sqlx::query("UPDATE settings SET value = '0' WHERE key = 'two_factor_remember_days'")
+            .execute(db)
+            .await
+            .expect("off");
+        sqlx::query("INSERT INTO settings(key, value) SELECT 'two_factor_remember_days', '0' WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'two_factor_remember_days')")
+            .execute(db)
+            .await
+            .expect("off");
+        crate::api::Settings::forget(db);
+        assert_eq!(
+            step(login_with(&state, json!({"device": device}), T + 42).await).1,
+            crate::api::reauth::CODE_NEEDED,
+            "0 days: no device skips the code"
+        );
+        let Json(none) = login_with(
+            &state,
+            json!({"code": code_at(&key, T + 60), "remember": true}),
+            T + 60,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("sign-in: {}", e.error()));
+        assert!(none.device.is_none());
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn devices_are_listed_capped_and_forgotten() {
+    let (state, path) = temp_state("remembered_device_list").await;
+    let state = state.with_clock(Clock::fixed(T));
+    let db = &state.db;
+    let (key, _) = alice(&state).await;
+    let mut t = T;
+    let mut first = None;
+    for _ in 0..21 {
+        let Json(signed) = login_with(
+            &state,
+            json!({"code": code_at(&key, t), "remember": true}),
+            t,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("sign-in: {}", e.error()));
+        first.get_or_insert(signed.device.expect("device").expose().to_string());
+        t += 30;
+    }
+    assert_eq!(devices_of(db).await, 20, "the oldest goes past 20");
+    assert_eq!(
+        step(login_with(&state, json!({"device": first.expect("first")}), t).await).1,
+        crate::api::reauth::CODE_NEEDED
+    );
+    let session = crate::api::reauth::Session {
+        user: get_user(db, "alice").await.expect("load").expect("alice"),
+        token: "alice-laptop".to_string(),
+        created_at: 0,
+    };
+    let Json(listed) = super::super::devices::list(
+        State(state.clone()),
+        crate::api::reauth::AuthedSession(session.clone()),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("list: {}", e.error()));
+    assert_eq!(listed.len(), 20);
+    assert!(
+        listed
+            .windows(2)
+            .all(|w| w[0].created_at >= w[1].created_at)
+    );
+    let _forgotten = super::super::devices::forget_one(
+        State(state.clone()),
+        crate::api::reauth::AuthedSession(session.clone()),
+        axum::extract::Path(listed[0].id.clone()),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("forget: {}", e.error()));
+    assert_eq!(devices_of(db).await, 19);
+    assert_eq!(
+        super::super::status_at(&state, &session, t)
+            .await
+            .unwrap_or_else(|e| panic!("status: {}", e.error()))
+            .remembered_devices,
+        19
+    );
+    let reauth =
+        serde_json::from_value(json!({"password": PASSWORD, "code": code_at(&key, t + 30)}))
+            .expect("reauth");
+    super::super::off_at(&state, &session, reauth, t + 30)
+        .await
+        .unwrap_or_else(|e| panic!("off: {}", e.error()));
+    assert_eq!(
+        devices_of(db).await,
+        0,
+        "turning codes off forgets every device"
+    );
+    crate::api::test_util::done(state, path).await;
 }

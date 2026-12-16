@@ -228,6 +228,14 @@ pub const ROWS: &[Row] = &[
     feature(&features::BACKUP_PHRASE),
     feature(&features::TWO_FACTOR),
     row(
+        &TWO_FACTOR_REMEMBER_DAYS.setting,
+        under("Accounts", "two_factor"),
+        "Skip the code on a remembered device",
+        "Days a device can skip the authenticator code, up to 90. 0: never.",
+        &["2fa", "trusted device", "remember"],
+        View::Number { unit: "days" },
+    ),
+    row(
         &SERVER_CREATION.setting,
         features("Servers"),
         "Who can create servers",

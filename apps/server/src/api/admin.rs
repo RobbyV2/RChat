@@ -508,6 +508,9 @@ pub struct SettingsPatch {
     /// How many hours a new temporary password signs in for: 1 to 720, or 0 for no expiry. 72 by
     /// default (`TEMP_PASSWORD_HOURS`). A temporary password keeps the expiry it was issued with.
     temp_password_hours: Option<i64>,
+    /// Days a device can skip the authenticator code: 0 to 90, 0 for never. 30 by default
+    /// (`TWO_FACTOR_REMEMBER_DAYS`).
+    two_factor_remember_days: Option<i64>,
     /// The name of this instance.
     instance_name: Option<String>,
     /// The name the app shows for itself.
@@ -691,6 +694,7 @@ pub(crate) async fn patch_settings(
         password_change,
         session_addresses,
         temp_password_hours,
+        two_factor_remember_days,
         instance_name,
         app_name,
         app_short_name,
@@ -739,6 +743,11 @@ pub(crate) async fn patch_settings(
                 temp_password_hours,
                 &st::TEMP_PASSWORD_HOURS,
                 TEMP_PASSWORD_HOURS,
+            ),
+            (
+                two_factor_remember_days,
+                &st::TWO_FACTOR_REMEMBER_DAYS,
+                super::REMEMBER_DAYS,
             ),
             (
                 follows_per_server,
@@ -995,6 +1004,7 @@ pub(crate) async fn patch_settings(
         .chain(session_addresses.map(|mode| ("session_addresses", mode.as_str().to_string())))
         .chain(password_change.map(|c| (TempChange::KEY, c.as_str().to_string())))
         .chain(temp_password_hours.map(|h| (TEMP_PASSWORD_HOURS, h.to_string())))
+        .chain(two_factor_remember_days.map(|d| (super::REMEMBER_DAYS, d.to_string())))
         .chain(branded)
         .collect();
     let records = ConfigRecords::load(&state.db).await?;
@@ -2425,6 +2435,7 @@ async fn drop_user_rows(
         "DELETE FROM recovery_codes WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM auth_pending WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM second_factor_failures WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "DELETE FROM trusted_devices WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM users WHERE username = $1",
     ] {
         sqlx::query(sql).bind(key).execute(&mut **tx).await?;

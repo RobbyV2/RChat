@@ -2129,6 +2129,17 @@ pub struct Settings {
     /// with.
     #[serde(default = "three_days")]
     pub temp_password_hours: i64,
+    /// Days a device can skip the authenticator code after a sign-in that remembered it: 0 to
+    /// 90, 0 for never. 30 by default (`TWO_FACTOR_REMEMBER_DAYS`).
+    #[serde(default = "thirty")]
+    pub two_factor_remember_days: i64,
+}
+
+/// The control of `Settings::two_factor_remember_days`.
+pub const REMEMBER_DAYS: &str = rchat_settings::items::TWO_FACTOR_REMEMBER_DAYS.key();
+
+fn thirty() -> i64 {
+    30
 }
 
 /// The public settings as `GET /api/v1/settings` and the `settings_changed` WebSocket event
@@ -2329,6 +2340,7 @@ impl Settings {
         password_change: TempChange::Required,
         session_addresses: sessions::AddressPolicy::Off,
         temp_password_hours: 1,
+        two_factor_remember_days: 0,
     };
 
     pub async fn load(db: &Db) -> Settings {
@@ -2488,6 +2500,11 @@ impl Settings {
                 value(policy::TEMP_PASSWORD_HOURS).as_deref(),
             )
             .unwrap_or(1),
+            two_factor_remember_days: controls::number(
+                REMEMBER_DAYS,
+                value(REMEMBER_DAYS).as_deref(),
+            )
+            .unwrap_or(0),
         };
         if let Ok(mut cache) = SETTINGS_CACHE.lock() {
             cache.insert(pool_key(db), (Instant::now(), settings));
@@ -3394,6 +3411,14 @@ fn api_routes(
         .route("/me/sso/ticket", delete(oidc::unlink_ticket_provider))
         .route("/me/recovery", get(recovery::status))
         .route("/me/two_factor", get(two_factor::status))
+        .route(
+            "/me/trusted_devices",
+            get(two_factor::devices::list).delete(two_factor::devices::forget_every),
+        )
+        .route(
+            "/me/trusted_devices/{id}",
+            delete(two_factor::devices::forget_one),
+        )
         .route("/me/p2p_backup", get(p2p_backup::list_backups))
         .route("/me/p2p_backup/{ik}", get(p2p_backup::get_backup))
         .route(

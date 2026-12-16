@@ -246,6 +246,7 @@ settings! {
     FEATURE_ONBOARDING: Switch = switch(true).live("onboarding");
     FEATURE_BACKUP_PHRASE: Switch = switch(true).live("backup_phrase");
     FEATURE_TWO_FACTOR: Switch = switch(true).live("two_factor");
+    TWO_FACTOR_REMEMBER_DAYS: Number<i64> = number(30, 0, 90).live("two_factor_remember_days");
     FEATURE_P2P: Switch = switch(true).live("p2p");
     FEATURE_P2P_LISTINGS: Switch = switch(false).live("p2p_listings");
     P2P_LISTINGS_PER_ACCOUNT: Number<i64> = number(10, 1, 100);

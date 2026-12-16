@@ -171,7 +171,7 @@ impl RequestClient {
         }
     }
 
-    fn label() -> String {
+    pub(crate) fn label() -> String {
         REQUEST_CLIENT
             .try_with(|c| c.label.clone())
             .ok()

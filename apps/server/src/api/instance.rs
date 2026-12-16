@@ -141,6 +141,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         profile_choices: _,
         password_change: _,
         temp_password_hours: _,
+        two_factor_remember_days: _,
         session_addresses: _,
         push,
         push_peer_wakes,

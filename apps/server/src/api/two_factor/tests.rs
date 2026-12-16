@@ -178,6 +178,7 @@ async fn codes_go_on_with_a_confirmed_key_and_its_first_code() {
                 on: true,
                 since: Some(T + 3),
                 recovery_codes_left: 10,
+                remembered_devices: 0,
             }
         );
         assert_eq!(
@@ -235,6 +236,7 @@ async fn codes_go_on_with_a_confirmed_key_and_its_first_code() {
                 on: false,
                 since: None,
                 recovery_codes_left: 0,
+                remembered_devices: 0,
             }
         );
         for table in ["account_factors", "recovery_codes"] {

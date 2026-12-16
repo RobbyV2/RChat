@@ -12680,3 +12680,40 @@ async fn wrong_code_counts_are_added_to_an_old_database() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn remembered_devices_are_added_to_an_old_database() {
+    on_each_database("trusted_devices_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE trusted_devices",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at, totp_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 5, 6)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            let alice = get_user(&db, "alice").await.expect("load").expect("alice");
+            assert_eq!(alice.totp_at, Some(6), "{round}");
+            for index in ["idx_trusted_devices_uid", "idx_trusted_devices_expires"] {
+                assert_eq!(index_count(&db, index).await, 1, "{round}: {index}");
+            }
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM trusted_devices").await, round, "{round}");
+            if round == 0 {
+                sqlx::query("INSERT INTO trusted_devices(id, uid, key, label, created_at, expires_at) SELECT 'd1', uid, 'h:k', 'Phone', 7, 8 FROM users WHERE username = 'alice'")
+                    .execute(&db)
+                    .await
+                    .expect("a device");
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}

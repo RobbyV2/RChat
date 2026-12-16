@@ -485,7 +485,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 127: authenticator codes and recovery codes (`account_factors`, `recovery_codes`,
 /// `users.totp_at`).
 /// 128: wrong second-factor codes per account and network (`second_factor_failures`).
-pub const SCHEMA_VERSION: i64 = 128;
+/// 129: devices that skip the authenticator code (`trusted_devices`).
+pub const SCHEMA_VERSION: i64 = 129;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

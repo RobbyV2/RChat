@@ -3898,6 +3898,15 @@
         "name": "FEATURE_TWO_FACTOR",
         "set": false,
         "value": "on"
+      },
+      {
+        "note": "# Admin page: days a device can skip the authenticator code after one sign-in with it, 0 to 90. 0 means never."
+      },
+      {
+        "env": "TWO_FACTOR_REMEMBER_DAYS",
+        "name": "TWO_FACTOR_REMEMBER_DAYS",
+        "set": false,
+        "value": "30"
       }
     ],
     [
@@ -7498,6 +7507,16 @@
       "env": "FEATURE_TWO_FACTOR",
       "key": "two_factor",
       "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 30,
+      "env": "TWO_FACTOR_REMEMBER_DAYS",
+      "key": "two_factor_remember_days",
+      "kind": "number",
+      "max": 90,
+      "min": 0,
       "public": true,
       "scope": "live"
     },

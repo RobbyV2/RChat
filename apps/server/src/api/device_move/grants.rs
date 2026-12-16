@@ -263,6 +263,7 @@ pub(crate) async fn redeem_at(
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
+        device: None,
     })
 }
 

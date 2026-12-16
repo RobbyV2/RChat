@@ -68,6 +68,8 @@ pub struct SecondFactorReq {
     /// A backup phrase signature with purpose `second_factor` and as context the lowercase hex
     /// SHA-256 of `pending`, over a challenge from `POST /api/v1/auth/recovery/challenge`.
     pub phrase: Option<PhraseProof>,
+    /// `true` to remember this device when the proof signs in, for `two_factor_remember_days`.
+    pub remember: Option<bool>,
 }
 
 /// The context a backup phrase signs as the second proof of the step `pending`.
@@ -274,14 +276,29 @@ async fn make(
     Ok((made, first))
 }
 
-/// After the right password of `user`, who has authenticator codes: a session when `code` is a
-/// right one, else the code step.
+/// How a sign-in with the right password goes on.
+pub(crate) struct Way {
+    /// A code given with the password.
+    pub code: Option<String>,
+    /// The stored key of a live remembered device given with the password.
+    pub remembered: Option<String>,
+    /// Whether a code that signs in remembers this device.
+    pub remember: bool,
+}
+
+/// After the right password of `user`, who has authenticator codes: a session when the way
+/// proves the second kind (a remembered device or a right code), else the code step.
 pub(crate) async fn after_password(
     state: &AppState,
     user: User,
-    code: Option<String>,
+    way: Way,
     t: i64,
 ) -> Result<Json<AuthResp>, ApiError> {
+    let Way {
+        code,
+        remembered,
+        remember,
+    } = way;
     let code = code.map(as_code).transpose()?;
     let pepper = Zeroizing::new(db::pepper(&state.db).await?);
     let sealer = sealer(state).await?;
@@ -289,6 +306,12 @@ pub(crate) async fn after_password(
     let Some(user) = hold(&mut tx, user.uid, &user.password_hash).await? else {
         return Err(crate::api::auth::invalid_credentials());
     };
+    if let Some(key) = remembered
+        && super::devices::used(&mut tx, user.uid, &key, t).await?
+    {
+        tx.commit().await?;
+        return signed_in(state, user, SignIn::Password, None, t).await;
+    }
     let mut counts = Counts::read(&mut tx, user.uid, group(&pepper), t).await?;
     let limit = counts.limit();
     if limit != Limit::Ok {
@@ -320,8 +343,13 @@ pub(crate) async fn after_password(
     match check_code_on(state, &mut tx, user.uid, &code, t).await? {
         Checked::Accepted => {
             used_recovery(&mut tx, &user, second, t).await?;
+            let device = remembered_now(state, &mut tx, user.uid, remember, t).await?;
             tx.commit().await?;
-            signed_in(state, user, Proof::Pwd, second, t).await
+            let method = SignIn::TwoFactor {
+                first: Proof::Pwd,
+                second,
+            };
+            signed_in(state, user, method, device, t).await
         }
         Checked::Used => {
             let (made, first) = make(&sealer, &mut tx, &user, First::Password, 0, t).await?;
@@ -411,19 +439,37 @@ async fn used_recovery(
     .await
 }
 
+/// A new remembered device of `uid` when the sign-in asked for one and the site allows it.
+async fn remembered_now(
+    state: &AppState,
+    conn: &mut sqlx::AnyConnection,
+    uid: i64,
+    remember: bool,
+    t: i64,
+) -> Result<Option<String>, ApiError> {
+    let days = crate::api::Settings::cached(&state.db)
+        .await
+        .two_factor_remember_days;
+    match remember && days > 0 {
+        true => super::devices::remember(conn, uid, days, t).await.map(Some),
+        false => Ok(None),
+    }
+}
+
 async fn signed_in(
     state: &AppState,
     user: User,
-    first: Proof,
-    second: Proof,
+    method: SignIn<'_>,
+    device: Option<String>,
     t: i64,
 ) -> Result<Json<AuthResp>, ApiError> {
-    let token = issue_token_with(state, &user, t, SignIn::TwoFactor { first, second }).await?;
+    let token = issue_token_with(state, &user, t, method).await?;
     let me = me_payload(&state.db, &user, t).await?;
     Ok(Json(AuthResp {
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
+        device: device.map(crate::secret::Handed::new),
     }))
 }
 
@@ -439,7 +485,9 @@ pub(crate) async fn finish_at(
         code,
         recovery_code,
         phrase,
+        remember,
     } = req;
+    let remember = remember.unwrap_or(false);
     let given = match (code, recovery_code, phrase) {
         (Some(code), None, None) => Given::Code(as_code(code)?),
         (None, Some(code), None) => Given::Code(AccountCode::Recovery(code)),
@@ -501,8 +549,13 @@ pub(crate) async fn finish_at(
                     left,
                 ));
             }
+            let device = remembered_now(state, &mut tx, uid, remember, t).await?;
             tx.commit().await?;
-            signed_in(state, user, Proof::Pwd, Proof::Phrase, t).await
+            let method = SignIn::TwoFactor {
+                first: Proof::Pwd,
+                second: Proof::Phrase,
+            };
+            signed_in(state, user, method, device, t).await
         }
         Given::Code(code) => {
             if matches!(first, First::Phrase { .. }) && matches!(code, AccountCode::Recovery(_)) {
@@ -531,8 +584,13 @@ pub(crate) async fn finish_at(
                     used_recovery(&mut tx, &user, second, t).await?;
                     match first {
                         First::Password => {
+                            let device = remembered_now(state, &mut tx, uid, remember, t).await?;
                             tx.commit().await?;
-                            signed_in(state, user, Proof::Pwd, second, t).await
+                            let method = SignIn::TwoFactor {
+                                first: Proof::Pwd,
+                                second,
+                            };
+                            signed_in(state, user, method, device, t).await
                         }
                         First::Phrase { hash, kind } => {
                             crate::api::recovery::apply_recovery(

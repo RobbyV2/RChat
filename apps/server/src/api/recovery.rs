@@ -227,6 +227,7 @@ pub(crate) async fn apply_recovery(
         return Err(wrong_phrase());
     }
     crate::api::two_factor::sign_in::forget_failures(&mut tx, user.uid).await?;
+    crate::api::two_factor::devices::forget_all(&mut tx, user.uid).await?;
     crate::api::auth::end_sessions(&mut tx, &user.username, None, t).await?;
     crate::api::temp_passwords::clear(&mut tx, &user.username).await?;
     super::sessions::issue(&mut tx, &token, &user.username, t, method).await?;
@@ -242,6 +243,7 @@ pub(crate) async fn apply_recovery(
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
+        device: None,
     }))
 }
 

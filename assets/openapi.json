@@ -23061,6 +23061,229 @@
         ]
       }
     },
+    "/api/v1/me/trusted_devices": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List remembered devices",
+        "description": "The account's devices that skip the authenticator code next to the password, newest first.\nRequires a bearer token. General rate-limit bucket.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "The remembered devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TrustedDevice"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The token could not be checked (the database is unavailable). The session is not ended; retry later. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Forget every remembered device",
+        "description": "Every device of the account asks for the authenticator code again. Requires a bearer token.\nGeneral rate-limit bucket.",
+        "operationId": "forget_every",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No device skips the code now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/trusted_devices/{id}": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Forget a remembered device",
+        "description": "The device `id` asks for the authenticator code again. An id that is not one of the account's\ndevices changes nothing. Requires a bearer token. General rate-limit bucket.",
+        "operationId": "forget_one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's handle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The device asks for the code again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/two_factor": {
       "get": {
         "tags": [
@@ -51399,6 +51622,13 @@
           "user"
         ],
         "properties": {
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a sign-in with authenticator codes that asked to `remember` this device: the secret\nto send as `device` at the next sign-ins, to skip the code next to the password. Keep it\nwith the account. Shown once."
+          },
           "token": {
             "type": "string",
             "description": "Session token (64 hex characters). Send it as `Authorization: Bearer <token>`. It does\nnot expire; it stays valid until logout, a password change from another session or a\nrecovery."
@@ -59276,12 +59506,26 @@
             ],
             "description": "For an account with authenticator codes: the code the app shows now, or a recovery code,\nto sign in in one step."
           },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A remembered device's secret from an earlier sign-in (`device` of its answer): with the\nright password it skips the code."
+          },
           "password": {
             "type": [
               "string",
               "null"
             ],
             "description": "The text password. Omit when using `words`."
+          },
+          "remember": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` to remember this device when a code signs in, for `two_factor_remember_days`."
           },
           "username": {
             "type": "string",
@@ -68272,6 +68516,13 @@
             ],
             "description": "One unused recovery code."
           },
+          "remember": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` to remember this device when the proof signs in, for `two_factor_remember_days`."
+          },
           "username": {
             "type": "string",
             "description": "The username the sign-in named."
@@ -70379,6 +70630,11 @@
             "type": "boolean",
             "description": "Setting up authenticator codes."
           },
+          "two_factor_remember_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Days a device can skip the authenticator code after a sign-in that remembered it: 0 to\n90, 0 for never. 30 by default (`TWO_FACTOR_REMEMBER_DAYS`)."
+          },
           "typing": {
             "type": "boolean",
             "description": "Show who is typing."
@@ -71130,6 +71386,14 @@
               "null"
             ],
             "description": "Setting up authenticator codes."
+          },
+          "two_factor_remember_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Days a device can skip the authenticator code: 0 to 90, 0 for never. 30 by default\n(`TWO_FACTOR_REMEMBER_DAYS`)."
           },
           "typing": {
             "type": [
@@ -72501,6 +72765,44 @@
           }
         }
       },
+      "TrustedDevice": {
+        "type": "object",
+        "description": "A device that skips the authenticator code.",
+        "required": [
+          "id",
+          "label",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was remembered (unix seconds)."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it stops skipping the code (unix seconds)."
+          },
+          "id": {
+            "type": "string",
+            "description": "The handle to forget it with."
+          },
+          "label": {
+            "type": "string",
+            "description": "What the client called itself when it was remembered."
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last skipped the code (unix seconds); null before that."
+          }
+        }
+      },
       "TryReq": {
         "type": "object",
         "description": "An automation and an event to try it on.",
@@ -72537,7 +72839,8 @@
         "description": "The account's authenticator codes.",
         "required": [
           "on",
-          "recovery_codes_left"
+          "recovery_codes_left",
+          "remembered_devices"
         ],
         "properties": {
           "on": {
@@ -72548,6 +72851,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Recovery codes not used yet."
+          },
+          "remembered_devices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices that skip the code now."
           },
           "since": {
             "type": [

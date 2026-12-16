@@ -122,6 +122,12 @@ pub struct AuthResp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub trust: Option<crate::api::trust::TrustGrant>,
+    /// For a sign-in with authenticator codes that asked to `remember` this device: the secret
+    /// to send as `device` at the next sign-ins, to skip the code next to the password. Keep it
+    /// with the account. Shown once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false, value_type = Option<String>)]
+    pub device: Option<crate::secret::Handed>,
 }
 
 impl AuthResp {
@@ -186,6 +192,12 @@ pub struct LoginReq {
     /// For an account with authenticator codes: the code the app shows now, or a recovery code,
     /// to sign in in one step.
     code: Option<String>,
+    /// A remembered device's secret from an earlier sign-in (`device` of its answer): with the
+    /// right password it skips the code.
+    #[schema(value_type = Option<String>)]
+    device: Option<crate::secret::Secret>,
+    /// `true` to remember this device when a code signs in, for `two_factor_remember_days`.
+    remember: Option<bool>,
 }
 
 /// A password: exactly one of `password` or `words`.
@@ -769,6 +781,7 @@ async fn register_unpaid(state: &AppState, req: RegisterReq) -> Result<Json<Auth
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
+        device: None,
     }))
 }
 
@@ -966,6 +979,21 @@ pub(crate) async fn throttle_sign_in(db: &Db, rows: &[String], t: i64) -> Result
     .await
 }
 
+/// `throttle_sign_in` for a sign-in with a remembered device of the account: the device proves
+/// the person, so only the network's pace applies, never the account's day cap.
+pub(crate) async fn throttle_remembered(db: &Db, rows: &[String], t: i64) -> Result<(), ApiError> {
+    let network = network_key(db).await?;
+    let paced: Vec<String> = rows.iter().map(|row| format!("{row}\n{network}")).collect();
+    let none: [&str; 0] = [];
+    attempt_counted(
+        db,
+        (&paced, ATTEMPTS_PER_NETWORK),
+        (&none, ATTEMPTS_PER_ACCOUNT),
+        t,
+    )
+    .await
+}
+
 async fn attempt_counted(
     db: &Db,
     paced: (&[impl AsRef<str>], i64),
@@ -1083,13 +1111,26 @@ pub(crate) async fn login_at(
         password,
         words,
         code,
+        device,
+        remember,
     } = req;
     if username.contains('\0') || username.chars().count() > NAME_MAX {
         return Err(invalid_credentials());
     }
     let db = &state.db;
     let account = names::sign_in_account(db, &username).await?;
-    throttle_sign_in(db, &names::pace_keys(account.as_ref(), &username), t).await?;
+    let remembered = match (&account, &device) {
+        (Some(user), Some(device)) => {
+            super::two_factor::devices::remembered(state, user, device.expose(), t).await?
+        }
+        (_, _) => None,
+    };
+    match remembered {
+        Some(_) => {
+            throttle_remembered(db, &names::pace_keys(account.as_ref(), &username), t).await?
+        }
+        None => throttle_sign_in(db, &names::pace_keys(account.as_ref(), &username), t).await?,
+    }
     let (secret, _) = secret_from(&username, password, words, false)?;
     let account = account.filter(|user| {
         user.suspended_at.is_none() && user.password_hash != crate::db::NO_PASSWORD_HASH
@@ -1109,7 +1150,12 @@ pub(crate) async fn login_at(
     let mut user = user;
     user.temp = temp;
     if user.totp_at.is_some() {
-        return super::two_factor::sign_in::after_password(state, user, code, t).await;
+        let way = super::two_factor::sign_in::Way {
+            code,
+            remembered,
+            remember: remember.unwrap_or(false),
+        };
+        return super::two_factor::sign_in::after_password(state, user, way, t).await;
     }
     let token = issue_token(state, &user, t).await?;
     // Issue against the hash we verified. A concurrent password change wins over rehashing.
@@ -1119,6 +1165,7 @@ pub(crate) async fn login_at(
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
+        device: None,
     }))
 }
 
@@ -1278,6 +1325,7 @@ async fn change_password_at(
         .await?;
     }
     super::two_factor::sign_in::forget_failures(&mut tx, user.uid).await?;
+    super::two_factor::devices::forget_all(&mut tx, user.uid).await?;
     end_sessions(&mut tx, &user.username, Some(&secret_key(&token)), t).await?;
     if crate::api::temp_passwords::clear(&mut tx, &user.username).await? {
         crate::api::instance_audit::record_in(
@@ -2035,6 +2083,8 @@ mod tests {
                 password: Some(crate::secret::Secret::new(password.to_string())),
                 words: None,
                 code: None,
+                device: None,
+                remember: None,
             };
             let state = state.clone();
             async move { login_at(&state, req, start + nth * 60).await }
@@ -2151,6 +2201,8 @@ mod tests {
                 password: None,
                 words: Some(shouted),
                 code: None,
+                device: None,
+                remember: None,
             }),
         )
         .await
@@ -2215,6 +2267,8 @@ mod tests {
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
                 code: None,
+                device: None,
+                remember: None,
             }),
         )
         .await
@@ -2389,6 +2443,8 @@ mod tests {
                     password: Some(crate::secret::Secret::new("pw".to_string())),
                     words: None,
                     code: None,
+                    device: None,
+                    remember: None,
                 },
                 t,
             )
@@ -2509,6 +2565,8 @@ mod tests {
                         password: Some(crate::secret::Secret::new(password)),
                         words: None,
                         code: None,
+                        device: None,
+                        remember: None,
                     },
                     t,
                 )
@@ -2555,6 +2613,8 @@ mod tests {
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
                 code: None,
+                device: None,
+                remember: None,
             },
             CLOCK,
         )
@@ -2879,6 +2939,8 @@ mod tests {
                 password: None,
                 words: Some(shouted.clone()),
                 code: None,
+                device: None,
+                remember: None,
             }),
         )
         .await
@@ -2906,6 +2968,8 @@ mod tests {
                 password: Some(crate::secret::Secret::new("new pass".to_string())),
                 words: None,
                 code: None,
+                device: None,
+                remember: None,
             }),
         )
         .await;
@@ -3144,6 +3208,8 @@ mod tests {
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
                 code: None,
+                device: None,
+                remember: None,
             },
             CLOCK + 3 * 1001,
         )
@@ -3184,6 +3250,8 @@ mod tests {
                         password: Some(crate::secret::Secret::new(password.to_string())),
                         words: None,
                         code: None,
+                        device: None,
+                        remember: None,
                     },
                     at,
                 ),
@@ -3885,6 +3953,8 @@ mod tests {
             password: Some(crate::secret::Secret::new("a".to_string())),
             words: None,
             code: None,
+            device: None,
+            remember: None,
         };
         let t = now();
         assert!(login_at(&state, login("ally"), t).await.is_err());
@@ -4065,6 +4135,8 @@ mod tests {
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
                 code: None,
+                device: None,
+                remember: None,
             },
             now(),
         )
@@ -4678,6 +4750,8 @@ mod tests {
             password: Some(crate::secret::Secret::new(password.to_string())),
             words: None,
             code: None,
+            device: None,
+            remember: None,
         };
         login_at(state, req, t)
             .await
@@ -4830,6 +4904,8 @@ mod tests {
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
                 code: None,
+                device: None,
+                remember: None,
             },
             t,
         )
@@ -4989,6 +5065,8 @@ mod tests {
             password: None,
             words: Some(picked.iter().map(|w| w.to_uppercase()).collect()),
             code: None,
+            device: None,
+            remember: None,
         };
         login_at(state, req, t)
             .await

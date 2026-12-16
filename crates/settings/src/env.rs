@@ -964,6 +964,10 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: setting up authenticator codes, on or off. Off stops new set-ups; codes already on are still asked.",
         ),
         shown(&FEATURE_TWO_FACTOR.setting, "on"),
+        n(
+            "# Admin page: days a device can skip the authenticator code after one sign-in with it, 0 to 90. 0 means never.",
+        ),
+        shown(&TWO_FACTOR_REMEMBER_DAYS.setting, "30"),
     ],
     &[
         n("# P2P"),
