@@ -436,3 +436,21 @@ async fn a_frame_hears_audio_only_in_the_call_of_its_channel() {
     server.abort();
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn a_widget_socket_pays_for_its_sign_in_like_a_guest_socket() {
+    let (state, path) = world("widget_socket_trust").await;
+    let channel = general(&state.db).await;
+    let (id, ticket) = widget(&state, channel, "public_chat").await;
+    crate::api::trust::testing::turn_on(&state).await;
+    let (addr, server) = serve(&state).await;
+    let mut refused = dial(addr, &id, &ticket, None).await;
+    let error = until(&mut refused, "error").await;
+    assert_eq!(error["reason"]["kind"], "trust_required");
+    assert_eq!(next(&mut refused, Duration::from_secs(10)).await, None);
+    crate::api::trust::testing::store(&state, &[("pow", "0")]).await;
+    let mut open = dial(addr, &id, &ticket, None).await;
+    until(&mut open, "widget_ready").await;
+    server.abort();
+    done(state, path).await;
+}

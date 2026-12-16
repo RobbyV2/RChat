@@ -25,6 +25,45 @@ pub(super) struct Upgrade {
     pub exempt: bool,
 }
 
+/// Settles the rent of a socket that writes its own frames (a widget's): false when it must
+/// close, after telling it to reconnect.
+pub(super) async fn settle(
+    paying: &mut Paying,
+    state: &AppState,
+    socket: &mut axum::extract::ws::WebSocket,
+) -> bool {
+    use axum::extract::ws::Message as Frame;
+    match paying.tick(state).await {
+        Next::Nothing => true,
+        Next::Low => {
+            let low = Frame::Text(r#"{"type":"trust_low"}"#.into());
+            super::drain::send(socket, low).await
+        }
+        Next::Reconnect { after_ms } => {
+            let notice = serde_json::json!({"type": "reconnect", "after_ms": after_ms});
+            let _ = super::drain::send(socket, Frame::Text(notice.to_string().into())).await;
+            let _ = super::drain::send(socket, super::protocol::close_frame(CLOSE_TRUST)).await;
+            false
+        }
+    }
+}
+
+/// Tells a socket it has no accepted token and closes it with 4029.
+pub(super) async fn refuse(socket: &mut axum::extract::ws::WebSocket) {
+    use axum::extract::ws::Message as Frame;
+    let refused = super::event::WsEvent::Error {
+        message: CLOSE_TRUST.1.to_string(),
+        reason: crate::api::ApiError::trust_required("general", None)
+            .reason()
+            .cloned(),
+        request: None,
+    };
+    if let Ok(text) = serde_json::to_string(&refused) {
+        let _ = socket.send(Frame::Text(text.into())).await;
+    }
+    let _ = socket.send(super::protocol::close_frame(CLOSE_TRUST)).await;
+}
+
 /// What a socket does next about its token.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Next {

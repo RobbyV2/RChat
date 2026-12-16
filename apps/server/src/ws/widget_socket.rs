@@ -34,6 +34,9 @@ struct Hello {
     parent: String,
     token: Option<String>,
     grant: Option<String>,
+    /// A general trust token, while the instance asks for them.
+    #[serde(default)]
+    trust: Option<String>,
 }
 
 impl Hello {
@@ -368,7 +371,13 @@ impl Seat<'_> {
     }
 }
 
-pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut slot: AddrSlot) {
+pub(super) async fn run(
+    state: AppState,
+    id: String,
+    mut socket: WebSocket,
+    mut slot: AddrSlot,
+    upgrade: super::trust::Upgrade,
+) {
     let auth = tokio::select! {
         _ = super::drain::Drain::stopping(&state.hub) => {
             let _ = socket.send(super::protocol::close_frame(super::drain::RESTART)).await;
@@ -389,6 +398,15 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
         return;
     };
     let guest = user.is_none();
+    let session = hello.token.as_deref().filter(|_| !guest);
+    let Ok(mut paying) =
+        super::trust::Paying::open(&state, &upgrade, session, hello.trust.as_deref()).await
+    else {
+        super::trust::refuse(&mut socket).await;
+        return;
+    };
+    let every = state.trust.rent_every();
+    let mut rent = tokio::time::interval_at(Instant::now() + every, every);
     let cap = state.limits.widget_viewers_max;
     let _viewer = if cap == 0 {
         None
@@ -406,7 +424,7 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
         Opened::Server(room) => *room,
         Opened::Room(shown) => {
             let guest = guest.then(|| (guest_name(), slot.addr()));
-            return watch(&state, &hello, &id, *shown, socket, guest).await;
+            return watch(&state, &hello, &id, *shown, socket, guest, (paying, rent)).await;
         }
     };
     let name = user
@@ -486,6 +504,9 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
                 }
                 _ = tokio::time::sleep_until(seat.due().unwrap_or_else(Instant::now)), if seat.due().is_some() => {
                     if !seat.catch_up(&access, &mut socket).await { break; }
+                }
+                _ = rent.tick() => {
+                    if !super::trust::settle(&mut paying, &state, &mut socket).await { break; }
                 }
                 _ = check.tick() => {
                     if heard.elapsed() > super::SILENT_LIMIT { break; }
@@ -575,6 +596,7 @@ async fn watch(
     shown: FrameRoom,
     mut socket: WebSocket,
     guest: Option<(String, std::net::IpAddr)>,
+    (mut paying, mut rent): (super::trust::Paying, tokio::time::Interval),
 ) {
     let publication = shown.frame.publication.clone();
     let room = shown.room.room().to_string();
@@ -677,6 +699,9 @@ async fn watch(
                     refresh_at = None;
                     refreshed = Instant::now();
                     if !send(&mut socket, json!({"type":"widget_refresh"}), wait).await { break; }
+                }
+                _ = rent.tick() => {
+                    if !super::trust::settle(&mut paying, state, &mut socket).await { break; }
                 }
                 _ = check.tick() => {
                     if heard.elapsed() > super::SILENT_LIMIT { break; }

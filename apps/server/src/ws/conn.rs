@@ -170,7 +170,7 @@ pub async fn handler(
     };
     ws.on_upgrade(move |socket| async move {
         match query.widget {
-            Some(id) => super::widget_socket::run(state, id, socket, slot).await,
+            Some(id) => super::widget_socket::run(state, id, socket, slot, upgrade).await,
             None => run(state, socket, slot, upgrade).await,
         }
     })
@@ -358,17 +358,7 @@ async fn run(
             Ok(paying) => paying,
             Err(()) => {
                 debug!("closed a realtime connection without an accepted trust token");
-                let refused = WsEvent::Error {
-                    message: super::trust::CLOSE_TRUST.1.to_string(),
-                    reason: crate::api::ApiError::trust_required("general", None)
-                        .reason()
-                        .cloned(),
-                    request: None,
-                };
-                if let Ok(text) = serde_json::to_string(&refused) {
-                    let _ = socket.send(Frame::Text(text.into())).await;
-                }
-                let _ = socket.send(close_frame(super::trust::CLOSE_TRUST)).await;
+                super::trust::refuse(&mut socket).await;
                 return;
             }
         };
