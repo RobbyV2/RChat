@@ -1,0 +1,145 @@
+{
+  "costs": {
+    "bulk": {
+      "accounts": true,
+      "cost": 1,
+      "guests": true
+    },
+    "create": {
+      "accounts": true,
+      "cost": 20,
+      "guests": true
+    },
+    "media": {
+      "accounts": true,
+      "cost": 2,
+      "guests": true
+    },
+    "read": {
+      "accounts": true,
+      "cost": 1,
+      "guests": true
+    },
+    "realtime": {
+      "accounts": true,
+      "cost": 5,
+      "guests": true
+    },
+    "search": {
+      "accounts": true,
+      "cost": 5,
+      "guests": true
+    },
+    "signin": {
+      "accounts": true,
+      "cost": 1,
+      "guests": true
+    },
+    "upload": {
+      "accounts": true,
+      "cost": 10,
+      "guests": true
+    },
+    "write": {
+      "accounts": true,
+      "cost": 2,
+      "guests": true
+    }
+  },
+  "default": {
+    "GET": "read",
+    "HEAD": "read",
+    "other": "write"
+  },
+  "exempt": {
+    "bootstrap": [
+      "GET /auth/words/{username}",
+      "GET /brand",
+      "GET /health",
+      "GET /instance",
+      "GET /ready",
+      "GET /settings"
+    ],
+    "docs": ["GET /openapi.json"],
+    "image": ["GET /avatars/{id}/{size}", "GET /avatars/{id}/{size}/animated"],
+    "navigation": [
+      "GET /auth/oidc/{provider}/callback",
+      "GET /auth/oidc/{provider}/start",
+      "GET /widgets/{id}/framing"
+    ],
+    "other_service": [
+      "POST /auth/oidc/{provider}/backchannel_logout",
+      "GET /internal/bridge/link",
+      "POST /p2p/hooks/{id}/{token}",
+      "GET /webhooks/{id}/{token}",
+      "POST /webhooks/{id}/{token}",
+      "DELETE /webhooks/{id}/{token}/messages/{message_id}",
+      "PATCH /webhooks/{id}/{token}/messages/{message_id}"
+    ],
+    "socket": ["GET /move/relay", "GET /p2p/pipe", "GET /sfu/ws"]
+  },
+  "routes": {
+    "create": [
+      "POST /bridge/join",
+      "POST /config_shares",
+      "POST /dms",
+      "POST /friends/requests",
+      "POST /messages/bulk_delete",
+      "POST /p2p/hooks",
+      "POST /p2p/hooks/{id}/token",
+      "POST /p2p/out_hooks",
+      "POST /p2p/out_hooks/{id}/secret",
+      "POST /p2p/out_hooks/{id}/test",
+      "POST /reports",
+      "POST /servers",
+      "POST /servers/{name}/automations",
+      "POST /servers/{name}/categories",
+      "POST /servers/{name}/channels",
+      "POST /servers/{name}/join",
+      "POST /servers/{name}/outgoing_webhooks",
+      "POST /servers/{name}/outgoing_webhooks/{id}/secret",
+      "POST /servers/{name}/outgoing_webhooks/{id}/test",
+      "POST /servers/{name}/passwords",
+      "POST /servers/{name}/roles",
+      "POST /servers/{name}/separators",
+      "POST /servers/{name}/webhooks",
+      "POST /servers/{name}/webhooks/{id}/token",
+      "POST /servers/{name}/widgets"
+    ],
+    "media": [
+      "GET /gifs/file",
+      "GET /link_previews/image",
+      "GET /media/{id}",
+      "GET /messages/{id}/embeds/{ord}/image"
+    ],
+    "realtime": ["GET /ws"],
+    "search": [
+      "GET /gifs/search",
+      "GET /p2p/listing_search",
+      "GET /search",
+      "GET /server_search",
+      "GET /servers/{name}/available",
+      "GET /servers/{name}/members/search",
+      "GET /users/search"
+    ],
+    "signin": [
+      "POST /auth/login",
+      "POST /auth/move",
+      "POST /auth/oidc/exchange",
+      "POST /auth/oidc/exchange/confirmation",
+      "POST /auth/recovery",
+      "POST /auth/recovery/challenge",
+      "POST /servers/{name}/guest_access",
+      "POST /widgets/{id}/guest-access"
+    ],
+    "signin_all": ["POST /auth/register"],
+    "upload": [
+      "PUT /me/avatar",
+      "PUT /me/p2p_backup/{ik}",
+      "POST /media",
+      "PUT /servers/{name}/icon",
+      "PUT /servers/{name}/profile/avatar"
+    ]
+  },
+  "v": 1
+}
