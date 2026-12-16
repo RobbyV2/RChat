@@ -49,3 +49,6 @@ apps/web/app/lib/api/gen.ts
 # Written by cargo test -p rchat-settings
 apps/web/app/lib/admin/rows.gen.ts
 apps/web/app/lib/features/registry.gen.ts
+
+# Written by apps/web/scripts/p2p_vectors.ts and its test, kept byte for byte
+assets/p2p/acl.json

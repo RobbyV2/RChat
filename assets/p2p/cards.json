@@ -1,0 +1,659 @@
+{
+  "v": 1,
+  "prefix": "rcp1.",
+  "card_max": 2048,
+  "certs_max": 4,
+  "bad_card": "That isn't a valid P2P contact code",
+  "made": {
+    "card": {
+      "v": 1,
+      "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+      "certs": [
+        {
+          "v": 1,
+          "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+          "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+          "created": 1762400000001,
+          "label": "Device 1",
+          "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+        }
+      ],
+      "name": "Vera",
+      "sig_host": "chat.example.org"
+    },
+    "canonical": "7b226365727473223a5b7b2263726561746564223a313736323430303030303030312c22646b223a223754335830746b6777325630754f78575a7a58614452596f44366c545744476637495a6b2d695579674d38222c22696b223a226836454a5255316961416762516b7358684a6b43664b3863424a563964465f4f357639515f6b4f6e506438222c226c6162656c223a224465766963652031222c22736967223a224e5061334b366c5674786e674d6e6f6964496f5332644c5a7845445036634f416c6b4572334e774a587450364b4a316e726650556d426a5773764d753752584e5a6b4b6c325159486b4a4f56466134685f33326d4441222c2276223a317d5d2c22696b223a226836454a5255316961416762516b7358684a6b43664b3863424a563964465f4f357639515f6b4f6e506438222c226e616d65223a2256657261222c227369675f686f7374223a22636861742e6578616d706c652e6f7267222c2276223a317d",
+    "stored": "rcp1.AWgBl_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6MX0"
+  },
+  "store": [
+    { "len": 0, "seed": 0, "out_len": 5, "head": "010000ffff", "out": "010000ffff" },
+    { "len": 1, "seed": 1, "out_len": 6, "head": "010100feff", "out": "010100feff42" },
+    { "len": 5, "seed": 5, "out_len": 10, "head": "010500faff", "out": "010500faff58cf93bcfa" },
+    { "len": 65535, "seed": 65535, "out_len": 65540, "head": "01ffff0000", "out": null },
+    { "len": 65536, "seed": 65536, "out_len": 65546, "head": "00ffff0000", "out": null },
+    { "len": 70000, "seed": 70000, "out_len": 70010, "head": "00ffff0000", "out": null }
+  ],
+  "cards": [
+    {
+      "name": "a card, compressed",
+      "text": "rcp1.nY7dboIwGEBfZfmumRFwoL3TVTfL-NEpIstCaqnAWmCBimxm774YsxfYuT855wKMN6oF9HYB1nCqeApIty1jNLyha5AKQGBvzGioRHY2wuHJ73fxd0Txel9jS252-OloL2NxX2y_MncMGhRXJbfmZL3VCzrNDivRRjkRj0dnzGYknKSLxH_oJqtE-FWQXhVJD1wCAsy7gvE7HTRoiwwQeAE1HUuGqq8yt6qLdFm_GulL3M9xYDF_KsW8Mb0ziVRgOUSvmmOwLWcfu7ZzT_Y68mLhSGO1fxbEDxd0lCemUeIpaNAB0n_e_zVb0ZIDgpA39PaZ5HWrAAHLqRrwnpafkg_qJvvL_AI",
+      "looks": true,
+      "card": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org"
+      },
+      "error": null
+    },
+    {
+      "name": "a card, stored",
+      "text": "rcp1.AWgBl_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6MX0",
+      "looks": true,
+      "card": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org"
+      },
+      "error": null
+    },
+    {
+      "name": "four certificates",
+      "text": "rcp1.rdBJj6JQAATgvzJ5Z-mwCcqNTRBEQGWdTAwCAs2mgPB4nfnvk073eJt0Mum6V1JfvYE47YYecD_fQNyl0ZAmgCNYhqTxjxALkJSAA-yJ8vGhzCbSxR8m9ELkR9IhaCWmOnmScmW3YYkVzpwZK7AAxXslZ2Tt4BBFxGcXu-z9XCvFq76KBc1dJ5uzuRzX9rk0Gyt5r1TRJa0AB6R0LOL0BwEWoC8ywIG9FVE6U7kDbDKjaYtk2x7JZBdCWbKY2OSrUu6o_aT5g8XoGtF0V8uphVevH40He_D3YalXpB2opWa6m4jOzxRZSzxYgBFwxO_FP9zkp9vLMFbONRyK1B4aq5seNlPg-F7YE0k5yYyBdu2piySdNr7FTT7dFnagbFt64ApzZOfmavAjv9dFSTTErR2JhwrBEMqpgMEQqR4xHWdCoBWJWLdeNaxjlHXI2le-fzepAL9h7PxKDEL2lZv6dPdEFll2aef-IGj4evnKr7B8gyEEfRaz2KsSUsot0wxpRX-Lm3q6bZ_W-8eR9CzhOE9qtRHVDTxRjdW0fN4klFotL3tHsVQ8YGkPu7hxL25Z9VE35MFaFrsCQZ5q9CvcyKd8t0RNMabil276012k5xpn6Tt9Ux3toW4TopDFu0PvrrHksK9s0CthCbWOl-JvcdNPd1ueFXx9b3ZDII9VM7UT6sdb7Ztrl0eGSqvmfcbNDT_XhIhmczrZOTN4JxrVq-CyY9pbpE-wnpHQ3Sc3UpEh-oJo_3X_-q-xTVSngANu2kUfO8952w-AA3EeDS8pjOpblb603fPePw",
+      "looks": true,
+      "card": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
+          },
+          {
+            "created": 1762400000002,
+            "dk": "Wg-7EhJ0xC3NxM8pKZnwYUXWZs1dkwE6MzLoTraDK4M",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 2",
+            "sig": "P-R3QQDu0G6S7ynfMAvANKCDCMCIQaCRlzxZxEeB-xZzHW1wSy1B4GD19oWlt9czgrzPNlXXqO3Y0p-7yj1tBg",
+            "v": 1
+          },
+          {
+            "created": 1762400000003,
+            "dk": "s1gaPQkQhXtBJ095jA8-hF-zzxX7-P7fGZ3GpgJMD84",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 3",
+            "sig": "QX4KsuS2WPBSywHlFCHFxT3nPnoAhnd3Hl5bNUGPH0Y74W-bVcsCI7Humn2RP5iLizxA3nKfxFEThL5zniveCg",
+            "v": 1
+          },
+          {
+            "created": 1762400000004,
+            "dk": "ie_m074q4pHUJuHId1iECqU4LfcDU7j7YsGZkxJrADc",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 4",
+            "sig": "ok_G09qnLtYEvlnwowzsvpmXO9VAzMH4HOqy0OFAym1CzyOwTQh6tWT4zm8YbL6opaKwxmyzBrqwVaHzMCXBCQ",
+            "v": 1
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org"
+      },
+      "error": null
+    },
+    {
+      "name": "spaces around it",
+      "text": "  rcp1.AWgBl_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6MX0\n",
+      "looks": true,
+      "card": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org"
+      },
+      "error": null
+    },
+    {
+      "name": "a field this version does not know",
+      "text": "rcp1.AXUBiv57ImF2YXRhciI6IngiLCJjZXJ0cyI6W3siY3JlYXRlZCI6MTc2MjQwMDAwMDAwMSwiZGsiOiI3VDNYMHRrZ3cyVjB1T3hXWnpYYURSWW9ENmxUV0RHZjdJWmstaVV5Z004IiwiaWsiOiJoNkVKUlUxaWFBZ2JRa3NYaEprQ2ZLOGNCSlY5ZEZfTzV2OVFfa09uUGQ4IiwibGFiZWwiOiJEZXZpY2UgMSIsInNpZyI6Ik5QYTNLNmxWdHhuZ01ub2lkSW9TMmRMWnhFRFA2Y09BbGtFcjNOd0pYdFA2S0oxbnJmUFVtQmpXc3ZNdTdSWE5aa0tsMlFZSGtKT1ZGYTRoXzMybURBIiwidiI6MX1dLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJuYW1lIjoiVmVyYSIsInNpZ19ob3N0IjoiY2hhdC5leGFtcGxlLm9yZyIsInYiOjF9",
+      "looks": true,
+      "card": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org"
+      },
+      "error": null
+    },
+    {
+      "name": "five certificates",
+      "text": "rcp1.AUgFt_p7ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfSx7ImNyZWF0ZWQiOjE3NjI0MDAwMDAwMDIsImRrIjoiV2ctN0VoSjB4QzNOeE04cEtabndZVVhXWnMxZGt3RTZNekxvVHJhREs0TSIsImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImxhYmVsIjoiRGV2aWNlIDIiLCJzaWciOiJQLVIzUVFEdTBHNlM3eW5mTUF2QU5LQ0RDTUNJUWFDUmx6eFp4RWVCLXhaekhXMXdTeTFCNEdEMTlvV2x0OWN6Z3J6UE5sWFhxTzNZMHAtN3lqMXRCZyIsInYiOjF9LHsiY3JlYXRlZCI6MTc2MjQwMDAwMDAwMywiZGsiOiJzMWdhUFFrUWhYdEJKMDk1akE4LWhGLXp6eFg3LVA3ZkdaM0dwZ0pNRDg0IiwiaWsiOiJoNkVKUlUxaWFBZ2JRa3NYaEprQ2ZLOGNCSlY5ZEZfTzV2OVFfa09uUGQ4IiwibGFiZWwiOiJEZXZpY2UgMyIsInNpZyI6IlFYNEtzdVMyV1BCU3l3SGxGQ0hGeFQzblBub0FobmQzSGw1Yk5VR1BIMFk3NFctYlZjc0NJN0h1bW4yUlA1aUxpenhBM25LZnhGRVRoTDV6bml2ZUNnIiwidiI6MX0seyJjcmVhdGVkIjoxNzYyNDAwMDAwMDA0LCJkayI6ImllX20wNzRxNHBIVUp1SElkMWlFQ3FVNExmY0RVN2o3WXNHWmt4SnJBRGMiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSA0Iiwic2lnIjoib2tfRzA5cW5MdFlFdmxud293enN2cG1YTzlWQXpNSDRIT3F5ME9GQXltMUN6eU93VFFoNnRXVDR6bThZYkw2b3BhS3d4bXl6QnJxd1ZhSHpNQ1hCQ1EiLCJ2IjoxfSx7ImNyZWF0ZWQiOjE3NjI0MDAwMDAwMDUsImRrIjoidkFCeHBiRUJ0VHFwM3FBaDhDdDVZQVZjczZDYkxLLUlsVml3ZG8yWTB4dyIsImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImxhYmVsIjoiRGV2aWNlIDUiLCJzaWciOiJidS1PbF9ZWmFKSHNfbU95cmhYV0NrT0RhcDZHWHpZR2pPM1RpOERORkpFN2lMTTg4S2c4RDR0SWtZZlJBdGhMVWR3c2JkUXo2R0NmY0VIOHgwVFVEUSIsInYiOjF9XSwiaWsiOiJoNkVKUlUxaWFBZ2JRa3NYaEprQ2ZLOGNCSlY5ZEZfTzV2OVFfa09uUGQ4IiwibmFtZSI6IlZlcmEiLCJzaWdfaG9zdCI6ImNoYXQuZXhhbXBsZS5vcmciLCJ2IjoxfQ",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "no certificates",
+      "text": "rcp1.AXEAjv97ImNlcnRzIjpbXSwiaWsiOiJoNkVKUlUxaWFBZ2JRa3NYaEprQ2ZLOGNCSlY5ZEZfTzV2OVFfa09uUGQ4IiwibmFtZSI6IlZlcmEiLCJzaWdfaG9zdCI6ImNoYXQuZXhhbXBsZS5vcmciLCJ2IjoxfQ",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "a certificate of another identity",
+      "text": "rcp1.AWUBmv57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAwLCJkayI6IkVKQXYwLU45blhGSEoybVZzRUJRYWxMal9PZmJ5NlBHYjViNXExMVNxOXciLCJpayI6Ik5Vcm1NRWF0Q3dlUFV5NUZmXzhzWWJaY3NvRHhWb0NRZjhldWozX0k3RGMiLCJsYWJlbCI6Ik90aGVyIiwic2lnIjoiU05CNW5fRDhVbWRyNVctXzlBcVAyOTB5RV9QYWlQQThDWDBsajZnbEtWb0hpRUttSTFWTXEzWTdiSWRXcHE5SVlHdG0zMF9xWHVRWTExNHFJNDA1QWciLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6MX0",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "a certificate with a field added",
+      "text": "rcp1.AW4Bkf57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxLCJ4IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6MX0",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "a name that is not clean",
+      "text": "rcp1.AWkBlv57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiIgVmVyYSIsInNpZ19ob3N0IjoiY2hhdC5leGFtcGxlLm9yZyIsInYiOjF9",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "an empty name",
+      "text": "rcp1.AWQBm_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiIiLCJzaWdfaG9zdCI6ImNoYXQuZXhhbXBsZS5vcmciLCJ2IjoxfQ",
+      "looks": true,
+      "card": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
+          }
+        ],
+        "name": "",
+        "sig_host": "chat.example.org"
+      },
+      "error": null
+    },
+    {
+      "name": "an empty host",
+      "text": "rcp1.AVgBp_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiIiLCJ2IjoxfQ",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "a host of 254 characters",
+      "text": "rcp1.AVYCqf17ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaCIsInYiOjF9",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "version 2",
+      "text": "rcp1.AWgBl_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6Mn0",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "JSON that is not canonical",
+      "text": "rcp1.AWgBl_57InYiOjEsImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImNlcnRzIjpbeyJ2IjoxLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEifV0sIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIn0",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "not JSON",
+      "text": "rcp1.AQUA-v9oZWxsbw",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "more JSON than a card may hold",
+      "text": "rcp1.7djNboJAGIXhW2m-NTUCFnR2WrQVqoBVRJqGjDACHX4MjEhreu-NbXoDXTbfs3-Tsz4XiFgtGiAvF4hqRgWLgci6pgz6P2QJYg4E9LXq9wVPzorXP9ndNvjwqbHaVYaWr7fGw0GfB_w227wniyFIkF2TVJuaq42c0XGyd3njpya_P1jDaGJ6o3gW2nftyA25XTrxNcnpnuVAwGBtFrEbGSRosgQILB2qWlruia5MFmWVxfPqWYmfgm5qOFpkj3M-rdXl2fSFo1mmXNYHZ1NM3rZNuzjpK38ZcCtX3N0jN21vRgdpqCqFMQYJWiDy5-ufxpa0YEDAYzUFCY40BgIdQgghhBBCCCGE_j34PizCtGoEEIhSKnqso8UxZ72qTn7_hi8",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "a longer text than a card may be",
+      "text": "rcp1.AUAGv_lCL8UUgBoj8s5GcrO2XxrPvd526hFQVDxQyTIugiqQbdEX5wCtzh4dQSyLyIeg23la229RQGoEouWbuMp5Vs2yW8SiW9b2117W4ZdJ0WBrI1QTG6vpUIj9S3t6sRtpxLmKwlR0rXT4zm6k9FxKwL_MX5NyGGeHxlepaa4dBWjotZsiE7627SDn-rYy0PooRFnC8SPd6VaVHj1pv-srnB68YHym0EnN4YiBXxYSQEPZkllEj2JwycIjV4VMntWSv8o-54lkkkDC9R7pmTfMANEjlCfNNdKxDZtbyShcnBuYuy8B7FqROT3WAKLo96OT9J13uqYGu6IrH8NEW-1xTOtTwO2zsxpvwDVp3mStHnF9dJigmKqn88WtGw0ewJd_bjcVT3WY1lqvgbDxolnsVxsAJQDVGunAdaUEO-HmpFBJ8uFRf1JAOl6PQDhrnwxD833biERyqOrOzjLrRhaEoBvyb6HRUKkPGZWXEbvH1HibDBBlffTdFVNQbj0lqXaU9ImccB0mNqEeL0jexLztfh-xqkvQA1aofbmVVomdDpVa7tp0zordeaBb-QbqD1Qe_lUlcz0qttC4-ZdesJMxUUc7Lub9VmvlxH5l8sbzW2krw5KXehRzfWRoeYMN0hy4J240hHuKgfemXlsTJkCmsg-sk_fzk9di17xU9EdEXv_dahePzUmThlMmvtoJcS-Og6RgVsOaAPhYFVTmOXXaoL30mc0p2Ogrz2eEvaanQ9vZJMX9v0TgeyPyu5LzmMZXkbgRh32jnUQPE7g4ZaWDtdOHIrZqzT7rajrbNLaDryaWQ2iLZzmi8_6BeMnj0-WBqQ5q0QCVswxRNiAM-q9zUX8HGyo8Tbsfem338vA8sOYF3SUibSGvZe-TBGBqOkZicFw9OwO0gXFW93w7kpKDzgj9bwBVG3JEUmIYd-XmriYCe3IWeWtfWFihYiwCJk9pRVr3Rw1OE7d6GAKffRmGrEOC9ZkNkJYFOlIWVqzyWCnDxAFWn6x8k1uPeid53f9MtXSUJeNlOW-sVxxKMZA5xv7wZBHISmxx3QVMZVXem51NNq-g1FEyT09dC59nQt475XWM4PtgdaveGVqxv3AxfXOVPHRr4DwkuXmN8FbpiMbb0HmtXUv8Yy3TmGeaiOwNBz3Gj-e_5y92ImDbOw_M67hhv-jJjDx8j5oO5_2_TLFZwGphPsKXdwMzWAOH35RxyG2Fhs3HQp68PdmYM1QjEy6W2eAX4IXG0-xbDt8pHWPJG4f9qcbzNWHsKuC7J5ogwBlZhc0zvalN72OnHGH4D-95FElVdAJxHj1GLEjAKgm8hsRPcfoedMpEgHxLnQkJ4nYQ6Xrk-0aHKITuwUikQkQAiL_Gl146mlbUP6ybjCm95_Tidko8bSUNU5lAjCmG7Y2m2kWTBNj-9JaotLoLiA-Dybpa_fZhdaoypxT-M9DBGLMqGZZt6i1TEHEO_WmG2-gxfe59MGLmJ7aTwbWLYz1v2rwiccjUUQigWJQN28aalV67qmjFdd4MiN7-aVDCUUTYI_UWGbqKELsgWTbpLzfvGYe9hGJhs0dlDbR597hlLf5y2Jw6h-jJ5ZChZnLsED69eAi6ibO0KByoBOdGUFGlM0XJPdXpc_i7cuUypWz5rzmrIhaRuiBllDw_V1jdYgrwuHZYbFIlwuqU0tIJYztREr9UyaOKLBfDWe4VnPJankNtRXFS-O20NslJIXfGjxlf150pv_wAvLiTyw7Wam-IzYpMLa_VrLx051-fG9Im38ybra21rLk1k4XE0x1hSdHEuFdYgKc6L5DKXHB3BKRgmDbs8i35ZseIyf2a2zkHafIk5-CV8GDDiFC-XGAhHjuXWHK6oAgNHOAAzD7RlTkhtIEw2ZL33pNvWjXP_zAh9TE1D-lcwKVA98-9OxBg5bD9Axh478RlIGvRp9jReq33YYNDiIXOHKY_3460AsaFsFBkPRr4J5tLuJ0tK6iQNIy3f0TDD6JRITzcMm9fOQWfyePvPM2xHF2krhIfqESe5lfo_uzFcBnsh3bR1ThsyN8WPzCBY7h2AZH32bJLrkYX9wENd0UvPaTMY8X08Fuit3bAubCCVytF9m01gl4o_Bjlk8P9AZx4SsxanX0-QN1R",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "not deflate",
+      "text": "rcp1.AAAA",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "not base64url",
+      "text": "rcp1.***",
+      "looks": true,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "another prefix",
+      "text": "rcp2.AWgBl_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6MX0",
+      "looks": false,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "looks": false,
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    }
+  ],
+  "checked": [
+    {
+      "name": "a card",
+      "x": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "v": 1,
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "created": 1762400000001,
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org"
+      },
+      "card": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "v": 1,
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "created": 1762400000001,
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org"
+      },
+      "error": null
+    },
+    {
+      "name": "a field this version does not know",
+      "x": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "v": 1,
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "created": 1762400000001,
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org",
+        "avatar": "x"
+      },
+      "card": {
+        "v": 1,
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "certs": [
+          {
+            "v": 1,
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "created": 1762400000001,
+            "label": "Device 1",
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+          }
+        ],
+        "name": "Vera",
+        "sig_host": "chat.example.org"
+      },
+      "error": null
+    },
+    {
+      "name": "not an object",
+      "x": "card",
+      "card": null,
+      "error": "That isn't a valid P2P contact code"
+    }
+  ],
+  "inflate": [
+    {
+      "name": "stored bytes",
+      "input": "AQUA-v9oZWxsbw",
+      "max": 100,
+      "error": null,
+      "out_len": 5,
+      "out": "aGVsbG8"
+    },
+    {
+      "name": "an empty stored block",
+      "input": "AQAA__8",
+      "max": 100,
+      "error": null,
+      "out_len": 0,
+      "out": ""
+    },
+    {
+      "name": "fixed codes",
+      "input": "y0jNyckHAA",
+      "max": 100,
+      "error": null,
+      "out_len": 5,
+      "out": "aGVsbG8"
+    },
+    {
+      "name": "compressed text",
+      "input": "S0xKThxJCAA",
+      "max": 1000,
+      "error": null,
+      "out_len": 240,
+      "out": "YWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJjYWJj"
+    },
+    {
+      "name": "compressed noise",
+      "input": "AbgLR_Rjn3qQNv_oy5tvWn5STq6V7TnuiVf05i0h6nqc1lnj34FkYkISnvhqbbY9lzZpcb206DtIWTjgvsZcz6BbQrgisri5sIbxM1XzYFd2BuGQdBCHRSgwep5VCchReZgPlZ2ZVcAF-ZY_7z6z2rnn7HccHwPVVlyp8HK15QAFCoZOEk3eSfGDTZdZUlkR_i5j5VhzMUqFENl5XIjP7SZhEw6JWdW-qPP7iH4pXlfsZsPuExDElek0QLIeNQRBwoPHUUu_pBjgyqk1CK00HipPL_d5clk7PWU46IVhaTTFiFXo6e-X6ddAg5NowLHpZdttvvyEbVe98kE6I6dEFhy9Ffk2091TSj3bbtI2DVNNMuZPUKhjlSzf_Z1Ol0BKu6MD_EjFiw59XyVjPdfmBpitqBBus4A5zuM02CGxbkWX777AepWaZzn5--RmYD7F_dxlt5Tw8BZubM-JeW1AlKyKimRrhuY8yBEYOM6BeGM5g3JOQhu_mFmY3h74NY7U-JJPXwBPLgH7X114tt9fyg2XyjY-ZuK7YDyT3QRnkrh9VZl5XR0YvyRS0JMpEiH1PUQKIpB3LRHZ4EbdyVXtB0Jbl9DvjisPGw2ZS_KmTfaS6HQYhmZbwJ6_cQoyR6CbUlse1GW21CM8ZAU2oRza8tgX7nSxwAuCC8myJfN3FWS6Q6VLsRxkvmbjhb6J6CEg35cB5OWJv6QDo83CgRIVY44zSE4LvA04_satIcRz385-ZNttOzTdCOukqEkXPNGw5IDGS-4F6nvp_zZzLRk1XIqsT2USrK8jrdhP9rMK23TXs4QBGNv1CZQ2_ZdkK6k_49LReAlNZP-2_-_ZFogr8IWKiYeOlBDz78IESs3sJP9nbXyjBukNO_eM3NfHsxx1EfSBRpT8_uRts20ZkJXzOvxJDTwxxqIG56mNpw9-bmmhGLz6uFRoFAXLg2aZVMifiWPn6Pmc_Ch-MZzW_c9DSV9NLrXHTdpWM36zZ5lHt_T87g6kDZra-juzyMRjgSOieyFu3dYQxAv2-IwnAoQ7EUVTLb1jYd5pHnPzpddj-RYmVbgpOjh7LdMVxIMOEi_jWSuS2DQGjviuaiaCsjYVXpjd7KiP1DdF0GkzL7nv12swRi7s_RJVu_NEiTUUsSlCC-OOu7RoFHV6ONevwQvWvcammEN_g4BcfF9tcN1-TqO9w8UWzOoTcN590F6sSTcBHYIIfL_LQxpa0US3tDz-cvEOXcM-yBd9k-ZiasKEZnU4RVyMBs6zxSNhpGICfRi37onHH7Xf6Xit1PfWDYY0aSCPGLnh5svE74tJnffI4Iz9LhXbIYQ20cpdHHhgENhC4jJfniHhaQ9dfhJohJf-H24oAP2zfY6LCUyB-U3X6niPNPwq2wBPNo0gAJdfWXyzk9rj3eMHZD4NHvrZLIRomDrSXqFp-CNZJwc70wFvyZ_D178pbdARFv4FgmgasbJD_HmUmmbzcS5SgA6XqjG6TlfpNuFP_NLSiOg0zfbxjy3zzFb_tY6l_r2K6DRb6IU-sAyRW8wjx8bZX1EDZccnID6k_hF62xOomdpaztrTxgIucrxBa0_02qa5P9fPrAj3AQqIYh5f8Z2c1x1dsiV7QDmARo_4AUGJJfiF7F8MI6NnPZfZTxNY4v-dCq4vAwm0PM1jloEreuMT0dG4BkjNKpqwcLH9ZUgSgPwhYGWJNiukKOv8WTVRjK-w84V4s8CjzAv9e102olpgeYTnKcQtieSRWrkX-li7vbDhcSyXGDswKM0Y6dwte2VKeowVuH_Ecz7PHJjLCTyEpbJuYDBYMwEVEMBdIJPL2Vxua4daHufMlg7E-GnAb88UpUMSrmTgeRed_rs_YzWIT-90opVhEW03f6icDb1H7jgYiQc2havapO6xR-sONcV3r2tMRwVz1_EuECtjJEu1_pOwx99qD2lmHw2LSevdZNuF6S1DJ1WTy8uZj4j9mXwHvPietyOebT30mVPzNNTAN21ZtU9MEiv8qDb3EjbeHatheJy-JvwzO9EvsfYIUbb8hPwWJloYLPG_KtcGnWD48nMalehL4gyowf_502gkqE4O5UV1nukqTKsP5uLo9PGbB50gHtAdTP5xjMWAO656A3H-_eDFHbvhrNIfk68JcBhUkps7V41N7DOu8mdM5JepOAG7_eVeebmltMB-bZxfjrlgJRLkJmlW_I6gZEhR7X4TgMJWc2sEEh5LTXqEQS_YtUGiZeLzA1ForjbJwxHseNPfF2lLFv1bQ4CN0jch0oPuQ7vtHA59KrPfW1wx14o9b1WFqaxGDDrkj4pGr_bB0i1I2lfFqUJev0n8Ve7oQSoD75p9OvbaiHUKlQj4Efi5XQcxQ3IJvqESZkxjOB4OT8yMpz78NBdSDdY_wgNV9OSRCbNFHIZg2tYHvqcw5nNvL-LEPF0jdNloLWCNozq7sPysGOYgjZ4j2E8Ntt5CdQKxeMm4LfmpkeabE_qRy9Mu-CPco0Ce8MyLszSZK8meNf2qVOmeAm8jiwG3C2qpSCYBdUDroU_TWAQBds7novzo46nJ-kmchm3-le84rAaqELh6RyTMR8Z8_FZWR8KNH61VeU0IJzqwf4zgom2-qgwa4uK6pa5DUCXTJp5oVNoezWnxySeaYrOfI7_7CefyBihnLiO7mRX3cYg4XAsWcJFFW77tXGOvWkRYY2nfU8yzzVW11aZDoUqzw6jffmjImMOJYSmiqs90HGNSnzcSvbNV3KDim8Pf13LN476Ci-_SrHYttOj7htMJIGSUzBrbKb1R7yLCmNw1aZSv0UyliGYYyUqJD0WpTR4NxoTOQdS9uC1yMjejuPuGqSE0hsHI_dJNtWTv2yS-pFD77eBF5puqDNFyDCmqxe1DpUtNzXjEW_A-yVF09gMar9aRGcbkca6whQVE1Pg29Tv6uDOc927nxon99Ssw_y-XgXoESDhzk_3c1NewAPAoDzNmPeM2MFwEDgqMgPqZyBd68KIz21rY-_mKsy8ynEbguIHkPbvCWAYZvrxXjbv-45GEZtRfYLbZ0pi3JxPnQXVDehYpnmQqSsqrIvY6VB9T7Ag2W-ZFFeUxMrnQPIJAN-MHNAiP1dZ0FidJCGJWq2MDlG_bKU2UlrRQf8hZIZ40_SATIM5dFErFTbaefbhXsqWC4E9zPoSEzq3IECt96h5GAv6dMsRQt3P63ioUdAyE8XHMkaNm7GzEy0IOh1LnS8svsYwkV6nKj9Esg8eK58JeRetiLZKELrDslIpVYIy06mxe4KHp9LVfN__mR_o49rQkZ2YZF7zPghlUspJtA_dWwapvO8-5z_pWqPBdzYZQEHriJQPNtXn6HhAXT0CsVhd8r_MY4zOTTR1upuIMh6Xk9m0NGg5EeK-LR6-wpxq2hy36CvKBU6EYPYxuxcYrbPWKkG0iuvU8DLRv0-5xE6NXqow3Foy8ue4tMBQJDpDBXG5HeXM1BFtOse9AVXSTSIkL3OBmasbEOCZ8yMT5DWSGHABK92dkjIdeJRdHh8d5c67RUFcCfcwyJ4ccIaQquDVUodswurqunltg3jeIFKrDNMq09MShAO3xWwhfK6XFfBl_DjAfYcFNDOR-r1cQ9nWCmB_ZoaazTAv359CybTfHsmennwhn6iKa60RL2IYb38CBhzkNtFsIv0x43GCoXtGpl025b4xwgO-h4b30dHqmXD7G2QSnlKwaQt_8Xq8urM7DjU3NSMKbvSZrx5cPGMYH_JwTAQ4bmfCzo7_bDz69NBPYwCLDcH93jlxEs7yhj7ZcqdQILtUE1GyvyAqIyr4yIoEI890vClXijyA7F2GionV0n5z-x_MjMlPOIRCzumP_wrJGJ9fuVB5IWyjuSvhIz2iIySscRPq5QZxcz3oVpi213afmZbAzMyoKd0Xy3Gho0zkbEyOnOq2SD_cjSoIepVw9Jhb6rHYGP1YoUpPtCbLo8aTMUJ-KrL8bN5zsCzLSmxlWYtwPZm31e0CACx1zkbuA-R04hVQ",
+      "max": 4096,
+      "error": null,
+      "out_len": 3000,
+      "out": null
+    },
+    {
+      "name": "zeros, at the cap",
+      "input": "7cEBDQAAAMKg909tDwcUAAAA0LkB",
+      "max": 4096,
+      "error": null,
+      "out_len": 4096,
+      "out": null
+    },
+    {
+      "name": "zeros, one past the cap",
+      "input": "7cEBDQAAAMKg909tDwcUAAAA0LsB",
+      "max": 4096,
+      "error": "output too large",
+      "out_len": null,
+      "out": null
+    },
+    {
+      "name": "a megabyte of zeros",
+      "input": "7cExAQAAAMKg9U9tCF-gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-Aw",
+      "max": 4096,
+      "error": "output too large",
+      "out_len": null,
+      "out": null
+    },
+    {
+      "name": "a cut stream",
+      "input": "S0xKThw",
+      "max": 1000,
+      "error": "unexpected end",
+      "out_len": null,
+      "out": null
+    },
+    {
+      "name": "bytes after the end",
+      "input": "AQIA_f9oaQA",
+      "max": 100,
+      "error": "trailing data",
+      "out_len": null,
+      "out": null
+    },
+    {
+      "name": "a stored length that does not match",
+      "input": "AQUA-_9oZWxsbw",
+      "max": 100,
+      "error": "bad stored length",
+      "out_len": null,
+      "out": null
+    },
+    {
+      "name": "a reserved block type",
+      "input": "Bw",
+      "max": 100,
+      "error": "bad block type",
+      "out_len": null,
+      "out": null
+    },
+    {
+      "name": "a distance before the start",
+      "input": "SwQC",
+      "max": 100,
+      "error": "unexpected end",
+      "out_len": null,
+      "out": null
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "max": 100,
+      "error": "unexpected end",
+      "out_len": null,
+      "out": null
+    }
+  ],
+  "safety": {
+    "prefix": "rcv1.",
+    "pairs": [
+      {
+        "a": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "b": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "digits": "767996784327901504460809941317870269574136568640155619601077",
+        "groups": [
+          "76799",
+          "67843",
+          "27901",
+          "50446",
+          "08099",
+          "41317",
+          "87026",
+          "95741",
+          "36568",
+          "64015",
+          "56196",
+          "01077"
+        ]
+      },
+      {
+        "a": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "b": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "digits": "767996784327901504460809941317870269574136568640155619601077",
+        "groups": [
+          "76799",
+          "67843",
+          "27901",
+          "50446",
+          "08099",
+          "41317",
+          "87026",
+          "95741",
+          "36568",
+          "64015",
+          "56196",
+          "01077"
+        ]
+      },
+      {
+        "a": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "b": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+        "digits": "767996784327901504460809941317767996784327901504460809941317",
+        "groups": [
+          "76799",
+          "67843",
+          "27901",
+          "50446",
+          "08099",
+          "41317",
+          "76799",
+          "67843",
+          "27901",
+          "50446",
+          "08099",
+          "41317"
+        ]
+      }
+    ],
+    "code": {
+      "a": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+      "b": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+      "nonce": "QMKeu9OTEgYVcVov9IkFTg",
+      "text": "rcv1.eyJhIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImIiOiJ1N0dSRnE1SFRjZ1FQd25pcWtlNndYeGZCbEZIeEhIdXVYMnZadmFYZVRVIiwibiI6IlFNS2V1OU9URWdZVmNWb3Y5SWtGVGcifQ"
+    },
+    "codes": [
+      {
+        "name": "a code",
+        "text": "rcv1.eyJhIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImIiOiJ1N0dSRnE1SFRjZ1FQd25pcWtlNndYeGZCbEZIeEhIdXVYMnZadmFYZVRVIiwibiI6IlFNS2V1OU9URWdZVmNWb3Y5SWtGVGcifQ",
+        "parsed": {
+          "a": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+          "b": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+          "n": "QMKeu9OTEgYVcVov9IkFTg"
+        },
+        "by_b_of_a": "ok",
+        "by_a_of_b": "not_them",
+        "by_b_of_other": "not_them"
+      },
+      {
+        "name": "spaces around it",
+        "text": " rcv1.eyJhIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImIiOiJ1N0dSRnE1SFRjZ1FQd25pcWtlNndYeGZCbEZIeEhIdXVYMnZadmFYZVRVIiwibiI6IlFNS2V1OU9URWdZVmNWb3Y5SWtGVGcifQ ",
+        "parsed": {
+          "a": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
+          "b": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+          "n": "QMKeu9OTEgYVcVov9IkFTg"
+        },
+        "by_b_of_a": "ok",
+        "by_a_of_b": "not_them",
+        "by_b_of_other": "not_them"
+      },
+      {
+        "name": "another prefix",
+        "text": "rcv2.eyJhIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImIiOiJ1N0dSRnE1SFRjZ1FQd25pcWtlNndYeGZCbEZIeEhIdXVYMnZadmFYZVRVIiwibiI6IlFNS2V1OU9URWdZVmNWb3Y5SWtGVGcifQ",
+        "parsed": null,
+        "by_b_of_a": "bad",
+        "by_a_of_b": "bad",
+        "by_b_of_other": "bad"
+      },
+      {
+        "name": "a fourth field",
+        "text": "rcv1.eyJhIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImIiOiJ1N0dSRnE1SFRjZ1FQd25pcWtlNndYeGZCbEZIeEhIdXVYMnZadmFYZVRVIiwibiI6IlFNS2V1OU9URWdZVmNWb3Y5SWtGVGciLCJ4IjoxfQ",
+        "parsed": null,
+        "by_b_of_a": "bad",
+        "by_a_of_b": "bad",
+        "by_b_of_other": "bad"
+      },
+      {
+        "name": "a short nonce",
+        "text": "rcv1.eyJhIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImIiOiJ1N0dSRnE1SFRjZ1FQd25pcWtlNndYeGZCbEZIeEhIdXVYMnZadmFYZVRVIiwibiI6IlFNS2V1OU9URWdZVmNWb3Y5SWtGIn0",
+        "parsed": null,
+        "by_b_of_a": "bad",
+        "by_a_of_b": "bad",
+        "by_b_of_other": "bad"
+      },
+      {
+        "name": "a key that is none",
+        "text": "rcv1.eyJhIjoieCIsImIiOiJ1N0dSRnE1SFRjZ1FQd25pcWtlNndYeGZCbEZIeEhIdXVYMnZadmFYZVRVIiwibiI6IlFNS2V1OU9URWdZVmNWb3Y5SWtGVGcifQ",
+        "parsed": null,
+        "by_b_of_a": "bad",
+        "by_a_of_b": "bad",
+        "by_b_of_other": "bad"
+      },
+      {
+        "name": "JSON that is not canonical",
+        "text": "rcv1.eyJiIjoidTdHUkZxNUhUY2dRUHduaXFrZTZ3WHhmQmxGSHhISHV1WDJ2WnZhWGVUVSIsImEiOiJoNkVKUlUxaWFBZ2JRa3NYaEprQ2ZLOGNCSlY5ZEZfTzV2OVFfa09uUGQ4IiwibiI6IlFNS2V1OU9URWdZVmNWb3Y5SWtGVGcifQ",
+        "parsed": null,
+        "by_b_of_a": "bad",
+        "by_a_of_b": "bad",
+        "by_b_of_other": "bad"
+      },
+      {
+        "name": "over 400 characters",
+        "text": "rcv1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "parsed": null,
+        "by_b_of_a": "bad",
+        "by_a_of_b": "bad",
+        "by_b_of_other": "bad"
+      },
+      {
+        "name": "not base64url",
+        "text": "rcv1.***",
+        "parsed": null,
+        "by_b_of_a": "bad",
+        "by_a_of_b": "bad",
+        "by_b_of_other": "bad"
+      }
+    ],
+    "texts": [
+      { "c": "ok", "text": "Verified" },
+      {
+        "c": "not_them",
+        "text": "That code belongs to someone else. Don't mark this contact as verified."
+      },
+      { "c": "not_me", "text": "That code was made for someone else." },
+      { "c": "bad", "text": "That isn't a verification code" }
+    ]
+  }
+}

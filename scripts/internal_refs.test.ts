@@ -177,9 +177,9 @@ const kinds = (file: string, lines: string[], i: number): Where[] => {
 const allowed = (file: string, line: string) =>
   ALLOWED.some(([f, phrase]) => f === file && line.includes(phrase))
 
-// Keys, signatures and digests in base64url: a run of 64 or more of its characters with upper
-// case, lower case and a digit in it. Its text is random, never prose.
-const BLOB = /[A-Za-z0-9_-]{64,}/g
+// Keys, signatures and digests in base64url: a run of 43 or more of its characters (32 bytes)
+// with upper case, lower case and a digit in it. Its text is random, never prose.
+const BLOB = /[A-Za-z0-9_-]{43,}/g
 const blobless = (line: string) =>
   line.replace(BLOB, run => (/[A-Z]/.test(run) && /[a-z]/.test(run) && /\d/.test(run) ? '' : run))
 

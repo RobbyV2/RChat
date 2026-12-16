@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { ed25519, ED25519_TORSION_SUBGROUP } from '@noble/curves/ed25519.js'
 import { bytesToNumberLE, numberToBytesLE } from '@noble/curves/utils.js'
 import { sha512 } from '@noble/hashes/sha2.js'
-import { chainVectors, vectorKey } from '../../../scripts/p2p_chain_vectors'
+import { chainVectors, vectorKey } from '../../../scripts/p2p_vectors/chain'
 import { deviceCertOk, signDeviceCert2, TAG_DEVICE } from '../p2p/acl/binding'
 import { b64u, bytesOf, canonical, canonicalBytes, concat, utf8 } from '../p2p/canonical'
 import { CARD_MAX, PREFIX } from '../p2p/card'
@@ -95,9 +95,7 @@ import { ServerWorld } from './p2p_server_world'
 // The key chain as real records. V is made with a recovery key (rkV, the epoch-0
 // primary p0, the creating device D1); a thief holds D1 and p0, never ik or rkV.
 
-const ASSET = fileURLToPath(
-  new URL('../../../../../assets/p2p_chain_vectors.json', import.meta.url)
-)
+const ASSET = fileURLToPath(new URL('../../../../../assets/p2p/chain.json', import.meta.url))
 
 const K = vectorKey
 const id = (name: string) => keyId(K(name).pk)
@@ -1140,7 +1138,7 @@ describe('P2P chain records', () => {
     )
   })
 
-  test('assets/p2p_chain_vectors.json is what the generator writes', () => {
+  test('assets/p2p/chain.json is what the generator writes', () => {
     const made = chainVectors()
     expect(JSON.parse(readFileSync(ASSET, 'utf8'))).toEqual(JSON.parse(JSON.stringify(made)))
     expect(made.cases.length).toBeGreaterThanOrEqual(30)

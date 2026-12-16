@@ -1,0 +1,87 @@
+{
+  "v": 1,
+  "names": 331,
+  "whole": 324,
+  "start_only": [
+    "acl.maskSwitch",
+    "acl.raceGrowth",
+    "acl.raceSteps",
+    "acl.s2Events",
+    "acl.s2Ids",
+    "automation.choices",
+    "automation.keywords",
+    "automation.opsPerHour",
+    "automation.perRoom",
+    "automation.pressMaxAgeMs",
+    "automation.questions",
+    "automation.regexes",
+    "automation.rules",
+    "automation.stableMs",
+    "automation.stepCapMs",
+    "automation.stepMs",
+    "cache.chunk",
+    "contacts.v1Checks",
+    "misc.chainChecks",
+    "misc.infoWaitMs"
+  ],
+  "fits": [
+    { "name": "session.pingMs", "value": { "is": 20000 }, "fit": 20000 },
+    { "name": "session.pingMs", "value": { "is": 1 }, "fit": 5000 },
+    { "name": "session.pingMs", "value": { "is": 1000000000000 }, "fit": 300000 },
+    { "name": "session.pingMs", "value": { "is": 20000.5 }, "fit": null },
+    { "name": "session.pingMs", "value": { "is": "20000" }, "fit": null },
+    { "name": "session.pingMs", "value": { "is": null }, "fit": null },
+    { "name": "session.pingMs", "value": { "nan": true }, "fit": null },
+    { "name": "session.nope", "value": { "is": 5 }, "fit": null },
+    { "name": "nope", "value": { "is": 5 }, "fit": null },
+    { "name": "__proto__", "value": { "is": 5 }, "fit": null },
+    { "name": "acl.raceGrowth", "value": { "is": 1.5 }, "fit": null },
+    { "name": "acl.raceGrowth", "value": { "is": 100 }, "fit": 4 },
+    { "name": "cache.chunk", "value": { "is": 4096 }, "fit": 2048 }
+  ],
+  "instances": [
+    { "name": "nothing", "values": {}, "changed": {} },
+    {
+      "name": "values in range",
+      "values": { "session.pingMs": 10000, "session.deadMs": 40000, "dag.heads": 20 },
+      "changed": { "session.pingMs": 10000, "session.deadMs": 40000, "dag.heads": 20 }
+    },
+    {
+      "name": "values out of range",
+      "values": { "session.strikes": 1, "session.frameBurst": 1000000000 },
+      "changed": { "session.strikes": 5, "session.frameBurst": 10000 }
+    },
+    {
+      "name": "a name the registry does not have",
+      "values": { "session.future": 3, "dag.heads": 30 },
+      "changed": { "dag.heads": 30 }
+    },
+    { "name": "a fraction where whole numbers go", "values": { "dag.heads": 20.5 }, "changed": {} },
+    {
+      "name": "a ping too long for the dead time",
+      "values": { "session.pingMs": 60000 },
+      "changed": {}
+    },
+    {
+      "name": "a ping at half the dead time",
+      "values": { "session.pingMs": 30000 },
+      "changed": { "session.pingMs": 30000 }
+    },
+    {
+      "name": "a ping and a dead time that fit",
+      "values": { "session.pingMs": 60000, "session.deadMs": 120000 },
+      "changed": { "session.pingMs": 60000, "session.deadMs": 120000 }
+    },
+    {
+      "name": "a typing relay too long for its expiry",
+      "values": { "gossip.typingRelayMs": 1000000000 },
+      "changed": {}
+    },
+    { "name": "a voice gap at its bound", "values": { "voice.gapMs": 1000000000 }, "changed": {} },
+    {
+      "name": "a presence refresh too long, beside a value that stays",
+      "values": { "gossip.presenceMs": 1000000000, "dag.heads": 40 },
+      "changed": { "dag.heads": 40 }
+    }
+  ]
+}

@@ -1,0 +1,666 @@
+{
+  "v": 1,
+  "sizes": {
+    "header": 5,
+    "frame_max": 16384,
+    "chunk_data": 16363,
+    "message_max": 1048576,
+    "wire_max": 16398,
+    "handshake_max": 49152,
+    "handshake_wire_max": 49157,
+    "caps_max": 16
+  },
+  "types": [
+    { "type": 1, "known": true },
+    { "type": 2, "known": true },
+    { "type": 3, "known": true },
+    { "type": 16, "known": true },
+    { "type": 32, "known": true },
+    { "type": 33, "known": true },
+    { "type": 0, "known": false },
+    { "type": 4, "known": false },
+    { "type": 15, "known": false },
+    { "type": 17, "known": false },
+    { "type": 34, "known": false },
+    { "type": 99, "known": false },
+    { "type": 255, "known": false }
+  ],
+  "frames": [
+    {
+      "name": "a data frame",
+      "len": 45,
+      "head": "1000000028",
+      "digest": "3YpDRxQkX5YoedRuBDivyLlHu-73trOCnXv5pCqPQyM",
+      "raw": "EAAAACiCve_QFG22VrAbxvhPNQUxNEKMdagnvesbHMEmZdlcUCzyx8KEB6H_",
+      "error": null,
+      "type": 16,
+      "payload_len": 40
+    },
+    {
+      "name": "an empty payload",
+      "len": 5,
+      "head": "0100000000",
+      "digest": "lXuIsScw5kbg8z02GLd9-leegjHjxZxxBL5xZWEcgCc",
+      "raw": "AQAAAAA",
+      "error": null,
+      "type": 1,
+      "payload_len": 0
+    },
+    {
+      "name": "a type this version does not know",
+      "len": 17,
+      "head": "630000000c",
+      "digest": "vBinH9BiDsCBuPGqlloi0yZdW5NJwziqvgfx7Jsll7A",
+      "raw": "YwAAAAwAAAAAAAAAAAAAAAA",
+      "error": null,
+      "type": 99,
+      "payload_len": 12
+    },
+    {
+      "name": "type 0",
+      "len": 8,
+      "head": "0000000003",
+      "digest": "muTJ0IZMMABayskfIQFfOeNWkaBW1gagl8jPg4AnWhc",
+      "raw": "AAAAAAMAAAA",
+      "error": null,
+      "type": 0,
+      "payload_len": 3
+    },
+    {
+      "name": "shorter than a header",
+      "len": 4,
+      "head": "10000000",
+      "digest": "CXMo6MlX3iQoKDlU9qHuj_etfe8S4QCmABeEB_XezyQ",
+      "raw": "EAAAAA",
+      "error": "short frame",
+      "type": null,
+      "payload_len": null
+    },
+    {
+      "name": "a length that is too long",
+      "len": 15,
+      "head": "100000000b",
+      "digest": "YtvSBXxNWivhoV2TjBiMhbTOgknuUTqEc5I94u9gY6s",
+      "raw": "EAAAAAsAAAAAAAAAAAAA",
+      "error": "bad frame length",
+      "type": null,
+      "payload_len": null
+    },
+    {
+      "name": "a length that is too short",
+      "len": 15,
+      "head": "1000000009",
+      "digest": "ECGzA7E1ZrlTRnpb9DxtEzV0dsPYqNac7U8UvfYlhRY",
+      "raw": "EAAAAAkAAAAAAAAAAAAA",
+      "error": "bad frame length",
+      "type": null,
+      "payload_len": null
+    },
+    {
+      "name": "the largest data frame",
+      "len": 16398,
+      "head": "1000004009",
+      "digest": "uk_DvxezJv-HcgJqFCm32H9Wxkxz_bUVNdGHGlhZFRQ",
+      "raw": null,
+      "error": null,
+      "type": 16,
+      "payload_len": 16393
+    },
+    {
+      "name": "one byte past the largest data frame",
+      "len": 16399,
+      "head": "100000400a",
+      "digest": "gMQMlR4uHtS86_feeGKVc49Z6G_dSudOknCXygxN0cY",
+      "raw": null,
+      "error": "frame too large",
+      "type": null,
+      "payload_len": null
+    },
+    {
+      "name": "the largest handshake frame",
+      "len": 49157,
+      "head": "020000c000",
+      "digest": "jOPezNHv8FSF3_tmZrGCRud4NH8HgzihfSRN4EUytto",
+      "raw": null,
+      "error": null,
+      "type": 2,
+      "payload_len": 49152
+    },
+    {
+      "name": "one byte past the largest handshake frame",
+      "len": 49158,
+      "head": "020000c001",
+      "digest": "BF-EdzZf-k4GzV5ojYGEqEw03duIdxCgGX2ZcCcpybM",
+      "raw": null,
+      "error": "frame too large",
+      "type": null,
+      "payload_len": null
+    },
+    {
+      "name": "a bulk frame over the data limit",
+      "len": 16399,
+      "head": "200000400a",
+      "digest": "30ADBwq71btHGhRq4RcsfchEUG3CvKv4g89e1nqU4F8",
+      "raw": null,
+      "error": "frame too large",
+      "type": null,
+      "payload_len": null
+    },
+    {
+      "name": "an unknown type over the data limit",
+      "len": 16399,
+      "head": "630000400a",
+      "digest": "lB20Azvuq-FMwdNrB-otZxqi_ASqGCB7pb5rKksxiZQ",
+      "raw": null,
+      "error": "frame too large",
+      "type": null,
+      "payload_len": null
+    }
+  ],
+  "gcm": [
+    {
+      "key": "CIZ-auY42eKN_u6ks_JHT-k7hmNtOhzPMJccI4ZFBVs",
+      "counter": 0,
+      "nonce": "000000000000000000000000",
+      "pt": "",
+      "ct": "R33BA8Phf9Dj6a5FD_kDVA",
+      "data": "AAAAAAAAAAAAR33BA8Phf9Dj6a5FD_kDVA",
+      "opened": "",
+      "tampered": true,
+      "other_counter": true
+    },
+    {
+      "key": "CIZ-auY42eKN_u6ks_JHT-k7hmNtOhzPMJccI4ZFBVs",
+      "counter": 0,
+      "nonce": "000000000000000000000000",
+      "pt": "VQ",
+      "ct": "Qi7ykFpvTnBm-AGq_xoXU24",
+      "data": "AAAAAAAAAAAAQi7ykFpvTnBm-AGq_xoXU24",
+      "opened": "VQ",
+      "tampered": true,
+      "other_counter": true
+    },
+    {
+      "key": "CIZ-auY42eKN_u6ks_JHT-k7hmNtOhzPMJccI4ZFBVs",
+      "counter": 1,
+      "nonce": "000000000000000000000001",
+      "pt": "d6ok62W1xd41yHFp0bhYCA",
+      "ct": "JdHvKbNIs2VA6a1IEHAGCRXQIwGZkodY8ajvtccn9s8",
+      "data": "AQAAAAAAAAABJdHvKbNIs2VA6a1IEHAGCRXQIwGZkodY8ajvtccn9s8",
+      "opened": "d6ok62W1xd41yHFp0bhYCA",
+      "tampered": true,
+      "other_counter": true
+    },
+    {
+      "key": "CIZ-auY42eKN_u6ks_JHT-k7hmNtOhzPMJccI4ZFBVs",
+      "counter": 255,
+      "nonce": "0000000000000000000000ff",
+      "pt": "sFlDDWRIe-mtJ0sMRXDx6QY",
+      "ct": "uoyfydadqMPOlV750Em0ltI4UrmpyxODlT9_soxUjBaK",
+      "data": "AwAAAAAAAAD_uoyfydadqMPOlV750Em0ltI4UrmpyxODlT9_soxUjBaK",
+      "opened": "sFlDDWRIe-mtJ0sMRXDx6QY",
+      "tampered": true,
+      "other_counter": true
+    },
+    {
+      "key": "CIZ-auY42eKN_u6ks_JHT-k7hmNtOhzPMJccI4ZFBVs",
+      "counter": 4294967296,
+      "nonce": "000000000000000100000000",
+      "pt": "fJRyGNb7_oIoQpuN55SQq_CwnxELcRrXG-Q8xDP15cGaBQANdDnVHAhloGZUPFBFiaTiUAf_VU1xhcqs-ITBtFQSyjus-r_0fYW55qHJUMwUm2X7v_-tWMZfKe4wjMa3maaijA",
+      "ct": "AP0vRi24MQbDoiGIuwqDLLGsRSGRNkMxKAOdJTYl0VgLPkMSL_z1PlJrkJC4H-OfEAcbXFlebG6vq2m_ftC403dB2dAwQAdv0IlFbKnOX-vFGY5fR6y3FbpSrSoGj9TNosT1f_jvm3dlvKi-W12Ll97NRhw",
+      "data": "AAAAAAEAAAAAAP0vRi24MQbDoiGIuwqDLLGsRSGRNkMxKAOdJTYl0VgLPkMSL_z1PlJrkJC4H-OfEAcbXFlebG6vq2m_ftC403dB2dAwQAdv0IlFbKnOX-vFGY5fR6y3FbpSrSoGj9TNosT1f_jvm3dlvKi-W12Ll97NRhw",
+      "opened": "fJRyGNb7_oIoQpuN55SQq_CwnxELcRrXG-Q8xDP15cGaBQANdDnVHAhloGZUPFBFiaTiUAf_VU1xhcqs-ITBtFQSyjus-r_0fYW55qHJUMwUm2X7v_-tWMZfKe4wjMa3maaijA",
+      "tampered": true,
+      "other_counter": true
+    },
+    {
+      "key": "CIZ-auY42eKN_u6ks_JHT-k7hmNtOhzPMJccI4ZFBVs",
+      "counter": 9007199254740990,
+      "nonce": "00000000001ffffffffffffe",
+      "pt": "Yzr0hCg",
+      "ct": "vDh2dgMbW_bLM5o-hjIpnane0Ppg",
+      "data": "AgAf_______-vDh2dgMbW_bLM5o-hjIpnane0Ppg",
+      "opened": "Yzr0hCg",
+      "tampered": true,
+      "other_counter": true
+    }
+  ],
+  "data": [
+    {
+      "name": "epoch 0, counter 0",
+      "raw": "00000000000000000000000000000000000000000000000000",
+      "error": null,
+      "epoch": 0,
+      "counter": 0,
+      "ct_len": 16
+    },
+    {
+      "name": "epoch 255",
+      "raw": "ff000000000000004d1dba057414de80bd2eb8a8efbd5fbab3666894b6bd75ed589d19e260a085",
+      "error": null,
+      "epoch": 255,
+      "counter": 77,
+      "ct_len": 30
+    },
+    {
+      "name": "epoch 256 wraps",
+      "raw": "00000000000000000100000000000000000000000000000000",
+      "error": null,
+      "epoch": 0,
+      "counter": 1,
+      "ct_len": 16
+    },
+    {
+      "name": "the largest counter",
+      "raw": "01001fffffffffffff00000000000000000000000000000000",
+      "error": null,
+      "epoch": 1,
+      "counter": 9007199254740991,
+      "ct_len": 16
+    },
+    {
+      "name": "a counter past the largest",
+      "raw": "01002000000000000000000000000000000000000000000000",
+      "error": "counter out of range",
+      "epoch": null,
+      "counter": null,
+      "ct_len": null
+    },
+    {
+      "name": "a counter of all ones",
+      "raw": "01ffffffffffffffff00000000000000000000000000000000",
+      "error": "counter out of range",
+      "epoch": null,
+      "counter": null,
+      "ct_len": null
+    },
+    {
+      "name": "shorter than a tag",
+      "raw": "010000000000000000000000000000000000000000000000",
+      "error": "short data frame",
+      "epoch": null,
+      "counter": null,
+      "ct_len": null
+    },
+    {
+      "name": "empty",
+      "raw": "",
+      "error": "short data frame",
+      "epoch": null,
+      "counter": null,
+      "ct_len": null
+    }
+  ],
+  "chunks": [
+    {
+      "len": 0,
+      "seed": 0,
+      "digest": "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+      "count": 1,
+      "heads": ["0000000001"],
+      "last_head": "0000000001",
+      "last_len": 5,
+      "parts_digest": "FfLxpDOfXyoxO5UBXK2BJNBUoXGsLzHPUp3afPtqOLQ",
+      "whole": true
+    },
+    {
+      "len": 1,
+      "seed": 1,
+      "digest": "335w5QIVRPSDS77mSp43if68S-gUcN9inK1t2wMyClw",
+      "count": 1,
+      "heads": ["0000000001"],
+      "last_head": "0000000001",
+      "last_len": 6,
+      "parts_digest": "AGgcVEQ3SJYSrPztem4luLxWBTvfdTl6WZTHP-vehqk",
+      "whole": true
+    },
+    {
+      "len": 16362,
+      "seed": 16362,
+      "digest": "5KyZpu4xMweJ695cAbw3FYAnNPb1mGjKnoMLYSGfggw",
+      "count": 1,
+      "heads": ["0000000001"],
+      "last_head": "0000000001",
+      "last_len": 16367,
+      "parts_digest": "vDfFmo8CP_qiSBOSdbC_Yjq3sYVrsihzUGelsbPV6II",
+      "whole": true
+    },
+    {
+      "len": 16363,
+      "seed": 16363,
+      "digest": "PpE2oAvvdccKpPsprm-PbuKj_U_3unqPkwezaNEvCQQ",
+      "count": 1,
+      "heads": ["0000000001"],
+      "last_head": "0000000001",
+      "last_len": 16368,
+      "parts_digest": "LTgYBdmLPY956hKG0vY68N2ZOvT0b0PajJ-8ZVn8BP0",
+      "whole": true
+    },
+    {
+      "len": 16364,
+      "seed": 16364,
+      "digest": "BvMUTzKHNXeKYyuzgaUycbN4XnyhsQqZXceSv5bueFE",
+      "count": 2,
+      "heads": ["0000000000", "0000000101"],
+      "last_head": "0000000101",
+      "last_len": 6,
+      "parts_digest": "NXZXmu3TT-lkY7LuNE9kP6OTH6trdGNcKu1JPIXNWuE",
+      "whole": true
+    },
+    {
+      "len": 49089,
+      "seed": 49089,
+      "digest": "HWixNe6D5maje4bhs6WSl91qMQG6ETrZsCfB8XQUDWc",
+      "count": 3,
+      "heads": ["0000000000", "0000000100", "0000000201"],
+      "last_head": "0000000201",
+      "last_len": 16368,
+      "parts_digest": "eyZs2YoNvBQC0E4064iUWqYqn1fqW5hO9HCM-HX4Znw",
+      "whole": true
+    },
+    {
+      "len": 100000,
+      "seed": 100000,
+      "digest": "ufswPdDQyswhG3P2mQmXThTFNfS-9cdlMhE4B6b5HZk",
+      "count": 7,
+      "heads": [
+        "0000000000",
+        "0000000100",
+        "0000000200",
+        "0000000300",
+        "0000000400",
+        "0000000500",
+        "0000000601"
+      ],
+      "last_head": "0000000601",
+      "last_len": 1827,
+      "parts_digest": "YQjDh7uOibzwe9Czy54aVBsM73dwJcXDUNg18DlGewE",
+      "whole": true
+    },
+    {
+      "len": 1048576,
+      "seed": 1048576,
+      "digest": "LGwaVGc2nwxmanYUuzS7SLq_Ls62OoxpkBoxpq64iVk",
+      "count": 65,
+      "heads": null,
+      "last_head": "0000004001",
+      "last_len": 1349,
+      "parts_digest": "LrfExZXSgT26vIdmhACab9twgQ9rCamiCWijf3xn_HY",
+      "whole": true
+    }
+  ],
+  "reassembly": [
+    {
+      "name": "one chunk",
+      "parts": ["0000000001aabb"],
+      "max": null,
+      "out": ["aabb"],
+      "error": null
+    },
+    {
+      "name": "two chunks",
+      "parts": ["0000000000aa", "0000000101bb"],
+      "max": null,
+      "out": [null, "aabb"],
+      "error": null
+    },
+    {
+      "name": "a chunk that skips",
+      "parts": ["0000000000aa", "0000000201bb"],
+      "max": null,
+      "out": [null],
+      "error": "chunk out of order"
+    },
+    {
+      "name": "a first chunk that is not 0",
+      "parts": ["0000000101aa"],
+      "max": null,
+      "out": [],
+      "error": "chunk out of order"
+    },
+    {
+      "name": "a flag that is neither 0 nor 1",
+      "parts": ["0000000002aa"],
+      "max": null,
+      "out": [],
+      "error": "bad chunk flag"
+    },
+    {
+      "name": "shorter than a chunk header",
+      "parts": ["00000000"],
+      "max": null,
+      "out": [],
+      "error": "short chunk"
+    },
+    {
+      "name": "an empty last chunk",
+      "parts": ["0000000000aa", "0000000101"],
+      "max": null,
+      "out": [null, "aa"],
+      "error": null
+    },
+    {
+      "name": "an empty message",
+      "parts": ["0000000001"],
+      "max": null,
+      "out": [""],
+      "error": null
+    },
+    {
+      "name": "past the largest message",
+      "parts": ["0000000000aabbcc", "0000000101dd"],
+      "max": 3,
+      "out": [null],
+      "error": "message too large"
+    },
+    {
+      "name": "at the largest message",
+      "parts": ["0000000000aabb", "0000000101dd"],
+      "max": 3,
+      "out": [null, "aabbdd"],
+      "error": null
+    },
+    {
+      "name": "a second message after the first",
+      "parts": ["0000000001aa", "0000000001bb"],
+      "max": null,
+      "out": ["aa", "bb"],
+      "error": null
+    }
+  ],
+  "messages": [
+    { "msg": { "t": "ping" }, "text": "{\"t\":\"ping\"}", "bytes": "7b2274223a2270696e67227d" },
+    {
+      "msg": { "t": "note", "n": 1, "text": "hello" },
+      "text": "{\"t\":\"note\",\"n\":1,\"text\":\"hello\"}",
+      "bytes": "7b2274223a226e6f7465222c226e223a312c2274657874223a2268656c6c6f227d"
+    },
+    {
+      "msg": {
+        "t": "note",
+        "text": "quote \" backslash \\ slash / tab \t newline \n nul \u0000 bell \u0007 del "
+      },
+      "text": "{\"t\":\"note\",\"text\":\"quote \\\" backslash \\\\ slash / tab \\t newline \\n nul \\u0000 bell \\u0007 del \"}",
+      "bytes": "7b2274223a226e6f7465222c2274657874223a2271756f7465205c22206261636b736c617368205c5c20736c617368202f20746162205c74206e65776c696e65205c6e206e756c205c75303030302062656c6c205c75303030372064656c207f227d"
+    },
+    {
+      "msg": { "t": "note", "text": "é é 😀     ﻿ \ud800 lone" },
+      "text": "{\"t\":\"note\",\"text\":\"é é 😀     ﻿ \\ud800 lone\"}",
+      "bytes": "7b2274223a226e6f7465222c2274657874223a22c3a92065cc8120f09f988020e280a820e280a920efbbbf205c7564383030206c6f6e65227d"
+    },
+    {
+      "msg": {
+        "t": "note",
+        "n": 0,
+        "big": 9007199254740991,
+        "neg": -42,
+        "list": [1, [2, {}], null, true, false]
+      },
+      "text": "{\"t\":\"note\",\"n\":0,\"big\":9007199254740991,\"neg\":-42,\"list\":[1,[2,{}],null,true,false]}",
+      "bytes": "7b2274223a226e6f7465222c226e223a302c22626967223a393030373139393235343734303939312c226e6567223a2d34322c226c697374223a5b312c5b322c7b7d5d2c6e756c6c2c747275652c66616c73655d7d"
+    },
+    {
+      "msg": { "t": "note", "nested": { "z": 1, "a": { "y": 2, "b": 3 } }, "last": "" },
+      "text": "{\"t\":\"note\",\"nested\":{\"z\":1,\"a\":{\"y\":2,\"b\":3}},\"last\":\"\"}",
+      "bytes": "7b2274223a226e6f7465222c226e6573746564223a7b227a223a312c2261223a7b2279223a322c2262223a337d7d2c226c617374223a22227d"
+    },
+    {
+      "msg": { "t": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
+      "text": "{\"t\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+      "bytes": "7b2274223a227878787878787878787878787878787878787878787878787878787878787878227d"
+    }
+  ],
+  "texts": [
+    {
+      "text": "{\"t\":\"ping\"}",
+      "bytes": "7b2274223a2270696e67227d",
+      "error": null,
+      "msg": { "t": "ping" }
+    },
+    {
+      "text": " { \"t\" : \"ping\" , \"extra\" : [1, 2.5, 1e3] } ",
+      "bytes": "207b20227422203a202270696e6722202c2022657874726122203a205b312c20322e352c203165335d207d20",
+      "error": null,
+      "msg": { "t": "ping", "extra": [1, 2.5, 1000] }
+    },
+    {
+      "text": "{\"t\":\"ping\",\"t\":\"pong\"}",
+      "bytes": "7b2274223a2270696e67222c2274223a22706f6e67227d",
+      "error": null,
+      "msg": { "t": "pong" }
+    },
+    { "text": "{\"t\":\"\"}", "bytes": "7b2274223a22227d", "error": null, "msg": { "t": "" } },
+    {
+      "text": "{\"t\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+      "bytes": "7b2274223a22787878787878787878787878787878787878787878787878787878787878787878227d",
+      "error": "message has no type",
+      "msg": null
+    },
+    { "text": "{\"t\":7}", "bytes": "7b2274223a377d", "error": "message has no type", "msg": null },
+    {
+      "text": "{\"type\":\"ping\"}",
+      "bytes": "7b2274797065223a2270696e67227d",
+      "error": "message has no type",
+      "msg": null
+    },
+    {
+      "text": "[\"t\",\"ping\"]",
+      "bytes": "5b2274222c2270696e67225d",
+      "error": "message has no type",
+      "msg": null
+    },
+    { "text": "null", "bytes": "6e756c6c", "error": "message has no type", "msg": null },
+    { "text": "\"ping\"", "bytes": "2270696e6722", "error": "message has no type", "msg": null },
+    {
+      "text": "{\"t\":\"ping\"",
+      "bytes": "7b2274223a2270696e6722",
+      "error": "message is not JSON",
+      "msg": null
+    },
+    { "text": "", "bytes": "", "error": "message is not JSON", "msg": null },
+    {
+      "text": "{\"t\":\"a\\ud800b\"}",
+      "bytes": "7b2274223a22615c756438303062227d",
+      "error": null,
+      "msg": { "t": "a\ud800b" }
+    },
+    { "text": null, "bytes": "ff7b7d", "error": "message is not JSON", "msg": null },
+    {
+      "text": null,
+      "bytes": "efbbbf7b2274223a2270696e67227d",
+      "error": null,
+      "msg": { "t": "ping" }
+    }
+  ],
+  "caps": [
+    { "x": { "absent": true }, "caps": [] },
+    { "x": { "value": [] }, "caps": [] },
+    { "x": { "value": ["pd", "ps"] }, "caps": ["pd", "ps"] },
+    {
+      "x": {
+        "value": [
+          "c0",
+          "c1",
+          "c2",
+          "c3",
+          "c4",
+          "c5",
+          "c6",
+          "c7",
+          "c8",
+          "c9",
+          "c10",
+          "c11",
+          "c12",
+          "c13",
+          "c14",
+          "c15",
+          "c16"
+        ]
+      },
+      "caps": [
+        "c0",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "c6",
+        "c7",
+        "c8",
+        "c9",
+        "c10",
+        "c11",
+        "c12",
+        "c13",
+        "c14",
+        "c15"
+      ]
+    },
+    {
+      "x": {
+        "value": [
+          "c0",
+          "c1",
+          "c2",
+          "c3",
+          "c4",
+          "c5",
+          "c6",
+          "c7",
+          "c8",
+          "c9",
+          "c10",
+          "c11",
+          "c12",
+          "c13",
+          "c14",
+          "c15",
+          7
+        ]
+      },
+      "caps": [
+        "c0",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "c6",
+        "c7",
+        "c8",
+        "c9",
+        "c10",
+        "c11",
+        "c12",
+        "c13",
+        "c14",
+        "c15"
+      ]
+    },
+    { "x": { "value": ["pd", 7] }, "caps": null },
+    { "x": { "value": "pd" }, "caps": null },
+    { "x": { "value": null }, "caps": null },
+    { "x": { "value": { "0": "pd" } }, "caps": null }
+  ]
+}

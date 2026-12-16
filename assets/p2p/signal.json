@@ -1,0 +1,654 @@
+{
+  "v": 1,
+  "ops": ["ring", "accept", "decline", "end", "busy", "taken"],
+  "sdp_max": 100000,
+  "candidate_max": 2048,
+  "payloads": [
+    {
+      "name": "an offer",
+      "x": { "description": { "type": "offer", "sdp": "v=0\r\n" } },
+      "big": null,
+      "read": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+    },
+    {
+      "name": "an answer without sdp",
+      "x": { "description": { "type": "answer" } },
+      "big": null,
+      "read": { "description": { "type": "answer" } }
+    },
+    {
+      "name": "a description with an unknown field",
+      "x": { "description": { "type": "offer", "sdp": "x", "later": 1 } },
+      "big": null,
+      "read": { "description": { "type": "offer", "sdp": "x" } }
+    },
+    {
+      "name": "a description of an unknown type",
+      "x": { "description": { "type": "counter", "sdp": "x" } },
+      "big": null,
+      "read": null
+    },
+    { "name": "sdp at its limit", "x": null, "big": 100041, "read": "taken" },
+    { "name": "sdp past its limit", "x": null, "big": 100042, "read": null },
+    {
+      "name": "a candidate",
+      "x": {
+        "candidate": {
+          "candidate": "candidate:1 1 udp 1 192.0.2.1 9 typ host",
+          "sdpMid": "0",
+          "sdpMLineIndex": 0,
+          "usernameFragment": "abcd"
+        }
+      },
+      "big": null,
+      "read": {
+        "candidate": {
+          "candidate": "candidate:1 1 udp 1 192.0.2.1 9 typ host",
+          "sdpMid": "0",
+          "sdpMLineIndex": 0,
+          "usernameFragment": "abcd"
+        }
+      }
+    },
+    {
+      "name": "a candidate with nulls",
+      "x": {
+        "candidate": {
+          "candidate": "",
+          "sdpMid": null,
+          "sdpMLineIndex": null,
+          "usernameFragment": null
+        }
+      },
+      "big": null,
+      "read": {
+        "candidate": {
+          "candidate": "",
+          "sdpMid": null,
+          "sdpMLineIndex": null,
+          "usernameFragment": null
+        }
+      }
+    },
+    { "name": "a candidate past its limit", "x": null, "big": 2079, "read": null },
+    {
+      "name": "a candidate line index of 64",
+      "x": { "candidate": { "candidate": "c", "sdpMLineIndex": 64 } },
+      "big": null,
+      "read": null
+    },
+    {
+      "name": "a candidate with an unknown field",
+      "x": { "candidate": { "candidate": "c", "foundation": "x" } },
+      "big": null,
+      "read": { "candidate": { "candidate": "c" } }
+    },
+    {
+      "name": "flags",
+      "x": { "muted": true, "cam": false, "screen": true, "restart": false },
+      "big": null,
+      "read": { "muted": true, "cam": false, "screen": true, "restart": false }
+    },
+    { "name": "a flag that is no boolean", "x": { "muted": 1 }, "big": null, "read": null },
+    {
+      "name": "session ids",
+      "x": { "sid": "abc123", "rsid": "00000000000000000000000000000000" },
+      "big": null,
+      "read": { "sid": "abc123", "rsid": "00000000000000000000000000000000" }
+    },
+    { "name": "a session id in upper case", "x": { "sid": "ABC" }, "big": null, "read": null },
+    {
+      "name": "a session id of 33 characters",
+      "x": { "sid": "000000000000000000000000000000000" },
+      "big": null,
+      "read": null
+    },
+    {
+      "name": "a frame key",
+      "x": { "fk": { "id": 3, "k": "erTJkW0LP6IPUl5jY8QAwDMV_WXmpI5ylNZ9ujF268k" } },
+      "big": null,
+      "read": { "fk": { "id": 3, "k": "erTJkW0LP6IPUl5jY8QAwDMV_WXmpI5ylNZ9ujF268k" } }
+    },
+    {
+      "name": "a frame key with an unknown field",
+      "x": { "fk": { "id": 3, "k": "erTJkW0LP6IPUl5jY8QAwDMV_WXmpI5ylNZ9ujF268k", "alg": "x" } },
+      "big": null,
+      "read": { "fk": { "id": 3, "k": "erTJkW0LP6IPUl5jY8QAwDMV_WXmpI5ylNZ9ujF268k" } }
+    },
+    {
+      "name": "a frame key of 31 bytes",
+      "x": { "fk": { "id": 3, "k": "erTJkW0LP6IPUl5jY8QAwDMV_WXmpI5ylNZ9ujF26w" } },
+      "big": null,
+      "read": null
+    },
+    {
+      "name": "a frame key with a negative id",
+      "x": { "fk": { "id": -1, "k": "erTJkW0LP6IPUl5jY8QAwDMV_WXmpI5ylNZ9ujF268k" } },
+      "big": null,
+      "read": null
+    },
+    {
+      "name": "a field this version does not know",
+      "x": { "description": { "type": "offer", "sdp": "v=0\r\n" }, "later": { "x": 1 } },
+      "big": null,
+      "read": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+    },
+    { "name": "empty", "x": {}, "big": null, "read": {} },
+    { "name": "not an object", "x": "offer", "big": null, "read": null },
+    { "name": "null", "x": null, "big": null, "read": null },
+    { "name": "an array", "x": [], "big": null, "read": null }
+  ],
+  "rtc": [
+    {
+      "name": "an offer",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+      },
+      "read": {
+        "v": {
+          "t": "rtc",
+          "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+          "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+          "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+        }
+      }
+    },
+    {
+      "name": "a candidate",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": {
+          "candidate": {
+            "candidate": "candidate:1 1 udp 1 192.0.2.1 9 typ host",
+            "sdpMid": "0",
+            "sdpMLineIndex": 0,
+            "usernameFragment": "abcd"
+          }
+        }
+      },
+      "read": {
+        "v": {
+          "t": "rtc",
+          "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+          "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+          "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "payload": {
+            "candidate": {
+              "candidate": "candidate:1 1 udp 1 192.0.2.1 9 typ host",
+              "sdpMid": "0",
+              "sdpMLineIndex": 0,
+              "usernameFragment": "abcd"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a field this version does not know",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } },
+        "later": 1
+      },
+      "read": {
+        "v": {
+          "t": "rtc",
+          "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+          "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+          "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+        }
+      }
+    },
+    {
+      "name": "a field this version does not know in the target",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M", "hosted": 1 },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+      },
+      "read": {
+        "v": {
+          "t": "rtc",
+          "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+          "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+          "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+        }
+      }
+    },
+    {
+      "name": "a payload field this version does not know",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" }, "later": 1 }
+      },
+      "read": {
+        "v": {
+          "t": "rtc",
+          "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+          "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+          "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+        }
+      }
+    },
+    {
+      "name": "a recipient that is no key",
+      "x": {
+        "t": "rtc",
+        "to": "bob",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+      },
+      "read": { "strike": { "kind": "malformed", "what": "to" } }
+    },
+    {
+      "name": "a room that is no id",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "x" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+      },
+      "read": { "strike": { "kind": "malformed", "what": "target" } }
+    },
+    {
+      "name": "a target without a room",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": {},
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+      },
+      "read": { "strike": { "kind": "malformed", "what": "target" } }
+    },
+    {
+      "name": "a call id of the wrong length",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+      },
+      "read": { "strike": { "kind": "malformed", "what": "call" } }
+    },
+    {
+      "name": "a malformed payload",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": 7 } }
+      },
+      "read": { "strike": { "kind": "malformed", "what": "payload" } }
+    },
+    {
+      "name": "without a payload",
+      "x": {
+        "t": "rtc",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ"
+      },
+      "read": { "strike": { "kind": "malformed", "what": "payload" } }
+    },
+    {
+      "name": "another type",
+      "x": {
+        "t": "rtc2",
+        "to": "u7GRFq5HTcgQPwniqke6wXxfBlFHxHHuuX2vZvaXeTU",
+        "target": { "p2pRoom": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M" },
+        "call": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "payload": { "description": { "type": "offer", "sdp": "v=0\r\n" } }
+      },
+      "read": { "strike": { "kind": "malformed", "what": "t" } }
+    },
+    {
+      "name": "not an object",
+      "x": "rtc",
+      "read": { "strike": { "kind": "malformed", "what": "rtc" } }
+    }
+  ],
+  "call": [
+    {
+      "name": "ring",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "video": false
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "video": false,
+          "op": "ring"
+        }
+      }
+    },
+    {
+      "name": "accept",
+      "x": {
+        "t": "call",
+        "op": "accept",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "op": "accept"
+        }
+      }
+    },
+    {
+      "name": "decline",
+      "x": {
+        "t": "call",
+        "op": "decline",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "op": "decline"
+        }
+      }
+    },
+    {
+      "name": "end",
+      "x": {
+        "t": "call",
+        "op": "end",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "op": "end"
+        }
+      }
+    },
+    {
+      "name": "busy",
+      "x": {
+        "t": "call",
+        "op": "busy",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "op": "busy"
+        }
+      }
+    },
+    {
+      "name": "taken",
+      "x": {
+        "t": "call",
+        "op": "taken",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "op": "taken"
+        }
+      }
+    },
+    {
+      "name": "a ring with relays",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "video": true,
+        "relays": ["turn.example.org", "relay.example.net"]
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "video": true,
+          "relays": ["turn.example.org", "relay.example.net"],
+          "op": "ring"
+        }
+      }
+    },
+    {
+      "name": "an accept with relays",
+      "x": {
+        "t": "call",
+        "op": "accept",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "relays": ["turn.example.org"]
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "relays": ["turn.example.org"],
+          "op": "accept"
+        }
+      }
+    },
+    {
+      "name": "a ring with relays that are null",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "video": true,
+        "relays": null
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "video": true,
+          "relays": [],
+          "op": "ring"
+        }
+      }
+    },
+    {
+      "name": "a ring with a relay that is no host",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "video": true,
+        "relays": ["not a host"]
+      },
+      "read": { "strike": { "kind": "malformed", "what": "relays" } }
+    },
+    {
+      "name": "a ring with relays that are no list",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "video": true,
+        "relays": "turn.example.org"
+      },
+      "read": { "strike": { "kind": "malformed", "what": "relays" } }
+    },
+    {
+      "name": "a ring without video",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": { "strike": { "kind": "malformed", "what": "video" } }
+    },
+    {
+      "name": "a ring with video as a number",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "video": 1
+      },
+      "read": { "strike": { "kind": "malformed", "what": "video" } }
+    },
+    {
+      "name": "a decline with relays that would be malformed in a ring",
+      "x": {
+        "t": "call",
+        "op": "decline",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "relays": 7
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "op": "decline"
+        }
+      }
+    },
+    {
+      "name": "an op this version does not know",
+      "x": {
+        "t": "call",
+        "op": "hold",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": { "unknown": true }
+    },
+    {
+      "name": "an op this version does not know with a malformed id",
+      "x": {
+        "t": "call",
+        "op": "hold",
+        "id": "x",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": { "strike": { "kind": "malformed", "what": "id" } }
+    },
+    {
+      "name": "an op that is no text",
+      "x": {
+        "t": "call",
+        "op": 7,
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": { "strike": { "kind": "malformed", "what": "op" } }
+    },
+    {
+      "name": "an op of 33 characters",
+      "x": {
+        "t": "call",
+        "op": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": { "strike": { "kind": "malformed", "what": "op" } }
+    },
+    {
+      "name": "without an op",
+      "x": {
+        "t": "call",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M"
+      },
+      "read": { "strike": { "kind": "malformed", "what": "op" } }
+    },
+    {
+      "name": "a field this version does not know",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "video": true,
+        "later": [1]
+      },
+      "read": {
+        "v": {
+          "t": "call",
+          "id": "q-fQ1J3XuJ2lKlnF6TrPFQ",
+          "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+          "video": true,
+          "op": "ring"
+        }
+      }
+    },
+    {
+      "name": "a call id that is no id",
+      "x": {
+        "t": "call",
+        "op": "ring",
+        "id": "x",
+        "room": "0EQEyUYN3lgtKOE1Xgnl0NTd9V9UZWXzwrA7rnRzI5M",
+        "video": true
+      },
+      "read": { "strike": { "kind": "malformed", "what": "id" } }
+    },
+    {
+      "name": "a room that is no id",
+      "x": { "t": "call", "op": "ring", "id": "q-fQ1J3XuJ2lKlnF6TrPFQ", "room": 5, "video": true },
+      "read": { "strike": { "kind": "malformed", "what": "room" } }
+    },
+    {
+      "name": "not an object",
+      "x": ["call"],
+      "read": { "strike": { "kind": "malformed", "what": "call" } }
+    }
+  ]
+}

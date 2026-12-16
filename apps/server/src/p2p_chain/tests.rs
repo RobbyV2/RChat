@@ -206,10 +206,10 @@ struct Vectors {
     bind2: Vec<BindCase>,
 }
 
-const VECTORS: &str = include_str!("../../../../assets/p2p_chain_vectors.json");
+const VECTORS: &str = include_str!("../../../../assets/p2p/chain.json");
 
-// assets/p2p_chain_vectors.json is written by the client's p2p/chain.ts
-// (apps/web/scripts/p2p_chain_vectors.ts): both readings of a chain agree on every case.
+// assets/p2p/chain.json is written by the client's p2p/chain.ts
+// (apps/web/scripts/p2p_vectors.ts): both readings of a chain agree on every case.
 #[test]
 fn every_chain_vector_reads_as_the_client_reads_it() {
     let Vectors { cases, bind2: _ } = serde_json::from_str(VECTORS).expect("vectors");

@@ -1,13 +1,9 @@
-// Writes assets/p2p_chain_vectors.json from p2p/chain.ts with fixed test keys, for the instance
-// to check its own chain and badge code against. Run with
-// `bun apps/web/scripts/p2p_chain_vectors.ts` and commit the result.
-import { writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+// Key chains read by p2p/chain.ts with fixed test keys, for the instance to check its own chain
+// and badge code against.
 import { ed25519, ED25519_TORSION_SUBGROUP } from '@noble/curves/ed25519.js'
 import { bytesToNumberLE, numberToBytesLE } from '@noble/curves/utils.js'
 import { sha256, sha512 } from '@noble/hashes/sha2.js'
-import { format, resolveConfig } from 'prettier'
-import { b64u, canonicalBytes, concat, utf8 } from '../app/lib/p2p/canonical'
+import { b64u, canonicalBytes, concat, utf8 } from '../../app/lib/p2p/canonical'
 import {
   bindingBody2,
   bindingHead2,
@@ -28,7 +24,7 @@ import {
   type ChainRecord,
   type CreationRecord,
   type Head,
-} from '../app/lib/p2p/chain'
+} from '../../app/lib/p2p/chain'
 import {
   hybridSign,
   hybridSignTagged,
@@ -36,11 +32,8 @@ import {
   publicOf,
   TAG,
   type KeyPair,
-} from '../app/lib/p2p/keys'
-import { SUITE } from '../app/lib/crypto/suite'
-import { ensureCrypto } from '../app/lib/__tests__/helpers/crypto'
-
-const OUT = fileURLToPath(new URL('../../../assets/p2p_chain_vectors.json', import.meta.url))
+} from '../../app/lib/p2p/keys'
+import { SUITE } from '../../app/lib/crypto/suite'
 
 export const vectorKey = (name: string): KeyPair => {
   const sk = sha256(utf8(`rchat-p2p-chain-vector ${name}`))
@@ -377,10 +370,4 @@ export const chainVectors = () => {
     ),
   ]
   return { v: 1, cases: chainCases, bind2 }
-}
-
-if (import.meta.main) {
-  await ensureCrypto()
-  const config = await resolveConfig(OUT)
-  writeFileSync(OUT, await format(JSON.stringify(chainVectors()), { ...config, parser: 'json' }))
 }

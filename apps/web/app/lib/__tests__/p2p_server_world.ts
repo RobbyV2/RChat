@@ -67,13 +67,14 @@ export class ServerWorld {
   }
 
   // `coOwners`: other genesis owners, who sign their own entries and never join.
-  static create(
+  static create<W extends ServerWorld>(
+    this: new () => W,
     owner: string,
     { coOwners = [], ...extra }: Record<string, unknown> & { coOwners?: string[] } = {},
     agreed?: Agreed,
     local?: EvalLimits
   ) {
-    const w = new ServerWorld()
+    const w = new this()
     w.agreed = agreed
     w.local = local
     const o = w.who(owner)

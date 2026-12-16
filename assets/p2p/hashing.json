@@ -1,0 +1,95 @@
+{
+  "v": 1,
+  "tag": "rchat-p2p-blob1\u0000",
+  "block": 1048576,
+  "hash_page": 4096,
+  "empty_root": "JIWYWrg2GHFUC4uIw8s10CCw-4Je33bXK9jAHeuhmK4",
+  "empty": "JIWYWrg2GHFUC4uIw8s10CCw-4Je33bXK9jAHeuhmK4",
+  "files": [
+    {
+      "size": 0,
+      "seed": 0,
+      "blocks": 0,
+      "root": "JIWYWrg2GHFUC4uIw8s10CCw-4Je33bXK9jAHeuhmK4",
+      "hashes": [],
+      "root_of_flat": "JIWYWrg2GHFUC4uIw8s10CCw-4Je33bXK9jAHeuhmK4"
+    },
+    {
+      "size": 1,
+      "seed": 1,
+      "blocks": 1,
+      "root": "nxUW2Za55BCB6cloW1dMIRk8DTCSmTQAF-2KrRDeyMY",
+      "hashes": ["335w5QIVRPSDS77mSp43if68S-gUcN9inK1t2wMyClw"],
+      "root_of_flat": "nxUW2Za55BCB6cloW1dMIRk8DTCSmTQAF-2KrRDeyMY"
+    },
+    {
+      "size": 1000,
+      "seed": 1000,
+      "blocks": 1,
+      "root": "TTRRSnu9mqAleZEB9g8k9-d2wsaRN7YOFlhjHSyIDoI",
+      "hashes": ["6JSkBo2KFjsE_o9Y7LtE4sY0JLRqKOWWlIsgfvVTQvQ"],
+      "root_of_flat": "TTRRSnu9mqAleZEB9g8k9-d2wsaRN7YOFlhjHSyIDoI"
+    },
+    {
+      "size": 1048575,
+      "seed": 1048575,
+      "blocks": 1,
+      "root": "cIAy3XsMXKO83_DmjLFCT9gRUaP-mFI5VY9jy2I47JI",
+      "hashes": ["TRphfVJ7bYMmvtVLmbK44bMs7XakCLRIGWZAGj2fepg"],
+      "root_of_flat": "cIAy3XsMXKO83_DmjLFCT9gRUaP-mFI5VY9jy2I47JI"
+    },
+    {
+      "size": 1048576,
+      "seed": 1048576,
+      "blocks": 1,
+      "root": "t6LN1nBLFOSVK7j0HODsMZaJra45gFdiER5kvlOnLAc",
+      "hashes": ["LGwaVGc2nwxmanYUuzS7SLq_Ls62OoxpkBoxpq64iVk"],
+      "root_of_flat": "t6LN1nBLFOSVK7j0HODsMZaJra45gFdiER5kvlOnLAc"
+    },
+    {
+      "size": 1048577,
+      "seed": 1048577,
+      "blocks": 2,
+      "root": "5Qxy52KX9Sqs7oj-RZiYgQSvAaJ8c7nSrW6qtxp1J0A",
+      "hashes": [
+        "6dYnVwR3Xg8qTEk8OCtShVbF4k9j01NRqUYpSsf_PHI",
+        "BDpxh3TFcr2KJa2-sb_NXAJWrhHOz5-cP5JdDlK-r4k"
+      ],
+      "root_of_flat": "5Qxy52KX9Sqs7oj-RZiYgQSvAaJ8c7nSrW6qtxp1J0A"
+    },
+    {
+      "size": 3145728,
+      "seed": 3145728,
+      "blocks": 3,
+      "root": "b5U4zNRKkWCmSLqqlQ26uIeFqzFBfX7Qew21aq52D-Y",
+      "hashes": [
+        "XdCO60h2qqrLh_7EUI4tgDEOpBsHZu4z6FrmJnVtEak",
+        "xw0JcPWcxl3he1ZROxItAJLYN1_XDj0phpWY5XPP4xA",
+        "Po6d5vgejIrhQCkvucjv_LEz6QUmrZqVjE33URvD5T8"
+      ],
+      "root_of_flat": "b5U4zNRKkWCmSLqqlQ26uIeFqzFBfX7Qew21aq52D-Y"
+    },
+    {
+      "size": 3145805,
+      "seed": 3145805,
+      "blocks": 4,
+      "root": "QYW5qqlz_EQAdt6N4kLw9qgwSZ6nbjHakBoxD9qCqkc",
+      "hashes": [
+        "weH5xGKSr2h2-pm47wtdk4bfinte2HR8K0W0N__QNKc",
+        "GdIIvKP0PjpqKK6FnF1nbOUMJhVm2mN4xzon13G2qp4",
+        "RPlatfpljjhZSAOjaf1FazhgpjOBgzxTSGmNhuRHz04",
+        "2ZGg1Hst5YQNE-hYQzNQcEkKdva2wvetfCXFUbi8AQw"
+      ],
+      "root_of_flat": "QYW5qqlz_EQAdt6N4kLw9qgwSZ6nbjHakBoxD9qCqkc"
+    }
+  ],
+  "other_size": "KJhFAfER1EfK326zlM8W1rSJNP1wgUG-yN7qIyLTPFY",
+  "counts": [
+    { "size": 0, "blocks": 0 },
+    { "size": 1, "blocks": 1 },
+    { "size": 1048576, "blocks": 1 },
+    { "size": 1048577, "blocks": 2 },
+    { "size": 5242879, "blocks": 5 },
+    { "size": 1099511627776, "blocks": 1048576 }
+  ]
+}
