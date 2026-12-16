@@ -38,6 +38,11 @@ export interface Wire {
   // Rewrites or drops (null) a frame in flight.
   tamper?: (data: Uint8Array, from: 'a' | 'b') => Uint8Array | null
   cut: boolean
+  // Frames arrive one at a time, a millisecond apart, as a data channel spreads them, instead
+  // of all of a burst at once.
+  paced?: boolean
+  // The last paced frame on its way.
+  pace?: Promise<void>
 }
 
 export const pipePair = (aId: string, bId: string, wire: Wire = { cut: false }, kind?: 'bulk') => {
@@ -61,9 +66,13 @@ export const pipePair = (aId: string, bId: string, wire: Wire = { cut: false }, 
         const from: 'a' | 'b' = end === a ? 'b' : 'a'
         const t = wire.tamper ? wire.tamper(d, from) : d
         if (t === null) return
-        queueMicrotask(() => {
+        const arrive = () => {
           if (!end.closed) dataFns.forEach(f => f(t))
-        })
+        }
+        if (!wire.paced) return queueMicrotask(arrive)
+        wire.pace = (wire.pace ?? Promise.resolve())
+          .then(() => new Promise<void>(done => setTimeout(done, 1)))
+          .then(arrive)
       },
       shut() {
         if (end.closed) return
@@ -170,6 +179,8 @@ export class Hub {
   bulkDials = 0
   // Bulk pipes made, for cutting or tampering with them.
   bulkWires: { from: string; to: string; wire: Wire; a: PipeEnd; b: PipeEnd }[] = []
+  // Whether bulk pipes made from now on deliver each frame in a task of its own.
+  pacedBulk = false
   private links: { from: string; to: string; wire: Wire; ends: ReturnType<typeof pipePair> }[] = []
 
   transport(): Transport {
@@ -184,7 +195,10 @@ export class Hub {
         else this.dialCount += 1
         const target = this.peers.get(to)
         if (!target) throw new TransportError('peer-unavailable')
-        const wire: Wire = { cut: false }
+        const wire: Wire = {
+          cut: false,
+          ...(kind === 'bulk' && this.pacedBulk ? { paced: true } : {}),
+        }
         const ends = pipePair(from, to, wire, kind)
         const { a, b } = ends
         if (this.classical.has(to) && kind !== 'bulk') {

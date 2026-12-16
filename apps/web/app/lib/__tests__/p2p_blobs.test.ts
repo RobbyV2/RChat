@@ -596,6 +596,8 @@ describe('bulk transfers', () => {
   test('a download resumes after the pipe drops mid-block, keeping stored blocks', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
+    // Frames arrive one task at a time, so the pipe can be cut between two of one block.
+    hub.pacedBulk = true
     const a = await node(hub, 'Alice', clock)
     const b = await node(hub, 'Bob', clock)
     await befriend(a, b)

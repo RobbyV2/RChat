@@ -55,6 +55,60 @@ export interface Claims {
   free(): void
 }
 
+// One direction of a session's key epoch, kept in the module.
+export interface FrameCipher {
+  counter(): number
+  bytes(): number
+  seal(pt: Uint8Array): Bytes
+  open(counter: number, ct: Uint8Array): Bytes
+  free(): void
+}
+
+// The chunks of one message, put back together in the module.
+export interface Reassembler {
+  push(pt: Uint8Array): Bytes | undefined
+  free(): void
+}
+
+// A handshake side, kept in the module. Results with several parts are JSON text.
+export interface HsInitiator {
+  version(): number
+  h1(): Bytes
+  agreeH1(bytes: Uint8Array): void
+  h2(bytes: Uint8Array): string
+  free(): void
+}
+
+export interface HsResponder {
+  h1(bytes: Uint8Array): Bytes
+  h3(bytes: Uint8Array): string
+  free(): void
+}
+
+// What one session computes, kept in the module.
+export interface SessionCore {
+  start(): Bytes | undefined
+  handshake(kind: number, payload: Uint8Array): string
+  install(now: number): void
+  open(payload: Uint8Array): Bytes
+  assemble(pt: Uint8Array): Bytes | undefined
+  seal(msg: Uint8Array): string
+  sealChunk(pt: Uint8Array): Bytes
+  throttle(now: number): number
+  needsRekey(now: number, rekeyMs: number, rekeyBytes: number): boolean
+  rekeying(): boolean
+  rekeyGen(): number
+  rekey(): Bytes | undefined
+  onRekey(t: string, h: Uint8Array): string
+  switchKeys(now: number): void
+  end(): void
+  epoch(): number
+  hasKeys(): boolean
+  answered(): boolean
+  bulkKeys(epoch: number): Bytes | undefined
+  free(): void
+}
+
 export interface P2pModule {
   p2pVersion(): string
   limitFit(name: string, value: number): number | undefined
@@ -266,6 +320,29 @@ export interface P2pModule {
   announcementContent(old: string | undefined, ch: string, change: string): string
   parseVisitors(raw: string): string
   visitorsContent(current: string | undefined, change: string): string | undefined
+  encodeFrame(kind: number, payload: Uint8Array): Bytes
+  frameType(raw: Uint8Array): number
+  gcmSeal(key: Uint8Array, nonce: Uint8Array, pt: Uint8Array): Bytes
+  gcmOpen(key: Uint8Array, nonce: Uint8Array, ct: Uint8Array): Bytes
+  dataPayload(epoch: number, counter: number, ct: Uint8Array): Bytes
+  parseData(payload: Uint8Array): string
+  chunk(msg: Uint8Array): string
+  messageFault(bytes: Uint8Array): string | undefined
+  readCaps(x?: string): string | undefined
+  pipeKey(key: Uint8Array, salt: Uint8Array): Bytes
+  FrameCipher: new (key: Uint8Array) => FrameCipher
+  Reassembler: new (max?: number) => Reassembler
+  HsInitiator: new (me: string, dialed: string, purpose: string, version: number) => HsInitiator
+  HsResponder: new (me: string, from: string, purpose: string, versions: Uint8Array) => HsResponder
+  SessionCore: new (
+    initiator: boolean,
+    me: string,
+    peer: string,
+    offer: number,
+    framesPerSec: number,
+    frameBurst: number,
+    now: number
+  ) => SessionCore
 }
 
 type Built = P2pModule & { default: (init: { module_or_path: string }) => Promise<unknown> }

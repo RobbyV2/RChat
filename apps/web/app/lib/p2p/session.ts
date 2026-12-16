@@ -1,37 +1,26 @@
 import type { Cancel } from '../clock'
 import { b64u, fromB64u } from './canonical'
+import { answer, core, type SessionCore } from './core_load'
 import {
-  chunk,
-  Cipher,
-  dataPayload,
   decodeFrame,
   decodeMessage,
-  encodeFrame,
   encodeMessage,
   FrameError,
   FrameType,
   knownFrame,
-  parseData,
-  Reassembler,
   HANDSHAKE_WIRE_MAX,
   WIRE_MAX,
   type Message,
 } from './frames'
-import {
-  Initiator,
-  Responder,
-  type Established,
-  type Me,
-  type Remote,
-  type Version,
-} from './handshake'
+import { meText, type Me, type Remote, type Version } from './handshake'
 import { LOCAL, type Local } from './limits'
 import { time } from '../platform/time'
 import { malformed, Strike, unentitled } from './strike'
 import { cause, logError } from '../log'
 
 // One authenticated, encrypted session with a remote device over a reliable binary pipe:
-// handshake, then `hello` both ways, then typed messages. Later tasks register handlers for
+// handshake, then `hello` both ways, then typed messages. The P2P module computes every step
+// (handshake, keys, frames, rate, rekeys); this class runs their order. Later tasks register handlers for
 // their own message types with `on`. Misbehaving peers collect strikes and are dropped.
 
 export interface Pipe {
@@ -85,7 +74,17 @@ export interface SessionOpts {
   onHello: (msg: Message, session: Session) => boolean | Promise<boolean>
 }
 
-type Rx = { epoch: number; cipher: Cipher }
+// The outcome of a handshake frame or a rekey message, as the module answers it.
+type HsStep =
+  | { send: string; done?: undefined; fail?: undefined }
+  | { done: true; send?: string; remote: Remote; version: Version; fail?: undefined }
+  | { fail: true; send?: undefined; done?: undefined }
+
+type RkStep =
+  | { send: { t: string; h: string }; done?: undefined }
+  | { done: true; send?: { t: string; h: string } }
+  | { unentitled: true; send?: undefined; done?: undefined }
+  | { fail: true; send?: undefined; done?: undefined }
 
 export class Session {
   state: 'handshake' | 'open' | 'ready' | 'closed' = 'handshake'
@@ -102,13 +101,7 @@ export class Session {
   lastUseful = 0
   private clock: Clock
   private limits: Limits
-  private initiator: Initiator | null = null
-  private responder: Responder | null = null
-  private tx: Rx | null = null
-  private rx: Rx | null = null
-  private nextRx: Rx | null = null
-  private keyedAt = 0
-  private reasm = new Reassembler()
+  private c: SessionCore
   private txChain: Promise<unknown> = Promise.resolve()
   // Sends queued so far, and those queued before a close of ours (still sent); the pipe closed
   // under us (what came before is still read).
@@ -126,22 +119,24 @@ export class Session {
   // While set, messages past the hello wait here, in order (see `hold`).
   private held: Promise<void> | null = null
   private release: (() => void) | null = null
-  private tokens: number
-  private filledAt: number
   // Bytes of received frames not yet read.
   queued = 0
   private wake: (() => void) | null = null
-  private rekeying: { init: Initiator | null; resp: Responder | null } | null = null
-  // Bulk channel keys (handshake `bulk1`) of the current and the previous key epoch. Bulk pipes
-  // derive their own keys from these (blobs.ts).
-  private bulk = new Map<number, { send: Uint8Array; recv: Uint8Array }>()
+  // Bulk pipes derive their keys from the session's bulk keys of a key epoch (blobs.ts).
   private bulkWaiters = new Set<() => void>()
 
   constructor(private opts: SessionOpts) {
     this.clock = opts.clock ?? realClock
     this.limits = { ...LOCAL.session, ...opts.limits }
-    this.tokens = this.limits.frameBurst
-    this.filledAt = this.clock.now()
+    this.c = new (core().SessionCore)(
+      opts.role === 'initiator',
+      meText(opts.me),
+      opts.pipe.remote,
+      opts.version ?? 2,
+      this.limits.framesPerSec,
+      this.limits.frameBurst,
+      this.clock.now()
+    )
     opts.pipe.onData(data => {
       if (this.state === 'closed') return
       // Checked before queuing, so a waiting frame holds at most frameBacklogBytes behind it.
@@ -202,18 +197,20 @@ export class Session {
         if (this.state === 'handshake' || this.state === 'open') this.close('handshake')
       }, this.limits.handshakeMs)
     )
-    if (this.opts.role === 'initiator') {
-      this.initiator = new Initiator(this.opts.me, this.opts.pipe.remote, 'peer', this.opts.version)
-      this.raw(FrameType.H1, this.initiator.h1())
-    } else this.responder = new Responder(this.opts.me, this.opts.pipe.remote)
+    const h1 = this.c.start()
+    if (h1) this.raw(h1)
   }
 
-  private raw(type: FrameType, payload: Uint8Array) {
+  private raw(frame: Uint8Array) {
     try {
-      this.opts.pipe.send(encodeFrame(type, payload))
+      this.opts.pipe.send(frame)
     } catch {
       this.finish('remote')
     }
+  }
+
+  private bulkChanged() {
+    for (const fn of this.bulkWaiters) fn()
   }
 
   private async receive(data: Uint8Array) {
@@ -234,7 +231,7 @@ export class Session {
     let pt: Uint8Array
     try {
       // Every frame is decrypted in order, so the counter always advances.
-      pt = await this.decrypt(frame.payload)
+      pt = await Promise.resolve(this.c.open(frame.payload))
     } catch {
       // A frame that fails to authenticate means the stream is broken or tampered with.
       return this.close('strikes')
@@ -244,11 +241,10 @@ export class Session {
     if (!(await this.throttle())) return
     let msg: Message
     try {
-      const whole = this.reasm.push(pt)
+      const whole = this.c.assemble(pt)
       if (!whole) return
       msg = decodeMessage(whole)
     } catch {
-      this.reasm = new Reassembler()
       return this.strike(malformed('message'))
     }
     await this.dispatch(msg)
@@ -257,17 +253,11 @@ export class Session {
   // Takes one token, first waiting for the bucket to refill when it is empty. False once the
   // session closed meanwhile.
   private async throttle() {
-    const { framesPerSec: rate, frameBurst: burst } = this.limits
-    const refill = () => {
-      const now = this.clock.now()
-      this.tokens = Math.min(burst, this.tokens + ((now - this.filledAt) * rate) / 1000)
-      this.filledAt = now
-    }
-    refill()
-    while (this.tokens < 1 && this.state !== 'closed') {
+    for (;;) {
+      const wait = this.c.throttle(this.clock.now())
+      if (wait === 0) return this.state !== 'closed'
       // Closed under us: what is left is read only within the bucket, the rest is dropped.
-      if (this.ending) return false
-      const wait = Math.ceil(((1 - this.tokens) * 1000) / rate)
+      if (this.state === 'closed' || this.ending) return false
       await new Promise<void>(resolve => {
         const h = this.clock.set(() => {
           this.wake = null
@@ -279,82 +269,33 @@ export class Session {
           resolve()
         }
       })
-      refill()
     }
-    this.tokens -= 1
-    return this.state !== 'closed'
-  }
-
-  private async decrypt(payload: Uint8Array) {
-    const { epoch, counter, ct } = parseData(payload)
-    const rx = this.rx
-    if (!rx) throw new FrameError('no keys')
-    if (epoch === rx.epoch) return rx.cipher.open(counter, ct)
-    if (this.nextRx && epoch === this.nextRx.epoch) {
-      this.rx = this.nextRx
-      this.nextRx = null
-      return this.rx.cipher.open(counter, ct)
-    }
-    throw new FrameError('unknown epoch')
   }
 
   private async handshake(type: FrameType, payload: Uint8Array) {
-    try {
-      let est: Established
-      if (this.initiator) {
-        if (type !== FrameType.H2) return this.close('handshake')
-        this.answered = true
-        const r = await this.initiator.h2(payload)
-        this.raw(FrameType.H3, r.h3)
-        est = r
-      } else if (this.responder) {
-        if (type === FrameType.H1) {
-          this.raw(FrameType.H2, await this.responder.h1(payload))
-          return
-        }
-        if (type !== FrameType.H3) return this.close('handshake')
-        est = await this.responder.h3(payload)
-      } else return this.close('handshake')
-      this.initiator = null
-      this.responder = null
-      if (this.state !== 'handshake') return
-      if (this.opts.admit && !this.opts.admit(est.remote, est.version)) return this.close('refused')
-      this.remote = est.remote
-      this.version = est.version
-      this.install(est, 0)
-      this.state = 'open'
-      this.openedAt = this.clock.now()
-      this.lastUseful = this.openedAt
-      this.heartbeat()
-      for (const fn of this.openFns) fn(this)
-      void this.send(this.opts.hello(est.remote))
-    } catch {
-      this.close('handshake')
-    }
-  }
-
-  private install(est: Established, epoch: number) {
-    this.tx = { epoch, cipher: new Cipher(est.keys.send) }
-    this.rx = { epoch, cipher: new Cipher(est.keys.recv) }
-    this.keepBulk(est, epoch)
-    this.keyedAt = this.clock.now()
-  }
-
-  private keepBulk(est: Established, epoch: number) {
-    this.bulk.set(epoch, { send: est.keys.bulkSend, recv: est.keys.bulkRecv })
-    for (const [e, k] of this.bulk)
-      if (this.bulk.size > 2 && e !== epoch) {
-        k.send.fill(0)
-        k.recv.fill(0)
-        this.bulk.delete(e)
-      }
-    for (const fn of this.bulkWaiters) fn()
+    if (this.opts.role === 'initiator' && type === FrameType.H2) this.answered = true
+    const r = answer<HsStep>(this.c.handshake(type, payload))
+    if (r.fail) return this.close('handshake')
+    if (r.send !== undefined) this.raw(fromB64u(r.send))
+    if (!r.done) return
+    if (this.state !== 'handshake') return
+    if (this.opts.admit && !this.opts.admit(r.remote, r.version)) return this.close('refused')
+    this.remote = r.remote
+    this.version = r.version
+    this.c.install(this.clock.now())
+    this.bulkChanged()
+    this.state = 'open'
+    this.openedAt = this.clock.now()
+    this.lastUseful = this.openedAt
+    this.heartbeat()
+    for (const fn of this.openFns) fn(this)
+    void this.send(this.opts.hello(r.remote))
   }
 
   // The bulk keys of a key epoch (copies), or null when it is unknown or long gone.
   bulkKeys(epoch: number) {
-    const k = this.bulk.get(epoch)
-    return k && this.state === 'ready' ? { send: k.send.slice(), recv: k.recv.slice() } : null
+    const k = this.state === 'ready' ? this.c.bulkKeys(epoch) : undefined
+    return k ? { send: k.slice(0, 32), recv: k.slice(32) } : null
   }
 
   // The same, waiting up to `ms` for a rekey still on its way here.
@@ -430,12 +371,7 @@ export class Session {
   }
 
   private needsRekey() {
-    const tx = this.tx?.cipher.bytes ?? 0
-    const rx = this.rx?.cipher.bytes ?? 0
-    return (
-      !this.rekeying &&
-      (this.clock.now() - this.keyedAt >= this.limits.rekeyMs || tx + rx >= this.limits.rekeyBytes)
-    )
+    return this.c.needsRekey(this.clock.now(), this.limits.rekeyMs, this.limits.rekeyBytes)
   }
 
   private async dispatch(msg: Message) {
@@ -488,22 +424,20 @@ export class Session {
   }
 
   send(msg: Message): Promise<void> {
-    if (this.state === 'closed' || this.state === 'handshake' || !this.tx) return Promise.resolve()
-    let parts: Uint8Array[]
+    if (this.state === 'closed' || this.state === 'handshake' || !this.c.hasKeys())
+      return Promise.resolve()
+    let frames: Uint8Array[]
     try {
-      parts = chunk(encodeMessage(msg))
+      frames = answer<string[]>(this.c.seal(encodeMessage(msg))).map(fromB64u)
     } catch {
       return Promise.reject(new FrameError('message too large'))
     }
-    const tx = this.tx
     const seq = ++this.queuedSends
-    const sealed = parts.map(p => tx.cipher.seal(p).then(s => ({ ...s, epoch: tx.epoch })))
     const run = this.txChain.then(async () => {
-      for (const p of sealed) {
-        const { epoch, counter, ct } = await p
+      for (const f of frames) {
         // Closed by us: what was sent before still goes out, ahead of the goodbye.
         if (this.state === 'closed' && seq > this.flushTo) return
-        this.raw(FrameType.Data, dataPayload(epoch, counter, ct))
+        this.raw(f)
       }
     })
     this.txChain = run.catch(() => {})
@@ -513,11 +447,11 @@ export class Session {
   // A fresh handshake inside the encrypted session: new keys, same devices. Frames carry the key
   // epoch, so frames already on their way under the old keys still open.
   async rekey() {
-    if (this.state !== 'ready' || this.rekeying || this.opts.role !== 'initiator') return
-    const init = new Initiator(this.opts.me, this.opts.pipe.remote, 'rekey', this.version ?? 2)
-    this.rekeying = { init, resp: null }
+    if (this.state !== 'ready' || this.c.rekeying() || this.opts.role !== 'initiator') return
+    const h1 = this.c.rekey()
+    if (!h1) return
     this.rekeyDeadline()
-    await this.send({ t: 'rk1', h: b64u(init.h1()) })
+    await this.send({ t: 'rk1', h: b64u(h1) })
   }
 
   private async onRekey(msg: Message) {
@@ -528,71 +462,40 @@ export class Session {
     } catch {
       return this.strike(malformed('h'))
     }
-    try {
-      if (msg.t === 'rk1' && this.opts.role === 'responder' && !this.rekeying) {
-        const resp = new Responder(this.opts.me, this.opts.pipe.remote, 'rekey', [
-          this.version ?? 2,
-        ])
-        this.rekeying = { init: null, resp }
-        this.rekeyDeadline()
-        await this.send({ t: 'rk2', h: b64u(await resp.h1(h)) })
-      } else if (msg.t === 'rk2' && this.rekeying?.init) {
-        const r = await this.rekeying.init.h2(h)
-        if (!this.same(r.remote)) return this.close('strikes')
-        await this.send({ t: 'rk3', h: b64u(r.h3) })
-        this.switchKeys(r)
-      } else if (msg.t === 'rk3' && this.rekeying?.resp) {
-        const r = await this.rekeying.resp.h3(h)
-        if (!this.same(r.remote)) return this.close('strikes')
-        this.switchKeys(r)
-      } else return this.strike(unentitled('rekey'))
-    } catch {
-      this.close('strikes')
+    const r = answer<RkStep>(this.c.onRekey(msg.t, h))
+    if ('unentitled' in r) return this.strike(unentitled('rekey'))
+    if ('fail' in r) return this.close('strikes')
+    if (!r.done) {
+      this.rekeyDeadline()
+      return void (await this.send(r.send))
     }
-  }
-
-  // A rekey proves the same device, and the same hybrid identity key.
-  private same(r: Remote) {
-    return r.dk === this.remote?.dk && r.hk === this.remote.hk
+    if (r.send) await this.send(r.send)
+    this.c.switchKeys(this.clock.now())
+    this.bulkChanged()
   }
 
   // A rekey that never finishes leaves the two sides unsure which keys are next: drop the
   // session (without a ban) and let it reconnect.
   private rekeyDeadline() {
-    const pending = this.rekeying
+    const pending = this.c.rekeyGen()
     this.timers.push(
       this.clock.set(() => {
-        if (this.rekeying !== null && this.rekeying === pending) this.close('timeout')
+        if (this.c.rekeying() && this.c.rekeyGen() === pending) this.close('timeout')
       }, this.limits.handshakeMs)
     )
   }
 
-  private switchKeys(est: Established) {
-    const epoch = ((this.tx?.epoch ?? 0) + 1) & 0xff
-    this.tx = { epoch, cipher: new Cipher(est.keys.send) }
-    this.nextRx = { epoch, cipher: new Cipher(est.keys.recv) }
-    this.keepBulk(est, epoch)
-    this.keyedAt = this.clock.now()
-    this.rekeying = null
-  }
-
   get epoch() {
-    return this.tx?.epoch ?? -1
+    return this.c.epoch()
   }
 
   close(reason: CloseReason = 'closed') {
     if (this.state === 'closed') return
     this.flushTo = this.queuedSends
-    const tx = this.tx
     // A goodbye, so the other side sees us leave at once instead of after the ping timeout.
-    if (tx && (this.state === 'ready' || this.state === 'open')) {
-      const sealed = tx.cipher.seal(chunk(encodeMessage({ t: 'bye' }))[0])
-      this.txChain = this.txChain
-        .then(async () => {
-          const { counter, ct } = await sealed
-          this.opts.pipe.send(encodeFrame(FrameType.Data, dataPayload(tx.epoch, counter, ct)))
-        })
-        .catch(() => {})
+    if (this.c.hasKeys() && (this.state === 'ready' || this.state === 'open')) {
+      const [bye] = answer<string[]>(this.c.seal(encodeMessage({ t: 'bye' }))).map(fromB64u)
+      this.txChain = this.txChain.then(() => this.opts.pipe.send(bye)).catch(() => {})
     }
     const pipe = this.opts.pipe
     void this.txChain.then(() => pipe.close())
@@ -606,15 +509,8 @@ export class Session {
     for (const t of this.timers) this.clock.clear(t)
     this.timers = []
     this.wake?.()
-    this.tx = null
-    this.rx = null
-    this.nextRx = null
-    for (const k of this.bulk.values()) {
-      k.send.fill(0)
-      k.recv.fill(0)
-    }
-    this.bulk.clear()
-    for (const fn of this.bulkWaiters) fn()
+    this.c.end()
+    this.bulkChanged()
     this.held = null
     this.release?.()
     this.release = null

@@ -1,8 +1,7 @@
-import { hkdf } from '../crypto/kdf'
 import { authoredPictureScope, type PictureGate, type PictureScope } from './picture_gate'
 import type { Cleaned } from '../photo_details'
 import { imageSize, NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
-import { b64u, bytesOf, concat, equalBytes, fromB64u, randomBytes, utf8 } from './canonical'
+import { b64u, bytesOf, concat, equalBytes, fromB64u, randomBytes } from './canonical'
 import {
   deleteFile,
   partRange,
@@ -41,6 +40,7 @@ import {
 } from './hashing'
 import type { P2pNode } from './node'
 import { LOCAL, type Local } from './limits'
+import { core } from './core_load'
 import { realClock, type Clock, type Pipe, type Session } from './session'
 import { malformed, readWith, Strike, unentitled, volume } from './strike'
 import { arr, guarded, obj } from '../schema'
@@ -223,8 +223,7 @@ const PART_MSG = 0
 const PART_CHUNK = 1
 const CHUNK_HEAD = 1 + 32 + 4 + 4
 
-const pipeKey = (key: Uint8Array, salt: Uint8Array) =>
-  hkdf('sha256', key, salt, utf8(PIPE_INFO), 32)
+const pipeKey = (key: Uint8Array, salt: Uint8Array) => core().pipeKey(key, salt)
 
 export type LinkClose = 'closed' | 'remote' | 'strikes' | 'handshake' | 'old'
 

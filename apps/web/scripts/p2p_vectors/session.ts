@@ -5,7 +5,6 @@ import { settle, ManualClock } from '../../app/lib/__tests__/p2p_net'
 import { b64u } from '../../app/lib/p2p/canonical'
 import {
   chunk,
-  dataPayload,
   encodeFrame,
   encodeMessage,
   FrameType,
@@ -21,11 +20,9 @@ import { meOf } from './handshake'
 
 type Side = 'a' | 'b'
 
+// What a session's module seals: a chunk plaintext as it is, under the session's keys.
 interface Sealer {
-  tx: {
-    epoch: number
-    cipher: { seal(pt: Uint8Array): Promise<{ counter: number; ct: Uint8Array }> }
-  }
+  c: { sealChunk(pt: Uint8Array): Uint8Array }
 }
 
 class Pair {
@@ -140,10 +137,13 @@ class Pair {
     this.inject(side, await this.seal(side, pt))
   }
 
+  // The data payload of a chunk plaintext sealed under the session's own keys.
+  payload(side: Side, pt: Uint8Array) {
+    return (this[side] as unknown as Sealer).c.sealChunk(pt)
+  }
+
   async seal(side: Side, pt: Uint8Array) {
-    const { tx } = this[side] as unknown as Sealer
-    const { counter, ct } = await tx.cipher.seal(pt)
-    return encodeFrame(FrameType.Data, dataPayload(tx.epoch, counter, ct))
+    return encodeFrame(FrameType.Data, this.payload(side, pt))
   }
 
   private view(s: Session) {
@@ -368,22 +368,19 @@ export const sessionVectors = async () => {
   await odd('a pong nobody asked for', p => p.sealed('a', plain({ t: 'pong' })))
   await odd('a goodbye', p => p.sealed('a', plain({ t: 'bye' })))
   await odd('a frame sent twice', async p => {
-    const { tx } = p.a as unknown as Sealer
-    const { counter, ct } = await tx.cipher.seal(plain({ t: 'note', twice: true }))
-    const frame = encodeFrame(FrameType.Data, dataPayload(tx.epoch, counter, ct))
+    const frame = await p.seal('a', plain({ t: 'note', twice: true }))
     p.inject('a', frame)
     p.inject('a', frame)
   })
   await odd('a frame that does not authenticate', async p => {
-    const { tx } = p.a as unknown as Sealer
-    const { counter, ct } = await tx.cipher.seal(plain({ t: 'note' }))
-    ct[ct.length - 1] ^= 1
-    p.inject('a', encodeFrame(FrameType.Data, dataPayload(tx.epoch, counter, ct)))
+    const payload = p.payload('a', plain({ t: 'note' }))
+    payload[payload.length - 1] ^= 1
+    p.inject('a', encodeFrame(FrameType.Data, payload))
   })
   await odd('a key epoch nobody agreed on', async p => {
-    const { tx } = p.a as unknown as Sealer
-    const { counter, ct } = await tx.cipher.seal(plain({ t: 'note' }))
-    p.inject('a', encodeFrame(FrameType.Data, dataPayload(7, counter, ct)))
+    const payload = p.payload('a', plain({ t: 'note' }))
+    payload[0] = 7
+    p.inject('a', encodeFrame(FrameType.Data, payload))
   })
   await odd('a frame past the largest', p => p.inject('a', new Uint8Array(WIRE_MAX + 1)))
   await odd(
