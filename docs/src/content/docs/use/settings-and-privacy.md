@@ -9,16 +9,16 @@ Settings opens from the gear in the server rail, and a search finds any row. App
 
 Most rows save as soon as you change them. The server name and the About, Appearance and Who can join forms of server settings hold their edits until you save them: a bar at the bottom of the page offers **Reset** and **Save changes**, and the page does not close or change section until you choose one.
 
-| Section         | What it holds                                                                                                                                                                       |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Profile         | The signed-in account and instance, your profile, sign-in (password, sign-in methods, backup phrase, deleting the account) and the instance's details.                              |
-| Privacy         | Who can DM you and send you friend requests, who can see your profile, link warnings, photo details and blocked users.                                                              |
-| General         | Appear offline, typing indicators, the profanity display filter, spoilers, connection helpers and your relays, announcements, theme, animations, streamer mode and the desktop app. |
-| Notifications   | Alerts, quiet hours, device previews and notifications for servers, channels and DMs.                                                                                               |
-| Command palette | What the palette's search index keeps.                                                                                                                                              |
-| Sync config     | Export, import or share your settings.                                                                                                                                              |
-| P2P             | Your P2P identity, files, devices and storage on this device.                                                                                                                       |
-| About and help  | These docs, how accounts, files, calls and servers work on the instance, keyboard shortcuts and moderation.                                                                         |
+| Section         | What it holds                                                                                                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile         | The signed-in account and instance, your profile, sign-in (password, sign-in methods, backup phrase, deleting the account) and the instance's details.                                                      |
+| Privacy         | Who can DM you and send you friend requests, who can see your profile, link warnings, photo details and blocked users.                                                                                      |
+| General         | Appear offline, typing indicators, the profanity display filter, spoilers, connection helpers and your relays, announcements, theme, app style, animations, streamer mode, fun effects and the desktop app. |
+| Notifications   | Alerts, quiet hours, device previews and notifications for servers, channels and DMs.                                                                                                                       |
+| Command palette | What the palette's search index keeps.                                                                                                                                                                      |
+| Sync config     | Export, import or share your settings.                                                                                                                                                                      |
+| P2P             | Your P2P identity, files, devices and storage on this device.                                                                                                                                               |
+| About and help  | These docs, how accounts, files, calls and servers work on the instance, keyboard shortcuts and moderation.                                                                                                 |
 
 ## What some rows do
 
@@ -27,6 +27,8 @@ Most rows save as soon as you change them. The server name and the About, Appear
 - Filter profanity (General): masks profanity in the messages and names you see, P2P chats included. Changes only local display, never stored or sent text.
 - Links (Privacy): a warning before outside links open, removal of tracking parameters, and domains you trust.
 - Keep photo details (Privacy): off by default. Outgoing photos lose location, camera, timestamps, comments and embedded thumbnails, keeping image data, color profile, animation and orientation. Covers JPEG, PNG, WebP, GIF, HEIF, AVIF and JPEG XL files in channels, DMs, P2P chats and encrypted messages. Turn on to send photos unmodified.
+- App style (General, Appearance): Standard or Vintage, saved on this device. Vintage changes colors, edges and title fonts and keeps every size. **April Fools' vintage day** shows Vintage on 1 April while fun effects are on.
+- Fun effects (General): seasonal rain in empty channels and conversations, confetti on party reactions and round reaction counts, effects for phrases such as "congrats" or "happy birthday" in live messages, hidden commands, and milestones. Each kind has its own switch, and **Celebrations** turns single occasions off. Effects run on this device from what the app already shows, and send nothing. They stay off while your device asks for reduced motion, unless **Effects motion** is set to Reduced (still pictures) or Play motion anyway. They stop while you share your screen. A message's menu has **Replay effect**. **My birthday** (month and day) stays on this device.
 - Streamer mode (General): blurs server names, usernames and DM names until you hover over them. A banner shows while active, with **Turn off**. In the desktop app, **Turn on streamer mode while OBS or XSplit runs** (General, Desktop app, off by default) checks every 10 seconds, enabling streamer mode while OBS or XSplit runs and disabling streamer mode when both stop unless you toggled streamer mode manually.
 
 The instance may also filter profanity in server content before posting when enabled by the admin. DMs, passwords and P2P content are never filtered by the instance.

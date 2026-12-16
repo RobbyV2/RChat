@@ -23,6 +23,12 @@ Each row of Features names the corresponding setting, for example `FEATURE_DOCS`
 
 Changes reach open apps at once through the `settings_changed` event.
 
+## Fun effects
+
+Under **Features > Messages and files**, **Fun effects** turns seasonal rain, confetti and hidden commands on or off for every account and guest of the site. It starts on. Managers of a server find the same switch on the server's **Features** page, and each P2P room has its own.
+
+Effects run on each device and send nothing to the server. `FUN_SEASONS` in the environment limits the celebrations that play: `all`, or a comma list of their ids. A start with an unknown id fails and prints the ids.
+
 ## Background notifications
 
 Under **Features > Messages and files**, **Push notifications** lets people enroll their browsers. The site switch starts on. Each account chooses which devices enroll and whether previews appear on each device. Turn off **Message previews** to keep notifications content-free across the site.

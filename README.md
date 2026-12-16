@@ -39,6 +39,7 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 - Chat and voice channels that other sites can embed
 - Sensitive channels that ask before opening
 - Spoilers and hidden previews
+- Fun effects with a switch for each kind: seasonal rain, confetti on reactions and phrases, and a vintage style
 - Accounts with no email or phone number, plus encrypted device transfer
 - Search, a command palette, notification settings and settings sync
 - Dark and light themes, responsive phone, foldable and desktop layouts, a PWA, and desktop (with auto-updates and custom streamer-mode program lists) and mobile apps
