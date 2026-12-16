@@ -70,6 +70,10 @@ impl Asker {
         }
     }
 
+    pub fn signed_in(&self) -> bool {
+        self.session.is_some()
+    }
+
     pub fn group(&self) -> IpAddr {
         self.group
     }

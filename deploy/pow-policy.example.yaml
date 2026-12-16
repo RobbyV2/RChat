@@ -14,7 +14,7 @@
 # action: ALLOW, DENY, CHALLENGE or WEIGH. WEIGH needs weight.adjust, -64 to 64.
 # At least one rule and at most 1000, in a file of at most 1 MiB. Imports are not supported: copy
 # the rules in. A request whose path, user agent or a header that a rule reads is over 8 KiB is
-# denied without being read.
+# denied without being read: write no rules on Cookie, or requests with large cookies are denied.
 bots:
   - name: office-network
     scope: both

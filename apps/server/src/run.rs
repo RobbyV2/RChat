@@ -311,6 +311,14 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     let mut state = AppState::new(db, hub, config.s3().await?, bus, instance)
         .with_sfu(held.sfu.clone())
         .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?));
+    if let Some(loaded) = &config.pow_policy {
+        info!(
+            "proof-of-work policy {}: rules {}",
+            loaded.path.as_deref().unwrap_or("built in"),
+            loaded.names().join(", ")
+        );
+        state.trust.set_policy(loaded.clone());
+    }
     let mut push = match &config.push_vapid_key {
         Some(key) => crate::api::push::Runtime::with_key(key.clone())?,
         None => crate::api::push::Runtime::default(),

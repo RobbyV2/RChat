@@ -4,7 +4,7 @@ use rchat_pow::policy::{
     Action, FIELD_MAX, Gate, POLICY_MAX, Policy, PolicyError, Request, Verdict, Who,
 };
 
-const EXAMPLE: &str = include_str!("../examples/pow-policy.example.yaml");
+const EXAMPLE: &str = include_str!("../../../deploy/pow-policy.example.yaml");
 const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 const ENGLISH: &[(&str, &str)] = &[("Accept-Language", "en-GB,en;q=0.8")];
 const NONE: &[(&str, &str)] = &[];

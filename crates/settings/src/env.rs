@@ -705,6 +705,10 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Requests from this computer with no proxy header never solve, on or off. The desktop app sets it for its own server.",
         ),
         shown(&POW_EXEMPT_LOOPBACK.setting, "off"),
+        n(
+            "# A policy file of rules that let through, deny, challenge or weigh requests. deploy/pow-policy.example.yaml shows the form. A file that doesn't parse stops the server at start.",
+        ),
+        shown(&POW_POLICY_FILE.setting, "/etc/rchat/pow-policy.yaml"),
     ],
     &[
         n("# Guests"),

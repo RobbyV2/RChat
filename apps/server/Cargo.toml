@@ -57,6 +57,7 @@ rchat-p2p-proto = { path = "../../crates/p2p-proto", features = ["schema"] }
 rchat-place = { path = "../../crates/place", features = ["schema"] }
 rchat-pow = { path = "../../crates/pow", default-features = false, features = [
   "service",
+  "policy",
 ] }
 rchat-settings = { path = "../../crates/settings" }
 rchat-e2ee = { path = "../../crates/e2ee" }

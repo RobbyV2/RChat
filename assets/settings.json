@@ -3201,6 +3201,15 @@
         "name": "POW_EXEMPT_LOOPBACK",
         "set": false,
         "value": "off"
+      },
+      {
+        "note": "# A policy file of rules that let through, deny, challenge or weigh requests. deploy/pow-policy.example.yaml shows the form. A file that doesn't parse stops the server at start."
+      },
+      {
+        "env": "POW_POLICY_FILE",
+        "name": "POW_POLICY_FILE",
+        "set": false,
+        "value": "/etc/rchat/pow-policy.yaml"
       }
     ],
     [
@@ -6694,6 +6703,11 @@
       "default": "off",
       "env": "POW_EXEMPT_LOOPBACK",
       "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "env": "POW_POLICY_FILE",
+      "kind": "value",
       "scope": "start"
     },
     {

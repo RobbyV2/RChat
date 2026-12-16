@@ -63013,7 +63013,8 @@
           "values",
           "pinned",
           "start",
-          "keys"
+          "keys",
+          "policy_rules"
         ],
         "properties": {
           "keys": {
@@ -63029,6 +63030,20 @@
               "type": "string"
             },
             "description": "The controls the server config pins: read-only here."
+          },
+          "policy_file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The policy file (`POW_POLICY_FILE`), null when the built-in rule applies."
+          },
+          "policy_rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the policy's rules, in order."
           },
           "start": {
             "$ref": "#/components/schemas/PowStart",

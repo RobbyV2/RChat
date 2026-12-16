@@ -56,6 +56,10 @@ pub struct PowAdmin {
     pub start: PowStart,
     /// The trust keys, oldest first.
     pub keys: Vec<PowKey>,
+    /// The policy file (`POW_POLICY_FILE`), null when the built-in rule applies.
+    pub policy_file: Option<String>,
+    /// The names of the policy's rules, in order.
+    pub policy_rules: Vec<String>,
 }
 
 async fn view(state: &AppState) -> Result<PowAdmin, ApiError> {
@@ -72,6 +76,7 @@ async fn view(state: &AppState) -> Result<PowAdmin, ApiError> {
         }
     }
     let limits = &state.limits;
+    let policy = state.trust.policy();
     let keys = state
         .trust
         .keys(state)
@@ -94,6 +99,8 @@ async fn view(state: &AppState) -> Result<PowAdmin, ApiError> {
             exempt_loopback: limits.pow_exempt_loopback,
         },
         keys,
+        policy_file: policy.path.clone(),
+        policy_rules: policy.names(),
     })
 }
 

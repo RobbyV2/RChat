@@ -240,7 +240,17 @@ pub(crate) async fn challenge(
             .suspect_ranges
             .iter()
             .any(|range| range.contains(asker.group())),
-        policy_weight: 0,
+        policy_weight: match super::policy::judge(
+            &state.trust.policy(),
+            &axum::http::Method::POST,
+            "/pow/challenge",
+            &headers,
+            asker.group(),
+            asker.signed_in(),
+        ) {
+            super::policy::Said::Weigh(weight) => weight,
+            super::policy::Said::Allow | super::policy::Said::Deny => 0,
+        },
         in_flight: state.trust.score.in_flight(),
     };
     let request = asker.request()?;

@@ -145,6 +145,7 @@ settings! {
     POW_LOAD_HIGH: Number<u32> = number(512, 16, 1_000_000);
     POW_METER_MAX_TOKENS: Number<usize> = number(200_000, 1000, 10_000_000);
     POW_EXEMPT_LOOPBACK: Switch = switch(false);
+    POW_POLICY_FILE: Value = value();
     WS_CONNECTIONS_PER_USER: Number<usize> = number(20, 1, 10_000);
     WS_CONNECT_BURST: Number<u32> = number(20, 1, 10_000);
     WS_CONNECTS_PER_MINUTE: Number<u32> = number(30, 1, 60_000);

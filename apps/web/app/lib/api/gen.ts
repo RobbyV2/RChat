@@ -2735,6 +2735,8 @@ export interface Posted {
 export interface PowAdmin {
   keys: PowKey[]
   pinned: string[]
+  policy_file: string | null
+  policy_rules: string[]
   start: PowStart
   values: Record<string, string>
 }
@@ -6210,7 +6212,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PollResults: ref((): Schema<PollResults> => obj({ average: orNull(num()), counts: arr(ref(() => decode.OptionCount)), distribution: arr(int()), rounds: arr(ref(() => decode.RunoffRound)), winner: orNull(int()) }) as Schema<PollResults>),
   PollVoter: ref((): Schema<PollVoter> => obj({ user: ref(() => decode.UserRef), voted_at: int() }) as Schema<PollVoter>),
   Posted: ref((): Schema<Posted> => obj({ message: ref(() => decode.Message), session: str() }) as Schema<Posted>),
-  PowAdmin: ref((): Schema<PowAdmin> => obj({ keys: arr(ref(() => decode.PowKey)), pinned: arr(str()), start: ref(() => decode.PowStart), values: record(str()) }) as Schema<PowAdmin>),
+  PowAdmin: ref((): Schema<PowAdmin> => obj({ keys: arr(ref(() => decode.PowKey)), pinned: arr(str()), policy_file: orNull(str()), policy_rules: arr(str()), start: ref(() => decode.PowStart), values: record(str()) }) as Schema<PowAdmin>),
   PowKey: ref((): Schema<PowKey> => obj({ created_at: int(), kid: str(), sealing: bool }) as Schema<PowKey>),
   PowStart: ref((): Schema<PowStart> => obj({ ceiling: int(), exempt_loopback: bool, key_days: int(), load_high: int(), slow_rate: int() }) as Schema<PowStart>),
   PowStats: ref((): Schema<PowStats> => obj({ minutes: arr(ref(() => decode.Minute)), scope: str(), solve_ms_median: orNull(int()) }) as Schema<PowStats>),

@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use rchat_pow::policy::{Action, FIELD_MAX, Gate, Policy, Request, Who};
 use sha2::{Digest, Sha256};
 
-const EXAMPLE: &str = include_str!("../examples/pow-policy.example.yaml");
+const EXAMPLE: &str = include_str!("../../../deploy/pow-policy.example.yaml");
 const CASES: usize = 4_000;
 
 struct Gen(u64);
@@ -194,6 +194,6 @@ fn mutants_of_the_example_never_panic_and_obey_the_format() {
     let digest: String = seen.finalize().iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(
         digest,
-        "17104ecd06b78799ce76438c6a5b338d07b71beb3ca6151ea5259d322372f73e"
+        "b9a8caef01c1e453834826044ef4e4c88dfc462d15476fb8247a9fd047f77823"
     );
 }

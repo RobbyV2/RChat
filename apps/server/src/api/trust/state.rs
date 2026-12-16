@@ -24,6 +24,7 @@ pub struct TrustState {
     pub(super) link: super::meter::Link,
     pub(super) score: super::score::Score,
     pub(super) stats: super::stats::Stats,
+    policy: Mutex<Option<std::sync::Arc<super::policy::Loaded>>>,
     /// How often sockets settle their rent. Tests make it short.
     rent_every: Mutex<Option<std::time::Duration>>,
 }
@@ -90,6 +91,17 @@ impl TrustState {
     /// request made the service, it answers the default.
     pub(super) fn with<T: Default>(&self, act: impl FnOnce(&mut Trust) -> T) -> T {
         self.lock().trust.as_mut().map(act).unwrap_or_default()
+    }
+
+    /// The policy this copy judges by: the file read at start, or the built-in one.
+    pub fn policy(&self) -> std::sync::Arc<super::policy::Loaded> {
+        let mut held = self.policy.lock().unwrap_or_else(|e| e.into_inner());
+        held.get_or_insert_with(|| std::sync::Arc::new(super::policy::Loaded::builtin()))
+            .clone()
+    }
+
+    pub fn set_policy(&self, loaded: std::sync::Arc<super::policy::Loaded>) {
+        *self.policy.lock().unwrap_or_else(|e| e.into_inner()) = Some(loaded);
     }
 
     /// Reads the stored keys again on the next use, after this copy changed them.

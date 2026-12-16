@@ -206,6 +206,8 @@ pub struct AppConfig {
     /// `DATABASE_LIGHT_COMMITS`.
     pub light_commits: crate::db::LightCommits,
     pub swagger_ui: Option<String>,
+    /// `POW_POLICY_FILE`, read and checked at start.
+    pub pow_policy: Option<std::sync::Arc<crate::api::trust::policy::Loaded>>,
     /// `DOCS_DIR`.
     pub docs_dir: Option<String>,
     /// `E2EE_COMPLIANCE_KEY_FILE` and `E2EE_COMPLIANCE_DIR`, set together.
@@ -405,6 +407,8 @@ impl AppConfig {
                 e.raw(&st::DATABASE_LIGHT_COMMITS.setting).as_deref(),
             )?,
             swagger_ui: e.value(&st::SWAGGER_UI),
+            pow_policy: crate::api::trust::policy::Loaded::from_env(e.value(&st::POW_POLICY_FILE))?
+                .map(std::sync::Arc::new),
             docs_dir: e.value(&st::DOCS_DIR),
             e2ee_compliance: crate::e2ee::compliance::Paths::load(
                 e.value(&st::E2EE_COMPLIANCE_KEY_FILE),

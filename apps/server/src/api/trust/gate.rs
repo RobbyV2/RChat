@@ -257,6 +257,24 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         req.extensions_mut().insert(TrustInfo::Exempt);
         return next.run(req).await;
     }
+    if let Some(remote) = key.exact(req.extensions(), req.headers()) {
+        let said = super::policy::judge(
+            &state.trust.policy(),
+            req.method(),
+            req.uri().path(),
+            req.headers(),
+            remote,
+            caller.is_some(),
+        );
+        match said {
+            super::policy::Said::Allow => {
+                req.extensions_mut().insert(TrustInfo::Exempt);
+                return next.run(req).await;
+            }
+            super::policy::Said::Deny => return crate::api::access::not_found().into_response(),
+            super::policy::Said::Weigh(_) => {}
+        }
+    }
     let mut username = None;
     if matches!(class, Class::Signin | Class::Register) {
         (req, username) = match signin_body(req).await {
