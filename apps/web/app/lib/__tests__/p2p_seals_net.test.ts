@@ -36,7 +36,7 @@ const arrive = async (m: Member, room: string, wire: Wire, now: number) => {
   const v = await m.servers.check(room, wire)
   if (!v.ok) return 'malformed'
   const ins = await m.servers.receive.insert(room, v.id, v.wire, now)
-  await receiveStored(m.servers as unknown as ServerCtx, room, [ins])
+  await receiveStored(m.servers as unknown as ServerCtx, room, [ins], 'push')
   return ins.status
 }
 

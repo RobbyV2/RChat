@@ -32,7 +32,7 @@ import type { P2pNode } from '../node'
 import type { AclHost } from '../resolve_host'
 import type { Clock } from '../session'
 import type { ChannelContent, HistoryVis, Membership, SystemContent } from '../state'
-import type { SyncLimits } from '../sync'
+import type { Delivery, SyncLimits } from '../sync'
 import type { VoiceLimits, VoiceUser } from '../voice'
 import type { Dms, P2pMessage } from '../dm'
 import { clip } from '../rate'
@@ -243,6 +243,7 @@ export interface ServerArrival {
   unread: boolean
   // A thread reply (or a reaction to one): the thread's root.
   thread: string | null
+  via: Delivery
 }
 
 export const THREAD_ROOT_TEXT = 'Threads only start on channel messages'

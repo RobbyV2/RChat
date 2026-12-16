@@ -63,6 +63,9 @@ export function withReaction(
 export const reacted = (m: Message, emoji: string) =>
   m.reactions?.some(r => r.me && sameEmoji(r.emoji, emoji)) === true
 
+export const reactionCount = (m: Message, emoji: string) =>
+  m.reactions?.find(r => sameEmoji(r.emoji, emoji))?.count ?? 0
+
 // The stored form of a reaction, or null when `text` is not one emoji; the server and the P2P
 // rooms take only these.
 export const reactionKey = (text: string) =>

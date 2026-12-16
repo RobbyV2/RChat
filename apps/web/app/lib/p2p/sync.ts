@@ -89,6 +89,9 @@ export type SyncLimits = typeof SYNC & Local['sync']
 // for (`typingMs`), so one late frame doesn't hide them.
 export const typingResendMs = (windowMs: number) => Math.floor((windowMs * 3) / 8)
 
+// How a stored event reached this device: in a peer's own push, or in the answer to a request.
+export type Delivery = 'push' | 'sync'
+
 export interface SyncDeps {
   store: P2pStore
   clock: Clock
@@ -124,8 +127,9 @@ export interface SyncDeps {
   stateWanted?: (room: string) => string[]
   // A peer sent its heads (servers: moderation waits for a fresh exchange).
   onHeads?: (link: Link) => void
-  // Called after the batch lock is released, before acknowledging new events.
-  onStored: (room: string, from: string, added: Inserted[]) => void | Promise<void>
+  // Called after the batch lock is released, before acknowledging new events. `via`: the frame
+  // that brought them, a peer's own push or the answer to a request.
+  onStored: (room: string, from: string, added: Inserted[], via: Delivery) => void | Promise<void>
   onDelivered: (room: string, ids: string[]) => void
   // `thread`: typing in the thread of that root.
   onTyping: (room: string, ik: string, on: boolean, thread?: string | null) => void
@@ -1004,7 +1008,7 @@ export class Sync {
     this.queue(link, bytes, async () => {
       try {
         if (req.state) await this.stateRate(link, evs.length)
-        const added = await this.ingest(link, evs)
+        const added = await this.ingest(link, evs, 'sync')
         if (req.filtered && !denied && !added) {
           // A stale advertised head or Bloom false positive may have cut the walk short.
           // Retry with the exact list before declaring any requested event unavailable.
@@ -1053,7 +1057,7 @@ export class Sync {
   // strike. The ack says what was stored (`ids`), refused for good (`drop`, also an event of a
   // newer version), refused for lack of space (`full`), and not stored for now (`later`); all of
   // them leave the sender's push window.
-  private async ingest(link: Link, raw: unknown[]): Promise<number> {
+  private async ingest(link: Link, raw: unknown[], via: Delivery): Promise<number> {
     await this.deps.pace?.()
     const added: Inserted[] = []
     const acks: string[] = []
@@ -1190,7 +1194,7 @@ export class Sync {
       // Room display admission and its counters can still be in flight after event storage.
       // A sender may leave immediately on delivery. Finish that work before sending the ack.
       try {
-        await this.deps.onStored(link.room, link.ik, added)
+        await this.deps.onStored(link.room, link.ik, added, via)
       } catch {
         // Observer failure cannot undo an already committed event.
       }
@@ -1371,7 +1375,7 @@ export class Sync {
     this.queue(link, bytes, async () => {
       try {
         await this.pushRate(link)
-        await this.ingest(link, [m.ev])
+        await this.ingest(link, [m.ev], 'push')
         await this.fillGaps(link)
       } finally {
         link.theirPushes -= 1

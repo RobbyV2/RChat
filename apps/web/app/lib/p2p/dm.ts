@@ -94,7 +94,7 @@ import { LOCAL, type Local } from './limits'
 import { realClock, type Clock } from './session'
 import { expiryOf, isTimer } from '../message_timer'
 import { around, type PageOpts } from './jump'
-import { isQuotaError, Sync, type SyncLimits } from './sync'
+import { isQuotaError, Sync, type Delivery, type SyncLimits } from './sync'
 import { clip } from './rate'
 import { deadCounts, liveThreadPings, type ThreadPing } from './thread_pings'
 import { isRecord } from '../bytes'
@@ -975,6 +975,7 @@ export interface Arrival {
   ping: PingKind | null
   unread: boolean
   thread: string | null
+  via: Delivery
 }
 
 export interface DmDeps {
@@ -1049,7 +1050,7 @@ export class Dms {
       devices: ik => node.devicesOf(ik),
       contact: ik => node.contact(ik),
       roomOf: ik => dmRoomId(node.ik, ik),
-      onStored: (room, from, added) => this.stored(room, from, added),
+      onStored: (room, from, added, via) => this.stored(room, from, added, via),
       onDelivered: room => this.changed(room),
       onTyping: (room, ik, on, thread) => this.typed(room, ik, on, thread ?? null),
       onState: room => this.changed(room),
@@ -1326,7 +1327,7 @@ export class Dms {
     if (wanted.length) this.sync.fetch(room, wanted)
   }
 
-  private stored(room: string, from: string, added: Inserted[]) {
+  private stored(room: string, from: string, added: Inserted[], via: Delivery) {
     this.files(added)
     this.noteExpiring(added)
     void this.settleAddedPolls(room, added).catch(() => {})
@@ -1337,7 +1338,7 @@ export class Dms {
       if (a.status !== 'new') continue
       if (a.rec.sender === this.me || a.rec.type === 'line_react') continue
       for (const fn of this.arriveFns)
-        fn({ room, peer: from, rec: a.rec, ping: a.ping, unread: a.unread, thread: a.thread })
+        fn({ room, peer: from, rec: a.rec, ping: a.ping, unread: a.unread, thread: a.thread, via })
       if (a.rec.type === 'msg') this.typed(room, a.rec.sender, false, a.thread)
     }
     this.changed(room)

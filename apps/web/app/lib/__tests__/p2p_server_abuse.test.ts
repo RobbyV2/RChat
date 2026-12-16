@@ -449,7 +449,7 @@ describe('storage', () => {
     const v = await a.servers.check(room, seal.wire)
     if (!v.ok) throw new Error('the seal')
     const ins = await a.servers.receive.insert(room, v.id, v.wire, clock.now())
-    await receiveStored(a.servers as unknown as ServerCtx, room, [ins])
+    await receiveStored(a.servers as unknown as ServerCtx, room, [ins], 'push')
     await pump(clock, async () => (await stored(a, id))?.redacted === true, 'purged once sealed')
     // On a forked device chain (a seq used twice): void, it purges nothing.
     await b.node.setPaused(false)

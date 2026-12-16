@@ -36,6 +36,7 @@ const arrival = (
 ): Arrival => ({
   room: ROOM,
   peer: 'ik',
+  via: 'push',
   ping,
   unread,
   thread: null,

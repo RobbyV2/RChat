@@ -74,6 +74,7 @@ export function createAccountPart(
     | 'bridge'
     | 'calls'
     | 'dms'
+    | 'fx'
     | 'servers'
     | 'inbox'
     | 'viewing'
@@ -780,6 +781,7 @@ export function createAccountPart(
       })
       sv.onArrive(a => {
         if (state.servers !== sv) return
+        parts.fx.arrived(a.rec, a.via)
         if (a.rec.disappearAt === undefined && (a.ping || a.groups)) {
           pl.committed()
           if (a.ping) owner.mailbox.peer(scope.localId, a.rec.id)
@@ -817,6 +819,7 @@ export function createAccountPart(
       })
       d.onArrive(a => {
         if (state.dms !== d) return
+        parts.fx.arrived(a.rec, a.via)
         if (a.ping) {
           pl.committed()
           owner.mailbox.peer(scope.localId, a.rec.id)

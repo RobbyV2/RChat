@@ -7,6 +7,8 @@ import { createStorePart } from './store'
 import { createViewingPart } from './viewing'
 import { createRailPart } from './rail'
 import { createDmsPart } from './dms'
+import { createPeerFx } from './fx'
+import { time } from '../../platform/time'
 import { createAttachmentsPart } from './attachments'
 import { createBadgePart } from './badge'
 import { createBridgePart } from './bridge'
@@ -22,6 +24,7 @@ function makeParts(scope: IdentityScope): P2pParts {
   // subscriptions read the state and viewing parts during construction.
   const parts = {} as P2pParts
   parts.store = createStorePart(scope)
+  parts.fx = createPeerFx(time())
   parts.viewing = createViewingPart(scope)
   parts.rail = createRailPart(parts, scope)
   parts.dms = createDmsPart(parts, scope)
@@ -107,11 +110,13 @@ export function createP2pApp(
       cleanups.add(fn)
     },
   }
-  const app = application(makeParts(scope), scope, () => {
+  const parts = makeParts(scope)
+  const app = application(parts, scope, () => {
     disposed = true
     for (const fn of cleanups) fn()
     cleanups.clear()
   })
+  cleanups.add(app.useP2p.subscribe(state => parts.fx.settle(app, state)))
   bindP2pHost(app, owner, () => scope.current() && app.useP2p.getState().account === username)
   return app
 }

@@ -4,6 +4,7 @@ import type { createBadgePart } from './badge'
 import type { createBridgePart } from './bridge'
 import type { createCallsPart } from './calls'
 import type { createDmsPart } from './dms'
+import type { PeerFx } from './fx'
 import type { createInboxPart } from './inbox'
 import type { createMovePart } from './move'
 import type { createRailPart } from './rail'
@@ -21,6 +22,7 @@ export interface P2pParts {
   bridge: ReturnType<typeof createBridgePart>
   calls: ReturnType<typeof createCallsPart>
   dms: ReturnType<typeof createDmsPart>
+  fx: PeerFx
   inbox: ReturnType<typeof createInboxPart>
   move: ReturnType<typeof createMovePart>
   rail: ReturnType<typeof createRailPart>

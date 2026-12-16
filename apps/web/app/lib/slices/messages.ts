@@ -77,7 +77,15 @@ import { followsThread, messageAlert, scopeOfKey } from '../notify'
 import { newP2pId } from '../p2p'
 import { unlinkPin, withPinnedAt, withoutPin } from '../pins'
 import { mergePoll } from '../polls'
-import { canAddEmoji, emojiBase, reacted, reactorKey, withReaction } from '../reactions'
+import {
+  canAddEmoji,
+  emojiBase,
+  reacted,
+  reactionCount,
+  reactorKey,
+  withReaction,
+} from '../reactions'
+import { hostedDelivered, hostedReacted } from '../fx/hosted_feed'
 import { ownRead } from '../reads'
 import {
   type Replying,
@@ -1875,9 +1883,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         if (visible && holding(key)) holdTail(key, real)
         const shown = [...(visible ? [real] : []), ...heldBack(key)].filter(remember)
         if (!visible) sweepExpired()
+        const first = get().messages[key]?.length === 0 && get().older[key]?.more === false
         const next = holding(key) ? {} : (appendLive(key, shown, true) ?? holdLive(key, shown))
         set(s => ({ outbox: dropOutgoing(s.outbox, key, head.tempId), ...next }))
         settleSent(head.tempId, real)
+        if (visible) hostedDelivered(acct, real, 'ack', first)
         post?.sent()
         if (key[0] !== 't') readSent(key, real.id)
       }
@@ -1913,6 +1923,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     const key = reactorKey(ev.message_id, ev.emoji)
     const added = ev.type === 'reaction_added'
     const at = Math.floor(acct.time.now() / 1000)
+    const before = findMessage(ev.message_id)
     forgetReactors(key)
     patchReactions(ev.message_id, m => {
       if (!mine || !reactionQueue.has(key) || ev.count === undefined)
@@ -1921,6 +1932,15 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const count = ev.count - (added ? 1 : 0) + (local ? 1 : 0)
       return withReaction(m, ev.emoji, local, true, at, count)
     })
+    if (before && added)
+      hostedReacted(acct, before, {
+        via: 'event',
+        actor: ev.username,
+        emoji: ev.emoji,
+        added,
+        previous: reactionCount(before, ev.emoji),
+        count: ev.count ?? null,
+      })
   }
 
   let clipRevision = 0
@@ -3109,6 +3129,15 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         const adding = !sealedViewOf(get(), cur)?.mine[emoji]
         if (adding && draftSwitches(get(), place).part('reactions') === null) return
         if (adding && note) get().noteEmoji(emojiBase(get().emoji, emoji), emoji)
+        if (adding)
+          hostedReacted(acct, cur, {
+            via: 'toggle',
+            actor: me.username,
+            emoji,
+            added: true,
+            previous: null,
+            count: null,
+          })
         return get()
           .e2eeReact(cur, emoji)
           .catch(e => {
@@ -3131,6 +3160,17 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       }
       apply(adding)
       if (adding && note) get().noteEmoji(emojiBase(get().emoji, emoji), emoji)
+      if (adding) {
+        const previous = reactionCount(cur, emoji)
+        hostedReacted(acct, cur, {
+          via: 'toggle',
+          actor: me.username,
+          emoji,
+          added: true,
+          previous,
+          count: previous + 1,
+        })
+      }
       const queue = reactionQueue
       const prev = queue.get(key) ?? Promise.resolve()
       let failure: unknown
@@ -3218,6 +3258,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       }
       askP2p([m])
       readQuote(m)
+      hostedDelivered(acct, m, 'message')
       const typedIn = rootId !== null ? threadKey(rootId) : messageKey(ev.channel_id, ev.dm_id)
       if (typedIn) noteTyper(typedIn, m.author.username, '', false)
       if (ev.dm_id !== null && get().me) bumpDm(ev.dm_id, m)

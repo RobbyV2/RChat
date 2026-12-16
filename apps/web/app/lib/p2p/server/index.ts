@@ -423,7 +423,8 @@ export class Servers {
       stateWanted: room => receive.wanted(ctx(this), room),
       checkpoints: checkpoints.serving(ctx(this)),
       onHeads: link => moderation.heard(ctx(this), link),
-      onStored: (room, _from, added) => void receive.stored(ctx(this), room, added).catch(() => {}),
+      onStored: (room, _from, added, via) =>
+        void receive.stored(ctx(this), room, added, via).catch(() => {}),
       onDelivered: room => {
         this.changed(room)
         for (const fn of [...this.deliveredFns]) fn()

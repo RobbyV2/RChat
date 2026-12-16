@@ -42,7 +42,7 @@ import type { Message } from '../frames'
 import { isKeyId, verifyCert, verifyProfile, type Cert, type Profile } from '../keys'
 import type { Session } from '../session'
 import { chanFactsOf, channelPermsOf, isOwner, memberOf, membershipOf, P } from '../state'
-import type { Check, InsertBatch } from '../sync'
+import type { Check, Delivery, InsertBatch } from '../sync'
 import type { ServerCtx } from './context'
 import { followStore } from './sealing'
 import { storeDue } from './storage'
@@ -397,7 +397,7 @@ export async function release(cx: ServerCtx, room: string, id: string, b?: Arriv
   }
   if (added.length) {
     if (b) await settle(cx, b)
-    void stored(cx, room, added).catch(() => {})
+    void stored(cx, room, added, 'sync').catch(() => {})
     cx.sync.announce(room)
   }
 }
@@ -721,7 +721,7 @@ export async function learnFrom(cx: ServerCtx, rec: EventRecord) {
 }
 
 // Counts, pings and alerts for stored messages that show, and files.
-export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
+export async function stored(cx: ServerCtx, room: string, added: Inserted[], via: Delivery) {
   const fresh = added.flatMap(a => (a.status === 'new' ? [a.rec] : []))
   const ready = await sealsStored(cx, room, fresh)
   cx.aimed(ready)
@@ -865,7 +865,8 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
     // Visitors without history need the live event. A transient alert must
     // never leave a permanent unread count after its source has disappeared.
     if (rec.disappearAt !== undefined) {
-      if (!blocked) arrivals.push({ room, ch, rec, ping, unread: false, thread, groups, addressed })
+      if (!blocked)
+        arrivals.push({ room, ch, rec, ping, unread: false, thread, groups, addressed, via })
       continue
     }
     const cur = counts.get(ch) ?? { unread: 0, pings: 0, readSeq: 0 }
@@ -887,6 +888,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
         ping,
         unread,
         thread,
+        via,
         ...(groups ? { groups, addressed } : {}),
       })
   }

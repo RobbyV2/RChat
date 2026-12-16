@@ -49,7 +49,7 @@ import { replyMentionSetting } from '../../replies'
 import { replyPreference, startsMentioning, type ReplyPreference } from '../../reply_preference'
 
 export function createDmsPart(
-  parts: Pick<P2pParts, 'store' | 'servers' | 'calls' | 'account' | 'attachments'>,
+  parts: Pick<P2pParts, 'store' | 'servers' | 'calls' | 'account' | 'attachments' | 'fx'>,
   scope: IdentityScope
 ) {
   const state = parts.store
@@ -796,6 +796,7 @@ export function createDmsPart(
         (d, r) => d.send(r, exp ? { ...msg, exp } : msg),
         (sv, r, ch) => sv.messages.send(r, { ch, ...msg })
       )
+      if (id) parts.fx.message(id, 'ack')
       // A failed send keeps what it replied to.
       if (!current()) return false
       const now = useP2p.getState().replying
@@ -1026,6 +1027,9 @@ export function createDmsPart(
       const existing = m.reactions.find(r => sameEmoji(r.key, emoji))
       const glyph = existing?.key ?? emoji
       const adding = on ?? !existing?.me
+      const me = useP2p.getState().me
+      if (adding && me)
+        parts.fx.reaction(id, 'toggle', me, glyph, time().now(), existing?.count ?? 0)
       return onTarget(
         key,
         (d, r) => d.react(r, id, glyph, adding),
