@@ -1,0 +1,98 @@
+[
+  {
+    "name": "@bufbuild/protobuf",
+    "license": "(Apache-2.0 AND BSD-3-Clause)"
+  },
+  {
+    "name": "@noble/curves",
+    "license": "MIT"
+  },
+  {
+    "name": "@noble/hashes",
+    "license": "MIT"
+  },
+  {
+    "name": "@scure/bip39",
+    "license": "MIT"
+  },
+  {
+    "name": "@tauri-apps/api",
+    "license": "Apache-2.0 OR MIT"
+  },
+  {
+    "name": "emojibase-data",
+    "license": "MIT"
+  },
+  {
+    "name": "highlight.js",
+    "license": "BSD-3-Clause"
+  },
+  {
+    "name": "idb",
+    "license": "ISC"
+  },
+  {
+    "name": "jsqr",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "lowlight",
+    "license": "MIT"
+  },
+  {
+    "name": "lucide-react",
+    "license": "ISC"
+  },
+  {
+    "name": "minidenticons",
+    "license": "MIT"
+  },
+  {
+    "name": "minisearch",
+    "license": "MIT"
+  },
+  {
+    "name": "next",
+    "license": "MIT"
+  },
+  {
+    "name": "peerjs",
+    "license": "MIT"
+  },
+  {
+    "name": "react",
+    "license": "MIT"
+  },
+  {
+    "name": "react-dom",
+    "license": "MIT"
+  },
+  {
+    "name": "react-markdown",
+    "license": "MIT"
+  },
+  {
+    "name": "remark-gfm",
+    "license": "MIT"
+  },
+  {
+    "name": "remark-parse",
+    "license": "MIT"
+  },
+  {
+    "name": "tldts",
+    "license": "MIT"
+  },
+  {
+    "name": "unified",
+    "license": "MIT"
+  },
+  {
+    "name": "uqr",
+    "license": "MIT"
+  },
+  {
+    "name": "zustand",
+    "license": "MIT"
+  }
+]

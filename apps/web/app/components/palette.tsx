@@ -22,8 +22,10 @@ import type { HereFocus } from '../lib/here_request'
 import { useHome } from '../lib/home_store'
 import { loadSignInChoices } from '../lib/sso_actions'
 import { registerAppActions } from '../lib/actions'
+import { paletteCtx } from '../lib/actions/ctx'
 import { revealMasked } from '../lib/actions/masked'
 import { actionsVersion, subscribeActions } from '../lib/actions/registry'
+import { useFunCommands } from './fx/fx_shell'
 import { useApiDoc } from '../lib/api_console'
 import {
   hasMasked,
@@ -491,6 +493,7 @@ function useResults(text: string, focused: HereFocus | null) {
 
 function ListView({ focused }: { focused: HereFocus | null }) {
   const acct = useAccount()
+  const fun = useFunCommands()
 
   const text = usePaletteUi(s => s.text)
   const indexMode = useIndexStatus(s => s.mode)
@@ -553,7 +556,10 @@ function ListView({ focused }: { focused: HereFocus | null }) {
     options.length,
     current,
     setActive,
-    () => pick(options[current]?.item),
+    () => {
+      if (fun?.enter(paletteCtx(acct.store.getState(), acct), text)) closePalette()
+      else pick(options[current]?.item)
+    },
     row => {
       const item = options[current]?.item
       if (item && item.available?.() !== false) revealMasked(row, ownerOf(item))

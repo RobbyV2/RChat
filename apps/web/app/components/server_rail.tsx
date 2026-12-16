@@ -62,6 +62,7 @@ import { longPress } from './context_menu'
 import { dragScope } from './drag'
 import { InstallButton } from './pwa_register'
 import { AccountSwitcherTile } from './account_switcher'
+import { useFunCommands } from './fx/fx_shell'
 import { ThemeToggle } from './status_clock'
 import { PaletteButton } from './palette'
 import { IconButton, Tile, RailToggle } from './controls'
@@ -453,6 +454,7 @@ export function ServerRail() {
   const me = useStore(s => s.me)
   const view = useStore(s => s.view)
   const goHome = useStore(s => s.goHome)
+  const fun = useFunCommands()
   const openDialog = useStore(s => s.openDialog)
   const openAdmin = useStore(s => s.openAdmin)
   const loginAccount = useAccount()
@@ -582,7 +584,10 @@ export function ServerRail() {
               aria-current={atHome ? 'page' : undefined}
               data-home-button
               data-rail="home"
-              onClick={goHome}
+              onClick={() => {
+                goHome()
+                fun?.logoClick()
+              }}
               tone={atHome ? 'active' : 'idle'}
               label="Home"
             >

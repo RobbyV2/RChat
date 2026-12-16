@@ -510,6 +510,8 @@ export interface RChatState extends E2eeActions {
   // admin's session ever sets it.
   adminPage: AdminPlace | null
   settings: SiteSettings
+  // The instance has sent its settings in this session; until then `settings` holds defaults.
+  settingsLoaded: boolean
   // The brand the account's instance sets; null until it is read, and on an instance without
   // one.
   brand: Brand | null

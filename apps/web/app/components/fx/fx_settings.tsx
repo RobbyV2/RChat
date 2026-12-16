@@ -9,10 +9,11 @@ import type { FxPrefs } from '../../lib/fx/prefs'
 import { SEASONS, type SeasonId } from '../../lib/fx/seasons'
 import { MOTION_CHOICES } from '../../lib/motion/setting'
 import { notAName } from '../../lib/names'
-import { Button, SectionHeading, SwitchRow } from '../controls'
+import { Button, Select, SwitchRow } from '../controls'
 import { LabelText, useInstanceLabel } from '../instance_badge'
 import { Row, Stack, Surface } from '../layout'
-import { Chips, Dialog, FieldError, fieldCls } from '../ui'
+import { Choice, SettingNotes, SettingRow } from '../settings_fields'
+import { Dialog, FieldError } from '../ui'
 import { FxLayer, useFx, useFxHost } from './fx_layer'
 
 const hemisphere = [
@@ -41,18 +42,16 @@ export function Birthday({
   const days = month ? new Date(Date.UTC(2000, Number(month), 0)).getUTCDate() : 0
   const valid = !!day && Number(day) <= days
   const next = valid ? `${month}-${day}` : null
-  const hint = useId()
   return (
-    <Stack gap="xs" as="fieldset" aria-describedby={hint}>
-      <legend className="text-sm font-medium">My birthday</legend>
-      <p id={hint} className="text-sm text-on-surface-variant">
-        Show a birthday greeting on this device. Your birthday stays here.
-      </p>
-      <Row gap="sm" wrap align="end">
-        <Stack as="label" gap="2xs" text="sm" place="min-w-0 flex-1">
-          Month
-          <select
-            className={fieldCls}
+    <SettingRow
+      title="My birthday"
+      line="Show a birthday greeting on this device. Your birthday stays here."
+      control={
+        <Row gap="sm" wrap align="end" role="group" aria-label="My birthday">
+          <Select
+            label="Month"
+            width={40}
+            size="sm"
             value={month}
             onChange={e => {
               const picked = e.target.value
@@ -67,12 +66,11 @@ export function Birthday({
                 {calendarMonth(index + 1)}
               </option>
             ))}
-          </select>
-        </Stack>
-        <Stack as="label" gap="2xs" text="sm">
-          Day
-          <select
-            className={fieldCls}
+          </Select>
+          <Select
+            label="Day"
+            width={28}
+            size="sm"
             value={day}
             disabled={!month}
             onChange={e => setDay(e.target.value)}
@@ -83,20 +81,18 @@ export function Birthday({
                 {index + 1}
               </option>
             ))}
-          </select>
-        </Stack>
-      </Row>
-      <Row gap="xs" justify="end" wrap>
-        {value && <Button onClick={() => change(null)}>Clear birthday</Button>}
-        <Button
-          variant="tonal"
-          disabled={!next || next === value}
-          onClick={() => next && change(next)}
-        >
-          Save birthday
-        </Button>
-      </Row>
-    </Stack>
+          </Select>
+          <Button
+            variant="tonal"
+            disabled={!next || next === value}
+            onClick={() => next && change(next)}
+          >
+            Save birthday
+          </Button>
+          {value && <Button onClick={() => change(null)}>Clear birthday</Button>}
+        </Row>
+      }
+    />
   )
 }
 
@@ -180,7 +176,7 @@ export function FxSettings() {
   ).length
   const edit = (patch: Partial<Omit<FxPrefs, 'v'>>) => profile.change(patch)
   return (
-    <Stack gap="md" data-fx-settings="">
+    <Stack gap="sm" data-fx-settings="">
       <SwitchRow
         checked={instanceOn && prefs.on}
         disabled={!instanceOn}
@@ -189,88 +185,71 @@ export function FxSettings() {
         hintId={hint}
         onClick={() => edit({ on: !prefs.on })}
       />
-      {reason && (
-        <Row gap="sm" wrap>
-          <p className="text-sm text-on-surface-variant" role="status">
-            <LabelText text={reason} name={label} />
-          </p>
-          {input.paused && (
-            <Button icon={RotateCcw} onClick={() => tab.runtime.reset()}>
-              Reset effects
-            </Button>
-          )}
-        </Row>
-      )}
-      <FieldError
-        message={
-          profile.durable()
-            ? null
-            : 'Device storage is unavailable. Changes last until you leave this account.'
-        }
-      />
+      <SettingNotes gap="sm">
+        {reason && (
+          <Row gap="sm" wrap>
+            <p className="text-sm text-on-surface-variant" role="status">
+              <LabelText text={reason} name={label} />
+            </p>
+            {input.paused && (
+              <Button icon={RotateCcw} onClick={() => tab.runtime.reset()}>
+                Reset effects
+              </Button>
+            )}
+          </Row>
+        )}
+        <FieldError
+          message={
+            profile.durable()
+              ? null
+              : 'Device storage is unavailable. Changes last until you leave this account.'
+          }
+        />
+      </SettingNotes>
       {prefs.on && instanceOn && (
         <>
-          <Stack gap="xs">
-            <SectionHeading>Motion</SectionHeading>
-            <Chips
-              label="Motion"
-              value={input.motion}
-              options={MOTION_CHOICES}
-              onChange={profile.motion}
-            />
-            <p className="text-xs text-on-surface-variant">
-              Shared with Animations. Reduced shows still pictures.
-            </p>
-          </Stack>
-          <Stack gap="xs">
-            <SwitchRow
-              checked={prefs.seasons}
-              label="Seasonal effects"
-              hint="Show a short celebration in empty spaces."
-              hintId={`${hint}-seasons`}
-              onClick={() => edit({ seasons: !prefs.seasons })}
-            />
-            {prefs.seasons && (
-              <>
-                <FxLayer area="preview">
-                  <Preview />
-                </FxLayer>
-                <Button
-                  align="start"
-                  aria-haspopup="dialog"
-                  icon={CalendarDays}
-                  onClick={() => setShowDates(true)}
-                >
-                  Celebrations ({count} of {SEASONS.length})
-                </Button>
-                {showDates && (
-                  <Dialog title="Celebrations" onClose={() => setShowDates(false)}>
-                    <Stack gap="md">
-                      <Stack gap="xs">
-                        <SectionHeading>Hemisphere</SectionHeading>
-                        <Chips
-                          label="Hemisphere"
-                          value={prefs.hemisphere}
-                          options={hemisphere}
-                          onChange={value => edit({ hemisphere: value })}
-                        />
-                        <p className="text-xs text-on-surface-variant">
-                          Automatic uses the device time zone to choose seasonal pictures.
-                        </p>
-                      </Stack>
-                      <Celebrations
-                        day={tab.today().day}
-                        allow={allow}
-                        off={prefs.seasonOff}
-                        change={seasonOff => edit({ seasonOff })}
-                      />
-                    </Stack>
-                  </Dialog>
-                )}
-              </>
-            )}
-          </Stack>
-          <Stack gap="xs" divided>
+          <SwitchRow
+            checked={prefs.seasons}
+            label="Seasonal effects"
+            hint="Show a short celebration in empty spaces."
+            hintId={`${hint}-seasons`}
+            onClick={() => edit({ seasons: !prefs.seasons })}
+          />
+          {prefs.seasons && (
+            <SettingNotes gap="sm">
+              <FxLayer area="preview">
+                <Preview />
+              </FxLayer>
+              <Button
+                align="start"
+                aria-haspopup="dialog"
+                icon={CalendarDays}
+                onClick={() => setShowDates(true)}
+              >
+                Celebrations ({count} of {SEASONS.length})
+              </Button>
+              {showDates && (
+                <Dialog title="Celebrations" onClose={() => setShowDates(false)}>
+                  <Stack gap="md">
+                    <Choice
+                      label="Hemisphere"
+                      value={prefs.hemisphere}
+                      options={hemisphere}
+                      onChange={value => edit({ hemisphere: value })}
+                      note="Automatic uses the device time zone to choose seasonal pictures."
+                    />
+                    <Celebrations
+                      day={tab.today().day}
+                      allow={allow}
+                      off={prefs.seasonOff}
+                      change={seasonOff => edit({ seasonOff })}
+                    />
+                  </Stack>
+                </Dialog>
+              )}
+            </SettingNotes>
+          )}
+          <Stack gap="none">
             {kinds.map(([key, title, description]) => (
               <SwitchRow
                 key={key}
@@ -281,9 +260,7 @@ export function FxSettings() {
                 onClick={() => edit({ [key]: !prefs[key] })}
               />
             ))}
-          </Stack>
-          {prefs.moments && profile.member() && (
-            <>
+            {prefs.moments && profile.member() && (
               <SwitchRow
                 label="Anniversary sparkle trail"
                 hint="Follows your pointer on your anniversary with full motion."
@@ -291,14 +268,21 @@ export function FxSettings() {
                 checked={prefs.trail}
                 onClick={() => edit({ trail: !prefs.trail })}
               />
-              {!streamer && !input.sharingScreen && (
-                <Birthday
-                  key={`${fx.account.renderKey}-${prefs.birthday ?? 'none'}`}
-                  value={prefs.birthday}
-                  change={birthday => edit({ birthday })}
-                />
-              )}
-            </>
+            )}
+          </Stack>
+          <Choice
+            label="Effects motion"
+            value={input.motion}
+            options={MOTION_CHOICES}
+            onChange={profile.motion}
+            note="Shared with Animations. Reduced shows still pictures."
+          />
+          {prefs.moments && profile.member() && !streamer && !input.sharingScreen && (
+            <Birthday
+              key={`${fx.account.renderKey}-${prefs.birthday ?? 'none'}`}
+              value={prefs.birthday}
+              change={birthday => edit({ birthday })}
+            />
           )}
         </>
       )}

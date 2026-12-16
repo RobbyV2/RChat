@@ -2,9 +2,10 @@
 
 import { useId } from 'react'
 import { notAName } from '../../lib/names'
-import { Button, SectionHeading, SwitchRow } from '../controls'
+import { Button, SwitchRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { Chips, FieldError } from '../ui'
+import { Choice, SettingNotes } from '../settings_fields'
+import { FieldError } from '../ui'
 import { useFx } from './fx_layer'
 import '../../vintage.css'
 
@@ -27,14 +28,15 @@ export function StyleSettings() {
   const state = device.read()
   return (
     <Stack gap="sm">
-      <SectionHeading>Style</SectionHeading>
-      <Chips label="Style" options={styles} value={state.style} onChange={device.choose} />
-      <FieldError
-        message={
-          state.saved ? null : 'Device storage is unavailable. This change lasts for this tab.'
-        }
-      />
-      <Stack gap="xs" divided>
+      <Choice label="App style" options={styles} value={state.style} onChange={device.choose} />
+      <SettingNotes>
+        <FieldError
+          message={
+            state.saved ? null : 'Device storage is unavailable. This change lasts for this tab.'
+          }
+        />
+      </SettingNotes>
+      <Stack gap="none">
         {options.map(([key, label, text]) =>
           key === 'aprilFools' || state.style === 'vintage' || state.occasion ? (
             <SwitchRow

@@ -30,14 +30,17 @@ const Shell = createContext<Controls | null>(null)
 export const useFunCommands = () => useContext(Shell)
 
 // Bind only inside a live FxProvider. The app frame supplies its existing root so
-// rotations need no wrapper or layout changes. A session owns its dialogs too.
+// rotations need no wrapper or layout changes. A session owns its dialogs too. `openSettings`
+// takes the place of the shell's own settings dialog where the frame has a settings page.
 export function FxShell({
   root,
   projects,
+  openSettings,
   children,
 }: {
   root: RefObject<HTMLElement | null>
   projects: readonly ProjectCredit[]
+  openSettings?: () => void
   children: ReactNode
 }) {
   const fx = useFx()
@@ -48,7 +51,7 @@ export function FxShell({
   useLayoutEffect(() => {
     if (!tab || !profile || !root.current || tab.scope()?.profile !== profile) return
     const commands = bindFxCommands(tab, root.current, () => show('credits'))
-    const actions = registerFxActions(tab, commands, () => show('settings'))
+    const actions = registerFxActions(tab, commands, openSettings ?? (() => show('settings')))
     setControls({
       owner: profile,
       enter: actions.enter,
@@ -61,7 +64,7 @@ export function FxShell({
       show(null)
       setControls(null)
     }
-  }, [tab, profile, root])
+  }, [tab, profile, root, openSettings])
   const bound = controls?.owner === profile ? controls : null
   const close = () => show(null)
   return (

@@ -284,6 +284,12 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['dark', 'theme', 'appearance'],
     },
     {
+      id: 'user_style',
+      label: 'Style',
+      line: 'Standard or Vintage, on this device.',
+      keywords: ['vintage', 'retro', 'pixel', 'april fools', 'appearance'],
+    },
+    {
       id: 'user_animations',
       label: 'Animations',
       line: 'Things fade and move when they open, arrive or change.',
@@ -318,6 +324,24 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Streamer mode',
       line: 'Blurs server names, usernames, and DM names until hovered.',
       keywords: ['blur', 'hide names'],
+    },
+    {
+      id: 'user_fun',
+      label: 'Fun effects',
+      line: 'Seasonal pictures, confetti and surprises in the app.',
+      keywords: [
+        'confetti',
+        'seasons',
+        'celebrations',
+        'holidays',
+        'easter eggs',
+        'reaction confetti',
+        'message effects',
+        'fun moments',
+        'birthday',
+        'hemisphere',
+        'reset effects',
+      ],
     },
   ],
   desktop: [

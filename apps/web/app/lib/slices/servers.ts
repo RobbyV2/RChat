@@ -2323,7 +2323,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       acceptHostedPolicy(home.origin, settings.client_other_instances)
       const p2pFlip = settings.p2p_attachments !== get().settings.p2p_attachments
       const looksBefore = get()
-      set({ settings, ...(p2pFlip ? { p2pAvailability: {} } : {}) })
+      set({ settings, settingsLoaded: true, ...(p2pFlip ? { p2pAvailability: {} } : {}) })
       deps.refreshTypingFeatures()
       for (const server of new Set([
         ...Object.keys(looksBefore.members),

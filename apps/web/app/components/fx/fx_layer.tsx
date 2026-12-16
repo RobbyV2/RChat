@@ -33,12 +33,12 @@ export function FxProvider({
   createdAt,
   children,
 }: FxOwner & {
-  tab: FxTab
+  tab: FxTab | null
   children: ReactNode
 }) {
   const session = account.lifetime.sessionMark()
   useLayoutEffect(
-    () => tab.attach({ account, policy, createdAt }),
+    () => tab?.attach({ account, policy, createdAt }),
     [tab, account, policy, createdAt, session]
   )
   return <Tab.Provider value={tab}>{children}</Tab.Provider>

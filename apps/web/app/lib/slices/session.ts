@@ -1856,7 +1856,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       try {
         const settings = await api.getSettings(background)
         if (current() && mark === sessionMark()) {
-          set({ settings: siteSettings(settings) })
+          set({ settings: siteSettings(settings), settingsLoaded: true })
           acceptHostedPolicy(acct.conn.origin, settings.client_other_instances, revision)
         }
       } catch (e) {

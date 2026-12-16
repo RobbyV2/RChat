@@ -88,6 +88,9 @@ import { VIEWED_HISTORY_ENABLED } from '../lib/offline/availability'
 import { SnippetSettings } from './snippets'
 import { SNIPPETS_ENABLED } from '../lib/personal/availability'
 import { AnimationsSetting } from './animations_setting'
+import { FxSettings } from './fx/fx_settings'
+import { useFunCommands } from './fx/fx_shell'
+import { StyleSettings } from './fx/style_settings'
 import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
 import { Button, ButtonLink, LinkButton, CheckRow, TextField } from './controls'
 import Link from 'next/link'
@@ -382,10 +385,17 @@ function NavAccount({
 }) {
   const me = useStore(s => s.me)
   const { label, host } = useInstanceLabel()
+  const fun = useFunCommands()
   return (
     <Surface data-nav-account pad="2xs" gap="sm" tone="plain">
       <Row gap="md">
-        {me ? <UserAvatar person={asAccount(me, 'own')} size={40} /> : <GuestAvatar size={40} />}
+        {me ? (
+          <span data-own-avatar onClick={e => fun?.ownAvatarClick(e.currentTarget)}>
+            <UserAvatar person={asAccount(me, 'own')} size={40} />
+          </span>
+        ) : (
+          <GuestAvatar size={40} />
+        )}
         <div className="min-w-0">
           <Name
             as="p"
@@ -1129,9 +1139,18 @@ function GeneralSection() {
             onChange={v => setTheme(v ? 'light' : 'dark')}
           />
         </PageRow>
+        <PageRow id="user_style">
+          <StyleSettings />
+        </PageRow>
         <AnimationsSetting />
         <AvatarModeSetting />
         <AnimateModeSetting />
+      </section>
+      <section>
+        <PageHeading>Fun effects</PageHeading>
+        <PageRow id="user_fun">
+          <FxSettings />
+        </PageRow>
       </section>
       <PageRow id="user_streamer">
         <SettingSwitch

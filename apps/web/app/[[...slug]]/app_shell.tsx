@@ -84,6 +84,7 @@ import {
   usePhonePage,
 } from '../components/phone_navigation'
 import { PaletteHost } from '../components/palette'
+import { FxApp } from '../components/fx/fx_app'
 import { MotionHost } from '../components/motion_host'
 import { usePaletteUi } from '../lib/palette_store'
 import { PollVotersDialog } from '../components/poll_card'
@@ -276,20 +277,22 @@ export default function AppShell() {
   if (route === 'login') return null
   return (
     <AccountProvider session={shown}>
-      {ready ? <RecentChats shown={shown} sessions={sessions} /> : <div>Loading RChat</div>}
-      <DeviceBadge />
-      <TabTitle />
-      <CallKeys />
-      <CallBanner />
-      <ExpandedCallPane />
-      {sessions.map(session => (
-        <AccountProvider key={session.renderKey} session={session}>
-          <SessionServices />
-          <OverlayLayer />
-          <RelayPrompt />
-        </AccountProvider>
-      ))}
-      <ShellBanners multiple={sessions.length > 1} />
+      <FxApp account={shown}>
+        {ready ? <RecentChats shown={shown} sessions={sessions} /> : <div>Loading RChat</div>}
+        <DeviceBadge />
+        <TabTitle />
+        <CallKeys />
+        <CallBanner />
+        <ExpandedCallPane />
+        {sessions.map(session => (
+          <AccountProvider key={session.renderKey} session={session}>
+            <SessionServices />
+            <OverlayLayer />
+            <RelayPrompt />
+          </AccountProvider>
+        ))}
+        <ShellBanners multiple={sessions.length > 1} />
+      </FxApp>
     </AccountProvider>
   )
 }
