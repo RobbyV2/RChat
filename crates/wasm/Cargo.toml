@@ -18,6 +18,7 @@ rchat-perms = { path = "../perms" }
 rchat-profanity = { path = "../profanity" }
 rchat-p2p-proto = { path = "../p2p-proto" }
 rchat-place = { path = "../place" }
+rchat-pow = { path = "../pow", default-features = false, features = ["client"] }
 rchat-reports = { path = "../reports" }
 rchat-settings = { path = "../settings" }
 serde_json = "1"

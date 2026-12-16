@@ -1,8 +1,17 @@
 import type { TrustKind } from './policy'
 import { fromHeaders, usable, type Trust } from './token'
+import {
+  afterAnswer,
+  declined,
+  required,
+  startRetry,
+  trustRulesLoaded,
+  trustRulesReady,
+} from './rules'
 
 // Trust around a request: the token and the client id go on, what the answer says about the
-// token is kept, and a refusal (429 with `X-Trust-Required`) is answered by solving again.
+// token is kept, and a refusal (429 with `X-Trust-Required`) is answered as the shared rules say
+// (`rules.ts`): solve again, wait, or hand the refusal over.
 
 export interface Outgoing {
   url: string
@@ -36,18 +45,8 @@ export interface TrustDeps {
   date?(header: string | null): void
 }
 
-// The waits before the second, third and fourth new token for one request.
-export const RESOLVE_BACKOFF_MS: readonly number[] = [2000, 4000, 8000]
-
 // `general`, `signin`, optionally `; level=<n>`.
-export const parseRequired = (
-  header: string | null
-): { kind: TrustKind; level: number | null } | null => {
-  const [kind, ...params] = (header ?? '').split(';').map(part => part.trim().toLowerCase())
-  if (kind !== 'general' && kind !== 'signin') return null
-  const level = params.map(p => /^level=(\d{1,15})$/.exec(p)?.[1]).find(l => l !== undefined)
-  return { kind, level: level === undefined ? null : Number(level) }
-}
+export const parseRequired = required
 
 const sameOrigin = (url: string, origin: string): boolean => {
   try {
@@ -63,8 +62,8 @@ export const withTrust = <Req extends Outgoing, Res extends Incoming>(
 ): ((req: Req) => Promise<Res>) => {
   const solving = new Map<TrustKind, Promise<Trust | null>>()
   // Requests refused together wait for one solve.
-  const solve = (kind: TrustKind, minWork: number | undefined): Promise<Trust | null> => {
-    if (minWork !== undefined) return deps.solve(kind, { priority: 'foreground', minWork })
+  const solve = (kind: TrustKind, minWork: number | null): Promise<Trust | null> => {
+    if (minWork !== null) return deps.solve(kind, { priority: 'foreground', minWork })
     const running = solving.get(kind)
     if (running) return running
     const started = deps.solve(kind, { priority: 'foreground' }).finally(() => solving.delete(kind))
@@ -80,49 +79,37 @@ export const withTrust = <Req extends Outgoing, Res extends Incoming>(
     if (!deps.advertised() || !sameOrigin(req.url, deps.origin)) return send(req)
     const signedIn = Object.keys(req.headers ?? {}).some(h => h.toLowerCase() === 'authorization')
     if (req.media && signedIn) return send(req)
-    let kind = req.kind ?? 'general'
-    let needed = deps.wants(kind, signedIn)
-    let minWork: number | undefined
-    // New tokens made for this request after a refusal of one it carried.
-    let renewed = 0
-    let bare = false
-    let declined = false
-    let switched = false
+    if (!trustRulesLoaded()) await trustRulesReady()
+    const first = req.kind ?? 'general'
+    let state = startRetry(first, deps.wants(first, signedIn))
     for (;;) {
-      let trust = needed ? held(kind) : null
-      if (needed && !trust && !declined) {
-        trust = await solve(kind, minWork)
-        declined = trust === null
+      const { kind } = state
+      let trust = state.wanted ? held(kind) : null
+      if (state.wanted && !trust && !state.declined) {
+        trust = await solve(kind, state.minWork)
+        if (trust === null) state = declined(state)
       }
       const headers = { ...req.headers }
       if (!signedIn || kind === 'signin') headers['X-Trust-Client'] = deps.clientId()
       if (trust) headers['X-Trust-Token'] = trust.token
       const res = await send({ ...req, headers })
       deps.date?.(res.headers.get('date'))
-      const refused = res.status === 429 ? parseRequired(res.headers.get('x-trust-required')) : null
-      if (!refused) {
-        const seen = trust ? fromHeaders(trust, res.headers) : null
-        if (trust && seen !== trust && deps.token(kind)?.token === trust.token)
+      const [next, step] = afterAnswer(state, {
+        status: res.status,
+        required: res.headers.get('x-trust-required'),
+        retryAfter: res.headers.get('retry-after'),
+        carried: trust !== null,
+      })
+      if (trust && step.dropToken && deps.token(kind)?.token === trust.token)
+        deps.setToken(kind, null)
+      if (!step.send) {
+        const seen = trust && !step.dropToken ? fromHeaders(trust, res.headers) : null
+        if (trust && seen && seen !== trust && deps.token(kind)?.token === trust.token)
           deps.setToken(kind, seen)
         return res
       }
-      if (declined) return res
-      if (refused.level !== null) minWork = refused.level
-      needed = true
-      if (refused.kind !== kind) {
-        if (switched) return res
-        switched = true
-        kind = refused.kind
-        continue
-      }
-      if (!trust) {
-        bare = true
-        continue
-      }
-      if (deps.token(kind)?.token === trust.token) deps.setToken(kind, null)
-      if (bare || renewed > RESOLVE_BACKOFF_MS.length) return res
-      if (renewed > 0) await deps.sleep(RESOLVE_BACKOFF_MS[renewed - 1])
-      renewed += 1
+      if (step.afterMs > 0) await deps.sleep(step.afterMs)
+      state = next
     }
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { TrustKind } from '../trust/policy'
-import { RESOLVE_BACKOFF_MS, parseRequired, withTrust, type Outgoing } from '../trust/retry'
+import { parseRequired, withTrust, type Outgoing } from '../trust/retry'
 import type { Trust } from '../trust/token'
 
 const ORIGIN = 'https://chat.example.com'
@@ -174,7 +174,6 @@ describe('withTrust', () => {
   })
 
   test('refused again, it solves after 2, 4 and 8 seconds, then gives the 429 back', async () => {
-    expect(RESOLVE_BACKOFF_MS).toEqual([2000, 4000, 8000])
     const r = rig([refused(), refused(), refused(), refused(), refused(), ok()], {
       general: trust(0),
     })

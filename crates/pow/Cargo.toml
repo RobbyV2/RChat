@@ -8,6 +8,7 @@ description = "The proof-of-work puzzle, sealed trust strings and solver shared 
 [features]
 default = ["threads"]
 threads = []
+client = []
 service = ["dep:getrandom", "dep:serde", "dep:serde_json", "dep:zeroize"]
 policy = ["dep:regex", "dep:serde", "dep:serde_norway"]
 cli = [
@@ -44,7 +45,7 @@ rustix = { version = "1.1", features = ["fs", "process"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"
-rchat-pow = { path = ".", features = ["policy", "cli", "service"] }
+rchat-pow = { path = ".", features = ["policy", "cli", "service", "client"] }
 serde_json = "1"
 regex = "1"
 

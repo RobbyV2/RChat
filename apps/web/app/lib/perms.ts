@@ -223,6 +223,44 @@ export interface PermsModule {
     flags: number
   ): Uint8Array
   features_count(): number
+  trust_usable(e: number, r: number, b: number, left: number, serverMs: number): boolean
+  trust_expired(expiresAt: number, serverMs: number): boolean
+  trust_renew_due(e: number, r: number, b: number, left: number, serverMs: number): boolean
+  trust_renew_in_ms(e: number, r: number, b: number, left: number, serverMs: number): number
+  trust_answered(
+    e: number,
+    r: number,
+    b: number,
+    left: number,
+    remaining: string | undefined,
+    renew: string | undefined
+  ): Float64Array
+  trust_clock_sample(date: string, nowMs: number): number | undefined
+  trust_keep_sample(samples: Float64Array, sample: number): Float64Array
+  trust_clock_offset(samples: Float64Array): number
+  trust_required_kind(header: string): number
+  trust_required_level(header: string): number | undefined
+  trust_wants(
+    pow: boolean,
+    who: string,
+    signin: boolean,
+    forSignin: boolean,
+    signedIn: boolean
+  ): boolean
+  trust_retry_new(signin: boolean, wanted: boolean): number
+  trust_retry_declined(state: number): number
+  trust_retry_answered(
+    state: number,
+    minWork: number,
+    status: number,
+    required: string | undefined,
+    retryAfter: string | undefined,
+    carried: boolean
+  ): Float64Array
+  trust_frame(token: string): string
+  trust_reopen(code: number, refused: boolean): number
+  trust_renews_on(frameType: string): boolean
+  trust_close_code(): number
 }
 
 type RankArgs = [number, number, number, Tie, number]

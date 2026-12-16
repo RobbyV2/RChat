@@ -1,3 +1,5 @@
+import { wantsToken } from './rules'
+
 // What an instance says about proof of work (`GET /instance` and `GET /settings`), and whether
 // it wants a trust token from a caller.
 
@@ -60,8 +62,5 @@ export const wants = (
   settings: TrustSettings,
   kind: TrustKind,
   signedIn: boolean
-): boolean => {
-  if (!info || !settings.pow) return false
-  if (kind === 'signin') return settings.signin
-  return settings.who === 'both' || settings.who === (signedIn ? 'accounts' : 'guests')
-}
+): boolean =>
+  info !== null && wantsToken(settings.pow, settings.who, settings.signin, kind, signedIn)

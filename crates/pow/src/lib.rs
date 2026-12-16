@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 
 #[cfg(feature = "cli")]
 pub mod cli;
+#[cfg(feature = "client")]
+pub mod client;
 #[cfg(feature = "policy")]
 pub mod policy;
 pub mod puzzle;
