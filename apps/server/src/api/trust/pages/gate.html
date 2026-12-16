@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Checking your browser</title>
+    <style nonce="{{NONCE}}">
+      :root {
+        color-scheme: light dark;
+        --text: #1b1b1f;
+        --muted: #5e5e66;
+        --surface: #fbf8ff;
+        --track: #e3e1ec;
+        --bar: #4458a9;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #e4e1e9;
+          --muted: #c6c5d0;
+          --surface: #131318;
+          --track: #34343b;
+          --bar: #b8c3ff;
+        }
+      }
+      html,
+      body {
+        background: var(--surface);
+        color: var(--text);
+        margin: 0;
+        min-height: 100%;
+      }
+      body {
+        align-items: center;
+        display: flex;
+        font: 16px/1.5 system-ui, sans-serif;
+        justify-content: center;
+        min-height: 100vh;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      main {
+        max-width: 360px;
+        text-align: center;
+        width: 100%;
+      }
+      h1 {
+        font-size: 20px;
+        font-weight: 600;
+        margin: 0 0 8px;
+      }
+      p {
+        color: var(--muted);
+        margin: 0 0 16px;
+      }
+      .track {
+        background: var(--track);
+        border-radius: 4px;
+        height: 8px;
+        overflow: hidden;
+      }
+      .bar {
+        background: var(--bar);
+        height: 100%;
+        transition: width 120ms linear;
+        width: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Checking your browser</h1>
+      <p id="line">This takes about 2 seconds.</p>
+      <div class="track" role="progressbar" aria-label="Check progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="track">
+        <div class="bar" id="bar"></div>
+      </div>
+      <noscript><p>This check needs JavaScript. Turn it on and reload.</p></noscript>
+      <form id="pass" method="post" action="/api/v1/pow/pass" hidden>
+        <input type="hidden" name="challenge" id="challenge" />
+        <input type="hidden" name="nonces" id="nonces" />
+        <input type="hidden" name="to" value="{{TO}}" />
+      </form>
+    </main>
+    <script nonce="{{NONCE}}">
+      ;(async () => {
+        const line = document.getElementById('line')
+        const bar = document.getElementById('bar')
+        const track = document.getElementById('track')
+        const fail = () => {
+          line.textContent = "This check didn't work. Reload to try again."
+        }
+        const K = new Int32Array([
+          0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+          0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+          0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+          0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+          0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+          0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+          0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+          0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+          0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+          0xc67178f2,
+        ])
+        const INIT = new Int32Array([
+          0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+          0x5be0cd19,
+        ])
+        const DOMAIN = [0x72, 0x63, 0x68, 0x61, 0x74, 0x2d, 0x70, 0x6f, 0x77, 0x31]
+        const compress = (w, h) => {
+          for (let i = 16; i < 64; i += 1) {
+            const x = w[i - 15]
+            const y = w[i - 2]
+            const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)
+            const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0
+          }
+          let [a, b, c, d, e, f, g, k] = h
+          for (let i = 0; i < 64; i += 1) {
+            const s1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
+            const t1 = (k + s1 + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0
+            const s0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
+            const t2 = (s0 + ((a & b) ^ (a & c) ^ (b & c))) | 0
+            k = g
+            g = f
+            f = e
+            e = (d + t1) | 0
+            d = c
+            c = b
+            b = a
+            a = (t1 + t2) | 0
+          }
+          h[0] = (h[0] + a) | 0
+          h[1] = (h[1] + b) | 0
+        }
+        const jsChunk = (seed, sub, start, count, target) => {
+          const block = new Uint8Array(44)
+          block.set(DOMAIN)
+          block.set(seed, 10)
+          block[42] = sub
+          const fixed = new Int32Array(11)
+          for (let i = 0; i < 11; i += 1)
+            fixed[i] = (block[i * 4] << 24) | (block[i * 4 + 1] << 16) | (block[i * 4 + 2] << 8) | block[i * 4 + 3]
+          const w = new Int32Array(64)
+          const h = new Int32Array(8)
+          const targetHigh = Number(target >> 32n)
+          const targetLow = Number(target & 0xffffffffn)
+          let low = Number(start & 0xffffffffn)
+          let high = Number(start >> 32n)
+          for (let n = 0; n < count; n += 1) {
+            for (let i = 0; i < 10; i += 1) w[i] = fixed[i]
+            w[10] = fixed[10] | (low & 255)
+            w[11] = (((low >>> 8) & 255) << 24) | (((low >>> 16) & 255) << 16) | ((low >>> 24) << 8) | (high & 255)
+            w[12] = (((high >>> 8) & 255) << 24) | (((high >>> 16) & 255) << 16) | ((high >>> 24) << 8) | 0x80
+            w[13] = 0
+            w[14] = 0
+            w[15] = 408
+            h.set(INIT)
+            compress(w, h)
+            const top = h[0] >>> 0
+            if (top < targetHigh || (top === targetHigh && h[1] >>> 0 < targetLow))
+              return ((BigInt(high) << 32n) | BigInt(low)) + 1n
+            low = (low + 1) >>> 0
+            if (low === 0) high = (high + 1) >>> 0
+          }
+          return 0n
+        }
+        const wasmChunk = async () => {
+          const res = await fetch('{{WASM}}')
+          const { instance } = await WebAssembly.instantiate(await res.arrayBuffer())
+          const { memory, seed_ptr: seedPtr, pow_chunk: powChunk } = instance.exports
+          return (seed, sub, start, count, target) => {
+            new Uint8Array(memory.buffer, seedPtr(), 32).set(seed)
+            return BigInt.asUintN(64, powChunk(sub, start, count, target))
+          }
+        }
+        const hex = nonce => {
+          let out = ''
+          for (let i = 0n; i < 8n; i += 1n) out += Number((nonce >> (8n * i)) & 255n).toString(16).padStart(2, '0')
+          return out
+        }
+        try {
+          const asked = await fetch('/api/v1/pow/challenge', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ class: 'page' }),
+          })
+          if (!asked.ok) return fail()
+          const c = await asked.json()
+          const prefix = new TextEncoder().encode('rchat-pow-seed1\0' + c.challenge)
+          const seed = new Uint8Array(await crypto.subtle.digest('SHA-256', prefix))
+          const target = BigInt(c.target)
+          let chunk = jsChunk
+          try {
+            chunk = await wasmChunk()
+          } catch {}
+          const COUNT = 65536
+          const began = performance.now()
+          let tries = 0
+          let estimated = false
+          const nonces = []
+          for (let sub = 0; sub < c.k; sub += 1) {
+            let start = 0n
+            let hit = 0n
+            while (hit === 0n) {
+              hit = chunk(seed, sub, start, COUNT, target)
+              start += BigInt(COUNT)
+              tries += COUNT
+              if (!estimated && performance.now() - began > 50) {
+                estimated = true
+                const rate = tries / (performance.now() - began)
+                const seconds = Math.max(1, Math.round(c.work / rate / 1000))
+                line.textContent = `This takes about ${seconds} second${seconds === 1 ? '' : 's'}.`
+              }
+              const done = Math.min(99, Math.round(((sub + Math.min(1, tries / (c.work / c.k))) / c.k) * 100))
+              bar.style.width = `${done}%`
+              track.setAttribute('aria-valuenow', String(done))
+              await new Promise(r => setTimeout(r, 0))
+            }
+            nonces.push(hex(hit - 1n))
+            tries = 0
+          }
+          bar.style.width = '100%'
+          document.getElementById('challenge').value = c.challenge
+          document.getElementById('nonces').value = nonces.join('')
+          document.getElementById('pass').submit()
+        } catch {
+          fail()
+        }
+      })()
+    </script>
+  </body>
+</html>

@@ -87,19 +87,26 @@ pub fn register_routes(
         )),
         false => router,
     };
+    let checked = (state.clone(), ClientIp(config.proxy_trust.clone()));
+    let gate = axum::middleware::from_fn_with_state(checked, crate::api::trust::pages::page_gate);
     let router = match frontend {
         Some(Frontend::Proxy(url)) => {
             let client: ProxyClient = proxy_client();
             let pages = state.clone();
-            router.fallback(move |OriginalUri(asked): OriginalUri, mut req: Request| {
-                *req.uri_mut() = asked;
-                let url = Arc::clone(&url);
-                let client = client.clone();
-                let state = pages.clone();
-                async move { branded_frontend(state, url, client, req).await }
-            })
+            let site = Router::new()
+                .fallback(move |OriginalUri(asked): OriginalUri, mut req: Request| {
+                    *req.uri_mut() = asked;
+                    let url = Arc::clone(&url);
+                    let client = client.clone();
+                    let state = pages.clone();
+                    async move { branded_frontend(state, url, client, req).await }
+                })
+                .layer(gate);
+            router.fallback_service(site)
         }
-        Some(Frontend::Service(service)) => router.fallback_service(outside_api(service)),
+        Some(Frontend::Service(service)) => {
+            router.fallback_service(outside_api(service).layer(gate))
+        }
         None => router,
     };
     resolve_versions(router)

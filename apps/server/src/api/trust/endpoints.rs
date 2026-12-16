@@ -27,8 +27,9 @@ const TRY_AGAIN: &str = "Try again soon";
 /// What a caller asks a challenge for. Every field may be left out.
 #[derive(Debug, Default, Deserialize, ToSchema)]
 pub struct ChallengeAsk {
-    /// `general` (the default) for a token that pays for API requests, or `signin` for one
-    /// that pays for sign-in, sign-up and recovery attempts.
+    /// `general` (the default) for a token that pays for API requests, `signin` for one that
+    /// pays for sign-in, sign-up and recovery attempts, or `page` for the page check (while it
+    /// is on).
     #[serde(default)]
     #[schema(example = "general")]
     class: Option<String>,
@@ -226,6 +227,7 @@ pub(crate) async fn challenge(
     let purpose = match class.as_deref() {
         None | Some("general") => Purpose::General,
         Some("signin") => Purpose::Signin,
+        Some("page") => Purpose::Page,
         Some(_) => return Err(ApiError::invalid("Unknown class", "class")),
     };
     let algs = algs.unwrap_or_else(|| vec!["s256".to_string()]);

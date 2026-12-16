@@ -334,6 +334,7 @@ impl Modify for Bearer {
         super::trust::endpoints::challenge,
         super::trust::endpoints::token,
         super::trust::endpoints::status,
+        super::trust::pages::pass,
         super::push::mobile::register_mobile,
         super::push::policy::get_rules,
         super::push::policy::put_rules,

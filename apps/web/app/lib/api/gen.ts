@@ -2556,6 +2556,12 @@ export interface P2pPostQueued {
   id: number
 }
 
+export interface PassBody {
+  challenge: string
+  nonces: string
+  to?: string | null
+}
+
 export interface PasswordChange {
   current?: AccountPassword | null
   keep_recovery?: boolean | null
@@ -5516,6 +5522,7 @@ export interface Decoded {
   P2pPostAck: P2pPostAck
   P2pPostBody: P2pPostBody
   P2pPostQueued: P2pPostQueued
+  PassBody: PassBody
   PasswordChange: PasswordChange
   PasswordKind: PasswordKind
   PasswordMembers: PasswordMembers
@@ -6185,6 +6192,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   P2pPostAck: ref((): Schema<P2pPostAck> => obj({ ids: arr(int()) }) as Schema<P2pPostAck>),
   P2pPostBody: ref((): Schema<P2pPostBody> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))) }) as Schema<P2pPostBody>),
   P2pPostQueued: ref((): Schema<P2pPostQueued> => obj({ id: int() }) as Schema<P2pPostQueued>),
+  PassBody: ref((): Schema<PassBody> => obj({ challenge: str(), nonces: str(), to: opt(nullable(str())) }) as Schema<PassBody>),
   PasswordChange: ref((): Schema<PasswordChange> => obj({ current: opt(nullable(ref(() => decode.AccountPassword))), keep_recovery: opt(nullable(bool)), new: ref(() => decode.AccountPassword), reauth: opt(nullable(ref(() => decode.ReAuthBody))), remove_e2ee: opt(bool) }) as Schema<PasswordChange>),
   PasswordKind: ref((): Schema<PasswordKind> => choice('password', 'link', 'standing') as Schema<PasswordKind>),
   PasswordMembers: ref((): Schema<PasswordMembers> => choice('keep', 'remove') as Schema<PasswordMembers>),
@@ -6888,6 +6896,7 @@ export const ops = {
   place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(ref(() => decode.PlaceLocation))), paged: false }),
   post_role_panel: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/automations/{id}/post', ok: ref(() => decode.OkResp), paged: false }),
   pow_challenge: op<never, never, ChallengeAsk, ChallengeAnswer, false>({ method: 'POST', path: '/pow/challenge', ok: ref(() => decode.ChallengeAnswer), paged: false }),
+  pow_pass: op<never, never, URLSearchParams, never, false>({ method: 'POST', path: '/pow/pass', ok: null, paged: false }),
   pow_status: op<never, never, never, TrustStatus, false>({ method: 'GET', path: '/pow/status', ok: ref(() => decode.TrustStatus), paged: false }),
   pow_token: op<never, never, SolutionBody, TokenAnswer, false>({ method: 'POST', path: '/pow/token', ok: ref(() => decode.TokenAnswer), paged: false }),
   press_component: op<{ id: number; cid: string }, never, PressReq, FeedbackBody, false>({ method: 'POST', path: '/messages/{id}/components/{cid}', ok: ref(() => decode.FeedbackBody), paged: false }),

@@ -3339,6 +3339,7 @@ fn api_routes(
         .route("/pow/challenge", post(trust::endpoints::challenge))
         .route("/pow/token", post(trust::endpoints::token))
         .route("/pow/status", get(trust::endpoints::status))
+        .route("/pow/pass", post(trust::pages::pass))
         .route("/me/push/mobile", post(push::register_mobile))
         .route("/me/push/rules", get(push::get_rules).put(push::put_rules))
         .route(

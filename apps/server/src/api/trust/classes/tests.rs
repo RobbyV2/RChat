@@ -163,7 +163,7 @@ fn the_listed_routes_have_their_classes() {
 }
 
 /// Every route that needs no token, with why. A route joins this list only with its reason.
-const EXEMPT: [(&str, &str, Why); 26] = [
+const EXEMPT: [(&str, &str, Why); 27] = [
     ("GET", "/health", Why::Bootstrap),
     ("GET", "/ready", Why::Bootstrap),
     ("GET", "/instance", Why::Bootstrap),
@@ -201,6 +201,7 @@ const EXEMPT: [(&str, &str, Why); 26] = [
     ("GET", "/network/self", Why::Bootstrap),
     ("POST", "/pow/challenge", Why::Bootstrap),
     ("POST", "/pow/token", Why::Bootstrap),
+    ("POST", "/pow/pass", Why::Bootstrap),
     ("GET", "/pow/status", Why::Bootstrap),
 ];
 

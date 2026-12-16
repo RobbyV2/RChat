@@ -858,7 +858,7 @@ impl TrustInfo {
             algs: vec!["s256".to_string()],
             header: TrustInfo::HEADER.to_string(),
             wasm: TrustInfo::WASM.to_string(),
-            page_gate: false,
+            page_gate: true,
             forward_auth: false,
         }
     }

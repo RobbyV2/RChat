@@ -6,6 +6,8 @@ const asset = url =>
   url.pathname.startsWith('/icons') ||
   url.pathname.startsWith('/fonts/')
 const html = res => (res.headers.get('content-type') || '').includes('text/html')
+// The site's browser check: shown for one visit, never kept as a page.
+const gated = res => res.headers.has('x-trust-gate')
 
 self.addEventListener('install', () => self.skipWaiting())
 
@@ -173,7 +175,7 @@ self.addEventListener('fetch', event => {
         const hit = await cache.match(request)
         if (hit && !html(hit)) return hit
         const res = await fetch(request)
-        if (res.ok && !html(res)) cache.put(request, res.clone())
+        if (res.ok && !html(res) && !gated(res)) cache.put(request, res.clone())
         return res
       })
     )
@@ -190,6 +192,7 @@ self.addEventListener('fetch', event => {
         const kept = () => cache.match(page)
         const shell = await fetch(page, { referrerPolicy: 'no-referrer' })
           .then(async res => {
+            if (gated(res)) return res
             if (!res.ok || !html(res)) return (await kept()) ?? res
             cache.put(page, res.clone())
             return res
@@ -214,7 +217,7 @@ self.addEventListener('fetch', event => {
       caches.open(CACHE).then(cache =>
         fetch(request)
           .then(res => {
-            if (res.ok && html(res)) cache.put(page, res.clone())
+            if (res.ok && html(res) && !gated(res)) cache.put(page, res.clone())
             return res
           })
           .catch(() => cache.match(page).then(hit => hit ?? Response.error()))

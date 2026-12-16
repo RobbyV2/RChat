@@ -29814,6 +29814,85 @@
         ]
       }
     },
+    "/api/v1/pow/pass": {
+      "post": {
+        "tags": [
+          "Trust"
+        ],
+        "summary": "Pass the page check",
+        "description": "Trades a solved `page` challenge (from `POST /api/v1/pow/challenge` with `class` `page`) for\nthe `rchat_pass` cookie and sends the browser on to `to`, a path on this site (anything else\ngoes to `/`). Sent as a form by the check page. Each caller gets 10 a minute.",
+        "operationId": "pow_pass",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/PassBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "Passed: `Set-Cookie: rchat_pass` and `Location`"
+          },
+          "400": {
+            "description": "`Invalid or expired challenge` (reason `invalid`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The page check is off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many requests. Try again later` (reason `rate`, `Retry-After`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/pow/status": {
       "get": {
         "tags": [
@@ -52054,7 +52133,7 @@
               "string",
               "null"
             ],
-            "description": "`general` (the default) for a token that pays for API requests, or `signin` for one\nthat pays for sign-in, sign-up and recovery attempts.",
+            "description": "`general` (the default) for a token that pays for API requests, `signin` for one that\npays for sign-in, sign-up and recovery attempts, or `page` for the page check (while it\nis on).",
             "example": "general"
           },
           "min_work": {
@@ -62114,6 +62193,31 @@
             "type": "integer",
             "format": "int64",
             "description": "The post's id on this instance."
+          }
+        }
+      },
+      "PassBody": {
+        "type": "object",
+        "description": "A solved page challenge, as the check page's form sends it.",
+        "required": [
+          "challenge",
+          "nonces"
+        ],
+        "properties": {
+          "challenge": {
+            "type": "string",
+            "description": "The `page` challenge as it was sent."
+          },
+          "nonces": {
+            "type": "string",
+            "description": "The winning nonces, as for `POST /api/v1/pow/token`."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to go after the check: a path on this site."
           }
         }
       },

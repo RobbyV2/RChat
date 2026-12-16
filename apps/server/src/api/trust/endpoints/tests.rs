@@ -301,7 +301,6 @@ async fn the_ask_chooses_the_class_the_algorithm_and_the_least_work() {
     let (state, path, served) = started("pow_endpoints_ask").await;
     let who = Who::guest("192.0.2.1", DEVICE_A);
     for (ask, error, field) in [
-        (json!({"class": "page"}), "Unknown class", "class"),
         (json!({"class": "bulk"}), "Unknown class", "class"),
         (
             json!({"algs": ["argon2"]}),
@@ -314,6 +313,12 @@ async fn the_ask_chooses_the_class_the_algorithm_and_the_least_work() {
         assert_eq!((answer.status, answer.error()), (400, error));
         assert_eq!(answer.body["reason"]["field"], json!(field));
     }
+    let page = post(&served, &who, "/pow/challenge", json!({"class": "page"})).await;
+    assert_eq!(
+        (page.status, page.error()),
+        (404, "Not found"),
+        "a page challenge while the page check is off"
+    );
     let listed = post(
         &served,
         &who,
@@ -610,7 +615,7 @@ async fn the_instance_document_names_the_trust_header_and_the_solver() {
             "algs": ["s256"],
             "header": "X-Trust-Token",
             "wasm": "/pow/rchat_pow.wasm",
-            "page_gate": false,
+            "page_gate": true,
             "forward_auth": false
         })
     );
