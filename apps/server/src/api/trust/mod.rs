@@ -1,5 +1,6 @@
 //! Proof of work: the trust tokens the API asks for.
 
+pub mod admin;
 pub(crate) mod asker;
 pub mod classes;
 pub mod endpoints;
@@ -9,6 +10,7 @@ pub mod meter;
 pub mod score;
 pub mod settings;
 mod state;
+pub mod stats;
 #[cfg(test)]
 pub(crate) mod testing;
 

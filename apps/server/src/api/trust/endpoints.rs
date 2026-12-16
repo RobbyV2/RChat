@@ -15,6 +15,7 @@ use utoipa::ToSchema;
 
 use super::asker::{self, Asker};
 use super::settings::PowSettings;
+use super::stats::Stat;
 use crate::api::{ApiError, ApiErrorBody, resolve_caller};
 use crate::limits::bucket::Policy;
 use crate::state::AppState;
@@ -84,6 +85,9 @@ pub struct SolutionBody {
     /// The winning nonce of each sub-puzzle in order: 16 lowercase hex digits each, the nonce's
     /// 8 bytes little endian.
     nonces: String,
+    /// How long the solve took, in milliseconds. Only counted.
+    #[serde(default)]
+    elapsed_ms: Option<u64>,
 }
 
 /// A trust token.
@@ -252,8 +256,16 @@ pub(crate) async fn challenge(
         .run(&state, &[], |trust, now| {
             trust.challenge(&request, ask, signals, now)
         })
-        .await?
-        .map_err(refused)?;
+        .await?;
+    let stat = match &made {
+        Ok(_) => Some(Stat::Challenge),
+        Err(Error::Wait(_)) => Some(Stat::Wait),
+        Err(_) => None,
+    };
+    if let Some(stat) = stat {
+        super::stats::count(&state, stat).await;
+    }
+    let made = made.map_err(refused)?;
     let Challenge {
         challenge,
         alg,
@@ -304,15 +316,24 @@ pub(crate) async fn token(
             Ok((issued, trust.spent_key(&body.challenge)))
         })
         .await?;
-    if issued.as_ref().is_err_and(|e| *e == Error::Invalid) {
+    let refused_solution = async || {
         super::score::failed(&state, asker.group()).await;
-    }
-    let issued = issued.map_err(refused)?;
-    let (issued, spent) = issued;
+        super::stats::count(&state, Stat::Failed).await;
+        refused(Error::Invalid)
+    };
+    let (issued, spent) = match issued {
+        Ok(issued) => issued,
+        Err(Error::Invalid) => return Err(refused_solution().await),
+        Err(e) => return Err(refused(e)),
+    };
     if let Some((r, until)) = spent
         && !super::meter::first_use(&state, &r, until).await
     {
-        return Err(refused(Error::Invalid));
+        return Err(refused_solution().await);
+    }
+    super::stats::count(&state, Stat::Token).await;
+    if let Some(millis) = body.elapsed_ms {
+        super::stats::solved_in(&state, millis);
     }
     Ok(Json(answer(issued)))
 }

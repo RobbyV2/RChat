@@ -23,6 +23,7 @@ pub struct TrustState {
     sharing: AtomicBool,
     pub(super) link: super::meter::Link,
     pub(super) score: super::score::Score,
+    pub(super) stats: super::stats::Stats,
     /// How often sockets settle their rent. Tests make it short.
     rent_every: Mutex<Option<std::time::Duration>>,
 }
@@ -89,6 +90,11 @@ impl TrustState {
     /// request made the service, it answers the default.
     pub(super) fn with<T: Default>(&self, act: impl FnOnce(&mut Trust) -> T) -> T {
         self.lock().trust.as_mut().map(act).unwrap_or_default()
+    }
+
+    /// Reads the stored keys again on the next use, after this copy changed them.
+    pub fn reload_now(&self) {
+        self.lock().reload = Reload::default();
     }
 
     /// How often sockets settle their rent: every minute.

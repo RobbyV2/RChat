@@ -1814,6 +1814,284 @@
         ]
       }
     },
+    "/api/v1/admin/pow": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Read the proof-of-work settings",
+        "description": "Every proof-of-work control as the server config writes it, the values only the server\nconfig sets, and the trust keys (their ids and ages, never the keys).",
+        "operationId": "admin_pow",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PowAdmin"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the caller is not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Change proof-of-work settings",
+        "description": "Any of the controls of `GET /api/v1/admin/pow`, each written as in the server config. Every\nvalue is checked against its range and the work values against each other; the first that\ndoesn't fit is refused with its key. A control the server config pins is refused. Clients\nhear of the public ones through `settings_changed`.",
+        "operationId": "admin_pow_patch",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Controls by key",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PowAdmin"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value that doesn't fit, as `<key>: expected ...` (reason `invalid`, field the key), or `Set in the server config: <ENV>`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the caller is not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/pow/rotate": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "End every trust token",
+        "description": "Makes a new trust key that seals at once and drops every older one. Every copy refuses the\nold tokens within a minute, and every app solves again on its next request.",
+        "operationId": "admin_pow_rotate",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Every trust token ended"
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the caller is not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/pow/stats": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Read the last hour of proof of work",
+        "description": "Challenges, tokens, refused solutions, waits and requests refused for want of a token, a\nminute at a time. With a Redis the counts are every copy's; without one, this copy's\n(`scope` `copy`).",
+        "operationId": "admin_pow_stats",
+        "responses": {
+          "200": {
+            "description": "The last hour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PowStats"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the caller is not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/publications": {
       "get": {
         "tags": [
@@ -59613,6 +59891,56 @@
           }
         }
       },
+      "Minute": {
+        "type": "object",
+        "description": "One minute's counts.",
+        "required": [
+          "minute",
+          "challenges",
+          "tokens",
+          "failed",
+          "waits",
+          "refused"
+        ],
+        "properties": {
+          "challenges": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Challenges handed out.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Solutions refused.",
+            "minimum": 0
+          },
+          "minute": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The minute's start, in Unix seconds.",
+            "minimum": 0
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Requests refused for want of an accepted token.",
+            "minimum": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Solutions traded for a token.",
+            "minimum": 0
+          },
+          "waits": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Callers asked to wait instead of getting a challenge.",
+            "minimum": 0
+          }
+        }
+      },
       "MobileApplications": {
         "type": "object",
         "description": "Application identifiers accepted by this site's configured mobile push services.",
@@ -62675,6 +63003,142 @@
           "session": {
             "type": "string",
             "description": "Private credential for this guest in this server. Keep it inside the client."
+          }
+        }
+      },
+      "PowAdmin": {
+        "type": "object",
+        "description": "The proof-of-work settings.",
+        "required": [
+          "values",
+          "pinned",
+          "start",
+          "keys"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PowKey"
+            },
+            "description": "The trust keys, oldest first."
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The controls the server config pins: read-only here."
+          },
+          "start": {
+            "$ref": "#/components/schemas/PowStart",
+            "description": "The values only the server config sets."
+          },
+          "values": {
+            "type": "object",
+            "description": "Every proof-of-work control by key, as the server config writes it.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PowKey": {
+        "type": "object",
+        "description": "A trust key as the site admin sees it: never the key itself.",
+        "required": [
+          "kid",
+          "created_at",
+          "sealing"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was made, in Unix seconds.",
+            "minimum": 0
+          },
+          "kid": {
+            "type": "string",
+            "description": "The key's id, as trust strings name it."
+          },
+          "sealing": {
+            "type": "boolean",
+            "description": "Whether new tokens are sealed with it now."
+          }
+        }
+      },
+      "PowStart": {
+        "type": "object",
+        "description": "The values only the server config sets.",
+        "required": [
+          "ceiling",
+          "slow_rate",
+          "key_days",
+          "load_high",
+          "exempt_loopback"
+        ],
+        "properties": {
+          "ceiling": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The highest `pow_work_max` (`POW_MAX_WORK_CEILING`).",
+            "minimum": 0
+          },
+          "exempt_loopback": {
+            "type": "boolean",
+            "description": "Requests from this computer need no token (`POW_EXEMPT_LOOPBACK`)."
+          },
+          "key_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days between trust keys (`POW_KEY_DAYS`).",
+            "minimum": 0
+          },
+          "load_high": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Requests in flight that count as high load (`POW_LOAD_HIGH`).",
+            "minimum": 0
+          },
+          "slow_rate": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tries per second of a slow phone thread (`POW_SLOW_RATE`).",
+            "minimum": 0
+          }
+        }
+      },
+      "PowStats": {
+        "type": "object",
+        "description": "The last hour of proof of work.",
+        "required": [
+          "scope",
+          "minutes"
+        ],
+        "properties": {
+          "minutes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Minute"
+            },
+            "description": "The last 60 minutes, oldest first."
+          },
+          "scope": {
+            "type": "string",
+            "description": "`all`: summed across every copy through Redis. `copy`: this copy alone."
+          },
+          "solve_ms_median": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The median of the solve times clients reported on this copy, in milliseconds. Only\ninformative: clients say what they like.",
+            "minimum": 0
           }
         }
       },
@@ -70305,6 +70769,15 @@
           "challenge": {
             "type": "string",
             "description": "The challenge as it was sent."
+          },
+          "elapsed_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long the solve took, in milliseconds. Only counted.",
+            "minimum": 0
           },
           "nonces": {
             "type": "string",

@@ -292,7 +292,10 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
     };
     let payment = match decided {
         Err(e) => return e.into_response(),
-        Ok(Err(refusal)) => return required(refusal),
+        Ok(Err(refusal)) => {
+            super::stats::count(&state, super::stats::Stat::Refused).await;
+            return required(refusal);
+        }
         Ok(Ok(Decision::NotNeeded)) => {
             req.extensions_mut().insert(TrustInfo::NotNeeded);
             let res = next.run(req).await;

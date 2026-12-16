@@ -2087,6 +2087,15 @@ export interface MessageWebhook {
   id: number
 }
 
+export interface Minute {
+  challenges: number
+  failed: number
+  minute: number
+  refused: number
+  tokens: number
+  waits: number
+}
+
 export interface MobileApplications {
   apns: string | null
   fcm: string | null
@@ -2721,6 +2730,33 @@ export interface PollVoter {
 export interface Posted {
   message: Message
   session: string
+}
+
+export interface PowAdmin {
+  keys: PowKey[]
+  pinned: string[]
+  start: PowStart
+  values: Record<string, string>
+}
+
+export interface PowKey {
+  created_at: number
+  kid: string
+  sealing: boolean
+}
+
+export interface PowStart {
+  ceiling: number
+  exempt_loopback: boolean
+  key_days: number
+  load_high: number
+  slow_rate: number
+}
+
+export interface PowStats {
+  minutes: Minute[]
+  scope: string
+  solve_ms_median: number | null
 }
 
 export type PowWho = 'both' | 'guests' | 'accounts' | 'none'
@@ -4185,6 +4221,7 @@ export interface SnoozeReq {
 
 export interface SolutionBody {
   challenge: string
+  elapsed_ms?: number | null
   nonces: string
 }
 
@@ -5399,6 +5436,7 @@ export interface Decoded {
   MessageLocation: MessageLocation
   MessagePlace: MessagePlace
   MessageWebhook: MessageWebhook
+  Minute: Minute
   MobileApplications: MobileApplications
   MobileTransport: MobileTransport
   ModAction: ModAction
@@ -5503,6 +5541,10 @@ export interface Decoded {
   PollResults: PollResults
   PollVoter: PollVoter
   Posted: Posted
+  PowAdmin: PowAdmin
+  PowKey: PowKey
+  PowStart: PowStart
+  PowStats: PowStats
   PowWho: PowWho
   PresenceChoice: PresenceChoice
   PresenceChoices: PresenceChoices
@@ -6063,6 +6105,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MessageLocation: ref((): Schema<MessageLocation> => obj({ author: ref(() => decode.UserRef), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), forward: orNull(ref(() => decode.ForwardRef)), forwarded: bool, has_media: bool, id: int(), kind: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<MessageLocation>),
   MessagePlace: ref((): Schema<MessagePlace> => obj({ channel_id: orNull(int()), dm_id: orNull(int()), server: orNull(str()), shown: orNull(ref(() => decode.ShownSource)), thread_root_id: orNull(int()) }) as Schema<MessagePlace>),
   MessageWebhook: ref((): Schema<MessageWebhook> => obj({ embeds: opt(arr(ref(() => decode.RichEmbed))), id: int() }) as Schema<MessageWebhook>),
+  Minute: ref((): Schema<Minute> => obj({ challenges: int(), failed: int(), minute: int(), refused: int(), tokens: int(), waits: int() }) as Schema<Minute>),
   MobileApplications: ref((): Schema<MobileApplications> => obj({ apns: orNull(str()), fcm: orNull(str()) }) as Schema<MobileApplications>),
   MobileTransport: ref((): Schema<MobileTransport> => choice('apns', 'fcm') as Schema<MobileTransport>),
   ModAction: ref((): Schema<ModAction> => choice('delete', 'timeout', 'kick', 'ban', 'delete_server', 'ban_owner') as Schema<ModAction>),
@@ -6167,6 +6210,10 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PollResults: ref((): Schema<PollResults> => obj({ average: orNull(num()), counts: arr(ref(() => decode.OptionCount)), distribution: arr(int()), rounds: arr(ref(() => decode.RunoffRound)), winner: orNull(int()) }) as Schema<PollResults>),
   PollVoter: ref((): Schema<PollVoter> => obj({ user: ref(() => decode.UserRef), voted_at: int() }) as Schema<PollVoter>),
   Posted: ref((): Schema<Posted> => obj({ message: ref(() => decode.Message), session: str() }) as Schema<Posted>),
+  PowAdmin: ref((): Schema<PowAdmin> => obj({ keys: arr(ref(() => decode.PowKey)), pinned: arr(str()), start: ref(() => decode.PowStart), values: record(str()) }) as Schema<PowAdmin>),
+  PowKey: ref((): Schema<PowKey> => obj({ created_at: int(), kid: str(), sealing: bool }) as Schema<PowKey>),
+  PowStart: ref((): Schema<PowStart> => obj({ ceiling: int(), exempt_loopback: bool, key_days: int(), load_high: int(), slow_rate: int() }) as Schema<PowStart>),
+  PowStats: ref((): Schema<PowStats> => obj({ minutes: arr(ref(() => decode.Minute)), scope: str(), solve_ms_median: orNull(int()) }) as Schema<PowStats>),
   PowWho: ref((): Schema<PowWho> => choice('both', 'guests', 'accounts', 'none') as Schema<PowWho>),
   PresenceChoice: ref((): Schema<PresenceChoice> => choice('default', 'online', 'offline') as Schema<PresenceChoice>),
   PresenceChoices: ref((): Schema<PresenceChoices> => obj({ choices: arr(ref(() => decode.ServerPresence)) }) as Schema<PresenceChoices>),
@@ -6348,7 +6395,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SnapUser: ref((): Schema<SnapUser> => obj({ deleted: opt(bool), display_name: orNull(str()), username: orNull(str()) }) as Schema<SnapUser>),
   Snapshot: ref((): Schema<Snapshot> => obj({ channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
   SnoozeReq: ref((): Schema<SnoozeReq> => obj({ due_at: int() }) as Schema<SnoozeReq>),
-  SolutionBody: ref((): Schema<SolutionBody> => obj({ challenge: str(), nonces: str() }) as Schema<SolutionBody>),
+  SolutionBody: ref((): Schema<SolutionBody> => obj({ challenge: str(), elapsed_ms: opt(nullable(int())), nonces: str() }) as Schema<SolutionBody>),
   SolveEstimate: ref((): Schema<SolveEstimate> => obj({ laptop_ms: int(), phone_ms: int(), slow_phone_ms: int() }) as Schema<SolveEstimate>),
   Space: ref((): Schema<Space> => obj({ compliance: bool, dm_id: orNull(int()), generation: int(), id: str(), public: bool, state: str() }) as Schema<Space>),
   SpaceGroup: ref((): Schema<SpaceGroup> => obj({ id: str(), state: str() }) as Schema<SpaceGroup>),
@@ -6563,6 +6610,10 @@ export const ops = {
   admin_mute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
   admin_overview: op<never, never, never, AdminOverview, false>({ method: 'GET', path: '/admin/overview', ok: ref(() => decode.AdminOverview), paged: false }),
   admin_patch_settings: op<never, never, SettingsPatch, PublicSettings, false>({ method: 'PATCH', path: '/admin/settings', ok: ref(() => decode.PublicSettings), paged: false }),
+  admin_pow: op<never, never, never, PowAdmin, false>({ method: 'GET', path: '/admin/pow', ok: ref(() => decode.PowAdmin), paged: false }),
+  admin_pow_patch: op<never, never, Record<string, string>, PowAdmin, false>({ method: 'PATCH', path: '/admin/pow', ok: ref(() => decode.PowAdmin), paged: false }),
+  admin_pow_rotate: op<never, never, never, never, false>({ method: 'POST', path: '/admin/pow/rotate', ok: null, paged: false }),
+  admin_pow_stats: op<never, never, never, PowStats, false>({ method: 'GET', path: '/admin/pow/stats', ok: ref(() => decode.PowStats), paged: false }),
   admin_put_brand_asset: op<{ kind: string }, never, Blob, Brand, false>({ method: 'PUT', path: '/admin/brand/{kind}', ok: ref(() => decode.Brand), paged: false }),
   admin_put_report_forms: op<never, never, ReportFormsReq, ReportForms, false>({ method: 'PUT', path: '/admin/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
   admin_remove_announcement: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/announcements/{id}', ok: ref(() => decode.OkResp), paged: false }),

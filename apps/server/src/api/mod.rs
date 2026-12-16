@@ -3998,6 +3998,12 @@ fn api_routes(
         )
         .route("/admin/audit", get(instance_audit::list))
         .route(
+            "/admin/pow",
+            get(trust::admin::get_pow).patch(trust::admin::patch_pow),
+        )
+        .route("/admin/pow/rotate", post(trust::admin::rotate))
+        .route("/admin/pow/stats", get(trust::admin::pow_stats))
+        .route(
             "/admin/channels/{id}/staff_view",
             post(staff_audit::staff_view),
         )

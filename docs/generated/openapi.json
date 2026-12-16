@@ -62374,6 +62374,15 @@
             "type": "string",
             "description": "The challenge as it was sent."
           },
+          "elapsed_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long the solve took, in milliseconds. Only counted.",
+            "minimum": 0
+          },
           "nonces": {
             "type": "string",
             "description": "The winning nonce of each sub-puzzle in order: 16 lowercase hex digits each, the nonce's\n8 bytes little endian."
