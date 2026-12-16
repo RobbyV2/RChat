@@ -9,8 +9,12 @@ CREATE TABLE IF NOT EXISTS users(
   username TEXT PRIMARY KEY, display_name TEXT NOT NULL, password_hash TEXT NOT NULL,
   password_kind TEXT NOT NULL CHECK(password_kind IN ('text','words')),
   avatar_kind TEXT NOT NULL CHECK(avatar_kind IN ('identicon','color')), avatar_color TEXT, avatar_image TEXT, banner_color TEXT, bio TEXT,
-  is_site_admin {INT} NOT NULL DEFAULT 0, appear_offline {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, presence_seq {INT} NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at {INT}, suspended_at {INT}, username_key TEXT, username_key_alt TEXT, bio_sealed {BYTES}, reply_preference TEXT, uid {INT});
+  is_site_admin {INT} NOT NULL DEFAULT 0, appear_offline {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, presence_seq {INT} NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at {INT}, suspended_at {INT}, username_key TEXT, username_key_alt TEXT, bio_sealed {BYTES}, reply_preference TEXT, uid {INT}, totp_at {INT});
 CREATE TABLE IF NOT EXISTS account_uids(uid {ID}, created_at {INT} NOT NULL);
+CREATE TABLE IF NOT EXISTS account_factors(id {ID}, uid {INT} NOT NULL, kind TEXT NOT NULL, label TEXT, secret_sealed {BYTES}, data TEXT, last_step {INT} NOT NULL DEFAULT -1, created_at {INT} NOT NULL, last_used_at {INT});
+CREATE INDEX IF NOT EXISTS idx_account_factors_uid ON account_factors(uid, kind);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_account_factors_totp ON account_factors(uid) WHERE kind = 'totp';
+CREATE TABLE IF NOT EXISTS recovery_codes(uid {INT} NOT NULL, key TEXT NOT NULL, created_at {INT} NOT NULL, used_at {INT}, PRIMARY KEY(uid, key));
 CREATE TABLE IF NOT EXISTS tokens(token TEXT PRIMARY KEY, username TEXT NOT NULL, created_at {INT} NOT NULL, last_used_at {INT} NOT NULL DEFAULT 0, sso_provider TEXT, sso_sid TEXT, session_id TEXT, client_label TEXT, sign_in_method TEXT, first_address TEXT, first_network TEXT, last_address TEXT, last_network TEXT, address_at {INT}, notice_id TEXT, notice_client TEXT, notice_at {INT}, amr TEXT NOT NULL DEFAULT 'pwd', auth_time {INT});
 CREATE TABLE IF NOT EXISTS auth_pending(id TEXT PRIMARY KEY, kind TEXT NOT NULL, lookup TEXT, uid {INT}, app_id TEXT, data_sealed {BYTES} NOT NULL, tries {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, expires_at {INT} NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_auth_pending_expires ON auth_pending(expires_at);

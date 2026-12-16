@@ -745,6 +745,7 @@ impl Hub {
                 seal,
                 bus,
                 keks,
+                identity: crate::api::two_factor::IDENTITY_LEVEL,
             });
         }
     }

@@ -159,6 +159,25 @@
       "text_only": false
     },
     {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "two_factor",
+      "keywords": ["two-factor", "2fa", "totp", "mfa"],
+      "label": "Authenticator codes",
+      "line": "Lets people set up authenticator codes.",
+      "off": "No new set-ups. Codes already on are still asked.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_TWO_FACTOR",
+      "subject": {
+        "many": "Authenticator codes"
+      },
+      "text_only": false
+    },
+    {
       "before": true,
       "channel": "no",
       "dms": false,
@@ -3870,6 +3889,15 @@
         "name": "FEATURE_BACKUP_PHRASE",
         "set": false,
         "value": "on"
+      },
+      {
+        "note": "# Admin page: setting up authenticator codes, on or off. Off stops new set-ups; codes already on are still asked."
+      },
+      {
+        "env": "FEATURE_TWO_FACTOR",
+        "name": "FEATURE_TWO_FACTOR",
+        "set": false,
+        "value": "on"
       }
     ],
     [
@@ -7461,6 +7489,14 @@
       "default": "on",
       "env": "FEATURE_BACKUP_PHRASE",
       "key": "backup_phrase",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_TWO_FACTOR",
+      "key": "two_factor",
       "kind": "switch",
       "public": true,
       "scope": "live"

@@ -22968,6 +22968,461 @@
         ]
       }
     },
+    "/api/v1/me/two_factor": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Get your authenticator codes",
+        "description": "Whether authenticator codes are on, since when, and how many recovery codes are left. Requires\na bearer token. General rate-limit bucket.",
+        "operationId": "two_factor_status",
+        "responses": {
+          "200": {
+            "description": "The account's authenticator codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The token could not be checked (the database is unavailable). The session is not ended; retry later. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Turn authenticator codes off",
+        "description": "Removes the authenticator and the recovery codes. Confirm with the account password or words,\nfresh confirmation from a linked provider, or a `phrase` proof (purpose `totp_off`, empty\ncontext). Works while the `two_factor` switch is off. Strict and general rate-limit buckets.",
+        "operationId": "two_factor_off",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorReAuth"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Authenticator codes are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Authenticator codes are off`, or not exactly one way to confirm in `reauth`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or a wrong confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/two_factor/recovery_codes": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Get new recovery codes",
+        "description": "Replaces the account's recovery codes with ten new ones, shown once. Confirm with the account\npassword or words, fresh confirmation from a linked provider, or a `phrase` proof (purpose\n`recovery_codes`, empty context). Strict and general rate-limit buckets.\nNew set-ups and new recovery codes are rare requests of one kind: at most\n`RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per account by\ndefault. Successful requests count toward the limit. After the limit every try is refused.",
+        "operationId": "two_factor_recovery_codes",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorReAuth"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new recovery codes, shown once; the old ones stop working",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Authenticator codes are off`, or not exactly one way to confirm in `reauth`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or a wrong confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind, or too many requests in the strict or general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/two_factor/totp": {
+      "put": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Confirm a new authenticator",
+        "description": "Turns authenticator codes on with the first code from the new authenticator, on the session\nthat started the set-up, and returns ten recovery codes once. Every other session signs out\nunless `sign_out_others` is false. Five wrong codes end the set-up. Strict and general\nrate-limit buckets.",
+        "operationId": "two_factor_confirm",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Authenticator codes are on; the recovery codes are shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`That code didn't match` (with `Check the time on your phone.` when the code belongs to a nearby time), `That is not a code`, or `Sign-in expired. Try again` (an unknown, used, ended or foreign set-up; reason field `pending`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the `two_factor` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Not available while this site updates`, a missing key (control `ACCOUNT_SECRETS_KEY`), or the database is unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Start setting up an authenticator",
+        "description": "Makes a new authenticator key for this account and returns it once, with its `otpauth://`\nlink, and a handle to confirm it with a code within 10 minutes. A newer start replaces an\nunconfirmed one. Confirm with the account password or words, fresh confirmation from a linked\nprovider, or a `phrase` proof (purpose `totp_on`, empty context). Answers 404 while the\n`two_factor` switch of `GET /api/v1/settings` is off, and 503 until every copy of the site\nruns a release that asks for codes. Strict and general rate-limit buckets.\nNew set-ups and new recovery codes are rare requests of one kind: at most\n`RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per account by\ndefault. Successful requests count toward the limit. After the limit every try is refused.",
+        "operationId": "two_factor_begin",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorReAuth"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new key, shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpEnrolment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Authenticator codes are already on`, or not exactly one way to confirm in `reauth`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or a wrong confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the `two_factor` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind, or too many requests in the strict or general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Not available while this site updates` (reason `unavailable`, control `identity_ready`), a missing key (control `ACCOUNT_SECRETS_KEY`), or the database is unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/media": {
       "post": {
         "tags": [
@@ -64786,6 +65241,27 @@
           }
         }
       },
+      "RecoveryCodes": {
+        "type": "object",
+        "description": "New recovery codes, shown once.",
+        "required": [
+          "recovery_codes",
+          "two_factor"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ten codes; each works once."
+          },
+          "two_factor": {
+            "$ref": "#/components/schemas/TwoFactorStatus",
+            "description": "The account's authenticator codes now."
+          }
+        }
+      },
       "RecoveryRemove": {
         "type": "object",
         "description": "Removing the account's backup phrase.",
@@ -69698,6 +70174,10 @@
             "type": "boolean",
             "description": "Whether people may start threads or post thread replies. Existing threads stay readable."
           },
+          "two_factor": {
+            "type": "boolean",
+            "description": "Setting up authenticator codes."
+          },
           "typing": {
             "type": "boolean",
             "description": "Show who is typing."
@@ -70442,6 +70922,13 @@
               "null"
             ],
             "description": "Start threads and add replies."
+          },
+          "two_factor": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Setting up authenticator codes."
           },
           "typing": {
             "type": [
@@ -71641,6 +72128,60 @@
           }
         }
       },
+      "TotpConfirm": {
+        "type": "object",
+        "description": "The first code from the new authenticator.",
+        "required": [
+          "enrolment",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The 6-digit code the app shows now."
+          },
+          "enrolment": {
+            "type": "string",
+            "description": "The handle from `POST /api/v1/me/two_factor/totp`."
+          },
+          "sign_out_others": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether every other session signs out. Default true."
+          }
+        }
+      },
+      "TotpEnrolment": {
+        "type": "object",
+        "description": "A new authenticator waiting for its first code. The key and the link are shown once.",
+        "required": [
+          "enrolment",
+          "key",
+          "uri",
+          "expires_at"
+        ],
+        "properties": {
+          "enrolment": {
+            "type": "string",
+            "description": "The handle to confirm the set-up with, on this session."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the set-up ends unconfirmed (unix seconds)."
+          },
+          "key": {
+            "type": "string",
+            "description": "The key in base32, in groups of four, to type into an authenticator app."
+          },
+          "uri": {
+            "type": "string",
+            "description": "The `otpauth://` link to show as a QR code."
+          }
+        }
+      },
       "TrustGrant": {
         "type": "object",
         "description": "The general token a sign-in answer carries for the session it made.",
@@ -71774,6 +72315,46 @@
           "event": {
             "type": "object",
             "description": "The event: `kind` (a trigger's name), `at` (unix seconds) and what its trigger and\nconditions read, such as `channel`, `member` (`name`), `content` (`text`), `emoji` or\n`role`. A member of the server has their roles and dates read as they are now; anyone\nelse is a name only. `message` is passed over: the message is what `content` says."
+          }
+        }
+      },
+      "TwoFactorReAuth": {
+        "type": "object",
+        "description": "A confirmation of who is asking.",
+        "required": [
+          "reauth"
+        ],
+        "properties": {
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "The account password or words, fresh confirmation from a linked provider, or a `phrase`\nproof (purpose `totp_on`, `totp_off` or `recovery_codes`, empty context)."
+          }
+        }
+      },
+      "TwoFactorStatus": {
+        "type": "object",
+        "description": "The account's authenticator codes.",
+        "required": [
+          "on",
+          "recovery_codes_left"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Whether authenticator codes are on."
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Recovery codes not used yet."
+          },
+          "since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When they were turned on (unix seconds); null while off."
           }
         }
       },
@@ -75365,6 +75946,29 @@
                 "type": "string",
                 "enum": [
                   "sessions_changed"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The account turned authenticator codes on or off; to that account's connections only.",
+            "required": [
+              "username",
+              "on",
+              "type"
+            ],
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "two_factor_changed"
                 ]
               },
               "username": {

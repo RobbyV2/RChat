@@ -342,6 +342,8 @@ pub struct SettingsPatch {
     e2ee_compliance: Option<bool>,
     /// Setting and resetting backup phrases.
     backup_phrase: Option<bool>,
+    /// Setting up authenticator codes.
+    two_factor: Option<bool>,
     /// Uploads of P2P backups (`PUT /api/v1/me/p2p_backup/{ik}`). Off: uploads answer 404; stored
     /// backups can still be read and deleted.
     p2p_backup: Option<bool>,
@@ -627,6 +629,7 @@ pub(crate) async fn patch_settings(
         e2ee,
         e2ee_compliance,
         backup_phrase,
+        two_factor,
         p2p_backup,
         p2p_listings,
         display_names,
@@ -861,6 +864,7 @@ pub(crate) async fn patch_settings(
         e2ee,
         e2ee_compliance,
         backup_phrase,
+        two_factor,
         p2p_backup,
         p2p_listings,
         display_names,
@@ -2417,6 +2421,9 @@ async fn drop_user_rows(
         "DELETE FROM privacy WHERE username = $1",
         "DELETE FROM temp_passwords WHERE username = $1",
         "UPDATE temp_passwords SET issued_by = NULL WHERE issued_by = $1",
+        "DELETE FROM account_factors WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "DELETE FROM recovery_codes WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "DELETE FROM auth_pending WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM users WHERE username = $1",
     ] {
         sqlx::query(sql).bind(key).execute(&mut **tx).await?;
@@ -5419,6 +5426,7 @@ mod tests {
                 recovery_pub: _,
                 recovery_set_at: _,
                 suspended_at: _,
+                totp_at,
                 reply_preference,
                 temp: _,
             } = u.clone();
@@ -5431,6 +5439,7 @@ mod tests {
                     created_at,
                     reply_preference,
                     uid,
+                    totp_at,
                 ),
             )
         };

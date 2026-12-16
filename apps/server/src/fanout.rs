@@ -409,6 +409,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             privacy: _,
         }
         | WsEvent::SessionsChanged { username }
+        | WsEvent::TwoFactorChanged { username, on: _ }
         | WsEvent::TokensRevoked { username }
         | WsEvent::E2eeKeypackagesLow {
             device_id: _,

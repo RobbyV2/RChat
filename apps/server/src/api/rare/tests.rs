@@ -277,10 +277,12 @@ enum Route {
     P2pBinding,
     Assertion,
     DeviceMove,
+    TotpStart,
+    NewCodes,
 }
 
 impl Route {
-    const ALL: [Route; 31] = [
+    const ALL: [Route; 33] = [
         Route::DisplayName,
         Route::ServerName,
         Route::SignUp,
@@ -312,6 +314,8 @@ impl Route {
         Route::P2pBinding,
         Route::Assertion,
         Route::DeviceMove,
+        Route::TotpStart,
+        Route::NewCodes,
     ];
 
     /// The kind it counts as, and its method and path in the API document.
@@ -371,6 +375,12 @@ impl Route {
             Route::P2pIdentity => (Rare::P2pIdentity, "put", "/api/v1/me/p2p_identity/{ik}"),
             Route::P2pBinding => (Rare::P2pBinding, "post", "/api/v1/identity/p2p_binding"),
             Route::DeviceMove => (Rare::DeviceMove, "post", "/api/v1/move/grants"),
+            Route::TotpStart => (Rare::TwoFactor, "post", "/api/v1/me/two_factor/totp"),
+            Route::NewCodes => (
+                Rare::TwoFactor,
+                "post",
+                "/api/v1/me/two_factor/recovery_codes",
+            ),
             Route::Assertion => (Rare::Assertion, "post", "/api/v1/identity/assertion"),
         }
     }
@@ -618,6 +628,36 @@ impl Route {
                         "pairing": URL_SAFE_NO_PAD.encode([n as u8; rchat_crypto::pairing::TAG_LEN]),
                     })),
                 ).await)
+            }
+            Route::TotpStart => {
+                exec(
+                    &w.state.db,
+                    &format!("UPDATE users SET totp_at = NULL WHERE username = '{who}'"),
+                )
+                .await;
+                answer(
+                    crate::api::two_factor::begin(
+                        state(),
+                        w.session(&who, n).await,
+                        body(json!({ "reauth": { "password": "pw" } })),
+                    )
+                    .await,
+                )
+            }
+            Route::NewCodes => {
+                exec(
+                    &w.state.db,
+                    &format!("UPDATE users SET totp_at = 1 WHERE username = '{who}'"),
+                )
+                .await;
+                answer(
+                    crate::api::two_factor::recovery_codes(
+                        state(),
+                        w.session(&who, n).await,
+                        body(json!({ "reauth": { "password": "pw" } })),
+                    )
+                    .await,
+                )
             }
             Route::Assertion => answer(
                 assertion(

@@ -1115,6 +1115,7 @@ mod tests {
                 seal: true,
                 bus,
                 keks: vec!["k1".to_string()],
+                identity: 1,
             };
             env(hub.instance().wrapping_add(1), seq, op)
         };

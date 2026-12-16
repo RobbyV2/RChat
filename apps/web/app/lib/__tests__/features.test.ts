@@ -39,6 +39,7 @@ const SWITCHES = [
   'e2ee',
   'e2ee_compliance',
   'backup_phrase',
+  'two_factor',
   'p2p_backup',
   'p2p_listings',
   'display_names',

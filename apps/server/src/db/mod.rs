@@ -208,6 +208,8 @@ pub struct User {
     pub recovery_pub: Option<String>,
     pub recovery_set_at: Option<i64>,
     pub suspended_at: Option<i64>,
+    /// When authenticator codes were turned on; `None` while they are off.
+    pub totp_at: Option<i64>,
     /// How the account asks to be answered; `None` without a preference.
     pub reply_preference: Option<ReplyPreference>,
     /// The temporary password the account still signs in with. Read with a session
@@ -248,6 +250,7 @@ impl User {
             recovery_pub: None,
             recovery_set_at: None,
             suspended_at: None,
+            totp_at: None,
             reply_preference: None,
             temp: None,
         }
@@ -344,6 +347,7 @@ impl User {
             recovery_pub: row.try_get("recovery_pub")?,
             recovery_set_at: row.try_get("recovery_set_at")?,
             suspended_at: row.try_get("suspended_at")?,
+            totp_at: row.try_get("totp_at")?,
             reply_preference: match ReplyPreference::of_row(row) {
                 Err(sqlx::Error::ColumnNotFound(_)) => None,
                 read => read?,

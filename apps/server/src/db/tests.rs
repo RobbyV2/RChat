@@ -12589,3 +12589,55 @@ async fn sessions_record_what_their_sign_in_proved_and_when() {
     );
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn authenticator_tables_are_added_to_an_old_database_and_keep_its_accounts() {
+    on_each_database("authenticator_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE account_factors",
+            "DROP TABLE recovery_codes",
+            "DROP INDEX idx_users_totp",
+            "ALTER TABLE users DROP COLUMN totp_at",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 5)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            let alice = get_user(&db, "alice").await.expect("load").expect("alice");
+            assert_eq!((alice.display_name.as_str(), alice.created_at), ("Alice", 5), "{round}");
+            assert_eq!(alice.totp_at, (round == 1).then_some(9), "{round}: the column keeps what was written");
+            for index in ["idx_users_totp", "idx_account_factors_uid", "idx_account_factors_totp"] {
+                assert_eq!(index_count(&db, index).await, 1, "{round}: {index}");
+            }
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM account_factors").await, round, "{round}");
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM recovery_codes").await, round, "{round}");
+            if round == 0 {
+                for sql in [
+                    "UPDATE users SET totp_at = 9 WHERE username = 'alice'",
+                    "INSERT INTO account_factors(uid, kind, created_at) SELECT uid, 'totp', 9 FROM users WHERE username = 'alice'",
+                    "INSERT INTO recovery_codes(uid, key, created_at) SELECT uid, 'r1:x', 9 FROM users WHERE username = 'alice'",
+                ] {
+                    sqlx::query(sql).execute(&db).await.expect(sql);
+                }
+                assert!(
+                    sqlx::query("INSERT INTO account_factors(uid, kind, created_at) SELECT uid, 'totp', 10 FROM users WHERE username = 'alice'")
+                        .execute(&db)
+                        .await
+                        .is_err(),
+                    "one authenticator per account"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}

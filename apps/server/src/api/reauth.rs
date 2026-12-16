@@ -195,6 +195,12 @@ pub enum Purpose {
     },
     /// Deleting the encryption key backup.
     DeleteE2eeBackup,
+    /// Setting up authenticator codes.
+    TotpOn,
+    /// Turning authenticator codes off.
+    TotpOff,
+    /// Replacing the recovery codes.
+    NewRecoveryCodes,
 }
 
 impl Purpose {
@@ -218,6 +224,9 @@ impl Purpose {
             Purpose::RotateE2eeIdentity { .. } => "rotate_e2ee_identity",
             Purpose::SetE2eeBackup { .. } => "set_e2ee_backup",
             Purpose::DeleteE2eeBackup => "delete_e2ee_backup",
+            Purpose::TotpOn => "totp_on",
+            Purpose::TotpOff => "totp_off",
+            Purpose::NewRecoveryCodes => "recovery_codes",
         }
     }
 
@@ -229,7 +238,10 @@ impl Purpose {
             | Purpose::DeleteAccount
             | Purpose::KeysSaved
             | Purpose::RotateKeys
-            | Purpose::DeleteE2eeBackup => "",
+            | Purpose::DeleteE2eeBackup
+            | Purpose::TotpOn
+            | Purpose::TotpOff
+            | Purpose::NewRecoveryCodes => "",
             Purpose::SignOutSessions { target } => target,
             Purpose::LinkIdp { provider } | Purpose::UnlinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
@@ -257,7 +269,10 @@ impl Purpose {
             | Purpose::SignOutSessions { .. }
             | Purpose::SetPassword
             | Purpose::ApproveDevice { .. }
-            | Purpose::SetE2eeBackup { .. } => false,
+            | Purpose::SetE2eeBackup { .. }
+            | Purpose::TotpOn
+            | Purpose::TotpOff
+            | Purpose::NewRecoveryCodes => false,
             Purpose::RevokeDevice { .. }
             | Purpose::RotateE2eeIdentity { .. }
             | Purpose::DeleteE2eeBackup => true,
@@ -283,7 +298,10 @@ impl Purpose {
             | Purpose::RotateKeys
             | Purpose::RevokeDevice { .. }
             | Purpose::RotateE2eeIdentity { .. }
-            | Purpose::DeleteE2eeBackup => false,
+            | Purpose::DeleteE2eeBackup
+            | Purpose::TotpOn
+            | Purpose::TotpOff
+            | Purpose::NewRecoveryCodes => false,
         }
     }
 }

@@ -145,6 +145,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("display_names", "FEATURE_DISPLAY_NAMES", true),
             ("onboarding", "FEATURE_ONBOARDING", true),
             ("backup_phrase", "FEATURE_BACKUP_PHRASE", true),
+            ("two_factor", "FEATURE_TWO_FACTOR", true),
             ("public_reading", "PUBLIC_READING", true),
             ("server_search", "SERVER_SEARCH", true),
             ("friend_requests", "FEATURE_FRIEND_REQUESTS", true),

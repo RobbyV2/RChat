@@ -787,6 +787,7 @@ pub(super) fn wants(
             online: _,
         }
         | WsEvent::SessionsChanged { username }
+        | WsEvent::TwoFactorChanged { username, on: _ }
         | WsEvent::PrivacyChanged {
             username,
             privacy: _,

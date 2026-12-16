@@ -58,6 +58,7 @@ pub mod p2p_backup;
 pub mod p2p_identity;
 pub mod p2p_listings;
 pub mod passwords;
+pub(crate) mod pending;
 pub mod pings;
 pub mod pins;
 pub mod place_features;
@@ -96,6 +97,7 @@ pub mod threads;
 pub mod tickets;
 pub mod timeouts;
 pub mod trust;
+pub mod two_factor;
 pub mod upload_expiry;
 pub mod users;
 pub(crate) mod visitors;
@@ -1876,6 +1878,9 @@ pub struct Settings {
     /// Setting and resetting backup phrases.
     #[serde(default = "yes")]
     pub backup_phrase: bool,
+    /// Setting up authenticator codes.
+    #[serde(default = "yes")]
+    pub two_factor: bool,
     /// Uploads of P2P backups (`PUT /api/v1/me/p2p_backup/{ik}`). Off: uploads answer 404; stored
     /// backups can still be read and deleted.
     #[serde(default = "yes")]
@@ -2261,6 +2266,7 @@ impl Settings {
         e2ee: false,
         e2ee_compliance: false,
         backup_phrase: false,
+        two_factor: false,
         p2p_backup: false,
         p2p_listings: false,
         display_names: false,
@@ -2380,6 +2386,7 @@ impl Settings {
             e2ee: feature(Feature::E2ee),
             e2ee_compliance: feature(Feature::E2eeCompliance),
             backup_phrase: feature(Feature::BackupPhrase),
+            two_factor: feature(Feature::TwoFactor),
             p2p_backup: feature(Feature::P2pBackup),
             p2p_listings: feature(Feature::P2pListings),
             display_names: feature(Feature::DisplayNames),
@@ -2541,6 +2548,7 @@ impl Settings {
             e2ee,
             e2ee_compliance,
             backup_phrase,
+            two_factor,
             p2p_backup,
             p2p_listings,
             display_names,
@@ -3077,6 +3085,15 @@ pub fn routes(
                 "/me/recovery",
                 put(recovery::set_phrase).delete(recovery::remove_phrase),
             )
+            .route("/me/two_factor", delete(two_factor::off))
+            .route(
+                "/me/two_factor/totp",
+                post(two_factor::begin).put(two_factor::confirm),
+            )
+            .route(
+                "/me/two_factor/recovery_codes",
+                post(two_factor::recovery_codes),
+            )
             .route(
                 "/me/delete",
                 post(account_deletion::request).delete(account_deletion::cancel),
@@ -3375,6 +3392,7 @@ fn api_routes(
         // The static ticket path also matches DELETE for a provider named "ticket".
         .route("/me/sso/ticket", delete(oidc::unlink_ticket_provider))
         .route("/me/recovery", get(recovery::status))
+        .route("/me/two_factor", get(two_factor::status))
         .route("/me/p2p_backup", get(p2p_backup::list_backups))
         .route("/me/p2p_backup/{ik}", get(p2p_backup::get_backup))
         .route(
@@ -4332,6 +4350,7 @@ pub(crate) mod test_util {
     pub(crate) fn mem_user(username: &str, site_admin: bool) -> User {
         User {
             uid: 0,
+            totp_at: None,
             username: username.to_string(),
             display_name: username.to_string(),
             password_hash: String::new(),

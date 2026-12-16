@@ -11,10 +11,14 @@ pub const MAX_RECORD: usize = 8192;
 const BATCH: i64 = 500;
 const PENDING_TABLE: &str = "auth_pending";
 const PENDING_COLUMN: &str = "data";
+const FACTOR_TABLE: &str = "account_factors";
+const FACTOR_COLUMN: &str = "secret";
 
 /// Where an account secret lives.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Slot<'a> {
+    /// The key of an authenticator (`account_factors` row `id`).
+    Authenticator { uid: i64, id: i64 },
     /// The data of a step in progress (`auth_pending`), under its stored key `id`.
     Pending {
         uid: i64,
@@ -26,6 +30,9 @@ pub(crate) enum Slot<'a> {
 impl Slot<'_> {
     fn location(self) -> (&'static str, &'static str, String) {
         match self {
+            Slot::Authenticator { uid, id } => {
+                (FACTOR_TABLE, FACTOR_COLUMN, format!("{uid}:totp:{id}"))
+            }
             Slot::Pending { uid, id, kind } => {
                 (PENDING_TABLE, PENDING_COLUMN, format!("{uid}:{kind}:{id}"))
             }
@@ -115,6 +122,52 @@ pub(crate) async fn reseal_pending(db: &Db, retiring: &[u32], at: &str) -> anyho
     }
     tally.next = match rows.last() {
         Some((last, ..)) if rows.len() as i64 == BATCH => Some(last.clone()),
+        _ => None,
+    };
+    Ok(tally)
+}
+
+/// Seals a batch of the authenticator keys a key of `retiring` sealed again under the active
+/// `secrets` key, after the row `at`.
+pub(crate) async fn reseal_factors(db: &Db, retiring: &[u32], at: &str) -> anyhow::Result<Tally> {
+    let ring = crate::db::ring(db);
+    let mut conn = db.acquire().await?;
+    let conn = &mut *conn;
+    let rows: Vec<(i64, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, uid, secret_sealed FROM account_factors WHERE id > $1 AND secret_sealed IS NOT NULL ORDER BY id LIMIT $2",
+    )
+    .bind(at.parse::<i64>().unwrap_or(0))
+    .bind(BATCH)
+    .fetch_all(&mut *conn)
+    .await?;
+    let sealer = Sealer(ring.stored_data_key_on(conn, Purpose::Secrets).await?);
+    let mut tally = Tally::default();
+    for (id, uid, record) in &rows {
+        if !key_id(record).is_some_and(|k| retiring.contains(&k)) {
+            continue;
+        }
+        let slot = Slot::Authenticator { uid: *uid, id: *id };
+        let Ok(plain) = slot.open(&ring, conn, record.clone()).await else {
+            tally.add(Outcome::Lost);
+            continue;
+        };
+        let Sealer(active) = &sealer;
+        if !active.as_ref().is_some_and(|(k, _)| !retiring.contains(k)) {
+            tally.add(Outcome::Left);
+            continue;
+        }
+        sqlx::query(
+            "UPDATE account_factors SET secret_sealed = $1 WHERE id = $2 AND secret_sealed = $3",
+        )
+        .bind(slot.seal(&sealer, &plain)?)
+        .bind(id)
+        .bind(record)
+        .execute(&mut *conn)
+        .await?;
+        tally.add(Outcome::Moved);
+    }
+    tally.next = match rows.last() {
+        Some((last, ..)) if rows.len() as i64 == BATCH => Some(last.to_string()),
         _ => None,
     };
     Ok(tally)

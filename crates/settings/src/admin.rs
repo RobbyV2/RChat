@@ -226,6 +226,7 @@ pub const ROWS: &[Row] = &[
     feature(&features::DISPLAY_NAMES),
     feature(&features::ONBOARDING),
     feature(&features::BACKUP_PHRASE),
+    feature(&features::TWO_FACTOR),
     row(
         &SERVER_CREATION.setting,
         features("Servers"),

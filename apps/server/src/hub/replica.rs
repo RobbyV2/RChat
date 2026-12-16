@@ -177,6 +177,9 @@ pub struct CopyNote {
     pub bus: bool,
     /// The ids of the root keys it holds.
     pub keks: Vec<String>,
+    /// The identity feature level it enforces (`IDENTITY_LEVEL`); 0 for a build before it.
+    #[serde(default)]
+    pub identity: i64,
     #[serde(default)]
     at: i64,
 }
@@ -670,6 +673,8 @@ pub enum Op {
         bus: bool,
         #[serde(default)]
         keks: Vec<String>,
+        #[serde(default)]
+        identity: i64,
     },
     Depart,
 }
@@ -806,6 +811,7 @@ impl Op {
                 seal: _,
                 bus: _,
                 keks: _,
+                identity: _,
             }
             | Op::Depart => false,
         }
@@ -2684,12 +2690,14 @@ impl Replica {
                 seal,
                 bus,
                 keks,
+                identity,
             } => {
                 self.peers.entry(origin).or_default().copy = Some(CopyNote {
                     build,
                     seal,
                     bus,
                     keks,
+                    identity,
                     at: t_ms,
                 });
                 Outcome::Done

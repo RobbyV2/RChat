@@ -47,10 +47,12 @@ pub enum Rare {
     Assertion,
     /// A sign-in grant of a move to another device.
     DeviceMove,
+    /// A new authenticator set-up or a new set of recovery codes.
+    TwoFactor,
 }
 
 impl Rare {
-    pub const ALL: [Rare; 16] = [
+    pub const ALL: [Rare; 17] = [
         Rare::DisplayName,
         Rare::SignUp,
         Rare::Password,
@@ -67,6 +69,7 @@ impl Rare {
         Rare::P2pBinding,
         Rare::Assertion,
         Rare::DeviceMove,
+        Rare::TwoFactor,
     ];
 
     /// Its name in the counts.
@@ -88,6 +91,7 @@ impl Rare {
             Rare::P2pBinding => "p2p_binding",
             Rare::Assertion => "assertion",
             Rare::DeviceMove => "device_move",
+            Rare::TwoFactor => "two_factor",
         }
     }
 
@@ -140,6 +144,10 @@ impl Rare {
             Rare::P2pBinding => &[("post", "/api/v1/identity/p2p_binding")],
             Rare::Assertion => &[("post", "/api/v1/identity/assertion")],
             Rare::DeviceMove => &[("post", "/api/v1/move/grants")],
+            Rare::TwoFactor => &[
+                ("post", "/api/v1/me/two_factor/totp"),
+                ("post", "/api/v1/me/two_factor/recovery_codes"),
+            ],
         }
     }
 }

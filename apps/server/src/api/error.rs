@@ -315,6 +315,15 @@ impl ApiError {
 
     /// The server can't do it right now, with another status than 503 (408 for a stalled
     /// upload).
+    /// A 503 because `control` (a setting this copy lacks) is missing here.
+    pub fn unavailable_by(error: impl Into<String>, control: &str) -> ApiError {
+        ApiError::because(
+            StatusCode::SERVICE_UNAVAILABLE,
+            error,
+            Reason::by(ReasonKind::Unavailable, control),
+        )
+    }
+
     pub fn unavailable_at(status: StatusCode, error: impl Into<String>) -> ApiError {
         ApiError::because(status, error, Reason::of(ReasonKind::Unavailable))
     }

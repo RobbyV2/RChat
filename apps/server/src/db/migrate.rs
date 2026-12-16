@@ -262,6 +262,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("users", "uid {INT}"),
     ("tokens", "amr TEXT NOT NULL DEFAULT 'pwd'"),
     ("tokens", "auth_time {INT}"),
+    ("users", "totp_at {INT}"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -481,7 +482,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 125: account numbers (`account_uids`, `users.uid`).
 /// 126: how and when each session last proved its account (`tokens.amr`, `tokens.auth_time`),
 /// and the steps of a sign-in or set-up in progress (`auth_pending`).
-pub const SCHEMA_VERSION: i64 = 126;
+/// 127: authenticator codes and recovery codes (`account_factors`, `recovery_codes`,
+/// `users.totp_at`).
+pub const SCHEMA_VERSION: i64 = 127;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
@@ -596,7 +599,7 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 31] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 32] {
     [
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
@@ -636,6 +639,7 @@ pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 31] {
         "CREATE INDEX IF NOT EXISTS idx_follow_copies_media ON follow_copies(media_id, server) WHERE media_id IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_scim_users_external_key ON scim_users(external_key) WHERE external_key IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid)",
+        "CREATE INDEX IF NOT EXISTS idx_users_totp ON users(totp_at) WHERE totp_at IS NOT NULL",
     ]
 }
 
@@ -905,6 +909,16 @@ pub(super) async fn init_schema(
     if version > SCHEMA_VERSION {
         anyhow::bail!(
             "the database has schema version {version}, but this build only knows version {SCHEMA_VERSION}. A newer release upgraded it. Run that release or a newer one"
+        );
+    }
+    let identity = stored_setting(conn, crate::api::two_factor::READY_SETTING).await?;
+    if identity
+        .as_deref()
+        .and_then(|v| v.parse::<i64>().ok())
+        .is_some_and(|level| level > crate::api::two_factor::IDENTITY_LEVEL)
+    {
+        anyhow::bail!(
+            "this database has two-factor accounts that a newer release enforces. Run that release or a newer one"
         );
     }
     for stmt in tables {

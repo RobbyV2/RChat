@@ -960,6 +960,10 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&FEATURE_ONBOARDING.setting, "on"),
         n("# Admin page: setting and resetting backup phrases, on or off."),
         shown(&FEATURE_BACKUP_PHRASE.setting, "on"),
+        n(
+            "# Admin page: setting up authenticator codes, on or off. Off stops new set-ups; codes already on are still asked.",
+        ),
+        shown(&FEATURE_TWO_FACTOR.setting, "on"),
     ],
     &[
         n("# P2P"),

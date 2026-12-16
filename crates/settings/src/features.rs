@@ -316,6 +316,14 @@ features! {
         keywords: &["recovery"],
         ..site(&st::FEATURE_BACKUP_PHRASE, "Accounts")
     };
+    TwoFactor TWO_FACTOR = FeatureSwitch {
+        label: "Authenticator codes",
+        subject: Subject::Many("Authenticator codes"),
+        line: "Lets people set up authenticator codes.",
+        off_line: Some("No new set-ups. Codes already on are still asked."),
+        keywords: &["two-factor", "2fa", "totp", "mfa"],
+        ..site(&st::FEATURE_TWO_FACTOR, "Accounts")
+    };
     PublicReading PUBLIC_READING = FeatureSwitch {
         label: "Public reading",
         subject: Subject::One("Public reading"),

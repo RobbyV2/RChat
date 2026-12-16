@@ -58,9 +58,10 @@ enum Step {
     OutDeliveries,
     OutHooks,
     Pending,
+    Factors,
 }
 
-const STEPS: [Step; 20] = [
+const STEPS: [Step; 21] = [
     Step::Messages,
     Step::Polls,
     Step::Options,
@@ -81,6 +82,7 @@ const STEPS: [Step; 20] = [
     Step::OutDeliveries,
     Step::OutHooks,
     Step::Pending,
+    Step::Factors,
 ];
 
 impl Step {
@@ -100,9 +102,12 @@ impl Step {
             | Step::OutDeliveries
             | Step::Backups => Purpose::Content,
             Step::Files => Purpose::Media,
-            Step::Settings | Step::Hooks | Step::Links | Step::OutHooks | Step::Pending => {
-                Purpose::Secrets
-            }
+            Step::Settings
+            | Step::Hooks
+            | Step::Links
+            | Step::OutHooks
+            | Step::Pending
+            | Step::Factors => Purpose::Secrets,
             Step::Grams => Purpose::Search,
         }
     }
@@ -502,6 +507,7 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
             ("p2p_out_hooks", "secret_sealed"),
             ("server_passwords", "link_code_sealed"),
             ("auth_pending", "data_sealed"),
+            ("account_factors", "secret_sealed"),
         ],
         Purpose::Media => {
             let files: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media WHERE seal_key = $1")
@@ -648,6 +654,9 @@ async fn one(state: &AppState, step: Step, retiring: &[u32], at: &str) -> Result
             .await
             .map_err(ApiError::internal),
         Step::Pending => crate::crypt::secrets::account::reseal_pending(db, retiring, at)
+            .await
+            .map_err(ApiError::internal),
+        Step::Factors => crate::crypt::secrets::account::reseal_factors(db, retiring, at)
             .await
             .map_err(ApiError::internal),
         Step::Grams => grams(db, at).await,

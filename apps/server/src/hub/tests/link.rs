@@ -521,7 +521,7 @@ async fn copies_announce_their_build_and_keys_and_go_stale() {
     hub.announce_copy(true, true, vec!["k1".to_string()]);
     let mine = out.try_recv().unwrap();
     assert!(
-        matches!(&mine.op, Op::Copy { build, seal: true, bus: true, keks } if !build.is_empty() && keks == &["k1"])
+        matches!(&mine.op, Op::Copy { build, seal: true, bus: true, keks, identity: 1 } if !build.is_empty() && keks == &["k1"])
     );
     hub.ingest(&format!("{T0}-0"), mine.clone(), true);
     assert!(

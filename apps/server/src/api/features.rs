@@ -38,6 +38,7 @@ site_features! {
     E2ee => E2EE,
     E2eeCompliance => E2EE_COMPLIANCE,
     BackupPhrase => BACKUP_PHRASE,
+    TwoFactor => TWO_FACTOR,
     P2pBackup => P2P_BACKUP,
     P2pListings => P2P_LISTINGS,
     DisplayNames => DISPLAY_NAMES,

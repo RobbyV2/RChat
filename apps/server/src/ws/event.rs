@@ -781,6 +781,11 @@ pub enum WsEvent {
     SessionsChanged {
         username: String,
     },
+    /// The account turned authenticator codes on or off; to that account's connections only.
+    TwoFactorChanged {
+        username: String,
+        on: bool,
+    },
     /// `username` changed their privacy settings; to that user's connections only.
     PrivacyChanged {
         username: String,
