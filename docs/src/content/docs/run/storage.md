@@ -23,7 +23,7 @@ S3_SECRET_KEY=...
 # S3_REGION=us-east-1
 ```
 
-The server addresses the bucket by path (`https://s3.example.com/rchat/...`), which MinIO and most S3-compatible stores accept.
+The server addresses the bucket by path (`https://s3.example.com/rchat/...`), which MinIO and most S3-compatible stores accept. For a store whose certificate comes from a private CA, add the CA to the system trust store, or point `SSL_CERT_FILE` at a PEM file of trusted roots.
 
 On AWS, you can use a projected web identity token. Leave both static keys unset. Set the IAM role's trust policy to the exact service account and `sts.amazonaws.com` audience. Grant it read, write and delete access to `media/*` in this bucket.
 
