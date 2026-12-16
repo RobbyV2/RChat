@@ -3,9 +3,17 @@ import { FORUMS_ENABLED } from '../forum/rules'
 import type { Admitted, Drops } from './acl_room'
 import type { Summary } from './acl/summary'
 import { LOCAL, type Local } from './limits'
-import { PURGE_KEPT, PURGE_WALK, purgeNames, readPurge } from './purge'
+import { PURGE_PER_DAY, purgeNames, readPurge } from './purge'
 import { headerContent } from './acl/storage'
-import { shareAdd, shareKey, shareLive, withinShare, type Share } from './shares'
+import {
+  purgeShareKey,
+  shareAdd,
+  shareKey,
+  shareLive,
+  shareTotal,
+  withinShare,
+  type Share,
+} from './shares'
 import {
   filesOf,
   isEventId,
@@ -680,21 +688,25 @@ const heldAdd = async (
 
 // The sender's share of the room's and of every server's content budget, over the day
 // before `now`: whether one more event of `size` bytes fits, and the buckets to write if stored.
+// A purge also counts against the sender's purges of the room that day (`purges`).
 const shareOf = async (
   get: (k: string) => Promise<unknown>,
   room: string,
   sender: string,
   size: number,
   now: number,
-  lim: StoreLimits
-): Promise<{ ok: boolean; room: Share; server: Share }> => {
+  lim: StoreLimits,
+  purge: boolean
+): Promise<{ ok: boolean; room: Share; server: Share; purges: Share | null }> => {
   const { dag, share } = lim
   const rs = shareLive(await get(shareKey(room, sender)), now, share)
   const ss = shareLive(await get(shareKey(null, sender)), now, share)
+  const ps = purge ? shareLive(await get(purgeShareKey(room, sender)), now, share) : null
   const ok =
     withinShare(rs, size, share.room, dag.roomCap, dag.roomBytes) &&
-    withinShare(ss, size, share.server, dag.serverCap, dag.serverBytes)
-  return { ok, room: rs, server: ss }
+    withinShare(ss, size, share.server, dag.serverCap, dag.serverBytes) &&
+    (ps === null || shareTotal(ps).n < PURGE_PER_DAY)
+  return { ok, room: rs, server: ss, purges: ps }
 }
 
 // Whether content of `sender` of `size` bytes fits its share now (checked before admission; the
@@ -705,8 +717,9 @@ export const withinShareNow = async (
   sender: string,
   size: number,
   now: number,
-  lim: StoreLimits
-) => (await shareOf(k => db.get('meta', k), room, sender, size, now, lim)).ok
+  lim: StoreLimits,
+  purge: boolean
+) => (await shareOf(k => db.get('meta', k), room, sender, size, now, lim, purge)).ok
 
 // A message's or an edit's search rows taken out (it is dropped or purged). Returns the bytes.
 const unindexOne = (
@@ -1036,7 +1049,7 @@ const insertServerRow = async (
   // Someone else's content counts against its share; past it, not stored for now (no strike).
   const share =
     !acl && !unknown && ev.a !== ctx.me
-      ? await shareOf(k => meta.get(k), room, ev.a, size, receivedAt, ctx.lim)
+      ? await shareOf(k => meta.get(k), room, ev.a, size, receivedAt, ctx.lim, ev.t === 'purge')
       : null
   if (share && !share.ok) {
     return { status: 'quota' }
@@ -1198,6 +1211,8 @@ const insertServerRow = async (
     const hours = ctx.lim.share
     await meta.put(shareAdd(share.room, receivedAt, size + indexed, hours), shareKey(room, ev.a))
     await meta.put(shareAdd(share.server, receivedAt, size + indexed, hours), shareKey(null, ev.a))
+    if (share.purges)
+      await meta.put(shareAdd(share.purges, receivedAt, size, hours), purgeShareKey(room, ev.a))
   }
   const missing = r.missing.filter(m => m !== id)
   const known = new Set(parents.map(x => x.id))
@@ -1513,8 +1528,8 @@ export async function evictableBallots(
 // `oldestBodies`. One walk gives both those outside their grace (`ids`) and those fetched back
 // less than `backGraceMs` before `now` (`late`). `seen`: records walked, at most `walk`. `from`: where
 // the walk starts (the `from` an earlier walk returned: nothing before it has a body to give).
-// `undelivered`: our own, kept while no peer has them. The sender's newest purges keep their
-// bodies: what a purge names is read from it.
+// `undelivered`: our own, kept while no peer has them. A purge keeps its body: what it names is
+// read from it.
 export const oldestBodies = async (
   db: P2pDatabase,
   room: string,
@@ -1534,15 +1549,6 @@ export const oldestBodies = async (
   let last: string | undefined
   const tx = db.transaction(['events', 'outbox'])
   const outbox = tx.objectStore('outbox')
-  const kept = new Set<string>()
-  let purges = await tx
-    .objectStore('events')
-    .index('room_type_sort')
-    .openCursor(IDBKeyRange.bound([room, 'purge', ''], [room, 'purge', '\uffff']), 'prev')
-  for (let n = 0; purges && n < PURGE_WALK && kept.size < PURGE_KEPT; n++) {
-    if (purges.value.sender === ik) kept.add(purges.value.id)
-    purges = await purges.continue()
-  }
   let cursor = await tx
     .objectStore('events')
     .index('room_sender_sort')
@@ -1552,7 +1558,7 @@ export const oldestBodies = async (
     const r = cursor.value
     seen += 1
     last = r.sortKey
-    if (r.layer === 'c' && !kept.has(r.id) && !r.purged && !r.redacted) {
+    if (r.layer === 'c' && r.type !== 'purge' && !r.purged && !r.redacted) {
       first ??= r.sortKey
       const o = opts.undelivered ? await outbox.get(r.id) : undefined
       if (o && !o.deliveredTo.length) {

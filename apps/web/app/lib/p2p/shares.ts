@@ -12,6 +12,8 @@ type Hours = Pick<ShareLimits, 'hourMs' | 'hours'>
 export type Share = [number, number, number][]
 
 export const shareKey = (room: string | null, ik: string) => `share\n${room ?? ''}\n${ik}`
+// The sender's purges of a room over the same day, kept with the room's shares.
+export const purgeShareKey = (room: string, ik: string) => `${shareKey(room, ik)}\npurge`
 
 const hourOf = (now: number, lim: Hours) => Math.floor(now / lim.hourMs)
 

@@ -8,7 +8,7 @@ import { CHANNEL_CONTENT, SEAL } from '../p2p/event_v2'
 import { keyId } from '../p2p/keys'
 import { LOCAL } from '../p2p/limits'
 import {
-  PURGE_KEPT,
+  PURGE_PER_DAY,
   PURGE_PER_MIN,
   purgeBody,
   purgeChunks,
@@ -16,6 +16,7 @@ import {
   purgePaced,
   readPurge,
 } from '../p2p/purge'
+import { purgeShareKey, shareLive, shareTotal } from '../p2p/shares'
 import { notAName } from '../names'
 import { sound } from './helpers/proven'
 import {
@@ -219,14 +220,26 @@ test('a purge keeps what it names when its signer’s oldest bodies go for space
   await purgeServer(a.store.db, room, oldest.ids, a.node.ik, 'evict')
   const again = await restart(hub, a, clock)
   expect(await bodies(again, room, ch)).not.toContain('c1')
-  // Only the sender's newest purges are spared, so they cannot hold the room's space for good.
-  const db = again.store.db
-  const row = (await db.get('events', purge))!
-  for (let i = 0; i < PURGE_KEPT; i++)
-    await db.put('events', { ...row, id: `later-${i}`, sortKey: `${row.sortKey}-${i}` })
-  const crowded = await oldestBodies(db, room, b.node.ik, 1e9, clock.now(), LOCAL.dag)
-  expect(crowded.ids).toContain(purge)
-  expect(crowded.ids.some(x => x.startsWith('later-'))).toBe(false)
+})
+
+test('a room stores a bounded number of one sender’s purges a day; more wait for the next day', async () => {
+  const { clock, a, b, c, room, ch, say, settled } = await room3()
+  await say(c, 'c1')
+  await settled(['c1'])
+  const key = purgeShareKey(room, b.node.ik)
+  await b.servers.purges.purge(room, ch, { range: { to: clock.now() } })
+  await settled([])
+  const counted = shareTotal(shareLive(await a.store.db.get('meta', key), clock.now()))
+  expect(counted.n).toBe(1)
+  // The day's allowance is used up on Alice's device.
+  const hour = Math.floor(clock.now() / LOCAL.share.hourMs)
+  await a.store.db.put('meta', [[hour, PURGE_PER_DAY, 0]], key)
+  await b.node.setPaused(true)
+  const more = await signed(b, room, 'purge', { ch, range: { to: clock.now() } })
+  expect(await deliver(a, room, more.wire, clock.now())).toBe('quota')
+  // The same purges a day ago count nothing.
+  await a.store.db.put('meta', [[hour - LOCAL.share.hours, PURGE_PER_DAY, 0]], key)
+  expect(await deliver(a, room, more.wire, clock.now())).toBe('new')
 })
 
 test('a purge reaches a message its signer never held, and not one positioned after a later change', async () => {

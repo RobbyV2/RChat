@@ -423,7 +423,15 @@ async function decide(
   if (
     w.ev.L === 'c' &&
     w.ev.a !== cx.me &&
-    !(await withinShareNow(cx.db, room, w.ev.a, sizeOfWire(w), now, cx.storeLimits()))
+    !(await withinShareNow(
+      cx.db,
+      room,
+      w.ev.a,
+      sizeOfWire(w),
+      now,
+      cx.storeLimits(),
+      w.ev.t === 'purge'
+    ))
   )
     return { status: 'quota' }
   if (w.ev.L === 'c') {
