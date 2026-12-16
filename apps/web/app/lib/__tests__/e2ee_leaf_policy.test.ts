@@ -110,6 +110,7 @@ const ctx = (o: Partial<PolicyCtx> = {}, approvedOnly = false): PolicyCtx => ({
   trust: directoryTrust,
   self: 'alice',
   selfDevice: aliceLaptop.id,
+  selfKey: aliceLaptop.signature_pub,
   ...o,
 })
 
@@ -176,6 +177,12 @@ describe('the leaf policy', () => {
   test("the account's own unapproved device raises the alarm, this one does not", async () => {
     const seen = await checkLeaves([leafOf(aliceLaptop), leafOf(alicePhone)], ctx())
     expect(seen.ok && seen.holds.ownUnapproved.map(l => l.device)).toEqual([alicePhone.id])
+  })
+
+  test('a leaf naming this device with another key stops the group (rule 1)', async () => {
+    const impostor = { ...leafOf(aliceLaptop), signaturePub: pub(51) }
+    expect(await checkLeaves([leafOf(bobLaptop), impostor], ctx())).toEqual({ ok: false, rule: 1 })
+    expect((await checkLeaves([leafOf(aliceLaptop)], ctx())).ok).toBe(true)
   })
 
   test('a key the device does not sign with is unapproved', async () => {

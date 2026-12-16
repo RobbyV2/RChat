@@ -50,6 +50,8 @@ export interface PolicyCtx {
   trust: TrustView
   self: string
   selfDevice: string
+  // This device's signature key, base64url.
+  selfKey: string
 }
 
 export interface Holds {
@@ -125,7 +127,10 @@ export async function checkLeaves(leaves: readonly PolicyLeaf[], ctx: PolicyCtx)
       continue
     }
     if (dm && !ctx.dmParticipants?.includes(leaf.username)) return { ok: false, rule: 6 }
-    if (leaf.username === ctx.self && leaf.device === ctx.selfDevice) continue
+    if (leaf.username === ctx.self && leaf.device === ctx.selfDevice) {
+      if (leaf.signaturePub === ctx.selfKey) continue
+      return { ok: false, rule: 1 }
+    }
     const dir = await dirOf(leaf.username)
     const aek = aekOf(dir, leaf.username, ctx.trust)
     if (dir && aek && certified(dir, leaf, aek, true)) continue

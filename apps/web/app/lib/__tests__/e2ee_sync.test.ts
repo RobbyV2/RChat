@@ -15,7 +15,11 @@ import { built } from './helpers/perms'
 
 const DS = b64u(hybrid.getPublicKey(new Uint8Array(32).fill(3)))
 const SPACE = 'ab'.repeat(16)
-const ME = { username: 'alice', device: 'a1'.repeat(16) }
+const ME = {
+  username: 'alice',
+  device: 'a1'.repeat(16),
+  signaturePub: b64u(hybrid.getPublicKey(new Uint8Array(32).fill(1))),
+}
 
 const binding = (o: Partial<RChatGroupFields> = {}): RChatGroupFields => ({
   instance: 'chat.example.com',

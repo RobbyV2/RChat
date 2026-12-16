@@ -202,6 +202,10 @@ const SCENARIOS: Scenario[] = [
     trust: { ...NO_TRUST, aek: { bob: pub(33) } },
   }),
   scenario('this device itself', [leafOf(aliceLaptop), { ...leafOf(aliceLaptop), leaf: 0 }]),
+  scenario('a leaf naming this device with another key', [
+    leafOf(bobLaptop),
+    { ...leafOf(aliceLaptop), signaturePub: pub(51) },
+  ]),
 ]
 
 const policy = async () => {
@@ -221,6 +225,7 @@ const policy = async () => {
       },
       self: 'alice',
       selfDevice: aliceLaptop.id,
+      selfKey: aliceLaptop.signature_pub,
     })
     cases.push({
       name: s.name,
@@ -231,6 +236,7 @@ const policy = async () => {
       trust: s.trust,
       self: 'alice',
       self_device: aliceLaptop.id,
+      self_key: aliceLaptop.signature_pub,
       leaves: s.leaves.map(l => ({
         leaf: l.leaf,
         kind: l.kind,

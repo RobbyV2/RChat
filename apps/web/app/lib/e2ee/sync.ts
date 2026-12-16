@@ -103,7 +103,7 @@ export interface SyncDeps {
     | 'drop'
     | 'keyPackages'
   >
-  self: { username: string; device: string }
+  self: { username: string; device: string; signaturePub: string }
   site: () => SyncSite
   // Reads the instance's facts again: its delivery key appears once encryption is first used.
   refreshSite?: () => Promise<void>
@@ -300,6 +300,7 @@ export function sync(deps: SyncDeps) {
       trust: deps.trust,
       self: self.username,
       selfDevice: self.device,
+      selfKey: self.signaturePub,
     })
   }
 

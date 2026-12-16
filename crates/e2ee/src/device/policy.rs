@@ -55,6 +55,8 @@ pub struct PolicyCtx<'a, T: TrustView> {
     pub trust: &'a T,
     pub self_username: &'a str,
     pub self_device: &'a str,
+    /// This device's signature key, base64url.
+    pub self_key: &'a str,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -203,7 +205,10 @@ where
             return Verdict::Stop(Rule::Outsider);
         }
         if leaf.username == ctx.self_username && leaf.device == ctx.self_device {
-            continue;
+            if leaf.signature_pub == ctx.self_key {
+                continue;
+            }
+            return Verdict::Stop(Rule::ChangedKey);
         }
         if !dirs.contains_key(&leaf.username) {
             let found = directory(leaf.username.clone()).await;

@@ -977,7 +977,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           },
         },
         mls: engine,
-        self: { username, device: device.id },
+        self: { username, device: device.id, signaturePub: device.signaturePub },
         site: () => {
           const st = get()
           const limits = limitsOf(st.instance).e2ee

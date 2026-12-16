@@ -181,6 +181,7 @@ fn the_leaf_policy_reaches_the_browsers_verdicts() {
             trust: &trust,
             self_username: c["self"].as_str().unwrap(),
             self_device: c["self_device"].as_str().unwrap(),
+            self_key: c["self_key"].as_str().unwrap(),
         };
         let made = run(check_leaves(&leaves, &ctx, |username: String| {
             let found = set.get(&username).map(of::<Directory>);
