@@ -289,6 +289,8 @@ settings! {
     FEATURE_SERVER_ONBOARDING: Switch = switch(true).live("server_onboarding");
     FEATURE_AUTOMATIONS: Switch = switch(true).live("automations");
     FEATURE_REMINDERS: Switch = switch(true).live("reminders");
+    FEATURE_FUN_EFFECTS: Switch = switch(true).live("fun_effects");
+    FUN_SEASONS: Value = value_or("all");
     AUTOMATIONS_PER_SERVER: Number<i64> = number(100, 0, 1000);
     AUTOMATION_RUNS_PER_MINUTE: Number<i64> = number(600, 10, 100_000);
     AUTOMATION_WORKERS: Number<usize> = number(8, 1, 64);

@@ -421,6 +421,7 @@ pub const ROWS: &[Row] = &[
     feature(&features::SERVER_ONBOARDING),
     feature(&features::AUTOMATIONS),
     feature(&features::REMINDERS),
+    feature(&features::FUN_EFFECTS),
     feature(&features::DEVICE_MOVE),
     feature(&features::FOLLOWING),
     row(

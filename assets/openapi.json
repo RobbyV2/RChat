@@ -49729,6 +49729,20 @@
           }
         }
       },
+      "AllowedSeasons": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Every"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "`all`, or the ids of the allowed celebrations (each a `Season`). A client ignores an id it\ndoes not know."
+      },
       "Annotation": {
         "type": "object",
         "description": "An encrypted edit, reaction, vote or poll close of an encrypted message.",
@@ -54265,6 +54279,13 @@
           }
         }
       },
+      "Every": {
+        "type": "string",
+        "description": "Every celebration.",
+        "enum": [
+          "all"
+        ]
+      },
       "EveryonePerms": {
         "type": "object",
         "description": "What everyone in a server may do.",
@@ -56701,6 +56722,19 @@
           }
         }
       },
+      "InstanceFx": {
+        "type": "object",
+        "description": "What the instance allows of the app's fun effects.",
+        "required": [
+          "seasons"
+        ],
+        "properties": {
+          "seasons": {
+            "$ref": "#/components/schemas/AllowedSeasons",
+            "description": "The celebrations whose seasonal effects may play."
+          }
+        }
+      },
       "InstanceInfo": {
         "type": "object",
         "description": "Who this instance is and where its services live. URLs come from `PUBLIC_URL` and the\nrelated settings when set, otherwise from the request's host (forwarded headers count only\nfrom trusted proxies).",
@@ -56764,6 +56798,10 @@
           "features": {
             "$ref": "#/components/schemas/Features",
             "description": "Optional features and whether they are on."
+          },
+          "fx": {
+            "$ref": "#/components/schemas/InstanceFx",
+            "description": "What the instance allows of the app's fun effects. Older servers send none: every\ncelebration is allowed."
           },
           "host": {
             "type": "string",
@@ -66319,6 +66357,36 @@
           }
         }
       },
+      "Season": {
+        "type": "string",
+        "description": "A celebration with seasonal effects.",
+        "enum": [
+          "new_year",
+          "lunar_new_year",
+          "valentines",
+          "leap_day",
+          "pi_day",
+          "st_patricks",
+          "holi",
+          "march_equinox",
+          "easter",
+          "april_fools",
+          "earth_day",
+          "eid_al_fitr",
+          "june_solstice",
+          "eid_al_adha",
+          "mid_autumn",
+          "september_equinox",
+          "halloween",
+          "diwali",
+          "day_of_the_dead",
+          "thanksgiving",
+          "hanukkah",
+          "december_solstice",
+          "christmas",
+          "friday_13"
+        ]
+      },
       "SeatAudio": {
         "type": "object",
         "description": "What a user in a voice room says about their own mic and sound, and whether their camera\nis on (`camera`) or they share their screen (`screen`).",
@@ -68180,6 +68248,10 @@
             "type": "boolean",
             "description": "New friend requests. Off: `POST /api/v1/friends/requests` answers 404, except that it\nstill accepts a request the other user sent. Pending requests can be accepted or\ndenied, and friends stay."
           },
+          "fun_effects": {
+            "type": "boolean",
+            "description": "Whether the app plays its fun effects: seasonal rain, confetti and easter eggs."
+          },
           "gifs": {
             "type": "boolean",
             "description": "The GIF picker: searches (`GET /api/v1/gifs/search`) and their files go through this\nserver. Off by default; it also needs `GIF_API_KEY` (without it searches answer 404 with\nreason `off_site`)."
@@ -68625,6 +68697,13 @@
               "null"
             ],
             "description": "New friend requests. Off: `POST /api/v1/friends/requests` answers 404, except that it still\naccepts a request the other user sent. Pending requests can be accepted or denied, and\nfriends stay."
+          },
+          "fun_effects": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Fun effects in the app: seasonal rain, confetti and easter eggs."
           },
           "gifs": {
             "type": [

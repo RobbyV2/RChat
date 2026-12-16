@@ -63,6 +63,7 @@ site_features! {
     ServerOnboarding => SERVER_ONBOARDING,
     Automations => AUTOMATIONS,
     Reminders => REMINDERS,
+    FunEffects => FUN_EFFECTS,
     DeviceMove => DEVICE_MOVE,
     Reactions => REACTIONS,
     Pins => PINS,

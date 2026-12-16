@@ -1108,6 +1108,14 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: reminders this site holds for people, on or off. Off stops new ones. Waiting ones still arrive.",
         ),
         shown(&FEATURE_REMINDERS.setting, "on"),
+        n(
+            "# Admin page: fun effects in the app (seasonal rain, confetti, easter eggs), on or off. They run on each device and send nothing.",
+        ),
+        shown(&FEATURE_FUN_EFFECTS.setting, "on"),
+        n(
+            "# The celebrations whose seasonal effects may play: all, or a comma list of their ids. An unknown id stops the server at start, and the message lists the ids.",
+        ),
+        shown(&FUN_SEASONS.setting, "all"),
         n("# Hosting limit: automations one server can have, from 0 to 1000. Zero allows none."),
         shown(&AUTOMATIONS_PER_SERVER.setting, "100"),
         n(

@@ -175,6 +175,8 @@ pub struct AppConfig {
     pub allowed_hosts: Option<String>,
     pub other_instance_ports: Option<String>,
     pub peerjs_port: Option<u16>,
+    /// `FUN_SEASONS`.
+    pub fun_seasons: crate::seasons::Seasons,
     pub public_stun: bool,
     pub public_stun_count: u8,
     pub relay_enabled: bool,
@@ -365,6 +367,7 @@ impl AppConfig {
             allowed_hosts: e.value(&st::ALLOWED_HOSTS),
             other_instance_ports: e.value(&st::OTHER_INSTANCE_PORTS),
             peerjs_port: e.opt(&st::PEERJS_PORT)?,
+            fun_seasons: crate::seasons::Seasons::load(&e)?,
             public_stun: e.switch(&st::PUBLIC_STUN)?,
             public_stun_count: e.get(&st::PUBLIC_STUN_COUNT)?,
             relay_enabled: e.switch(&st::RELAY_ENABLED)?,
@@ -772,6 +775,7 @@ impl AppConfig {
             proxy_trust: self.proxy_trust.clone(),
             https: self.tls.is_some(),
             ice: self.ice().unwrap_or_default(),
+            fun_seasons: self.fun_seasons.clone(),
         }
     }
 

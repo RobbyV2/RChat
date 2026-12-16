@@ -95,6 +95,8 @@ export interface SiteSettings {
   automations?: boolean
   // Reminders the site holds for people.
   reminders?: boolean
+  // The app's fun effects. Absent on older servers: on.
+  fun_effects?: boolean
   device_move?: boolean
   calls?: boolean
   incoming_webhooks?: boolean

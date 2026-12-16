@@ -65,6 +65,7 @@ const SWITCHES = [
   'server_onboarding',
   'automations',
   'reminders',
+  'fun_effects',
   'device_move',
   'reactions',
   'pins',
@@ -128,6 +129,7 @@ describe('feature switches', () => {
       'incoming_webhooks',
       'calls',
       'following',
+      'fun_effects',
     ]
     for (const key of SWITCHES.filter(k => !kept.includes(k)))
       expect([key, s[key as keyof SiteSettings]]).toEqual([key, false])

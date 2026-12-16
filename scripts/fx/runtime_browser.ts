@@ -45,6 +45,11 @@ try {
       if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: html })
       if (pathname === '/fixture.js')
         return route.fulfill({ contentType: 'application/javascript', body: js })
+      if (/^\/wasm\/rchat_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(pathname))
+        return route.fulfill({
+          path: fileURLToPath(new URL('../../apps/web/public' + pathname, import.meta.url)),
+          contentType: pathname.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',
+        })
       return route.abort()
     })
     await page.goto('https://effects.test/')

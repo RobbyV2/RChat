@@ -1210,6 +1210,28 @@
       "text_only": false
     },
     {
+      "before": true,
+      "channel": "no",
+      "dms": true,
+      "group": "Messages and files",
+      "key": "fun_effects",
+      "keywords": ["confetti", "seasons", "holidays", "easter eggs", "animations"],
+      "label": "Fun effects",
+      "line": "Seasonal rain, confetti and easter eggs in the app.",
+      "off": "Nothing plays. People keep their own choices for later.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_FUN_EFFECTS",
+      "subject": {
+        "many": "Fun effects"
+      },
+      "text_only": false
+    },
+    {
       "before": false,
       "channel": "no",
       "dms": false,
@@ -4195,6 +4217,24 @@
         "name": "FEATURE_REMINDERS",
         "set": false,
         "value": "on"
+      },
+      {
+        "note": "# Admin page: fun effects in the app (seasonal rain, confetti, easter eggs), on or off. They run on each device and send nothing."
+      },
+      {
+        "env": "FEATURE_FUN_EFFECTS",
+        "name": "FEATURE_FUN_EFFECTS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# The celebrations whose seasonal effects may play: all, or a comma list of their ids. An unknown id stops the server at start, and the message lists the ids."
+      },
+      {
+        "env": "FUN_SEASONS",
+        "name": "FUN_SEASONS",
+        "set": false,
+        "value": "all"
       },
       {
         "note": "# Hosting limit: automations one server can have, from 0 to 1000. Zero allows none."
@@ -7453,6 +7493,20 @@
       "kind": "switch",
       "public": true,
       "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_FUN_EFFECTS",
+      "key": "fun_effects",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "all",
+      "env": "FUN_SEASONS",
+      "kind": "value",
+      "scope": "start"
     },
     {
       "default": 100,

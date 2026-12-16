@@ -34,6 +34,7 @@ pub struct InstanceConfig {
     pub ice: IceConfig,
     pub relay_secret: Option<Secret>,
     pub p2p_secret: Option<Secret>,
+    pub fun_seasons: crate::seasons::Seasons,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +111,8 @@ pub struct Instance {
     pub ice: IceConfig,
     pub relay_secret: Secret,
     pub p2p_secret: Secret,
+    /// The celebrations whose seasonal effects may play (`FUN_SEASONS`).
+    pub fun_seasons: crate::seasons::Seasons,
 }
 
 pub fn origin_url(raw: &str, what: &str, schemes: &[&str]) -> anyhow::Result<Url> {
@@ -155,6 +158,7 @@ impl Instance {
             ice,
             relay_secret,
             p2p_secret,
+            fun_seasons,
         } = config;
         let keys = match signing_key.as_ref().map(|k| k.expose().trim()) {
             Some(spec) if !spec.is_empty() => {
@@ -209,6 +213,7 @@ impl Instance {
             peerjs_port: *peerjs_port,
             proxy_trust: proxy_trust.clone(),
             https: *https,
+            fun_seasons: fun_seasons.clone(),
         }))
     }
 
@@ -231,6 +236,7 @@ impl Instance {
             ice: IceConfig::default(),
             relay_secret: Secret::new(crate::identity::random_id()),
             p2p_secret: Secret::new(crate::identity::random_id()),
+            fun_seasons: crate::seasons::Seasons::default(),
         })
     }
 
@@ -450,6 +456,7 @@ impl Instance {
             e2ee_ds_key: None,
             sfu: limits.sfu_enabled,
             widgets: true,
+            fx: (&self.fun_seasons).into(),
         }
     }
 }
@@ -809,6 +816,10 @@ pub struct InstanceInfo {
     /// Whether this build supports embeddable widgets. The `widgets` switch of
     /// `GET /api/v1/settings` says whether they are on.
     pub widgets: bool,
+    /// What the instance allows of the app's fun effects. Older servers send none: every
+    /// celebration is allowed.
+    #[schema(required = false)]
+    pub fx: crate::seasons::InstanceFx,
 }
 
 /// ICE servers for peer-to-peer connections (calls, P2P files). The instance never adds

@@ -398,6 +398,8 @@ pub struct SettingsPatch {
     automations: Option<bool>,
     /// Reminders this site holds for people.
     reminders: Option<bool>,
+    /// Fun effects in the app: seasonal rain, confetti and easter eggs.
+    fun_effects: Option<bool>,
     /// Moving to another device through this site.
     device_move: Option<bool>,
     /// Add emoji reactions to messages.
@@ -646,6 +648,7 @@ pub(crate) async fn patch_settings(
         server_onboarding,
         automations,
         reminders,
+        fun_effects,
         device_move,
         reactions,
         pins,
@@ -877,6 +880,7 @@ pub(crate) async fn patch_settings(
         server_onboarding,
         automations,
         reminders,
+        fun_effects,
         device_move,
         reactions,
         pins,

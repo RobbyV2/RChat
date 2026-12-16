@@ -53,6 +53,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   server_onboarding: true,
   automations: true,
   reminders: true,
+  fun_effects: true,
   device_move: true,
   interactive_docs: true,
   member_lists: true,

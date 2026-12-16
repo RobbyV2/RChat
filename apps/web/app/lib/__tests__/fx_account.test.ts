@@ -43,9 +43,19 @@ test('hosted and peer servers require a loaded view, respect switches and releas
   account.store.setState({ servers: { harbor: detail } })
   app.useP2p.setState({ servers: { room } })
   expect([server.get(), peer.get()]).toEqual([true, true])
-  account.store.setState({ servers: { harbor: Object.assign({}, detail, { fun_effects: false }) } })
-  app.useP2p.setState({ servers: { room: Object.assign({}, room, { fun: false }) } })
+  account.store.setState({
+    servers: { harbor: { ...detail, features: [{ key: 'fun_effects', on: false }] } },
+  })
+  app.useP2p.setState({ servers: { room: { ...room, features: { fun_effects: false } } } })
   expect([server.get(), peer.get()]).toEqual([false, false])
+  account.store.setState(s => ({
+    servers: { harbor: detail },
+    settings: { ...s.settings, fun_effects: false },
+  }))
+  app.useP2p.setState({ servers: { room } })
+  expect([server.get(), peer.get()]).toEqual([false, false])
+  account.store.setState(s => ({ settings: { ...s.settings, fun_effects: true } }))
+  expect([server.get(), peer.get()]).toEqual([true, true])
   app.useP2p.setState({ me: 'beth', servers: { room } })
   expect(peer.get()).toBe(false)
 })

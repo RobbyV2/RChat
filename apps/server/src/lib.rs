@@ -22,6 +22,7 @@ pub mod peerjs;
 pub mod relay;
 pub mod run;
 pub mod running;
+pub mod seasons;
 pub mod secret;
 pub mod server;
 pub mod sfu;

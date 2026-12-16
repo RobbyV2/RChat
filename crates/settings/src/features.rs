@@ -834,6 +834,20 @@ features! {
         p2p: P2p::OwnApp,
         ..site(&st::FEATURE_REMINDERS, "Messages and files")
     };
+    FunEffects FUN_EFFECTS = FeatureSwitch {
+        label: "Fun effects",
+        subject: Subject::Many("Fun effects"),
+        line: "Seasonal rain, confetti and easter eggs in the app.",
+        off_line: Some("Nothing plays. People keep their own choices for later."),
+        server: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["confetti", "seasons", "holidays", "easter eggs", "animations"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        ..site(&st::FEATURE_FUN_EFFECTS, "Messages and files")
+    };
     DeviceMove DEVICE_MOVE = FeatureSwitch {
         label: "Move to another device",
         subject: Subject::Many("Moves to another device"),

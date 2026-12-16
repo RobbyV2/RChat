@@ -104,6 +104,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         server_onboarding: _,
         automations: _,
         reminders: _,
+        fun_effects: _,
         device_move: _,
         reactions: _,
         pins: _,

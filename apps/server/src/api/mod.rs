@@ -1953,6 +1953,9 @@ pub struct Settings {
     /// Whether people can set reminders this site holds for them.
     #[serde(default = "yes")]
     pub reminders: bool,
+    /// Whether the app plays its fun effects: seasonal rain, confetti and easter eggs.
+    #[serde(default = "yes")]
+    pub fun_effects: bool,
     /// Whether people can move to another device through this site. Off: `POST
     /// /api/v1/move/slots` and the move relay answer 404.
     #[serde(default = "yes")]
@@ -2253,6 +2256,7 @@ impl Settings {
         server_onboarding: false,
         automations: false,
         reminders: false,
+        fun_effects: false,
         device_move: false,
         reactions: false,
         pins: false,
@@ -2367,6 +2371,7 @@ impl Settings {
             server_onboarding: feature(Feature::ServerOnboarding),
             automations: feature(Feature::Automations),
             reminders: feature(Feature::Reminders),
+            fun_effects: feature(Feature::FunEffects),
             device_move: feature(Feature::DeviceMove),
             reactions: feature(Feature::Reactions),
             pins: feature(Feature::Pins),
@@ -2523,6 +2528,7 @@ impl Settings {
             server_onboarding,
             automations,
             reminders,
+            fun_effects,
             device_move,
             reactions,
             pins,

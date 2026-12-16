@@ -12,11 +12,14 @@ import { client } from '../../client/client'
 import { AccountProvider } from '../../client/react'
 import { fxPolicy } from '../../fx/access'
 import { createFxTab } from '../../fx/tab'
+import { loadPermissionRules } from '../../perms_load'
 import { constant } from '../../place/live'
 import { HostedDm } from '../../place/place'
 import type { Message } from '../../types'
 import { reader } from './reader'
 
+// The place's switch is read through the shared feature rules.
+await loadPermissionRules()
 const account = client.shown()
 account.store.setState({ guest: false, me: reader, adminPage: null })
 const place = HostedDm.open(account, 2)

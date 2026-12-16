@@ -640,6 +640,7 @@ impl Modify for Bearer {
     ),
     components(schemas(
         super::ApiErrorBody,
+        crate::seasons::Season,
         super::presses::PressReq,
         super::notices::Notice,
         super::automations::AutomationRun,
