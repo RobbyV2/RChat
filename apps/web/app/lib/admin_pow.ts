@@ -6,7 +6,11 @@ import type { AdminRow } from './admin_rows'
 
 type Shown = Extract<AdminRow, { kind: 'switch' | 'choice' | 'number' | 'text' }>
 
-export type PowRow = Shown extends infer Row ? (Row extends Shown ? Omit<Row, 'group' | 'under'> : never) : never
+export type PowRow = Shown extends infer Row
+  ? Row extends Shown
+    ? Omit<Row, 'group' | 'under'>
+    : never
+  : never
 
 export { POW_ROWS }
 
