@@ -13,7 +13,7 @@ An instance keeps state in three places:
 - The S3 bucket, when uploads go there.
 - The secrets you set outside the database (`PASSWORD_PEPPER`, `RELAY_SECRET`, `P2P_SECRET`, `INSTANCE_SIGNING_KEY`, `SCIM_TOKEN`, OIDC client secrets) and your `.env.local`.
 
-The server does not back itself up. Back up SQLite with `sqlite3 rchat.db ".backup rchat-backup.db"`, which copies a consistent snapshot while the server runs, and Postgres with `pg_dump`. Changing `PASSWORD_PEPPER` after the first start invalidates every temporary server password and ticket; back up `PASSWORD_PEPPER` with the database.
+Back up SQLite with `server db backup FILE --recipient age1...`, which writes an age-encrypted snapshot while the server runs, or on a schedule with `BACKUP_RECIPIENTS` and `SQLITE_BACKUP_HOURS` (see [Scaling](/docs/run/scaling/)). Back up Postgres with `pg_dump`. Check a backup with `server db verify FILE --identity KEYFILE` and restore it with `server db restore FILE --identity KEYFILE --to FOLDER`. A backup holds the root keys only when made with `--with-keys`; otherwise keep `ENCRYPTION_KEYS` with your other secrets. Changing `PASSWORD_PEPPER` after the first start invalidates every temporary server password and ticket; back up `PASSWORD_PEPPER` with the database.
 
 P2P chats and files are not on the instance: each person's devices hold them (see [What is stored where](/docs/p2p/storage/)).
 
