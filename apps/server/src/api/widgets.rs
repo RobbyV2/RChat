@@ -14,16 +14,14 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::access::perms::held;
 use super::access::{
-    Proof, ResolvedChannel, ServerAccess, Via, grants, not_found, resolve_channel, resolve_reading,
-    resolve_server,
+    Proof, Reading, ResolvedChannel, Via, grants::ServerManager, not_found, resolve_channel,
+    resolve_reading,
 };
 use super::rooms::RoomMessage;
 use super::{
     ApiError, Authed, LIST_PAGE, MaybeAuthed, Message, Paged, Settings, audit, guest_chat,
     messages, require_guest_ok, servers, unauthorized,
 };
-#[cfg(test)]
-use crate::db::now;
 use crate::db::{ChannelKind, Db, User};
 use crate::identity::random_id;
 use crate::state::AppState;
@@ -62,6 +60,14 @@ pub enum Mode {
 }
 
 impl Mode {
+    fn accepts(self, kind: ChannelKind) -> bool {
+        match self {
+            Self::Members => true,
+            Self::Voice => kind == ChannelKind::Voice,
+            Self::PublicChat | Self::PublicRead | Self::ReadLink => kind == ChannelKind::Text,
+        }
+    }
+
     fn word(self) -> &'static str {
         match self {
             Self::PublicRead => "public_read",
@@ -87,6 +93,36 @@ pub struct WidgetConfig {
     pub composer: bool,
     /// Allowed HTTP or HTTPS parent origins. An empty list permits public framing.
     pub origins: Vec<String>,
+}
+
+impl WidgetConfig {
+    fn needs_public_channel(&self) -> bool {
+        self.origins.is_empty() || matches!(self.mode, Mode::PublicChat | Mode::PublicRead)
+    }
+
+    fn validate(&self, kind: ChannelKind, public: bool) -> Result<(), ApiError> {
+        if !self.mode.accepts(kind) {
+            return Err(ApiError::invalid(
+                "Choose a channel of the right kind",
+                "channel_id",
+            ));
+        }
+        if matches!(self.mode, Mode::PublicRead | Mode::PublicChat) && !public {
+            return Err(ApiError::invalid(
+                "Choose a public text channel",
+                "channel_id",
+            ));
+        }
+        if self.origins.is_empty()
+            && (!public || matches!(self.mode, Mode::ReadLink | Mode::Members))
+        {
+            return Err(ApiError::invalid(
+                "Set at least one allowed origin for this widget",
+                "origins",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// A managed widget and its current configuration.
@@ -118,8 +154,7 @@ fn from_row(row: AnyRow) -> Result<Widget, ApiError> {
             mode: serde_json::from_value(mode.into()).map_err(|_| not_found())?,
             enabled: row.try_get::<i64, _>(4)? != 0,
             composer: row.try_get::<i64, _>(5)? != 0,
-            origins: serde_json::from_str(&row.try_get::<String, _>(6)?)
-                .map_err(|_| not_found())?,
+            origins: stored_origins(&row.try_get::<String, _>(6)?, HOSTED_ORIGINS)?,
         },
         read_key: None,
         revision: row.try_get(7)?,
@@ -132,14 +167,20 @@ fn signature(revision: &str, what: &str) -> Hmac<Sha256> {
     mac.update(what.as_bytes());
     mac
 }
+fn read_key(revision: &str) -> String {
+    hex::encode(signature(revision, "read link").finalize().into_bytes())
+}
+
+fn verifies(revision: &str, message: &str, tag: &str) -> bool {
+    let mut bytes = [0; 32];
+    hex::decode_to_slice(tag, &mut bytes).is_ok()
+        && signature(revision, message).verify_slice(&bytes).is_ok()
+}
+
 impl Widget {
     fn for_manager(mut self) -> Self {
         if self.config.mode == Mode::ReadLink {
-            self.read_key = Some(hex::encode(
-                signature(&self.revision, "read link")
-                    .finalize()
-                    .into_bytes(),
-            ));
+            self.read_key = Some(read_key(&self.revision));
         }
         self
     }
@@ -179,23 +220,35 @@ impl WidgetPlace {
             },
         }
     }
-
-    fn valid_ticket(&self, ticket: &str, parent: &str, at: i64) -> bool {
-        let Core { id, revision, .. } = self.core();
-        valid_ticket(id, revision, ticket, parent, at)
-    }
 }
 
-fn valid_ticket(id: &str, revision: &str, ticket: &str, parent: &str, at: i64) -> bool {
-    let Some((until, tag)) = ticket.split_once('.') else {
-        return false;
-    };
-    until.parse::<i64>().is_ok_and(|t| t > at)
-        && hex::decode(tag).is_ok_and(|bytes| {
-            signature(revision, &format!("widget {id} {until} {parent}"))
-                .verify_slice(&bytes)
-                .is_ok()
-        })
+impl Core<'_> {
+    fn message(&self, parent: &str, until: i64) -> String {
+        format!("widget {} {until} {parent}", self.id)
+    }
+
+    fn issue(&self, parent: &str, at: i64) -> String {
+        let until = at.saturating_add(86400);
+        let tag = signature(self.revision, &self.message(parent, until))
+            .finalize()
+            .into_bytes();
+        format!("{until}.{}", hex::encode(tag))
+    }
+
+    fn valid_ticket(&self, ticket: &str, parent: &str, at: i64) -> bool {
+        if ticket.len() > 85 || parent.len() > ORIGIN_BYTES {
+            return false;
+        }
+        let Some((expiry, tag)) = ticket.split_once('.') else {
+            return false;
+        };
+        let Ok(until) = expiry.parse::<i64>() else {
+            return false;
+        };
+        until > at
+            && until.to_string() == expiry
+            && verifies(self.revision, &self.message(parent, until), tag)
+    }
 }
 
 /// The widget `id`: ids of frames of published P2P servers start with `r`.
@@ -232,6 +285,12 @@ async fn enabled(db: &Db, id: &str) -> Result<WidgetPlace, ApiError> {
         .ok_or_else(not_found)?;
     if matches!(widget, WidgetPlace::Room(_))
         && (switches.part::<P2pFeature>().is_none() || switches.part::<WidgetBridge>().is_none())
+    {
+        return Err(not_found());
+    }
+    let core = widget.core();
+    if core.revision.is_empty()
+        || (core.origins.is_empty() && matches!(core.mode, Mode::Members | Mode::ReadLink))
     {
         return Err(not_found());
     }
@@ -282,6 +341,9 @@ pub(crate) async fn framing(
     }))
 }
 
+const ORIGIN_BYTES: usize = 512;
+const HOSTED_ORIGINS: usize = 32;
+
 fn origin(s: &str) -> Result<String, ApiError> {
     let err = || {
         ApiError::invalid(
@@ -289,17 +351,45 @@ fn origin(s: &str) -> Result<String, ApiError> {
             "origins",
         )
     };
-    let u = crate::instance::origin_url(s, "Origin", &["http", "https"]).map_err(|_| err())?;
-    if u.path() != "/" || u.password().is_some() {
+    if s.len() > ORIGIN_BYTES || s.chars().any(char::is_control) {
         return Err(err());
     }
-    Ok(u.origin().ascii_serialization())
+    let u = crate::instance::origin_url(s, "Origin", &["http", "https"]).map_err(|_| err())?;
+    let text = u.origin().ascii_serialization();
+    // Each entry also becomes one literal frame-ancestors source.
+    if u.path() != "/"
+        || text.len() > ORIGIN_BYTES
+        || !text.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b':' | b'/' | b'-' | b'.' | b'[' | b']' | b'_')
+        })
+    {
+        return Err(err());
+    }
+    Ok(text)
 }
 
-async fn manager(db: &Db, server: &str, user: &User) -> Result<ServerAccess, ApiError> {
-    let access = resolve_server(db, server, Some(user), &Proof::none()).await?;
-    let _may_manage_server = access.grant::<grants::ManageServer>(db).await?;
-    Ok(access)
+fn allowed_origins(values: &[String], limit: usize) -> Result<Vec<String>, ApiError> {
+    if values.len() > limit {
+        return Err(ApiError::invalid(
+            format!("Choose up to {limit} origins"),
+            "origins",
+        ));
+    }
+    let mut origins = values
+        .iter()
+        .map(|s| origin(s))
+        .collect::<Result<Vec<_>, _>>()?;
+    origins.sort_unstable();
+    origins.dedup();
+    Ok(origins)
+}
+
+fn stored_origins(raw: &str, limit: usize) -> Result<Vec<String>, ApiError> {
+    if raw.len() > (ORIGIN_BYTES + 3) * limit + 2 {
+        return Err(not_found());
+    }
+    let parsed = serde_json::from_str::<Vec<String>>(raw).map_err(|_| not_found())?;
+    allowed_origins(&parsed, limit).map_err(|_| not_found())
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -323,7 +413,7 @@ pub(crate) async fn list(
     if !Settings::cached(&state.db).await.widgets {
         return Err(not_found());
     }
-    let access = manager(&state.db, &name, &user).await?;
+    let manager = ServerManager::open(&state.db, &name, &user).await?;
     let WidgetListQuery { limit, cursor } = query;
     let after = cursor.unwrap_or_default();
     if !after.is_empty() && (after.len() != 32 || !after.bytes().all(|b| b.is_ascii_hexdigit())) {
@@ -333,7 +423,7 @@ pub(crate) async fn list(
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM widgets WHERE server=$1 AND id>$2 ORDER BY id LIMIT $3"
     )))
-    .bind(access.name())
+    .bind(manager.access().name())
     .bind(after)
     .bind(limit + 1)
     .fetch_all(&state.db)
@@ -385,7 +475,7 @@ async fn save(
     mut config: WidgetConfig,
 ) -> Result<Json<Widget>, ApiError> {
     let db = &state.db;
-    let access = manager(db, name, user).await?;
+    let manager = ServerManager::open(db, name, user).await?;
     let switches = Switches::site(&Settings::cached(db).await);
     if config.enabled && config.mode.available(&switches).is_none() {
         return Err(ApiError::off_site(
@@ -394,51 +484,17 @@ async fn save(
             &rchat_settings::items::WIDGETS,
         ));
     }
-    let server = access.name().to_string();
-    let actor = access
-        .grant::<grants::ManageServer>(db)
+    let server = manager.access().name().to_owned();
+    let channel = resolve_channel(db, config.channel_id, Some(user), &Proof::none()).await?;
+    config.origins = allowed_origins(&config.origins, HOSTED_ORIGINS)?;
+    let reading = Reading::now(db).await;
+    let mut edit = manager.grant().editing(db).await?;
+    edit.channel(&channel).await?;
+    let at = audit::channel_ref(edit.conn(), config.channel_id)
         .await?
-        .actor()
-        .clone();
-    let lite = access.lite().clone();
-    let channel = access.channel(db, config.channel_id).await?;
-    if channel.kind() == ChannelKind::Voice && !matches!(config.mode, Mode::Voice | Mode::Members)
-        || channel.kind() == ChannelKind::Text && config.mode == Mode::Voice
-    {
-        return Err(ApiError::invalid(
-            "Choose a channel of the right kind",
-            "channel_id",
-        ));
-    }
-    if config.origins.len() > 32 {
-        return Err(ApiError::invalid("Choose up to 32 origins", "origins"));
-    }
-    config.origins = config
-        .origins
-        .iter()
-        .map(|s| origin(s))
-        .collect::<Result<_, _>>()?;
-    config.origins.sort();
-    config.origins.dedup();
-    let public = resolve_reading(db, &server, None).await?.is_some();
-    if matches!(config.mode, Mode::PublicRead | Mode::PublicChat)
-        && (!public || channel.restricted(db).await?)
-    {
-        return Err(ApiError::invalid(
-            "Choose a public text channel",
-            "channel_id",
-        ));
-    }
-    if config.origins.is_empty()
-        && (!public
-            || matches!(config.mode, Mode::ReadLink | Mode::Members)
-            || channel.restricted(db).await?)
-    {
-        return Err(ApiError::invalid(
-            "Set at least one allowed origin for this widget",
-            "origins",
-        ));
-    }
+        .ok_or_else(not_found)?;
+    let public = !at.private && edit.readable_by_name(reading).await?;
+    config.validate(channel.kind(), public)?;
     let origins = serde_json::to_string(&config.origins).expect("string list");
     let revision = random_id();
     let fresh = id.is_none();
@@ -448,7 +504,6 @@ async fn save(
     } else {
         "UPDATE widgets SET channel_id=$3,mode=$4,enabled=$5,composer=$6,origins=$7,revision=$8 WHERE id=$1 AND server=$2"
     };
-    let mut tx = db.begin().await?;
     if sqlx::query(sql)
         .bind(&id)
         .bind(&server)
@@ -458,31 +513,21 @@ async fn save(
         .bind(i64::from(config.composer))
         .bind(origins)
         .bind(&revision)
-        .execute(&mut *tx)
+        .execute(edit.conn())
         .await?
         .rows_affected()
         != 1
     {
         return Err(not_found());
     }
-    let at = audit::channel_ref(&mut *tx, config.channel_id)
-        .await?
-        .ok_or_else(not_found)?;
-    audit::record(
-        &mut tx,
-        audit::Entry::new(&server, &actor, audit::Action::ServerUpdate)
-            .target(audit::Target::server(&server))
-            .details(
-                audit::Details::new()
-                    .channel(&at)
-                    .set("widget", id.as_str())
-                    .set("mode", config.mode.word())
-                    .set("enabled", config.enabled),
-            ),
-    )
-    .await?;
-    tx.commit().await?;
-    // Open frames of this server read their room again.
+    let details = audit::Details::new()
+        .channel(&at)
+        .set("widget", id.as_str())
+        .set("mode", config.mode.word())
+        .set("enabled", config.enabled);
+    edit.record(audit::Action::ServerUpdate, details).await?;
+    edit.commit().await?;
+    let lite = manager.access().lite().clone();
     state.hub.broadcast(WsEvent::ServerUpdated { server: lite });
     Ok(Json(
         Widget {
@@ -531,32 +576,23 @@ pub(crate) async fn open(
         return Err(not_found());
     }
     let w = enabled(&state.db, &id).await?;
-    let Core {
-        mode,
-        origins,
-        revision,
-        ..
-    } = w.core();
+    let core = w.core();
     let parent = origin(&req.parent).map_err(|_| not_found())?;
     let own = state.instance.origin(None, &headers);
-    if !origins.is_empty() && parent != own && !origins.contains(&parent) {
+    if !core.origins.is_empty() && parent != own && !core.origins.contains(&parent) {
         return Err(not_found());
     }
-    if mode == Mode::ReadLink
+    if core.mode == Mode::ReadLink
         && !req
             .read_key
-            .and_then(|s| hex::decode(s).ok())
-            .is_some_and(|tag| signature(revision, "read link").verify_slice(&tag).is_ok())
+            .as_deref()
+            .is_some_and(|tag| verifies(core.revision, "read link", tag))
     {
         return Err(not_found());
     }
-    let until = state.clock.unix() + 86400;
-    let tag = signature(revision, &format!("widget {id} {until} {parent}"))
-        .finalize()
-        .into_bytes();
     Ok(Json(Session {
-        mode,
-        ticket: format!("{until}.{}", hex::encode(tag)),
+        mode: core.mode,
+        ticket: core.issue(&parent, state.clock.unix()),
     }))
 }
 
@@ -575,7 +611,7 @@ pub(crate) async fn scoped(
     parent: &str,
 ) -> Result<WidgetPlace, ApiError> {
     let w = enabled(&state.db, id).await?;
-    if !w.valid_ticket(ticket, parent, state.clock.unix()) {
+    if !w.core().valid_ticket(ticket, parent, state.clock.unix()) {
         return Err(not_found());
     }
     Ok(w)
@@ -630,21 +666,15 @@ async fn authorized_channel(
     if channel.server().name() != widget.server {
         return Err(not_found());
     }
-    if matches!(config.mode, Mode::PublicChat | Mode::PublicRead)
-        && (resolve_reading(db, &widget.server, None).await?.is_none()
-            || channel.restricted(db).await?)
-    {
-        return Err(not_found());
-    }
     if config.mode == Mode::Members && !channel.server().is_member() {
         return Err(not_found());
     }
-    if config.origins.is_empty()
-        && (channel.restricted(db).await?
-            || resolve_reading(db, &widget.server, None).await?.is_none())
-    {
-        return Err(not_found());
-    }
+    let public = config.needs_public_channel()
+        && resolve_reading(db, &widget.server, None).await?.is_some()
+        && !channel.restricted(db).await?;
+    config
+        .validate(channel.kind(), public)
+        .map_err(|_| not_found())?;
     Ok((widget, channel))
 }
 
@@ -1228,6 +1258,56 @@ mod tests {
         done(state, path).await;
     }
 
+    #[test]
+    fn parent_lists_are_literal_origins_even_when_loaded_from_storage() {
+        let origins = vec![
+            "https://EXAMPLE.org:443/".to_owned(),
+            "https://example.org".to_owned(),
+        ];
+        assert_eq!(
+            allowed_origins(&origins, 2).unwrap(),
+            ["https://example.org"]
+        );
+        assert!(allowed_origins(&origins, 1).is_err());
+        assert_eq!(origin("http://[::1]:3000").unwrap(), "http://[::1]:3000");
+        for bad in [
+            "https://*.example.org",
+            "https://host;other",
+            "https://a,b",
+            "https://a/dir",
+            "https://a\n",
+            "https://name@host",
+            "data:text/plain,hello",
+        ] {
+            assert!(origin(bad).is_err(), "{bad}");
+            let stored = serde_json::to_string(&[bad]).unwrap();
+            assert!(stored_origins(&stored, HOSTED_ORIGINS).is_err(), "{bad}");
+        }
+        assert!(stored_origins("null", HOSTED_ORIGINS).is_err());
+    }
+
+    #[test]
+    fn tickets_expire_on_the_issuing_clock_and_bind_the_canonical_parent() {
+        let core = Core {
+            id: "abc",
+            mode: Mode::PublicRead,
+            enabled: true,
+            origins: &[],
+            revision: "one",
+        };
+        let ticket = core.issue(HOST, 100);
+        assert!(core.valid_ticket(&ticket, HOST, 86499));
+        assert!(!core.valid_ticket(&ticket, HOST, 86500));
+        assert!(!core.valid_ticket(&ticket, "https://other.example", 101));
+        assert!(!core.valid_ticket(&format!("0{ticket}"), HOST, 101));
+        assert!(!core.valid_ticket(&format!("{ticket}00"), HOST, 101));
+        let changed = Core {
+            revision: "two",
+            ..core
+        };
+        assert!(!changed.valid_ticket(&ticket, HOST, 101));
+    }
+
     const HOST: &str = "https://host.example";
 
     type Reply<T> = Result<T, (u16, String)>;
@@ -1597,7 +1677,7 @@ mod tests {
             room_of(&state, id, scope("1.ab", HOST, &[]), None).await,
             404
         );
-        let until = now() - 1;
+        let until = state.clock.unix() - 1;
         let tag = signature(&w.revision, &format!("widget {id} {until} {HOST}"))
             .finalize()
             .into_bytes();

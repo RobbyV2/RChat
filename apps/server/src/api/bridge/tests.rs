@@ -1219,6 +1219,17 @@ mod frames {
             "a new rev ends the key"
         );
         assert_eq!(id(&renewed, "f2"), id(&kept, "f2"));
+        let moved = framed(
+            &mut link,
+            json!([frame("f2", "c1", "read_link", &[OTHER], 1)]),
+        )
+        .await;
+        assert_eq!(id(&moved, "f2"), id(&renewed, "f2"));
+        assert_ne!(
+            key(&moved, "f2"),
+            key(&renewed, "f2"),
+            "a new channel ends the key"
+        );
 
         say(
             &mut link,

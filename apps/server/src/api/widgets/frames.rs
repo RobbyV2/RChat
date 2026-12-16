@@ -9,9 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::Row;
 
-use hmac::Mac;
-
-use super::{Mode, origin, signature};
+use super::{Mode, allowed_origins, read_key, stored_origins};
 use crate::api::access::switches::On;
 use crate::api::access::{ReadLink, ResolvedRoom, RoomProof, not_found, resolve_room};
 use crate::api::bridge::Question;
@@ -76,10 +74,6 @@ pub(crate) struct Kept {
     pub changed: bool,
 }
 
-fn read_key(revision: &str) -> String {
-    hex::encode(signature(revision, "read link").finalize().into_bytes())
-}
-
 /// The mode a room's frame may have. A frame for members only is none: members read a P2P
 /// server on their own devices.
 fn room_mode(word: &str) -> Option<Mode> {
@@ -113,15 +107,7 @@ fn wanted(fact: &FrameFact) -> Option<(String, Wanted)> {
     if id.is_empty() || id.len() > FRAME_ID_MAX || ch.is_empty() || ch.len() > ID_MAX {
         return None;
     }
-    if origins.len() > ORIGINS_MAX {
-        return None;
-    }
-    let mut list = origins
-        .iter()
-        .map(|o| origin(o).ok())
-        .collect::<Option<Vec<_>>>()?;
-    list.sort();
-    list.dedup();
+    let list = allowed_origins(origins, ORIGINS_MAX).ok()?;
     let mode = room_mode(mode)?;
     if mode == Mode::ReadLink && list.is_empty() {
         return None;
@@ -141,26 +127,33 @@ fn wanted(fact: &FrameFact) -> Option<(String, Wanted)> {
 
 /// Whether every parent origin the stored list `was` admitted is admitted by `now` too.
 fn still_admits(was: &str, now: &str) -> bool {
-    let list = |text: &str| serde_json::from_str::<Vec<String>>(text).unwrap_or_default();
-    let (was, now) = (list(was), list(now));
+    let (Ok(was), Ok(now)) = (
+        stored_origins(was, ORIGINS_MAX),
+        stored_origins(now, ORIGINS_MAX),
+    ) else {
+        return false;
+    };
     now.is_empty() || (!was.is_empty() && was.iter().all(|o| now.contains(o)))
 }
 
 /// Brings the kept frames of `room` in line with what the bridge reports: new frames get an id
-/// and a secret, a frame whose `rev` moved or that no longer admits a parent origin it admitted
-/// gets a new secret (its sessions and read key end), and frames the room no longer has are
+/// and a secret. Changing the channel, permissions or revision or dropping a parent
+/// ends its sessions and read key. Frames the room no longer has are
 /// removed. None for a room that is not published.
 pub(crate) async fn reconcile(
     db: &Db,
     room: &str,
     facts: Vec<FrameFact>,
 ) -> sqlx::Result<Option<Kept>> {
-    let mut tx = db.begin().await?;
-    let Some(publication) =
-        sqlx::query_scalar::<_, String>("SELECT id FROM room_publications WHERE room = $1")
-            .bind(room)
-            .fetch_optional(&mut *tx)
-            .await?
+    let mut tx = crate::db::begin_write(db).await?;
+    let lock = match tx.backend_name() {
+        "PostgreSQL" => "SELECT id FROM room_publications WHERE room = $1 FOR UPDATE",
+        _ => "SELECT id FROM room_publications WHERE room = $1",
+    };
+    let Some(publication) = sqlx::query_scalar::<_, String>(lock)
+        .bind(room)
+        .fetch_optional(&mut *tx)
+        .await?
     else {
         return Ok(None);
     };
@@ -209,9 +202,15 @@ pub(crate) async fn reconcile(
             Some((id, was, revision)) if was == now => (id, revision),
             Some((id, was, revision)) => {
                 changed = true;
-                let revision = match was.5 == now.5 && still_admits(&was.4, &now.4) {
-                    true => revision,
-                    false => random_id(),
+                let same_scope = was.0 == now.0
+                    && was.1 == now.1
+                    && was.2 == now.2
+                    && was.3 == now.3
+                    && was.5 == now.5;
+                let revision = if same_scope && still_admits(&was.4, &now.4) {
+                    revision
+                } else {
+                    random_id()
                 };
                 sqlx::query("UPDATE room_widgets SET ch = $1, mode = $2, enabled = $3, composer = $4, origins = $5, rev = $6, revision = $7 WHERE id = $8")
                     .bind(&now.0)
@@ -291,7 +290,7 @@ pub(super) async fn fetch(db: &Db, id: &str) -> Result<RoomFrame, ApiError> {
         ch: row.try_get(3)?,
         mode: room_mode(&mode).ok_or_else(not_found)?,
         enabled: row.try_get::<i64, _>(5)? != 0,
-        origins: serde_json::from_str(&row.try_get::<String, _>(6)?).map_err(|_| not_found())?,
+        origins: stored_origins(&row.try_get::<String, _>(6)?, ORIGINS_MAX)?,
         revision: row.try_get(7)?,
     })
 }
@@ -365,7 +364,7 @@ pub(super) async fn frame_room(
         "voice" => ChannelKind::Voice,
         _ => return Err(not_found()),
     };
-    if ch != frame.ch || room_mode(&mode) != Some(frame.mode) {
+    if ch != frame.ch || room_mode(&mode) != Some(frame.mode) || !frame.mode.accepts(kind) {
         return Err(not_found());
     }
     let settings = Settings::cached(db).await;
