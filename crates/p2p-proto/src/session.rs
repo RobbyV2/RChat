@@ -3,8 +3,6 @@
 //! caller runs the session's order of events (receiving, waiting, handlers, closing) and asks
 //! this core for every step.
 
-use std::collections::BTreeMap;
-
 use serde_json::Value;
 
 use crate::frames::{
@@ -99,7 +97,8 @@ pub struct SessionCore {
     rekeyed: Option<Established>,
     /// Counts the rekeys started, so a deadline knows whether its rekey is still the one on.
     pub rekey_gen: u32,
-    bulk: BTreeMap<u8, ([u8; 32], [u8; 32])>,
+    /// Bulk keys by epoch, oldest first: the current epoch's and the one before.
+    bulk: Vec<(u8, [u8; 32], [u8; 32])>,
 }
 
 impl SessionCore {
@@ -127,7 +126,7 @@ impl SessionCore {
             rekey_resp: None,
             rekeyed: None,
             rekey_gen: 0,
-            bulk: BTreeMap::new(),
+            bulk: Vec::new(),
         }
     }
 
@@ -204,22 +203,30 @@ impl SessionCore {
         self.version = Some(est.version);
     }
 
+    /// Keeps the bulk keys of `epoch`, and of the epoch before it: the oldest go first (epochs
+    /// wrap at 256, so their order is the order they came in), their bytes zeroed.
     fn keep_bulk(&mut self, est: &Established, epoch: u8) {
-        self.bulk
-            .insert(epoch, (est.keys.bulk_send, est.keys.bulk_recv));
-        if self.bulk.len() > 2 {
-            let old: Vec<u8> = self.bulk.keys().copied().filter(|e| *e != epoch).collect();
-            for e in old {
-                if self.bulk.len() > 2 {
-                    self.bulk.remove(&e);
-                }
-            }
+        let keys = (epoch, est.keys.bulk_send, est.keys.bulk_recv);
+        match self.bulk.iter_mut().find(|k| k.0 == epoch) {
+            Some(slot) => *slot = keys,
+            None => self.bulk.push(keys),
+        }
+        while self.bulk.len() > 2 {
+            let Some(at) = self.bulk.iter().position(|k| k.0 != epoch) else {
+                break;
+            };
+            let (_, mut send, mut recv) = self.bulk.remove(at);
+            send.fill(0);
+            recv.fill(0);
         }
     }
 
     /// The bulk keys of a key epoch.
     pub fn bulk_keys(&self, epoch: u8) -> Option<([u8; 32], [u8; 32])> {
-        self.bulk.get(&epoch).copied()
+        self.bulk
+            .iter()
+            .find(|k| k.0 == epoch)
+            .map(|(_, send, recv)| (*send, *recv))
     }
 
     /// The epoch frames go out under; none before the keys.
@@ -416,9 +423,68 @@ impl SessionCore {
         self.tx = None;
         self.rx = None;
         self.next_rx = None;
+        for (_, send, recv) in &mut self.bulk {
+            send.fill(0);
+            recv.fill(0);
+        }
         self.bulk.clear();
         self.rekey_init = None;
         self.rekey_resp = None;
         self.rekeyed = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::handshake::Keys;
+    use crate::keys::KeyPair;
+    use serde_json::json;
+
+    fn core() -> SessionCore {
+        let me = Me {
+            dk: KeyPair::from_seed([7; 32]),
+            cert: json!({}),
+            peer: "rcp-me".into(),
+            hybrid: None,
+        };
+        let rate = Rate {
+            frames_per_sec: 50.0,
+            frame_burst: 100.0,
+        };
+        SessionCore::new(Role::Initiator, me, "rcp-them", 2, rate, 0)
+    }
+
+    fn est(n: u8) -> Established {
+        Established {
+            remote: Remote {
+                cert: json!({}),
+                ik: String::new(),
+                dk: String::new(),
+                hk: None,
+            },
+            keys: Keys {
+                send: [n; 32],
+                recv: [n; 32],
+                bulk_send: [n; 32],
+                bulk_recv: [n.wrapping_add(1); 32],
+            },
+            version: 2,
+        }
+    }
+
+    #[test]
+    fn bulk_keys_of_the_two_newest_epochs_stay_across_the_wrap() {
+        let mut c = core();
+        for epoch in [254u8, 255, 0, 1] {
+            c.keep_bulk(&est(epoch), epoch);
+        }
+        assert_eq!(c.bulk_keys(1), Some(([1; 32], [2; 32])));
+        assert_eq!(c.bulk_keys(0), Some(([0; 32], [1; 32])));
+        assert_eq!(c.bulk_keys(255), None);
+        assert_eq!(c.bulk_keys(254), None);
+        c.keep_bulk(&est(9), 1);
+        assert_eq!(c.bulk_keys(1), Some(([9; 32], [10; 32])));
+        assert_eq!(c.bulk_keys(0), Some(([0; 32], [1; 32])));
     }
 }
