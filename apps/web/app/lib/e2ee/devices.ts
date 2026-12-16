@@ -493,7 +493,10 @@ export async function makeNewKey(
   const approvedOnly = dir.account?.approved_only ?? false
   const made = await d.mls.newIdentity(username, now, approvedOnly)
   try {
-    const keep = dir.devices.filter(x => x.kind === 'device' && x.state === 'active')
+    const listed = dir.identity_pub
+    const keep = dir.devices.filter(
+      x => x.kind === 'device' && x.state === 'active' && certified(username, x, listed)
+    )
     const { rotation, certs } = await d.mls.rotateTo(
       username,
       dir.identity_pub,

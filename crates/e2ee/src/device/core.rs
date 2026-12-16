@@ -1531,6 +1531,7 @@ impl<H: Host> Core<H> {
                 .devices
                 .iter()
                 .filter(|x| x.kind == "device" && x.state == "active")
+                .filter(|x| certified(username, x, &old_pub))
                 .map(|x| (x.id.clone(), x.signature_pub.clone(), x.history_pub.clone()))
                 .collect();
             let (rotation, certs) = self

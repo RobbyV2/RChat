@@ -600,6 +600,13 @@ describe('the device list', () => {
     const pending = depsOf(ds.as('s4'), await realEngine())
     await setUp(pending, { username: 'alice', shared: false })
     await revokeOther(e, ds.devices[2].id, 'lost')
+    const listed = {
+      ...ds.devices[1],
+      id: 'ee'.repeat(16),
+      signature_pub: b64u(hybrid.getPublicKey(new Uint8Array(32).fill(61))),
+      cert: { issued_at: 1, identity_seq: 1, sig: b64u(new Uint8Array(64)) },
+    }
+    ds.devices.push(listed)
     const oldPub = ds.account()!.pub
     expect(await makeNewKey(e, 'alice', fresh_())).toBe(2)
     const now = ds.account()!
@@ -610,6 +617,7 @@ describe('the device list', () => {
     expect(certified('alice', second, now.pub)).toBe(true)
     expect(revoked.cert).toBeNull()
     expect(waiting.cert).toBeNull()
+    expect(certified('alice', ds.devices[4], now.pub)).toBe(false)
     expect(ds.rotations[0].sig).not.toBeNull()
     const dir = await ds.as('s1').directory('alice')
     expect(ownKeyAlarm('alice', { pub: oldPub, seq: 1 }, 1, dir)).toBe(null)

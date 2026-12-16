@@ -665,6 +665,17 @@ fn a_new_key_certifies_the_remaining_devices_again_and_skips_revoked_ones() {
     set_up(&pending, false);
     let gone_id = ds.borrow().devices[2].id.clone();
     run(e.revoke_other(&gone_id, RevokeReason::Lost, None)).unwrap();
+    let listed = Device {
+        id: "ee".repeat(16),
+        signature_pub: codec::b64u(hybrid(61).public()),
+        cert: Some(api::Cert {
+            issued_at: 1,
+            identity_seq: 1,
+            sig: codec::b64u(&[0; 64]),
+        }),
+        ..ds.borrow().devices[1].clone()
+    };
+    ds.borrow_mut().devices.push(listed);
     let old_pub = account(&ds).0;
     let seq = run(e.make_new_key("alice", ReAuth(json!({ "fresh_session": true })))).unwrap();
     assert_eq!(seq, 2);
@@ -672,9 +683,10 @@ fn a_new_key_certifies_the_remaining_devices_again_and_skips_revoked_ones() {
     assert_ne!(now_pub, old_pub);
     assert_eq!(run(e.identity()).unwrap().unwrap().public, now_pub);
     let s = ds.borrow();
-    let [one, second, revoked, waiting] = &s.devices[..] else {
-        panic!("four devices");
+    let [one, second, revoked, waiting, listed] = &s.devices[..] else {
+        panic!("five devices");
     };
+    assert!(!certified("alice", listed, &now_pub));
     assert!(certified("alice", one, &now_pub));
     assert!(certified("alice", second, &now_pub));
     assert!(revoked.cert.is_none());
