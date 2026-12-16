@@ -11,7 +11,10 @@ import {
 } from './api/gen'
 import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
 import { sendWatched, watchable, type Sent } from './api/watched'
-import type { E2eeSend } from './api/gen'
+import type { ChallengeAnswer, ChallengeAsk, E2eeSend, SolutionBody, TokenAnswer } from './api/gen'
+import type { TrustHolder } from './trust/holder'
+import { isProxyPage } from './trust/html_guard'
+import { bodyUsername, isExemptRoute, isSigninRoute } from './trust/routes'
 import type {
   LoginReq as LoginRequest,
   P2pAttachment,
@@ -154,6 +157,9 @@ export interface SendOptions {
   retry?: boolean
   // Hears how the body leaves: how much of it is sent, of how much.
   sent?: Sent
+  // How it goes with trust tokens: a file is free for accounts, a sign-in's token is bound to
+  // the username it names, and the trust calls themselves carry none.
+  trust?: 'none' | { media?: boolean; username?: string }
 }
 
 export const isJson = (res: Response) =>
@@ -235,6 +241,8 @@ const sessionPaths = new Set([
 
 export class ApiClient {
   labelsSessions = false
+  // The connection's trust tokens; none for a client that never solves.
+  trust: TrustHolder | null = null
   private token: Sealed | null = null
   private grants: Record<string, Sealed> = {}
   private root = ''
@@ -296,6 +304,21 @@ export class ApiClient {
     return doc as InstanceInfo
   }
 
+  // The instance's discovery document as it came, for a page that reads only part of it (the
+  // widget reads its `trust`); null when the instance gives none.
+  async instanceDocument(timeoutMs = 3000): Promise<unknown> {
+    const res = await this.send('GET', '/instance', undefined, {
+      under: 'root',
+      as: 'nobody',
+      headers: { Accept: 'application/json' },
+      redirect: 'manual',
+      timeoutMs,
+      retry: false,
+      trust: 'none',
+    })
+    return res.ok && isJson(res) ? bodyOf<unknown>(res) : null
+  }
+
   // The one place a socket to this instance is opened. Credentials go in its first message,
   // never in the address.
   socket(url: string): WebSocket {
@@ -330,25 +353,68 @@ export class ApiClient {
     return grant ? { 'X-Guest-Grant': grant.reveal(TO_REQUEST) } : {}
   }
 
-  // Every request to this instance leaves here. A GET is sent again after a network failure, and
-  // once after a 429 or 503 that asks for a short wait.
-  async send(
+  // Every request to this instance leaves here. It carries the connection's trust token where
+  // the instance asks for one. A GET is sent again after a network failure, and once after a 429
+  // or 503 that asks for a short wait.
+  send(method: string, path: string, body?: unknown, opts: SendOptions = {}): Promise<Response> {
+    const { as = 'session', under = 'base' } = opts
+    const headers: Record<string, string> = { ...opts.headers }
+    try {
+      if (this.labelsSessions && method === 'POST' && sessionPaths.has(path)) {
+        const shell = shellInfo()
+        if (shell)
+          headers['X-RChat-Client'] =
+            shell.os === 'android' || shell.os === 'ios' ? shell.os : `desktop-${shell.os}`
+      }
+      if (headers.Authorization === undefined) Object.assign(headers, this.credentials(as))
+    } catch (e) {
+      return Promise.reject(e)
+    }
+    const url = `${under === 'root' ? this.root : this.base}${path}`
+    const trust = this.trust
+    // An instance that asks for no token gets the request as it is.
+    if (!trust || opts.trust === 'none' || !trust.advertised() || isExemptRoute(method, path))
+      return this.attempt(method, url, body, headers, opts)
+    return this.trusted(trust, method, path, url, body, headers, opts)
+  }
+
+  private async trusted(
+    trust: TrustHolder,
     method: string,
     path: string,
-    body?: unknown,
-    opts: SendOptions = {}
+    url: string,
+    body: unknown,
+    headers: Record<string, string>,
+    opts: SendOptions
   ): Promise<Response> {
-    const { as = 'session', under = 'base', keepalive = false, timeoutMs = 0 } = opts
-    const headers: Record<string, string> = { ...opts.headers }
-    if (this.labelsSessions && method === 'POST' && sessionPaths.has(path)) {
-      const shell = shellInfo()
-      if (shell)
-        headers['X-RChat-Client'] =
-          shell.os === 'android' || shell.os === 'ios' ? shell.os : `desktop-${shell.os}`
+    const signin = method === 'POST' && isSigninRoute(path)
+    const options = opts.trust === 'none' ? undefined : opts.trust
+    const named = signin ? (options?.username ?? bodyUsername(body)) : undefined
+    const res = await trust.send(req => this.attempt(method, url, body, req.headers ?? {}, opts), {
+      url,
+      headers,
+      ...(signin ? { kind: 'signin' as const } : {}),
+      ...(options?.media ? { media: true } : {}),
+      ...(named !== undefined ? { username: named } : {}),
+    })
+    if (res.status === 429 && res.headers.get('x-trust-required') !== null && trust.failure) {
+      const why = trust.failure
+      trust.failure = null
+      if (why instanceof ApiError) throw why
     }
-    if (headers.Authorization === undefined) Object.assign(headers, this.credentials(as))
+    return res
+  }
+
+  private async attempt(
+    method: string,
+    url: string,
+    body: unknown,
+    headers: Record<string, string>,
+    opts: SendOptions
+  ): Promise<Response> {
+    const { keepalive = false, timeoutMs = 0 } = opts
     const init: RequestInit = keepalive ? { method, headers, keepalive } : { method, headers }
-    const file = typeof as === 'object'
+    const file = typeof opts.as === 'object'
     init.credentials = opts.cookies ?? (file && this.token ? 'omit' : this.cookieMode)
     if (opts.redirect) init.redirect = opts.redirect
     if (opts.cache) init.cache = opts.cache
@@ -367,7 +433,6 @@ export class ApiClient {
       headers['Content-Type'] = 'application/json'
       init.body = writeJson(body)
     }
-    const url = `${under === 'root' ? this.root : this.base}${path}`
     // A request that refuses redirects fails like the network does when it meets one.
     const again =
       method === 'GET' &&
@@ -381,6 +446,7 @@ export class ApiClient {
       let response: Response
       try {
         response = await this.carry(url, init, headers, opts.sent)
+        this.trust?.noteProxyPage(isProxyPage({ url, headers: response.headers }))
       } catch {
         if (!again || stop?.aborted || attempt >= RETRY_AFTER_MS.length) throw unreachable()
         await this.pace.wait(RETRY_AFTER_MS[attempt], stop).catch(() => {
@@ -397,6 +463,39 @@ export class ApiClient {
         throw unreachable()
       })
     }
+  }
+
+  // The trust calls: a challenge and its token. They carry no token; a caller without a session,
+  // and every sign-in, names the device's client id.
+  async trustChallenge(
+    ask: ChallengeAsk,
+    headers: Record<string, string>,
+    signal?: AbortSignal
+  ): Promise<ChallengeAnswer> {
+    const res = await this.send('POST', ops.pow_challenge.path, ask, {
+      headers,
+      signal,
+      as: ask.class === 'signin' ? 'nobody' : 'session',
+      trust: 'none',
+      retry: false,
+    })
+    return answered(res, ops.pow_challenge)
+  }
+
+  async trustToken(
+    body: SolutionBody,
+    headers: Record<string, string>,
+    signin: boolean,
+    signal?: AbortSignal
+  ): Promise<TokenAnswer> {
+    const res = await this.send('POST', ops.pow_token.path, body, {
+      headers,
+      signal,
+      as: signin ? 'nobody' : 'session',
+      trust: 'none',
+      retry: false,
+    })
+    return answered(res, ops.pow_token)
   }
 
   // One try of a request. A body someone watches leaves through the watched transport, which
@@ -487,9 +586,14 @@ export class ApiClient {
   }
 
   // Guests can't load media by URL: their grant goes in a header, never in a link that could be
-  // copied or kept in history. See `media_src.ts`.
+  // copied or kept in history, and where guests pay for files their token goes along too. See
+  // `media_src.ts`.
   guestMedia(server?: string) {
-    return !this.token && server !== undefined && this.grants[server] !== undefined
+    if (this.token) return false
+    return (
+      this.trust?.guestsPay() === true ||
+      (server !== undefined && this.grants[server] !== undefined)
+    )
   }
 
   // A link preview's image, always from this instance (see `previewPath`).
@@ -572,6 +676,7 @@ export class ApiClient {
         signal,
         redirect: 'error',
         referrerPolicy: 'no-referrer',
+        trust: { media: true },
       })
     } catch {
       throw new ApiError('Could not load the file', 0)
@@ -912,7 +1017,10 @@ export const endpoints = (c: ApiClient) => ({
     return c.call(ops.upload_media, { query: { place, e2ee: 1 }, body: form, signal, sent })
   },
   getSettings: (background = false) =>
-    c.call(ops.get_settings, { headers: background ? BACKGROUND : {} }),
+    c.call(ops.get_settings, { headers: background ? BACKGROUND : {} }).then(settings => {
+      c.trust?.useSettings(settings)
+      return settings
+    }),
   announcements: () => c.call(ops.active, { headers: BACKGROUND, timeoutMs: 10000 }),
   adminAnnouncements: () =>
     c.call(ops.admin_list_announcements, { headers: BACKGROUND, timeoutMs: 10000 }),

@@ -16,6 +16,7 @@ import { time } from './platform/time'
 import { sleep } from './clock'
 import { deviceStorage, readFrom, writeTo, type StorageLike } from './settings'
 import { jsonObject, jsonOr } from './schema'
+import { TrustHolder } from './trust/holder'
 
 export {
   canReadSharedStorage,
@@ -352,9 +353,26 @@ export class InstanceConnection {
     readonly isHome = false
   ) {
     this.api = createApi(ends.api, isHome ? 'same-origin' : 'omit')
+    this.trust = new TrustHolder({
+      origin: () => this.origin,
+      info: () => this.info,
+      place: this,
+      signedIn: () => this.api.signedIn(),
+      challenge: (ask, headers, signal) => this.api.trustChallenge(ask, headers, signal),
+      redeem: (body, headers, signin, signal) => this.api.trustToken(body, headers, signin, signal),
+    })
+    this.api.trust = this.trust
     this.info = info
     this.ws = new WsClient(this.pinned)
+    this.ws.onTrustLow = current =>
+      void this.trust.fresh('socket', current).then(token => {
+        if (token) this.ws.renewTrust(token)
+      })
+    this.ws.onTrustRefused = () => this.trust.setToken('general', null)
   }
+
+  // This connection's trust tokens.
+  readonly trust: TrustHolder
 
   // The instance's document, which also picks the API version this connection calls.
   get info() {
@@ -371,6 +389,7 @@ export class InstanceConnection {
     open: () => this.api.socket(versionedUrl(this.ends.url(), this.api.prefix)),
     reachable: () => this.api.reachable(this.health()),
     timings: () => limitsOf(this.info),
+    trust: () => this.trust.socketToken(),
   }
 
   health() {
@@ -439,6 +458,7 @@ export class InstanceConnection {
     this.api.setBase(ends.api)
     this.api.setToken(null)
     this.api.setGrants({})
+    this.trust.reset()
     this.ws.retarget(this.pinned)
   }
 }

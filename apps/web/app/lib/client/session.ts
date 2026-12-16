@@ -37,6 +37,7 @@ import { micGate } from '../mic_gate'
 import { hostedSfu } from '../sfu/hosted'
 import { shareSource } from '../screen_share'
 import { limitsOf } from '../instance_limits'
+import { keepRenewed } from '../trust/renewal'
 
 export type AccountId = string
 
@@ -69,6 +70,7 @@ export class AccountSession {
   readonly home: ReturnType<typeof createHomeStore>
   readonly palettePrefs: ReturnType<typeof createPalettePrefs>
   private readonly stopPushRules: () => void
+  private readonly stopTrust: () => void
   readonly indexer: ReturnType<typeof createPaletteIndexer>
   readonly inbox: ReturnType<typeof createInboxSources>
   readonly mailbox: ReturnType<typeof createMailbox>
@@ -159,6 +161,8 @@ export class AccountSession {
       ice: () => Promise.resolve(this.ice.config()),
     })
     this.store = createChatStore(this)
+    conn.trust.account = () => this.username
+    this.stopTrust = keepRenewed(this)
     this.stopPushRules = accountPushRules(this)
     this.home = createHomeStore(this)
     this.palettePrefs = createPalettePrefs(this)
@@ -175,6 +179,7 @@ export class AccountSession {
   }
 
   disposeSideStores() {
+    this.stopTrust()
     this.roomVoice.dispose()
     this.stopPushRules()
     this.mailbox.dispose()

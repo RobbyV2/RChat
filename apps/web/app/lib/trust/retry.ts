@@ -20,6 +20,8 @@ export interface Outgoing {
   kind?: TrustKind
   // A file or preview download: free for accounts, paid by guests.
   media?: boolean
+  // The username a sign-in names: its token is bound to it.
+  username?: string
 }
 
 export interface Incoming {
@@ -35,10 +37,14 @@ export interface TrustDeps {
   // Whether it wants a token of this kind from this caller (`wants`).
   wants(kind: TrustKind, signedIn: boolean): boolean
   clientId(): string
-  token(kind: TrustKind): Trust | null
-  setToken(kind: TrustKind, trust: Trust | null): void
+  // The token a request signed in or not sends: an account's and a guest's are kept apart.
+  token(kind: TrustKind, username?: string, signedIn?: boolean): Trust | null
+  setToken(kind: TrustKind, trust: Trust | null, username?: string, signedIn?: boolean): void
   // A new token through the solve queue; null when there will be none (cancelled, declined).
-  solve(kind: TrustKind, ask: { priority: 'foreground'; minWork?: number }): Promise<Trust | null>
+  solve(
+    kind: TrustKind,
+    ask: { priority: 'foreground'; minWork?: number; username?: string; signedIn?: boolean }
+  ): Promise<Trust | null>
   serverNow(): number
   sleep(ms: number): Promise<void>
   // Every answer's `Date` header, for the clock offset.
@@ -60,18 +66,27 @@ export const withTrust = <Req extends Outgoing, Res extends Incoming>(
   send: (req: Req) => Promise<Res>,
   deps: TrustDeps
 ): ((req: Req) => Promise<Res>) => {
-  const solving = new Map<TrustKind, Promise<Trust | null>>()
+  const solving = new Map<string, Promise<Trust | null>>()
   // Requests refused together wait for one solve.
-  const solve = (kind: TrustKind, minWork: number | null): Promise<Trust | null> => {
-    if (minWork !== null) return deps.solve(kind, { priority: 'foreground', minWork })
-    const running = solving.get(kind)
+  const solve = (
+    kind: TrustKind,
+    minWork: number | null,
+    username: string | undefined,
+    signedIn: boolean
+  ): Promise<Trust | null> => {
+    const name = { signedIn, ...(username === undefined ? {} : { username }) }
+    if (minWork !== null) return deps.solve(kind, { priority: 'foreground', minWork, ...name })
+    const key = `${kind}:${username ?? ''}:${signedIn}`
+    const running = solving.get(key)
     if (running) return running
-    const started = deps.solve(kind, { priority: 'foreground' }).finally(() => solving.delete(kind))
-    solving.set(kind, started)
+    const started = deps
+      .solve(kind, { priority: 'foreground', ...name })
+      .finally(() => solving.delete(key))
+    solving.set(key, started)
     return started
   }
-  const held = (kind: TrustKind): Trust | null => {
-    const t = deps.token(kind)
+  const held = (kind: TrustKind, username: string | undefined, signedIn: boolean): Trust | null => {
+    const t = deps.token(kind, username, signedIn)
     return t && usable(t, deps.serverNow()) ? t : null
   }
 
@@ -84,9 +99,10 @@ export const withTrust = <Req extends Outgoing, Res extends Incoming>(
     let state = startRetry(first, deps.wants(first, signedIn))
     for (;;) {
       const { kind } = state
-      let trust = state.wanted ? held(kind) : null
+      const username = kind === 'signin' ? req.username : undefined
+      let trust = state.wanted ? held(kind, username, signedIn) : null
       if (state.wanted && !trust && !state.declined) {
-        trust = await solve(kind, state.minWork)
+        trust = await solve(kind, state.minWork, username, signedIn)
         if (trust === null) state = declined(state)
       }
       const headers = { ...req.headers }
@@ -100,12 +116,11 @@ export const withTrust = <Req extends Outgoing, Res extends Incoming>(
         retryAfter: res.headers.get('retry-after'),
         carried: trust !== null,
       })
-      if (trust && step.dropToken && deps.token(kind)?.token === trust.token)
-        deps.setToken(kind, null)
+      const current = () => deps.token(kind, username, signedIn)?.token === trust?.token
+      if (trust && step.dropToken && current()) deps.setToken(kind, null, username, signedIn)
       if (!step.send) {
         const seen = trust && !step.dropToken ? fromHeaders(trust, res.headers) : null
-        if (trust && seen && seen !== trust && deps.token(kind)?.token === trust.token)
-          deps.setToken(kind, seen)
+        if (seen && seen !== trust && current()) deps.setToken(kind, seen, username, signedIn)
         return res
       }
       if (step.afterMs > 0) await deps.sleep(step.afterMs)

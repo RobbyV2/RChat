@@ -22,6 +22,7 @@ const located = (id: number, content: string) => ({
 })
 import type { WidgetRoomMetadata } from '../widgets'
 import { writeJson } from '../api/masks'
+import { setSolver } from '../platform/puzzle_solver'
 
 const memoryStorage = () => {
   const data = new Map<string, string>()
@@ -137,12 +138,12 @@ test('local viewing permission precedes room content and can close an open subsc
       expect(client.metadata).toEqual(metadata)
       expect(client.room).toBeNull()
       await client.join()
-      expect(paths).toEqual(['session', 'room'])
+      expect(paths).toEqual(['instance', 'session', 'room'])
       expect(sockets).toHaveLength(0)
       allow = true
       await client.refresh()
       expect(client.room?.users).toEqual(['member'])
-      expect(paths).toEqual(['session', 'room', 'room', 'view'])
+      expect(paths).toEqual(['instance', 'session', 'room', 'room', 'view'])
       expect(sockets).toHaveLength(1)
       allow = false
       const suspended = client.refresh()
@@ -895,4 +896,101 @@ test('the voice list in a frame says who is muted or deafened, and by whom', asy
       expect(client.audio).toEqual({})
     }
   )
+})
+
+test('where the instance asks for trust tokens, the widget solves and signs its socket in with one', async () => {
+  const room = { server: 'music', channel_id: 15, kind: 'voice' } as const
+  const hellos: unknown[] = []
+  const asked: string[] = []
+  setSolver({
+    solve: async () => ({ nonces: '00'.repeat(8), tries: 1, elapsedMs: 1, threads: 1 }),
+    path: () => 'js-main',
+    rate: () => 1_000_000,
+    threads: () => 1,
+    close: () => {},
+  })
+  try {
+    await withWidget(
+      async (url, init) => {
+        const path = new URL(url).pathname
+        asked.push(path)
+        const trust = new Headers(init.headers).get('X-Trust-Token')
+        if (path === '/api/instance')
+          return Response.json({
+            trust: {
+              version: 1,
+              algs: ['s256'],
+              header: 'X-Trust-Token',
+              wasm: '/pow/rchat_pow.wasm',
+            },
+          })
+        if (path === '/api/settings')
+          return Response.json({
+            asset_previews: true,
+            asset_uploads: true,
+            guests_enabled: true,
+            profanity_filter: false,
+            pow: true,
+            pow_who: 'both',
+            pow_signin: true,
+          })
+        if (path === '/api/pow/challenge')
+          return Response.json({
+            alg: 's256',
+            challenge: 'c1.1.widget.tag',
+            k: 1,
+            target: '1',
+            work: 1024,
+            expires_at: 9_999_999_999,
+            estimate: { laptop_ms: 1, phone_ms: 1, slow_phone_ms: 1 },
+          })
+        if (path === '/api/pow/token')
+          return Response.json({
+            token: 't1.widget.tag',
+            kind: 'general',
+            budget: 3000,
+            expires_at: 9_999_999_999,
+            renew_at: 9_999_999_000,
+            level: 1024,
+          })
+        if (!trust)
+          return Response.json(
+            { error: 'This instance needs a newer version of the app' },
+            { status: 429, headers: { 'X-Trust-Required': 'general', 'Retry-After': '300' } }
+          )
+        if (path.endsWith('/session')) return Response.json({ mode: 'voice', ticket: 'ticket' })
+        if (path.endsWith('/room')) return Response.json(room)
+        if (path.endsWith('/view'))
+          return Response.json({
+            ...room,
+            name: 'Lounge',
+            participate: true,
+            users: [],
+            messages: [],
+          })
+        throw Error('Unexpected request')
+      },
+      async (client, sockets) => {
+        const real = globalThis.WebSocket
+        globalThis.WebSocket = class extends (real as unknown as { new (url: string): object }) {
+          onopen?: () => void
+          constructor(url: string) {
+            super(url)
+            queueMicrotask(() => this.onopen?.())
+          }
+          send(text: string) {
+            hellos.push(JSON.parse(text))
+          }
+        } as unknown as typeof WebSocket
+        await client.start()
+        await flush()
+        expect(sockets).toHaveLength(1)
+        expect(hellos[0]).toMatchObject({ ticket: 'ticket', trust: 't1.widget.tag' })
+        expect(asked.filter(p => p === '/api/pow/challenge')).toHaveLength(1)
+        expect(asked.slice(0, 2)).toEqual(['/api/instance', '/api/settings'])
+      }
+    )
+  } finally {
+    setSolver()
+  }
 })

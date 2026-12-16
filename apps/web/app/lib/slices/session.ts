@@ -103,6 +103,7 @@ import { releasePushRegistration } from '../push_device_settings'
 import { loaded } from '../perms'
 import { ready as cryptoReady } from '../crypto/load'
 import { loadPermissionRules } from '../perms_load'
+import { storedTrust } from '../trust/holder'
 import { NO_PINGS } from '../pings'
 import { clearProfiles } from '../profile'
 import { tooManyText } from '../rate_limit'
@@ -1524,6 +1525,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     return (token: Secret) => {
       const issuer = api.base === base ? api : createApi(base, 'omit')
       if (issuer !== api) issuer.prefix = prefix
+      if (issuer !== api) issuer.trust = acct.conn.trust
       return revokeOnLeaving(
         acct.time,
         () => issuer.logout(token),
@@ -1539,6 +1541,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   ) => {
     const mark = sessionMark()
     const token = Secret.of(res.token)
+    acct.conn.trust.grant(res, res.user.username)
     dropLinkCards()
     const revoke = issuedTokenCleanup()
     try {
@@ -2377,11 +2380,13 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
             .catch(backgroundFailure('removing signed-out browser notifications failed'))
         }
         writeLocal(home.scoped(secretsKey(username)), null)
+        storedTrust.clear(home, username)
         writeLocal(home.scoped(forwardKey(username)), null)
         forgetForwardReceipt(home, username)
         writeLocal(home.scoped(historyKey(username)), null)
       }
       if (get().guest) {
+        storedTrust.clear(home, '~guest')
         writeLocal(home.scoped(historyKey(null)), null)
         writeLocal(LS.guestServers, null)
         writeLocal(LS.guestNames, null)

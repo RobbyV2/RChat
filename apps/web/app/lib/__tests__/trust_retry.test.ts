@@ -64,7 +64,11 @@ const rig = (
         tokens[kind] = t
       },
       solve: async (kind, ask) => {
-        solves.push({ kind, ...ask })
+        solves.push({
+          kind,
+          priority: ask.priority,
+          ...(ask.minWork === undefined ? {} : { minWork: ask.minWork }),
+        })
         await Promise.resolve()
         if (start.solves === false) return null
         minted += 1

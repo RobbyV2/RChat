@@ -2322,6 +2322,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     brand_changed: ev => get().setBrand(ev.brand),
     settings_changed: ev => {
+      home.trust.useSettings(ev.settings)
       const settings = siteSettings(ev.settings)
       acceptHostedPolicy(home.origin, settings.client_other_instances)
       const p2pFlip = settings.p2p_attachments !== get().settings.p2p_attachments

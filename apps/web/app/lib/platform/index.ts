@@ -14,7 +14,7 @@ import type { Sharing } from './sharing'
 import type { QrScanner } from './qr_scanner'
 import { webQrScanner } from './web_qr_scanner'
 import { webSharing } from './web_sharing'
-import { inShell, invoke, listen, mobileOs } from './desktop'
+import { inShell, invoke, mobileOs } from './desktop'
 import { desktopNotifier } from './desktop_notifications'
 import { desktopSharing } from './desktop_sharing'
 import { mobileSharing } from './mobile'
@@ -22,9 +22,6 @@ import { desktopStreaming, noStreaming, type Streaming } from './streaming'
 import { desktopShareAudio, noShareAudio, type ShareAudio } from './share_audio'
 import { androidScreen, noPhoneScreen, type PhoneScreen } from './mobile_screen'
 import { desktopDocs, mobileDocs, webDocs, type DocsViewer } from './docs_viewer'
-import type { Solver } from './solver'
-import { webSolver } from './web_solver'
-import { nativePath } from './native_solver'
 
 export type { BlobStore, BlobWriter } from './blobs'
 export type { DeviceStore } from './device_store'
@@ -37,6 +34,7 @@ export type { ShareAudio } from './share_audio'
 export type { PhoneScreen } from './mobile_screen'
 export type { DocsViewer } from './docs_viewer'
 export type { SolveOptions, Solver } from './solver'
+export { setSolver, solver } from './puzzle_solver'
 export { mobileBrowser, pausesHidden } from './background'
 export { deviceTime, setTime, time } from './time'
 export {
@@ -180,18 +178,6 @@ export const docsViewer = () => viewer
 
 export const setDocsViewer = (next: DocsViewer) => {
   viewer = next
-}
-
-// The device's proof-of-work solver, made on first use: its workers start with the first check.
-// The shells solve natively first.
-let puzzleSolver: Solver | undefined
-
-export const solver = (): Solver =>
-  (puzzleSolver ??= webSolver(shell ? { native: nativePath(invoke, listen) } : {}))
-
-export const setSolver = (next?: Solver) => {
-  if (puzzleSolver !== next) puzzleSolver?.close()
-  puzzleSolver = next
 }
 
 // A short tick under the finger, where the device has one (Android); nothing elsewhere.

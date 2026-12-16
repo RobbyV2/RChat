@@ -195,6 +195,7 @@ export function createAccountCounts(account: AccountSession) {
     const mark = account.lifetime.sessionMark()
     const api = createApi(account.conn.apiBase, 'omit')
     api.prefix = account.api.prefix
+    api.trust = account.conn.trust
     api.setToken(token)
     const valid = () =>
       account.lifetime.sessionMark() === mark &&

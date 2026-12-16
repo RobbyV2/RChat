@@ -35,6 +35,7 @@ import { slowModeRefusal, slowRefusalWait } from './slowmode'
 import { SLOWMODE_MAX } from './rules'
 import { Restart } from './ws_restart'
 import { versioned } from './settings'
+import { TrustHolder } from './trust/holder'
 
 // The widget socket's own frames, besides the realtime events it passes on.
 const WIDGET_FRAME = tagged('type', {
@@ -80,7 +81,21 @@ const OPEN = 1
 
 export class WidgetConnection {
   private api = createApi(location.origin + '/api', 'omit')
+  // The instance's discovery document, which says whether it asks for trust tokens.
+  private instance: unknown = null
+  // The widget's trust tokens: its viewer's or its guest's, kept with the widget's sign-in.
+  private readonly trust = new TrustHolder({
+    origin: () => location.origin,
+    info: () => this.instance,
+    place: { scoped: key => `${this.storageKey}:${key}` },
+    signedIn: () => this.api.signedIn(),
+    challenge: (ask, headers, signal) => this.api.trustChallenge(ask, headers, signal),
+    redeem: (body, headers, signin, signal) => this.api.trustToken(body, headers, signin, signal),
+  })
   private socket: WebSocket | null = null
+  private opening = 0
+  // The trust token the socket signed in with.
+  private socketTrust: string | null = null
   private readonly restart = new Restart()
   private ticket = ''
   private parent = parentOrigin()
@@ -148,6 +163,8 @@ export class WidgetConnection {
     this.rtc.onChange = redraw
     this.rtc.heardMuted = user => this.audio[user]?.muted === true
     this.storageKey = 'rchat_widget:' + id + ':' + this.parent
+    this.api.trust = this.trust
+    this.trust.account = () => this.account
     this.token = readToken(this.storageKey)
     this.grant = readToken(this.storageKey + ':grant')
     const storageKey = 'rchat_widget_storage'
@@ -181,6 +198,7 @@ export class WidgetConnection {
   async start() {
     try {
       if (clientOnly() || !this.parent || !/^r?[a-f0-9]{32}$/.test(this.id)) throw Error()
+      await this.learnTrust()
       const key = new URLSearchParams(location.hash.slice(1)).get('key')
       const session = await this.api.call(ops.open, {
         path: { id: this.id },
@@ -353,12 +371,34 @@ export class WidgetConnection {
     this.release()
     this.changed()
   }
+  // What the instance says about trust tokens; an instance that can't say asks for none.
+  private async learnTrust() {
+    try {
+      this.instance = await this.api.instanceDocument()
+      if (this.trust.advertised()) await this.api.getSettings()
+    } catch {
+      this.instance = null
+    }
+  }
+  // The socket signs in with a trust token where the instance asks for one, solved first when
+  // none is held.
   private connect() {
+    const turn = (this.opening += 1)
+    const trust = this.trust.socketToken()
+    if (!trust) return this.open(null)
+    void trust
+      .catch(() => null)
+      .then(trust => {
+        if (!this.stopped && turn === this.opening && !this.socket) this.open(trust)
+      })
+  }
+  private open(trust: string | null) {
     const url = new URL('/api/v1/ws', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     url.searchParams.set('widget', this.id)
     const ws = this.api.socket(url.href)
     this.socket = ws
+    this.socketTrust = trust
     let restarting = false
     ws.onopen = () => {
       if (this.socket !== ws) return
@@ -368,6 +408,7 @@ export class WidgetConnection {
           parent: this.parent,
           token: this.token?.reveal(TO_REQUEST) ?? null,
           grant: this.token ? null : (this.grant?.reveal(TO_REQUEST) ?? null),
+          ...(trust ? { trust } : {}),
         })
       )
     }
@@ -379,6 +420,7 @@ export class WidgetConnection {
       } catch {
         return
       }
+      if (this.trustFrame(raw)) return
       if (
         this.restart.accept(raw, () => {
           if (this.stopped || this.socket !== ws) return
@@ -569,7 +611,23 @@ export class WidgetConnection {
     )
     return [mic, sound].filter((t): t is string => t !== null)
   }
+  // A widget socket can't change its token: on `trust_low` a new one is solved for the next
+  // sign-in, which the server asks for with `reconnect`; a refused token is dropped.
+  private trustFrame(raw: unknown): boolean {
+    const frame = raw as { type?: unknown; reason?: { kind?: unknown } } | null
+    if (frame?.type === 'trust_low') {
+      void this.trust.fresh('socket', this.socketTrust)
+      return true
+    }
+    if (frame?.type === 'error' && frame.reason?.kind === 'trust_required') {
+      if (this.trust.token('general')?.token === this.socketTrust)
+        this.trust.setToken('general', null)
+      return true
+    }
+    return false
+  }
   private closeSocket() {
+    this.opening += 1
     this.restart.clear()
     const ws = this.socket
     this.socket = null
@@ -772,6 +830,7 @@ export class WidgetConnection {
     this.account = account
     // A queued guest send keeps the credentials it started with.
     this.api = createApi(location.origin + '/api', 'omit')
+    this.api.trust = this.trust
     this.api.setToken(token)
     this.api.setGrants(this.grant ? { widget: this.grant } : {})
     this.metadata = null

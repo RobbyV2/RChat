@@ -10,6 +10,7 @@ import { time } from './platform/time'
 import { readJson } from './api/masks'
 import { decode } from './api/gen'
 import type { Cancel } from './clock'
+import { renewsOn, reopen, trustFrame, trustRulesLoaded } from './trust/rules'
 
 const secure = (protocol: string) => protocol === 'https:' || protocol === 'wss:'
 
@@ -68,6 +69,9 @@ export interface WsEndpoints {
   reachable: () => Promise<boolean>
   // The instance's reconnect timings; the defaults without it.
   timings?: () => ReconnectTimings
+  // The trust token the connection signs in with, solved first when none is held; null, at once
+  // or later, when the instance asks for none.
+  trust?: () => Promise<string | null> | null
 }
 
 // What this app supports, announced at sign-in: `e2ee1` takes part in end-to-end encryption.
@@ -89,8 +93,17 @@ export class WsClient {
   private failedAt: number | null = null
   private limited = false
   private gap: PromiseWithResolvers<boolean> | null = null
+  private opening = 0
+  // The server said `trust_required` on this socket: its token was refused.
+  private trustRefused = false
+  private trustToken: string | null = null
 
   onEvent: (ev: WsEvent) => void = () => {}
+  // The server asks for a new token for `current`, the one the socket uses (`trust_low`);
+  // answer with `renewTrust`.
+  onTrustLow: (current: string | null) => void = () => {}
+  // The token the socket signed in with was refused: drop it, a new one is solved to reconnect.
+  onTrustRefused: () => void = () => {}
   onStatus: (status: WsStatus) => void = () => {}
   onPoll: () => void = () => {}
   onPasswordChangeRequired: () => void = () => {}
@@ -231,9 +244,30 @@ export class WsClient {
     return true
   }
 
+  // Moves the open socket to a new trust token.
+  renewTrust(token: string): boolean {
+    if (this.ws?.readyState !== OPEN || !trustRulesLoaded()) return false
+    this.ws.send(trustFrame(token))
+    this.trustToken = token
+    return true
+  }
+
   private connect() {
     if (this.stopped) return
     this.restart.clear()
+    const turn = (this.opening += 1)
+    const trust = this.endpoints.trust?.() ?? null
+    if (!trust) return this.open(null)
+    void trust
+      .catch(() => null)
+      .then(token => {
+        if (!this.stopped && turn === this.opening) this.open(token)
+      })
+  }
+
+  private open(trust: string | null) {
+    this.trustRefused = false
+    this.trustToken = trust
     const ws = this.endpoints.open()
     this.ws = ws
     this.connectTimer = time().after(5_000, () => {
@@ -245,7 +279,12 @@ export class WsClient {
       this.connectTimer = null
       this.openedAt = time().now()
       this.limited = false
-      this.send({ type: 'auth', token: this.token?.reveal(TO_REQUEST) ?? null, caps: CAPS })
+      this.send({
+        type: 'auth',
+        token: this.token?.reveal(TO_REQUEST) ?? null,
+        caps: CAPS,
+        ...(trust ? { trust } : {}),
+      })
       if (this.token) this.send({ type: 'viewing', server: this.viewing })
       if (this.subs.size) this.sendSubscribe()
       if (this.rooms.length) this.send({ type: 'room_follow', publications: this.rooms })
@@ -256,6 +295,11 @@ export class WsClient {
       if (this.ws !== ws) return
       try {
         const raw = readJson(e.data as string)
+        const type = typeof raw === 'object' && raw !== null && 'type' in raw ? raw.type : null
+        if (typeof type === 'string' && trustRulesLoaded() && renewsOn(type)) {
+          this.onTrustLow(this.trustToken)
+          return
+        }
         if (
           this.restart.accept(raw, () => {
             if (this.ws === ws && !this.stopped) this.reconnectAfterGap()
@@ -263,6 +307,14 @@ export class WsClient {
         )
           return
         const read = decode.WsEvent.parse(raw)
+        if (
+          read.ok &&
+          read.value.type === 'error' &&
+          read.value.reason?.kind === 'trust_required'
+        ) {
+          this.trustRefused = true
+          return
+        }
         if (read.ok) this.onEvent(read.value)
         else if (!read.unknown) logWarn('ws event not read')
       } catch (err) {
@@ -275,6 +327,13 @@ export class WsClient {
       this.finishGap(false)
       this.connectTimer?.()
       this.connectTimer = null
+      const how =
+        this.endpoints.trust && trustRulesLoaded() ? reopen(e.code, this.trustRefused) : null
+      if (how === 'solve') {
+        this.onTrustRefused()
+        this.dropped(false)
+        return
+      }
       if (reconnectsAfter(e.code)) {
         this.dropped(e.code === CLOSE_TOO_OFTEN)
         return
