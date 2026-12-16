@@ -7,7 +7,14 @@ import { isRefused } from '../crypto/suite'
 import { b64u, unb64u } from '../e2ee/bytes'
 import { engine } from '../e2ee/engine'
 import { KEY_SUITE, signaturePubOf } from '../e2ee/profile'
-import { openStore, readExports, wipe, type LocalKeys } from '../e2ee/storage'
+import {
+  openStore,
+  readExports,
+  readGroup,
+  readWindows,
+  wipe,
+  type LocalKeys,
+} from '../e2ee/storage'
 import { e2eeWasm } from './helpers/e2ee'
 
 const read = (file: string) => readFileSync(assetPath(file), 'utf8')
@@ -91,10 +98,17 @@ describe('assets/e2ee', () => {
     expect((await e.trust()).map(r => r.username)).toEqual(['bob'])
     expect((await e.backup())?.version).toBe(3)
     const db = await openStore(scope)
-    expect((await readExports(db, (await keys()).wrap, 'ab'.repeat(16))).map(x => x.epoch)).toEqual(
-      [3, 4]
-    )
+    const { wrap } = await keys()
+    expect((await readExports(db, wrap, 'ab'.repeat(16))).map(x => x.epoch)).toEqual([3, 4])
+    const group = await readGroup(db, wrap, 'cd'.repeat(16))
+    expect(group?.exports.map(x => [x.epoch, x.start, x.end])).toEqual([
+      [0, 100, 200],
+      [1, 200, null],
+    ])
+    expect(group?.seen).toEqual([{ epoch: 0, highestId: 12, end: 200 }])
+    expect((await readWindows(db, wrap, 'cd'.repeat(16))).length).toBeGreaterThan(0)
     db.close()
+    expect((await e.members('cd'.repeat(16))).length).toBe(2)
     await e.forget()
   })
 
@@ -118,10 +132,13 @@ describe('assets/e2ee', () => {
     const bundle = JSON.parse(new TextDecoder().decode(plain as Uint8Array)) as {
       code: string
       identity_sk: string
-      history: { from: number; to: number }[]
+      history: { group: string; from: number; to: number }[]
     }
     expect(bundle.code).toBe(pending.code)
     expect(b64u(signaturePubOf(unb64u(bundle.identity_sk)!))).toBe(kept.own.identity_pub)
-    expect(bundle.history.map(h => [h.from, h.to])).toEqual([[3, 4]])
+    expect(bundle.history.map(h => [h.group, h.from, h.to])).toEqual([
+      ['cd'.repeat(16), 0, 1],
+      ['ab'.repeat(16), 3, 4],
+    ])
   })
 })

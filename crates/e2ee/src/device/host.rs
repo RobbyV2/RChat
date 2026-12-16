@@ -230,6 +230,41 @@ pub trait Net {
     fn share(&self, id: &str) -> impl Future<Output = Answer<api::Share>>;
     fn revoke(&self, id: &str, body: &api::RevokeReq) -> impl Future<Output = Answer<()>>;
     fn put_account(&self, body: &api::AccountRecord) -> impl Future<Output = Answer<()>>;
+    fn group(&self, gid: &str) -> impl Future<Output = Answer<api::GroupView>>;
+    /// The group's handshake log after handshake `after`, one page.
+    fn handshakes(
+        &self,
+        gid: &str,
+        after: u64,
+    ) -> impl Future<Output = Answer<Vec<api::Handshake>>>;
+    fn welcomes(&self) -> impl Future<Output = Answer<Vec<api::Welcome>>>;
+    fn delete_welcome(&self, id: u64) -> impl Future<Output = Answer<()>>;
+    /// The group's tree at `epoch`.
+    fn tree(&self, gid: &str, epoch: u64) -> impl Future<Output = Answer<Vec<u8>>>;
+    fn group_info(
+        &self,
+        gid: &str,
+        resync: bool,
+    ) -> impl Future<Output = Answer<api::GroupInfoOut>>;
+    fn create_group(&self, gid: &str, body: &api::GroupPut) -> impl Future<Output = Answer<()>>;
+    fn commit(
+        &self,
+        gid: &str,
+        body: &api::CommitReq,
+    ) -> impl Future<Output = Answer<api::CommitOut>>;
+    fn external_commit(
+        &self,
+        gid: &str,
+        body: &api::ExternalReq,
+    ) -> impl Future<Output = Answer<api::ExternalOut>>;
+    fn self_update(&self, gid: &str) -> impl Future<Output = Answer<api::Slot>>;
+    fn leave(&self, gid: &str) -> impl Future<Output = Answer<()>>;
+    fn problem(&self, gid: &str, body: &api::ProblemReq) -> impl Future<Output = Answer<()>>;
+    fn upload_key_packages(
+        &self,
+        device: &str,
+        body: &api::KeyPackagesUp,
+    ) -> impl Future<Output = Answer<()>>;
 }
 
 /// Asks the person at the device to confirm who they are, for a step that changes the
@@ -249,5 +284,7 @@ pub trait Host {
     fn net(&self) -> &Self::Net;
     /// The instance's clock as the device knows it, in Unix milliseconds.
     fn now_ms(&self) -> u64;
+    /// The device's own clock, in Unix milliseconds.
+    fn device_now_ms(&self) -> u64;
     fn random(&self, out: &mut [u8]);
 }

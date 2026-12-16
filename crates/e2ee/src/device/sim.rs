@@ -33,6 +33,12 @@ pub fn run<F: Future>(f: F) -> F::Output {
     }
 }
 
+/// What a memory storage held: its records and its vault's keys.
+pub type Saved = (
+    HashMap<&'static str, BTreeMap<Key, Value>>,
+    Option<([u8; 32], [u8; 32])>,
+);
+
 /// Storage in memory, one map per store in key order.
 #[derive(Default)]
 pub struct Mem {
@@ -98,6 +104,28 @@ impl Mem {
             .borrow()
             .get(store.name())
             .and_then(|s| s.get(key).cloned())
+    }
+
+    /// Everything stored, to put back later.
+    pub fn snapshot(&self) -> Saved {
+        (self.stores.borrow().clone(), *self.keys.borrow())
+    }
+
+    pub fn restore(&self, saved: Saved) {
+        *self.stores.borrow_mut() = saved.0;
+        *self.keys.borrow_mut() = saved.1;
+    }
+
+    /// Changes a stored record in place.
+    pub fn edit(&self, store: StoreName, key: &Key, f: impl FnOnce(&mut Value)) {
+        if let Some(v) = self
+            .stores
+            .borrow_mut()
+            .get_mut(store.name())
+            .and_then(|s| s.get_mut(key))
+        {
+            f(v);
+        }
     }
 
     pub fn len(&self, store: StoreName) -> usize {
@@ -291,6 +319,152 @@ pub struct Server {
     pub calls: Vec<String>,
     pub rotations: Vec<RotationRecord>,
     pub now: u64,
+    pub ds: Rc<RefCell<Ds>>,
+    pub last_resort_at: Option<u64>,
+}
+
+/// A delivery service of one log per group, whose commits pass the checks the instance makes.
+pub struct Ds {
+    pub signer: crate::ds::DsSigner,
+    /// Every account the instance has, for their directories.
+    pub accounts: HashMap<String, Rc<RefCell<Server>>>,
+    pub groups: HashMap<String, DsGroup>,
+    /// Groups the instance asked a device to start: their space, audience and DM members.
+    pub plans: HashMap<String, (String, String, Vec<String>)>,
+    /// Welcomes waiting, by device.
+    pub welcomes: Vec<(String, api::Welcome)>,
+    /// KeyPackages each device uploaded, not yet used.
+    pub packages: HashMap<String, Vec<Vec<u8>>>,
+    /// Which device each KeyPackage reference belongs to.
+    pub owners: HashMap<Vec<u8>, String>,
+    pub next: u64,
+    /// Statuses the next commits are refused with.
+    pub refuse_commits: Vec<u16>,
+    /// A status the next group creation is refused with.
+    pub refuse_create: Option<u16>,
+    pub problems: Vec<(String, String)>,
+    pub commits: Vec<(String, Vec<String>)>,
+    pub externals: Vec<String>,
+    pub reads: Vec<String>,
+}
+
+pub struct DsGroup {
+    pub view: crate::ds::View,
+    pub log: Vec<api::Handshake>,
+    pub info: Vec<u8>,
+    pub pruned: u64,
+}
+
+impl Ds {
+    fn new() -> Ds {
+        Ds {
+            signer: crate::ds::DsSigner::from_secret(&[3; 32]),
+            accounts: HashMap::new(),
+            groups: HashMap::new(),
+            plans: HashMap::new(),
+            welcomes: Vec::new(),
+            packages: HashMap::new(),
+            owners: HashMap::new(),
+            next: 0,
+            refuse_commits: Vec::new(),
+            refuse_create: None,
+            problems: Vec::new(),
+            commits: Vec::new(),
+            externals: Vec::new(),
+            reads: Vec::new(),
+        }
+    }
+
+    pub fn key(&self) -> String {
+        codec::b64u(&self.signer.public())
+    }
+
+    fn log(&mut self, gid: &str, kind: &str, data: &[u8], epoch: u64, at: u64) -> u64 {
+        self.next += 1;
+        let id = self.next;
+        if let Some(g) = self.groups.get_mut(gid) {
+            g.log.push(api::Handshake {
+                id,
+                epoch,
+                kind: kind.into(),
+                sender: "ds".into(),
+                data: codec::b64u(data),
+                created_at: at + id,
+            });
+        }
+        id
+    }
+
+    /// Proposes adding the next KeyPackage `device` uploaded; its reference, hex.
+    pub fn propose_add(&mut self, gid: &str, device: &str, at: u64) -> String {
+        let kp = self
+            .packages
+            .get_mut(device)
+            .and_then(|l| (!l.is_empty()).then(|| l.remove(0)))
+            .expect("a KeyPackage");
+        let g = self.groups.get_mut(gid).expect("group");
+        let (proposed, kp_ref) = g.view.add_proposal(&kp, &self.signer).expect("proposal");
+        g.view.store_proposal(&proposed.message).expect("stored");
+        let epoch = g.view.epoch();
+        self.owners.insert(kp_ref, device.to_owned());
+        self.log(gid, "proposal", &proposed.message, epoch, at);
+        codec::hex(&proposed.r#ref)
+    }
+
+    /// Takes a commit as the instance does: at the group's epoch, checked, merged and logged,
+    /// with its Welcome cut per device.
+    pub fn take_commit(
+        &mut self,
+        gid: &str,
+        epoch: u64,
+        commit: &[u8],
+        info: &[u8],
+        welcome: Option<&[u8]>,
+        at: u64,
+    ) -> Answer<u64> {
+        let g = self.groups.get_mut(gid).ok_or(NetError::Status(404))?;
+        if g.view.epoch() != epoch {
+            return Err(NetError::Status(409));
+        }
+        let checked = g
+            .view
+            .check_commit(commit)
+            .map_err(|_| NetError::Status(400))?;
+        g.view
+            .check_group_info(info, &checked)
+            .map_err(|_| NetError::Status(400))?;
+        g.view.merge(checked).map_err(|_| NetError::Status(400))?;
+        g.info = info.to_vec();
+        let next = g.view.epoch();
+        let id = self.log(gid, "commit", commit, epoch, at);
+        for part in welcome
+            .map(crate::ds::trim_welcome)
+            .transpose()
+            .map_err(|_| NetError::Status(400))?
+            .into_iter()
+            .flatten()
+        {
+            if let Some(device) = self.owners.get(&part.key_package).cloned() {
+                self.next += 1;
+                let w = api::Welcome {
+                    id: self.next,
+                    group_id: gid.to_owned(),
+                    epoch: next,
+                    data: codec::b64u(&part.welcome),
+                };
+                self.welcomes.push((device, w));
+            }
+        }
+        Ok(id)
+    }
+
+    /// Forgets the log up to now, as retention does.
+    pub fn prune(&mut self, gid: &str) {
+        let next = self.next;
+        let g = self.groups.get_mut(gid).expect("group");
+        g.pruned = next;
+        g.log.clear();
+    }
 }
 
 impl Server {
@@ -305,6 +479,8 @@ impl Server {
             calls: Vec::new(),
             rotations: Vec::new(),
             now,
+            ds: Rc::new(RefCell::new(Ds::new())),
+            last_resort_at: None,
         }))
     }
 }
@@ -317,6 +493,21 @@ pub struct SimNet {
     pub fail_register: Cell<u32>,
     /// Shows no account key, as a session that read `me` before the key was set.
     pub hide_account: bool,
+}
+
+impl SimNet {
+    fn ds(&self) -> Rc<RefCell<Ds>> {
+        self.server.borrow().ds.clone()
+    }
+
+    fn device_id(&self) -> String {
+        self.server
+            .borrow()
+            .sessions
+            .get(&self.session)
+            .cloned()
+            .unwrap_or_default()
+    }
 }
 
 fn refused<T>(status: u16) -> Answer<T> {
@@ -334,6 +525,13 @@ impl Net for SimNet {
             .map(|d| api::DeviceState {
                 id: d.id.clone(),
                 state: d.state.clone(),
+                keypackages: s
+                    .ds
+                    .borrow()
+                    .packages
+                    .get(&d.id)
+                    .map_or(0, |l| l.len() as u32),
+                last_resort_at: s.last_resort_at,
             });
         let account =
             s.account
@@ -451,6 +649,12 @@ impl Net for SimNet {
         if let Some(share) = &body.share {
             s.shares.insert(d.id.clone(), share.clone());
         }
+        let packages: Vec<Vec<u8>> = body
+            .keypackages
+            .iter()
+            .map(|k| codec::unb64u(k).unwrap_or_default())
+            .collect();
+        s.ds.borrow_mut().packages.insert(d.id.clone(), packages);
         s.devices.push(d.clone());
         s.sessions.insert(self.session.clone(), d.id.clone());
         Ok(api::DeviceOut { device: d })
@@ -479,8 +683,16 @@ impl Net for SimNet {
         Ok(())
     }
 
-    async fn directory(&self, _: &str) -> Answer<Directory> {
-        let s = self.server.borrow();
+    async fn directory(&self, username: &str) -> Answer<Directory> {
+        let other = self.ds().borrow().accounts.get(username).cloned();
+        let server = match other {
+            Some(o) if !Rc::ptr_eq(&o, &self.server) => o,
+            _ => self.server.clone(),
+        };
+        if server.borrow().username != username {
+            return Err(NetError::Status(404));
+        }
+        let s = server.borrow();
         Ok(Directory {
             identity_pub: s.account.as_ref().map(|a| a.0.clone()),
             identity_seq: s.account.as_ref().map(|a| a.1),
@@ -556,6 +768,174 @@ impl Net for SimNet {
     async fn put_account(&self, _: &api::AccountRecord) -> Answer<()> {
         Ok(())
     }
+
+    async fn group(&self, gid: &str) -> Answer<api::GroupView> {
+        let ds = self.ds();
+        let s = ds.borrow();
+        let (space, audience, dm_users) = s.plans.get(gid).cloned().ok_or(NetError::Status(404))?;
+        Ok(api::GroupView {
+            id: gid.to_owned(),
+            space_id: space,
+            dm_id: (audience == "dm").then_some(7),
+            audience,
+            generation: 1,
+            dm_users,
+            state: "live".into(),
+            epoch: s.groups.get(gid).map_or(0, |g| g.view.epoch()),
+        })
+    }
+
+    async fn handshakes(&self, gid: &str, after: u64) -> Answer<Vec<api::Handshake>> {
+        let ds = self.ds();
+        let mut s = ds.borrow_mut();
+        s.reads.push(gid.to_owned());
+        let g = s.groups.get(gid).ok_or(NetError::Status(404))?;
+        if after > 0 && after < g.pruned {
+            return Err(NetError::Status(410));
+        }
+        Ok(g.log
+            .iter()
+            .filter(|h| h.id > after)
+            .take(50)
+            .cloned()
+            .collect())
+    }
+
+    async fn welcomes(&self) -> Answer<Vec<api::Welcome>> {
+        let me = self.device_id();
+        let ds = self.ds();
+        let s = ds.borrow();
+        Ok(s.welcomes
+            .iter()
+            .filter(|(d, _)| *d == me)
+            .map(|(_, w)| w.clone())
+            .collect())
+    }
+
+    async fn delete_welcome(&self, id: u64) -> Answer<()> {
+        self.ds().borrow_mut().welcomes.retain(|(_, w)| w.id != id);
+        Ok(())
+    }
+
+    async fn tree(&self, gid: &str, _: u64) -> Answer<Vec<u8>> {
+        let ds = self.ds();
+        let s = ds.borrow();
+        let g = s.groups.get(gid).ok_or(NetError::Status(404))?;
+        g.view.tree().map_err(|_| NetError::Status(500))
+    }
+
+    async fn group_info(&self, gid: &str, _: bool) -> Answer<api::GroupInfoOut> {
+        let ds = self.ds();
+        let s = ds.borrow();
+        let g = s.groups.get(gid).ok_or(NetError::Status(404))?;
+        Ok(api::GroupInfoOut {
+            epoch: g.view.epoch(),
+            group_info: codec::b64u(&g.info),
+            tree: codec::b64u(&g.view.tree().map_err(|_| NetError::Status(500))?),
+        })
+    }
+
+    async fn create_group(&self, gid: &str, body: &api::GroupPut) -> Answer<()> {
+        let ds = self.ds();
+        let mut s = ds.borrow_mut();
+        if let Some(status) = s.refuse_create.take() {
+            return Err(NetError::Status(status));
+        }
+        let (info, tree) = (
+            codec::unb64u(&body.group_info).unwrap_or_default(),
+            codec::unb64u(&body.tree).unwrap_or_default(),
+        );
+        let (view, created) =
+            crate::ds::View::from_created(&info, &tree).map_err(|_| NetError::Status(400))?;
+        if !s.plans.contains_key(gid) {
+            return Err(NetError::Status(404));
+        }
+        if codec::hex(&created.gid) != gid || s.groups.contains_key(gid) {
+            return Err(NetError::Status(409));
+        }
+        s.groups.insert(
+            gid.to_owned(),
+            DsGroup {
+                view,
+                log: Vec::new(),
+                info,
+                pruned: 0,
+            },
+        );
+        Ok(())
+    }
+
+    async fn commit(&self, gid: &str, body: &api::CommitReq) -> Answer<api::CommitOut> {
+        let ds = self.ds();
+        let mut s = ds.borrow_mut();
+        s.commits.push((gid.to_owned(), body.refs.clone()));
+        if !s.refuse_commits.is_empty() {
+            let status = s.refuse_commits.remove(0);
+            return Err(NetError::Status(status));
+        }
+        let at = self.server.borrow().now;
+        let commit = codec::unb64u(&body.commit).unwrap_or_default();
+        let info = codec::unb64u(&body.group_info).unwrap_or_default();
+        let welcome = body.welcome.as_deref().and_then(codec::unb64u);
+        let id = s.take_commit(gid, body.epoch, &commit, &info, welcome.as_deref(), at)?;
+        let epoch = s.groups[gid].view.epoch();
+        Ok(api::CommitOut { epoch, id })
+    }
+
+    async fn external_commit(
+        &self,
+        gid: &str,
+        body: &api::ExternalReq,
+    ) -> Answer<api::ExternalOut> {
+        let ds = self.ds();
+        let mut s = ds.borrow_mut();
+        s.externals.push(gid.to_owned());
+        let at = self.server.borrow().now;
+        let commit = codec::unb64u(&body.commit).unwrap_or_default();
+        let info = codec::unb64u(&body.group_info).unwrap_or_default();
+        let id = s.take_commit(gid, body.epoch, &commit, &info, None, at)?;
+        let epoch = s.groups[gid].view.epoch();
+        Ok(api::ExternalOut { epoch, id })
+    }
+
+    async fn self_update(&self, gid: &str) -> Answer<api::Slot> {
+        let ds = self.ds();
+        let s = ds.borrow();
+        let g = s.groups.get(gid).ok_or(NetError::Status(404))?;
+        Ok(api::Slot {
+            epoch: g.view.epoch(),
+            after: s.next,
+            refs: g
+                .view
+                .pending()
+                .map_err(|_| NetError::Status(500))?
+                .iter()
+                .map(|r| codec::hex(r))
+                .collect(),
+        })
+    }
+
+    async fn leave(&self, _: &str) -> Answer<()> {
+        Ok(())
+    }
+
+    async fn problem(&self, gid: &str, body: &api::ProblemReq) -> Answer<()> {
+        self.ds()
+            .borrow_mut()
+            .problems
+            .push((gid.to_owned(), body.kind.clone()));
+        Ok(())
+    }
+
+    async fn upload_key_packages(&self, device: &str, body: &api::KeyPackagesUp) -> Answer<()> {
+        let ds = self.ds();
+        let mut s = ds.borrow_mut();
+        let list = s.packages.entry(device.to_owned()).or_default();
+        for kp in body.keypackages.iter().chain(&body.last_resort) {
+            list.push(codec::unb64u(kp).unwrap_or_default());
+        }
+        Ok(())
+    }
 }
 
 /// Confirms as a fresh session does.
@@ -581,6 +961,8 @@ pub struct SimHost {
     pub vault: SimVault,
     pub net: SimNet,
     pub now_ms: u64,
+    /// The device's own clock, which tests move.
+    pub device_ms: Cell<u64>,
     counter: Cell<u64>,
     seed: u64,
 }
@@ -608,6 +990,7 @@ impl SimHost {
                 hide_account: false,
             },
             now_ms,
+            device_ms: Cell::new(now_ms),
             counter: Cell::new(0),
             seed,
         }
@@ -633,6 +1016,10 @@ impl Host for SimHost {
 
     fn now_ms(&self) -> u64 {
         self.now_ms
+    }
+
+    fn device_now_ms(&self) -> u64 {
+        self.device_ms.get()
     }
 
     fn random(&self, out: &mut [u8]) {

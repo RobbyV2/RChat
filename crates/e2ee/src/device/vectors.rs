@@ -286,6 +286,12 @@ fn the_browsers_storage_reads_and_writes_back_as_it_was() {
     for row in records["trust"].as_array().unwrap() {
         same_layout::<TrustRecord>(&row["value"]);
     }
+    for row in records["groups"].as_array().unwrap() {
+        same_layout::<super::groups::StoredGroup>(&row["value"]);
+    }
+    for row in records["windows"].as_array().unwrap() {
+        same_layout::<super::windows::StoredWindow>(&row["value"]);
+    }
     let server = Server::new("alice", 1_800_000_000);
     let mem = restored(&kept, records);
     let c = run(Core::start(SimHost::with_mem(&server, "s1", 1, mem), true)).unwrap();
@@ -310,6 +316,36 @@ fn the_browsers_storage_reads_and_writes_back_as_it_was() {
         .map(|(e, _)| (e.epoch, e.end))
         .collect();
     assert_eq!(epochs, [(3, Some(20)), (4, None)]);
+    let group = "cd".repeat(16);
+    let metas = run(c.groups()).unwrap();
+    assert_eq!(metas.len(), 1);
+    let m = &metas[0];
+    assert_eq!(
+        (m.gid.as_str(), m.epoch, m.after, m.at, m.own_at),
+        (group.as_str(), 1, 7, 200, None)
+    );
+    assert_eq!(run(c.members(&group)).unwrap().len(), 2);
+    assert_eq!(run(c.position(&group)).unwrap().map(|p| p.0), Some(1));
+    let spans: Vec<(u64, i64, Option<i64>)> = run(c.exports_of(Sealing::Own, &group))
+        .unwrap()
+        .iter()
+        .map(|e| (e.epoch, e.start, e.end))
+        .collect();
+    assert_eq!(spans, [(0, 100, Some(200)), (1, 200, None)]);
+    assert!(
+        !run(c.read_windows(Sealing::Own, &group))
+            .unwrap()
+            .is_empty()
+    );
+    let kept: super::groups::StoredGroup = run(super::host::Store::get(
+        &c.host().mem,
+        StoreName::Groups,
+        &Key::text(group.as_str()),
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(kept.seen.len(), 1);
+    assert_eq!(kept.leaf_map.len(), 2);
     let row = c.device().unwrap().unwrap();
     let held = run(async {
         let stored: DeviceRow =
@@ -384,8 +420,12 @@ fn the_browsers_approval_bundle_opens_here() {
         codec::b64u(SignatureKeys::from_seed(&sk).public()),
         kept["own"]["identity_pub"].as_str().unwrap()
     );
-    let runs: Vec<(u64, u64)> = bundle.runs().iter().map(|r| (r.from, r.to)).collect();
-    assert_eq!(runs, [(3, 4)]);
+    let runs: Vec<(String, u64, u64)> = bundle
+        .runs()
+        .iter()
+        .map(|r| (r.group.clone(), r.from, r.to))
+        .collect();
+    assert_eq!(runs, [("cd".repeat(16), 0, 1), ("ab".repeat(16), 3, 4)]);
     let trust = super::trust::records(bundle.trust.as_deref().unwrap());
     assert_eq!(trust.len(), 1);
     let cert: super::api::Cert = of(&b["cert"]);
@@ -404,4 +444,100 @@ fn the_browsers_approval_bundle_opens_here() {
         &msg,
         &codec::unb64u(&cert.sig).unwrap()
     ));
+}
+
+fn kind_of(v: &Value) -> Kind {
+    match v.as_str().unwrap() {
+        "d" => Kind::Device,
+        "g" => Kind::Guest,
+        _ => Kind::Compliance,
+    }
+}
+
+fn member_of(v: &Value) -> super::groups::MemberLeaf {
+    super::groups::MemberLeaf {
+        index: of(&v["index"]),
+        kind: kind_of(&v["kind"]),
+        username: of(&v["username"]),
+        device_id: of(&v["device_id"]),
+        signature_pub: codec::unhex(v["signature_pub"].as_str().unwrap()).unwrap(),
+    }
+}
+
+fn identity_of(v: &Value) -> crate::codec::Identity {
+    crate::codec::Identity {
+        kind: kind_of(&v["kind"]),
+        username: of(&v["username"]),
+        device_id: of(&v["device_id"]),
+    }
+}
+
+#[test]
+fn the_leaf_map_and_the_changed_leaves_are_the_browsers() {
+    let v = json(DEVICE);
+    for c in v["leaf_map"].as_array().unwrap() {
+        let prev: Vec<super::groups::LeafInterval> = of(&c["prev"]);
+        let leaves: Vec<_> = c["leaves"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(member_of)
+            .collect();
+        let next = super::groups::next_leaf_map(&prev, &leaves, of(&c["epoch"]));
+        assert_eq!(serde_json::to_value(&next).unwrap(), c["next"]);
+    }
+    for c in v["changed_leaves"].as_array().unwrap() {
+        let s = &c["staged"];
+        let staged = crate::client::Staged {
+            epoch: of(&s["epoch"]),
+            added: s["added"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|h| crate::client::Holder {
+                    identity: identity_of(h),
+                    signature_pub: codec::unhex(h["signature_pub"].as_str().unwrap()).unwrap(),
+                })
+                .collect(),
+            updated: s["updated"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| crate::client::Leaf {
+                    index: of(&l["index"]),
+                    identity: identity_of(l),
+                    signature_pub: codec::unhex(l["signature_pub"].as_str().unwrap()).unwrap(),
+                })
+                .collect(),
+            removed: of(&s["removed"]),
+            committer: of(&s["committer"]),
+            path: of(&s["path"]),
+            by_value: of(&s["by_value"]),
+            refs: Vec::new(),
+            removes_by_value: of(&s["removes_by_value"]),
+        };
+        let before: Vec<_> = c["before"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(member_of)
+            .collect();
+        let made: Vec<Value> = super::sync::changed_leaves(&staged, &before)
+            .iter()
+            .map(|l| {
+                let mut out = json!({
+                    "leaf": l.leaf,
+                    "kind": match l.kind { Kind::Device => "d", Kind::Guest => "g", Kind::Compliance => "c" },
+                    "username": l.username,
+                    "device": l.device,
+                    "signaturePub": l.signature_pub,
+                });
+                if l.changed_key || c["leaves"].as_array().unwrap().iter().any(|w| w["device"] == l.device.as_str() && !w["changedKey"].is_null()) {
+                    out["changedKey"] = json!(l.changed_key);
+                }
+                out
+            })
+            .collect();
+        assert_eq!(Value::Array(made), c["leaves"]);
+    }
 }

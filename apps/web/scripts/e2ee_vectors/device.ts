@@ -23,6 +23,9 @@ import {
 } from '../../app/lib/e2ee/devices'
 import { checkLeaves, type PolicyLeaf } from '../../app/lib/e2ee/leaf_policy'
 import { kemPubOf, signWith, signaturePubOf } from '../../app/lib/e2ee/profile'
+import { nextLeafMap, type MemberLeaf } from '../../app/lib/e2ee/engine'
+import type { StagedCommit } from '../../app/lib/e2ee/mls_client'
+import { changedLeaves } from '../../app/lib/e2ee/sync'
 import { hex } from '../../app/lib/e2ee/bytes'
 
 export const seed = (n: number) => new Uint8Array(32).fill(n)
@@ -400,8 +403,71 @@ const qrs = () => {
   })
 }
 
+const member = (
+  index: number,
+  kind: Kind,
+  username: string,
+  n: number,
+  key: number
+): MemberLeaf => ({
+  index,
+  kind,
+  username,
+  device_id: id(n),
+  signature_pub: hex(new Uint8Array(32).fill(key)),
+})
+
+const leafMaps = () => {
+  const one = [member(0, 'd', 'alice', 1, 1), member(1, 'g', '-', 2, 2), member(2, 'c', '-', 3, 3)]
+  const first = nextLeafMap([], one, 0)
+  const two = [
+    member(0, 'd', 'alice', 4, 4),
+    member(2, 'c', '-', 3, 3),
+    member(3, 'd', 'bob', 5, 5),
+  ]
+  const second = nextLeafMap(first, two, 3)
+  const third = nextLeafMap(second, [member(3, 'd', 'bob', 5, 6)], 9)
+  return [
+    { prev: [], leaves: one, epoch: 0, next: first },
+    { prev: first, leaves: two, epoch: 3, next: second },
+    { prev: second, leaves: [member(3, 'd', 'bob', 5, 6)], epoch: 9, next: third },
+  ]
+}
+
+const changed = () => {
+  const before = [member(0, 'd', 'alice', 1, 1), member(1, 'd', 'bob', 2, 2)]
+  const staged = (o: Partial<StagedCommit>): StagedCommit => ({
+    epoch: 4,
+    added: [],
+    updated: [],
+    removed: [],
+    committer: 0,
+    path: true,
+    by_value: [],
+    refs: [],
+    removes_by_value: [],
+    ...o,
+  })
+  const holder = (m: MemberLeaf) => ({
+    kind: m.kind,
+    username: m.username,
+    device_id: m.device_id,
+    signature_pub: m.signature_pub,
+  })
+  const cases = [
+    staged({ added: [holder(member(9, 'd', 'carol', 3, 3))] }),
+    staged({ updated: [member(0, 'd', 'alice', 1, 1)] }),
+    staged({ updated: [member(1, 'd', 'bob', 2, 7)] }),
+    staged({ updated: [member(1, 'd', 'bob', 2, 7)], committer: null }),
+    staged({ updated: [member(5, 'd', 'dave', 6, 8)] }),
+  ]
+  return cases.map(s => ({ staged: s, before, leaves: changedLeaves(s, before) }))
+}
+
 export const deviceVectors = async () => ({
   v: 1,
+  leaf_map: leafMaps(),
+  changed_leaves: changed(),
   keys_hash: [
     { signature_pub: pub(21), history_pub: kem(22), hash: keysHash(pub(21), kem(22)) },
     { signature_pub: pub(23), history_pub: kem(24), hash: keysHash(pub(23), kem(24)) },

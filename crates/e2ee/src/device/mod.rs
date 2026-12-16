@@ -6,14 +6,20 @@
 pub mod api;
 pub mod approve;
 pub mod core;
+pub mod groups;
 pub mod host;
 pub mod policy;
 pub mod records;
 pub mod runs;
+pub mod sync;
 pub mod trust;
+pub mod turns;
+pub mod windows;
 
 #[cfg(test)]
 mod sim;
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

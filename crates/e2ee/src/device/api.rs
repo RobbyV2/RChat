@@ -12,11 +12,15 @@ pub struct Account {
     pub approved_only: bool,
 }
 
-/// The device this session is bound to.
+/// The device this session is bound to, and its stock of KeyPackages.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceState {
     pub id: String,
     pub state: String,
+    #[serde(default)]
+    pub keypackages: u32,
+    #[serde(default)]
+    pub last_resort_at: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +183,106 @@ pub struct RevokeReq {
     pub record: Option<RevokeRecord>,
 }
 
+/// A group as the delivery service shows it to a member.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupView {
+    pub id: String,
+    pub space_id: String,
+    pub audience: String,
+    pub generation: u32,
+    #[serde(default)]
+    pub dm_id: Option<i64>,
+    pub dm_users: Vec<String>,
+    pub state: String,
+    pub epoch: u64,
+}
+
+/// One message of a group's handshake log. `data` is base64url.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handshake {
+    pub id: u64,
+    pub epoch: u64,
+    pub kind: String,
+    pub sender: String,
+    pub data: String,
+    pub created_at: u64,
+}
+
+/// A Welcome waiting for this device. `data` is base64url.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Welcome {
+    pub id: u64,
+    pub group_id: String,
+    pub epoch: u64,
+    pub data: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupInfoOut {
+    pub epoch: u64,
+    pub group_info: String,
+    pub tree: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupPut {
+    pub group_info: String,
+    pub tree: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitReq {
+    pub epoch: u64,
+    pub after: u64,
+    pub refs: Vec<String>,
+    pub commit: String,
+    pub group_info: String,
+    pub welcome: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitOut {
+    pub epoch: u64,
+    pub id: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExternalReq {
+    pub epoch: u64,
+    pub commit: String,
+    pub group_info: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExternalOut {
+    pub epoch: u64,
+    pub id: u64,
+}
+
+/// When this device renews its keys in a group: at `epoch`, past handshake `after`, with the
+/// proposals `refs`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Slot {
+    pub epoch: u64,
+    pub after: u64,
+    pub refs: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProblemReq {
+    pub kind: String,
+    pub epoch: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyPackagesUp {
+    pub keypackages: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_resort: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +391,8 @@ mod tests {
             DeviceState {
                 id: "d".into(),
                 state: "active".into(),
+                keypackages: 3,
+                last_resort_at: Some(1),
             },
         );
         reads(

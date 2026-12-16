@@ -3,6 +3,7 @@
 //! bytes exist only here; what leaves is public keys, signatures and sealed bytes.
 
 use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rchat_crypto::kem::{DecapsulationKey, EncapsulationKey};
 use sha2::{Digest, Sha256};
@@ -21,6 +22,7 @@ use super::records::{
 };
 use super::runs::{self, EpochsItem, KeptEpoch};
 use super::trust::{self, TrustRecord};
+use super::turns::Turns;
 use crate::client;
 use crate::codec::{self, Identity, Kind};
 use crate::profile::{self, KEY_SUITE, SignatureKeys};
@@ -226,6 +228,9 @@ const UPLOAD_MAX: u32 = 32;
 
 type Seed = Zeroizing<[u8; 32]>;
 
+/// A call root kept in memory, and when it goes (device milliseconds).
+type HeldRoot = (Zeroizing<Vec<u8>>, u64);
+
 #[derive(Default)]
 struct State {
     open: bool,
@@ -234,6 +239,13 @@ struct State {
     mls: Option<client::Device>,
     /// An account key made or opened here and not yet kept.
     fresh: Option<Seed>,
+    /// The highest message id the page saw per group, and the epoch it saw it in.
+    seen: HashMap<String, (u64, u64)>,
+    /// Groups a call watches, and the call roots of their ended epochs with when each goes.
+    calls: HashSet<String>,
+    held: HashMap<String, BTreeMap<u64, HeldRoot>>,
+    /// The content secrets read per group and epoch.
+    roots: HashMap<String, BTreeMap<u64, Zeroizing<Vec<u8>>>>,
 }
 
 fn seed_of(bytes: &[u8]) -> Option<Seed> {
@@ -279,6 +291,7 @@ fn pub_of(seed: &[u8; 32]) -> String {
 pub struct Core<H: Host> {
     host: H,
     st: RefCell<State>,
+    turns: Turns,
 }
 
 impl<H: Host> Core<H> {
@@ -288,6 +301,7 @@ impl<H: Host> Core<H> {
         let core = Core {
             host,
             st: RefCell::new(State::default()),
+            turns: Turns::default(),
         };
         let mut row = core.meta::<DeviceRow>(meta::DEVICE).await?;
         if row.as_ref().is_some_and(|r| r.shared) && !session {
@@ -359,6 +373,10 @@ impl<H: Host> Core<H> {
         Ok(self.host.store().write(vec![change]).await?)
     }
 
+    pub(crate) async fn seal_with(&self, key: Sealing, aad: &[u8], plain: &[u8]) -> Done<Sealed> {
+        self.seal(key, aad, plain).await
+    }
+
     async fn seal(&self, key: Sealing, aad: &[u8], plain: &[u8]) -> Done<Sealed> {
         let iv: [u8; 12] = self.random();
         let ct = self.host.vault().seal(key, &iv, aad, plain).await?;
@@ -425,8 +443,15 @@ impl<H: Host> Core<H> {
     }
 
     /// The device row and the key its secrets are sealed with, with its engine loaded.
-    async fn ready(&self) -> Done<(DeviceRow, Sealing)> {
+    pub(crate) async fn ready(&self) -> Done<(DeviceRow, Sealing)> {
         self.opened()?;
+        if self.st.borrow().mls.is_some() {
+            let st = self.st.borrow();
+            if let (Some(row), Some(sealing)) = (st.row.clone(), st.sealing) {
+                return Ok((row, sealing));
+            }
+        }
+        let _turn = self.turns.take("ready").await;
         let (row, sealing, loaded) = {
             let st = self.st.borrow();
             (st.row.clone(), st.sealing, st.mls.is_some())
@@ -444,22 +469,83 @@ impl<H: Host> Core<H> {
             if !packages.is_empty() {
                 mls.import_packages(&packages)?;
             }
-            let mut st = self.st.borrow_mut();
-            if st.mls.is_none() {
-                st.mls = Some(mls);
+            self.st.borrow_mut().mls = Some(mls);
+            if let Err(e) = self.load_groups(sealing).await {
+                self.st.borrow_mut().mls = None;
+                return Err(e);
             }
         }
         Ok((row, sealing))
     }
 
-    fn with_mls<T>(&self, f: impl FnOnce(&mut client::Device) -> T) -> Done<T> {
+    pub(crate) fn turns(&self) -> &Turns {
+        &self.turns
+    }
+
+    pub(crate) fn watching(&self, gid: &str) -> bool {
+        self.st.borrow().calls.contains(gid)
+    }
+
+    /// Starts or stops holding the call roots of `gid`'s ended epochs for the grace window.
+    pub fn call_watch(&self, gid: &str, on: bool) {
+        let mut st = self.st.borrow_mut();
+        match on {
+            true => {
+                st.calls.insert(gid.to_owned());
+            }
+            false => {
+                st.calls.remove(gid);
+                st.held.remove(gid);
+            }
+        }
+    }
+
+    pub(crate) fn hold_call_root(&self, gid: &str, epoch: u64, root: &[u8]) {
+        let until = self.host.device_now_ms() + super::groups::FRAME_KEY_GRACE_MS;
+        self.st
+            .borrow_mut()
+            .held
+            .entry(gid.to_owned())
+            .or_default()
+            .insert(epoch, (Zeroizing::new(root.to_vec()), until));
+    }
+
+    pub(crate) fn call_roots(&self, gid: &str) -> BTreeMap<u64, Zeroizing<Vec<u8>>> {
+        let now = self.host.device_now_ms();
+        let mut st = self.st.borrow_mut();
+        let Some(held) = st.held.get_mut(gid) else {
+            return BTreeMap::new();
+        };
+        held.retain(|_, (_, until)| *until > now);
+        held.iter()
+            .map(|(e, (root, _))| (*e, root.clone()))
+            .collect()
+    }
+
+    pub(crate) fn mark_seen(&self, gid: &str, epoch: u64, id: u64) {
+        let mut st = self.st.borrow_mut();
+        let at = st.seen.get(gid).copied();
+        if at.is_none_or(|(e, highest)| e != epoch || highest < id) {
+            st.seen.insert(gid.to_owned(), (epoch, id));
+        }
+    }
+
+    pub(crate) fn take_seen(&self, gid: &str) -> Option<(u64, u64)> {
+        self.st.borrow_mut().seen.remove(gid)
+    }
+
+    pub(crate) fn clear_roots(&self) {
+        self.st.borrow_mut().roots.clear();
+    }
+
+    pub(crate) fn with_mls<T>(&self, f: impl FnOnce(&mut client::Device) -> T) -> Done<T> {
         let mut st = self.st.borrow_mut();
         let mls = st.mls.as_mut().ok_or(Fail::NoDevice)?;
         Ok(f(mls))
     }
 
     /// Writes the device's KeyPackage store back, sealed, before its KeyPackages leave.
-    async fn persist(&self, row: &DeviceRow, sealing: Sealing) -> Done<()> {
+    pub(crate) async fn persist_packages(&self, row: &DeviceRow, sealing: Sealing) -> Done<()> {
         let (secret, history, _) = self.open_device(sealing, row).await?;
         let packages = Zeroizing::new(self.with_mls(|m| m.export_packages())?);
         let next = self
@@ -558,7 +644,12 @@ impl<H: Host> Core<H> {
     /// still open. The device that succeeds it is made next.
     pub async fn retire(&self) -> Done<()> {
         self.opened()?;
-        self.st.borrow_mut().mls = None;
+        {
+            let mut st = self.st.borrow_mut();
+            st.mls = None;
+            st.seen.clear();
+            st.roots.clear();
+        }
         let mut changes = vec![Write::Clear {
             store: StoreName::Groups,
         }];
@@ -587,7 +678,7 @@ impl<H: Host> Core<H> {
     ) -> Done<Vec<String>> {
         let (row, sealing) = self.ready().await?;
         let made = self.with_mls(|m| m.key_packages(n as usize, last_resort, now, days))??;
-        self.persist(&row, sealing).await?;
+        self.persist_packages(&row, sealing).await?;
         Ok(made.iter().map(|k| codec::b64u(k)).collect())
     }
 

@@ -1,5 +1,426 @@
 {
   "v": 1,
+  "leaf_map": [
+    {
+      "prev": [],
+      "leaves": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000001",
+          "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
+        },
+        {
+          "index": 1,
+          "kind": "g",
+          "username": "-",
+          "device_id": "00000000000000000000000000000002",
+          "signature_pub": "0202020202020202020202020202020202020202020202020202020202020202"
+        },
+        {
+          "index": 2,
+          "kind": "c",
+          "username": "-",
+          "device_id": "00000000000000000000000000000003",
+          "signature_pub": "0303030303030303030303030303030303030303030303030303030303030303"
+        }
+      ],
+      "epoch": 0,
+      "next": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": null
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": null
+        }
+      ]
+    },
+    {
+      "prev": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": null
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": null
+        }
+      ],
+      "leaves": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000004",
+          "signature_pub": "0404040404040404040404040404040404040404040404040404040404040404"
+        },
+        {
+          "index": 2,
+          "kind": "c",
+          "username": "-",
+          "device_id": "00000000000000000000000000000003",
+          "signature_pub": "0303030303030303030303030303030303030303030303030303030303030303"
+        },
+        {
+          "index": 3,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000005",
+          "signature_pub": "0505050505050505050505050505050505050505050505050505050505050505"
+        }
+      ],
+      "epoch": 3,
+      "next": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": 2
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": null
+        },
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000004",
+          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
+          "from": 3,
+          "to": null
+        },
+        {
+          "leaf": 3,
+          "device": "00000000000000000000000000000005",
+          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+          "from": 3,
+          "to": null
+        }
+      ]
+    },
+    {
+      "prev": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": 2
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": null
+        },
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000004",
+          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
+          "from": 3,
+          "to": null
+        },
+        {
+          "leaf": 3,
+          "device": "00000000000000000000000000000005",
+          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+          "from": 3,
+          "to": null
+        }
+      ],
+      "leaves": [
+        {
+          "index": 3,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000005",
+          "signature_pub": "0606060606060606060606060606060606060606060606060606060606060606"
+        }
+      ],
+      "epoch": 9,
+      "next": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": 2
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": 8
+        },
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000004",
+          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
+          "from": 3,
+          "to": 8
+        },
+        {
+          "leaf": 3,
+          "device": "00000000000000000000000000000005",
+          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+          "from": 3,
+          "to": 8
+        },
+        {
+          "leaf": 3,
+          "device": "00000000000000000000000000000005",
+          "signaturePub": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY",
+          "from": 9,
+          "to": null
+        }
+      ]
+    }
+  ],
+  "changed_leaves": [
+    {
+      "staged": {
+        "epoch": 4,
+        "added": [
+          {
+            "kind": "d",
+            "username": "carol",
+            "device_id": "00000000000000000000000000000003",
+            "signature_pub": "0303030303030303030303030303030303030303030303030303030303030303"
+          }
+        ],
+        "updated": [],
+        "removed": [],
+        "committer": 0,
+        "path": true,
+        "by_value": [],
+        "refs": [],
+        "removes_by_value": []
+      },
+      "before": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000001",
+          "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
+        },
+        {
+          "index": 1,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000002",
+          "signature_pub": "0202020202020202020202020202020202020202020202020202020202020202"
+        }
+      ],
+      "leaves": [
+        {
+          "leaf": null,
+          "kind": "d",
+          "username": "carol",
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM"
+        }
+      ]
+    },
+    {
+      "staged": {
+        "epoch": 4,
+        "added": [],
+        "updated": [
+          {
+            "index": 0,
+            "kind": "d",
+            "username": "alice",
+            "device_id": "00000000000000000000000000000001",
+            "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
+          }
+        ],
+        "removed": [],
+        "committer": 0,
+        "path": true,
+        "by_value": [],
+        "refs": [],
+        "removes_by_value": []
+      },
+      "before": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000001",
+          "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
+        },
+        {
+          "index": 1,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000002",
+          "signature_pub": "0202020202020202020202020202020202020202020202020202020202020202"
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "staged": {
+        "epoch": 4,
+        "added": [],
+        "updated": [
+          {
+            "index": 1,
+            "kind": "d",
+            "username": "bob",
+            "device_id": "00000000000000000000000000000002",
+            "signature_pub": "0707070707070707070707070707070707070707070707070707070707070707"
+          }
+        ],
+        "removed": [],
+        "committer": 0,
+        "path": true,
+        "by_value": [],
+        "refs": [],
+        "removes_by_value": []
+      },
+      "before": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000001",
+          "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
+        },
+        {
+          "index": 1,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000002",
+          "signature_pub": "0202020202020202020202020202020202020202020202020202020202020202"
+        }
+      ],
+      "leaves": [
+        {
+          "leaf": 1,
+          "kind": "d",
+          "username": "bob",
+          "device": "00000000000000000000000000000002",
+          "signaturePub": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+          "changedKey": true
+        }
+      ]
+    },
+    {
+      "staged": {
+        "epoch": 4,
+        "added": [],
+        "updated": [
+          {
+            "index": 1,
+            "kind": "d",
+            "username": "bob",
+            "device_id": "00000000000000000000000000000002",
+            "signature_pub": "0707070707070707070707070707070707070707070707070707070707070707"
+          }
+        ],
+        "removed": [],
+        "committer": null,
+        "path": true,
+        "by_value": [],
+        "refs": [],
+        "removes_by_value": []
+      },
+      "before": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000001",
+          "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
+        },
+        {
+          "index": 1,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000002",
+          "signature_pub": "0202020202020202020202020202020202020202020202020202020202020202"
+        }
+      ],
+      "leaves": [
+        {
+          "leaf": 1,
+          "kind": "d",
+          "username": "bob",
+          "device": "00000000000000000000000000000002",
+          "signaturePub": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+          "changedKey": false
+        }
+      ]
+    },
+    {
+      "staged": {
+        "epoch": 4,
+        "added": [],
+        "updated": [
+          {
+            "index": 5,
+            "kind": "d",
+            "username": "dave",
+            "device_id": "00000000000000000000000000000006",
+            "signature_pub": "0808080808080808080808080808080808080808080808080808080808080808"
+          }
+        ],
+        "removed": [],
+        "committer": 0,
+        "path": true,
+        "by_value": [],
+        "refs": [],
+        "removes_by_value": []
+      },
+      "before": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000001",
+          "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
+        },
+        {
+          "index": 1,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000002",
+          "signature_pub": "0202020202020202020202020202020202020202020202020202020202020202"
+        }
+      ],
+      "leaves": [
+        {
+          "leaf": 5,
+          "kind": "d",
+          "username": "dave",
+          "device": "00000000000000000000000000000006",
+          "signaturePub": "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg"
+        }
+      ]
+    }
+  ],
   "keys_hash": [
     {
       "signature_pub": "AtVCB9oZSXfc9Grb_sK8LnW1LVqKQhhP7f3AACTw4-jaaO6z1rau0cZ9HyxBPiNN17q280o5iSFLYvTrU43BG2tXlAvkeJCoTXZtNNyee4yDwNJFerOX8oyCGBMC22iWyB71vI1C63PL2NC_x4X3vaBQGfItoXYc_wh1cIc8zqhBXVh1ayBFKu5Hle4r_bq3AVRCfFHKieinlY66jLxcyFpHWeau525jiqwIppv3ofjwJGZa3RaDYTOFIUtsbXnsMBAmFqvzLsFIHlVIe1NYxsHOFxdbjA3k26tFuSFmtDLCOAf4j9CsaxCOyPHrw-YmpoT_ITc7zq28LyMBUxyrvj6If5AqAUmGitMBjAaTnkDmQZPtfL6iADMbX18C97DEZ9AO5TLex3lZBpv3R1g0ozt_HaEdFzjOTIpm85kLEGE2pzq5L4ZZScno1n3dVrPUxtSDyrGow86luFdVnuHUsPcaNBU6SLPMrfNLSpGKaJG6BciGg3rGhW-qdjC9uwefQkyjnINjDAhN6BV-r_Lug2i_BQ6rtxYOVZfLCvAal7bLQtHfdLxEAsGQSDyzQMTb8PugS8gXtaQgQloQctYjHY_LWV7_29TKDB0jBXIV5iJt-q5sL_paRGieJ0zoIahdoLjI1A-QCl6Bt4tlOXLAeOHZwOv2POuuFQC6DxwEWsENo7cnZ8YcxZHKsmTsiNge1Ea6iOI8sXGcPMsU_bs0hVXBq2wcROoSwhl8PA3QoBx0itjB3eBcGtbxC4hgoPiBxbDid7CdetKshI--vz3z18L_PX-56NFDgRw3e7ecTJMRJxtFV0lN6p8oJvf_zU6xeHlGbozYIZHFIZCl1eD2ifB4L7G-oSp_XZloss8zeD1kBeEp58y2unOC1M-WNYP0y9sNYmaUitDkQGAG3cj74uKxgEEVGzrZt-lC9wSlT9pjgNDEmgQpl6UTEksEw-0BbvOtERmLQeseejwafHtRbKJCYU9I2SR4adwEAAoc6XX9eXb8Y1xq3fYlrDPA1xqTf15FgOwvpsTxa8O0ySXAIdtjxQhAsSKaRlzioev5gky-HYjhaCai1xd9b3wTGNnY1LKYE7tQcKVgtogcF4TgzCHxnrkZA3cdK92Ed6ZdnXdqQoWOZke2Thh8IUAso88ZygoFLgY60GLIF6NXADjoc1yDA53euLPoTXuDJxp3zblhpOtEIOUovJqPNgl0lQs4zwVJY-hFXD9VF6Z5erT4hiky6rxUljVjmzD-q7UFQRhSiJqX09JdKX-FoU5j5C1I1sBjZbUpqdgPgTYznsT1JiblS1Y9mxveWKJ9ig139Z7dHFN1v1ALo32HEkIqHmbternFHOMkRodqb0qGXtOTLoWjBIDoLCjV0pknX4C0_U2s3ALW2A_MY2SzrDJ0kEDHdWTDNR9yjF4i-OS5C-tZaOmYr3svCFLuk3lqSq7b2Jw89qunA9yXYFjaw4Nr-88celUMMx9eWhBd2LK7dSO2FrEe66eUUfNMF9eoRI0uvvq5Ro_nXP95_tJoTS72rqo-R79G4PV5ZH8Nt-8ALmCs0QFBzF2BE9CZwn-UhXGtoxsI89B4eyw94aXtYnBBv1pIwEtyswK-vT-C9r1OTSFUorAbi-OJBqEo_TEBZ4_Yq6y6TjyFs4Ilzuvo2YjEc2FphiFywMqpTFineS87p0FwWD58g13kvOhNYvtEXaUQUzUAj7aYnROIXsmlG_-orGlgCfrPD2u3PjZZjR09lGkIN6ZRnIVi1AOSLNFURyt8dQmlHwuz7UOyhvQKGRUlf6Ru_2ln1h9oXyFefYXfgNBnBuodCW_PW9aptYJGRDlRs4gFjlyIu78Z8exvsOmrJOrASF1L1qZRMCWmOvAxSFHJpIngzZcoMWCOxC8IXhPA9YamytlcomFqnNXVNPZaceccz88JGH5ESQKYEjO_OIFzxt_RJmJUsapMbTbqpu4hSTwz27EneXXYKfbYpPqTJK2wZcq2wV7y4_ygWb4-3-e2mr5A8bN-zsrQ-8s7JrY02BZcRnIGh8rLHvOmvryEB-M7lTLFUlfcIUA3xRpeTof5XDFq3mVdeVNhWL2Vog6AOUJmNGJo8DppoVFXwRvFF7ZUErABtZX5aIifUsv1EJ9vP4ExpIaBhvu5-bG8pbAIAjrFizIfK3zqUZM79aIYiCbpqTTciFB2ki5wOtK30mDGR-gdt4OHP-66qnfUSQwvGaWXem88cc2-S0xAMf4yt-6hL0-PYdIDZbN7fpvQMZFXDk9jN0FGKveEbIKMcr242YaElChpZ73xf9xCoqixIWCouKS7TfdJ4VIVvFQQogx7szDTzt_uC3AfYJB86GI5aPWXalYBIBkebnwR_IW4o7ptyy88iQqxWhkjuyCoqiv6tIaLNijxrqX-FPRE6WlSrR8SkUOgWKvqXU42bJXzBWn3E8UmOHYU3WqCfJI-8LlBCj-9QNTQIGBU4OpoB8aVI38NJK47Di5rAtUIdXvUsGlOD-kbydbSEg20GLYkinkJS2UgXFJ-NQ4tXiD3lNJAAEDP1T_s7XY4vuu2CkcTa9JCshSFqU1VJ0zuT0zg_VcnF98JnMFJlmix2kAuItE0kS2-NgizPFq_y7c7a3OFIy2INJ0EvsY4pg-pB93wUDQZZdI",

@@ -4,7 +4,8 @@
 // approval bundle the device seals for a pending one. Nonces and sealed keys are fresh on every
 // run, so the file is made once and kept; every build must read it.
 import 'fake-indexeddb/auto'
-import { b64u } from '../../app/lib/e2ee/bytes'
+import { b64u, hex } from '../../app/lib/e2ee/bytes'
+import { encodeRChatGroup } from '../../app/lib/e2ee/certs'
 import { engine, type EngineDeps } from '../../app/lib/e2ee/engine'
 import { kemPubOf } from '../../app/lib/e2ee/profile'
 import {
@@ -26,6 +27,7 @@ export const HMAC = 0x32
 export const SHARE = 0x33
 export const HISTORY_SEED = 41
 const GID = 'ab'.repeat(16)
+export const GROUP = 'cd'.repeat(16)
 
 const fill = (n: number, len = 32) => new Uint8Array(len).fill(n)
 
@@ -75,6 +77,28 @@ export const keptVectors = async (wasm: EngineDeps['wasm']) => {
   const made = await e.newIdentity('alice', 1_800_000_000)
   await e.keepIdentity(1)
   const ask = await e.ask()
+  // A group this device made and another device joined, merged at 200 as handshake 7.
+  const ext = hex(
+    encodeRChatGroup({
+      instance: 'chat.example.com',
+      audience: 1,
+      spaceId: 'ef'.repeat(16),
+      generation: 1,
+      compliance: false,
+      public: false,
+      complianceKey: '',
+    })
+  )
+  const group = await e.create(GROUP, ext, pub(3))
+  await e.keep(GROUP, 100, 0)
+  const other = engine(deps)
+  await other.start(`e2ee_vectors_${(scopes += 1)}`, true)
+  await other.newDevice('bob', false)
+  const join = await other.externalJoin(GROUP, group.groupInfo, group.tree)
+  await e.stage(GROUP, join.commit)
+  await e.noteSeen(GROUP, 0, 12)
+  await e.merge(GROUP, 200, 7)
+  await other.forget()
   const db = await openStore(scope)
   const { wrap } = await keysOf()
   await addExports(db, wrap, GID, [
