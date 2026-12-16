@@ -9,6 +9,7 @@ description = "Who may do what in a P2P server, decided from its signed events a
 [dependencies]
 indexmap = "2"
 rchat-content = { path = "../content" }
+rchat-crypto = { path = "../crypto" }
 rchat-p2p-proto = { path = "../p2p-proto" }
 rchat-perms = { path = "../perms" }
 rchat-place = { path = "../place" }

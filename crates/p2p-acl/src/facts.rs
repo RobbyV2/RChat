@@ -2,7 +2,7 @@
 //! are computed per key from that key's event list (keyed lazy views), never by a pass over the
 //! set.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -543,27 +543,7 @@ impl Facts for Whole {
     }
 }
 
-/// A recorded state: the admission state of an event, or the state of a whole set.
-pub trait Recorded {
-    /// The facts of this state over `ix`, the index its events are numbered in.
-    fn facts<'a>(&'a self, ix: &'a Ix) -> Rc<dyn Facts + 'a>;
-}
-
-pub type EvalResult = Rc<dyn Recorded>;
-
-/// A recorded state whose facts are known.
-pub struct Settled(pub Rc<FullFacts>);
-
-impl Recorded for Settled {
-    fn facts<'a>(&'a self, _ix: &'a Ix) -> Rc<dyn Facts + 'a> {
-        Rc::new(Whole(self.0.clone()))
-    }
-}
-
-/// The admission state of a genesis: the empty set.
-pub fn empty_result() -> EvalResult {
-    Rc::new(Settled(Rc::new(FullFacts::default())))
-}
+pub use crate::state::{EvalResult, empty_result};
 
 /// The admission state of event `x` of the index.
 pub fn local_facts(ix: &Ix, x: usize) -> Rc<dyn Facts + '_> {
@@ -872,8 +852,10 @@ pub trait Sets {
     }
 }
 
+/// What a view has worked out, by key. A recorded state keeps its views' memo, so reading its
+/// facts again reads what was worked out before.
 #[derive(Default)]
-struct Memo {
+pub struct Memo {
     ban: RefCell<FxMap<Id, bool>>,
     mem: RefCell<FxMap<Id, bool>>,
     role: RefCell<FxMap<Id, bool>>,
@@ -906,18 +888,17 @@ where
 pub struct View<'a, S: Sets> {
     pub ix: &'a Ix,
     pub s: S,
-    m: Memo,
-    pos_gen: Cell<u64>,
+    m: Rc<Memo>,
 }
 
 impl<'a, S: Sets> View<'a, S> {
     pub fn new(ix: &'a Ix, s: S) -> View<'a, S> {
-        View {
-            ix,
-            s,
-            m: Memo::default(),
-            pos_gen: Cell::new(0),
-        }
+        View::with_memo(ix, s, Rc::default())
+    }
+
+    /// A view that reads and adds to `m`, the memo of earlier views of the same sets.
+    pub fn with_memo(ix: &'a Ix, s: S, m: Rc<Memo>) -> View<'a, S> {
+        View { ix, s, m }
     }
 
     pub fn live(&self, x: usize) -> bool {
@@ -1248,7 +1229,6 @@ impl<'a, S: Sets> View<'a, S> {
     /// Forgets Pos(R) (a probe changed the position of its extra write).
     pub fn reset_pos(&self, r: &str) {
         self.m.pos.borrow_mut().remove(r);
-        self.pos_gen.set(self.pos_gen.get() + 1);
     }
     pub fn holds(&self, t: &str) -> Held {
         memo(&self.m.holds, t, || {

@@ -4,11 +4,19 @@
 
 pub use rchat_p2p_proto as proto;
 
+pub mod cache;
+pub mod equivocation;
+pub mod eval;
+pub mod eval_store;
 pub mod evidence;
 pub mod facts;
 pub mod js;
 pub mod limits;
+pub mod packed;
 pub mod profile;
 pub mod reach;
 pub mod rules;
+pub mod state;
+pub mod storage;
 pub mod switches;
+pub mod worlds;

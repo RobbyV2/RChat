@@ -10,7 +10,7 @@ use rustc_hash::FxBuildHasher;
 
 use crate::evidence::Evidence;
 use crate::js::{self, Fields, Id};
-use crate::limits::EvalLimits;
+use crate::limits::{AGREED, Agreed, EvalLimits};
 use crate::rules::{
     AclEv, Cls, Ctx, EVERYONE, INVITE, Rec, introduces, is_fixed_t, owners_of, perms_q, poster,
     rkey,
@@ -42,6 +42,14 @@ pub fn add_s(m: &mut Map<Id, Set<Id>>, k: &str, v: &str) {
 }
 
 pub const EMPTY: &[usize] = &[];
+
+/// An index's ids both ways, shared with the recorded states numbered over it, which read it when
+/// another index asks them by id.
+#[derive(Default)]
+pub struct Names {
+    pub ids: Vec<Id>,
+    pub at: Map<Id, usize>,
+}
 
 /// Events as chains, each in index order.
 pub type Runs = Rc<Vec<Vec<usize>>>;
@@ -104,6 +112,11 @@ pub struct Ix {
     pub ev: Vec<Rc<AclEv>>,
     pub rec: Vec<Rc<Rec>>,
     pub local: Option<EvalLimits>,
+    /// The limits the server agreed on.
+    pub lim: Agreed,
+    /// This index's identity: recorded states read by index only over the index they came from.
+    pub token: u64,
+    pub names: Rc<RefCell<Names>>,
     // Strict ancestors, by event: every index below word `anc_base[i]` is one, and the words
     // from there up to i are kept in `anc_words` from `anc_at[i]` (a window: what was concurrent
     // with i).
@@ -194,6 +207,13 @@ pub struct Ix {
     cov: RefCell<HashMap<Id, Vec<bool>>>,
     pos_ch: RefCell<HashMap<Id, WChains>>,
     run_m: RefCell<HashMap<Id, (usize, Runs)>>,
+    pool_ix: RefCell<Vec<Option<Rc<Vec<i64>>>>>,
+}
+
+impl Default for Agreed {
+    fn default() -> Agreed {
+        AGREED
+    }
 }
 
 fn grow_anc(words: &mut Vec<u32>, need: usize) {
@@ -206,8 +226,36 @@ impl Ix {
     pub fn new(cx: &dyn Ctx) -> Ix {
         Ix {
             local: cx.local().copied(),
+            lim: *cx.lim(),
+            token: crate::packed::token(),
             ..Ix::default()
         }
+    }
+
+    /// The indices of event `y`'s pool (-1 for an id not indexed), kept until headers change.
+    pub fn pool_ix(&self, y: usize) -> Rc<Vec<i64>> {
+        if let Some(Some(p)) = self.pool_ix.borrow().get(y) {
+            return p.clone();
+        }
+        let p: Rc<Vec<i64>> = Rc::new(
+            self.rec[y]
+                .pool
+                .iter()
+                .flatten()
+                .map(|id| self.at.get(id).map_or(-1, |&i| i as i64))
+                .collect(),
+        );
+        let mut all = self.pool_ix.borrow_mut();
+        if all.len() <= y {
+            all.resize(y + 1, None);
+        }
+        all[y] = Some(p.clone());
+        p
+    }
+
+    /// Forgets the pool indices (the headers changed).
+    pub fn reset_pool_ix(&self) {
+        self.pool_ix.borrow_mut().clear();
     }
 
     /// The device limits the evaluator runs under.
@@ -321,6 +369,11 @@ impl Ix {
         let idv = e.id.clone();
         self.ids.push(idv.clone());
         self.at.insert(idv.clone(), i);
+        {
+            let mut names = self.names.borrow_mut();
+            names.ids.push(idv.clone());
+            names.at.insert(idv.clone(), i);
+        }
         self.ev.push(e.clone());
         self.rec.push(r.clone());
         self.kids.push(Vec::new());

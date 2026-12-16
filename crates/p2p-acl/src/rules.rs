@@ -526,7 +526,8 @@ pub fn perms_q(f: &dyn FactsQ, p: &str) -> u32 {
 pub struct AuthCtx<'a> {
     pub fr: &'a dyn FactsQ,
     pub fo: &'a dyn FactsQ,
-    pub me: Rank,
+    /// The author's rank, read only when a rule asks for it.
+    pub me: &'a dyn Fn() -> Rank,
     pub rank_of: &'a dyn Fn(&str) -> Rank,
     pub rank_t: &'a dyn Fn(&str) -> Rank,
     /// The room's rules version, and the channels and overwrites of the state the author's
@@ -598,16 +599,17 @@ pub fn auth_core(e: &AclEv, x: &AuthCtx, rules: Option<i64>) -> bool {
         let (asked, asked_rest) = split(bits, rules);
         delta::check_bits_edit(mine, false, 0, asked).is_ok() && asked_rest & !mine_rest == 0
     };
-    let me = tiered(&x.me);
-    let outranks = |r: &Rank| hier::outranks(&me, &tiered(r));
+    let me_rank: std::cell::OnceCell<Rank> = std::cell::OnceCell::new();
+    let me = || tiered(me_rank.get_or_init(|| (x.me)()));
+    let outranks = |r: &Rank| hier::outranks(&me(), &tiered(r));
     let actor = || Actor {
-        rank: me,
+        rank: me(),
         bits: held().0,
     };
     let rank_t = |t: &str| (x.rank_t)(t);
     let rank_role = |r: &str| (x.rank_of)(r);
     let admin_actor = || Actor {
-        rank: me,
+        rank: me(),
         bits: held().0
             | match fr.admin(a).is_some_and(|f| f.adm) {
                 true => bit("ManageAdmins"),
@@ -678,7 +680,7 @@ pub fn auth_core(e: &AclEv, x: &AuthCtx, rules: Option<i64>) -> bool {
                     .eff_ban_k(some_str(c, "to"))
                     .iter()
                     .flat_map(|l| l.iter())
-                    .all(|kb| hier::may_unban(&me, &tiered(kb)))
+                    .all(|kb| hier::may_unban(&me(), &tiered(kb)))
         }
         "timeout" => {
             if !at_next(fr.rules()) {
@@ -886,10 +888,11 @@ pub fn auth_core(e: &AclEv, x: &AuthCtx, rules: Option<i64>) -> bool {
 pub fn simple_auth<R>(f: &dyn FactsQ, a: &str, then: impl FnOnce(&AuthCtx) -> R) -> R {
     let rank_of_r = |r: &str| rank_of(f, r);
     let rank_t = |t: &str| rank(f, t);
+    let me = || rank(f, a);
     let x = AuthCtx {
         fr: f,
         fo: f,
-        me: rank(f, a),
+        me: &me,
         rank_of: &rank_of_r,
         rank_t: &rank_t,
         rules: f.rules(),
