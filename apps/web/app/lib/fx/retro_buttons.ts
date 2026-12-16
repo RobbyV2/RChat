@@ -48,7 +48,8 @@ export interface RetroButton {
 }
 
 export interface ProfileFacts {
-  createdAt: number
+  // When the account was made; absent for a P2P contact, who has no account here.
+  createdAt?: number | null
   now: number
   // In a server's context: when this member joined.
   member?: { joinedAt: number }
@@ -86,18 +87,22 @@ const count = (n: number) => (n >= 10_000 ? `${Math.floor(n / 1000)}K` : n.toLoc
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
 export function profileRetroButtons(f: ProfileFacts, offsetMin: Offset = 0): RetroButton[] {
-  const out: RetroButton[] = [
-    {
-      id: 'since',
-      line1: 'SINCE',
-      line2: String(ymd(f.createdAt, offsetMin).y),
-      emblem: '🕰️',
-      bg: 4,
-      fg: 15,
-      style: 'split',
-    },
-  ]
-  const years = anniversary(f.createdAt, f.now, offsetMin)
+  const made = f.createdAt ?? null
+  const out: RetroButton[] =
+    made === null
+      ? []
+      : [
+          {
+            id: 'since',
+            line1: 'SINCE',
+            line2: String(ymd(made, offsetMin).y),
+            emblem: '🕰️',
+            bg: 4,
+            fg: 15,
+            style: 'split',
+          },
+        ]
+  const years = made === null ? 0 : anniversary(made, f.now, offsetMin)
   if (years > 0)
     out.push({
       id: 'cake',

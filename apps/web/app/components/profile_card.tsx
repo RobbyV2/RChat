@@ -90,6 +90,7 @@ import { Anchored, Dialog, Masked, useOwnServer } from './ui'
 import { useCopied } from '../lib/use_copied'
 import { dmPlaceholder } from '../lib/display_name'
 import { ProfileFriendButton } from './friends'
+import { ProfileWall } from './fx/profile_wall'
 import { TimeoutBadge, useMemberTimeout } from './timeout_dialog'
 import { WebhookProfile } from './webhooks'
 import { isKeyedAuthor } from '../lib/webhooks'
@@ -369,6 +370,7 @@ function CardBody({
     server_bio: profile?.server_bio,
   })
   const profiles = useStore(s => (server ? profilesShown(s, server) : false))
+  const friend = useStore(s => s.friends.list.some(f => f.user.username === username))
   const editsProfile = useStore(s => (server ? mayEditProfile(s, server) : false))
   const lockedUntil = profile?.member?.profile_locked_until
   const ownServer = useOwnServer(server)
@@ -791,6 +793,13 @@ function CardBody({
                     />
                   )}
                 </div>
+              )}
+              {!hook && (
+                <ProfileWall
+                  createdAt={!hidden && profile ? profile.created_at : null}
+                  joinedAt={!hidden && member ? (fetched?.joined_at ?? null) : null}
+                  friend={friend}
+                />
               )}
             </Stack>
           </Stack>

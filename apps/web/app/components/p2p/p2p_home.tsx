@@ -1,5 +1,6 @@
 'use client'
 
+import { ProfileWall } from '../fx/profile_wall'
 import { AutomationConsentDialog, AutomationDeviceDialog } from './automation_device'
 import { PersonalNote } from '../personal_note'
 import { PictureMenu } from '../picture_menu'
@@ -802,6 +803,7 @@ function ContactDialog({ ik }: { ik: string }) {
               </Button>
             ))}
         </Row>
+        <ProfileWall contact={c.state === 'mutual'} />
       </Stack>
     </Dialog>
   )

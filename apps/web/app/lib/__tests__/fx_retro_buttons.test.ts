@@ -43,6 +43,13 @@ describe('derived web buttons', () => {
       '1 YEAR'
     )
   })
+  test('a contact with no account here has no account buttons', () => {
+    expect(profileRetroButtons({ now: at(2026, 11, 9), contact: true }).map(b => b.id)).toEqual([
+      'contact',
+    ])
+    expect(profileRetroButtons({ createdAt: null, now: at(2026, 11, 9) })).toEqual([])
+  })
+
   test('29 February anniversaries show on 28 February in other years', () => {
     const leap = Date.UTC(2024, 1, 29, 12) / 1000
     expect(profileRetroButtons({ createdAt: leap, now: at(2025, 2, 28) }).map(b => b.id)).toContain(
