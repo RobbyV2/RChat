@@ -644,6 +644,29 @@ describe('stability (S1 to S3)', () => {
     expect(w.room.wanted()).toEqual([])
   })
 
+  test('a deletion of two authors’ messages is stable for each author on that author’s own witnesses', () => {
+    const { w, ch } = modWorld()
+    const y = w.ok('Y', 'msg', { body: 'y', ch })
+    const z = w.ok('Z', 'msg', { body: 'z', ch })
+    const r = w.ok('M', 'purge', { ch, ids: [z.id, y.id] })
+    const stable = () =>
+      Object.fromEntries(
+        w.room
+          .purgeable()
+          .causes.filter(c => c.id === r.id)
+          .flatMap(c => c.ids.map(id => [id, c.stable]))
+      )
+    expect(stable()).toEqual({ [y.id]: false, [z.id]: false })
+    // Y, W and S hold it: three witnesses for Z's message, two for Y's own.
+    for (const n of ['Y', 'W', 'S']) w.ok(n, 'mark', { ack: [r.id] })
+    expect(stable()).toEqual({ [y.id]: false, [z.id]: true })
+    // Y's message still lacks a witness, so the owner is asked for one.
+    expect(w.room.acks(w.who('O').a)).toEqual([r.id])
+    w.ok('O', 'mark', { ack: [r.id] })
+    expect(stable()).toEqual({ [y.id]: true, [z.id]: true })
+    expect(w.room.acks(w.who('Z').a)).toEqual([])
+  })
+
   test('no acknowledgement is asked for when fewer than 3 members besides the two authors could give it (3 events of 2 identities, each naming it once)', () => {
     const w = ServerWorld.create('O')
     const ch = w.channel('O')

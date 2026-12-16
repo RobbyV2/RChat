@@ -130,7 +130,9 @@ export function purgeable(cx: RoomCtx, only?: readonly string[]): Purgeable {
     const h = v.hidden(m)
     if (!h || h.why === 'unsealed') continue
     let c: Cause | undefined
+    let group = ''
     if (h.why === 'removed' || h.why === 'wipe') {
+      group = h.by
       const i = ix.at.get(h.by)!
       c = by.get(h.by) ?? {
         id: h.by,
@@ -140,10 +142,11 @@ export function purgeable(cx: RoomCtx, only?: readonly string[]): Purgeable {
       }
     } else if (h.why === 'redacted') {
       const r = v.byIdOf(h.by)!
-      c = by.get(h.by) ?? {
+      group = `${h.by}|${m.a}`
+      c = by.get(group) ?? {
         id: h.by,
         kind: 'redact',
-        stable: stable(`${h.by}|${m.a}`, () => v.stableRedaction(r, m)),
+        stable: stable(group, () => v.stableRedaction(r, m)),
         ids: [],
       }
     }
@@ -152,7 +155,7 @@ export function purgeable(cx: RoomCtx, only?: readonly string[]): Purgeable {
       continue
     }
     c.ids.push(m.id)
-    by.set(c.id, c)
+    by.set(group, c)
   }
   out.causes = [...by.values()]
   return out
@@ -253,13 +256,20 @@ export function acks(cx: RoomCtx, me: string): string[] {
       return h?.why === 'redacted' && h.by === r.id
     }
     const aimed = r.t === 'redact' && typeof r.c?.target === 'string' ? v.byIdOf(r.c.target) : null
-    const t = r.t === 'purge' ? v.purgedBy(r).find(hides) : hides(aimed ?? undefined) ? aimed : null
-    if (!t) continue
+    const targets = r.t === 'purge' ? v.purgedBy(r) : aimed ? [aimed] : []
     // S2 needs 3 acknowledging events of 2 identities, and each names it once: 3 members besides
-    // its two authors.
-    let others = 0
-    for (const P of F.mem) if (P !== r.a && P !== t.a) others += 1
-    if (others < 3 || v.redactionWitnessed(r, t)) continue
+    // its two authors. A purge is witnessed for each author it names apart.
+    const owed = new Map<string, boolean>()
+    const owes = (t: typeof r) => {
+      let x = owed.get(t.a)
+      if (x === undefined) {
+        let others = 0
+        for (const P of F.mem) if (P !== r.a && P !== t.a) others += 1
+        owed.set(t.a, (x = others >= 3 && !v.redactionWitnessed(r, t)))
+      }
+      return x
+    }
+    if (!targets.some(t => hides(t) && owes(t))) continue
     out.push(r.id)
     if (out.length >= cx.r.local.acl.acksPerPass) break
   }
