@@ -328,7 +328,7 @@ export function DmBlock({
                     <ChevronDown
                       size={14}
                       {...look('expand')}
-                      className={collapsed ? '-rotate-90' : undefined}
+                      className={collapsed ? 'vt-fold vt-shut -rotate-90' : 'vt-fold'}
                     />
                     <Covered what="channel" look="truncate">
                       {label}

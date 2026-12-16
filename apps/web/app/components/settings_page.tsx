@@ -551,6 +551,7 @@ export function SettingsPage({
                 <Stack
                   as="nav"
                   gap="lg"
+                  look="vt-desktop"
                   aria-label={title}
                   onKeyDown={e => {
                     if (

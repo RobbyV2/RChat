@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   FORCED_COLORS_BEVEL,
   VINTAGE_DARK,
@@ -8,7 +11,6 @@ import {
   fontFaceCss,
   pairsFor,
 } from '../fx/vintage_tokens'
-import frozenPairs from './fixtures/fx_color_pairs.json'
 import { themeColorTokens } from './helpers/theme_tokens'
 import fonts from './fixtures/fx_font_metrics.json'
 
@@ -44,38 +46,58 @@ describe('vintage tokens', () => {
   })
 })
 
-// Every same-element `text-*` and `bg-*` pair the components used when the list was frozen
-// (`fixtures/fx_color_pairs.json`, the scan of `components/**/*.tsx`) must reach 4.5:1 in both
-// vintage variants. Frozen because the style is not wired in yet, so a new pair in a component
-// must not fail this test. Pairs with an opacity modifier are left to the axe run of the browser
-// checks.
-const pairs = frozenPairs.pairs
-
-describe('class pairs the app used when the list was frozen', () => {
-  test('the list holds them', () => {
-    expect(pairs.length).toBe(30)
-    expect(new Set(pairs.map(p => `${p.fg} on ${p.bg}`)).size).toBe(30)
-    expect(
-      pairs.some(p => p.fg === '--color-outline' && p.bg === '--color-surface-container-high')
-    ).toBe(true)
-    for (const p of pairs) {
-      expect([p.fg, p.fg in VINTAGE_LIGHT]).toEqual([p.fg, true])
-      expect([p.bg, p.bg in VINTAGE_LIGHT]).toEqual([p.bg, true])
+// Every same-element `text-*` and `bg-*` pair the components use (the same variant prefix, a
+// token the style maps) reaches 4.5:1 in both vintage variants. Pairs with an opacity modifier
+// are left to the browser checks.
+const componentPairs = () => {
+  const app = fileURLToPath(new URL('../../', import.meta.url))
+  const files = (readdirSync(app, { recursive: true }) as string[]).filter(
+    f =>
+      /^(components|lib)\//.test(f) &&
+      /\.tsx?$/.test(f) &&
+      !f.includes('__tests__') &&
+      !f.includes('fx/')
+  )
+  const pairs = new Map<string, string>()
+  for (const f of files) {
+    const src = readFileSync(join(app, f), 'utf8')
+    for (const m of src.matchAll(/(["'`])((?:(?!\1)[^\n])*)\1/g)) {
+      const byVariant = new Map<string, { fg?: string; bg?: string }>()
+      for (const c of m[2].split(/\s+/)) {
+        const hit = /^((?:[a-z-]+:)*)(text|bg)-([a-z0-9-]+)$/.exec(c)
+        if (!hit) continue
+        const [, variant, kind, name] = hit
+        if (!(`--color-${name}` in VINTAGE_LIGHT)) continue
+        const v = byVariant.get(variant) ?? {}
+        v[kind === 'text' ? 'fg' : 'bg'] = `--color-${name}`
+        byVariant.set(variant, v)
+      }
+      for (const { fg, bg } of byVariant.values()) if (fg && bg) pairs.set(`${fg} on ${bg}`, f)
     }
+  }
+  return pairs
+}
+
+// The switch thumb's mark shows only once the switch is on, over `on-primary`.
+const NOT_TEXT = new Set(['--color-primary on --color-outline'])
+
+describe('class pairs the components use', () => {
+  const pairs = componentPairs()
+  test('the scan finds them', () => {
+    expect(pairs.size).toBeGreaterThanOrEqual(25)
+    expect(pairs.has('--color-outline on --color-surface-container-high')).toBe(true)
   })
   for (const [name, vintage] of [
     ['light', VINTAGE_LIGHT],
     ['dark', VINTAGE_DARK],
   ] as const)
-    test(`${name}: every text pair the components used is at least 4.5:1`, () => {
+    test(`${name}: every text pair is at least 4.5:1`, () => {
       const bad: string[] = []
-      for (const { fg, bg, file } of pairs) {
-        // Text needs 4.5:1. The vintage style is new, so it meets that even where the standard
-        // theme doesn't yet.
-        const want = 4.5
+      for (const [pair, file] of pairs) {
+        if (NOT_TEXT.has(pair)) continue
+        const [fg, bg] = pair.split(' on ')
         const got = contrast(vintage[fg], vintage[bg])
-        if (got + 0.005 < want)
-          bad.push(`${fg} on ${bg} (${file}): ${got.toFixed(2)} < ${want.toFixed(2)}`)
+        if (got + 0.005 < 4.5) bad.push(`${pair} (${file}): ${got.toFixed(2)}`)
       }
       expect(bad).toEqual([])
     })

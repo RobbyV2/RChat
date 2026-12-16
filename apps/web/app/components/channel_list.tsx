@@ -351,7 +351,7 @@ export function ChannelList({
                 <ChevronDown
                   size={14}
                   {...moves('expand')}
-                  className={`shrink-0 ${category.open ? '' : '-rotate-90'}`}
+                  className={`vt-fold shrink-0 ${category.open ? '' : 'vt-shut -rotate-90'}`}
                 />
                 <Covered what="channel" data-tip-text="" look="truncate">
                   <Masked text={category.name} own={state.ownPlace} />

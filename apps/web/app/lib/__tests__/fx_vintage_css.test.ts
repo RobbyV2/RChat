@@ -172,7 +172,11 @@ describe('scope', () => {
     const at = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/@[a-z-]+/g)].map(m => m[0])
     expect([...new Set(at)].sort()).toEqual(['@font-face', '@media'])
     const media = [...new Set(styled.map(r => r.media).filter(m => m !== null))].sort()
-    expect(media).toEqual(['(forced-colors: active)', '(prefers-contrast: more)'])
+    expect(media).toEqual([
+      '(forced-colors: active)',
+      '(hover: hover) and (pointer: fine)',
+      '(prefers-contrast: more)',
+    ])
   })
 })
 
@@ -186,7 +190,7 @@ describe('look, not layout', () => {
         .filter(([prop]) => SIZING.test(prop))
         .map(([prop, value]) => [r.selector, prop, value])
     )
-    expect(sized).toEqual([[`${ROOT} .vt-wide`, 'min-width', 'min(88px, 100%)']])
+    expect(sized).toEqual([[`${ROOT} .vt-wide > button`, 'min-width', 'min(88px, 100%)']])
   })
 
   test('the pattern knows the properties that move things', () => {

@@ -33,6 +33,7 @@
 
 /* Dark: the late-90s homepage at night. */
 :root[data-style='vintage'] {
+  --vt-burst: #ff6000;
   /* The page's text color as the root has it, for faces inside a title bar. */
   --vt-ink: var(--color-on-surface);
   --color-primary: #00ffff;
@@ -132,6 +133,7 @@
 
 /* Light: the 1995-98 desktop. */
 :root[data-style='vintage'][data-theme='light'] {
+  --vt-burst: #c00000;
   --color-primary: #000080;
   --color-on-primary: #ffffff;
   --color-primary-container: #000080;
@@ -167,7 +169,7 @@
   --color-scrim: #000000;
   --color-spoiler: #000000;
   --color-status-green: #006400;
-  --color-status-yellow: #806000;
+  --color-status-yellow: #705400;
   --color-status-red: #b00000;
   --color-danger: #b00000;
   --color-on-danger: #ffffff;
@@ -232,7 +234,7 @@
 }
 
 /* Text buttons in dialog footers and settings rows. */
-:root[data-style='vintage'] .vt-wide {
+:root[data-style='vintage'] .vt-wide > button {
   min-width: min(88px, 100%);
 }
 
@@ -342,27 +344,41 @@
 
 /* The unread divider's label. */
 :root[data-style='vintage'] .vt-new {
-  background: var(--color-error);
+  /* A static starburst behind the label: points from a conic gradient, nothing blinks. */
+  background: repeating-conic-gradient(var(--color-error) 0 15deg, var(--vt-burst) 15deg 30deg)
+    center / 100% 100%;
   color: var(--color-on-error);
   border-radius: 0;
 }
 
-:root[data-style='vintage'] :focus-visible {
-  outline-color: var(--vt-focus);
+/* Category folds are boxes with a plus or a minus, drawn in the chevron's own box. */
+:root[data-style='vintage'] .vt-fold {
+  stroke: transparent;
+  rotate: none;
+  background:
+    linear-gradient(currentColor, currentColor) top / 100% 1px no-repeat,
+    linear-gradient(currentColor, currentColor) bottom / 100% 1px no-repeat,
+    linear-gradient(currentColor, currentColor) left / 1px 100% no-repeat,
+    linear-gradient(currentColor, currentColor) right / 1px 100% no-repeat,
+    linear-gradient(currentColor, currentColor) center / 8px 1px no-repeat;
 }
 
-/* Scrollbars keep their width. */
-:root[data-style='vintage'] * {
-  scrollbar-color: var(--vt-face) var(--color-surface-container-low);
+:root[data-style='vintage'] .vt-fold.vt-shut {
+  background:
+    linear-gradient(currentColor, currentColor) top / 100% 1px no-repeat,
+    linear-gradient(currentColor, currentColor) bottom / 100% 1px no-repeat,
+    linear-gradient(currentColor, currentColor) left / 1px 100% no-repeat,
+    linear-gradient(currentColor, currentColor) right / 1px 100% no-repeat,
+    linear-gradient(currentColor, currentColor) center / 8px 1px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 1px 8px no-repeat;
 }
 
-:root[data-style='vintage'] ::-webkit-scrollbar-thumb {
-  background: var(--vt-face);
-  box-shadow: var(--vt-bevel-raised);
-}
-
-:root[data-style='vintage'] ::-webkit-scrollbar-track {
-  background: var(--color-surface-container-low);
+/* Scrollbars keep their width and take the colors only, where the app draws its own (a fine
+   pointer); touch screens keep the native ones. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-style='vintage'] * {
+    scrollbar-color: var(--vt-face) var(--color-surface-container-low);
+  }
 }
 
 /* Classic cursors: the arrow over the chrome, and the pointing hand wherever the app shows the

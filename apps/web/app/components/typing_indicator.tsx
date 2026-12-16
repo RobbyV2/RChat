@@ -153,7 +153,7 @@ export function ComposerStatus({ list = 'main' }: { list?: ComposerList }) {
       gap="sm"
       text="xs"
       ink="muted"
-      look="h-6 leading-4"
+      look="vt-status h-6 leading-4"
     >
       <Row as="span" gap="xs" place="min-w-0 flex-1" data-typing={parts.length ? '' : undefined}>
         {parts.length > 0 && (

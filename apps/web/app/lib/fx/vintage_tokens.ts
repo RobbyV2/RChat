@@ -41,7 +41,7 @@ export const VINTAGE_LIGHT: Tokens = {
   '--color-scrim': '#000000',
   '--color-spoiler': '#000000',
   '--color-status-green': '#006400',
-  '--color-status-yellow': '#806000',
+  '--color-status-yellow': '#705400',
   '--color-status-red': '#b00000',
   '--color-danger': '#b00000',
   '--color-on-danger': '#ffffff',
@@ -86,6 +86,7 @@ export const VINTAGE_LIGHT: Tokens = {
   '--vt-link': '#0000ee',
   '--vt-visited': '#551a8b',
   '--vt-focus': '#000000',
+  '--vt-burst': '#c00000',
   '--vt-marquee': '#000080',
 }
 
@@ -168,6 +169,7 @@ export const VINTAGE_DARK: Tokens = {
   '--vt-link': '#00ffff',
   '--vt-visited': '#ff66ff',
   '--vt-focus': '#ffff00',
+  '--vt-burst': '#ff6000',
   '--vt-marquee': '#ffff00',
 }
 

@@ -156,7 +156,7 @@ export function DialogActions({
   children: ReactNode
 }) {
   return (
-    <Row gap="sm" justify="end" wrap={wrap}>
+    <Row gap="sm" justify="end" wrap={wrap} look="vt-wide">
       <Button
         size={size}
         autoFocus={focus}
