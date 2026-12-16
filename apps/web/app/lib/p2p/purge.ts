@@ -125,6 +125,10 @@ export const purgeChunks = (ids: readonly string[], thread?: string): PurgeReq[]
   return out
 }
 
+// The newest purges of one sender in a room that keep their bodies when space runs out. An older
+// one goes like any body, and names nothing until it is fetched back.
+export const PURGE_KEPT = 500
+
 export const PURGE_PACE_TEXT = 'You are deleting too fast. Try again in a minute.'
 
 // Messages looked at for a count; past it the count is a lower bound.

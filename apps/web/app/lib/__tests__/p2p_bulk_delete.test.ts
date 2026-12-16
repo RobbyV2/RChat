@@ -8,6 +8,7 @@ import { CHANNEL_CONTENT, SEAL } from '../p2p/event_v2'
 import { keyId } from '../p2p/keys'
 import { LOCAL } from '../p2p/limits'
 import {
+  PURGE_KEPT,
   PURGE_PER_MIN,
   purgeBody,
   purgeChunks,
@@ -218,6 +219,14 @@ test('a purge keeps what it names when its signer’s oldest bodies go for space
   await purgeServer(a.store.db, room, oldest.ids, a.node.ik, 'evict')
   const again = await restart(hub, a, clock)
   expect(await bodies(again, room, ch)).not.toContain('c1')
+  // Only the sender's newest purges are spared, so they cannot hold the room's space for good.
+  const db = again.store.db
+  const row = (await db.get('events', purge))!
+  for (let i = 0; i < PURGE_KEPT; i++)
+    await db.put('events', { ...row, id: `later-${i}`, sortKey: `${row.sortKey}-${i}` })
+  const crowded = await oldestBodies(db, room, b.node.ik, 1e9, clock.now(), LOCAL.dag)
+  expect(crowded.ids).toContain(purge)
+  expect(crowded.ids.some(x => x.startsWith('later-'))).toBe(false)
 })
 
 test('a purge reaches a message its signer never held, and not one positioned after a later change', async () => {

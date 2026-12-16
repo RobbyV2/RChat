@@ -2,7 +2,7 @@ import { expired, expiresMs, shorten } from './disappear'
 import type { Admitted, Drops } from './acl_room'
 import type { Summary } from './acl/summary'
 import { LOCAL, type Local } from './limits'
-import { purgeNames, readPurge } from './purge'
+import { PURGE_KEPT, PURGE_WALK, purgeNames, readPurge } from './purge'
 import { headerContent } from './acl/storage'
 import { shareAdd, shareKey, shareLive, withinShare, type Share } from './shares'
 import {
@@ -1510,8 +1510,8 @@ export async function evictableBallots(
 // `oldestBodies`. One walk gives both those outside their grace (`ids`) and those fetched back
 // less than `backGraceMs` before `now` (`late`). `seen`: records walked, at most `walk`. `from`: where
 // the walk starts (the `from` an earlier walk returned: nothing before it has a body to give).
-// `undelivered`: our own, kept while no peer has them. A purge keeps its body: what it names is
-// read from it.
+// `undelivered`: our own, kept while no peer has them. The sender's newest purges keep their
+// bodies: what a purge names is read from it.
 export const oldestBodies = async (
   db: P2pDatabase,
   room: string,
@@ -1531,6 +1531,15 @@ export const oldestBodies = async (
   let last: string | undefined
   const tx = db.transaction(['events', 'outbox'])
   const outbox = tx.objectStore('outbox')
+  const kept = new Set<string>()
+  let purges = await tx
+    .objectStore('events')
+    .index('room_type_sort')
+    .openCursor(IDBKeyRange.bound([room, 'purge', ''], [room, 'purge', '\uffff']), 'prev')
+  for (let n = 0; purges && n < PURGE_WALK && kept.size < PURGE_KEPT; n++) {
+    if (purges.value.sender === ik) kept.add(purges.value.id)
+    purges = await purges.continue()
+  }
   let cursor = await tx
     .objectStore('events')
     .index('room_sender_sort')
@@ -1540,7 +1549,7 @@ export const oldestBodies = async (
     const r = cursor.value
     seen += 1
     last = r.sortKey
-    if (r.layer === 'c' && r.type !== 'purge' && !r.purged && !r.redacted) {
+    if (r.layer === 'c' && !kept.has(r.id) && !r.purged && !r.redacted) {
       first ??= r.sortKey
       const o = opts.undelivered ? await outbox.get(r.id) : undefined
       if (o && !o.deliveredTo.length) {
