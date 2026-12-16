@@ -1,7 +1,8 @@
-import { sha256Parts } from '../crypto/hash'
-import { b64u, utf8 } from './canonical'
+import { b64u, concat } from './canonical'
+import { core } from './core_load'
 
-// Block hashing for P2P attachments: a file is split into 1 MiB blocks,
+// Block hashing for P2P attachments (the P2P module makes the root): a file is split into 1 MiB
+// blocks,
 // `blocks[i] = SHA-256(block i)`, and the root is
 // `h = SHA-256("rchat-p2p-blob1\0" || size (u64, big endian) || blocks...)`. Used by the hash
 // worker and directly where there is no worker (tests).
@@ -12,28 +13,10 @@ export const BLOCK = 1024 * 1024
 
 export const blockCount = (size: number) => Math.ceil(size / BLOCK)
 
-const u64 = (n: number) => {
-  const out = new Uint8Array(8)
-  new DataView(out.buffer).setBigUint64(0, BigInt(n))
-  return out
-}
-
-export const blobRoot = (size: number, blocks: Uint8Array[]) => {
-  const h = sha256Parts()
-  h.update(utf8(TAG_BLOB))
-  h.update(u64(size))
-  for (const b of blocks) h.update(b)
-  return b64u(h.digest())
-}
+export const blobRoot = (size: number, blocks: Uint8Array[]) => blobRootOf(size, concat(...blocks))
 
 // The same over the block hashes laid end to end (32 bytes each).
-export const blobRootOf = (size: number, flat: Uint8Array) => {
-  const h = sha256Parts()
-  h.update(utf8(TAG_BLOB))
-  h.update(u64(size))
-  h.update(flat)
-  return b64u(h.digest())
-}
+export const blobRootOf = (size: number, flat: Uint8Array) => core().blobRootOf(size, flat)
 
 // The root of an empty file (`blobRoot(0, [])`): no blocks, size 0. The only zero-length root a
 // message may carry.

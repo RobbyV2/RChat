@@ -4,6 +4,7 @@
 mod events;
 mod proto;
 mod session;
+mod sync;
 
 use rchat_p2p::proto::limits::registry;
 use wasm_bindgen::prelude::*;

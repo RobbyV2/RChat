@@ -1,19 +1,11 @@
-import { sha512 } from '../crypto/hash'
-import { isRecord } from '../bytes'
-import { b64u, bytesOf, canonical, concat, fromB64u, parseCanonical, utf8 } from './canonical'
-import { isKeyId, keyBytes } from './keys'
+import { answer, core } from './core_load'
 import { LOCAL, type Local } from './limits'
-import { fingerprint, groupsOf } from '../safety_number'
+import { groupsOf } from '../safety_number'
 import { NONCE_LEN } from './acl/rules'
 
 // Safety numbers (Signal's construction): per identity, SHA-512 over the version, the key and a
 // fixed label, then the shared rounds; the pair's number is both halves sorted by key. Both
 // sides compute the same number.
-
-const VERSION = new Uint8Array([0, 0])
-const STABLE = utf8('rchat-p2p')
-
-const half = (ik: Uint8Array) => fingerprint(sha512(concat(VERSION, ik, STABLE)), ik)
 
 const cache = new Map<string, string>()
 
@@ -21,9 +13,7 @@ const cache = new Map<string, string>()
 const halfOf = (ik: string, max: number) => {
   const hit = cache.get(ik)
   if (hit) return hit
-  const key = keyBytes(ik)
-  if (!key) throw new Error('bad identity key')
-  const d = half(key)
+  const d = core().safetyHalf(ik)
   if (cache.size > max) cache.clear()
   cache.set(ik, d)
   return d
@@ -50,21 +40,15 @@ export interface VerifyPayload {
   n: string
 }
 
-export const verifyCode = (mine: string, theirs: string, nonce: Uint8Array) =>
-  VERIFY_PREFIX + b64u(utf8(canonical({ a: mine, b: theirs, n: b64u(nonce) })))
+export const verifyCode = (mine: string, theirs: string, nonce: Uint8Array) => {
+  const code = core().verifyCode(mine, theirs, nonce)
+  if (code === undefined) throw new Error('not canonical')
+  return code
+}
 
 export const parseVerifyCode = (text: string): VerifyPayload | null => {
-  const t = text.trim()
-  if (!t.startsWith(VERIFY_PREFIX) || t.length > 400) return null
-  try {
-    const v = parseCanonical(new TextDecoder().decode(fromB64u(t.slice(VERIFY_PREFIX.length))))
-    if (!isRecord(v) || Object.keys(v).length !== 3) return null
-    const { a, b, n } = v
-    if (!isKeyId(a) || !isKeyId(b) || bytesOf(n, NONCE_LEN) === null) return null
-    return { a, b, n: n as string }
-  } catch {
-    return null
-  }
+  const read = core().parseVerifyCode(text)
+  return read === undefined ? null : answer(read)
 }
 
 export type VerifyCheck = 'ok' | 'not_them' | 'not_me' | 'bad'

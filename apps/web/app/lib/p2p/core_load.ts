@@ -109,6 +109,50 @@ export interface SessionCore {
   free(): void
 }
 
+// A peer's filter of the event ids it holds, read in the module.
+export interface HaveFilterRead {
+  mayHave(id: string): boolean
+  free(): void
+}
+
+// A sorted set of event ids with their fingerprints, kept in the module.
+export interface IdSetCore {
+  ids(): string
+  size(): number
+  has(id: string): boolean
+  at(bound?: string): number
+  fp(a: number, b: number): string
+  split(lo: string, hi?: string): string
+  answer(ranges: string): string
+  follow(ranges: string): string
+  free(): void
+}
+
+// The asking side of a reconciliation, kept in the module.
+export interface ReconcilerCore {
+  next(): string | undefined
+  take(answer: string): void
+  learned(): string
+  free(): void
+}
+
+// Who is online in a room, kept in the module. Links are numbers.
+export interface PresenceCore {
+  seen(ik: string, at: number, hops: number): void
+  newer(ik: string, n: number): boolean
+  proven(ik: string, at: number, hops: number, n: number, dk: string, sig: string): boolean
+  online(now: number): string
+  prune(now: number): boolean
+  forget(link: number): void
+  frame(link: number, now: number, me: boolean, only?: string): string
+  signedFrame(link: number, now: number, mine?: string, only?: string): string
+  take(list: string, now: number, ok?: string): boolean
+  signedNews(entry: string, now: number): number | undefined
+  takeProven(entry: string, at: number): boolean
+  heard(): string
+  free(): void
+}
+
 export interface P2pModule {
   p2pVersion(): string
   limitFit(name: string, value: number): number | undefined
@@ -330,6 +374,22 @@ export interface P2pModule {
   messageFault(bytes: Uint8Array): string | undefined
   readCaps(x?: string): string | undefined
   pipeKey(key: Uint8Array, salt: Uint8Array): Bytes
+  blobRootOf(size: number, flat: Uint8Array): string
+  haveFilter(ids: string): string
+  HaveFilter: { read(raw: string): HaveFilterRead | undefined }
+  salted(salt: string, ik: string): number
+  weightOf(c: string): number
+  rankCandidates(list: string, salt: string): string
+  IdSet: new (ids: string) => IdSetCore
+  Reconciler: new (ids: string) => ReconcilerCore
+  parseRanges(x: string, max: number): string | undefined
+  Presence: new (me: string, ttl: number, max: number, step: number) => PresenceCore
+  inflateRaw(input: Uint8Array, max: number): Bytes
+  storeRaw(data: Uint8Array): Bytes
+  checkCard(x: string): string | undefined
+  decodeCard(text: string): string | undefined
+  verifyCode(mine: string, theirs: string, nonce: Uint8Array): string | undefined
+  parseVerifyCode(text: string): string | undefined
   FrameCipher: new (key: Uint8Array) => FrameCipher
   Reassembler: new (max?: number) => Reassembler
   HsInitiator: new (me: string, dialed: string, purpose: string, version: number) => HsInitiator

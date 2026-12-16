@@ -38,8 +38,6 @@
       "text": "rcp1.nY7dboIwGEBfZfmumRFwoL3TVTfL-NEpIstCaqnAWmCBimxm774YsxfYuT855wKMN6oF9HYB1nCqeApIty1jNLyha5AKQGBvzGioRHY2wuHJ73fxd0Txel9jS252-OloL2NxX2y_MncMGhRXJbfmZL3VCzrNDivRRjkRj0dnzGYknKSLxH_oJqtE-FWQXhVJD1wCAsy7gvE7HTRoiwwQeAE1HUuGqq8yt6qLdFm_GulL3M9xYDF_KsW8Mb0ziVRgOUSvmmOwLWcfu7ZzT_Y68mLhSGO1fxbEDxd0lCemUeIpaNAB0n_e_zVb0ZIDgpA39PaZ5HWrAAHLqRrwnpafkg_qJvvL_AI",
       "looks": true,
       "card": {
-        "v": 1,
-        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
             "created": 1762400000001,
@@ -50,8 +48,10 @@
             "v": 1
           }
         ],
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "name": "Vera",
-        "sig_host": "chat.example.org"
+        "sig_host": "chat.example.org",
+        "v": 1
       },
       "error": null
     },
@@ -60,8 +60,6 @@
       "text": "rcp1.AWgBl_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6MX0",
       "looks": true,
       "card": {
-        "v": 1,
-        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
             "created": 1762400000001,
@@ -72,8 +70,10 @@
             "v": 1
           }
         ],
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "name": "Vera",
-        "sig_host": "chat.example.org"
+        "sig_host": "chat.example.org",
+        "v": 1
       },
       "error": null
     },
@@ -82,8 +82,6 @@
       "text": "rcp1.rdBJj6JQAATgvzJ5Z-mwCcqNTRBEQGWdTAwCAs2mgPB4nfnvk073eJt0Mum6V1JfvYE47YYecD_fQNyl0ZAmgCNYhqTxjxALkJSAA-yJ8vGhzCbSxR8m9ELkR9IhaCWmOnmScmW3YYkVzpwZK7AAxXslZ2Tt4BBFxGcXu-z9XCvFq76KBc1dJ5uzuRzX9rk0Gyt5r1TRJa0AB6R0LOL0BwEWoC8ywIG9FVE6U7kDbDKjaYtk2x7JZBdCWbKY2OSrUu6o_aT5g8XoGtF0V8uphVevH40He_D3YalXpB2opWa6m4jOzxRZSzxYgBFwxO_FP9zkp9vLMFbONRyK1B4aq5seNlPg-F7YE0k5yYyBdu2piySdNr7FTT7dFnagbFt64ApzZOfmavAjv9dFSTTErR2JhwrBEMqpgMEQqR4xHWdCoBWJWLdeNaxjlHXI2le-fzepAL9h7PxKDEL2lZv6dPdEFll2aef-IGj4evnKr7B8gyEEfRaz2KsSUsot0wxpRX-Lm3q6bZ_W-8eR9CzhOE9qtRHVDTxRjdW0fN4klFotL3tHsVQ8YGkPu7hxL25Z9VE35MFaFrsCQZ5q9CvcyKd8t0RNMabil276012k5xpn6Tt9Ux3toW4TopDFu0PvrrHksK9s0CthCbWOl-JvcdNPd1ueFXx9b3ZDII9VM7UT6sdb7Ztrl0eGSqvmfcbNDT_XhIhmczrZOTN4JxrVq-CyY9pbpE-wnpHQ3Sc3UpEh-oJo_3X_-q-xTVSngANu2kUfO8952w-AA3EeDS8pjOpblb603fPePw",
       "looks": true,
       "card": {
-        "v": 1,
-        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
             "created": 1762400000001,
@@ -118,8 +116,10 @@
             "v": 1
           }
         ],
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "name": "Vera",
-        "sig_host": "chat.example.org"
+        "sig_host": "chat.example.org",
+        "v": 1
       },
       "error": null
     },
@@ -128,8 +128,6 @@
       "text": "  rcp1.AWgBl_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIiwidiI6MX0\n",
       "looks": true,
       "card": {
-        "v": 1,
-        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
             "created": 1762400000001,
@@ -140,8 +138,10 @@
             "v": 1
           }
         ],
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "name": "Vera",
-        "sig_host": "chat.example.org"
+        "sig_host": "chat.example.org",
+        "v": 1
       },
       "error": null
     },
@@ -150,8 +150,6 @@
       "text": "rcp1.AXUBiv57ImF2YXRhciI6IngiLCJjZXJ0cyI6W3siY3JlYXRlZCI6MTc2MjQwMDAwMDAwMSwiZGsiOiI3VDNYMHRrZ3cyVjB1T3hXWnpYYURSWW9ENmxUV0RHZjdJWmstaVV5Z004IiwiaWsiOiJoNkVKUlUxaWFBZ2JRa3NYaEprQ2ZLOGNCSlY5ZEZfTzV2OVFfa09uUGQ4IiwibGFiZWwiOiJEZXZpY2UgMSIsInNpZyI6Ik5QYTNLNmxWdHhuZ01ub2lkSW9TMmRMWnhFRFA2Y09BbGtFcjNOd0pYdFA2S0oxbnJmUFVtQmpXc3ZNdTdSWE5aa0tsMlFZSGtKT1ZGYTRoXzMybURBIiwidiI6MX1dLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJuYW1lIjoiVmVyYSIsInNpZ19ob3N0IjoiY2hhdC5leGFtcGxlLm9yZyIsInYiOjF9",
       "looks": true,
       "card": {
-        "v": 1,
-        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
             "created": 1762400000001,
@@ -162,8 +160,10 @@
             "v": 1
           }
         ],
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "name": "Vera",
-        "sig_host": "chat.example.org"
+        "sig_host": "chat.example.org",
+        "v": 1
       },
       "error": null
     },
@@ -207,8 +207,6 @@
       "text": "rcp1.AWQBm_57ImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsIm5hbWUiOiIiLCJzaWdfaG9zdCI6ImNoYXQuZXhhbXBsZS5vcmciLCJ2IjoxfQ",
       "looks": true,
       "card": {
-        "v": 1,
-        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
             "created": 1762400000001,
@@ -219,8 +217,10 @@
             "v": 1
           }
         ],
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "name": "",
-        "sig_host": "chat.example.org"
+        "sig_host": "chat.example.org",
+        "v": 1
       },
       "error": null
     },
@@ -322,8 +322,6 @@
         "sig_host": "chat.example.org"
       },
       "card": {
-        "v": 1,
-        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
             "created": 1762400000001,
@@ -334,8 +332,10 @@
             "v": 1
           }
         ],
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "name": "Vera",
-        "sig_host": "chat.example.org"
+        "sig_host": "chat.example.org",
+        "v": 1
       },
       "error": null
     },
@@ -359,8 +359,6 @@
         "avatar": "x"
       },
       "card": {
-        "v": 1,
-        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
             "created": 1762400000001,
@@ -371,8 +369,10 @@
             "v": 1
           }
         ],
+        "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "name": "Vera",
-        "sig_host": "chat.example.org"
+        "sig_host": "chat.example.org",
+        "v": 1
       },
       "error": null
     },

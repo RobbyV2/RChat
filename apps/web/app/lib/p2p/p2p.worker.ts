@@ -114,7 +114,10 @@ self.onmessage = (
     )
   else if ('kdf' in m) void runKdfJob(m, post)
   else
-    void cryptoReady(m.base === undefined ? undefined : cryptoModule(m.base)).then(
+    void Promise.all([
+      cryptoReady(m.base === undefined ? undefined : cryptoModule(m.base)),
+      coreReady(p2pModule(m.base ?? rulesBase())),
+    ]).then(
       () => hash(m),
       () => post({ id: m.id, err: "Couldn't read the file" })
     )

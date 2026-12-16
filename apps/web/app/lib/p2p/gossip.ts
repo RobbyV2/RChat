@@ -1,5 +1,6 @@
 import { isKeyId, signTagged, verifyTagged } from './keys'
 import { bytesOf } from './canonical'
+import { answer, core } from './core_load'
 import { readCaps, type Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import type { Clock, Session } from './session'
@@ -108,36 +109,18 @@ export interface Candidate {
 
 // Every hour of uptime seen raises a member's weight by one, up to this.
 export const UP_WEIGHT_MAX = 4
-const HOUR = 60 * 60_000
 const UPS_KEPT = 4096
 
 // FNV-1a over a string, as a number in [0, 1): a stable shuffle within one sampling period.
-export const salted = (salt: string, ik: string) => {
-  let h = 0x811c9dc5
-  const s = salt + ik
-  for (let i = 0; i < s.length; i += 1) {
-    h ^= s.charCodeAt(i)
-    h = Math.imul(h, 0x01000193)
-  }
-  return (h >>> 0) / 4294967296
-}
+export const salted = (salt: string, ik: string) => core().salted(salt, ik)
 
 // A weighted random order (Efraimidis-Spirakis): each member draws salted^(1/weight), highest
 // first. Shared rooms, moderation, a live session and uptime raise the weight (members who stay
-// up make the links that last); nobody is always first.
-export const weightOf = (c: Candidate) =>
-  1 +
-  c.shared +
-  (c.moderator ? 1 : 0) +
-  (c.live ? 2 : 0) +
-  Math.min(UP_WEIGHT_MAX, (c.up ?? 0) / HOUR)
+// up make the links that last); nobody is always first. The P2P module ranks them.
+export const weightOf = (c: Candidate) => core().weightOf(JSON.stringify(c))
 
-export const rankCandidates = (list: Candidate[], salt: string) => {
-  const key = new Map(list.map(c => [c.ik, Math.pow(salted(salt, c.ik), 1 / weightOf(c))]))
-  return [...list].sort(
-    (a, b) => (key.get(b.ik) as number) - (key.get(a.ik) as number) || (a.ik < b.ik ? -1 : 1)
-  )
-}
+export const rankCandidates = (list: Candidate[], salt: string) =>
+  answer<number[]>(core().rankCandidates(JSON.stringify(list), salt)).map(at => list[at])
 
 export interface GossipDeps {
   clock: Clock
