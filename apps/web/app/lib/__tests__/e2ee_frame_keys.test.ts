@@ -22,7 +22,8 @@ import {
   type CallEpochs,
   type CallMls,
 } from '../e2ee/frame_keys'
-import { openStore, readExports, wipe, localKeys } from '../e2ee/storage'
+import { openStore, wipe, localKeys } from '../e2ee/storage'
+import { readExports } from './helpers/e2ee_layout'
 import { E2EE_MODULE, type E2eeWasm } from '../e2ee/wasm'
 import { openFrame, parseFrame, sealFrame } from '../sfu/e2ee'
 import type { FrameKeys, FrameSource, SenderKeys } from '../sfu/keys'

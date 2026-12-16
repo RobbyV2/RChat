@@ -7,14 +7,8 @@ import { isRefused } from '../crypto/suite'
 import { b64u, unb64u } from '../e2ee/bytes'
 import { engine } from '../e2ee/engine'
 import { KEY_SUITE, signaturePubOf } from '../e2ee/profile'
-import {
-  openStore,
-  readExports,
-  readGroup,
-  readWindows,
-  wipe,
-  type LocalKeys,
-} from '../e2ee/storage'
+import { openStore, wipe, type LocalKeys } from '../e2ee/storage'
+import { readExports, readGroup, readWindows } from './helpers/e2ee_layout'
 import { e2eeWasm } from './helpers/e2ee'
 
 const read = (file: string) => readFileSync(assetPath(file), 'utf8')

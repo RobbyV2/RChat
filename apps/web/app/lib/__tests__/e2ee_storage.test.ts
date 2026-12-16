@@ -4,19 +4,16 @@ import { hmac } from '@noble/hashes/hmac.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { b64u, cat, lp } from '../e2ee/bytes'
 import { engine, type EngineDeps } from '../e2ee/engine'
+import { openStore, sharedLocalKey, wipe, type E2eeDb } from '../e2ee/storage'
 import {
-  openStore,
   readDevice,
   readGroup,
   readTrust,
-  sharedLocalKey,
-  wipe,
   writeMerge,
   writeTrust,
-  type E2eeDb,
   type EpochExport,
   type GroupRecord,
-} from '../e2ee/storage'
+} from './helpers/e2ee_layout'
 import { SIG_LEN } from '../e2ee/profile'
 import { e2eeWasm } from './helpers/e2ee'
 

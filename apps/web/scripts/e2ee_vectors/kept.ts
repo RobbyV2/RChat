@@ -8,17 +8,15 @@ import { b64u, hex } from '../../app/lib/e2ee/bytes'
 import { encodeRChatGroup } from '../../app/lib/e2ee/certs'
 import { engine, type EngineDeps } from '../../app/lib/e2ee/engine'
 import { kemPubOf } from '../../app/lib/e2ee/profile'
+import { openStore, wipe, type LocalKeys } from '../../app/lib/e2ee/storage'
 import {
   addExports,
-  openStore,
   sealBackup,
-  wipe,
   writeBackup,
   writeMarks,
   writeTrust,
   writeUploaded,
-  type LocalKeys,
-} from '../../app/lib/e2ee/storage'
+} from '../../app/lib/__tests__/helpers/e2ee_layout'
 import { observe, verify, type TrustRecord } from '../../app/lib/e2ee/trust'
 import { pub, seed } from './device'
 

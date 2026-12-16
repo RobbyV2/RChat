@@ -24,15 +24,8 @@ import {
 } from '../e2ee/devices'
 import { engine, type EngineDeps } from '../e2ee/engine'
 import type { Mls } from '../e2ee/mls_client'
-import {
-  addExports,
-  localKeys,
-  openStore,
-  readExports,
-  sealDevice,
-  wipe,
-  writeDevice,
-} from '../e2ee/storage'
+import { localKeys, openStore, wipe } from '../e2ee/storage'
+import { addExports, readExports, sealDevice, writeDevice } from './helpers/e2ee_layout'
 import { E2EE_MODULE, type E2eeWasm } from '../e2ee/wasm'
 import { alarms, E2EE_EMPTY } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
