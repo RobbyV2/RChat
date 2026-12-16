@@ -627,6 +627,19 @@ fn reauth_with_codes_two_kinds() {
     assert!(reauth_ok(false, Purpose::TotpOn, &[Pwd], None));
     assert!(!reauth_ok(false, Purpose::TotpOn, &[Totp], None));
     assert!(!reauth_ok(true, Purpose::TotpOn, &[Pwd], None));
+    assert!(reauth_ok(
+        true,
+        Purpose::Ordinary,
+        &[RecoveryCode, Totp],
+        None
+    ));
+    assert!(!reauth_ok(
+        true,
+        Purpose::Ordinary,
+        &[Phrase, RecoveryCode],
+        None
+    ));
+    assert!(!reauth_ok(true, Purpose::Ordinary, &[Pwd], None));
     assert!(!reauth_ok(
         true,
         Purpose::SetPhrase,

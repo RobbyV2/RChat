@@ -437,6 +437,15 @@ impl ApiError {
     }
 
     /// 400: the request value `field` is wrong.
+    /// `invalid` with another status than 400 (401 for a wrong or just-used code).
+    pub fn invalid_at(status: StatusCode, error: impl Into<String>, field: &str) -> ApiError {
+        let reason = Reason {
+            field: Some(field.to_string()),
+            ..Reason::of(ReasonKind::Invalid)
+        };
+        ApiError::because(status, error, reason)
+    }
+
     pub fn invalid(error: impl Into<String>, field: &str) -> ApiError {
         let reason = Reason {
             field: Some(field.to_string()),

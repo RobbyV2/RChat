@@ -645,16 +645,26 @@ impl Route {
                 )
             }
             Route::NewCodes => {
-                exec(
-                    &w.state.db,
-                    &format!("UPDATE users SET totp_at = 1 WHERE username = '{who}'"),
-                )
-                .await;
+                let session = w.session(&who, n).await;
+                let uid = session.0.user.uid;
+                let pepper = crate::db::pepper(&w.state.db).await.expect("pepper");
+                let key = rchat_identity::codes::recovery_key(&pepper, uid, "abcdefghjk");
+                for sql in [
+                    format!("UPDATE users SET totp_at = 1 WHERE username = '{who}'"),
+                    format!("DELETE FROM recovery_codes WHERE uid = {uid}"),
+                    format!(
+                        "INSERT INTO recovery_codes(uid, key, created_at) VALUES({uid}, '{key}', 1)"
+                    ),
+                ] {
+                    exec(&w.state.db, &sql).await;
+                }
+                let mut session = session;
+                session.0.user.totp_at = Some(1);
                 answer(
                     crate::api::two_factor::recovery_codes(
                         state(),
-                        w.session(&who, n).await,
-                        body(json!({ "reauth": { "password": "pw" } })),
+                        session,
+                        body(json!({ "reauth": { "password": "pw", "recovery_code": "abcde-fghjk" } })),
                     )
                     .await,
                 )

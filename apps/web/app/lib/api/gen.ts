@@ -3005,10 +3005,12 @@ export type QuietHours = {
 }
 
 export interface ReAuthBody {
+  code?: string | null
   fresh_session?: boolean | null
   idp?: IdpCode | null
   password?: string | null
   phrase?: PhraseProof | null
+  recovery_code?: string | null
   words?: string[] | null
 }
 
@@ -6300,7 +6302,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PushKinds: ref((): Schema<PushKinds> => obj({ calls: opt(bool), dms: opt(bool), friend_requests: opt(bool), mentions: opt(bool), p2p_wakes: opt(bool), replies: opt(bool) }) as Schema<PushKinds>),
   PutListing: ref((): Schema<PutListing> => obj({ about: opt(str()), by: opt(str()), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), sig: str(), ts: int() }) as Schema<PutListing>),
   QuietHours: ref((): Schema<QuietHours> => obj({ end: int(), start: int(), zone: str() }) as Schema<QuietHours>),
-  ReAuthBody: ref((): Schema<ReAuthBody> => obj({ fresh_session: opt(nullable(bool)), idp: opt(nullable(ref(() => decode.IdpCode))), password: opt(nullable(str())), phrase: opt(nullable(ref(() => decode.PhraseProof))), words: opt(nullable(arr(str()))) }) as Schema<ReAuthBody>),
+  ReAuthBody: ref((): Schema<ReAuthBody> => obj({ code: opt(nullable(str())), fresh_session: opt(nullable(bool)), idp: opt(nullable(ref(() => decode.IdpCode))), password: opt(nullable(str())), phrase: opt(nullable(ref(() => decode.PhraseProof))), recovery_code: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<ReAuthBody>),
   Reaction: ref((): Schema<Reaction> => obj({ count: int(), emoji: str(), first_at: int(), me: bool }) as Schema<Reaction>),
   ReadBatchReq: ref((): Schema<ReadBatchReq> => obj({ scopes: arr(str()) }) as Schema<ReadBatchReq>),
   ReadReq: ref((): Schema<ReadReq> => obj({ last_read: int(), pings_until: opt(nullable(int())), scope: str() }) as Schema<ReadReq>),

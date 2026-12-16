@@ -202,7 +202,9 @@ pub struct Secret {
 pub struct PasswordChange {
     /// The account's current password or words.
     current: Option<Secret>,
-    /// Fresh provider code or signed backup phrase when setting the first password.
+    /// Fresh provider code or signed backup phrase when setting the first password. With
+    /// authenticator codes on, the second proof after `current`: `code`, `recovery_code`, or a
+    /// `phrase` proof with purpose `password_change`.
     reauth: Option<ReAuthBody>,
     /// The new password or words. Either kind is allowed, regardless of the current one.
     new: Secret,
@@ -1191,6 +1193,22 @@ async fn change_password_at(
         }
         if user.temp.is_some() && new_secret == secret {
             return Err(ApiError::invalid(SAME_AS_TEMPORARY, "new"));
+        }
+        if user.totp_at.is_some() {
+            let second = reauth
+                .ok_or_else(|| {
+                    ApiError::invalid_at(StatusCode::UNAUTHORIZED, reauth::CODE_NEEDED, "code")
+                })?
+                .after_password()?;
+            let (actor, created_at) = super::session_for_token(state, &token)
+                .await?
+                .ok_or_else(super::unauthorized)?;
+            let session = Session {
+                user: actor,
+                created_at,
+                token: token.clone(),
+            };
+            reauth::check_after_password(state, &session, second, t).await?;
         }
     } else {
         if current.is_some() {

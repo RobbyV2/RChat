@@ -586,6 +586,8 @@ pub enum Purpose {
     LinkIdp,
     SetPassword,
     PasswordChange,
+    /// Any other confirmed change.
+    Ordinary,
 }
 
 pub const NEVER_ONE_SIGN_IN: [Purpose; 4] = [

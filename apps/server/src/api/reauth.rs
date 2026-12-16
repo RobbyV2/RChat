@@ -6,8 +6,11 @@ use rand::Rng;
 use serde::Deserialize;
 use utoipa::ToSchema;
 
+use rchat_identity::signin::{self, Proof, USED_TEXT, amr_of, reauth_ok};
+
 use crate::api::access::Login;
 use crate::api::auth::{note_change_failure, session_key, throttle_change, verify_password};
+use crate::api::two_factor::{AccountCode, Checked, check_code};
 use crate::api::{ApiError, bearer_token, session_for_token, unauthorized};
 use crate::db::{Db, User};
 use crate::state::AppState;
@@ -22,6 +25,13 @@ const PHRASE_TAG: &[u8] = b"rchat-recovery1";
 
 pub(super) const ONE_WAY: &str =
     "Confirm with exactly one of password, words, phrase, fresh_session or idp";
+/// Two proofs of one kind, or a pair the change does not take.
+pub(crate) const SAME_KIND: &str = "Use your authenticator app or your password with this";
+/// A single proof from an account with authenticator codes.
+pub(crate) const CODE_NEEDED: &str = "Enter the code from your authenticator app";
+/// A code or recovery code from an account without authenticator codes.
+pub(crate) const CODES_OFF: &str = "Authenticator codes are off";
+pub(crate) const WRONG_CODE: &str = "Wrong code";
 
 /// A signed-in request: the account, the request's bearer token and when that session was
 /// created.
@@ -63,9 +73,58 @@ impl FromRequestParts<AppState> for AuthedSession {
 /// account's words joined by single spaces.
 pub enum ReAuth {
     Password(crate::secret::Secret),
-    Phrase { nonce: String, sig: String },
+    Phrase {
+        nonce: String,
+        sig: String,
+    },
     FreshSession,
-    FreshIdp { provider: String, code: String },
+    FreshIdp {
+        provider: String,
+        code: String,
+    },
+    /// Two proofs, for an account with authenticator codes.
+    Two(Box<Two>),
+}
+
+/// Two proofs of different kinds.
+pub struct Two {
+    first: Given,
+    second: Given,
+}
+
+/// One proof given with another.
+pub enum Given {
+    Password(crate::secret::Secret),
+    Phrase { nonce: String, sig: String },
+    Idp { provider: String, code: String },
+    Code(String),
+    RecoveryCode(String),
+}
+
+impl Given {
+    fn proof(&self) -> Proof {
+        match self {
+            Given::Password(_) => Proof::Pwd,
+            Given::Phrase { nonce: _, sig: _ } => Proof::Phrase,
+            Given::Idp {
+                provider: _,
+                code: _,
+            } => Proof::Sso,
+            Given::Code(_) => Proof::Totp,
+            Given::RecoveryCode(_) => Proof::RecoveryCode,
+        }
+    }
+
+    /// The proof a single confirmation checks, or the code this is.
+    fn single(self) -> Result<ReAuth, AccountCode> {
+        match self {
+            Given::Password(secret) => Ok(ReAuth::Password(secret)),
+            Given::Phrase { nonce, sig } => Ok(ReAuth::Phrase { nonce, sig }),
+            Given::Idp { provider, code } => Ok(ReAuth::FreshIdp { provider, code }),
+            Given::Code(code) => Err(AccountCode::Totp(code)),
+            Given::RecoveryCode(code) => Err(AccountCode::Recovery(code)),
+        }
+    }
 }
 
 /// A backup phrase signature over a recovery challenge.
@@ -103,6 +162,42 @@ pub struct ReAuthBody {
     fresh_session: Option<bool>,
     /// A single-use code from a fresh sign-in with the linked provider.
     idp: Option<IdpCode>,
+    /// The code the authenticator app shows now. With authenticator codes on, every change takes
+    /// two kinds of proof: give it with one of the fields above, or with `recovery_code`.
+    code: Option<String>,
+    /// One unused recovery code, as the second kind of proof.
+    recovery_code: Option<String>,
+}
+
+impl ReAuthBody {
+    /// The one proof this body gives after the password: a code, a recovery code or a phrase.
+    pub(crate) fn after_password(self) -> Result<Given, ApiError> {
+        let ReAuthBody {
+            password,
+            words,
+            phrase,
+            fresh_session,
+            idp,
+            code,
+            recovery_code,
+        } = self;
+        match (
+            password,
+            words,
+            phrase,
+            fresh_session.unwrap_or(false),
+            idp,
+            code,
+            recovery_code,
+        ) {
+            (None, None, None, false, None, Some(code), None) => Ok(Given::Code(code)),
+            (None, None, None, false, None, None, Some(code)) => Ok(Given::RecoveryCode(code)),
+            (None, None, Some(PhraseProof { nonce, sig }), false, None, None, None) => {
+                Ok(Given::Phrase { nonce, sig })
+            }
+            _ => Err(ApiError::invalid(SAME_KIND, "code")),
+        }
+    }
 }
 
 impl TryFrom<ReAuthBody> for ReAuth {
@@ -115,10 +210,12 @@ impl TryFrom<ReAuthBody> for ReAuth {
             phrase,
             fresh_session,
             idp,
+            code,
+            recovery_code,
         } = body;
-        match (password, words, phrase, fresh_session.unwrap_or(false), idp) {
-            (Some(password), None, None, false, None) => Ok(ReAuth::Password(password)),
-            (None, Some(words), None, false, None) => Ok(ReAuth::Password(
+        let typed = match (password, words) {
+            (Some(password), None) => Some(Given::Password(password)),
+            (None, Some(words)) => Some(Given::Password(
                 words
                     .iter()
                     .map(|w| w.to_lowercase())
@@ -126,12 +223,32 @@ impl TryFrom<ReAuthBody> for ReAuth {
                     .join(" ")
                     .into(),
             )),
-            (None, None, Some(PhraseProof { nonce, sig }), false, None) => {
-                Ok(ReAuth::Phrase { nonce, sig })
-            }
-            (None, None, None, true, None) => Ok(ReAuth::FreshSession),
-            (None, None, None, false, Some(IdpCode { provider, code })) => {
-                Ok(ReAuth::FreshIdp { provider, code })
+            (None, None) => None,
+            (Some(_), Some(_)) => return Err(ApiError::invalid(ONE_WAY, "reauth")),
+        };
+        let given: Vec<Given> = [
+            typed,
+            phrase.map(|PhraseProof { nonce, sig }| Given::Phrase { nonce, sig }),
+            idp.map(|IdpCode { provider, code }| Given::Idp { provider, code }),
+            code.map(Given::Code),
+            recovery_code.map(Given::RecoveryCode),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let mut given = given.into_iter();
+        match (
+            fresh_session.unwrap_or(false),
+            given.next(),
+            given.next(),
+            given.next(),
+        ) {
+            (true, None, None, None) => Ok(ReAuth::FreshSession),
+            (false, Some(one), None, None) => one
+                .single()
+                .map_err(|_| ApiError::invalid(SAME_KIND, "code")),
+            (false, Some(first), Some(second), None) => {
+                Ok(ReAuth::Two(Box::new(Two { first, second })))
             }
             _ => Err(ApiError::invalid(ONE_WAY, "reauth")),
         }
@@ -201,6 +318,8 @@ pub enum Purpose {
     TotpOff,
     /// Replacing the recovery codes.
     NewRecoveryCodes,
+    /// Changing the password, after the current one.
+    PasswordChange,
 }
 
 impl Purpose {
@@ -227,6 +346,7 @@ impl Purpose {
             Purpose::TotpOn => "totp_on",
             Purpose::TotpOff => "totp_off",
             Purpose::NewRecoveryCodes => "recovery_codes",
+            Purpose::PasswordChange => "password_change",
         }
     }
 
@@ -241,7 +361,8 @@ impl Purpose {
             | Purpose::DeleteE2eeBackup
             | Purpose::TotpOn
             | Purpose::TotpOff
-            | Purpose::NewRecoveryCodes => "",
+            | Purpose::NewRecoveryCodes
+            | Purpose::PasswordChange => "",
             Purpose::SignOutSessions { target } => target,
             Purpose::LinkIdp { provider } | Purpose::UnlinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
@@ -272,7 +393,8 @@ impl Purpose {
             | Purpose::SetE2eeBackup { .. }
             | Purpose::TotpOn
             | Purpose::TotpOff
-            | Purpose::NewRecoveryCodes => false,
+            | Purpose::NewRecoveryCodes
+            | Purpose::PasswordChange => false,
             Purpose::RevokeDevice { .. }
             | Purpose::RotateE2eeIdentity { .. }
             | Purpose::DeleteE2eeBackup => true,
@@ -301,7 +423,36 @@ impl Purpose {
             | Purpose::DeleteE2eeBackup
             | Purpose::TotpOn
             | Purpose::TotpOff
-            | Purpose::NewRecoveryCodes => false,
+            | Purpose::NewRecoveryCodes
+            | Purpose::PasswordChange => false,
+        }
+    }
+
+    /// The purpose as the shared sign-in rules know it.
+    fn identity(&self) -> signin::Purpose {
+        match self {
+            Purpose::SetPhrase { .. } => signin::Purpose::SetPhrase,
+            Purpose::RemovePhrase => signin::Purpose::RemovePhrase,
+            Purpose::LinkIdp { .. } => signin::Purpose::LinkIdp,
+            Purpose::SetPassword => signin::Purpose::SetPassword,
+            Purpose::TotpOn => signin::Purpose::TotpOn,
+            Purpose::TotpOff => signin::Purpose::TotpOff,
+            Purpose::NewRecoveryCodes => signin::Purpose::NewRecoveryCodes,
+            Purpose::PasswordChange => signin::Purpose::PasswordChange,
+            Purpose::UnlinkIdp { .. }
+            | Purpose::P2pData { .. }
+            | Purpose::StaffView { .. }
+            | Purpose::DeleteAccount
+            | Purpose::SignOutSessions { .. }
+            | Purpose::SealData { .. }
+            | Purpose::SealSetting { .. }
+            | Purpose::KeysSaved
+            | Purpose::RotateKeys
+            | Purpose::ApproveDevice { .. }
+            | Purpose::RevokeDevice { .. }
+            | Purpose::RotateE2eeIdentity { .. }
+            | Purpose::SetE2eeBackup { .. }
+            | Purpose::DeleteE2eeBackup => signin::Purpose::Ordinary,
         }
     }
 }
@@ -335,6 +486,141 @@ pub(crate) async fn check_at(
     purpose: Purpose,
     t: i64,
 ) -> Result<(), ApiError> {
+    match reauth {
+        ReAuth::Two(two) => check_two(state, session, *two, purpose, t).await,
+        single if session.user.totp_at.is_some() => {
+            drop(single);
+            Err(ApiError::invalid_at(
+                axum::http::StatusCode::UNAUTHORIZED,
+                CODE_NEEDED,
+                "code",
+            ))
+        }
+        single => check_single(state, session, single, purpose, t).await,
+    }
+}
+
+/// Two proofs: each checked, and together of two kinds the change takes. The session then
+/// counts as freshly signed in with both.
+async fn check_two(
+    state: &AppState,
+    session: &Session,
+    two: Two,
+    purpose: Purpose,
+    t: i64,
+) -> Result<(), ApiError> {
+    if session.user.totp_at.is_none() {
+        return Err(ApiError::invalid(CODES_OFF, "code"));
+    }
+    let Two { first, second } = two;
+    let proofs = [first.proof(), second.proof()];
+    if !reauth_ok(true, purpose.identity(), &proofs, None)
+        || (purpose.phrase_only() && !proofs.contains(&Proof::Phrase))
+    {
+        return Err(ApiError::invalid(SAME_KIND, "code"));
+    }
+    let mut codes = Vec::new();
+    let mut paced = false;
+    for given in [first, second] {
+        match given.single() {
+            Ok(single) => {
+                paced |= matches!(single, ReAuth::Password(_) | ReAuth::Phrase { .. });
+                check_single(state, session, single, purpose.clone(), t).await?;
+            }
+            Err(code) => codes.push(code),
+        }
+    }
+    let pace = session_key(&session.token);
+    if !paced {
+        throttle_change(&state.db, &pace, t).await?;
+    }
+    for code in codes {
+        codes_checked(state, session, &pace, code, t).await?;
+    }
+    fresh_sign_in(state, session, &proofs, t).await
+}
+
+/// After the right current password: the second proof of a password change.
+pub(crate) async fn check_after_password(
+    state: &AppState,
+    session: &Session,
+    second: Given,
+    t: i64,
+) -> Result<(), ApiError> {
+    let proofs = [Proof::Pwd, second.proof()];
+    if !reauth_ok(true, signin::Purpose::PasswordChange, &proofs, None) {
+        return Err(ApiError::invalid(SAME_KIND, "code"));
+    }
+    let pace = session_key(&session.token);
+    match second.single() {
+        Ok(phrase) => {
+            check_single_paced(state, session, phrase, Purpose::PasswordChange, t, true).await?
+        }
+        Err(code) => codes_checked(state, session, &pace, code, t).await?,
+    }
+    fresh_sign_in(state, session, &proofs, t).await
+}
+
+async fn codes_checked(
+    state: &AppState,
+    session: &Session,
+    pace: &str,
+    code: AccountCode,
+    t: i64,
+) -> Result<(), ApiError> {
+    match check_code(state, session.user.uid, &code, t).await? {
+        Checked::Accepted => Ok(()),
+        Checked::Used => Err(ApiError::invalid_at(
+            axum::http::StatusCode::UNAUTHORIZED,
+            USED_TEXT,
+            "code",
+        )),
+        Checked::Wrong => {
+            note_change_failure(&state.db, pace).await?;
+            Err(ApiError::invalid_at(
+                axum::http::StatusCode::UNAUTHORIZED,
+                WRONG_CODE,
+                "code",
+            ))
+        }
+    }
+}
+
+/// Marks the session as signed in again with `proofs` at `t`.
+async fn fresh_sign_in(
+    state: &AppState,
+    session: &Session,
+    proofs: &[Proof],
+    t: i64,
+) -> Result<(), ApiError> {
+    sqlx::query("UPDATE tokens SET auth_time = $1, amr = $2 WHERE token = $3")
+        .bind(t)
+        .bind(amr_of(proofs, None).join(","))
+        .bind(crate::db::secret_key(&session.token))
+        .execute(&state.db)
+        .await?;
+    Ok(())
+}
+
+async fn check_single(
+    state: &AppState,
+    session: &Session,
+    reauth: ReAuth,
+    purpose: Purpose,
+    t: i64,
+) -> Result<(), ApiError> {
+    check_single_paced(state, session, reauth, purpose, t, false).await
+}
+
+/// `check_single`; `paced` when the caller already took this session's pace for the request.
+async fn check_single_paced(
+    state: &AppState,
+    session: &Session,
+    reauth: ReAuth,
+    purpose: Purpose,
+    t: i64,
+    paced: bool,
+) -> Result<(), ApiError> {
     let Session {
         user,
         token,
@@ -346,6 +632,7 @@ pub(crate) async fn check_at(
         return Err(refused(Login::ConfirmWithProviderOrPhrase));
     }
     let known_to_others = match reauth {
+        ReAuth::Two(_) => return Err(ApiError::invalid(ONE_WAY, "reauth")),
         ReAuth::Password(_) | ReAuth::FreshSession => user.temp.is_some(),
         ReAuth::Phrase { nonce: _, sig: _ }
         | ReAuth::FreshIdp {
@@ -358,13 +645,17 @@ pub(crate) async fn check_at(
     }
     if purpose.phrase_only() && !matches!(reauth, ReAuth::Phrase { nonce: _, sig: _ }) {
         let pace = session_key(token);
-        throttle_change(&state.db, &pace, t).await?;
+        if !paced {
+            throttle_change(&state.db, &pace, t).await?;
+        }
         return counted(state, &pace, Login::WrongPhrase).await;
     }
     match reauth {
         ReAuth::Password(secret) => {
             let pace = session_key(token);
-            throttle_change(&state.db, &pace, t).await?;
+            if !paced {
+                throttle_change(&state.db, &pace, t).await?;
+            }
             let secret = secret.into_inner();
             let secret = match user.password_kind.as_str() {
                 "words" => secret
@@ -381,7 +672,9 @@ pub(crate) async fn check_at(
         }
         ReAuth::Phrase { nonce, sig } => {
             let pace = session_key(token);
-            throttle_change(&state.db, &pace, t).await?;
+            if !paced {
+                throttle_change(&state.db, &pace, t).await?;
+            }
             let fresh = take_nonce(&state.db, &user.username, &nonce, t).await?;
             let signed = user.recovery_pub.as_deref().is_some_and(|key| {
                 phrase_sig_ok(
@@ -405,6 +698,7 @@ pub(crate) async fn check_at(
         ReAuth::FreshIdp { provider, code } => {
             crate::sso::flow::verify_fresh(state, session, &provider, &code).await
         }
+        ReAuth::Two(_) => Err(ApiError::invalid(ONE_WAY, "reauth")),
     }
 }
 
@@ -885,8 +1179,8 @@ mod tests {
             json!({}),
             json!({"password": "pw", "words": ["a"]}),
             json!({"password": "pw", "fresh_session": true}),
-            json!({"phrase": {"nonce": "n", "sig": "s"}, "idp": {"provider": "p", "code": "c"}}),
             json!({"fresh_session": false}),
+            json!({"password": "pw", "phrase": {"nonce": "n", "sig": "s"}, "code": "123456"}),
         ] {
             match body(value.clone()) {
                 Err(ApiError(code, msg, _)) => assert_eq!((code, msg), one, "{value}"),
@@ -896,6 +1190,23 @@ mod tests {
         assert!(
             matches!(body(json!({"words": ["A", "b"]})), Ok(ReAuth::Password(p)) if p.expose() == "a b")
         );
+        assert!(matches!(
+            body(
+                json!({"phrase": {"nonce": "n", "sig": "s"}, "idp": {"provider": "p", "code": "c"}})
+            ),
+            Ok(ReAuth::Two(_))
+        ));
+        for code in [
+            json!({"code": "123456"}),
+            json!({"recovery_code": "abcde-fghjk"}),
+        ] {
+            match body(code.clone()) {
+                Err(ApiError(code, msg, _)) => {
+                    assert_eq!((code, msg.as_str()), (StatusCode::BAD_REQUEST, SAME_KIND))
+                }
+                Ok(_) => panic!("{code} was taken alone"),
+            }
+        }
         assert!(matches!(
             body(json!({"password": "Pw", "fresh_session": false})),
             Ok(ReAuth::Password(p)) if p.expose() == "Pw"

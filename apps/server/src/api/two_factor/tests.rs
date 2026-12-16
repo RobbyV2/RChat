@@ -211,14 +211,24 @@ async fn codes_go_on_with_a_confirmed_key_and_its_first_code() {
         let RecoveryCodes {
             recovery_codes: fresh,
             two_factor,
-        } = new_codes_at(&state, &alice, password(PASSWORD), T + 9)
-            .await
-            .unwrap_or_else(|e| panic!("new codes: {}", e.error()));
+        } = new_codes_at(
+            &state,
+            &alice,
+            proofs(json!({"password": PASSWORD, "code": code_at(&started.key, T + 33)})),
+            T + 33,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("new codes: {}", e.error()));
         assert_eq!(two_factor.recovery_codes_left, 10);
         assert!(fresh.iter().all(|c| !recovery_codes.contains(c)));
-        let off = off_at(&state, &alice, password(PASSWORD), T + 12)
-            .await
-            .unwrap_or_else(|e| panic!("off: {}", e.error()));
+        let off = off_at(
+            &state,
+            &alice,
+            proofs(json!({"password": PASSWORD, "code": code_at(&started.key, T + 63)})),
+            T + 63,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("off: {}", e.error()));
         assert_eq!(
             off,
             TwoFactorStatus {
@@ -237,7 +247,7 @@ async fn codes_go_on_with_a_confirmed_key_and_its_first_code() {
         let alice = reload(db, &alice).await;
         assert_eq!(alice.user.totp_at, None);
         assert_eq!(
-            says(off_at(&state, &alice, password(PASSWORD), T + 15).await),
+            says(off_at(&state, &alice, password(PASSWORD), T + 66).await),
             (StatusCode::BAD_REQUEST, ALREADY_OFF.to_string())
         );
         temp.done(state).await;
@@ -447,4 +457,268 @@ async fn a_database_a_newer_release_made_ready_refuses_this_build() {
         panic!("a newer release's database opened");
     };
     assert!(refused.to_string().contains("two-factor"), "{refused}");
+}
+
+/// Codes on for `s` at `t`: the key and the recovery codes.
+async fn codes_on(state: &AppState, s: &Session, t: i64) -> (String, Vec<String>) {
+    let started = begin_at(state, s, password(PASSWORD), t)
+        .await
+        .unwrap_or_else(|e| panic!("begin: {}", e.error()));
+    let RecoveryCodes { recovery_codes, .. } = confirm_at(
+        state,
+        s,
+        confirm_req(&started.enrolment, &code_at(&started.key, t), Some(false)),
+        t,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("confirm: {}", e.error()));
+    (started.key, recovery_codes)
+}
+
+fn proofs(value: serde_json::Value) -> ReAuthBody {
+    serde_json::from_value(value).expect("reauth")
+}
+
+#[tokio::test]
+async fn with_codes_on_every_change_takes_two_kinds_of_proof() {
+    for (state, temp) in each_db("totp_step_up").await {
+        let state = state.with_clock(Clock::fixed(T));
+        let db = &state.db;
+        every_copy_ready(db).await;
+        let alice = account(db, "alice").await;
+        assert_eq!(
+            says(
+                new_codes_at(
+                    &state,
+                    &alice,
+                    proofs(json!({"password": PASSWORD, "code": "123456"})),
+                    T
+                )
+                .await
+            ),
+            (StatusCode::BAD_REQUEST, ALREADY_OFF.to_string())
+        );
+        let (key, recovery) = codes_on(&state, &alice, T).await;
+        let alice = reload(db, &alice).await;
+        let mut t = T + 30;
+        let one = says(off_at(&state, &alice, password(PASSWORD), t).await);
+        assert_eq!(
+            one,
+            (
+                StatusCode::UNAUTHORIZED,
+                crate::api::reauth::CODE_NEEDED.to_string()
+            )
+        );
+        t += 30;
+        assert_eq!(
+            says(
+                off_at(
+                    &state,
+                    &alice,
+                    proofs(
+                        json!({"recovery_code": recovery[0], "phrase": {"nonce": "n", "sig": "s"}})
+                    ),
+                    t
+                )
+                .await
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                crate::api::reauth::SAME_KIND.to_string()
+            ),
+            "the phrase and a recovery code are one kind twice"
+        );
+        assert_eq!(
+            says(
+                off_at(
+                    &state,
+                    &alice,
+                    proofs(json!({"password": PASSWORD, "words": ["a"]})),
+                    t
+                )
+                .await
+            )
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        let wrong = code_at(&key, t + 30 * 40);
+        assert_eq!(
+            says(
+                off_at(
+                    &state,
+                    &alice,
+                    proofs(json!({"password": PASSWORD, "code": wrong})),
+                    t
+                )
+                .await
+            ),
+            (
+                StatusCode::UNAUTHORIZED,
+                crate::api::reauth::WRONG_CODE.to_string()
+            )
+        );
+        assert_eq!(
+            count(db, "SELECT failures FROM change_attempts").await,
+            1,
+            "a wrong code counts toward the session's wrong tries"
+        );
+        t += 30;
+        assert_eq!(
+            says(
+                off_at(
+                    &state,
+                    &alice,
+                    proofs(json!({"password": "not it", "code": code_at(&key, t)})),
+                    t
+                )
+                .await
+            )
+            .0,
+            StatusCode::UNAUTHORIZED,
+            "a wrong password with a right code"
+        );
+        t += 30;
+        let RecoveryCodes {
+            recovery_codes: fresh,
+            two_factor,
+        } = new_codes_at(
+            &state,
+            &alice,
+            proofs(json!({"password": PASSWORD, "code": code_at(&key, t)})),
+            t,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("new codes: {}", e.error()));
+        assert_eq!(two_factor.recovery_codes_left, 10);
+        let (amr, auth_time): (String, i64) =
+            sqlx::query_as("SELECT amr, auth_time FROM tokens WHERE token = $1")
+                .bind(secret_key(&alice.token))
+                .fetch_one(db)
+                .await
+                .expect("session");
+        assert_eq!((amr.as_str(), auth_time), ("mfa,otp,pwd", t));
+        t += 3;
+        assert_eq!(
+            says(
+                new_codes_at(
+                    &state,
+                    &alice,
+                    proofs(json!({"password": PASSWORD, "code": code_at(&key, t)})),
+                    t
+                )
+                .await
+            ),
+            (
+                StatusCode::UNAUTHORIZED,
+                rchat_identity::signin::USED_TEXT.to_string()
+            ),
+            "a code works once"
+        );
+        t += 30;
+        assert_eq!(
+            says(
+                off_at(
+                    &state,
+                    &alice,
+                    proofs(json!({"recovery_code": recovery[1], "code": code_at(&key, t)})),
+                    t
+                )
+                .await
+            )
+            .0,
+            StatusCode::UNAUTHORIZED,
+            "the old set no longer works"
+        );
+        t += 30;
+        off_at(
+            &state,
+            &alice,
+            proofs(json!({"recovery_code": fresh[1].to_uppercase().replace('-', " "), "code": code_at(&key, t)})),
+            t,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("off: {}", e.error()));
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn a_password_change_with_codes_on_takes_a_code_after_the_password() {
+    let (state, path) = temp_state("totp_password_change").await;
+    let state = state.with_clock(Clock::fixed(T));
+    let db = &state.db;
+    let alice = account(db, "alice").await;
+    let (key, recovery) = codes_on(&state, &alice, T).await;
+    let alice = reload(db, &alice).await;
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::AUTHORIZATION,
+        format!("Bearer {}", alice.token).parse().expect("header"),
+    );
+    let change = |reauth: serde_json::Value| {
+        let mut body = json!({"current": {"password": PASSWORD}, "new": {"password": "another long password"}});
+        if !reauth.is_null() {
+            body["reauth"] = reauth;
+        }
+        axum::Json(serde_json::from_value(body).expect("change"))
+    };
+    state.clock.set(T + 30);
+    let answer = crate::api::auth::change_password(
+        State(state.clone()),
+        crate::api::Authed(alice.user.clone()),
+        headers.clone(),
+        change(serde_json::Value::Null),
+    )
+    .await;
+    assert_eq!(
+        says(answer),
+        (
+            StatusCode::UNAUTHORIZED,
+            crate::api::reauth::CODE_NEEDED.to_string()
+        )
+    );
+    state.clock.set(T + 60);
+    let answer = crate::api::auth::change_password(
+        State(state.clone()),
+        crate::api::Authed(alice.user.clone()),
+        headers.clone(),
+        change(json!({"password": PASSWORD})),
+    )
+    .await;
+    assert_eq!(says(answer).0, StatusCode::BAD_REQUEST);
+    sqlx::query("UPDATE users SET recovery_pub = $1 WHERE username = 'alice'")
+        .bind(crate::api::test_util::PHRASE_KEY)
+        .execute(db)
+        .await
+        .expect("phrase");
+    let alice = reload(db, &alice).await;
+    state.clock.set(T + 90);
+    let nonce = crate::api::reauth::issue_nonce(db, "alice", T + 90)
+        .await
+        .expect("nonce");
+    let sig = crate::api::test_util::phrase_sign("password_change", "alice", &nonce, "");
+    let _changed = crate::api::auth::change_password(
+        State(state.clone()),
+        crate::api::Authed(alice.user.clone()),
+        headers.clone(),
+        change(json!({"phrase": {"nonce": nonce, "sig": sig}})),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("change with the phrase after the password: {}", e.error()));
+    let alice = reload(db, &alice).await;
+    let change = |reauth: serde_json::Value| {
+        let body = json!({"current": {"password": "another long password"}, "new": {"password": PASSWORD}, "reauth": reauth});
+        axum::Json(serde_json::from_value(body).expect("change"))
+    };
+    state.clock.set(T + 120);
+    let _changed = crate::api::auth::change_password(
+        State(state.clone()),
+        crate::api::Authed(alice.user.clone()),
+        headers.clone(),
+        change(json!({"recovery_code": recovery[0]})),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("change: {}", e.error()));
+    let _ = key;
+    crate::api::test_util::done(state, path).await;
 }

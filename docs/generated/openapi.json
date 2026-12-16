@@ -55924,7 +55924,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ReAuthBody",
-                "description": "Fresh provider code or signed backup phrase when setting the first password."
+                "description": "Fresh provider code or signed backup phrase when setting the first password. With\nauthenticator codes on, the second proof after `current`: `code`, `recovery_code`, or a\n`phrase` proof with purpose `password_change`."
               },
               {
                 "type": "null"
@@ -57860,6 +57860,13 @@
         "type": "object",
         "description": "How you confirm a sensitive change. Give exactly one field.",
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code the authenticator app shows now. With authenticator codes on, every change takes\ntwo kinds of proof: give it with one of the fields above, or with `recovery_code`."
+          },
           "fresh_session": {
             "type": [
               "boolean",
@@ -57895,6 +57902,13 @@
                 "type": "null"
               }
             ]
+          },
+          "recovery_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One unused recovery code, as the second kind of proof."
           },
           "words": {
             "type": [

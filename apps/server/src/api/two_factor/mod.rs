@@ -21,7 +21,7 @@ use crate::api::rare::{self, Rare};
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check_at};
 use crate::api::{ApiError, ApiErrorBody, Settings, instance_audit, unauthorized};
 use crate::crypt::secrets::Sealer;
-use crate::crypt::secrets::account::Slot;
+use crate::crypt::secrets::account::{Slot, key_id};
 use crate::db::{self, accounts, secret_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -38,6 +38,7 @@ const ALREADY_OFF: &str = "Authenticator codes are off";
 const NO_MATCH: &str = "That code didn't match";
 const CHECK_CLOCK: &str = "That code didn't match. Check the time on your phone.";
 const NOT_A_CODE: &str = "That is not a code";
+const NOT_A_RECOVERY_CODE: &str = "That is not a recovery code";
 
 /// The account's authenticator codes.
 #[derive(Serialize, Debug, PartialEq, Eq, ToSchema)]
@@ -427,6 +428,110 @@ pub(crate) async fn new_codes_at(
         recovery_codes,
         two_factor,
     })
+}
+
+/// The key of an authenticator, opened. A key this copy can't open is `unavailable`.
+pub(crate) async fn authenticator_key(
+    state: &AppState,
+    conn: &mut sqlx::AnyConnection,
+    uid: i64,
+) -> Result<Option<(i64, i64, totp::Secret)>, ApiError> {
+    let row: Option<(i64, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, last_step, secret_sealed FROM account_factors WHERE uid = $1 AND kind = 'totp' AND secret_sealed IS NOT NULL",
+    )
+    .bind(uid)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((id, last_step, record)) = row else {
+        return Ok(None);
+    };
+    let ring = db::ring(&state.db);
+    let plain = Slot::Authenticator { uid, id }
+        .open(&ring, conn, record.clone())
+        .await
+        .map_err(|e| {
+            tracing::warn!(
+                "an authenticator sealed under the key {:?} does not open here: {e}",
+                key_id(&record)
+            );
+            pending::missing_key()
+        })?;
+    let secret = totp::Secret::from_base32(&plain).ok_or_else(pending::missing_key)?;
+    Ok(Some((id, last_step, secret)))
+}
+
+/// A code an account gives as a proof.
+pub(crate) enum AccountCode {
+    /// From the authenticator app.
+    Totp(String),
+    /// One of the recovery codes.
+    Recovery(String),
+}
+
+/// What a code proved.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Checked {
+    Accepted,
+    /// A right authenticator code whose time step was already used.
+    Used,
+    Wrong,
+}
+
+/// Checks `code` for the account `uid` at `t` and uses it up when right. Text that is no code
+/// at all is a 400 and uses nothing.
+pub(crate) async fn check_code(
+    state: &AppState,
+    uid: i64,
+    code: &AccountCode,
+    t: i64,
+) -> Result<Checked, ApiError> {
+    match code {
+        AccountCode::Totp(input) => {
+            if totp::clean_code(input).is_none() {
+                return Err(ApiError::invalid(NOT_A_CODE, "code"));
+            }
+            let mut conn = state.db.acquire().await?;
+            let Some((id, last_step, secret)) = authenticator_key(state, &mut conn, uid).await?
+            else {
+                return Ok(Checked::Wrong);
+            };
+            match totp::verify(secret.bytes(), input, t, last_step, false) {
+                totp::Verdict::Ok { step } => {
+                    let used = sqlx::query("UPDATE account_factors SET last_step = $1, last_used_at = $2 WHERE id = $3 AND last_step < $1")
+                        .bind(step)
+                        .bind(t)
+                        .bind(id)
+                        .execute(&mut *conn)
+                        .await?
+                        .rows_affected();
+                    Ok(match used {
+                        1 => Checked::Accepted,
+                        _ => Checked::Used,
+                    })
+                }
+                totp::Verdict::Used => Ok(Checked::Used),
+                totp::Verdict::Wrong | totp::Verdict::Clock => Ok(Checked::Wrong),
+                totp::Verdict::Malformed => Err(ApiError::invalid(NOT_A_CODE, "code")),
+            }
+        }
+        AccountCode::Recovery(input) => {
+            let Some(clean) = codes::clean_recovery(input) else {
+                return Err(ApiError::invalid(NOT_A_RECOVERY_CODE, "recovery_code"));
+            };
+            let pepper = Zeroizing::new(db::pepper(&state.db).await?);
+            let used = sqlx::query("UPDATE recovery_codes SET used_at = $1 WHERE uid = $2 AND key = $3 AND used_at IS NULL")
+                .bind(t)
+                .bind(uid)
+                .bind(codes::recovery_key(&pepper, uid, &clean))
+                .execute(&state.db)
+                .await?
+                .rows_affected();
+            Ok(match used {
+                1 => Checked::Accepted,
+                _ => Checked::Wrong,
+            })
+        }
+    }
 }
 
 /// Get your authenticator codes
