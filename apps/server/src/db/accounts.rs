@@ -560,8 +560,8 @@ pub(crate) async fn add_challenge(
 
 /// Uses up the recovery challenge `nonce` of `username` while it stands at `t`. The number of
 /// rows removed.
-pub(crate) async fn take_challenge(
-    db: &Db,
+pub(crate) async fn take_challenge<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
     nonce: &str,
     username: &str,
     t: i64,

@@ -6509,6 +6509,99 @@
         ]
       }
     },
+    "/api/v1/auth/second_factor": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Finish signing in with a second proof",
+        "description": "Finishes a sign-in that answered 401 with `second_factor`: give exactly one of `code` (from\nthe authenticator app), `recovery_code`, or `phrase` (only after the password, when the step\nlists it). A right proof answers like `POST /api/v1/auth/login` with a new session. Five wrong\nproofs end the step. Wrong codes also count per account: 10 an hour and 20 a UTC day from one\nnetwork, 30 a day in all; past a cap codes are refused (423) until it ends, and the backup\nphrase still works. Strict and general rate-limit buckets.",
+        "operationId": "finish",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; a new session token and the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Sign-in expired. Try again` (an unknown, used, ended or foreign step, or another username; reason field `pending`), `That is not a code`, `Use your authenticator app or your password with this` (a recovery code after the backup phrase), or not exactly one proof; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`Wrong code`, `Wrong backup phrase`, or `That code was just used. Wait for the next one.`, with `second_factor` (the step, its `tries_left`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`Too many wrong codes. Try again later` (reason `rate`, control `second_factor`, `retry_after`), with `second_factor` listing only `phrase` when it still works",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A missing key (control `ACCOUNT_SECRETS_KEY`), or the database is unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/words/{username}": {
       "get": {
         "tags": [
@@ -51000,6 +51093,17 @@
               "null"
             ],
             "description": "For a message a server rule blocked (`blocked`), the rule's own message, as the server's\nmanagers wrote it."
+          },
+          "second_factor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SecondFactorStep",
+                "description": "For a sign-in that waits for a second proof: the step to finish it with."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -59165,6 +59269,13 @@
           "username"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an account with authenticator codes: the code the app shows now, or a recovery code,\nto sign in in one step."
+          },
           "password": {
             "type": [
               "string",
@@ -68121,6 +68232,82 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "SecondFactorReq": {
+        "type": "object",
+        "description": "The second proof of a sign-in.",
+        "required": [
+          "username",
+          "pending"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code the authenticator app shows now."
+          },
+          "pending": {
+            "type": "string",
+            "description": "The handle from the 401 answer's `second_factor.pending`."
+          },
+          "phrase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhraseProof",
+                "description": "A backup phrase signature with purpose `second_factor` and as context the lowercase hex\nSHA-256 of `pending`, over a challenge from `POST /api/v1/auth/recovery/challenge`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recovery_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One unused recovery code."
+          },
+          "username": {
+            "type": "string",
+            "description": "The username the sign-in named."
+          }
+        }
+      },
+      "SecondFactorStep": {
+        "type": "object",
+        "description": "A sign-in whose password (or backup phrase) was right and that waits for a second proof.",
+        "required": [
+          "pending",
+          "methods",
+          "expires_at",
+          "tries_left"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the step ends (unix seconds)."
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The proofs it takes: `totp`, `recovery_code`, `phrase`."
+          },
+          "pending": {
+            "type": "string",
+            "description": "The handle to finish with at `POST /api/v1/auth/second_factor`."
+          },
+          "tries_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tries left before the step ends."
           }
         }
       },

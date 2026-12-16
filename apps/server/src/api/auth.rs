@@ -183,6 +183,9 @@ pub struct LoginReq {
     /// The account's 7 words in the order they were chosen (case-insensitive). Omit when using
     /// `password`.
     words: Option<Vec<String>>,
+    /// For an account with authenticator codes: the code the app shows now, or a recovery code,
+    /// to sign in in one step.
+    code: Option<String>,
 }
 
 /// A password: exactly one of `password` or `words`.
@@ -1013,11 +1016,21 @@ pub(crate) async fn note_change_failure(db: &Db, key: &str) -> Result<(), ApiErr
     Ok(accounts::note_change_failure(db, key).await?)
 }
 
-fn invalid_credentials() -> ApiError {
+pub(crate) fn invalid_credentials() -> ApiError {
     crate::api::access::refused_login(crate::api::access::Login::InvalidCredentials)
 }
 
 async fn issue_token(state: &AppState, user: &User, t: i64) -> Result<String, ApiError> {
+    issue_token_with(state, user, t, super::sessions::SignIn::Password).await
+}
+
+/// A new session of `user` signed in by `method`, while its password is the one checked.
+pub(crate) async fn issue_token_with(
+    state: &AppState,
+    user: &User,
+    t: i64,
+    method: super::sessions::SignIn<'_>,
+) -> Result<String, ApiError> {
     let db = &state.db;
     let token = new_token();
     let mut tx = db.begin().await?;
@@ -1026,14 +1039,7 @@ async fn issue_token(state: &AppState, user: &User, t: i64) -> Result<String, Ap
         return Err(invalid_credentials());
     }
     crate::api::account_deletion::cancel_in(&mut tx, &user.username).await?;
-    super::sessions::issue(
-        &mut tx,
-        &token,
-        &user.username,
-        t,
-        super::sessions::SignIn::Password,
-    )
-    .await?;
+    super::sessions::issue(&mut tx, &token, &user.username, t, method).await?;
     tx.commit().await?;
     super::sessions::changed(state, &user.username);
     Ok(token)
@@ -1076,6 +1082,7 @@ pub(crate) async fn login_at(
         username,
         password,
         words,
+        code,
     } = req;
     if username.contains('\0') || username.chars().count() > NAME_MAX {
         return Err(invalid_credentials());
@@ -1101,6 +1108,9 @@ pub(crate) async fn login_at(
     }
     let mut user = user;
     user.temp = temp;
+    if user.totp_at.is_some() {
+        return super::two_factor::sign_in::after_password(state, user, code, t).await;
+    }
     let token = issue_token(state, &user, t).await?;
     // Issue against the hash we verified. A concurrent password change wins over rehashing.
     keep_cost(db, &user, &secret).await;
@@ -1267,6 +1277,7 @@ async fn change_password_at(
         )
         .await?;
     }
+    super::two_factor::sign_in::forget_failures(&mut tx, user.uid).await?;
     end_sessions(&mut tx, &user.username, Some(&secret_key(&token)), t).await?;
     if crate::api::temp_passwords::clear(&mut tx, &user.username).await? {
         crate::api::instance_audit::record_in(
@@ -2023,6 +2034,7 @@ mod tests {
                 username: "alice".to_string(),
                 password: Some(crate::secret::Secret::new(password.to_string())),
                 words: None,
+                code: None,
             };
             let state = state.clone();
             async move { login_at(&state, req, start + nth * 60).await }
@@ -2138,6 +2150,7 @@ mod tests {
                 username: "WENDY".to_string(),
                 password: None,
                 words: Some(shouted),
+                code: None,
             }),
         )
         .await
@@ -2201,6 +2214,7 @@ mod tests {
                 username: "alice".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
+                code: None,
             }),
         )
         .await
@@ -2374,6 +2388,7 @@ mod tests {
                     username: name.clone(),
                     password: Some(crate::secret::Secret::new("pw".to_string())),
                     words: None,
+                    code: None,
                 },
                 t,
             )
@@ -2493,6 +2508,7 @@ mod tests {
                         username: "tom".to_string(),
                         password: Some(crate::secret::Secret::new(password)),
                         words: None,
+                        code: None,
                     },
                     t,
                 )
@@ -2538,6 +2554,7 @@ mod tests {
                 username: "ali\0ce".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
+                code: None,
             },
             CLOCK,
         )
@@ -2861,6 +2878,7 @@ mod tests {
                 username: "tina".to_string(),
                 password: None,
                 words: Some(shouted.clone()),
+                code: None,
             }),
         )
         .await
@@ -2887,6 +2905,7 @@ mod tests {
                 username: "tina".to_string(),
                 password: Some(crate::secret::Secret::new("new pass".to_string())),
                 words: None,
+                code: None,
             }),
         )
         .await;
@@ -3124,6 +3143,7 @@ mod tests {
                 username: "ann".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
+                code: None,
             },
             CLOCK + 3 * 1001,
         )
@@ -3163,6 +3183,7 @@ mod tests {
                         username: "ann".to_string(),
                         password: Some(crate::secret::Secret::new(password.to_string())),
                         words: None,
+                        code: None,
                     },
                     at,
                 ),
@@ -3863,6 +3884,7 @@ mod tests {
             username: username.to_string(),
             password: Some(crate::secret::Secret::new("a".to_string())),
             words: None,
+            code: None,
         };
         let t = now();
         assert!(login_at(&state, login("ally"), t).await.is_err());
@@ -4042,6 +4064,7 @@ mod tests {
                 username: "carol".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
+                code: None,
             },
             now(),
         )
@@ -4654,6 +4677,7 @@ mod tests {
             username: username.to_string(),
             password: Some(crate::secret::Secret::new(password.to_string())),
             words: None,
+            code: None,
         };
         login_at(state, req, t)
             .await
@@ -4805,6 +4829,7 @@ mod tests {
                 username: "R00T".to_string(),
                 password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
+                code: None,
             },
             t,
         )
@@ -4963,6 +4988,7 @@ mod tests {
             username: name.to_string(),
             password: None,
             words: Some(picked.iter().map(|w| w.to_uppercase()).collect()),
+            code: None,
         };
         login_at(state, req, t)
             .await

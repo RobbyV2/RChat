@@ -164,14 +164,78 @@ pub const PENDING_TRIES: u32 = 5;
 pub const HOUR_FAILS: u32 = 10;
 pub const DAY_FAILS: u32 = 20;
 pub const ACCOUNT_DAY_FAILS: u32 = 30;
-const ACCOUNT_ROW: &str = "*";
+/// The group of the account-wide counter of wrong codes.
+pub const ACCOUNT_ROW: &str = "*";
 
+/// Wrong codes counted for one account from one network, or in all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Counter {
-    hour_start: i64,
-    hour: u32,
-    day: i64,
-    day_count: u32,
+pub struct Counter {
+    pub hour_start: i64,
+    pub hour: u32,
+    pub day: i64,
+    pub day_count: u32,
+}
+
+impl Counter {
+    /// The counter `stored` as it stands at `now`: a new hour or a new UTC day starts at zero.
+    pub fn at(stored: Option<Counter>, now: i64) -> Counter {
+        let day = now.div_euclid(86400);
+        let base = stored.unwrap_or(Counter {
+            hour_start: now,
+            hour: 0,
+            day,
+            day_count: 0,
+        });
+        let new_hour = now.saturating_sub(base.hour_start) >= 3600;
+        Counter {
+            hour_start: match new_hour {
+                true => now,
+                false => base.hour_start,
+            },
+            hour: match new_hour {
+                true => 0,
+                false => base.hour,
+            },
+            day,
+            day_count: match base.day == day {
+                true => base.day_count,
+                false => 0,
+            },
+        }
+    }
+
+    /// One more wrong code.
+    pub fn bumped(self) -> Counter {
+        Counter {
+            hour: self.hour.saturating_add(1),
+            day_count: self.day_count.saturating_add(1),
+            ..self
+        }
+    }
+}
+
+/// Which cap the account-wide counter `all` and the network's `net` have reached.
+pub fn limit_of(all: Counter, net: Counter) -> Limit {
+    if all.day_count >= ACCOUNT_DAY_FAILS {
+        return Limit::Account;
+    }
+    if net.day_count >= DAY_FAILS {
+        return Limit::Day;
+    }
+    if net.hour >= HOUR_FAILS {
+        return Limit::Hour;
+    }
+    Limit::Ok
+}
+
+/// Seconds from `now` until `limit` ends.
+pub fn retry_after(limit: Limit, net: Counter, now: i64) -> i64 {
+    let next_day = (now.div_euclid(86400) + 1) * 86400;
+    match limit {
+        Limit::Ok => 0,
+        Limit::Hour => (net.hour_start + 3600 - now).max(1),
+        Limit::Day | Limit::Account => (next_day - now).max(1),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,48 +268,11 @@ impl CodeLimits {
     }
 
     fn fresh(&self, uid: i64, grp: &str, now: i64) -> Counter {
-        let day = now.div_euclid(86400);
-        let base = self
-            .rows
-            .get(&(uid, grp.to_string()))
-            .copied()
-            .unwrap_or(Counter {
-                hour_start: now,
-                hour: 0,
-                day,
-                day_count: 0,
-            });
-        let new_hour = now.saturating_sub(base.hour_start) >= 3600;
-        Counter {
-            hour_start: match new_hour {
-                true => now,
-                false => base.hour_start,
-            },
-            hour: match new_hour {
-                true => 0,
-                false => base.hour,
-            },
-            day,
-            day_count: match base.day == day {
-                true => base.day_count,
-                false => 0,
-            },
-        }
+        Counter::at(self.rows.get(&(uid, grp.to_string())).copied(), now)
     }
 
     pub fn state(&self, uid: i64, grp: &str, now: i64) -> Limit {
-        let net = self.fresh(uid, grp, now);
-        let all = self.fresh(uid, ACCOUNT_ROW, now);
-        if all.day_count >= ACCOUNT_DAY_FAILS {
-            return Limit::Account;
-        }
-        if net.day_count >= DAY_FAILS {
-            return Limit::Day;
-        }
-        if net.hour >= HOUR_FAILS {
-            return Limit::Hour;
-        }
-        Limit::Ok
+        limit_of(self.fresh(uid, ACCOUNT_ROW, now), self.fresh(uid, grp, now))
     }
 
     pub fn reserve(&mut self, uid: i64, grp: &str, now: i64) -> Limit {
@@ -255,14 +282,7 @@ impl CodeLimits {
         }
         for g in [grp, ACCOUNT_ROW] {
             let c = self.fresh(uid, g, now);
-            self.rows.insert(
-                (uid, g.to_string()),
-                Counter {
-                    hour: c.hour.saturating_add(1),
-                    day_count: c.day_count.saturating_add(1),
-                    ..c
-                },
-            );
+            self.rows.insert((uid, g.to_string()), c.bumped());
         }
         Limit::Ok
     }

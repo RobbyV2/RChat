@@ -19,7 +19,8 @@ async fn alice(db: &Db) -> i64 {
 async fn put_one(state: &AppState, kind: Kind, uid: i64, data: &str, now: i64) -> Made {
     let sealer = Sealer::of(&state.db).await.expect("sealer");
     let mut conn = state.db.acquire().await.expect("conn");
-    put(&mut conn, &sealer, kind, uid, data, now, true)
+    end_all(&mut conn, kind, uid).await.expect("end");
+    put(&mut conn, &sealer, kind, uid, data, now, 0)
         .await
         .expect("put")
 }

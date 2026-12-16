@@ -3080,6 +3080,7 @@ pub fn routes(
             .route("/auth/words/{username}", get(auth::words))
             .route("/auth/recovery/challenge", post(recovery::challenge))
             .route("/auth/recovery", post(recovery::recover))
+            .route("/auth/second_factor", post(two_factor::sign_in::finish))
             .route("/me/password", post(auth::change_password))
             .route(
                 "/me/recovery",

@@ -74,6 +74,7 @@ describe('feature switches', () => {
         detail: null,
       },
       rule_message: null,
+      second_factor: null,
     })
     expect(offLine(off)).toBe('Turned off in this server.')
     const site = at({ calls: true }, { calls: false }).on('calls')

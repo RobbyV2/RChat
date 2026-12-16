@@ -629,6 +629,26 @@ async fn with_codes_on_every_change_takes_two_kinds_of_proof() {
             StatusCode::UNAUTHORIZED,
             "the old set no longer works"
         );
+        assert_eq!(
+            says(
+                crate::api::reauth::check_at(
+                    &state,
+                    &alice,
+                    crate::api::reauth::ReAuth::try_from(proofs(
+                        json!({"recovery_code": fresh[2], "code": "123456"})
+                    ))
+                    .unwrap_or_else(|e| panic!("{}", e.error())),
+                    crate::api::reauth::Purpose::SetPassword,
+                    t,
+                )
+                .await
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                crate::api::reauth::SAME_KIND.to_string()
+            ),
+            "a first password needs the provider or the phrase among the two"
+        );
         t += 30;
         off_at(
             &state,

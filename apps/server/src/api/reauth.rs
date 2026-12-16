@@ -514,8 +514,13 @@ async fn check_two(
     }
     let Two { first, second } = two;
     let proofs = [first.proof(), second.proof()];
+    let set_password = purpose == Purpose::SetPassword
+        && !proofs
+            .iter()
+            .any(|p| matches!(p, Proof::Phrase | Proof::Sso));
     if !reauth_ok(true, purpose.identity(), &proofs, None)
         || (purpose.phrase_only() && !proofs.contains(&Proof::Phrase))
+        || set_password
     {
         return Err(ApiError::invalid(SAME_KIND, "code"));
     }
@@ -767,6 +772,16 @@ pub async fn issue_nonce(db: &Db, username: &str, t: i64) -> Result<String, ApiE
 
 /// Uses up `nonce`: true once, when it was issued for `username` and has not expired at `t`.
 pub async fn take_nonce(db: &Db, username: &str, nonce: &str, t: i64) -> Result<bool, ApiError> {
+    take_nonce_on(&mut *db.acquire().await?, username, nonce, t).await
+}
+
+/// `take_nonce` on `conn`, for a caller inside a transaction.
+pub(crate) async fn take_nonce_on(
+    conn: &mut sqlx::AnyConnection,
+    username: &str,
+    nonce: &str,
+    t: i64,
+) -> Result<bool, ApiError> {
     let issued = nonce.len() == 43
         && nonce
             .bytes()
@@ -774,7 +789,8 @@ pub async fn take_nonce(db: &Db, username: &str, nonce: &str, t: i64) -> Result<
     if !issued || username.contains('\0') {
         return Ok(false);
     }
-    let taken = crate::db::accounts::take_challenge(db, nonce, &username.to_lowercase(), t).await?;
+    let taken =
+        crate::db::accounts::take_challenge(&mut *conn, nonce, &username.to_lowercase(), t).await?;
     Ok(taken == 1)
 }
 

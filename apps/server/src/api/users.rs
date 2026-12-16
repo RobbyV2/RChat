@@ -603,6 +603,7 @@ mod tests {
             epoch: None,
             detail: None,
             rule_message: None,
+            second_factor: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }
@@ -901,6 +902,7 @@ mod tests {
                 epoch: None,
                 detail: None,
                 rule_message: None,
+                second_factor: None,
             }),
         ));
         for target in ["bob", "nobody"] {
@@ -1605,6 +1607,7 @@ mod tests {
                 epoch: None,
                 detail: None,
                 rule_message: None,
+                second_factor: None,
             }),
         );
         for (who, ask) in &callers[1..] {

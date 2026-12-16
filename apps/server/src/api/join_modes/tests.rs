@@ -192,6 +192,7 @@ fn invalid(text: &str, field: &str) -> (StatusCode, String, Option<Reason>) {
             epoch: None,
             detail: None,
             rule_message: None,
+            second_factor: None,
         }),
     )
 }
@@ -212,6 +213,7 @@ fn off_site(status: StatusCode, text: &str, control: &str) -> (StatusCode, Strin
             epoch: None,
             detail: None,
             rule_message: None,
+            second_factor: None,
         }),
     )
 }

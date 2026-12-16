@@ -133,6 +133,7 @@
       "POST /auth/oidc/exchange/confirmation",
       "POST /auth/recovery",
       "POST /auth/recovery/challenge",
+      "POST /auth/second_factor",
       "POST /servers/{name}/guest_access",
       "POST /widgets/{id}/guest-access"
     ],

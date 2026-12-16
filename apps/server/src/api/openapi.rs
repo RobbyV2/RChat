@@ -249,6 +249,7 @@ impl Modify for Bearer {
         super::recovery::status,
         super::recovery::set_phrase,
         super::two_factor::status,
+        super::two_factor::sign_in::finish,
         super::two_factor::begin,
         super::two_factor::confirm,
         super::two_factor::off,

@@ -343,6 +343,7 @@ async fn dead_and_unknown_codes_get_the_same_answer() {
                 epoch: None,
                 detail: None,
                 rule_message: None,
+                second_factor: None,
             })
         )
     );
@@ -605,6 +606,7 @@ async fn server_links_follow_the_join_mode() {
                 epoch: None,
                 detail: None,
                 rule_message: None,
+                second_factor: None,
             })
         )
     );

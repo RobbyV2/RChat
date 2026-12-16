@@ -176,8 +176,42 @@ pub(crate) async fn recover_at(
         return Err(ApiError::invalid(PICK_WORDS, "words"));
     }
     let password_hash = hash_password(&secret).await?;
+    if user.totp_at.is_some() {
+        return Err(crate::api::two_factor::sign_in::after_phrase(
+            state,
+            &user,
+            password_hash,
+            password_kind,
+            t,
+        )
+        .await);
+    }
+    let tx = db.begin().await?;
+    apply_recovery(
+        state,
+        tx,
+        user,
+        password_hash,
+        password_kind,
+        super::sessions::SignIn::BackupPhrase,
+        t,
+    )
+    .await
+}
+
+/// Sets the password `password_hash` of a recovery of `user` in `tx`, while its password and
+/// phrase are unchanged, ends its other sessions and signs it in by `method`.
+pub(crate) async fn apply_recovery(
+    state: &AppState,
+    mut tx: sqlx::Transaction<'_, sqlx::Any>,
+    user: User,
+    password_hash: String,
+    password_kind: &str,
+    method: super::sessions::SignIn<'_>,
+    t: i64,
+) -> Result<Json<AuthResp>, ApiError> {
+    let db = &state.db;
     let token = new_token();
-    let mut tx = db.begin().await?;
     let changed = accounts::recover_password(
         &mut tx,
         &accounts::Recovered {
@@ -192,16 +226,10 @@ pub(crate) async fn recover_at(
     if changed != 1 {
         return Err(wrong_phrase());
     }
+    crate::api::two_factor::sign_in::forget_failures(&mut tx, user.uid).await?;
     crate::api::auth::end_sessions(&mut tx, &user.username, None, t).await?;
     crate::api::temp_passwords::clear(&mut tx, &user.username).await?;
-    super::sessions::issue(
-        &mut tx,
-        &token,
-        &user.username,
-        t,
-        super::sessions::SignIn::BackupPhrase,
-    )
-    .await?;
+    super::sessions::issue(&mut tx, &token, &user.username, t, method).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username.clone(),

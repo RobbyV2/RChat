@@ -27,6 +27,7 @@ export const refusal = (error: string, why: Reason | null = null): ApiErrorBody 
   error,
   reason: why,
   rule_message: null,
+  second_factor: null,
 })
 
 // A refusal thrown by code on this device, which `refusalOf` reads like a server's.

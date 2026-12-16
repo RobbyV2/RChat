@@ -156,3 +156,59 @@ async fn a_busy_copy_asks_for_more_work_but_never_past_the_cap_by_itself() {
     assert_eq!(work(&served, &here, json!({})).await, base);
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn a_right_password_answered_with_the_code_step_is_no_failed_sign_in() {
+    let (state, path, served) = started("pow_score_code_step").await;
+    let hash = crate::api::auth::hash_password("the-password-712")
+        .await
+        .expect("hash");
+    crate::db::NewUser::plain("alice")
+        .hash(&hash)
+        .add(&state.db)
+        .await;
+    sqlx::query("UPDATE users SET totp_at = 1 WHERE username = 'alice'")
+        .execute(&state.db)
+        .await
+        .expect("codes on");
+    let here = Who::guest("192.0.2.1", DEVICE_A);
+    let base = work(&served, &here, signin("alice")).await;
+    for _ in 0..4 {
+        let paid = here.with(&token(&served, &here, signin("alice")).await);
+        let answer = post(
+            &served,
+            &paid,
+            "/auth/login",
+            json!({"username": "alice", "password": "the-password-712"}),
+        )
+        .await;
+        assert_eq!(answer.status, 401, "{}", answer.body);
+        assert!(
+            answer.body["second_factor"]["pending"].is_string(),
+            "{}",
+            answer.body
+        );
+        state.clock.advance(4);
+    }
+    assert_eq!(work(&served, &here, signin("alice")).await, base);
+    let paid = here.with(&token(&served, &here, signin("alice")).await);
+    let guess = post(
+        &served,
+        &paid,
+        "/auth/login",
+        json!({"username": "alice", "password": "the-password-712", "code": "000000"}),
+    )
+    .await;
+    assert_eq!(guess.status, 401, "{}", guess.body);
+    assert!(
+        work(&served, &here, signin("alice")).await > base,
+        "a wrong code still counts"
+    );
+    state.clock.advance(4);
+    fail(&state, &served, &here, "alice").await;
+    assert!(
+        work(&served, &here, signin("alice")).await > base,
+        "a wrong password still counts"
+    );
+    done(state, path).await;
+}

@@ -15,6 +15,8 @@ use crate::db::secret_key;
 /// What a step is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
+    /// A sign-in that proved its first kind and waits for the second.
+    SecondFactor,
     /// A new authenticator waiting for its first code.
     TotpEnrol,
 }
@@ -22,6 +24,7 @@ pub(crate) enum Kind {
 impl Kind {
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Kind::SecondFactor => "second_factor",
             Kind::TotpEnrol => "totp_enrol",
         }
     }
@@ -29,6 +32,7 @@ impl Kind {
     /// How long a step stays, in seconds.
     pub(crate) fn life(self) -> i64 {
         match self {
+            Kind::SecondFactor => rchat_identity::signin::PENDING_SECS,
             Kind::TotpEnrol => 600,
         }
     }
@@ -69,8 +73,7 @@ pub(crate) fn missing_key() -> ApiError {
     )
 }
 
-/// Makes a step of `kind` for the account `uid` holding `data`, replacing any earlier step of
-/// that kind the account has when `one_per_account`.
+/// Makes a step of `kind` for the account `uid` holding `data`, with `tries` already used.
 pub(crate) async fn put(
     conn: &mut AnyConnection,
     sealer: &Sealer,
@@ -78,15 +81,8 @@ pub(crate) async fn put(
     uid: i64,
     data: &str,
     now: i64,
-    one_per_account: bool,
+    tries: i64,
 ) -> Result<Made, ApiError> {
-    if one_per_account {
-        sqlx::query("DELETE FROM auth_pending WHERE uid = $1 AND kind = $2")
-            .bind(uid)
-            .bind(kind.name())
-            .execute(&mut *conn)
-            .await?;
-    }
     let handle = codes::new_secret(SecretKind::Pending);
     let id = secret_key(&handle);
     let record = Slot::Pending {
@@ -100,16 +96,50 @@ pub(crate) async fn put(
         missing_key()
     })?;
     let expires_at = now + kind.life();
-    sqlx::query("INSERT INTO auth_pending(id, kind, uid, data_sealed, tries, created_at, expires_at) VALUES($1, $2, $3, $4, 0, $5, $6)")
+    sqlx::query("INSERT INTO auth_pending(id, kind, uid, data_sealed, tries, created_at, expires_at) VALUES($1, $2, $3, $4, $5, $6, $7)")
         .bind(&id)
         .bind(kind.name())
         .bind(uid)
         .bind(record)
+        .bind(tries)
         .bind(now)
         .bind(expires_at)
         .execute(&mut *conn)
         .await?;
     Ok(Made { handle, expires_at })
+}
+
+/// Ends every step of `kind` of the account `uid`.
+pub(crate) async fn end_all(
+    conn: &mut AnyConnection,
+    kind: Kind,
+    uid: i64,
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM auth_pending WHERE uid = $1 AND kind = $2")
+        .bind(uid)
+        .bind(kind.name())
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// The account a live step of `kind` belongs to, without taking it.
+pub(crate) async fn owner(
+    conn: &mut AnyConnection,
+    kind: Kind,
+    handle: &str,
+    now: i64,
+) -> Result<i64, ApiError> {
+    let id = stored_id(handle)?;
+    sqlx::query_scalar(
+        "SELECT uid FROM auth_pending WHERE id = $1 AND kind = $2 AND expires_at > $3 AND uid IS NOT NULL",
+    )
+    .bind(id)
+    .bind(kind.name())
+    .bind(now)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(expired)
 }
 
 /// Takes the live step `handle` of `kind` of the account `uid` out of the table and opens it.
@@ -187,6 +217,33 @@ impl Taken {
                 .await?;
         }
         Ok(TRIES - tries)
+    }
+}
+
+impl Taken {
+    /// Puts the step back as it was, its tries unchanged.
+    pub(crate) async fn restore(self, conn: &mut AnyConnection) -> Result<(), ApiError> {
+        let Taken {
+            data: _,
+            tries,
+            expires_at,
+            kind,
+            id,
+            uid,
+            created_at,
+            record,
+        } = self;
+        sqlx::query("INSERT INTO auth_pending(id, kind, uid, data_sealed, tries, created_at, expires_at) VALUES($1, $2, $3, $4, $5, $6, $7)")
+            .bind(id)
+            .bind(kind.name())
+            .bind(uid)
+            .bind(record)
+            .bind(tries)
+            .bind(created_at)
+            .bind(expires_at)
+            .execute(&mut *conn)
+            .await?;
+        Ok(())
     }
 }
 

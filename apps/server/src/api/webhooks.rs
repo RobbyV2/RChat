@@ -5004,6 +5004,7 @@ mod tests {
                     epoch: None,
                     detail: None,
                     rule_message: None,
+                    second_factor: None,
                 }),
             )
         };

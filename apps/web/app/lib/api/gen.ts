@@ -207,6 +207,7 @@ export interface ApiErrorBody {
   error: string
   reason: Reason | null
   rule_message: string | null
+  second_factor: SecondFactorStep | null
 }
 
 export interface Approval {
@@ -1869,6 +1870,7 @@ export interface LocatedServer {
 export type LocationResult = MessagePlace & { author?: never; content?: never; created_at?: never; forward?: never; forwarded?: never; has_media?: never; id?: never; kind?: never } | MessageLocation & { shown?: never }
 
 export interface LoginReq {
+  code?: string | null
   password?: string | null
   username: string
   words?: string[] | null
@@ -3647,6 +3649,21 @@ export interface SeatAudio {
   muted: boolean
   screen?: boolean
   username: string
+}
+
+export interface SecondFactorReq {
+  code?: string | null
+  pending: string
+  phrase?: PhraseProof | null
+  recovery_code?: string | null
+  username: string
+}
+
+export interface SecondFactorStep {
+  expires_at: number
+  methods: string[]
+  pending: string
+  tries_left: number
 }
 
 export interface SecretReset {
@@ -5721,6 +5738,8 @@ export interface Decoded {
   SearchResult: SearchResult
   Season: Season
   SeatAudio: SeatAudio
+  SecondFactorReq: SecondFactorReq
+  SecondFactorStep: SecondFactorStep
   SecretReset: SecretReset
   SecretsReset: SecretsReset
   SeenReq: SeenReq
@@ -5866,7 +5885,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Announcement: ref((): Schema<Announcement> => obj({ ends_at: int(), id: str(), message: str(), starts_at: int() }) as Schema<Announcement>),
   Answer: ref((): Schema<Answer> => obj({ id: str(), value: anything }) as Schema<Answer>),
   AnswersReq: ref((): Schema<AnswersReq> => obj({ answers: record(arr(str())), application: opt(nullable(record(str()))) }) as Schema<AnswersReq>),
-  ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)), rule_message: orNull(str()) }) as Schema<ApiErrorBody>),
+  ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)), rule_message: orNull(str()), second_factor: orNull(ref(() => decode.SecondFactorStep)) }) as Schema<ApiErrorBody>),
   Approval: ref((): Schema<Approval> => obj({ secrets: str() }) as Schema<Approval>),
   ApproveReq: ref((): Schema<ApproveReq> => obj({ cert: ref(() => decode.Cert), reauth: opt(nullable(ref(() => decode.ReAuthBody))), secrets: opt(nullable(str())) }) as Schema<ApproveReq>),
   Assertion: ref((): Schema<Assertion> => obj({ expires_at: int(), iss: str(), sub: str(), token: str() }) as Schema<Assertion>),
@@ -6132,7 +6151,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LocatedRoom: ref((): Schema<LocatedRoom> => union(obj({ kind: choice('server'), server: ref(() => decode.LocatedServer) }), obj({ channel_id: int(), channel_name: str(), kind: choice('channel'), sensitive: bool, server: ref(() => decode.LocatedServer) }), obj({ dm_id: int(), kind: choice('dm'), username: str() })) as Schema<LocatedRoom>),
   LocatedServer: ref((): Schema<LocatedServer> => obj({ display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<LocatedServer>),
   LocationResult: ref((): Schema<LocationResult> => union(ref(() => decode.MessagePlace), ref(() => decode.MessageLocation)) as Schema<LocationResult>),
-  LoginReq: ref((): Schema<LoginReq> => obj({ password: opt(nullable(str())), username: str(), words: opt(nullable(arr(str()))) }) as Schema<LoginReq>),
+  LoginReq: ref((): Schema<LoginReq> => obj({ code: opt(nullable(str())), password: opt(nullable(str())), username: str(), words: opt(nullable(arr(str()))) }) as Schema<LoginReq>),
   LogoutForm: ref((): Schema<LogoutForm> => obj({ logout_token: str() }) as Schema<LogoutForm>),
   LogoutResp: ref((): Schema<LogoutResp> => obj({ end_session_url: orNull(str()), ok: bool }) as Schema<LogoutResp>),
   Me: ref((): Schema<Me> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), can_create_servers: bool, delete_at: orNull(int()), display_name: str(), dms: arr(ref(() => decode.DmSummary)), dms_cursor: orNull(str()), dms_more: bool, has_password: bool, is_site_admin: bool, password_kind: choice('text', 'words'), password_temporary: orNull(ref(() => decode.TempView)), reply_preference: opt(ref(() => decode.ReplyPreference)), servers: arr(ref(() => decode.ServerSummary)), servers_cursor: orNull(str()), servers_more: bool, username: str() }) as Schema<Me>),
@@ -6400,6 +6419,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SearchResult: ref((): Schema<SearchResult> => obj({ channel_name: str(), message: ref(() => decode.Message), server: str() }) as Schema<SearchResult>),
   Season: ref((): Schema<Season> => choice('new_year', 'lunar_new_year', 'valentines', 'leap_day', 'pi_day', 'st_patricks', 'holi', 'march_equinox', 'easter', 'april_fools', 'earth_day', 'eid_al_fitr', 'june_solstice', 'eid_al_adha', 'mid_autumn', 'september_equinox', 'halloween', 'diwali', 'day_of_the_dead', 'thanksgiving', 'hanukkah', 'december_solstice', 'christmas', 'friday_13') as Schema<Season>),
   SeatAudio: ref((): Schema<SeatAudio> => obj({ camera: opt(bool), deafened: bool, muted: bool, screen: opt(bool), username: str() }) as Schema<SeatAudio>),
+  SecondFactorReq: ref((): Schema<SecondFactorReq> => obj({ code: opt(nullable(str())), pending: str(), phrase: opt(nullable(ref(() => decode.PhraseProof))), recovery_code: opt(nullable(str())), username: str() }) as Schema<SecondFactorReq>),
+  SecondFactorStep: ref((): Schema<SecondFactorStep> => obj({ expires_at: int(), methods: arr(str()), pending: str(), tries_left: int() }) as Schema<SecondFactorStep>),
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
   SecretsReset: ref((): Schema<SecretsReset> => obj({ at: int(), secrets: arr(str()) }) as Schema<SecretsReset>),
   SeenReq: ref((): Schema<SeenReq> => obj({ pings_until: opt(nullable(int())) }) as Schema<SeenReq>),
@@ -6825,6 +6846,7 @@ export const ops = {
   execute: op<{ id: string; token: string }, { wait?: boolean | null }, ExecuteReq, Message, false>({ method: 'POST', path: '/webhooks/{id}/{token}', ok: ref(() => decode.Message), paged: false }),
   execute_hook: op<{ id: string; token: string }, never, P2pExecuteReq, never, false>({ method: 'POST', path: '/p2p/hooks/{id}/{token}', ok: null, paged: false }),
   export_reports: op<{ name: string }, { format?: Format | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, never, false>({ method: 'GET', path: '/servers/{name}/reports/export', ok: null, paged: false }),
+  finish: op<never, never, SecondFactorReq, AuthResp, false>({ method: 'POST', path: '/auth/second_factor', ok: ref(() => decode.AuthResp), paged: false }),
   follow_role_order: op<{ name: string }, never, RoleDisplayFollowReq, RoleOrder, false>({ method: 'DELETE', path: '/servers/{name}/roles/display_order', ok: ref(() => decode.RoleOrder), paged: false }),
   framing: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/widgets/{id}/framing', ok: null, paged: false }),
   friendship: op<{ username: string }, never, never, Friendship, false>({ method: 'GET', path: '/users/{username}/friendship', ok: ref(() => decode.Friendship), paged: false }),

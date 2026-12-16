@@ -3,6 +3,7 @@
 //! interleave on any copy.
 
 pub(crate) mod ready;
+pub(crate) mod sign_in;
 
 use axum::Json;
 use axum::extract::State;
@@ -37,7 +38,7 @@ const ALREADY_ON: &str = "Authenticator codes are already on";
 const ALREADY_OFF: &str = "Authenticator codes are off";
 const NO_MATCH: &str = "That code didn't match";
 const CHECK_CLOCK: &str = "That code didn't match. Check the time on your phone.";
-const NOT_A_CODE: &str = "That is not a code";
+pub(crate) const NOT_A_CODE: &str = "That is not a code";
 const NOT_A_RECOVERY_CODE: &str = "That is not a recovery code";
 
 /// The account's authenticator codes.
@@ -234,6 +235,7 @@ pub(crate) async fn begin_at(
         })
         .map_err(ApiError::internal)?,
     );
+    pending::end_all(&mut held.tx, Kind::TotpEnrol, held.uid).await?;
     let made = pending::put(
         &mut held.tx,
         &sealer,
@@ -241,7 +243,7 @@ pub(crate) async fn begin_at(
         held.uid,
         &data,
         t,
-        true,
+        0,
     )
     .await?;
     held.tx.commit().await?;
@@ -485,14 +487,24 @@ pub(crate) async fn check_code(
     code: &AccountCode,
     t: i64,
 ) -> Result<Checked, ApiError> {
+    let mut conn = state.db.acquire().await?;
+    check_code_on(state, &mut conn, uid, code, t).await
+}
+
+/// `check_code` on `conn`, for a caller that holds the account's row.
+pub(crate) async fn check_code_on(
+    state: &AppState,
+    conn: &mut sqlx::AnyConnection,
+    uid: i64,
+    code: &AccountCode,
+    t: i64,
+) -> Result<Checked, ApiError> {
     match code {
         AccountCode::Totp(input) => {
             if totp::clean_code(input).is_none() {
                 return Err(ApiError::invalid(NOT_A_CODE, "code"));
             }
-            let mut conn = state.db.acquire().await?;
-            let Some((id, last_step, secret)) = authenticator_key(state, &mut conn, uid).await?
-            else {
+            let Some((id, last_step, secret)) = authenticator_key(state, conn, uid).await? else {
                 return Ok(Checked::Wrong);
             };
             match totp::verify(secret.bytes(), input, t, last_step, false) {
@@ -523,7 +535,7 @@ pub(crate) async fn check_code(
                 .bind(t)
                 .bind(uid)
                 .bind(codes::recovery_key(&pepper, uid, &clean))
-                .execute(&state.db)
+                .execute(&mut *conn)
                 .await?
                 .rows_affected();
             Ok(match used {

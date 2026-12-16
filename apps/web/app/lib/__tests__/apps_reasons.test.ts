@@ -52,7 +52,11 @@ const KINDS: Record<ReasonKind, true> = {
   trust_required: true,
 }
 
-const body = (b: Omit<Refusal, 'rule_message'>): Refusal => ({ ...b, rule_message: null })
+const body = (b: Omit<Refusal, 'rule_message' | 'second_factor'>): Refusal => ({
+  ...b,
+  rule_message: null,
+  second_factor: null,
+})
 
 const ascii = (s: string) => /^[\x20-\x7e]+$/.test(s)
 
@@ -314,6 +318,7 @@ describe('the shape', () => {
       'problems',
       'retry_after',
       'rule_message',
+      'second_factor',
       'until',
     ])
     const ours = new Set(
@@ -325,7 +330,7 @@ describe('the shape', () => {
         locked(9, 'x'),
       ].flatMap(r => Object.keys(r.reason ?? {}))
     )
-    const serverOnly = ['channel', 'rule_message']
+    const serverOnly = ['channel', 'rule_message', 'second_factor']
     for (const field of fields.filter(f => !serverOnly.includes(f)))
       expect(ours.has(field)).toBe(true)
     expect([...ours].filter(k => !fields.includes(k)).sort()).toEqual([

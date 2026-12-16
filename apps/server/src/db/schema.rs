@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS account_factors(id {ID}, uid {INT} NOT NULL, kind TEX
 CREATE INDEX IF NOT EXISTS idx_account_factors_uid ON account_factors(uid, kind);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_account_factors_totp ON account_factors(uid) WHERE kind = 'totp';
 CREATE TABLE IF NOT EXISTS recovery_codes(uid {INT} NOT NULL, key TEXT NOT NULL, created_at {INT} NOT NULL, used_at {INT}, PRIMARY KEY(uid, key));
+CREATE TABLE IF NOT EXISTS second_factor_failures(uid {INT} NOT NULL, grp TEXT NOT NULL, hour_start {INT} NOT NULL, hour {INT} NOT NULL, day {INT} NOT NULL, day_count {INT} NOT NULL, PRIMARY KEY(uid, grp));
+CREATE INDEX IF NOT EXISTS idx_second_factor_failures_day ON second_factor_failures(day);
 CREATE TABLE IF NOT EXISTS tokens(token TEXT PRIMARY KEY, username TEXT NOT NULL, created_at {INT} NOT NULL, last_used_at {INT} NOT NULL DEFAULT 0, sso_provider TEXT, sso_sid TEXT, session_id TEXT, client_label TEXT, sign_in_method TEXT, first_address TEXT, first_network TEXT, last_address TEXT, last_network TEXT, address_at {INT}, notice_id TEXT, notice_client TEXT, notice_at {INT}, amr TEXT NOT NULL DEFAULT 'pwd', auth_time {INT});
 CREATE TABLE IF NOT EXISTS auth_pending(id TEXT PRIMARY KEY, kind TEXT NOT NULL, lookup TEXT, uid {INT}, app_id TEXT, data_sealed {BYTES} NOT NULL, tries {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, expires_at {INT} NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_auth_pending_expires ON auth_pending(expires_at);

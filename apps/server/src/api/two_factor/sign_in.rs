@@ -1,0 +1,610 @@
+//! The second step of a sign-in for an account with authenticator codes: after the right
+//! password (or backup phrase) comes a code from the app, a recovery code, or the backup phrase
+//! after the password. Wrong codes count per account and network under the account's row lock,
+//! so copies racing each other never pass the caps.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use rchat_identity::signin::{
+    ACCOUNT_ROW, Counter, Limit, Proof, USED_TEXT, limit_of, retry_after,
+};
+use rchat_identity::totp;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use utoipa::ToSchema;
+use zeroize::Zeroizing;
+
+use super::{AccountCode, Checked, NOT_A_CODE, check_code_on};
+use crate::api::access::Login;
+use crate::api::auth::{AuthResp, issue_token_with, me_payload};
+use crate::api::error::SecondFactorStep;
+use crate::api::pending::{self, Kind};
+use crate::api::reauth::{CODE_NEEDED, PhraseProof, SAME_KIND, WRONG_CODE};
+use crate::api::sessions::SignIn;
+use crate::api::{ApiError, ApiErrorBody, budget, instance_audit};
+use crate::crypt::secrets::Sealer;
+use crate::db::{self, User, secret_key};
+use crate::state::AppState;
+
+const LOCKED: &str = "Too many wrong codes. Try again later";
+const ONE_PROOF: &str = "Give exactly one of code, recovery_code or phrase";
+/// The purpose a backup phrase signs as the second proof, over the step's handle.
+pub const PHRASE_PURPOSE: &str = "second_factor";
+
+/// What a sign-in proved first.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+enum First {
+    Password,
+    /// A recovery with the backup phrase, holding the new password to apply.
+    Phrase {
+        hash: String,
+        kind: String,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Waiting {
+    first: First,
+    /// The stored key of the password hash the step was made under.
+    password: String,
+}
+
+/// The second proof of a sign-in.
+#[derive(Deserialize, ToSchema)]
+pub struct SecondFactorReq {
+    /// The username the sign-in named.
+    pub username: String,
+    /// The handle from the 401 answer's `second_factor.pending`.
+    pub pending: String,
+    /// The code the authenticator app shows now.
+    pub code: Option<String>,
+    /// One unused recovery code.
+    pub recovery_code: Option<String>,
+    /// A backup phrase signature with purpose `second_factor` and as context the lowercase hex
+    /// SHA-256 of `pending`, over a challenge from `POST /api/v1/auth/recovery/challenge`.
+    pub phrase: Option<PhraseProof>,
+}
+
+/// The context a backup phrase signs as the second proof of the step `pending`.
+pub fn phrase_context(pending: &str) -> String {
+    hex::encode(Sha256::digest(pending.as_bytes()))
+}
+
+/// The network group of the request's client, keyed with the pepper so no address is stored.
+fn group(pepper: &[u8]) -> String {
+    let network = budget::client()
+        .map(budget::group)
+        .map(|ip| ip.to_string())
+        .unwrap_or_default();
+    hex::encode(Sha256::digest(
+        [pepper, b"\0rchat-sign-in-group1\0", network.as_bytes()].concat(),
+    ))
+}
+
+/// The wrong codes counted for an account, in all and from one network.
+struct Counts {
+    all: Counter,
+    net: Counter,
+    grp: String,
+}
+
+impl Counts {
+    async fn read(
+        conn: &mut sqlx::AnyConnection,
+        uid: i64,
+        grp: String,
+        t: i64,
+    ) -> Result<Counts, ApiError> {
+        let rows = sqlx::query("SELECT grp, hour_start, hour, day, day_count FROM second_factor_failures WHERE uid = $1 AND grp IN ($2, $3)")
+            .bind(uid)
+            .bind(&grp)
+            .bind(ACCOUNT_ROW)
+            .fetch_all(&mut *conn)
+            .await?;
+        let (mut all, mut net) = (None, None);
+        for row in rows {
+            let counter = Counter {
+                hour_start: row.try_get(1)?,
+                hour: u32::try_from(row.try_get::<i64, _>(2)?).unwrap_or(u32::MAX),
+                day: row.try_get(3)?,
+                day_count: u32::try_from(row.try_get::<i64, _>(4)?).unwrap_or(u32::MAX),
+            };
+            match row.try_get::<String, _>(0)?.as_str() {
+                ACCOUNT_ROW => all = Some(counter),
+                _ => net = Some(counter),
+            }
+        }
+        Ok(Counts {
+            all: Counter::at(all, t),
+            net: Counter::at(net, t),
+            grp,
+        })
+    }
+
+    fn limit(&self) -> Limit {
+        limit_of(self.all, self.net)
+    }
+
+    /// Counts one more wrong code; whether that reached a cap.
+    async fn wrong(
+        &mut self,
+        conn: &mut sqlx::AnyConnection,
+        uid: i64,
+        username: &str,
+        t: i64,
+    ) -> Result<(), ApiError> {
+        self.all = self.all.bumped();
+        self.net = self.net.bumped();
+        for (grp, c) in [(ACCOUNT_ROW, self.all), (self.grp.as_str(), self.net)] {
+            sqlx::query("INSERT INTO second_factor_failures(uid, grp, hour_start, hour, day, day_count) VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT(uid, grp) DO UPDATE SET hour_start = excluded.hour_start, hour = excluded.hour, day = excluded.day, day_count = excluded.day_count")
+                .bind(uid)
+                .bind(grp)
+                .bind(c.hour_start)
+                .bind(i64::from(c.hour))
+                .bind(c.day)
+                .bind(i64::from(c.day_count))
+                .execute(&mut *conn)
+                .await?;
+        }
+        let limit = self.limit();
+        if limit != Limit::Ok {
+            instance_audit::record_in(
+                conn,
+                username,
+                "second_factor.locked",
+                None,
+                json!({ "window": limit.name() }),
+                t,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+/// Forgets the wrong codes counted for the account `uid`: its password changed.
+pub(crate) async fn forget_failures(
+    conn: &mut sqlx::AnyConnection,
+    uid: i64,
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM second_factor_failures WHERE uid = $1")
+        .bind(uid)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// The account's row held for one sign-in step, while its password is `hash`.
+async fn hold(
+    tx: &mut sqlx::AnyConnection,
+    uid: i64,
+    hash: &str,
+) -> Result<Option<User>, ApiError> {
+    let row = sqlx::query("UPDATE users SET username = username WHERE uid = $1 AND password_hash = $2 AND suspended_at IS NULL RETURNING *")
+        .bind(uid)
+        .bind(hash)
+        .fetch_optional(&mut *tx)
+        .await?;
+    Ok(row.map(|r| User::from_row(&r)).transpose()?)
+}
+
+fn methods(first: &First, user: &User, locked: bool) -> Vec<String> {
+    let phrase = matches!(first, First::Password) && user.recovery_pub.is_some();
+    let codes: &[&str] = match (first, locked) {
+        (_, true) => &[],
+        (First::Password, false) => &["totp", "recovery_code"],
+        (First::Phrase { .. }, false) => &["totp"],
+    };
+    codes
+        .iter()
+        .map(|m| m.to_string())
+        .chain(phrase.then(|| "phrase".to_string()))
+        .collect()
+}
+
+fn step_answer(
+    status: StatusCode,
+    text: &str,
+    locked: Option<u64>,
+    made: &pending::Made,
+    methods: Vec<String>,
+    tries_left: i64,
+) -> ApiError {
+    ApiError::second_factor(
+        status,
+        text,
+        locked,
+        SecondFactorStep {
+            pending: made.handle.clone(),
+            methods,
+            expires_at: made.expires_at,
+            tries_left,
+            wrong: text == WRONG_CODE || text == Login::WrongPhrase.text(),
+        },
+    )
+}
+
+fn as_code(input: String) -> Result<AccountCode, ApiError> {
+    match (
+        totp::clean_code(&input).is_some(),
+        rchat_identity::codes::clean_recovery(&input).is_some(),
+    ) {
+        (true, _) => Ok(AccountCode::Totp(input)),
+        (false, true) => Ok(AccountCode::Recovery(input)),
+        (false, false) => Err(ApiError::invalid(NOT_A_CODE, "code")),
+    }
+}
+
+fn proof_of(code: &AccountCode) -> Proof {
+    match code {
+        AccountCode::Totp(_) => Proof::Totp,
+        AccountCode::Recovery(_) => Proof::RecoveryCode,
+    }
+}
+
+async fn sealer(state: &AppState) -> Result<Sealer, ApiError> {
+    Sealer::of(&state.db)
+        .await
+        .map_err(|_| pending::missing_key())
+}
+
+/// Makes the step that waits for `user`'s second proof after `first`.
+async fn make(
+    sealer: &Sealer,
+    conn: &mut sqlx::AnyConnection,
+    user: &User,
+    first: First,
+    tries: i64,
+    t: i64,
+) -> Result<(pending::Made, First), ApiError> {
+    let data = Zeroizing::new(
+        serde_json::to_string(&Waiting {
+            first,
+            password: secret_key(&user.password_hash),
+        })
+        .map_err(ApiError::internal)?,
+    );
+    let made = pending::put(conn, sealer, Kind::SecondFactor, user.uid, &data, t, tries).await?;
+    let Waiting { first, .. } = serde_json::from_str(&data).map_err(ApiError::internal)?;
+    Ok((made, first))
+}
+
+/// After the right password of `user`, who has authenticator codes: a session when `code` is a
+/// right one, else the code step.
+pub(crate) async fn after_password(
+    state: &AppState,
+    user: User,
+    code: Option<String>,
+    t: i64,
+) -> Result<Json<AuthResp>, ApiError> {
+    let code = code.map(as_code).transpose()?;
+    let pepper = Zeroizing::new(db::pepper(&state.db).await?);
+    let sealer = sealer(state).await?;
+    let mut tx = state.db.begin().await?;
+    let Some(user) = hold(&mut tx, user.uid, &user.password_hash).await? else {
+        return Err(crate::api::auth::invalid_credentials());
+    };
+    let mut counts = Counts::read(&mut tx, user.uid, group(&pepper), t).await?;
+    let limit = counts.limit();
+    if limit != Limit::Ok {
+        let (made, first) = make(&sealer, &mut tx, &user, First::Password, 0, t).await?;
+        tx.commit().await?;
+        let wait = retry_after(limit, counts.net, t).unsigned_abs();
+        return Err(step_answer(
+            StatusCode::LOCKED,
+            LOCKED,
+            Some(wait),
+            &made,
+            methods(&first, &user, true),
+            pending::TRIES,
+        ));
+    }
+    let Some(code) = code else {
+        let (made, first) = make(&sealer, &mut tx, &user, First::Password, 0, t).await?;
+        tx.commit().await?;
+        return Err(step_answer(
+            StatusCode::UNAUTHORIZED,
+            CODE_NEEDED,
+            None,
+            &made,
+            methods(&first, &user, false),
+            pending::TRIES,
+        ));
+    };
+    let second = proof_of(&code);
+    match check_code_on(state, &mut tx, user.uid, &code, t).await? {
+        Checked::Accepted => {
+            used_recovery(&mut tx, &user, second, t).await?;
+            tx.commit().await?;
+            signed_in(state, user, Proof::Pwd, second, t).await
+        }
+        Checked::Used => {
+            let (made, first) = make(&sealer, &mut tx, &user, First::Password, 0, t).await?;
+            tx.commit().await?;
+            Err(step_answer(
+                StatusCode::UNAUTHORIZED,
+                USED_TEXT,
+                None,
+                &made,
+                methods(&first, &user, false),
+                pending::TRIES,
+            ))
+        }
+        Checked::Wrong => {
+            counts.wrong(&mut tx, user.uid, &user.username, t).await?;
+            let (made, first) = make(&sealer, &mut tx, &user, First::Password, 1, t).await?;
+            tx.commit().await?;
+            Err(step_answer(
+                StatusCode::UNAUTHORIZED,
+                WRONG_CODE,
+                None,
+                &made,
+                methods(&first, &user, false),
+                pending::TRIES - 1,
+            ))
+        }
+    }
+}
+
+/// After the right backup phrase of a recovery of `user`, who has authenticator codes: the code
+/// step, which applies the new password `hash` once a code checks out.
+pub(crate) async fn after_phrase(
+    state: &AppState,
+    user: &User,
+    hash: String,
+    kind: &str,
+    t: i64,
+) -> ApiError {
+    let made = async {
+        let sealer = sealer(state).await?;
+        let mut tx = state.db.begin().await?;
+        let first = First::Phrase {
+            hash,
+            kind: kind.to_string(),
+        };
+        let (made, first) = make(&sealer, &mut tx, user, first, 0, t).await?;
+        tx.commit().await?;
+        Ok::<_, ApiError>((made, first))
+    }
+    .await;
+    match made {
+        Ok((made, first)) => step_answer(
+            StatusCode::UNAUTHORIZED,
+            CODE_NEEDED,
+            None,
+            &made,
+            methods(&first, user, false),
+            pending::TRIES,
+        ),
+        Err(e) => e,
+    }
+}
+
+async fn used_recovery(
+    conn: &mut sqlx::AnyConnection,
+    user: &User,
+    second: Proof,
+    t: i64,
+) -> Result<(), ApiError> {
+    if second != Proof::RecoveryCode {
+        return Ok(());
+    }
+    let left: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM recovery_codes WHERE uid = $1 AND used_at IS NULL",
+    )
+    .bind(user.uid)
+    .fetch_one(&mut *conn)
+    .await?;
+    instance_audit::record_in(
+        conn,
+        &user.username,
+        "recovery_code.used",
+        None,
+        json!({ "left": left }),
+        t,
+    )
+    .await
+}
+
+async fn signed_in(
+    state: &AppState,
+    user: User,
+    first: Proof,
+    second: Proof,
+    t: i64,
+) -> Result<Json<AuthResp>, ApiError> {
+    let token = issue_token_with(state, &user, t, SignIn::TwoFactor { first, second }).await?;
+    let me = me_payload(&state.db, &user, t).await?;
+    Ok(Json(AuthResp {
+        token: crate::secret::Handed::new(token),
+        user: me,
+        trust: None,
+    }))
+}
+
+/// Finishes the step `req.pending` with its second proof at `t`.
+pub(crate) async fn finish_at(
+    state: &AppState,
+    req: SecondFactorReq,
+    t: i64,
+) -> Result<Json<AuthResp>, ApiError> {
+    let SecondFactorReq {
+        username,
+        pending: handle,
+        code,
+        recovery_code,
+        phrase,
+    } = req;
+    let given = match (code, recovery_code, phrase) {
+        (Some(code), None, None) => Given::Code(as_code(code)?),
+        (None, Some(code), None) => Given::Code(AccountCode::Recovery(code)),
+        (None, None, Some(phrase)) => Given::Phrase(phrase),
+        _ => return Err(ApiError::invalid(ONE_PROOF, "code")),
+    };
+    let uid = {
+        let mut conn = state.db.acquire().await?;
+        pending::owner(&mut conn, Kind::SecondFactor, &handle, t).await?
+    };
+    let Some(account) = db::get_user(&state.db, &username).await? else {
+        return Err(pending::expired());
+    };
+    if account.uid != uid {
+        return Err(pending::expired());
+    }
+    let pepper = Zeroizing::new(db::pepper(&state.db).await?);
+    let ring = db::ring(&state.db);
+    let mut tx = state.db.begin().await?;
+    let Some(user) = hold(&mut tx, uid, &account.password_hash).await? else {
+        return Err(pending::expired());
+    };
+    let taken = pending::take(&mut tx, &ring, Kind::SecondFactor, uid, &handle, t).await?;
+    let waiting: Waiting = serde_json::from_str(&taken.data).map_err(|_| pending::expired())?;
+    if waiting.password != secret_key(&user.password_hash) || user.totp_at.is_none() {
+        return Err(pending::expired());
+    }
+    let Waiting { first, password: _ } = waiting;
+    let made = pending::Made {
+        handle: handle.clone(),
+        expires_at: taken.expires_at,
+    };
+    match given {
+        Given::Phrase(PhraseProof { nonce, sig }) => {
+            let First::Password = first else {
+                return Err(pending::expired());
+            };
+            let key = user.recovery_pub.clone().unwrap_or_default();
+            let fresh =
+                crate::api::reauth::take_nonce_on(&mut tx, &user.username, &nonce, t).await?;
+            let signed = fresh
+                && crate::api::reauth::phrase_sig_ok(
+                    &key,
+                    PHRASE_PURPOSE,
+                    &user.username,
+                    &nonce,
+                    &phrase_context(&handle),
+                    &sig,
+                );
+            if !signed {
+                let left = taken.keep(&mut tx).await?;
+                tx.commit().await?;
+                return Err(step_answer(
+                    StatusCode::UNAUTHORIZED,
+                    Login::WrongPhrase.text(),
+                    None,
+                    &made,
+                    methods(&First::Password, &user, false),
+                    left,
+                ));
+            }
+            tx.commit().await?;
+            signed_in(state, user, Proof::Pwd, Proof::Phrase, t).await
+        }
+        Given::Code(code) => {
+            if matches!(first, First::Phrase { .. }) && matches!(code, AccountCode::Recovery(_)) {
+                taken.restore(&mut tx).await?;
+                tx.commit().await?;
+                return Err(ApiError::invalid(SAME_KIND, "code"));
+            }
+            let mut counts = Counts::read(&mut tx, uid, group(&pepper), t).await?;
+            let limit = counts.limit();
+            if limit != Limit::Ok {
+                let tries = taken.tries;
+                taken.restore(&mut tx).await?;
+                tx.commit().await?;
+                return Err(step_answer(
+                    StatusCode::LOCKED,
+                    LOCKED,
+                    Some(retry_after(limit, counts.net, t).unsigned_abs()),
+                    &made,
+                    methods(&first, &user, true),
+                    pending::TRIES - tries,
+                ));
+            }
+            let second = proof_of(&code);
+            match check_code_on(state, &mut tx, uid, &code, t).await? {
+                Checked::Accepted => {
+                    used_recovery(&mut tx, &user, second, t).await?;
+                    match first {
+                        First::Password => {
+                            tx.commit().await?;
+                            signed_in(state, user, Proof::Pwd, second, t).await
+                        }
+                        First::Phrase { hash, kind } => {
+                            crate::api::recovery::apply_recovery(
+                                state,
+                                tx,
+                                user,
+                                hash,
+                                &kind,
+                                SignIn::TwoFactor {
+                                    first: Proof::Phrase,
+                                    second,
+                                },
+                                t,
+                            )
+                            .await
+                        }
+                    }
+                }
+                Checked::Used => {
+                    let tries = taken.tries;
+                    taken.restore(&mut tx).await?;
+                    tx.commit().await?;
+                    Err(step_answer(
+                        StatusCode::UNAUTHORIZED,
+                        USED_TEXT,
+                        None,
+                        &made,
+                        methods(&first, &user, false),
+                        pending::TRIES - tries,
+                    ))
+                }
+                Checked::Wrong => {
+                    counts.wrong(&mut tx, uid, &user.username, t).await?;
+                    let left = taken.keep(&mut tx).await?;
+                    tx.commit().await?;
+                    Err(step_answer(
+                        StatusCode::UNAUTHORIZED,
+                        WRONG_CODE,
+                        None,
+                        &made,
+                        methods(&first, &user, false),
+                        left,
+                    ))
+                }
+            }
+        }
+    }
+}
+
+enum Given {
+    Code(AccountCode),
+    Phrase(PhraseProof),
+}
+
+/// Finish signing in with a second proof
+///
+/// Finishes a sign-in that answered 401 with `second_factor`: give exactly one of `code` (from
+/// the authenticator app), `recovery_code`, or `phrase` (only after the password, when the step
+/// lists it). A right proof answers like `POST /api/v1/auth/login` with a new session. Five wrong
+/// proofs end the step. Wrong codes also count per account: 10 an hour and 20 a UTC day from one
+/// network, 30 a day in all; past a cap codes are refused (423) until it ends, and the backup
+/// phrase still works. Strict and general rate-limit buckets.
+#[utoipa::path(post, path = "/api/v1/auth/second_factor", tag = "Auth", request_body = SecondFactorReq, responses((status = 200, description = "Signed in; a new session token and the account", body = AuthResp), (status = 400, description = "`Sign-in expired. Try again` (an unknown, used, ended or foreign step, or another username; reason field `pending`), `That is not a code`, `Use your authenticator app or your password with this` (a recovery code after the backup phrase), or not exactly one proof", body = ApiErrorBody), (status = 401, description = "`Wrong code`, `Wrong backup phrase`, or `That code was just used. Wait for the next one.`, with `second_factor` (the step, its `tries_left`)", body = ApiErrorBody), (status = 423, description = "`Too many wrong codes. Try again later` (reason `rate`, control `second_factor`, `retry_after`), with `second_factor` listing only `phrase` when it still works", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket", body = ApiErrorBody), (status = 503, description = "A missing key (control `ACCOUNT_SECRETS_KEY`), or the database is unavailable", body = ApiErrorBody)))]
+pub(crate) async fn finish(
+    State(state): State<AppState>,
+    paid: crate::api::trust::SigninPaid,
+    Json(req): Json<SecondFactorReq>,
+) -> Result<Json<AuthResp>, ApiError> {
+    let Json(signed) = finish_at(&state, req, state.clock.unix()).await?;
+    Ok(Json(signed.with_trust(&state, &paid).await))
+}
+
+#[cfg(test)]
+#[path = "sign_in_tests.rs"]
+mod tests;

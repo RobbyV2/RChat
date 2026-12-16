@@ -12641,3 +12641,42 @@ async fn authenticator_tables_are_added_to_an_old_database_and_keep_its_accounts
     })
     .await;
 }
+
+#[tokio::test]
+async fn wrong_code_counts_are_added_to_an_old_database() {
+    on_each_database("second_factor_failures_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE second_factor_failures",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at, totp_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 5, 6)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            let alice = get_user(&db, "alice").await.expect("load").expect("alice");
+            assert_eq!(alice.totp_at, Some(6), "{round}: codes stay on");
+            assert_eq!(index_count(&db, "idx_second_factor_failures_day").await, 1, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM second_factor_failures").await,
+                round,
+                "{round}"
+            );
+            if round == 0 {
+                sqlx::query("INSERT INTO second_factor_failures(uid, grp, hour_start, hour, day, day_count) SELECT uid, '*', 1, 1, 0, 1 FROM users WHERE username = 'alice'")
+                    .execute(&db)
+                    .await
+                    .expect("a count");
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}

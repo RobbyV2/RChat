@@ -13430,6 +13430,7 @@ mod tests {
             epoch: None,
             detail: None,
             rule_message: None,
+            second_factor: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }

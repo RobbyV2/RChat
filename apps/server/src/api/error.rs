@@ -120,7 +120,32 @@ pub struct Reason {
     /// For `blocked`, the rule's message: the body carries it beside `error`.
     #[serde(skip)]
     pub rule_message: Option<String>,
+    /// For a sign-in that waits for its second proof: the body carries it beside `error`.
+    #[serde(skip)]
+    pub second_factor: Option<SecondFactorStep>,
 }
+
+/// A sign-in whose password (or backup phrase) was right and that waits for a second proof.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SecondFactorStep {
+    /// The handle to finish with at `POST /api/v1/auth/second_factor`.
+    pub pending: String,
+    /// The proofs it takes: `totp`, `recovery_code`, `phrase`.
+    pub methods: Vec<String>,
+    /// When the step ends (unix seconds).
+    pub expires_at: i64,
+    /// Tries left before the step ends.
+    pub tries_left: i64,
+    /// Whether this answer refused a wrong proof: that still counts as a failed sign-in.
+    #[serde(skip)]
+    pub wrong: bool,
+}
+
+/// The mark on an answer that asks for a second proof after a right password, without a wrong
+/// proof in it. It is no failed sign-in: the proof-of-work score reads this mark and counts
+/// nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct SecondFactorAsked;
 
 /// One value that is wrong in a config: where, as a dotted path into it, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -227,6 +252,7 @@ impl Reason {
             epoch: None,
             detail: None,
             rule_message: None,
+            second_factor: None,
         }
     }
 
@@ -255,6 +281,10 @@ pub struct ApiErrorBody {
     /// managers wrote it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule_message: Option<String>,
+    /// For a sign-in that waits for a second proof: the step to finish it with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub second_factor: Option<SecondFactorStep>,
 }
 
 /// The answer to a message a server rule blocked.
@@ -437,6 +467,30 @@ impl ApiError {
     }
 
     /// 400: the request value `field` is wrong.
+    /// A sign-in step answer: `status` and `error`, with `reason` of `kind` (`field`, or
+    /// `control` and `retry_after` for a lock) and the step to go on with.
+    pub fn second_factor(
+        status: StatusCode,
+        error: impl Into<String>,
+        locked: Option<u64>,
+        step: SecondFactorStep,
+    ) -> ApiError {
+        let reason = match locked {
+            Some(wait) => Reason {
+                control: Some("second_factor".to_string()),
+                retry_after: Some(wait),
+                second_factor: Some(step),
+                ..Reason::of(ReasonKind::Rate)
+            },
+            None => Reason {
+                field: Some("code".to_string()),
+                second_factor: Some(step),
+                ..Reason::of(ReasonKind::Invalid)
+            },
+        };
+        ApiError::because(status, error, reason)
+    }
+
     /// `invalid` with another status than 400 (401 for a wrong or just-used code).
     pub fn invalid_at(status: StatusCode, error: impl Into<String>, field: &str) -> ApiError {
         let reason = Reason {
@@ -657,10 +711,12 @@ impl ApiError {
     pub fn with_fields(self, fields: serde_json::Map<String, serde_json::Value>) -> Response {
         let ApiError(status, error, reason) = self;
         let rule_message = reason.as_ref().and_then(|r| r.rule_message.clone());
+        let second_factor = reason.as_ref().and_then(|r| r.second_factor.clone());
         let body = serde_json::to_value(ApiErrorBody {
             error,
             reason: reason.map(|r| *r),
             rule_message,
+            second_factor,
         });
         match body {
             Ok(serde_json::Value::Object(mut body)) => {
@@ -688,12 +744,18 @@ impl IntoResponse for ApiError {
             });
         let reason = reason.map(|r| *r);
         let rule_message = reason.as_ref().and_then(|r| r.rule_message.clone());
+        let second_factor = reason.as_ref().and_then(|r| r.second_factor.clone());
+        let asked = second_factor.as_ref().is_some_and(|step| !step.wrong);
         let body = ApiErrorBody {
             error,
             reason,
             rule_message,
+            second_factor,
         };
         let mut res = (status, axum::Json(body)).into_response();
+        if asked {
+            res.extensions_mut().insert(SecondFactorAsked);
+        }
         if let Some(secs) = wait {
             res.headers_mut().insert(header::RETRY_AFTER, secs.into());
         }

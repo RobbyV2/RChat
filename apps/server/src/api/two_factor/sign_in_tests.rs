@@ -1,0 +1,377 @@
+use std::net::IpAddr;
+
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use serde_json::json;
+
+use super::*;
+use crate::api::auth::login_at;
+use crate::api::error::SecondFactorAsked;
+use crate::api::test_util::{PHRASE_KEY, each_db, phrase_sign, temp_state};
+use crate::clock::Clock;
+use crate::db::{Db, get_user};
+
+const T: i64 = 20_000 * 86400 + 3600;
+const PASSWORD: &str = "a long enough password";
+
+/// `alice` with authenticator codes on: her session, the key and the recovery codes.
+async fn alice(state: &AppState) -> (String, Vec<String>) {
+    let db = &state.db;
+    sqlx::query("INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO NOTHING")
+        .bind(crate::api::seal::COPIES)
+        .bind(env!("CARGO_PKG_VERSION"))
+        .execute(db)
+        .await
+        .expect("confirmed");
+    let hash = crate::api::auth::hash_password(PASSWORD)
+        .await
+        .expect("hash");
+    crate::db::NewUser::plain("alice").hash(&hash).add(db).await;
+    sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, 'alice', 0)")
+        .bind(secret_key("alice-laptop"))
+        .execute(db)
+        .await
+        .expect("session");
+    let session = crate::api::reauth::Session {
+        user: get_user(db, "alice").await.expect("load").expect("alice"),
+        token: "alice-laptop".to_string(),
+        created_at: 0,
+    };
+    let reauth = serde_json::from_value(json!({ "password": PASSWORD })).expect("reauth");
+    let started = super::super::begin_at(state, &session, reauth, T - 600)
+        .await
+        .unwrap_or_else(|e| panic!("begin: {}", e.error()));
+    let codes = super::super::confirm_at(
+        state,
+        &session,
+        super::super::TotpConfirm {
+            enrolment: started.enrolment,
+            code: code_at(&started.key, T - 600),
+            sign_out_others: Some(false),
+        },
+        T - 600,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("confirm: {}", e.error()));
+    (started.key, codes.recovery_codes)
+}
+
+fn code_at(key: &str, t: i64) -> String {
+    let secret = totp::Secret::from_base32(&key.replace(' ', "")).expect("key");
+    totp::totp(secret.bytes(), t, totp::DIGITS, totp::Algo::Sha1).expect("code")
+}
+
+async fn login(state: &AppState, code: Option<&str>, t: i64) -> Result<Json<AuthResp>, ApiError> {
+    let mut body = json!({ "username": "alice", "password": PASSWORD });
+    if let Some(code) = code {
+        body["code"] = json!(code);
+    }
+    login_at(state, serde_json::from_value(body).expect("login"), t).await
+}
+
+async fn finish(
+    state: &AppState,
+    body: serde_json::Value,
+    t: i64,
+) -> Result<Json<AuthResp>, ApiError> {
+    finish_at(state, serde_json::from_value(body).expect("finish"), t).await
+}
+
+fn step(answer: Result<Json<AuthResp>, ApiError>) -> (StatusCode, String, SecondFactorStep) {
+    match answer {
+        Ok(_) => panic!("signed in"),
+        Err(e) => {
+            let step = e
+                .reason()
+                .and_then(|r| r.second_factor.clone())
+                .unwrap_or_else(|| panic!("no step: {}", e.error()));
+            (e.status(), e.error().to_string(), step)
+        }
+    }
+}
+
+fn says(answer: Result<Json<AuthResp>, ApiError>) -> (StatusCode, String) {
+    match answer {
+        Ok(_) => (StatusCode::OK, String::new()),
+        Err(e) => (e.status(), e.error().to_string()),
+    }
+}
+
+async fn amr(db: &Db, answer: Result<Json<AuthResp>, ApiError>) -> String {
+    let Json(signed) = answer.unwrap_or_else(|e| panic!("sign-in: {}", e.error()));
+    sqlx::query_scalar("SELECT amr FROM tokens WHERE token = $1")
+        .bind(secret_key(signed.token.expose()))
+        .fetch_one(db)
+        .await
+        .expect("session")
+}
+
+#[tokio::test]
+async fn a_right_password_asks_for_the_code_and_a_right_code_signs_in() {
+    for (state, temp) in each_db("second_factor_login").await {
+        let state = state.with_clock(Clock::fixed(T));
+        let db = &state.db;
+        let (key, recovery) = alice(&state).await;
+        let wrong_password = login_at(
+            &state,
+            serde_json::from_value(json!({"username": "alice", "password": "nope"}))
+                .expect("login"),
+            T,
+        )
+        .await;
+        assert_eq!(
+            says(wrong_password),
+            (StatusCode::UNAUTHORIZED, "Invalid credentials".to_string()),
+            "a wrong password says nothing of codes"
+        );
+        let (status, text, asked) = step(login(&state, None, T + 3).await);
+        assert_eq!(
+            (status, text.as_str()),
+            (StatusCode::UNAUTHORIZED, crate::api::reauth::CODE_NEEDED)
+        );
+        assert_eq!(asked.methods, ["totp", "recovery_code"]);
+        assert_eq!((asked.tries_left, asked.expires_at), (5, T + 3 + 300));
+        assert!(asked.pending.starts_with("rcs_"));
+        let answer = step(login(&state, Some(&code_at(&key, T + 30 * 40)), T + 6).await);
+        assert_eq!(
+            (answer.0, answer.1.as_str(), answer.2.tries_left),
+            (StatusCode::UNAUTHORIZED, WRONG_CODE, 4)
+        );
+        assert_eq!(
+            says(finish(&state, json!({"username": "bob", "pending": answer.2.pending, "code": code_at(&key, T + 30)}), T + 30).await),
+            (StatusCode::BAD_REQUEST, "Sign-in expired. Try again".to_string())
+        );
+        assert_eq!(
+            amr(db, finish(&state, json!({"username": "alice", "pending": answer.2.pending, "code": code_at(&key, T + 30)}), T + 30).await).await,
+            "mfa,otp,pwd"
+        );
+        assert_eq!(
+            says(finish(&state, json!({"username": "alice", "pending": answer.2.pending, "code": code_at(&key, T + 60)}), T + 60).await).1,
+            "Sign-in expired. Try again",
+            "a step is used once"
+        );
+        let used = step(login(&state, Some(&code_at(&key, T + 30)), T + 33).await);
+        assert_eq!(used.1, USED_TEXT, "a code accepted moments ago");
+        assert_eq!(
+            amr(
+                db,
+                login(&state, Some(&code_at(&key, T + 60)), T + 60).await
+            )
+            .await,
+            "mfa,otp,pwd",
+            "one step with the code in the login"
+        );
+        assert_eq!(
+            amr(db, login(&state, Some(&recovery[0]), T + 63).await).await,
+            "mfa,otp,pwd"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM instance_audit WHERE action = 'recovery_code.used'"
+            )
+            .fetch_one(db)
+            .await
+            .expect("audit"),
+            1
+        );
+        assert_eq!(
+            says(login(&state, Some("12345"), T + 66).await).0,
+            StatusCode::BAD_REQUEST
+        );
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn five_wrong_proofs_end_the_step() {
+    let (state, path) = temp_state("second_factor_tries").await;
+    let state = state.with_clock(Clock::fixed(T));
+    let (key, _) = alice(&state).await;
+    let (_, _, asked) = step(login(&state, None, T).await);
+    let wrong = code_at(&key, T + 30 * 40);
+    for left in (0..5).rev() {
+        let answer = step(
+            finish(
+                &state,
+                json!({"username": "alice", "pending": asked.pending, "code": wrong}),
+                T + 1,
+            )
+            .await,
+        );
+        assert_eq!((answer.1.as_str(), answer.2.tries_left), (WRONG_CODE, left));
+    }
+    assert_eq!(
+        says(finish(&state, json!({"username": "alice", "pending": asked.pending, "code": code_at(&key, T + 1)}), T + 1).await).1,
+        "Sign-in expired. Try again"
+    );
+    assert_eq!(
+        says(finish(&state, json!({"username": "alice", "pending": asked.pending, "code": "1", "recovery_code": "x"}), T + 1).await).1,
+        ONE_PROOF
+    );
+    crate::api::test_util::done(state, path).await;
+}
+
+fn ip(text: &str) -> IpAddr {
+    text.parse().expect("address")
+}
+
+#[tokio::test]
+async fn wrong_codes_lock_one_network_then_the_account_and_the_phrase_still_works() {
+    let (state, path) = temp_state("second_factor_caps").await;
+    let state = state.with_clock(Clock::fixed(T));
+    let db = &state.db;
+    let (key, _) = alice(&state).await;
+    sqlx::query("UPDATE users SET recovery_pub = $1 WHERE username = 'alice'")
+        .bind(PHRASE_KEY)
+        .execute(db)
+        .await
+        .expect("phrase");
+    let wrong = code_at(&key, T + 30 * 40);
+    let mut t = T;
+    for _ in 0..10 {
+        let (_, _, asked) =
+            step(budget::as_client(ip("198.51.100.7"), login(&state, None, t)).await);
+        let answer = budget::as_client(
+            ip("198.51.100.7"),
+            finish(
+                &state,
+                json!({"username": "alice", "pending": asked.pending, "code": wrong}),
+                t,
+            ),
+        )
+        .await;
+        assert_eq!(step(answer).1, WRONG_CODE);
+        t += 3;
+    }
+    let (status, text, asked) =
+        step(budget::as_client(ip("198.51.100.7"), login(&state, None, t)).await);
+    assert_eq!((status, text.as_str()), (StatusCode::LOCKED, LOCKED));
+    assert_eq!(asked.methods, ["phrase"], "only the phrase is left");
+    let locked = budget::as_client(
+        ip("198.51.100.7"),
+        finish(
+            &state,
+            json!({"username": "alice", "pending": asked.pending, "code": code_at(&key, t)}),
+            t,
+        ),
+    )
+    .await;
+    let Err(e) = locked else {
+        panic!("a right code passed the lock")
+    };
+    assert_eq!(e.status(), StatusCode::LOCKED);
+    assert_eq!(
+        e.reason().and_then(|r| r.retry_after),
+        Some((3600 - (t - T)) as u64)
+    );
+    let nonce = crate::api::reauth::issue_nonce(db, "alice", t)
+        .await
+        .expect("nonce");
+    let sig = phrase_sign(
+        PHRASE_PURPOSE,
+        "alice",
+        &nonce,
+        &phrase_context(&asked.pending),
+    );
+    assert_eq!(
+        amr(db, budget::as_client(
+            ip("198.51.100.7"),
+            finish(&state, json!({"username": "alice", "pending": asked.pending, "phrase": {"nonce": nonce, "sig": sig}}), t),
+        )
+        .await)
+        .await,
+        "mfa,pwd,swk",
+        "the phrase is never locked"
+    );
+    t += 3;
+    let elsewhere =
+        budget::as_client(ip("203.0.113.9"), login(&state, Some(&code_at(&key, t)), t)).await;
+    assert_eq!(
+        amr(db, elsewhere).await,
+        "mfa,otp,pwd",
+        "another network is not locked"
+    );
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
+async fn a_recovery_with_codes_on_applies_its_password_after_a_code() {
+    let (state, path) = temp_state("second_factor_recovery").await;
+    let state = state.with_clock(Clock::fixed(T));
+    let db = &state.db;
+    let (key, recovery) = alice(&state).await;
+    sqlx::query("UPDATE users SET recovery_pub = $1 WHERE username = 'alice'")
+        .bind(PHRASE_KEY)
+        .execute(db)
+        .await
+        .expect("phrase");
+    let nonce = crate::api::reauth::issue_nonce(db, "alice", T)
+        .await
+        .expect("nonce");
+    let sig = phrase_sign(crate::api::reauth::RECOVER, "alice", &nonce, "");
+    let recovered = crate::api::recovery::recover_at(
+        &state,
+        serde_json::from_value(json!({"username": "alice", "nonce": nonce, "sig": sig, "new": {"password": "a brand new password"}})).expect("recover"),
+        T,
+    )
+    .await;
+    let (status, _, asked) = step(recovered);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(asked.methods, ["totp"]);
+    let before = get_user(db, "alice").await.expect("load").expect("alice");
+    assert!(
+        crate::api::auth::verify_password(PASSWORD, &before.password_hash).await,
+        "nothing changed yet"
+    );
+    assert_eq!(
+        says(finish(&state, json!({"username": "alice", "pending": asked.pending, "recovery_code": recovery[0]}), T + 1).await),
+        (StatusCode::BAD_REQUEST, SAME_KIND.to_string()),
+        "a recovery code after the phrase is the same kind twice"
+    );
+    assert_eq!(
+        amr(db, finish(&state, json!({"username": "alice", "pending": asked.pending, "code": code_at(&key, T + 1)}), T + 1).await).await,
+        "mfa,otp,swk"
+    );
+    let after = get_user(db, "alice").await.expect("load").expect("alice");
+    assert!(crate::api::auth::verify_password("a brand new password", &after.password_hash).await);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tokens WHERE username = 'alice'")
+            .fetch_one(db)
+            .await
+            .expect("sessions"),
+        1,
+        "the recovery ends every older session"
+    );
+    crate::api::test_util::done(state, path).await;
+}
+
+#[test]
+fn the_code_step_answer_carries_the_step_and_the_mark_the_proof_of_work_score_reads() {
+    let made = SecondFactorStep {
+        pending: "rcs_x".to_string(),
+        methods: vec!["totp".to_string()],
+        expires_at: 9,
+        tries_left: 5,
+        wrong: false,
+    };
+    let res = ApiError::second_factor(StatusCode::UNAUTHORIZED, CODE_NEEDED, None, made.clone())
+        .into_response();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert!(res.extensions().get::<SecondFactorAsked>().is_some());
+    let guess = ApiError::second_factor(
+        StatusCode::UNAUTHORIZED,
+        WRONG_CODE,
+        None,
+        SecondFactorStep {
+            wrong: true,
+            ..made
+        },
+    )
+    .into_response();
+    assert!(
+        guess.extensions().get::<SecondFactorAsked>().is_none(),
+        "a wrong code still counts"
+    );
+    let wrong = crate::api::auth::invalid_credentials().into_response();
+    assert!(wrong.extensions().get::<SecondFactorAsked>().is_none());
+}

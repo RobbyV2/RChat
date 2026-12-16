@@ -308,6 +308,11 @@ pub(crate) async fn apply_address_policy(conn: &mut AnyConnection) -> sqlx::Resu
 pub(crate) enum SignIn<'a> {
     Password,
     BackupPhrase,
+    /// The password or the backup phrase (`first`), then a second kind of proof.
+    TwoFactor {
+        first: rchat_identity::signin::Proof,
+        second: rchat_identity::signin::Proof,
+    },
     /// A grant of a move to another device, used up by its redemption.
     DeviceMove(&'a crate::api::access::moves::Redeemed),
     Sso {
@@ -321,7 +326,12 @@ impl SignIn<'_> {
     /// separated. A move to another device and a provider proved nothing to this site itself.
     fn amr(&self) -> String {
         use rchat_identity::signin::{Proof, amr_of};
+        let two;
         let proofs: &[Proof] = match self {
+            SignIn::TwoFactor { first, second } => {
+                two = [*first, *second];
+                &two
+            }
             SignIn::Password => &[Proof::Pwd],
             SignIn::BackupPhrase => &[Proof::Phrase],
             SignIn::DeviceMove(_) => &[Proof::Device],
@@ -362,6 +372,10 @@ pub(crate) async fn issue_with(
     let (method, provider, sid) = match method {
         SignIn::Password => ("password", None, None),
         SignIn::BackupPhrase => ("backup_phrase", None, None),
+        SignIn::TwoFactor { first, second: _ } => match first {
+            rchat_identity::signin::Proof::Phrase => ("backup_phrase", None, None),
+            _ => ("password", None, None),
+        },
         SignIn::DeviceMove(redeemed) => match redeemed.sso() {
             Some((provider, sid)) => ("device_move", Some(provider), sid),
             None => ("device_move", None, None),

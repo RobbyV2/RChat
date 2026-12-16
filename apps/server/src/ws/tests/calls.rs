@@ -2291,6 +2291,7 @@ fn off(control: &'static str, message: &str) -> crate::ws::protocol::Refused {
             epoch: None,
             detail: None,
             rule_message: None,
+            second_factor: None,
         })),
     }
 }

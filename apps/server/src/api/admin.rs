@@ -2424,6 +2424,7 @@ async fn drop_user_rows(
         "DELETE FROM account_factors WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM recovery_codes WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM auth_pending WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "DELETE FROM second_factor_failures WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM users WHERE username = $1",
     ] {
         sqlx::query(sql).bind(key).execute(&mut **tx).await?;
@@ -2831,6 +2832,7 @@ mod tests {
                 epoch: _,
                 detail: _,
                 rule_message: _,
+                second_factor: _,
             } = *reason.expect("a reason");
             assert_eq!(
                 (kind, control, retry_after, field.as_deref()),

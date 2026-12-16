@@ -209,12 +209,37 @@ async fn signin_body(req: Request) -> Result<(Request, Option<String>), Box<Resp
     Ok((Request::from_parts(parts, Body::from(bytes)), username))
 }
 
+/// What `counted` reads of an answer.
+#[derive(Clone, Copy)]
+struct Answer {
+    status: StatusCode,
+    /// A right password answered with the code step (`SecondFactorAsked`).
+    code_step: bool,
+}
+
+impl Answer {
+    fn of(res: &Response) -> Answer {
+        Answer {
+            status: res.status(),
+            code_step: res
+                .extensions()
+                .get::<crate::api::error::SecondFactorAsked>()
+                .is_some(),
+        }
+    }
+}
+
 /// Counts a failed sign-in for its username, and not-found answers, toward the work this
-/// address is asked for. Refusals of the gate and of limits never count.
-async fn counted(state: &AppState, class: Class, username: Option<&str>, status: StatusCode) {
+/// address is asked for. Refusals of the gate and of limits never count, nor a right password
+/// answered with the code step.
+async fn counted(state: &AppState, class: Class, username: Option<&str>, answer: Answer) {
     let Some(ip) = crate::api::budget::client() else {
         return;
     };
+    let Answer { status, code_step } = answer;
+    if code_step {
+        return;
+    }
     match (class, status, username) {
         (Class::Signin | Class::Register, StatusCode::UNAUTHORIZED, Some(name)) => {
             super::score::signin_failed(state, ip, name).await
@@ -324,7 +349,7 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         Ok(Ok(Decision::NotNeeded)) => {
             req.extensions_mut().insert(TrustInfo::NotNeeded);
             let res = next.run(req).await;
-            counted(&state, class, username.as_deref(), res.status()).await;
+            counted(&state, class, username.as_deref(), Answer::of(&res)).await;
             return res;
         }
         Ok(Ok(Decision::Paid(payment))) => payment,
@@ -348,7 +373,7 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         }
     }
     let mut res = next.run(req).await;
-    counted(&state, class, username.as_deref(), res.status()).await;
+    counted(&state, class, username.as_deref(), Answer::of(&res)).await;
     res.headers_mut()
         .insert("x-trust-remaining", HeaderValue::from(remaining));
     if renew {
