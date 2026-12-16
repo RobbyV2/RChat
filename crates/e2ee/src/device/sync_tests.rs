@@ -564,3 +564,43 @@ fn a_merge_keeps_both_epochs_with_their_times_and_the_device_clock_ends_window_k
     let left = run(a1.core().ratchets(Sealing::Own, GID)).unwrap();
     assert!(left.iter().all(|r| r.epoch == 1 && r.window > 0));
 }
+
+#[test]
+fn a_welcome_that_fails_its_binding_leaves_a_kept_group_as_it_was() {
+    let w = World::new();
+    let a1 = w.device(&w.alice, "a1", 1);
+    let b1 = w.device(&w.bob, "b1", 2);
+    w.dm(&a1, &[&b1]);
+    let kept = run(a1.core().exports_of(Sealing::Own, GID)).unwrap().len();
+    assert_eq!(kept, 2);
+    // The service takes this device out and adds it back, serving a Welcome for the group it
+    // still keeps, while the instance's facts say another host.
+    let me = creator_id(&a1);
+    let bob = creator_id(&b1);
+    for remove in [true, false] {
+        let r = match remove {
+            true => w.ds().borrow_mut().propose_remove(GID, 0, w.now),
+            false => w.ds().borrow_mut().propose_add(GID, &me, w.now),
+        };
+        let epoch = b1.status(GID).unwrap().epoch;
+        let reason = if remove { "remove" } else { "add" };
+        assert_eq!(
+            run(b1.on_commit_request(GID, epoch, &[r], reason, &bob)),
+            Ok(true)
+        );
+    }
+    a1.hooks().site.borrow_mut().host = "other.example".into();
+    run(a1.on_welcome(&me)).unwrap();
+    assert!(
+        w.ds()
+            .borrow()
+            .problems
+            .contains(&(GID.to_owned(), "binding".to_owned()))
+    );
+    assert_eq!(
+        run(a1.core().exports_of(Sealing::Own, GID)).unwrap().len(),
+        kept
+    );
+    assert_eq!(run(a1.core().groups()).unwrap().len(), 1);
+    assert_eq!(run(a1.core().position(GID)).unwrap().map(|p| p.0), Some(1));
+}

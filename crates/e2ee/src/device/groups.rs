@@ -802,6 +802,25 @@ impl<H: Host> Core<H> {
         self.forget_group(gid).await
     }
 
+    /// Puts a group back as it is stored, after a join that turned out not to be the group's;
+    /// without a stored one the engine forgets it.
+    pub async fn restore_group(&self, gid: &str) -> Done<()> {
+        let (_, sealing) = self.ready().await?;
+        let g = gid_bytes(gid)?;
+        match self.read_group(sealing, gid).await? {
+            Some((_, blob, _)) => {
+                self.with_mls(|m| m.import_group(&blob))??;
+            }
+            None => self.with_mls(|m| m.forget(&g))?,
+        }
+        Ok(())
+    }
+
+    /// Whether this device keeps group `gid`.
+    pub async fn holds(&self, gid: &str) -> Done<bool> {
+        Ok(self.group_row(gid).await?.is_some())
+    }
+
     /// Forgets the secrets of epochs that ended before `at` (instance seconds), with their
     /// window keys: messages of those epochs no longer open here. Answers how many went.
     pub async fn forget_before(&self, at: i64) -> Done<usize> {

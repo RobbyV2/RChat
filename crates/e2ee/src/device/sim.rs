@@ -411,6 +411,19 @@ impl Ds {
         codec::hex(&proposed.r#ref)
     }
 
+    /// Proposes removing leaf `leaf`; its reference, hex.
+    pub fn propose_remove(&mut self, gid: &str, leaf: u32, at: u64) -> String {
+        let g = self.groups.get_mut(gid).expect("group");
+        let proposed = g
+            .view
+            .remove_proposal(leaf, &self.signer)
+            .expect("proposal");
+        g.view.store_proposal(&proposed.message).expect("stored");
+        let epoch = g.view.epoch();
+        self.log(gid, "proposal", &proposed.message, epoch, at);
+        codec::hex(&proposed.r#ref)
+    }
+
     /// Takes a commit as the instance does: at the group's epoch, checked, merged and logged,
     /// with its Welcome cut per device.
     pub fn take_commit(

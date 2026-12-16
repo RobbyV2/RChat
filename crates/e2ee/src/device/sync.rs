@@ -639,7 +639,11 @@ impl<H: Host, K: Hooks> Sync<H, K> {
         if joined.gid != gid
             || !Self::binding_holds(&site, &v, &joined.ext, &joined.external_senders)
         {
-            self.core.drop_group(&joined.gid).await?;
+            // A group this device already kept stays as it was kept.
+            match self.core.holds(&joined.gid).await? {
+                true => self.core.restore_group(&joined.gid).await?,
+                false => self.core.drop_group(&joined.gid).await?,
+            }
             self.net().delete_welcome(w.id).await?;
             self.report(&gid, "binding", w.epoch, None).await;
             return Ok(());
