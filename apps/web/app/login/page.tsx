@@ -19,6 +19,7 @@ import { shellInfo } from '../lib/platform'
 import { UnavailableAccount } from './account_login'
 import { AddInstanceFlow, useAddingAllowed } from '../components/add_instance'
 import { SignInStep } from '../components/sign_in_step'
+import { SlowCheckDialog } from '../components/trust/slow_confirm'
 import StatusClock, { ThemeToggle } from '../components/status_clock'
 import { InstallButton, IosInstallHint } from '../components/pwa_register'
 export default function LoginPage() {
@@ -113,6 +114,7 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
           <StatusClock />
         </Row>
       </Surface>
+      <SlowCheckDialog />
       <main className="my-auto w-full max-w-md rounded-2xl shadow-elevation-2">
         <Surface tone="low" pad="lg" gap="lg">
           <h1 className="flex justify-center">

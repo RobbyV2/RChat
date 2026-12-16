@@ -12,7 +12,6 @@ export const cell = <T>(initial: T): Cell<T> => {
   const listeners = new Set<() => void>()
   return {
     get: () => value,
-    initial: () => initial,
     set: next => {
       const made = typeof next === 'function' ? (next as (now: T) => T)(value) : next
       if (Object.is(made, value)) return

@@ -76,10 +76,13 @@ const nameKey = (username: string | undefined) => username?.toLowerCase() ?? ''
 
 const GUEST = '~guest'
 
+// Sign-in tokens, per instance origin and username: bound to the device's client id for that
+// origin, so any connection to it may use one (a form may sign in on another connection).
+const SIGNINS = new Map<string, Trust>()
+
 export class TrustHolder {
   private settings = parseTrustSettings({})
   private samples: number[] = []
-  private signins = new Map<string, Trust>()
   // The general tokens held in memory: the account's while its name is not known yet (during a
   // sign-in) and where storage fails, and the guest's.
   private kept: { account: Trust | null; guest: Trust | null } = { account: null, guest: null }
@@ -133,12 +136,16 @@ export class TrustHolder {
     return deviceClientId(DEVICE, this.env.origin())
   }
 
+  private signinKey(username: string | undefined) {
+    return `${this.env.origin()}|${nameKey(username)}`
+  }
+
   private owner(signedIn: boolean): string | null {
     return signedIn ? this.account() : GUEST
   }
 
   token(kind: TrustKind, username?: string, signedIn = this.env.signedIn()): Trust | null {
-    if (kind === 'signin') return this.signins.get(nameKey(username)) ?? null
+    if (kind === 'signin') return SIGNINS.get(this.signinKey(username)) ?? null
     const kept = signedIn ? this.kept.account : this.kept.guest
     const owner = this.owner(signedIn)
     return owner === null ? kept : (storedTrust.read(this.env.place, owner) ?? kept)
@@ -151,8 +158,8 @@ export class TrustHolder {
     signedIn = this.env.signedIn()
   ) {
     if (kind === 'signin') {
-      if (trust) this.signins.set(nameKey(username), trust)
-      else this.signins.delete(nameKey(username))
+      if (trust) SIGNINS.set(this.signinKey(username), trust)
+      else SIGNINS.delete(this.signinKey(username))
       return
     }
     this.kept = signedIn ? { ...this.kept, account: trust } : { ...this.kept, guest: trust }
@@ -174,7 +181,6 @@ export class TrustHolder {
   // Another instance: nothing held in memory carries over.
   reset() {
     this.kept = { account: null, guest: null }
-    this.signins.clear()
     this.samples = []
     this.noteProxyPage(false)
   }
@@ -182,11 +188,26 @@ export class TrustHolder {
   // Signing out: the token goes with the session it was bound to.
   forget() {
     this.setToken('general', null)
-    this.signins.clear()
   }
 
-  usable(kind: TrustKind = 'general', username?: string): Trust | null {
-    const t = this.token(kind, username)
+  // A sign-in form solves ahead for the username typed, so the token is usually ready when the
+  // button is pressed.
+  prefetch(username: string) {
+    const name = username.trim()
+    if (!name || !this.advertised() || !trustRulesLoaded() || !this.wants('signin', false)) return
+    if (this.usable('signin', name, false)) return
+    void this.solve('signin', { priority: 'form', username: name, signedIn: false })
+  }
+
+  // The account's token as the settings show it.
+  view(): { wanted: boolean; expiresAt: number | null; serverNow: number } {
+    const wanted = this.advertised() && this.wants('general')
+    const held = this.usable()
+    return { wanted, expiresAt: held?.expiresAt ?? null, serverNow: this.serverNow() }
+  }
+
+  usable(kind: TrustKind = 'general', username?: string, signedIn?: boolean): Trust | null {
+    const t = this.token(kind, username, signedIn)
     return t && trustRulesLoaded() && usable(t, this.serverNow()) ? t : null
   }
 

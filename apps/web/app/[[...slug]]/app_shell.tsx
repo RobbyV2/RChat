@@ -91,6 +91,9 @@ import { PollVotersDialog } from '../components/poll_card'
 import { MissedDialog, ScheduledDialog } from '../components/scheduled'
 import { CallBanner, ExpandedCallPane } from '../components/voice_grid'
 import { AnnouncementBanner } from '../components/announcements'
+import { TrustChip } from '../components/trust/status_chip'
+import { SlowCheckDialog } from '../components/trust/slow_confirm'
+import { BootProxyNote } from '../components/trust/proxy_banner'
 import { SkipLink } from '../components/skip_link'
 import { useRailKeys, useShortcutsKey } from '../components/channel_keys'
 import { railEntries } from '../lib/nav_layout'
@@ -432,6 +435,7 @@ function OverlayLayer() {
       <MediaLightbox />
       <E2eeDialogs />
       <ConfirmDialog />
+      <SlowCheckDialog />
       <ProfileCard />
       <ContextMenu />
       <ReactionPickerHost />
@@ -665,6 +669,7 @@ function Chat() {
                   {bootError}. Retrying…
                 </span>
               )}
+              <BootProxyNote />
             </Surface>
           </Stack>
         )}
@@ -693,6 +698,7 @@ function Chat() {
     >
       <SkipLink />
       <AnnouncementBanner />
+      {narrow && <TrustChip phone />}
       {narrow && <PhoneNavigation id={phoneId} page={page} show={phone.show} />}
       <div
         id={`${phoneId}-panel-home`}

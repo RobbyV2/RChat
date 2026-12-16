@@ -93,6 +93,8 @@ export type Target =
   | { kind: 'rail_account'; origin: string; username: string | null }
   // A published P2P server this profile reads from outside.
   | { kind: 'visited_room'; id: string; name: string }
+  // The device's check (the status chip) or the account's proof of work (its settings row).
+  | { kind: 'trust'; where: 'chip' | 'account' }
   // The DM list's sort and filter button.
   | { kind: 'dm_list'; peer?: true }
   // A link preview under a message; `banner`: it shows an image.

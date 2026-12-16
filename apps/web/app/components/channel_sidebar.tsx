@@ -38,6 +38,7 @@ import { channels as channelsFeature, noChannels } from '../lib/place/channels'
 import { FriendsEntry } from './friends'
 import { dragScope, useDrag } from './drag'
 import { VoiceDock } from './voice_grid'
+import { TrustChip } from './trust/status_chip'
 import { Button, IconButton, LinkButton, SideRow } from './controls'
 import { Row, Surface, Stack } from './layout'
 import { Sentinel, renameFieldCls } from './ui'
@@ -586,6 +587,7 @@ function DmSidebar({ dmId }: { dmId: number }) {
       ) : (
         <DmBlock dmId={dmId} accounts={[acct]} />
       )}
+      <TrustChip />
       <VoiceDock />
     </aside>
   )
@@ -656,6 +658,7 @@ export function ChannelSidebar() {
     <aside className={base}>
       <PlaceHeader channels={listed} />
       <ChannelList channels={listed} state={listState} />
+      <TrustChip />
       <VoiceDock />
     </aside>
   )

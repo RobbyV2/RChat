@@ -31,6 +31,7 @@ import { defineAction } from './registry'
 import { selectionActions } from './selection'
 import { serverActions } from './server'
 import { settingsActions } from './settings'
+import { trustActions } from './trust'
 import { voiceActions } from './voice'
 import { webhookActions } from './webhook'
 
@@ -50,6 +51,7 @@ export const registerAppActions = () => {
     friendActions,
     folderActions,
     settingsActions,
+    trustActions,
     memberActions,
     adminActions,
     dmActions,
