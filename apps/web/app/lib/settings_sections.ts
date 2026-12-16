@@ -113,6 +113,12 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       },
     },
     {
+      id: 'user_trust',
+      label: 'Proof of work',
+      line: 'How long the token for this instance lasts, and renewing it.',
+      keywords: ['proof of work', 'token', 'puzzle', 'renew', 'check'],
+    },
+    {
       id: 'user_instance',
       label: 'Instance details',
       line: 'The instance this account is on.',
@@ -324,6 +330,12 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Animate pictures',
       line: 'Play animated pictures when pointed at, always, or never.',
       keywords: ['avatar', 'pfp', 'gif', 'animation', 'motion', 'appearance'],
+    },
+    {
+      id: 'user_trust_device',
+      label: 'This device',
+      line: 'How many cores a check uses, and getting new tokens before they run out.',
+      keywords: ['proof of work', 'puzzle speed', 'cores', 'solver', 'check'],
     },
     {
       id: 'user_streamer',

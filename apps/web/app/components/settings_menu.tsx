@@ -111,6 +111,7 @@ import { keepsPhotoDetails, photoDetailsSetting } from '../lib/photo_details'
 import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
 import { PageHeading, PageRow, SettingsPage, type PageSection } from './settings_page'
+import { AccountTrustRow, DeviceCheckSettings } from './trust/trust_settings'
 import { Dialog, FieldError, sectionCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 
@@ -1095,6 +1096,7 @@ function ProfileSection() {
       <PageRow id="user_sign_in">
         <SignInSection />
       </PageRow>
+      <AccountTrustRow />
       <PageRow id="user_instance">
         <p className={sectionCls}>
           About <Name of={instanceName(label)} />
@@ -1123,6 +1125,7 @@ function GeneralSection() {
       </section>
       <KeyboardShortcutsSection />
       <ConnectionSection />
+      <DeviceCheckSettings />
       {relays && (
         <PageRow id="user_relays">
           <RelaySection />

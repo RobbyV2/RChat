@@ -38,6 +38,7 @@ import { UserAvatar } from '../components/user_avatar'
 import { Grid, Row, Stack, Surface, Inset } from '../components/layout'
 import { audibleStreams, guestLabel, isGuestName } from '../lib/guest_voice'
 import { restoreStreamer } from '../lib/start'
+import { SignInCheck } from '../components/trust/solve_progress'
 import { errorText } from '../lib/store'
 import { WidgetConnection } from '../lib/widget_connection'
 import { ViewingPrompt } from '../components/viewing_prompt'
@@ -122,6 +123,7 @@ function AccessForm({ client }: { client: WidgetConnection }) {
             <Button variant="filled" size="md" type="submit" disabled={busy}>
               {choice === 'account' ? 'Sign in to widget' : 'Open room'}
             </Button>
+            <SignInCheck origin={typeof window === 'undefined' ? '' : window.location.origin} />
           </Grid>
         </form>
       )}

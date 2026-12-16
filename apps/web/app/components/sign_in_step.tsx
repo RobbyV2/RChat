@@ -21,6 +21,8 @@ import { AvatarPicker } from './avatar_picker'
 import { AccountWords, PassSwitch } from './word_grid'
 import { FieldError } from './ui'
 import { signInFieldLook } from '../lib/controls'
+import { SignInCheck } from './trust/solve_progress'
+import { time } from '../lib/platform/time'
 function movedSession(item: { origin: string; username: string }) {
   if (!allowsAccountOrigin(item.origin)) return null
   const session = switcherSession(item)
@@ -86,6 +88,14 @@ export function SignInStep({
   const [busy, setBusy] = useState(false)
   const [nameError, setNameError] = useState<string | null>(null)
   const nameId = useId()
+
+  // The check for the typed username starts once the name has been still a moment, so it is
+  // usually done before the button is pressed.
+  useEffect(() => {
+    const name = username.trim()
+    if (!name || !passwordEnabled) return
+    return time().after(600, () => account.conn.trust.prefetch(name))
+  }, [account, username, passwordEnabled])
 
   useEffect(() => {
     restoreStreamer(account)
@@ -213,6 +223,7 @@ export function SignInStep({
                 type="password"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
+                onFocus={() => account.conn.trust.prefetch(username)}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 className={inputCls}
               />
@@ -257,6 +268,7 @@ export function SignInStep({
           <Button type="submit" variant="filled" size="md" disabled={busy}>
             {mode === 'login' ? 'Log in' : 'Create account'}
           </Button>
+          <SignInCheck origin={account.conn.origin} />
         </Stack>
       )}
       {(!owner || owner.username === null) && guestsEnabled && !missing && (

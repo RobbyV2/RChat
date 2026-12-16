@@ -14,7 +14,7 @@ import type { Sharing } from './sharing'
 import type { QrScanner } from './qr_scanner'
 import { webQrScanner } from './web_qr_scanner'
 import { webSharing } from './web_sharing'
-import { inShell, invoke, mobileOs } from './desktop'
+import { inShell, invoke, mobileOs, shell as shellCalls } from './desktop'
 import { desktopNotifier } from './desktop_notifications'
 import { desktopSharing } from './desktop_sharing'
 import { mobileSharing } from './mobile'
@@ -178,6 +178,13 @@ export const docsViewer = () => viewer
 
 export const setDocsViewer = (next: DocsViewer) => {
   viewer = next
+}
+
+// Opens an address in the system's browser: a new tab on the web, the default browser from the
+// apps.
+export const openInBrowser = async (url: string): Promise<void> => {
+  if (shell) return shellCalls.openExternal(url)
+  await webDocs.open(url)
 }
 
 // A short tick under the finger, where the device has one (Android); nothing elsewhere.

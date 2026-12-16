@@ -8,6 +8,7 @@ const SIGNIN: readonly RegExp[] = [
   /^\/auth\/move$/,
   /^\/auth\/recovery$/,
   /^\/auth\/recovery\/challenge$/,
+  /^\/auth\/second_factor$/,
   /^\/auth\/oidc\/exchange$/,
   /^\/auth\/oidc\/exchange\/confirmation$/,
   /^\/servers\/[^/]+\/guest_access$/,

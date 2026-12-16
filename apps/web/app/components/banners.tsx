@@ -16,6 +16,7 @@ import { NoticeStack } from './notice_stack'
 import { time } from '../lib/platform/time'
 import type { RChatState } from '../lib/store_types'
 import { Banner, BannerAction, BannerStack } from './banner'
+import { ProxyBanner } from './trust/proxy_banner'
 import { ConnectionBanner, StreamerBanner } from './app_banners'
 import dynamic from 'next/dynamic'
 import { pushSupported } from '../lib/platform/web_notifications'
@@ -60,6 +61,7 @@ function AccountBanners() {
       )}
       {toast && !error && <Toast toast={toast} />}
       <ConnectionBanner />
+      <ProxyBanner />
       <SessionNoticeBanner covered={!!error || !!toast} />
       {push && pushSupported() && <PushBanner covered={!!error || !!toast || modal} />}
       {!error && !toast && <TemporaryPassword />}
