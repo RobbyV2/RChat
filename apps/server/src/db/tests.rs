@@ -12502,3 +12502,90 @@ async fn account_numbers_are_given_to_an_old_database_and_never_reused() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn sign_in_proofs_are_added_to_an_old_database_and_keep_its_sessions() {
+    on_each_database("sign_in_proofs_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE auth_pending",
+            "ALTER TABLE tokens DROP COLUMN amr",
+            "ALTER TABLE tokens DROP COLUMN auth_time",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 5)",
+            "INSERT INTO tokens(token, username, created_at, sign_in_method) VALUES('h:kept', 'alice', 7, 'backup_phrase')",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM tokens WHERE token = 'h:kept' AND username = 'alice' AND created_at = 7 AND sign_in_method = 'backup_phrase' AND amr = 'pwd' AND auth_time IS NULL").await,
+                1,
+                "{round}: an old session keeps its row, with the defaults"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM auth_pending").await,
+                round,
+                "{round}"
+            );
+            for index in ["idx_auth_pending_expires", "idx_auth_pending_account", "idx_auth_pending_lookup"] {
+                assert_eq!(index_count(&db, index).await, 1, "{round}: {index}");
+            }
+            if round == 0 {
+                sqlx::query("INSERT INTO auth_pending(id, kind, uid, data_sealed, created_at, expires_at) VALUES('h:step', 'second_factor', 1, $1, 1, 2)")
+                    .bind(vec![1u8, 2, 3])
+                    .execute(&db)
+                    .await
+                    .expect("a step");
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn sessions_record_what_their_sign_in_proved_and_when() {
+    use crate::db::session_records::{SignIn, issue};
+    let (state, path) = temp_state("session_amr").await;
+    let t = 1_000_000;
+    let mut conn = state.db.acquire().await.expect("conn");
+    for (bearer, method) in [
+        ("a".repeat(64), SignIn::Password),
+        ("b".repeat(64), SignIn::BackupPhrase),
+        (
+            "c".repeat(64),
+            SignIn::Sso {
+                provider: "corp",
+                sid: None,
+            },
+        ),
+    ] {
+        issue(&mut conn, &bearer, "alice", t, method)
+            .await
+            .expect("issue");
+    }
+    drop(conn);
+    let got: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT sign_in_method, amr, auth_time FROM tokens WHERE username = 'alice' ORDER BY sign_in_method",
+    )
+    .fetch_all(&state.db)
+    .await
+    .expect("sessions");
+    assert_eq!(
+        got,
+        [
+            ("backup_phrase".into(), "swk".into(), t),
+            ("password".into(), "pwd".into(), t),
+            ("sso".into(), String::new(), t),
+        ]
+    );
+    done(state, path).await;
+}

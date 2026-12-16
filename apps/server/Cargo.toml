@@ -61,6 +61,7 @@ rchat-pow = { path = "../../crates/pow", default-features = false, features = [
 ] }
 rchat-settings = { path = "../../crates/settings" }
 rchat-e2ee = { path = "../../crates/e2ee" }
+rchat-identity = { path = "../../crates/identity" }
 sha2 = "0.11.1"
 subtle = "2"
 chrono = { version = "0.4", default-features = false, features = ["std"] }

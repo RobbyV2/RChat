@@ -316,6 +316,24 @@ pub(crate) enum SignIn<'a> {
     },
 }
 
+impl SignIn<'_> {
+    /// What the sign-in proved, as the session's `amr`: RFC 8176 values, sorted and comma
+    /// separated. A move to another device and a provider proved nothing to this site itself.
+    fn amr(&self) -> String {
+        use rchat_identity::signin::{Proof, amr_of};
+        let proofs: &[Proof] = match self {
+            SignIn::Password => &[Proof::Pwd],
+            SignIn::BackupPhrase => &[Proof::Phrase],
+            SignIn::DeviceMove(_) => &[Proof::Device],
+            SignIn::Sso {
+                provider: _,
+                sid: _,
+            } => &[Proof::Sso],
+        };
+        amr_of(proofs, None).join(",")
+    }
+}
+
 /// A public handle for a session about to be issued.
 pub(crate) fn reserve_id() -> String {
     random_id()
@@ -340,6 +358,7 @@ pub(crate) async fn issue_with(
     t: i64,
     method: SignIn<'_>,
 ) -> sqlx::Result<()> {
+    let amr = method.amr();
     let (method, provider, sid) = match method {
         SignIn::Password => ("password", None, None),
         SignIn::BackupPhrase => ("backup_phrase", None, None),
@@ -362,8 +381,8 @@ pub(crate) async fn issue_with(
     .bind(username)
     .execute(&mut *conn)
     .await?;
-    sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, sso_provider, sso_sid, session_id, client_label, sign_in_method, first_address, first_network, last_address, last_network, address_at) VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8,$9,$10,$9,$10,$11)")
+    sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, sso_provider, sso_sid, session_id, client_label, sign_in_method, first_address, first_network, last_address, last_network, address_at, amr, auth_time) VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8,$9,$10,$9,$10,$11,$12,$3)")
         .bind(secret_key(bearer)).bind(username).bind(t).bind(provider).bind(sid).bind(id).bind(label).bind(method)
-        .bind(exact).bind(network).bind(address.map(|_| t)).execute(conn).await?;
+        .bind(exact).bind(network).bind(address.map(|_| t)).bind(amr).execute(conn).await?;
     Ok(())
 }

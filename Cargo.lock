@@ -7100,6 +7100,7 @@ dependencies = [
  "rchat-content",
  "rchat-crypto",
  "rchat-e2ee",
+ "rchat-identity",
  "rchat-media-strip",
  "rchat-notify",
  "rchat-p2p-proto",

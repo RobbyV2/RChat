@@ -676,3 +676,52 @@ async fn only_the_site_admin_rotates_after_a_confirmation() {
         temp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn a_rotation_seals_steps_in_progress_again_and_they_open_under_the_new_key() {
+    use crate::crypt::secrets::account::Slot;
+    no_settle();
+    for (state, temp) in each_db_keyed("rotate_pending").await {
+        let db = &state.db;
+        let slot = Slot::Pending {
+            uid: 4,
+            id: "h:step",
+            kind: "totp_enrol",
+        };
+        let sealer = crate::crypt::secrets::Sealer::of(db).await.expect("sealer");
+        sqlx::query("INSERT INTO auth_pending(id, kind, uid, data_sealed, created_at, expires_at) VALUES('h:step', 'totp_enrol', 4, $1, 1, $2)")
+            .bind(slot.seal(&sealer, "a new key").expect("sealed"))
+            .bind(now() + 600)
+            .execute(db)
+            .await
+            .expect("step");
+        let old = active(db, Purpose::Secrets).await;
+        assert_eq!(
+            key_ids(db, "SELECT data_sealed FROM auth_pending").await,
+            [old]
+        );
+        begin(&state, &[Purpose::Secrets]).await.expect("begin");
+        assert!(run(&state).await.expect("run"));
+        let new = active(db, Purpose::Secrets).await;
+        assert_ne!(old, new);
+        assert_eq!(
+            key_ids(db, "SELECT data_sealed FROM auth_pending").await,
+            [new]
+        );
+        let record: Vec<u8> = sqlx::query_scalar("SELECT data_sealed FROM auth_pending")
+            .fetch_one(db)
+            .await
+            .expect("record");
+        let ring = crate::db::ring(db);
+        let mut conn = db.acquire().await.expect("conn");
+        assert_eq!(
+            slot.open(&ring, &mut conn, record)
+                .await
+                .expect("opens under the new key")
+                .as_str(),
+            "a new key"
+        );
+        drop(conn);
+        temp.done(state).await;
+    }
+}

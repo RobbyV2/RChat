@@ -1,5 +1,7 @@
 //! The secrets the instance keeps in its database, sealed under the `secrets` data key.
 
+pub(crate) mod account;
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;

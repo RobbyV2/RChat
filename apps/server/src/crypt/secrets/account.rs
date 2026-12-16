@@ -1,0 +1,176 @@
+//! Account secrets. They are only ever stored sealed under the `secrets` data key, each record
+//! bound to its account, its kind and its row, so a record copied anywhere else does not open.
+
+use sqlx::AnyConnection;
+use zeroize::Zeroizing;
+
+use super::{Db, Outcome, Purpose, Ring, Sealer, Tally, header, open_or_on};
+
+/// The largest sealed record kept or opened.
+pub const MAX_RECORD: usize = 8192;
+const BATCH: i64 = 500;
+const PENDING_TABLE: &str = "auth_pending";
+const PENDING_COLUMN: &str = "data";
+
+/// Where an account secret lives.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Slot<'a> {
+    /// The data of a step in progress (`auth_pending`), under its stored key `id`.
+    Pending {
+        uid: i64,
+        id: &'a str,
+        kind: &'a str,
+    },
+}
+
+impl Slot<'_> {
+    fn location(self) -> (&'static str, &'static str, String) {
+        match self {
+            Slot::Pending { uid, id, kind } => {
+                (PENDING_TABLE, PENDING_COLUMN, format!("{uid}:{kind}:{id}"))
+            }
+        }
+    }
+
+    /// `data` sealed for this slot. Fails when no key seals secrets here or the data is too long.
+    pub(crate) fn seal(self, sealer: &Sealer, data: &str) -> anyhow::Result<Vec<u8>> {
+        let (table, column, binding) = self.location();
+        anyhow::ensure!(
+            data.len() + 128 <= MAX_RECORD,
+            "an account secret is too long"
+        );
+        sealer
+            .seal(table, column, &binding, data)
+            .ok_or_else(|| anyhow::anyhow!("no key seals account secrets"))
+    }
+
+    /// The data of `record`, sealed for this slot. Fails for a record of another slot, and for
+    /// one whose key this process does not hold.
+    pub(crate) async fn open(
+        self,
+        ring: &Ring,
+        conn: &mut AnyConnection,
+        record: Vec<u8>,
+    ) -> anyhow::Result<Zeroizing<String>> {
+        let (table, column, binding) = self.location();
+        anyhow::ensure!(record.len() <= MAX_RECORD, "an account secret is too long");
+        open_or_on(
+            ring,
+            conn,
+            table,
+            column,
+            &binding,
+            Some(record),
+            String::new(),
+        )
+        .await
+    }
+}
+
+/// The key id a sealed record names, for the log line of a record that does not open.
+pub(crate) fn key_id(record: &[u8]) -> Option<u32> {
+    header(record).ok().map(|h| h.key_id)
+}
+
+/// Seals a batch of the steps in progress a key of `retiring` sealed again under the active
+/// `secrets` key, after the row `at`.
+pub(crate) async fn reseal_pending(db: &Db, retiring: &[u32], at: &str) -> anyhow::Result<Tally> {
+    let ring = crate::db::ring(db);
+    let mut conn = db.acquire().await?;
+    let conn = &mut *conn;
+    let rows: Vec<(String, Option<i64>, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, uid, kind, data_sealed FROM auth_pending WHERE id > $1 ORDER BY id LIMIT $2",
+    )
+    .bind(at)
+    .bind(BATCH)
+    .fetch_all(&mut *conn)
+    .await?;
+    let sealer = Sealer(ring.stored_data_key_on(conn, Purpose::Secrets).await?);
+    let mut tally = Tally::default();
+    for (id, uid, kind, record) in &rows {
+        if !key_id(record).is_some_and(|k| retiring.contains(&k)) {
+            continue;
+        }
+        let slot = Slot::Pending {
+            uid: uid.unwrap_or(0),
+            id,
+            kind,
+        };
+        let Ok(plain) = slot.open(&ring, conn, record.clone()).await else {
+            tally.add(Outcome::Lost);
+            continue;
+        };
+        let Sealer(active) = &sealer;
+        if !active.as_ref().is_some_and(|(k, _)| !retiring.contains(k)) {
+            tally.add(Outcome::Left);
+            continue;
+        }
+        sqlx::query("UPDATE auth_pending SET data_sealed = $1 WHERE id = $2 AND data_sealed = $3")
+            .bind(slot.seal(&sealer, &plain)?)
+            .bind(id)
+            .bind(record)
+            .execute(&mut *conn)
+            .await?;
+        tally.add(Outcome::Moved);
+    }
+    tally.next = match rows.last() {
+        Some((last, ..)) if rows.len() as i64 == BATCH => Some(last.clone()),
+        _ => None,
+    };
+    Ok(tally)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_util::{done, temp_state};
+
+    #[tokio::test]
+    async fn a_record_opens_only_in_its_own_slot() {
+        let (state, path) = temp_state("account_slot").await;
+        let ring = crate::db::ring(&state.db);
+        let sealer = Sealer::of(&state.db).await.expect("sealer");
+        let slot = Slot::Pending {
+            uid: 4,
+            id: "h:a",
+            kind: "second_factor",
+        };
+        let record = slot.seal(&sealer, "the first proof").expect("sealed");
+        assert!(!String::from_utf8_lossy(&record).contains("the first proof"));
+        let mut conn = state.db.acquire().await.expect("conn");
+        for other in [
+            Slot::Pending {
+                uid: 5,
+                id: "h:a",
+                kind: "second_factor",
+            },
+            Slot::Pending {
+                uid: 4,
+                id: "h:b",
+                kind: "second_factor",
+            },
+            Slot::Pending {
+                uid: 4,
+                id: "h:a",
+                kind: "totp_enrol",
+            },
+        ] {
+            assert!(other.open(&ring, &mut conn, record.clone()).await.is_err());
+        }
+        let mut elsewhere = record.clone();
+        elsewhere[2..6].copy_from_slice(&999_999u32.to_be_bytes());
+        assert!(slot.open(&ring, &mut conn, elsewhere).await.is_err());
+        assert_eq!(key_id(&record), header(&record).ok().map(|h| h.key_id));
+        assert_eq!(
+            slot.open(&ring, &mut conn, record)
+                .await
+                .expect("opens")
+                .as_str(),
+            "the first proof"
+        );
+        assert!(slot.seal(&sealer, &"x".repeat(MAX_RECORD)).is_err());
+        assert!(slot.seal(&Sealer(None), "data").is_err());
+        drop(conn);
+        done(state, path).await;
+    }
+}

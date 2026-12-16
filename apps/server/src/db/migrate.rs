@@ -260,6 +260,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("servers", "role_memory_by TEXT"),
     ("scim_users", "external_key TEXT"),
     ("users", "uid {INT}"),
+    ("tokens", "amr TEXT NOT NULL DEFAULT 'pwd'"),
+    ("tokens", "auth_time {INT}"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -477,7 +479,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 123: sign-in grants of a move to another device (`move_grants`).
 /// 124: server card layouts (`server_previews`).
 /// 125: account numbers (`account_uids`, `users.uid`).
-pub const SCHEMA_VERSION: i64 = 125;
+/// 126: how and when each session last proved its account (`tokens.amr`, `tokens.auth_time`),
+/// and the steps of a sign-in or set-up in progress (`auth_pending`).
+pub const SCHEMA_VERSION: i64 = 126;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
