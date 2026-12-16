@@ -259,6 +259,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("automation_posts", "components TEXT"),
     ("servers", "role_memory_by TEXT"),
     ("scim_users", "external_key TEXT"),
+    ("users", "uid {INT}"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -475,7 +476,11 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 122: the lookup key of a SCIM account's `externalId` (`scim_users.external_key`).
 /// 123: sign-in grants of a move to another device (`move_grants`).
 /// 124: server card layouts (`server_previews`).
-pub const SCHEMA_VERSION: i64 = 124;
+/// 125: account numbers (`account_uids`, `users.uid`).
+pub const SCHEMA_VERSION: i64 = 125;
+
+/// The schema version that numbers accounts.
+pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -587,7 +592,7 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 30] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 31] {
     [
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
@@ -626,6 +631,7 @@ pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 30] {
         "CREATE INDEX IF NOT EXISTS idx_server_bans_expires ON server_bans(expires_at) WHERE expires_at IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_follow_copies_media ON follow_copies(media_id, server) WHERE media_id IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_scim_users_external_key ON scim_users(external_key) WHERE external_key IS NOT NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid)",
     ]
 }
 
@@ -942,6 +948,12 @@ pub(super) async fn init_schema(
             }
         }
         false => postgres_triggers(conn).await?,
+    }
+    if version < ACCOUNT_UIDS_VERSION {
+        let n = super::uids::assign(conn).await?;
+        if n > 0 {
+            tracing::info!("numbered {n} accounts");
+        }
     }
     for (table, col, sql) in BACKFILLS {
         if added.iter().any(|(t, c)| t == table && c == col) {

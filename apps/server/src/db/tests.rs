@@ -12417,3 +12417,88 @@ async fn server_previews_follow_their_server_across_restarts_and_renames() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn account_numbers_are_given_to_an_old_database_and_never_reused() {
+    on_each_database("account_uids_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let triggers: &[&str] = match is_sqlite(&db) {
+            true => &["DROP TRIGGER users_uid", "DROP TRIGGER users_keep_uid"],
+            false => &[
+                "DROP TRIGGER users_uid ON users",
+                "DROP FUNCTION rchat_users_uid()",
+                "DELETE FROM settings WHERE key = 'trigger_version'",
+            ],
+        };
+        for sql in triggers.iter().copied().chain([
+            "DROP INDEX idx_users_uid",
+            "ALTER TABLE users DROP COLUMN uid",
+            "DROP TABLE account_uids",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('bob', 'Bob', 'fixture', 'text', 'identicon', 8), ('zoe', 'Zoe', 'fixture', 'text', 'identicon', 5), ('amy', 'Amy', 'fixture', 'text', 'identicon', 8)",
+            "INSERT INTO tokens(token, username, created_at) VALUES('h:kept', 'zoe', 7)",
+        ]) {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((ACCOUNT_UIDS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            let numbered: Vec<(String, i64)> =
+                sqlx::query_as("SELECT username, uid FROM users WHERE username IN ('amy', 'bob', 'zoe') ORDER BY uid")
+                    .fetch_all(&db)
+                    .await
+                    .expect("numbers");
+            let given: [(String, i64); 3] = [("zoe".into(), 1), ("amy".into(), 2), ("bob".into(), 3)];
+            assert_eq!(
+                numbered,
+                given[..3 - round],
+                "{round}: oldest first, then by name"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM tokens WHERE token = 'h:kept' AND username = 'zoe' AND created_at = 7").await,
+                1,
+                "{round}: the old session stays"
+            );
+            assert_eq!(index_count(&db, "idx_users_uid").await, 1, "{round}");
+            if round == 0 {
+                sqlx::query("DELETE FROM users WHERE username = 'bob'")
+                    .execute(&db)
+                    .await
+                    .expect("delete");
+            }
+            close(&db).await;
+        }
+        let db = open_started(Some(&url)).await.expect("open");
+        sqlx::query("INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('bob', 'Another Bob', 'fixture', 'text', 'identicon', 9)")
+            .execute(&db)
+            .await
+            .expect("a raw insert");
+        assert_eq!(
+            get_user(&db, "bob").await.expect("load").expect("bob").uid,
+            4,
+            "a name registered again gets a new number"
+        );
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM account_uids").await, 4);
+        assert!(
+            sqlx::query("UPDATE users SET uid = 9 WHERE username = 'amy'")
+                .execute(&db)
+                .await
+                .is_err(),
+            "a number never changes"
+        );
+        assert!(
+            sqlx::query("UPDATE users SET uid = 3 WHERE username = 'zoe'")
+                .execute(&db)
+                .await
+                .is_err()
+        );
+        assert_eq!(get_user(&db, "amy").await.expect("load").expect("amy").uid, 2);
+        close(&db).await;
+    })
+    .await;
+}

@@ -4327,6 +4327,7 @@ pub(crate) mod test_util {
 
     pub(crate) fn mem_user(username: &str, site_admin: bool) -> User {
         User {
+            uid: 0,
             username: username.to_string(),
             display_name: username.to_string(),
             password_hash: String::new(),

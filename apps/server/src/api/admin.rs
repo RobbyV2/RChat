@@ -5402,6 +5402,7 @@ mod tests {
         assert_eq!(phrase_of(&after), (None, None));
         let kept = |u: &User| {
             let User {
+                uid,
                 username,
                 display_name,
                 password_hash,
@@ -5424,7 +5425,13 @@ mod tests {
             (
                 (username, display_name, password_hash, password_kind),
                 (avatar_kind, avatar_color, banner_color, bio, bio_sealed),
-                (is_site_admin, appear_offline, created_at, reply_preference),
+                (
+                    is_site_admin,
+                    appear_offline,
+                    created_at,
+                    reply_preference,
+                    uid,
+                ),
             )
         };
         assert_eq!(kept(&after), kept(&before));

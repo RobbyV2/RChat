@@ -31,6 +31,7 @@ pub(crate) mod sessions;
 pub(crate) mod status;
 mod sweep;
 pub(crate) mod touch;
+mod uids;
 pub(crate) mod webhooks;
 
 pub use accounts::{NewUser, NotAdded, insert_user, lock_new_usernames};
@@ -181,6 +182,9 @@ impl MediaKind {
 
 #[derive(Clone)]
 pub struct User {
+    /// The account's number: given by the database, never changed and never reused. 0 for a
+    /// stand-in that is no account.
+    pub uid: i64,
     pub username: String,
     pub display_name: String,
     pub password_hash: String,
@@ -227,6 +231,7 @@ impl User {
         avatar_color: Option<String>,
     ) -> User {
         User {
+            uid: 0,
             username,
             display_name,
             password_hash: password_hash.to_string(),
@@ -319,6 +324,7 @@ where
 impl User {
     pub fn from_row(row: &AnyRow) -> sqlx::Result<User> {
         Ok(User {
+            uid: row.try_get("uid")?,
             username: row.try_get("username")?,
             display_name: row.try_get("display_name")?,
             password_hash: row.try_get("password_hash")?,

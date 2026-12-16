@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS users(
   username TEXT PRIMARY KEY, display_name TEXT NOT NULL, password_hash TEXT NOT NULL,
   password_kind TEXT NOT NULL CHECK(password_kind IN ('text','words')),
   avatar_kind TEXT NOT NULL CHECK(avatar_kind IN ('identicon','color')), avatar_color TEXT, avatar_image TEXT, banner_color TEXT, bio TEXT,
-  is_site_admin {INT} NOT NULL DEFAULT 0, appear_offline {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, presence_seq {INT} NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at {INT}, suspended_at {INT}, username_key TEXT, username_key_alt TEXT, bio_sealed {BYTES}, reply_preference TEXT);
+  is_site_admin {INT} NOT NULL DEFAULT 0, appear_offline {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, presence_seq {INT} NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at {INT}, suspended_at {INT}, username_key TEXT, username_key_alt TEXT, bio_sealed {BYTES}, reply_preference TEXT, uid {INT});
+CREATE TABLE IF NOT EXISTS account_uids(uid {ID}, created_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens(token TEXT PRIMARY KEY, username TEXT NOT NULL, created_at {INT} NOT NULL, last_used_at {INT} NOT NULL DEFAULT 0, sso_provider TEXT, sso_sid TEXT, session_id TEXT, client_label TEXT, sign_in_method TEXT, first_address TEXT, first_network TEXT, last_address TEXT, last_network TEXT, address_at {INT}, notice_id TEXT, notice_client TEXT, notice_at {INT});
 CREATE TABLE IF NOT EXISTS push_subscriptions(id {ID}, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE, session_key TEXT NOT NULL REFERENCES tokens(token) ON DELETE CASCADE, device TEXT NOT NULL, transport TEXT NOT NULL DEFAULT 'web', endpoint_hash TEXT NOT NULL, service TEXT NOT NULL, attachment {BYTES} NOT NULL, label TEXT NOT NULL, previews {INT} NOT NULL DEFAULT 0, sound {INT} NOT NULL DEFAULT 1, created_at {INT} NOT NULL, last_ok {INT}, expires_at {INT}, UNIQUE(username, device), UNIQUE(username, endpoint_hash));
 CREATE TABLE IF NOT EXISTS push_pace(username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE, minute {INT} NOT NULL, used {INT} NOT NULL);
@@ -406,6 +407,8 @@ const SQLITE_SEARCH: &[&str] = &[
 ];
 
 pub(super) const SQLITE_TRIGGERS: &[&str] = &[
+    super::uids::SQLITE_ASSIGN,
+    super::uids::SQLITE_KEEP,
     "CREATE TRIGGER IF NOT EXISTS messages_dm_latest_insert AFTER INSERT ON messages WHEN new.dm_id IS NOT NULL BEGIN UPDATE dms SET last_message_id = new.id WHERE id = new.dm_id AND last_message_id < new.id; END",
     "CREATE TRIGGER IF NOT EXISTS messages_dm_latest_delete AFTER DELETE ON messages WHEN old.dm_id IS NOT NULL BEGIN UPDATE dms SET last_message_id = COALESCE((SELECT MAX(id) FROM messages WHERE dm_id = old.dm_id), 0) WHERE id = old.dm_id AND last_message_id = old.id; END",
     "DROP TRIGGER IF EXISTS members_count_insert",
@@ -415,6 +418,9 @@ pub(super) const SQLITE_TRIGGERS: &[&str] = &[
 ];
 
 pub(super) const POSTGRES_TRIGGERS: &[&str] = &[
+    super::uids::POSTGRES_FUNCTION,
+    super::uids::POSTGRES_DROP,
+    super::uids::POSTGRES_TRIGGER,
     "CREATE OR REPLACE FUNCTION rchat_dm_latest_insert() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN UPDATE dms SET last_message_id = NEW.id WHERE id = NEW.dm_id AND last_message_id < NEW.id; RETURN NULL; END $f$",
     "CREATE OR REPLACE FUNCTION rchat_dm_latest_delete() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN UPDATE dms SET last_message_id = COALESCE((SELECT MAX(id) FROM messages WHERE dm_id = OLD.dm_id), 0) WHERE id = OLD.dm_id AND last_message_id = OLD.id; RETURN NULL; END $f$",
     "DROP TRIGGER IF EXISTS messages_dm_latest_insert ON messages",
