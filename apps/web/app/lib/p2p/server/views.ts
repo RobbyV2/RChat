@@ -323,6 +323,7 @@ export function serverView(
     me,
     joining: !!r.joining,
     owner: s.creator,
+    ...(s.born === undefined ? {} : { createdAt: Math.floor(s.born / 1000) }),
     owners,
     perms: me === 'join' ? permsOf(s, env.me) : 0,
     rank: meRank ?? [-Infinity, ''],

@@ -36,3 +36,19 @@ export function ProfileWall({
     />
   )
 }
+
+// The web buttons of a server, on its overview.
+export function ServerWall({ createdAt, members }: { createdAt: number | null; members: number }) {
+  const fx = useFx()
+  if (!fx || createdAt === null || !fx.policy.get().instanceOn || !fx.profile.prefs().on)
+    return null
+  const style = fx.tab.style.read()
+  return (
+    <RetroButtonWall
+      kind="server"
+      server={{ createdAt, now: Math.floor(fx.tab.clock.now() / 1000), members }}
+      vintage={style.style === 'vintage' || style.occasion !== null}
+      moments={fx.profile.prefs().moments}
+    />
+  )
+}

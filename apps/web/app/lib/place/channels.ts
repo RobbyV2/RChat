@@ -98,6 +98,9 @@ export interface PlaceHead {
   canInvite: boolean
   // Whether the reader may open the server's settings.
   canSet: boolean
+  // When the server was made, unix seconds; null where it is not known.
+  createdAt: number | null
+  members: number
 }
 
 export interface ChannelsState {
@@ -416,9 +419,22 @@ const hosted = (account: AccountSession, server: string): Channels => {
           hostedServerSeal(detail?.seal, false, s.settings).on,
           serverAdminPerms(s, server) !== 0n,
           !s.guest && !!s.me?.servers.some(x => x.name === server),
+          detail?.created_at || null,
+          detail?.member_count ?? 0,
         ] as const
       },
-      ([name, image, banner, nameColor, own, stored, canSet, member]): PlaceHead | null =>
+      ([
+        name,
+        image,
+        banner,
+        nameColor,
+        own,
+        stored,
+        canSet,
+        member,
+        createdAt,
+        members,
+      ]): PlaceHead | null =>
         name === undefined
           ? null
           : {
@@ -432,6 +448,8 @@ const hosted = (account: AccountSession, server: string): Channels => {
               line: null,
               canInvite: member,
               canSet,
+              createdAt,
+              members,
             }
     )
   const detail = () => store.getState().servers[server]
@@ -735,6 +753,8 @@ const peer = (app: P2pApp, room: string): Channels => {
               line: `${v.online} of ${v.joined} online`,
               canInvite: viewCan(v, P.Invite),
               canSet: v.me === 'join',
+              createdAt: v.createdAt ?? null,
+              members: v.joined,
             }
     )
   const view = () => useP2p.getState().servers[room]

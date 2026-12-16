@@ -226,6 +226,8 @@ export function ServerAppearance({
         line: null,
         canInvite: false,
         canSet: showGear,
+        createdAt: null,
+        members: 0,
       }}
       preview={detail.channels
         .filter(c => c.kind === 'text')

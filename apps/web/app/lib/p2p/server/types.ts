@@ -461,6 +461,8 @@ export interface ServerView {
   me: Membership | null
   joining: boolean
   owner: string | null
+  // When the server was made, unix seconds; absent until its genesis is held.
+  createdAt?: number
   owners: string[]
   perms: number
   rank: Rank

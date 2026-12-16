@@ -986,6 +986,9 @@ pub struct ServerDetail {
     pub role_limits: RoleLimits,
     /// Number of members.
     pub member_count: i64,
+    /// When the server was made, unix seconds. Older servers send none.
+    #[schema(required = false)]
+    pub created_at: i64,
     /// Number of members of this server who are online right now (anywhere on the site).
     pub online_count: i64,
     /// What members may set in their server profile: `all`, `no_names` or `off`. Set with

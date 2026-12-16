@@ -672,3 +672,24 @@ async fn a_new_role_shows_at_the_bottom_of_a_set_display_order() {
     );
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn the_detail_says_when_the_server_was_made() {
+    let (state, path) = temp_state("server_made_at").await;
+    club(&state, &["bob"]).await;
+    exec(
+        &state.db,
+        "UPDATE servers SET created_at = 1700000000 WHERE name = 'club'",
+    )
+    .await;
+    let detail = get_server(
+        State(state.clone()),
+        MaybeAuthed(Some(mem_user("bob", false))),
+        HeaderMap::new(),
+        Path("club".into()),
+    )
+    .await
+    .expect("detail");
+    assert_eq!(detail.created_at, 1_700_000_000);
+    done(state, path).await;
+}

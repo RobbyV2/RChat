@@ -18,6 +18,8 @@ const header = (bannerColor: string | null, preview = false) =>
         line: null,
         canInvite: false,
         canSet: true,
+        createdAt: null,
+        members: 0,
       }}
       onSettings={() => {}}
       preview={preview}

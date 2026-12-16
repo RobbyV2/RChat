@@ -4,7 +4,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { streakKey } from '../../lib/fx/arrivals'
 import { greeting, streakLabel, yearsToday } from '../../lib/fx/moments'
 import type { FxHost } from '../../lib/fx/tab'
-import { inDm, type HostedDm, type P2pDm, type Place } from '../../lib/place/place'
+import type { HostedDm, P2pDm, Place } from '../../lib/place/place'
 import { Pill } from '../controls'
 import { useFx, useFxHost } from './fx_layer'
 
@@ -83,15 +83,21 @@ export function HomeGreeting() {
   return line ? <p className="text-base font-medium">{line}</p> : null
 }
 
+// A cake by a server's name on the yearly day it was made, and one burst over the list on screen
+// the first time that day.
 export function ServerBirthday({ createdAt }: { createdAt: number }) {
   const fx = useFx()
-  const host = useFxHost()
-  const place = host?.place
-  const years =
-    fx && host && place && !inDm(place) && host.handle.enabled('moments')
-      ? yearsToday(createdAt, new Date(fx.tab.clock.now()))
-      : 0
-  useDaily(years && place ? `server:${place.id}` : null, 'confetti')
+  const tab = fx?.tab
+  const profile = fx?.profile
+  const day = tab?.today().day
+  const years = tab && tab.enabled('moments') ? yearsToday(createdAt, new Date(tab.clock.now())) : 0
+  useEffect(() => {
+    if (!tab || !profile || !years || day === undefined) return
+    profile.once(`server:${createdAt}`, day, () => {
+      const host = tab.host()
+      return !!host && host.handle.play({ kind: 'moments', effect: 'confetti' })
+    })
+  }, [tab, profile, years, day, createdAt])
   return years ? (
     <span role="img" aria-label="Server birthday" title="Server birthday">
       🎂

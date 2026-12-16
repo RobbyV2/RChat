@@ -170,6 +170,8 @@ export interface Summary {
   rules: number | null
   owners: string[]
   creator: string | null
+  // When the server was made (its genesis), ms; absent before the genesis is held.
+  born?: number
   members: Record<string, MemberSum>
   roles: Record<string, RoleSum>
   everyone: number
@@ -611,6 +613,7 @@ export function buildSummary(
       rules: ix.ev[ix.genesis].c.rules ?? null,
       owners: [...F.owners],
       creator: ix.ev[ix.genesis].a,
+      born: ix.ev[ix.genesis].ts,
       members,
       roles,
       everyone: F.bits.get(EVERYONE) ?? 0,

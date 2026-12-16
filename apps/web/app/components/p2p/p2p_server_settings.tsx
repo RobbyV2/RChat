@@ -106,6 +106,8 @@ function P2pColors({ v }: { v: ServerView }) {
         line: `${v.online} of ${v.joined} online`,
         canInvite: false,
         canSet: true,
+        createdAt: null,
+        members: 0,
       }}
       preview={v.channels
         .filter(c => c.kind !== 'voice' && !c.gone)

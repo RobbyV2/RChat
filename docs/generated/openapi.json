@@ -60506,6 +60506,11 @@
             },
             "description": "Channels the caller can see, in list order (see `category_id` and `position`). Channels\nwhere the caller lacks View channels are left out."
           },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the server was made, unix seconds. Older servers send none."
+          },
           "creator": {
             "type": [
               "string",

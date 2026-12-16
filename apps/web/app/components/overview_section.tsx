@@ -10,6 +10,8 @@ import { Row, Stack } from './layout'
 import { NameInput } from './name'
 import { AboutIcon } from './about_icon'
 import { AboutEditor } from './server_about'
+import { ServerWall } from './fx/profile_wall'
+import { channels, type Channels } from '../lib/place/channels'
 import { FieldError } from './ui'
 import { useUnsaved } from './unsaved'
 
@@ -126,5 +128,16 @@ function Body({ about }: { about: PlaceAbout }) {
 // What a server is called and says about itself, at the top of its overview.
 export function OverviewSection({ place }: { place: Place }) {
   const here = featureAt(aboutFeature, place)
-  return isUnsupported(here) ? null : <Body about={here} />
+  const list = featureAt(channels, place)
+  return isUnsupported(here) ? null : (
+    <Stack gap="lg">
+      <Body about={here} />
+      {!isUnsupported(list) && <Wall head={list.head} />}
+    </Stack>
+  )
+}
+
+function Wall({ head }: { head: Channels['head'] }) {
+  const h = useLive(head)
+  return h ? <ServerWall createdAt={h.createdAt} members={h.members} /> : null
 }

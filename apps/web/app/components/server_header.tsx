@@ -10,6 +10,7 @@ import { longPress } from './context_menu'
 import { Inset, Row } from './layout'
 import { StoredLock } from './storage_settings'
 import { P2pBadge } from './p2p/p2p_badge'
+import { ServerBirthday } from './fx/fun_moments'
 import type { Channels, PlaceHead } from '../lib/place/channels'
 import { useLive } from '../lib/place/react'
 
@@ -69,6 +70,7 @@ export function ServerHeader({
         )}
         {head.peer && <P2pBadge />}
         {head.stored && !preview && <StoredLock />}
+        {head.createdAt !== null && !preview && <ServerBirthday createdAt={head.createdAt} />}
       </Row>
       {head.line !== null && (
         <span data-server-line className="truncate text-xs text-on-surface-variant">

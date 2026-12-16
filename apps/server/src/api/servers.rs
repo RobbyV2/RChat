@@ -1380,6 +1380,19 @@ fn channel_row(r: &sqlx::any::AnyRow) -> Result<Channel, ApiError> {
     })
 }
 
+// When the server was made, unix seconds; 0 when it is gone.
+async fn created_at(db: &Db, server: &str) -> Result<i64, ApiError> {
+    Ok(
+        sqlx::query("SELECT created_at FROM servers WHERE name = $1")
+            .bind(server)
+            .fetch_optional(db)
+            .await?
+            .map(|r| r.try_get::<i64, _>(0))
+            .transpose()?
+            .unwrap_or(0),
+    )
+}
+
 pub(crate) async fn member_count(db: &Db, server: &str) -> Result<i64, ApiError> {
     Ok(
         sqlx::query("SELECT member_count FROM servers WHERE name = $1")
@@ -1474,6 +1487,7 @@ async fn server_detail(
     };
     let separators = seen.map(|l| l.separators).unwrap_or_default();
     let member_count = member_count(db, &name).await?;
+    let created_at = created_at(db, &name).await?;
     let online_count = hub.online_count(&name);
     let choice = crate::api::upload_expiry::stored(db, &name).await?;
     let settings = crate::api::Settings::cached(db).await;
@@ -1519,6 +1533,7 @@ async fn server_detail(
         my_perms: my_perms as i64,
         role_limits: role_limits(db, access).await?,
         member_count,
+        created_at,
         online_count,
         profiles_mode,
         my_profile: crate::api::profiles::mine(db, access, at).await?,
