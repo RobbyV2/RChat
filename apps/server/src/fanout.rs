@@ -366,6 +366,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             username,
             notice: _,
         }
+        | WsEvent::SecurityNotice { username, kind: _ }
         | WsEvent::ScheduledUpdated {
             username,
             scheduled: _,

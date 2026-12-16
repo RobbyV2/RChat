@@ -715,6 +715,12 @@ pub enum WsEvent {
         username: String,
         notice: Box<crate::api::notices::Notice>,
     },
+    /// Someone signed in to `username`'s account with the backup phrase or a recovery code; to
+    /// that account's connections only. The text is in the security notice.
+    SecurityNotice {
+        username: String,
+        kind: crate::api::two_factor::notices::Alert,
+    },
     /// `username`'s scheduled message was scheduled, edited, held by slow mode or failed; to
     /// their own connections only. Its `place` is always null.
     ScheduledUpdated {

@@ -231,7 +231,14 @@ pub(crate) async fn apply_recovery(
     crate::api::auth::end_sessions(&mut tx, &user.username, None, t).await?;
     crate::api::temp_passwords::clear(&mut tx, &user.username).await?;
     super::sessions::issue(&mut tx, &token, &user.username, t, method).await?;
+    let told = crate::api::two_factor::notices::write(
+        &mut tx,
+        &user.username,
+        crate::api::two_factor::notices::Security::PhraseSignIn,
+    )
+    .await?;
     tx.commit().await?;
+    told.send(state);
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username.clone(),
     });

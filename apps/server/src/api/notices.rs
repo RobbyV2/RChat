@@ -1,6 +1,6 @@
-//! Notices: replies only one member sees, from the automations of a server. Each goes to the
-//! member's own connections as it is made and is kept `NOTICES_KEEP_DAYS`, at most
-//! `NOTICES_KEPT` per account.
+//! Notices: replies only one member sees, from the automations of a server, reminders, and the
+//! account's security notices. Each goes to the member's own connections as it is made and is
+//! kept `NOTICES_KEEP_DAYS`, at most `NOTICES_KEPT` per account besides security notices.
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -30,6 +30,10 @@ pub enum NoticeKind {
     Automation,
     /// A reminder you set came due.
     Reminder,
+    /// Something happened to the account's own security: a sign-in with the backup phrase or a
+    /// recovery code, codes turned on or off, new recovery codes, wrong codes after the right
+    /// password, a new remembered device. Never dropped for newer notices.
+    Security,
 }
 
 impl NoticeKind {
@@ -37,6 +41,7 @@ impl NoticeKind {
         match self {
             NoticeKind::Automation => "automation",
             NoticeKind::Reminder => "reminder",
+            NoticeKind::Security => "security",
         }
     }
 
@@ -44,6 +49,7 @@ impl NoticeKind {
         match s {
             "automation" => Some(NoticeKind::Automation),
             "reminder" => Some(NoticeKind::Reminder),
+            "security" => Some(NoticeKind::Security),
             _ => None,
         }
     }
@@ -99,7 +105,8 @@ fn notice_of(r: &sqlx::any::AnyRow) -> sqlx::Result<Option<Notice>> {
     }))
 }
 
-/// Writes `new` on the caller's transaction and drops the member's oldest past `NOTICES_KEPT`.
+/// Writes `new` on the caller's transaction and drops the member's oldest past `NOTICES_KEPT`;
+/// security notices are never dropped for newer ones and don't count toward it.
 /// The caller announces it once the transaction is committed.
 pub async fn insert(conn: &mut AnyConnection, new: &NewNotice<'_>) -> sqlx::Result<Notice> {
     let NewNotice {
@@ -123,7 +130,7 @@ pub async fn insert(conn: &mut AnyConnection, new: &NewNotice<'_>) -> sqlx::Resu
         .fetch_one(&mut *conn)
         .await?;
     let notice = notice_of(&row)?.ok_or_else(|| sqlx::Error::RowNotFound)?;
-    sqlx::query("DELETE FROM notices WHERE username = $1 AND id <= (SELECT id FROM notices WHERE username = $1 ORDER BY id DESC LIMIT 1 OFFSET $2)")
+    sqlx::query("DELETE FROM notices WHERE username = $1 AND kind <> 'security' AND id <= (SELECT id FROM notices WHERE username = $1 AND kind <> 'security' ORDER BY id DESC LIMIT 1 OFFSET $2)")
         .bind(*username)
         .bind(NOTICES_KEPT)
         .execute(&mut *conn)

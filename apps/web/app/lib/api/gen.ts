@@ -154,6 +154,8 @@ export interface AgreeReq {
   version: number
 }
 
+export type Alert = 'phrase_sign_in' | 'recovery_code_sign_in'
+
 export interface AllowedMentions {
   parse?: MentionKind[]
   replied_user?: boolean
@@ -2253,7 +2255,7 @@ export interface Notice {
   text: string
 }
 
-export type NoticeKind = 'automation' | 'reminder'
+export type NoticeKind = 'automation' | 'reminder' | 'security'
 
 export interface NoticePage {
   next: number | null
@@ -5062,6 +5064,10 @@ export type WsEvent = At & {
   type: 'notice'
   username: string
 } | {
+  kind: Alert
+  type: 'security_notice'
+  username: string
+} | {
   scheduled: ScheduledMessage
   type: 'scheduled_updated'
   username: string
@@ -5239,6 +5245,7 @@ export interface Decoded {
   AdminServerReq: AdminServerReq
   AdmitReq: AdmitReq
   AgreeReq: AgreeReq
+  Alert: Alert
   AllowedMentions: AllowedMentions
   AllowedSeasons: AllowedSeasons
   Annotation: Annotation
@@ -5893,6 +5900,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AdminServerReq: ref((): Schema<AdminServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), owner: str(), password: opt(nullable(str())) })) as Schema<AdminServerReq>),
   AdmitReq: ref((): Schema<AdmitReq> => obj({ anyway: opt(bool) }) as Schema<AdmitReq>),
   AgreeReq: ref((): Schema<AgreeReq> => obj({ version: int() }) as Schema<AgreeReq>),
+  Alert: ref((): Schema<Alert> => choice('phrase_sign_in', 'recovery_code_sign_in') as Schema<Alert>),
   AllowedMentions: ref((): Schema<AllowedMentions> => obj({ parse: opt(arr(ref(() => decode.MentionKind))), replied_user: opt(bool), roles: opt(arr(int())), users: opt(arr(str())) }) as Schema<AllowedMentions>),
   AllowedSeasons: ref((): Schema<AllowedSeasons> => union(ref(() => decode.Every), arr(str())) as Schema<AllowedSeasons>),
   Annotation: ref((): Schema<Annotation> => obj({ author: str(), created_at: int(), device: str(), env: str(), epoch: int(), frank: str(), group: str(), id: int(), kind: str(), sender_leaf: int() }) as Schema<Annotation>),
@@ -6218,7 +6226,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: int(), name: str() }) as Schema<NewWebhook>),
   NoteBody: ref((): Schema<NoteBody> => obj({ text: str() }) as Schema<NoteBody>),
   Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.NoticeKind), seen: bool, server: orNull(str()), text: str() }) as Schema<Notice>),
-  NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder') as Schema<NoticeKind>),
+  NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder', 'security') as Schema<NoticeKind>),
   NoticePage: ref((): Schema<NoticePage> => obj({ next: orNull(int()), notices: arr(ref(() => decode.Notice)) }) as Schema<NoticePage>),
   NoticeResponse: ref((): Schema<NoticeResponse> => obj({ notice: orNull(ref(() => decode.SessionNotice)) }) as Schema<NoticeResponse>),
   NoticesSeenReq: ref((): Schema<NoticesSeenReq> => obj({ ids: arr(int()) }) as Schema<NoticesSeenReq>),
@@ -6633,6 +6641,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     room_rtc: obj({ channel: str(), from: str(), payload: jsonObject, publication: str(), to: str(), type: choice('room_rtc') }),
     bulk_delete_progress: obj({ job: ref(() => decode.BulkJob), type: choice('bulk_delete_progress'), username: str() }),
     notice: obj({ notice: ref(() => decode.Notice), type: choice('notice'), username: str() }),
+    security_notice: obj({ kind: ref(() => decode.Alert), type: choice('security_notice'), username: str() }),
     scheduled_updated: obj({ scheduled: ref(() => decode.ScheduledMessage), type: choice('scheduled_updated'), username: str() }),
     scheduled_removed: obj({ id: int(), sent_message_id: orNull(int()), type: choice('scheduled_removed'), username: str() }),
     staff_view_opened: obj({ channel_id: int(), type: choice('staff_view_opened'), username: str() }),

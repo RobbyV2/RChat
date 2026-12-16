@@ -748,6 +748,7 @@ pub(super) fn wants(
             username,
             notice: _,
         }
+        | WsEvent::SecurityNotice { username, kind: _ }
         | WsEvent::ScheduledUpdated {
             username,
             scheduled: _,

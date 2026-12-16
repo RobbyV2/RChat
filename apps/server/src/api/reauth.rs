@@ -573,7 +573,22 @@ async fn codes_checked(
     code: AccountCode,
     t: i64,
 ) -> Result<(), ApiError> {
+    let recovery = matches!(code, AccountCode::Recovery(_));
     match check_code(state, session.user.uid, &code, t).await? {
+        Checked::Accepted if recovery => {
+            let left: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM recovery_codes WHERE uid = $1 AND used_at IS NULL",
+            )
+            .bind(session.user.uid)
+            .fetch_one(&state.db)
+            .await?;
+            crate::api::two_factor::notices::tell(
+                state,
+                &session.user.username,
+                crate::api::two_factor::notices::Security::RecoveryCodeUsed { left },
+            )
+            .await
+        }
         Checked::Accepted => Ok(()),
         Checked::Used => Err(ApiError::invalid_at(
             axum::http::StatusCode::UNAUTHORIZED,

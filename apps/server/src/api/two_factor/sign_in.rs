@@ -17,6 +17,7 @@ use sqlx::Row;
 use utoipa::ToSchema;
 use zeroize::Zeroizing;
 
+use super::notices::{Security, Written, write};
 use super::{AccountCode, Checked, NOT_A_CODE, check_code_on};
 use crate::api::access::Login;
 use crate::api::auth::{AuthResp, issue_token_with, me_payload};
@@ -132,13 +133,14 @@ impl Counts {
         limit_of(self.all, self.net)
     }
 
-    /// Counts one more wrong code; whether that reached a cap.
+    /// Counts one more wrong code. The third of a UTC day tells the account.
     async fn wrong(
         &mut self,
         conn: &mut sqlx::AnyConnection,
         uid: i64,
         username: &str,
         t: i64,
+        told: &mut Vec<Written>,
     ) -> Result<(), ApiError> {
         self.all = self.all.bumped();
         self.net = self.net.bumped();
@@ -165,7 +167,17 @@ impl Counts {
             )
             .await?;
         }
+        if self.all.day_count == 3 {
+            told.push(write(conn, username, Security::WrongCodes).await?);
+        }
         Ok(())
+    }
+}
+
+/// Sends what a committed sign-in step wrote.
+fn send(state: &AppState, told: Vec<Written>) {
+    for written in told {
+        written.send(state);
     }
 }
 
@@ -340,11 +352,13 @@ pub(crate) async fn after_password(
         ));
     };
     let second = proof_of(&code);
+    let mut told = Vec::new();
     match check_code_on(state, &mut tx, user.uid, &code, t).await? {
         Checked::Accepted => {
-            used_recovery(&mut tx, &user, second, t).await?;
-            let device = remembered_now(state, &mut tx, user.uid, remember, t).await?;
+            used_recovery(&mut tx, &user, second, t, &mut told).await?;
+            let device = remembered_now(state, &mut tx, &user, remember, t, &mut told).await?;
             tx.commit().await?;
+            send(state, told);
             let method = SignIn::TwoFactor {
                 first: Proof::Pwd,
                 second,
@@ -364,9 +378,12 @@ pub(crate) async fn after_password(
             ))
         }
         Checked::Wrong => {
-            counts.wrong(&mut tx, user.uid, &user.username, t).await?;
+            counts
+                .wrong(&mut tx, user.uid, &user.username, t, &mut told)
+                .await?;
             let (made, first) = make(&sealer, &mut tx, &user, First::Password, 1, t).await?;
             tx.commit().await?;
+            send(state, told);
             Err(step_answer(
                 StatusCode::UNAUTHORIZED,
                 WRONG_CODE,
@@ -418,6 +435,7 @@ async fn used_recovery(
     user: &User,
     second: Proof,
     t: i64,
+    told: &mut Vec<Written>,
 ) -> Result<(), ApiError> {
     if second != Proof::RecoveryCode {
         return Ok(());
@@ -436,24 +454,29 @@ async fn used_recovery(
         json!({ "left": left }),
         t,
     )
-    .await
+    .await?;
+    told.push(write(conn, &user.username, Security::RecoveryCodeSignIn { left }).await?);
+    Ok(())
 }
 
 /// A new remembered device of `uid` when the sign-in asked for one and the site allows it.
 async fn remembered_now(
     state: &AppState,
     conn: &mut sqlx::AnyConnection,
-    uid: i64,
+    user: &User,
     remember: bool,
     t: i64,
+    told: &mut Vec<Written>,
 ) -> Result<Option<String>, ApiError> {
     let days = crate::api::Settings::cached(&state.db)
         .await
         .two_factor_remember_days;
-    match remember && days > 0 {
-        true => super::devices::remember(conn, uid, days, t).await.map(Some),
-        false => Ok(None),
+    if !remember || days == 0 {
+        return Ok(None);
     }
+    let secret = super::devices::remember(conn, user.uid, days, t).await?;
+    told.push(write(conn, &user.username, Security::NewDevice { days }).await?);
+    Ok(Some(secret))
 }
 
 async fn signed_in(
@@ -549,8 +572,10 @@ pub(crate) async fn finish_at(
                     left,
                 ));
             }
-            let device = remembered_now(state, &mut tx, uid, remember, t).await?;
+            let mut told = vec![write(&mut tx, &user.username, Security::PhraseSignIn).await?];
+            let device = remembered_now(state, &mut tx, &user, remember, t, &mut told).await?;
             tx.commit().await?;
+            send(state, told);
             let method = SignIn::TwoFactor {
                 first: Proof::Pwd,
                 second: Proof::Phrase,
@@ -579,13 +604,17 @@ pub(crate) async fn finish_at(
                 ));
             }
             let second = proof_of(&code);
+            let mut told = Vec::new();
             match check_code_on(state, &mut tx, uid, &code, t).await? {
                 Checked::Accepted => {
-                    used_recovery(&mut tx, &user, second, t).await?;
+                    used_recovery(&mut tx, &user, second, t, &mut told).await?;
                     match first {
                         First::Password => {
-                            let device = remembered_now(state, &mut tx, uid, remember, t).await?;
+                            let device =
+                                remembered_now(state, &mut tx, &user, remember, t, &mut told)
+                                    .await?;
                             tx.commit().await?;
+                            send(state, told);
                             let method = SignIn::TwoFactor {
                                 first: Proof::Pwd,
                                 second,
@@ -623,9 +652,12 @@ pub(crate) async fn finish_at(
                     ))
                 }
                 Checked::Wrong => {
-                    counts.wrong(&mut tx, uid, &user.username, t).await?;
+                    counts
+                        .wrong(&mut tx, uid, &user.username, t, &mut told)
+                        .await?;
                     let left = taken.keep(&mut tx).await?;
                     tx.commit().await?;
+                    send(state, told);
                     Err(step_answer(
                         StatusCode::UNAUTHORIZED,
                         WRONG_CODE,

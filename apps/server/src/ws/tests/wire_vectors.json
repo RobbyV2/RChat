@@ -363,6 +363,10 @@
     "bus": "{\"type\":\"seal_job_progress\",\"username\":\"s\",\"job\":{\"id\":1,\"place\":\"s\",\"direction\":\"seal\",\"upto\":1,\"done\":1,\"from\":1,\"state\":\"running\",\"created_at\":1,\"finished_at\":1}}",
     "client": "{\"type\":\"seal_job_progress\",\"username\":\"s\",\"job\":{\"id\":1,\"place\":\"s\",\"direction\":\"seal\",\"upto\":1,\"done\":1,\"from\":1,\"state\":\"running\",\"created_at\":1,\"finished_at\":1}}"
   },
+  "security_notice": {
+    "bus": "{\"type\":\"security_notice\",\"username\":\"s\",\"kind\":\"phrase_sign_in\"}",
+    "client": "{\"type\":\"security_notice\",\"username\":\"s\",\"kind\":\"phrase_sign_in\"}"
+  },
   "server_banned": {
     "bus": "{\"type\":\"server_banned\",\"server\":\"s\",\"username\":\"s\"}",
     "client": "{\"type\":\"server_banned\",\"server\":\"s\",\"username\":\"s\"}"

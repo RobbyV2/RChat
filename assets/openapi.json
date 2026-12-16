@@ -51061,6 +51061,14 @@
           }
         }
       },
+      "Alert": {
+        "type": "string",
+        "description": "What a security alert to the account's connections is about.",
+        "enum": [
+          "phrase_sign_in",
+          "recovery_code_sign_in"
+        ]
+      },
       "AllowedMentions": {
         "type": "object",
         "description": "Which mentions in a webhook message may ping. Omitted: `@username` mentions and the replied\nauthor ping; `@everyone`, `@here` and roles never do.",
@@ -61533,7 +61541,8 @@
         "description": "Where a notice came from.",
         "enum": [
           "automation",
-          "reminder"
+          "reminder",
+          "security"
         ]
       },
       "NoticePage": {
@@ -76182,6 +76191,29 @@
                 "type": "string",
                 "enum": [
                   "notice"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Someone signed in to `username`'s account with the backup phrase or a recovery code; to\nthat account's connections only. The text is in the security notice.",
+            "required": [
+              "username",
+              "kind",
+              "type"
+            ],
+            "properties": {
+              "kind": {
+                "$ref": "#/components/schemas/Alert"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "security_notice"
                 ]
               },
               "username": {

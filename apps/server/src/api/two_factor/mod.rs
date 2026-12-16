@@ -3,6 +3,7 @@
 //! interleave on any copy.
 
 pub(crate) mod devices;
+pub(crate) mod notices;
 pub(crate) mod ready;
 pub(crate) mod sign_in;
 
@@ -349,8 +350,10 @@ pub(crate) async fn confirm_at(
         false => 0,
     };
     held.audit("two_factor.on", t).await?;
+    let told = notices::write(&mut held.tx, &held.username, notices::Security::CodesOn).await?;
     let two_factor = held.status(t).await?;
     held.tx.commit().await?;
+    told.send(state);
     if others > 0 {
         state.hub.broadcast(WsEvent::TokensRevoked {
             username: session.user.username.clone(),
@@ -398,8 +401,10 @@ pub(crate) async fn off_at(
     }
     held.totp_at = None;
     held.audit("two_factor.off", t).await?;
+    let told = notices::write(&mut held.tx, &held.username, notices::Security::CodesOff).await?;
     let status = held.status(t).await?;
     held.tx.commit().await?;
+    told.send(state);
     changed(state, &session.user.username, false);
     Ok(status)
 }
@@ -431,8 +436,15 @@ pub(crate) async fn new_codes_at(
     }
     let recovery_codes = held.new_codes(&pepper, t).await?;
     held.audit("recovery_codes.new", t).await?;
+    let told = notices::write(
+        &mut held.tx,
+        &held.username,
+        notices::Security::NewRecoveryCodes,
+    )
+    .await?;
     let two_factor = held.status(t).await?;
     held.tx.commit().await?;
+    told.send(state);
     Ok(RecoveryCodes {
         recovery_codes,
         two_factor,

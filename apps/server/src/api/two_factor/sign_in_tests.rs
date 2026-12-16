@@ -552,3 +552,115 @@ async fn devices_are_listed_capped_and_forgotten() {
     );
     crate::api::test_util::done(state, path).await;
 }
+
+async fn security_texts(db: &Db) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT text FROM notices WHERE username = 'alice' AND kind = 'security' ORDER BY id",
+    )
+    .fetch_all(db)
+    .await
+    .expect("notices")
+}
+
+fn alerts(
+    rx: &mut tokio::sync::broadcast::Receiver<crate::ws::WsEvent>,
+) -> Vec<super::super::notices::Alert> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|ev| match ev {
+            crate::ws::WsEvent::SecurityNotice { username, kind } if username == "alice" => {
+                Some(kind)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_account_is_told_of_its_security_and_the_notices_outlast_the_cap() {
+    let (state, path) = temp_state("security_notices").await;
+    let state = state.with_clock(Clock::fixed(T));
+    let db = &state.db;
+    let (key, recovery) = alice(&state).await;
+    assert_eq!(
+        security_texts(db).await,
+        ["Two-factor was turned on. Keep your recovery codes somewhere safe."]
+    );
+    let mut rx = state.hub.subscribe();
+    let _ = amr(db, login(&state, Some(&recovery[0]), T).await).await;
+    assert_eq!(
+        alerts(&mut rx),
+        [super::super::notices::Alert::RecoveryCodeSignIn]
+    );
+    let wrong = code_at(&key, T + 30 * 40);
+    for n in 0..4 {
+        let _ = login(&state, Some(&wrong), T + 3 + 3 * n).await;
+    }
+    let texts = security_texts(db).await;
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    assert!(
+        texts[1].starts_with("A recovery code was used to sign in on "),
+        "{texts:?}"
+    );
+    assert!(texts[1].contains(" 9 left."), "{texts:?}");
+    assert_eq!(
+        texts[2], "Someone entered your password but not the right code. Change your password.",
+        "once, at the third wrong code of the day"
+    );
+    for n in 0..101 {
+        crate::api::notices::send(
+            &state,
+            &crate::api::notices::NewNotice {
+                username: "alice",
+                server: None,
+                channel_id: None,
+                kind: crate::api::notices::NoticeKind::Automation,
+                text: &format!("automation {n}"),
+                jump: None,
+            },
+        )
+        .await
+        .expect("notice");
+    }
+    assert_eq!(
+        security_texts(db).await.len(),
+        3,
+        "security notices outlast the cap"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM notices WHERE username = 'alice' AND kind = 'automation'"
+        )
+        .fetch_one(db)
+        .await
+        .expect("count"),
+        crate::api::notices::NOTICES_KEPT
+    );
+    let _ = alerts(&mut rx);
+    let nonce = crate::api::reauth::issue_nonce(db, "alice", T + 100)
+        .await
+        .expect("nonce");
+    sqlx::query("UPDATE users SET recovery_pub = $1 WHERE username = 'alice'")
+        .bind(PHRASE_KEY)
+        .execute(db)
+        .await
+        .expect("phrase");
+    let (_, _, asked) = step(login(&state, None, T + 100).await);
+    let sig = phrase_sign(
+        PHRASE_PURPOSE,
+        "alice",
+        &nonce,
+        &phrase_context(&asked.pending),
+    );
+    let _ = amr(db, finish(&state, json!({"username": "alice", "pending": asked.pending, "phrase": {"nonce": nonce, "sig": sig}}), T + 100).await).await;
+    assert_eq!(
+        alerts(&mut rx),
+        [super::super::notices::Alert::PhraseSignIn]
+    );
+    assert!(
+        security_texts(db)
+            .await
+            .last()
+            .is_some_and(|t| t.starts_with("Someone signed in with your backup phrase on "))
+    );
+    crate::api::test_util::done(state, path).await;
+}

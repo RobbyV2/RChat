@@ -54748,7 +54748,8 @@
         "description": "Where a notice came from.",
         "enum": [
           "automation",
-          "reminder"
+          "reminder",
+          "security"
         ]
       },
       "NoticePage": {
