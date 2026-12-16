@@ -1,12 +1,11 @@
-// The envelope all encrypted content travels in: its bytes, its keys, its padding, the checks a
-// device runs when it opens one, and the marks it shows.
+// The envelope all encrypted content travels in, as the page reads it: its header, the size its
+// content may take, the inner payload's fields, and the marks it shows. The encryption module
+// seals and opens it.
 
-import { hmac } from '../crypto/hash'
-import { hkdfExpand } from '../crypto/kdf'
 import { int, jsonObject, jsonOr, lit, merged, obj, str } from '../schema'
-import { b64u, cat, hex, lp, opaque, readOpaque, u32, u64, u8, unb64u, unhex, utf8 } from './bytes'
+import { cat, hex, lp, readOpaque, utf8 } from './bytes'
 import type { Pad } from './notices'
-import { SIG_LEN, sigLenOf, verifyLeaf } from './profile'
+import { SIG_LEN } from './profile'
 
 // 1 message, 2 edit, 3 react, 4 vote, 5 poll close.
 export type Row = 1 | 2 | 3 | 4 | 5
@@ -48,34 +47,6 @@ export const ENVELOPE_MAX = 65_536
 const TAG_LEN = 16
 const FIVE_MINUTES = 300
 
-const group = (id: string) => {
-  const b = unhex(id)
-  if (!b) throw new RangeError('Invalid group')
-  return b
-}
-
-export const aadBytes = (f: AadFields) =>
-  cat(
-    opaque(utf8('rchat envelope v1')),
-    opaque(group(f.group)),
-    u64(f.epoch),
-    u32(f.leaf),
-    u32(f.timer),
-    u32(f.window),
-    u8(f.row),
-    opaque(utf8(f.scope)),
-    u64(f.threadRoot),
-    u64(f.target)
-  )
-
-// The secret of one channel or DM under an epoch's content secret or a timer window key.
-export const scopeSecret = (root: Uint8Array, scope: Scope) =>
-  hkdfExpand('sha256', root, cat(lp('rchat scope v1'), lp(scope)), 32)
-
-// The AES-256-GCM key of one sender in a scope.
-export const contentKey = (secret: Uint8Array, leaf: number) =>
-  hkdfExpand('sha256', secret, cat(lp('rchat content key v1'), u32(leaf)), 32)
-
 // What the sending device signs.
 export const sigInput = (aad: Uint8Array, inner: Uint8Array) =>
   cat(lp('rchat envelope sig v1'), aad, inner)
@@ -92,16 +63,7 @@ export const bucket = (pad: Pad, len: number): number | null => {
   return size <= ENVELOPE_MAX ? size : null
 }
 
-const plainLen = (inner: number, sigLen = SIG_LEN) => 4 + inner + sigLen
-
-// The padded bytes that are encrypted; null when they pass the most an envelope holds.
-export const plaintext = (inner: Uint8Array, sig: Uint8Array, pad: Pad): Uint8Array | null => {
-  const size = bucket(pad, plainLen(inner.length, sig.length))
-  if (size === null || sig.length !== SIG_LEN) return null
-  const out = new Uint8Array(size)
-  out.set(cat(u32(inner.length), inner, sig))
-  return out
-}
+const plainLen = (inner: number) => 4 + inner + SIG_LEN
 
 const SURROGATES = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g
 // eslint-disable-next-line no-control-regex
@@ -118,16 +80,6 @@ const innerBytes = (inner: Inner) => utf8(JSON.stringify(inner))
 export const encodedFits = (inner: Inner, pad: Pad) =>
   bucket(pad, plainLen(innerBytes(inner).length)) !== null
 
-// The commitment sent in the clear with content: lowercase hex.
-export const frankOf = (fk: Uint8Array, aad: Uint8Array, inner: Uint8Array) =>
-  hex(hmac('sha512', fk, cat(lp('rchat frank v2'), aad, inner)))
-
-function matchesFrank(stored: string, fk: Uint8Array, aad: Uint8Array, inner: Uint8Array) {
-  if (stored.length === 64)
-    return stored === hex(hmac('sha256', fk, cat(lp('rchat frank v1'), aad, inner)))
-  return stored.length === 128 && stored === frankOf(fk, aad, inner)
-}
-
 export interface Header {
   group: string
   epoch: number
@@ -137,18 +89,6 @@ export interface Header {
   nonce: Uint8Array
   ciphertext: Uint8Array
 }
-
-export const encodeEnvelope = (h: Header) =>
-  cat(
-    u8(1),
-    opaque(group(h.group)),
-    u64(h.epoch),
-    u32(h.leaf),
-    u32(h.timer),
-    u32(h.window),
-    h.nonce,
-    opaque(h.ciphertext)
-  )
 
 // Reads envelope bytes; null when they are not an envelope.
 export const decodeEnvelope = (b: Uint8Array): Header | null => {
@@ -170,48 +110,6 @@ export const decodeEnvelope = (b: Uint8Array): Header | null => {
   }
   const sized = ct.bytes.length >= TAG_LEN && ct.bytes.length <= ENVELOPE_MAX + TAG_LEN
   return sized && (header.timer !== 0 || header.window === 0) ? header : null
-}
-
-const aes = (key: Uint8Array, use: 'encrypt' | 'decrypt') =>
-  crypto.subtle.importKey('raw', new Uint8Array(key), 'AES-GCM', false, [use])
-
-const gcm = (nonce: Uint8Array, aad: Uint8Array) => ({
-  name: 'AES-GCM',
-  iv: new Uint8Array(nonce),
-  additionalData: new Uint8Array(aad),
-})
-
-const keyFor = (root: Uint8Array, f: AadFields) => contentKey(scopeSecret(root, f.scope), f.leaf)
-
-// Seals `inner` for its place under a fresh random nonce. `root` is the epoch's content secret,
-// or the window key of the timer in `f`. Null when the content does not fit an envelope.
-// `random` is the randomness source; tests pass a fixed one.
-export const seal = async (o: {
-  root: Uint8Array
-  f: AadFields
-  inner: Inner
-  sign: (m: Uint8Array) => Promise<Uint8Array>
-  pad: Pad
-  random?: (n: number) => Uint8Array
-}): Promise<{ env: string; frank: string } | null> => {
-  const fk = unb64u(o.inner.fk)
-  if (!fk || fk.length !== 32 || o.inner.exp !== o.f.timer) return null
-  const aad = aadBytes(o.f)
-  const inner = innerBytes(o.inner)
-  if (bucket(o.pad, plainLen(inner.length)) === null) return null
-  const plain = plaintext(inner, await o.sign(sigInput(aad, inner)), o.pad)
-  if (!plain) return null
-  const nonce = (o.random ?? (n => crypto.getRandomValues(new Uint8Array(n))))(12)
-  if (nonce.length !== 12) return null
-  const key = await aes(keyFor(o.root, o.f), 'encrypt')
-  const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt(gcm(nonce, aad), key, new Uint8Array(plain))
-  )
-  const { group, epoch, leaf, timer, window } = o.f
-  return {
-    env: b64u(encodeEnvelope({ group, epoch, leaf, timer, window, nonce, ciphertext })),
-    frank: frankOf(fk, aad, inner),
-  }
 }
 
 const innerSchema = obj({
@@ -251,50 +149,6 @@ export type Opened =
   // Signed by `signer`, but naming another account or device as its sender.
   | ({ ok: false; reason: 'sender' } & SignedInner)
   | { ok: false; reason: 'group' | 'epoch' | 'decrypt' | 'signature' | 'frank' | 'timer' }
-
-// Opens an envelope stored in the place `f`, checking it against the device that holds its leaf.
-export const open = async (o: {
-  root: Uint8Array
-  env: string
-  f: AadFields
-  frank: string
-  signer: { pub: Uint8Array; username: string; device: string }
-}): Promise<Opened> => {
-  const bytes = unb64u(o.env)
-  const header = bytes && decodeEnvelope(bytes)
-  if (!header || header.group !== o.f.group) return { ok: false, reason: 'group' }
-  if (header.epoch !== o.f.epoch) return { ok: false, reason: 'epoch' }
-  const fail = { ok: false, reason: 'decrypt' } as const
-  if (header.leaf !== o.f.leaf || header.timer !== o.f.timer || header.window !== o.f.window)
-    return fail
-  const aad = aadBytes(o.f)
-  let plain: Uint8Array
-  try {
-    const key = await aes(keyFor(o.root, o.f), 'decrypt')
-    plain = new Uint8Array(
-      await crypto.subtle.decrypt(gcm(header.nonce, aad), key, new Uint8Array(header.ciphertext))
-    )
-  } catch {
-    return fail
-  }
-  if (plain.length < 4) return fail
-  const len = new DataView(plain.buffer, plain.byteOffset, 4).getUint32(0)
-  const end = plainLen(len, sigLenOf(o.signer.pub))
-  if (plain.length < end || plain.subarray(end).some(b => b !== 0)) return fail
-  const raw = plain.subarray(4, 4 + len)
-  const sig = plain.slice(4 + len, end)
-  const inner = parseInner(raw)
-  if (!inner) return fail
-  if (!verifyLeaf(o.signer.pub, sigInput(aad, raw), sig)) return { ok: false, reason: 'signature' }
-  const fk = unb64u(inner.fk)
-  if (!fk || fk.length !== 32 || !matchesFrank(o.frank, fk, aad, raw))
-    return { ok: false, reason: 'frank' }
-  if (inner.exp !== header.timer) return { ok: false, reason: 'timer' }
-  const signedAs = { inner, raw: raw.slice(), sig, aad }
-  if (inner.from.u !== o.signer.username || inner.from.d !== o.signer.device)
-    return { ok: false, reason: 'sender', ...signedAs }
-  return { ok: true, ...signedAs }
-}
 
 // What a device saw of each epoch, keyed `${group}:${epoch}`: the highest message id when the
 // epoch ended, and the server time of the commit that ended it, in seconds.

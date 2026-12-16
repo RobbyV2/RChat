@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod approve;
+pub mod content;
 pub mod core;
 pub mod groups;
 pub mod host;

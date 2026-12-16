@@ -55,6 +55,35 @@ export interface E2eeWasm {
   e2ee_version: () => string
   MlsDevice: new (username: string, deviceId: string, signer?: Uint8Array) => MlsDevice
   approveInfo(username: string, deviceId: string, signaturePub: Uint8Array): Uint8Array
+  // `{env, frank}` as JSON, or nothing when the content does not fit an envelope.
+  sealContent(
+    device: MlsDevice,
+    root: Uint8Array,
+    fields: string,
+    inner: Uint8Array,
+    pad: string,
+    nonce: Uint8Array
+  ): string | undefined
+  // `{ok, reason?, raw?, sig?, aad?}` as JSON, the bytes as hex.
+  openContent(
+    root: Uint8Array,
+    env: string,
+    fields: string,
+    frank: string,
+    signerPub: Uint8Array,
+    username: string,
+    device: string
+  ): string
+  backupHeaderInfo(username: string, version: number): Uint8Array
+  backupItemKey(
+    itemsKey: Uint8Array,
+    username: string,
+    kind: string,
+    item: string,
+    version: number
+  ): Uint8Array
+  sealBackupItem(key: Uint8Array, plain: Uint8Array, nonce: Uint8Array): Uint8Array
+  openBackupItem(key: Uint8Array, sealed: Uint8Array): Uint8Array | undefined
 }
 
 // The built module under `from`, started.

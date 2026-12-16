@@ -75,12 +75,8 @@ import {
   EPOCHS,
   HEADER,
   TRUST_ITEM,
-  headerInfo,
-  itemKey,
   itemName,
-  openItem,
   runsOf,
-  sealItem,
   type EpochsItem,
   type ItemKind,
 } from './backup_keys'
@@ -101,14 +97,14 @@ import {
 } from '../schema'
 import { TRUST_RECORD, merge, type TrustRecord } from './trust'
 import {
-  open,
-  seal,
+  parseInner,
   type AadFields,
   type Inner,
   type Opened as OpenedContent,
   type Row,
   type Scope,
 } from './envelope'
+import type { Pad } from './notices'
 import { e2eeModule, loadE2ee, type E2eeWasm, type MlsCommit, type MlsDevice } from './wasm'
 
 // A message sealed for its group: the envelope, its franking commitment and the epoch.
@@ -195,6 +191,14 @@ const b64Bytes = (t: string) => {
 }
 
 // The encryption module's answers, read against their shapes.
+const SEALED = obj({ env: str(), frank: str() })
+const OPENED = obj({
+  ok: bool,
+  reason: opt(choice('sender', 'group', 'epoch', 'decrypt', 'signature', 'frank', 'timer')),
+  raw: opt(str()),
+  sig: opt(str()),
+  aad: opt(str()),
+})
 const LEAF = obj({
   index: int(),
   kind: choice('d', 'g', 'c'),
@@ -336,6 +340,61 @@ export const nextLeafMap = (
       to: null,
     }))
   return [...kept, ...opened]
+}
+
+// Content in its envelope, sealed by the encryption module for the place `f` and signed by `mls`
+// under a fresh nonce; null when it does not fit an envelope.
+export const sealEnvelope = (
+  wasm: E2eeWasm,
+  mls: MlsDevice,
+  root: Uint8Array,
+  f: AadFields,
+  inner: Inner,
+  pad: Pad = 'standard',
+  nonce: Uint8Array = crypto.getRandomValues(new Uint8Array(12))
+) => {
+  if (nonce.length !== 12) return null
+  const out = wasm.sealContent(
+    mls,
+    root,
+    JSON.stringify(f),
+    utf8(JSON.stringify(inner)),
+    pad,
+    nonce
+  )
+  return out === undefined ? null : read(out, SEALED)
+}
+
+// A stored envelope opened by the encryption module and checked against the device that holds
+// its leaf.
+export const openEnvelope = (
+  wasm: E2eeWasm,
+  root: Uint8Array,
+  env: string,
+  f: AadFields,
+  frank: string,
+  signer: { pub: Uint8Array; username: string; device: string }
+): OpenedContent => {
+  const out = read(
+    wasm.openContent(
+      root,
+      env,
+      JSON.stringify(f),
+      frank,
+      signer.pub,
+      signer.username,
+      signer.device
+    ),
+    OPENED
+  )
+  const reason = out.reason ?? 'decrypt'
+  if (out.raw === undefined || out.sig === undefined || out.aad === undefined)
+    return { ok: false, reason: reason === 'sender' ? 'decrypt' : reason }
+  const raw = hexBytes(out.raw)
+  const inner = parseInner(raw)
+  if (!inner) return { ok: false, reason: 'decrypt' }
+  const signed = { inner, raw, sig: hexBytes(out.sig), aad: hexBytes(out.aad) }
+  return out.ok ? { ok: true, ...signed } : { ok: false, reason: 'sender', ...signed }
 }
 
 export interface EngineDeps {
@@ -1025,9 +1084,8 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
             items_keys: keys.map(k => ({ version: k.version, key: b64u(k.key) })),
           })
         )
-        const header = unrefused(
-          hpkeSeal(pub, headerInfo(username, version), new Uint8Array(), plain)
-        )
+        const info = (await deps.wasm(base)).backupHeaderInfo(username, version)
+        const header = unrefused(hpkeSeal(pub, info, new Uint8Array(), plain))
         plain.fill(0)
         o.freshItems?.forEach(k => k.key.fill(0))
         o.freshItems = keys
@@ -1052,11 +1110,12 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const seed = unb64u(phraseSeed)
       const sealed = unb64u(header)
       if (!seed || seed.length !== 32 || !sealed) return null
+      const info = (await deps.wasm(base)).backupHeaderInfo(username, version)
       const key = decapsulator(KEY_SUITE, seed)
       seed.fill(0)
       let got: Uint8Array | { refused: Refusal }
       try {
-        got = hpkeOpen(key, headerInfo(username, version), new Uint8Array(), sealed)
+        got = hpkeOpen(key, info, new Uint8Array(), sealed)
       } finally {
         key.free()
       }
@@ -1117,13 +1176,15 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const done = (await readUploaded(o.db)) ?? { v: 1, groups: {}, trust: '' }
       const upto: Uploaded = { groups: { ...done.groups }, trust: done.trust }
       const items: ItemUpload[] = []
+      const wasm = await deps.wasm(base)
       const seal = async (kind: ItemKind, item: string, plain: unknown) => {
-        const key = itemKey(newest.key, username, kind, item, newest.version)
+        const key = wasm.backupItemKey(newest.key, username, kind, item, newest.version)
+        const nonce = crypto.getRandomValues(new Uint8Array(12))
         items.push({
           kind,
           item,
           version: newest.version,
-          data: b64u(await sealItem(key, utf8(JSON.stringify(plain)))),
+          data: b64u(wasm.sealBackupItem(key, utf8(JSON.stringify(plain)), nonce)),
         })
         key.fill(0)
       }
@@ -1158,6 +1219,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     // they carry.
     async restoreItems(username: string, items: ItemDown[]): Promise<Restored> {
       const { o, row, sealing } = await ready()
+      const wasm = await deps.wasm(base)
       const held = await itemsKeys(o, row, sealing)
       if (!held) return { epochs: 0, failed: items.length }
       let epochs = 0
@@ -1170,8 +1232,8 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
           failed++
           continue
         }
-        const key = itemKey(k.key, username, kind, it.item, it.version)
-        const plain = await openItem(key, data)
+        const key = wasm.backupItemKey(k.key, username, kind, it.item, it.version)
+        const plain = wasm.openBackupItem(key, data) ?? null
         key.fill(0)
         if (!plain) {
           failed++
@@ -1553,7 +1615,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         threadRoot: 0,
         target: about.target,
       }
-      const out = await seal({ root, f, inner, sign: async m => mls.sign(m), pad: 'standard' })
+      const out = sealEnvelope(await deps.wasm(base), mls, root, f, inner)
       root.fill(0)
       return out ? { ...out, epoch: secrets.epoch } : null
     },
@@ -1571,13 +1633,13 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         )
         const key = r ? keyOf(r, f.window) : null
         if (!key) return { ok: false, reason: 'missing_epoch' }
-        const out = await open({ root: key, env, f, frank, signer })
+        const out = openEnvelope(await deps.wasm(base), key, env, f, frank, signer)
         key.fill(0)
         return out
       }
       const root = await contentRoot(o, sealing, f.group, f.epoch)
       if (!root) return { ok: false, reason: 'missing_epoch' }
-      return open({ root, env, f, frank, signer })
+      return openEnvelope(await deps.wasm(base), root, env, f, frank, signer)
     },
     // Deletes the window keys whose time is up, by this device's clock. Answers how many
     // groups still keep some.

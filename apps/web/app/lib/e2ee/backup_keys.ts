@@ -1,73 +1,11 @@
-// The byte formats of the encryption key backup: the header sealed to the backup phrase's key,
-// the keys its items are sealed under, and how a group's epochs split into items.
-import { hkdfExpand } from '../crypto/kdf'
+// The shapes of the encryption key backup: the header sealed to the backup phrase's key, and how
+// a group's epochs split into items. The encryption module makes the keys and seals the items.
 import { arr, int, obj, orNull, str, type Infer } from '../schema'
-import { cat, lp, u32 } from './bytes'
 
 // Most epochs one item holds.
 export const RUN_MAX = 256
 export type ItemKind = 'epochs' | 'trust'
 export const TRUST_ITEM = 'trust'
-
-// The HPKE info a header is sealed under: `lp("rchat e2ee header v1") || lp(username) || u32
-// version`.
-export const headerInfo = (username: string, version: number) =>
-  cat(lp('rchat e2ee header v1'), lp(username), u32(version))
-
-// The key of one item: HKDF-Expand(items_key, lp("rchat e2ee item v1") || lp(username) ||
-// lp(kind) || lp(item) || u32 version, 32).
-export const itemKey = (
-  itemsKey: Uint8Array,
-  username: string,
-  kind: ItemKind,
-  item: string,
-  version: number
-) =>
-  hkdfExpand(
-    'sha256',
-    itemsKey,
-    cat(lp('rchat e2ee item v1'), lp(username), lp(kind), lp(item), u32(version)),
-    32
-  )
-
-const aes = (key: Uint8Array) =>
-  crypto.subtle.importKey('raw', key.slice().buffer, { name: 'AES-GCM' }, false, [
-    'encrypt',
-    'decrypt',
-  ])
-
-// The 12-byte nonce, then `plain` under AES-256-GCM.
-export const sealItem = async (
-  key: Uint8Array,
-  plain: Uint8Array,
-  nonce: Uint8Array = crypto.getRandomValues(new Uint8Array(12))
-) =>
-  cat(
-    nonce,
-    new Uint8Array(
-      await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: nonce.slice().buffer },
-        await aes(key),
-        plain.slice().buffer
-      )
-    )
-  )
-
-// What `sealItem` sealed; null when it doesn't open under `key`.
-export const openItem = async (key: Uint8Array, sealed: Uint8Array) => {
-  if (sealed.length < 28) return null
-  try {
-    return new Uint8Array(
-      await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: sealed.slice(0, 12).buffer },
-        await aes(key),
-        sealed.slice(12).buffer
-      )
-    )
-  } catch {
-    return null
-  }
-}
 
 const ITEMS_KEY = obj({ version: int(), key: str() })
 

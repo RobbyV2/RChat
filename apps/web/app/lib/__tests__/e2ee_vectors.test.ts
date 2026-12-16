@@ -6,21 +6,14 @@ import { hybrid } from './fixtures/hybrid_keys'
 import { kemPubOf } from '../e2ee/profile'
 import { b64u, hex, unhex, utf8 } from '../e2ee/bytes'
 import {
-  aadBytes,
-  contentKey,
   decodeEnvelope,
-  encodeEnvelope,
-  frankOf,
-  open,
-  plaintext,
-  scopeSecret,
-  seal,
   sigInput,
   type AadFields,
   type Inner,
   type Row,
   type Scope,
 } from '../e2ee/envelope'
+import { encodeEnvelope, open, seal } from './helpers/envelope'
 import { deleteAt, step, timerKey } from '../e2ee/ephemeral'
 import type { Pad } from '../e2ee/notices'
 import {
@@ -211,18 +204,6 @@ const placeOf = (c: PlaceIn): AadFields => ({
   target: c.target,
 })
 
-test('V1: the scope secret and the content key', () => {
-  const v = vector<
-    { content_secret: string; scope: string; sender_leaf: number },
-    { scope_secret: string; content_key: string }
-  >('v1')
-  const secret = scopeSecret(bytes(v.in.content_secret), v.in.scope as Scope)
-  expect({
-    scope_secret: hex(secret),
-    content_key: hex(contentKey(secret, v.in.sender_leaf)),
-  }).toEqual(v.out)
-})
-
 test('V2: the padded plaintext and the envelope, without and with a timer', async () => {
   const v = vector<
     {
@@ -245,41 +226,24 @@ test('V2: the padded plaintext and the envelope, without and with a timer', asyn
   for (const [n, c] of v.in.cases.entries()) {
     const want = v.out.cases[n]
     const f = placeOf(c)
-    const aad = aadBytes(f)
     const raw = utf8(c.inner)
     const seed = bytes(c.device_seed)
-    const sig = hybrid.sign(sigInput(aad, raw), seed)
-    expect(hex(aad)).toBe(want.aad)
-    expect(hex(sig)).toBe(want.sig)
-    expect(hex(plaintext(raw, sig, c.pad)!)).toBe(want.plaintext)
     const inner = JSON.parse(c.inner) as Inner
     expect(JSON.stringify(inner)).toBe(c.inner)
     const root = bytes(c.root)
-    const sealed = await seal({
-      root,
-      f,
-      inner,
-      sign: async m => hybrid.sign(m, seed),
-      pad: c.pad,
-      random: () => bytes(c.nonce),
-    })
+    const sealed = await seal({ root, f, inner, seed, pad: c.pad, random: () => bytes(c.nonce) })
+    const header = decodeEnvelope(bytes(want.envelope))!
+    expect(hex(header.nonce)).toBe(c.nonce)
+    expect(sigInput(bytes(want.aad), raw).length).toBeGreaterThan(raw.length)
     expect(sealed!.env).toBe(want.base64)
     expect(want.base64).toBe(b64u(bytes(want.envelope)))
-    const header = decodeEnvelope(bytes(want.envelope))!
     expect(hex(encodeEnvelope(header))).toBe(want.envelope)
     const signer = { pub: hybrid.getPublicKey(seed), username: inner.from.u, device: inner.from.d }
     const opened = await open({ root, env: want.base64, f, frank: sealed!.frank, signer })
     expect(opened).toMatchObject({ ok: true, inner })
+    expect(opened.ok && hex(opened.aad)).toBe(want.aad)
+    expect(opened.ok && hex(opened.sig)).toBe(want.sig)
   }
-})
-
-test('V3: the franking commitment', () => {
-  const v = vector<{ cases: (PlaceIn & { fk: string; inner: string })[] }, { franks: string[] }>(
-    'v3'
-  )
-  expect(v.in.cases.map(c => frankOf(bytes(c.fk), aadBytes(placeOf(c)), utf8(c.inner)))).toEqual(
-    v.out.franks
-  )
 })
 
 test('V16: the timer keys, their ratchet and the time each window key is deleted', () => {

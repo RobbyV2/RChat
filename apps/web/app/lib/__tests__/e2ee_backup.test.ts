@@ -23,15 +23,8 @@ import {
   type BackupApi,
   type BackupDeps,
 } from '../e2ee/backup'
-import {
-  RUN_MAX,
-  headerInfo,
-  itemKey,
-  openItem,
-  runsOf,
-  sealItem,
-  type KeptEpoch,
-} from '../e2ee/backup_keys'
+import { RUN_MAX, runsOf, type KeptEpoch } from '../e2ee/backup_keys'
+import { wasm } from './helpers/envelope'
 import { b64u, hex, unb64u, unhex, utf8 } from '../e2ee/bytes'
 import { aekBytes, backupPubsBytes, certBytes } from '../e2ee/certs'
 import { engine, type EngineDeps } from '../e2ee/engine'
@@ -85,7 +78,7 @@ describe('vectors', () => {
       Record<string, string>
     >('v8')
     const k = phraseKeys(bytes(v.in.seed))
-    const info = headerInfo(v.in.username, v.in.version)
+    const info = wasm.backupHeaderInfo(v.in.username, v.in.version)
     expect(hex(info)).toBe(v.out.info)
     const key = decapsulator(SUITE.h1, k.seed)
     const opened = hpkeOpen(key, info, new Uint8Array(), bytes(v.in.sealed))
@@ -116,12 +109,18 @@ describe('vectors', () => {
       },
       Record<string, string>
     >('v9')
-    const key = itemKey(bytes(v.in.items_key), v.in.username, v.in.kind, v.in.item, v.in.version)
+    const key = wasm.backupItemKey(
+      bytes(v.in.items_key),
+      v.in.username,
+      v.in.kind,
+      v.in.item,
+      v.in.version
+    )
     expect(hex(key)).toBe(v.out.item_key)
-    const sealed = await sealItem(key, utf8(v.in.plain), bytes(v.in.nonce))
+    const sealed = wasm.sealBackupItem(key, utf8(v.in.plain), bytes(v.in.nonce))
     expect(hex(sealed)).toBe(v.out.sealed)
-    expect(new TextDecoder().decode((await openItem(key, sealed))!)).toBe(v.in.plain)
-    expect(await openItem(new Uint8Array(32), sealed)).toBeNull()
+    expect(new TextDecoder().decode(wasm.openBackupItem(key, sealed)!)).toBe(v.in.plain)
+    expect(wasm.openBackupItem(new Uint8Array(32), sealed)).toBeUndefined()
   })
 })
 

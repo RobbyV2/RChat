@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
 import { hybrid } from './fixtures/hybrid_keys'
+import { open, seal } from './helpers/envelope'
 import type { Message } from '../api/gen'
 import { messageInner, openMessage, type ContentDeps } from '../e2ee/content'
-import { open, seal, type AadFields, type Inner } from '../e2ee/envelope'
+import { type AadFields, type Inner } from '../e2ee/envelope'
 
 const root = new Uint8Array(32).fill(7)
 const alice = hybrid.keygen()
@@ -27,7 +28,7 @@ const sealed = async (inner: Inner, key = alice.secretKey, dm = 5) => {
     root,
     f: place(dm),
     inner,
-    sign: async m => hybrid.sign(m, key),
+    seed: key,
     pad: 'standard',
   })
   if (!out) throw new Error('did not seal')

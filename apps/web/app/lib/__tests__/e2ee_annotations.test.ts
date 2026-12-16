@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import { hybrid } from './fixtures/hybrid_keys'
+import { open, seal } from './helpers/envelope'
 import type { Annotation, Message } from '../api/gen'
 import { noteInner, openNote, view, type Note } from '../e2ee/annotations'
 import type { ContentDeps } from '../e2ee/content'
-import { open, seal, type AadFields, type Inner } from '../e2ee/envelope'
+import { type AadFields, type Inner } from '../e2ee/envelope'
 import { sealedPoll, tally } from '../e2ee/polls'
 import { preparePoll } from '../p2p/polls'
 import type { PollReq } from '../api'
@@ -39,7 +40,7 @@ const sealedNote = async (
     root,
     f,
     inner,
-    sign: async m => hybrid.sign(m, bob.secretKey),
+    seed: bob.secretKey,
     pad: 'standard',
   })
   if (!out) throw new Error('did not seal')

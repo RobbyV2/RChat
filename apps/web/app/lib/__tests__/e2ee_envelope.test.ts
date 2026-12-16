@@ -1,16 +1,14 @@
 import { expect, test } from 'bun:test'
 import { hybrid } from './fixtures/hybrid_keys'
+import { encodeEnvelope, open, seal } from './helpers/envelope'
 import { b64u, unb64u } from '../e2ee/bytes'
 import {
   ENVELOPE_MAX,
   bucket,
   cleanText,
   decodeEnvelope,
-  encodeEnvelope,
   encodedFits,
   marks,
-  open,
-  seal,
   type AadFields,
   type Inner,
   type Seen,
@@ -18,7 +16,6 @@ import {
 
 const seed = new Uint8Array(32).fill(0x33)
 const signer = { pub: hybrid.getPublicKey(seed), username: 'alice', device: '0a'.repeat(16) }
-const sign = async (m: Uint8Array) => hybrid.sign(m, seed)
 const root = new Uint8Array(32).fill(1)
 const GROUP = '61'.repeat(16)
 
@@ -53,7 +50,7 @@ const sealed = async (
   inner: Inner,
   pad: 'standard' | 'large' | 'off' = 'standard'
 ) => {
-  const out = await seal({ root, f, inner, sign, pad })
+  const out = await seal({ root, f, inner, seed, pad })
   if (!out) throw new Error('did not fit')
   return out
 }
@@ -154,9 +151,9 @@ test('the timer and the window are bound to the ciphertext', async () => {
 
 test('content whose own timer differs from its place is not sealed', async () => {
   const inner = message()
-  expect(await seal({ root, f: place({ timer: 300 }), inner, sign, pad: 'standard' })).toBeNull()
+  expect(await seal({ root, f: place({ timer: 300 }), inner, seed, pad: 'standard' })).toBeNull()
   const bad = message({ fk: 'short' })
-  expect(await seal({ root, f: place(), inner: bad, sign, pad: 'standard' })).toBeNull()
+  expect(await seal({ root, f: place(), inner: bad, seed, pad: 'standard' })).toBeNull()
 })
 
 test('a signature of another device, a wrong commitment and a wrong sender each fail', async () => {
@@ -240,7 +237,7 @@ test('a forward that does not fit is known before it is sealed', async () => {
   })
   expect(encodedFits(large, 'standard')).toBe(false)
   expect(encodedFits(large, 'off')).toBe(false)
-  expect(await seal({ root, f: place(), inner: large, sign, pad: 'standard' })).toBeNull()
+  expect(await seal({ root, f: place(), inner: large, seed, pad: 'standard' })).toBeNull()
   const without = message({
     text: 'y'.repeat(30_000),
     fwd: { author: 'bob', created_at: 1, origin: 'c:1' },
@@ -296,13 +293,9 @@ test('every seal draws its own nonce, and a source that gives the wrong length s
     root,
     f,
     inner,
-    sign,
+    seed,
     pad: 'standard',
     random: n => new Uint8Array(n - 1),
   })
   expect(short).toBeNull()
-  type Options = Parameters<typeof seal>[0]
-  // @ts-expect-error A caller can't pick the nonce.
-  const picked: Options = { root, f, inner, sign, pad: 'standard', nonce: root }
-  expect(picked.root).toBe(root)
 })

@@ -3,6 +3,7 @@
 
 use rchat_e2ee::client::{CommitOut, Device, Exports, Gid, Holder, Incoming, Leaf, Staged};
 use rchat_e2ee::codec::{Identity, Kind, RChatGroup, hex, unhex};
+use rchat_e2ee::device::content;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -375,4 +376,115 @@ impl MlsDevice {
         self.device.forget(&gid(group)?);
         Ok(())
     }
+}
+
+fn pad_of(name: &str) -> Result<rchat_e2ee::notice::Pad, JsError> {
+    use rchat_e2ee::notice::Pad;
+    match name {
+        "standard" => Ok(Pad::Standard),
+        "large" => Ok(Pad::Large),
+        "off" => Ok(Pad::Off),
+        _ => Err(JsError::new("Invalid envelope")),
+    }
+}
+
+fn fields_of(json: &str) -> Result<content::Fields, JsError> {
+    serde_json::from_str(json).map_err(|_| JsError::new("Invalid envelope"))
+}
+
+fn root_of(bytes: &[u8]) -> Result<[u8; 32], JsError> {
+    bytes.try_into().map_err(|_| JsError::new("Invalid key"))
+}
+
+/// Seals `inner` (its JSON bytes) for the place `fields` (JSON) under `root`, signed by `device`,
+/// with `nonce` (12 bytes): `{env, frank}` as JSON, or nothing when it does not fit an envelope.
+#[wasm_bindgen(js_name = sealContent)]
+pub fn seal_content(
+    device: &MlsDevice,
+    root: &[u8],
+    fields: &str,
+    inner: &[u8],
+    pad: &str,
+    nonce: &[u8],
+) -> Result<Option<String>, JsError> {
+    let nonce: [u8; 12] = nonce
+        .try_into()
+        .map_err(|_| JsError::new("Invalid envelope"))?;
+    let sealed = content::seal(
+        &root_of(root)?,
+        &fields_of(fields)?,
+        inner,
+        |m| device.device.sign(m),
+        pad_of(pad)?,
+        nonce,
+    );
+    Ok(sealed.map(|s| json!({ "env": s.env, "frank": s.frank }).to_string()))
+}
+
+/// Opens an envelope stored in the place `fields` (JSON) under `root`, checked against the
+/// device that holds its leaf: `{ok, reason?, raw?, sig?, aad?}` as JSON, the bytes as hex.
+#[wasm_bindgen(js_name = openContent)]
+pub fn open_content(
+    root: &[u8],
+    env: &str,
+    fields: &str,
+    frank: &str,
+    signer_pub: &[u8],
+    username: &str,
+    device: &str,
+) -> Result<String, JsError> {
+    let signer = content::Signer {
+        public: signer_pub,
+        username,
+        device,
+    };
+    let signed = |s: &content::SignedInner| json!({ "raw": hex(&s.raw), "sig": hex(&s.sig), "aad": hex(&s.aad) });
+    let out = match content::open(&root_of(root)?, env, &fields_of(fields)?, frank, &signer) {
+        content::Opened::Ok(s) => {
+            let mut out = signed(&s);
+            out["ok"] = json!(true);
+            out
+        }
+        content::Opened::Sender(s) => {
+            let mut out = signed(&s);
+            out["ok"] = json!(false);
+            out["reason"] = json!("sender");
+            out
+        }
+        content::Opened::Refused(r) => json!({ "ok": false, "reason": r.name() }),
+    };
+    Ok(out.to_string())
+}
+
+/// The HPKE info a key backup's header is sealed under.
+#[wasm_bindgen(js_name = backupHeaderInfo)]
+pub fn backup_header_info(username: &str, version: u32) -> Result<Vec<u8>, JsError> {
+    content::header_info(username, version).ok_or_else(|| JsError::new("Field too long"))
+}
+
+/// The key of one backup item.
+#[wasm_bindgen(js_name = backupItemKey)]
+pub fn backup_item_key(
+    items_key: &[u8],
+    username: &str,
+    kind: &str,
+    item: &str,
+    version: u32,
+) -> Result<Vec<u8>, JsError> {
+    content::item_key(items_key, username, kind, item, version)
+        .map(|k| k.to_vec())
+        .ok_or_else(|| JsError::new("Invalid key"))
+}
+
+/// A backup item: the 12-byte `nonce`, then `plain` under AES-256-GCM.
+#[wasm_bindgen(js_name = sealBackupItem)]
+pub fn seal_backup_item(key: &[u8], plain: &[u8], nonce: &[u8]) -> Result<Vec<u8>, JsError> {
+    let nonce: [u8; 12] = nonce.try_into().map_err(|_| JsError::new("Invalid key"))?;
+    content::seal_item(&root_of(key)?, plain, nonce).ok_or_else(|| JsError::new("Invalid key"))
+}
+
+/// What `sealBackupItem` sealed; nothing when it doesn't open under `key`.
+#[wasm_bindgen(js_name = openBackupItem)]
+pub fn open_backup_item(key: &[u8], sealed: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
+    Ok(content::open_item(&root_of(key)?, sealed))
 }
