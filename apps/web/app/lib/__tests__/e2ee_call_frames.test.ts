@@ -29,7 +29,8 @@ import {
 } from '../e2ee/call_frames'
 import { defaultChoice, onOffer } from '../e2ee/call_mode'
 import { CANT_JOIN, dmCalls, type DmCallView } from '../e2ee/dm_call'
-import { frameKeyBytes, callSecret, type CallMls } from '../e2ee/frame_keys'
+import type { CallMls } from '../e2ee/frame_keys'
+import { callSecret, frameKeyBytes } from './helpers/call_keys'
 import type { CallLinks } from '../rtc'
 import { flush, ManualTime } from '../clock'
 

@@ -27,7 +27,7 @@ import {
   rotateBytes,
   viewsetHash,
   type RChatGroupFields,
-} from '../e2ee/certs'
+} from './helpers/certs'
 import { chainOk, noticeHash, noticeSigInput, parseNotice } from '../e2ee/notices'
 
 const DIR = join(

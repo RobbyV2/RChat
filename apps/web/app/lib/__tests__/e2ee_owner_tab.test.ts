@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ChannelLike, LockLike } from '../p2p/leader'
+import { refusedAgain, statusOf } from '../api_errors'
 import { ownerFor, type OwnerEnv, type PortLike } from '../e2ee/owner_tab'
 
 const tick = () => new Promise(r => setTimeout(r, 0))
@@ -149,5 +150,70 @@ describe('one MLS owner per device', () => {
     expect(ports).toBe(2)
     expect(w.made).toEqual([])
     expect(locks.requested).toBe(0)
+  })
+})
+
+describe("the owner's worker reaches the instance through its page", () => {
+  // A worker whose `remote` call asks the page for route `who` and answers with what it was
+  // told, and tells the page news on the way.
+  const askingWorker = () => {
+    const port: PortLike = {
+      onmessage: null,
+      postMessage: m => {
+        const msg = (m as { e2ee: Record<string, unknown> }).e2ee
+        const told = msg.told as
+          { id: number; ok: boolean; value?: unknown; error?: string; status?: number } | undefined
+        if (told) {
+          const out = told.ok
+            ? { id: told.id, ok: true, value: told.value }
+            : { id: told.id, ok: false, error: told.error, status: told.status, data: null }
+          queueMicrotask(() => port.onmessage?.({ data: { e2ee: out } }))
+          return
+        }
+        const { id, method, args } = msg as { id: number; method: string; args: unknown[] }
+        if (method !== 'remote') {
+          queueMicrotask(() => port.onmessage?.({ data: { e2ee: { id, ok: true, value: 0 } } }))
+          return
+        }
+        queueMicrotask(() => {
+          port.onmessage?.({ data: { e2ee: { event: { kind: 'news', id } } } })
+          port.onmessage?.({ data: { e2ee: { ask: { id, route: 'who', args } } } })
+        })
+      },
+      close: () => {},
+    }
+    return port
+  }
+
+  test('requests answer through the page and refusals keep their status in every tab', async () => {
+    const locks = fakeLocks()
+    const channel = fakeChannels()
+    const events: unknown[] = []
+    const asked: unknown[][] = []
+    const page = {
+      ask: async (route: string, args: unknown[]) => {
+        asked.push([route, ...args])
+        if (args[0] === 'no') throw refusedAgain('Wrong password', 403, { error: 'Wrong password' })
+        return { route, args }
+      },
+      event: (ev: unknown) => void events.push(ev),
+    }
+    const a = await ownerFor('dev', { ...envOf(locks, channel, askingWorker), page })
+    const b = await ownerFor('dev', envOf(locks, channel, askingWorker))
+    expect(a.isOwner()).toBe(true)
+    expect(await b.call('remote', ['yes'])).toEqual({ route: 'who', args: ['yes'] })
+    expect(events.length).toBe(1)
+    const refused = await b.call('remote', ['no']).catch((e: unknown) => e)
+    expect(statusOf(refused)).toBe(403)
+    expect(refused instanceof Error && refused.message).toBe('Wrong password')
+    const own = await a.call('remote', ['no']).catch((e: unknown) => e)
+    expect(statusOf(own)).toBe(403)
+    expect(asked).toEqual([
+      ['who', 'yes'],
+      ['who', 'no'],
+      ['who', 'no'],
+    ])
+    a.close()
+    b.close()
   })
 })

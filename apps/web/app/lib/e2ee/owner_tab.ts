@@ -3,6 +3,7 @@
 // Otherwise the tab holding the Web Lock `rchat-e2ee-<key>` runs the worker, and the others send
 // it their calls over the BroadcastChannel of the same name; when that tab goes, the next one in
 // line takes the lock and runs the calls still waiting, once more.
+import { crossing, refusedAgain } from '../api_errors'
 import type { ChannelLike, LockLike } from '../p2p/leader'
 
 export interface Owner {
@@ -12,11 +13,19 @@ export interface Owner {
 }
 
 // A worker, or a shared worker's port: requests `{e2ee: {id, method, args}}` in, answers
-// `{e2ee: {id, ok, value}}` or `{e2ee: {id, ok: false, error}}` out.
+// `{e2ee: {id, ok, value}}` or `{e2ee: {id, ok: false, error, status}}` out. The worker asks the
+// page for routes with `{e2ee: {ask: {id, route, args}}}`, answered `{e2ee: {told}}`, and tells
+// it news with `{e2ee: {event}}`.
 export interface PortLike {
   postMessage: (msg: unknown) => void
   onmessage: ((e: { data: unknown }) => void) | null
   close: () => void
+}
+
+// What the page does for the device's worker: the instance's routes it asks for, and its news.
+export interface PageHandler {
+  ask(route: string, args: unknown[]): Promise<unknown>
+  event(ev: unknown): void
 }
 
 export interface OwnerEnv {
@@ -28,6 +37,8 @@ export interface OwnerEnv {
   worker: () => PortLike
   // The first request each worker gets, before any call.
   init?: { method: string; args: unknown[] }
+  // The page of this tab, for the worker it runs.
+  page?: PageHandler
 }
 
 export const MOVED = 'The encryption worker moved. Try again.'
@@ -38,6 +49,9 @@ interface Answer {
   ok: boolean
   value?: unknown
   error?: string
+  // A refusal of the instance: its HTTP status and body.
+  status?: number
+  data?: unknown
 }
 
 const isAnswer = (m: unknown): m is { e2ee: Answer } =>
@@ -45,18 +59,55 @@ const isAnswer = (m: unknown): m is { e2ee: Answer } =>
   m !== null &&
   typeof (m as { e2ee?: { id?: unknown } }).e2ee?.id === 'number'
 
-// Calls into one worker port, matched to their answers by id.
-const rpc = (port: PortLike) => {
+const failed = (error: string | undefined, status?: number, data?: unknown): Error =>
+  typeof status === 'number'
+    ? refusedAgain(error ?? 'Request failed', status, data)
+    : new Error(error ?? 'Encryption failed')
+
+interface Ask {
+  id: number
+  route: string
+  args: unknown[]
+}
+
+const askOf = (m: unknown): Ask | null => {
+  const a = (m as { e2ee?: { ask?: Partial<Ask> } } | null)?.e2ee?.ask
+  return a && typeof a.id === 'number' && typeof a.route === 'string' && Array.isArray(a.args)
+    ? { id: a.id, route: a.route, args: a.args }
+    : null
+}
+
+const eventOf = (m: unknown): { event: unknown } | null => {
+  const e2ee = (m as { e2ee?: { event?: unknown } } | null)?.e2ee
+  return e2ee && 'event' in e2ee ? { event: e2ee.event } : null
+}
+
+// Calls into one worker port, matched to their answers by id; the worker's own requests go to
+// `page`.
+const rpc = (port: PortLike, page?: PageHandler) => {
   let next = 0
   const waiting = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>()
+  const tell = (id: number, out: { ok: true; value: unknown } | ReturnType<typeof crossing>) =>
+    port.postMessage({ e2ee: { told: { id, ...('ok' in out ? out : { ok: false, ...out }) } } })
   port.onmessage = e => {
+    const ask = askOf(e.data)
+    if (ask) {
+      if (!page) return tell(ask.id, { error: `No route ${ask.route} here` })
+      page.ask(ask.route, ask.args).then(
+        value => tell(ask.id, { ok: true, value: value ?? null }),
+        (err: unknown) => tell(ask.id, crossing(err))
+      )
+      return
+    }
+    const ev = eventOf(e.data)
+    if (ev) return page?.event(ev.event)
     if (!isAnswer(e.data)) return
-    const { id, ok, value, error } = e.data.e2ee
+    const { id, ok, value, error, status, data } = e.data.e2ee
     const w = waiting.get(id)
     if (!w) return
     waiting.delete(id)
     if (ok) w.ok(value)
-    else w.fail(new Error(error ?? 'Encryption failed'))
+    else w.fail(failed(error, status, data))
   }
   return {
     call: (method: string, args: unknown[]) =>
@@ -75,8 +126,8 @@ const rpc = (port: PortLike) => {
 
 type Rpc = ReturnType<typeof rpc>
 
-const started = (port: PortLike, init: OwnerEnv['init']) => {
-  const r = rpc(port)
+const started = (port: PortLike, init: OwnerEnv['init'], page?: PageHandler) => {
+  const r = rpc(port, page)
   const ready = init ? r.call(init.method, init.args) : Promise.resolve()
   ready.catch(() => {})
   return {
@@ -88,7 +139,16 @@ const started = (port: PortLike, init: OwnerEnv['init']) => {
 // The messages tabs send each other on the channel.
 type Note =
   | { t: 'call'; id: string; from: string; method: string; args: unknown[] }
-  | { t: 'reply'; id: string; to: string; ok: boolean; value?: unknown; error?: string }
+  | {
+      t: 'reply'
+      id: string
+      to: string
+      ok: boolean
+      value?: unknown
+      error?: string
+      status?: number
+      data?: unknown
+    }
   | { t: 'owner' }
 
 interface Pending {
@@ -101,7 +161,11 @@ interface Pending {
 
 const tabId = () => crypto.getRandomValues(new Uint32Array(2)).join('-')
 
-export const webOwnerEnv = (worker: () => PortLike, init?: OwnerEnv['init']): OwnerEnv => ({
+export const webOwnerEnv = (
+  worker: () => PortLike,
+  init?: OwnerEnv['init'],
+  page?: PageHandler
+): OwnerEnv => ({
   locks:
     typeof navigator !== 'undefined' && navigator.locks
       ? (navigator.locks as unknown as LockLike)
@@ -112,6 +176,7 @@ export const webOwnerEnv = (worker: () => PortLike, init?: OwnerEnv['init']): Ow
       : (new BroadcastChannel(name) as unknown as ChannelLike),
   worker,
   init,
+  page,
 })
 
 // The owner of the device `key` for this tab. It resolves once this tab knows whether it runs
@@ -120,7 +185,7 @@ export async function ownerFor(key: string, env: OwnerEnv): Promise<Owner> {
   const name = `rchat-e2ee-${key}`
   const port = env.shared?.(name) ?? null
   if (port) {
-    const shared = started(port, env.init)
+    const shared = started(port, env.init, env.page)
     return {
       call: <T>(method: string, args: unknown[]) => shared.call(method, args) as Promise<T>,
       isOwner: () => true,
@@ -162,35 +227,32 @@ export async function ownerFor(key: string, env: OwnerEnv): Promise<Owner> {
       const note = e.data as Note
       if (note.t === 'call' && worker) {
         // A call this tab can no longer finish is left to the next owner.
-        const answer = (ok: boolean, value?: unknown, error?: string) => {
+        const answer = (out: { ok: true; value: unknown } | ReturnType<typeof crossing>) => {
           if (closed) return
           bc.postMessage({
             t: 'reply',
             id: note.id,
             to: note.from,
-            ok,
-            value,
-            error,
+            ...('ok' in out ? out : { ok: false, ...out }),
           } satisfies Note)
         }
         worker.call(note.method, note.args).then(
-          v => answer(true, v),
-          (err: unknown) =>
-            answer(false, undefined, err instanceof Error ? err.message : String(err))
+          value => answer({ ok: true, value }),
+          (err: unknown) => answer(crossing(err))
         )
       } else if (note.t === 'reply' && note.to === me) {
         const p = pending.get(note.id)
         if (!p) return
         pending.delete(note.id)
         if (note.ok) p.ok(note.value)
-        else p.fail(new Error(note.error ?? 'Encryption failed'))
+        else p.fail(failed(note.error, note.status, note.data))
       } else if (note.t === 'owner' && !worker) again()
     }
 
   let decided: () => void = () => {}
   const known = new Promise<void>(r => (decided = r))
   const lead = () => {
-    worker = started(env.worker(), env.init)
+    worker = started(env.worker(), env.init, env.page)
     bc?.postMessage({ t: 'owner' } satisfies Note)
     decided()
     again()

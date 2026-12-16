@@ -1,7 +1,8 @@
 // What the encryption module's device runs on in the browser: the account's IndexedDB storage,
-// the local keys its secrets are sealed with, and the clock. Values cross as JSON text with
-// bytes as {"$bytes": "<base64url>"}; the stored records keep their byte arrays.
-import { anything, parseJson } from '../schema'
+// the local keys its secrets are sealed with, the page that makes its requests, and the clock.
+// Values cross as JSON text with bytes as {"$bytes": "<base64url>"}; the stored records keep
+// their byte arrays.
+import { anything, bool, int, obj, opt, parseJson, str } from '../schema'
 import { b64u, unb64u } from './bytes'
 import { localKeys, sharedLocalKey, type E2eeDb, type LocalKeys } from './storage'
 
@@ -150,11 +151,69 @@ export const hostVault = (store: { db: E2eeDb }, make?: () => Promise<LocalKeys>
   }
 }
 
-// Routes the device reaches itself; a device whose page makes its calls has none.
-export const noNet = {
-  call: async (route: string) => {
-    throw new Error(`No route ${route} here`)
-  },
+// The page as the device reaches it: the instance's routes through the page's request client,
+// whose refusals keep their `status`, and where the device's news goes.
+export interface PageLink {
+  ask(route: string, args: unknown[]): Promise<unknown>
+  emit(event: unknown): void
 }
 
-export const hostClock = (now: () => number) => ({ nowMs: now, deviceMs: now })
+const TOLD = obj({
+  id: int(),
+  ok: bool,
+  value: opt(anything),
+  error: opt(str()),
+  status: opt(int()),
+  data: opt(anything),
+})
+
+// The worker's end of the page link: requests go to the page with `post`; `told` takes the
+// page's answer `{told}` and says whether it was one.
+export const pageLink = (post: (m: unknown) => void) => {
+  let next = 0
+  const waiting = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>()
+  return {
+    ask: (route: string, args: unknown[]) =>
+      new Promise<unknown>((ok, fail) => {
+        next += 1
+        waiting.set(next, { ok, fail })
+        post({ e2ee: { ask: { id: next, route, args } } })
+      }),
+    emit: (event: unknown) => post({ e2ee: { event } }),
+    told(m: unknown): boolean {
+      const told = (m as { told?: unknown } | null)?.told
+      if (told === undefined) return false
+      const t = TOLD.parse(told)
+      if (!t.ok) return true
+      const w = waiting.get(t.value.id)
+      if (!w) return true
+      waiting.delete(t.value.id)
+      const { ok, value, error, status, data } = t.value
+      if (ok) w.ok(value ?? null)
+      else w.fail(Object.assign(new Error(error ?? 'Request failed'), { status, data }))
+      return true
+    },
+  }
+}
+
+export const noPage: PageLink = {
+  ask: async route => {
+    throw new Error(`No route ${route} here`)
+  },
+  emit: () => {},
+}
+
+export const hostNet = (page: PageLink) => ({
+  call: async (route: string, args: string) => {
+    const list = untag(readJson(args))
+    const out = await page.ask(route, Array.isArray(list) ? list : [])
+    return JSON.stringify(tag(out ?? null))
+  },
+  emit: (event: string) => page.emit(untag(readJson(event))),
+})
+
+export const hostClock = (now: () => number, wait: (ms: number) => Promise<void>) => ({
+  nowMs: now,
+  deviceMs: now,
+  wait,
+})

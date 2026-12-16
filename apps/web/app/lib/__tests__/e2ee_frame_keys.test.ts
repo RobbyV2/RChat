@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hybrid } from './fixtures/hybrid_keys'
 import { b64u, hex, unhex } from '../e2ee/bytes'
-import { encodeRChatGroup } from '../e2ee/certs'
+import { encodeRChatGroup } from './helpers/certs'
 import { engine, type EngineDeps } from '../e2ee/engine'
 import {
   FRAME_KEY_GRACE_MS,
@@ -14,15 +14,14 @@ import {
   SOURCE,
   SWITCH_DELAY_MS,
   callLock,
-  callSecret,
   frameId,
-  frameKeyBytes,
   idParts,
   mlsCallKeys,
   type CallEpochs,
   type CallMls,
 } from '../e2ee/frame_keys'
 import { openStore, wipe, localKeys } from '../e2ee/storage'
+import { callSecret, frameKeyBytes } from './helpers/call_keys'
 import { readExports } from './helpers/e2ee_layout'
 import { E2EE_MODULE, type E2eeWasm } from '../e2ee/wasm'
 import { openFrame, parseFrame, sealFrame } from '../sfu/e2ee'

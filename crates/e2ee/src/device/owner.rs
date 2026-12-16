@@ -583,9 +583,7 @@ impl<H: Host> Core<H> {
             }
             match serde_json::from_slice::<TrustItem>(&plain) {
                 Ok(t) if t.trust.len() <= KEYS_TRUST_MAX => {
-                    let local = self.trust().await?;
-                    self.put_trust_rows(&trust::merge_all(&local, &trust::records(&t.trust)))
-                        .await?;
+                    self.merge_trust(&trust::records(&t.trust)).await?;
                 }
                 _ => out.failed += 1,
             }
@@ -642,9 +640,7 @@ impl<H: Host> Core<H> {
         let runs: Vec<EpochsItem> = p.epochs.iter().filter_map(EpochsItem::read).collect();
         let epochs = self.keep_runs(sealing, &runs).await?;
         let records = trust::records(&p.trust);
-        let local = self.trust().await?;
-        self.put_trust_rows(&trust::merge_all(&local, &records))
-            .await?;
+        self.merge_trust(&records).await?;
         let sk = p
             .identity_sk
             .as_deref()

@@ -5,7 +5,17 @@ import { cryptoModule, ready as cryptoReady } from '../crypto/load'
 import { time } from '../platform/time'
 import { bool, choice, obj, opt, parseJson, str, type Schema } from '../schema'
 import { unhex, utf8 } from './bytes'
-import { hostClock, hostStore, hostVault, noNet, readJson, tag, untag } from './device_host'
+import {
+  hostClock,
+  hostNet,
+  hostStore,
+  hostVault,
+  noPage,
+  readJson,
+  tag,
+  untag,
+  type PageLink,
+} from './device_host'
 import {
   parseInner,
   type AadFields,
@@ -19,7 +29,10 @@ import { openBox, sealBox, type KeysImported } from './keys_payload'
 import type { ItemKind } from './backup_keys'
 import type { Pad } from './notices'
 import { openStore, wipe, type E2eeDb, type GroupMeta, type LocalKeys, type Marks } from './storage'
-import type { TrustRecord } from './trust'
+import type { Device, Directory, ReAuthBody } from '../api/gen'
+import type { ApproveQr, Approved, Checked, OwnDevices, Revoked, Setup } from './devices'
+import type { SyncMe, SyncSite } from './sync'
+import type { Observed, TrustEdit, TrustRecord } from './trust'
 import { e2eeModule, loadE2ee, type E2eeDevice, type E2eeWasm, type MlsDevice } from './wasm'
 
 // A message sealed for its group: the envelope, its franking commitment and the epoch.
@@ -218,8 +231,11 @@ export interface EngineDeps {
   open: (scope: string) => Promise<E2eeDb>
   wipe: (scope: string) => Promise<void>
   keys?: () => Promise<LocalKeys>
-  // The device's own clock, in ms.
+  // The device's own clock, in ms, and a wait it ends.
   now?: () => number
+  wait?: (ms: number) => Promise<void>
+  // The page that owns the device: its requests and where the device's news goes.
+  page?: PageLink
 }
 
 export const webEngineDeps = (): EngineDeps => ({
@@ -252,6 +268,8 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
   // Where the encryption module is served; `start` names it (the worker has no page to ask).
   let base = ''
   const now = () => (deps.now ? deps.now() : time().now())
+  const wait = (ms: number) =>
+    deps.wait ? deps.wait(ms) : new Promise<void>(done => time().after(ms, done))
   const opened = () => {
     if (!at) throw new Error('Encryption storage is not open')
     return at
@@ -275,8 +293,8 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const dev = await wasm.E2eeDevice.start(
         store,
         hostVault(store, deps.keys),
-        noNet,
-        hostClock(now),
+        hostNet(deps.page ?? noPage),
+        hostClock(now, wait),
         session
       )
       at = { scope, dev, store }
@@ -314,6 +332,50 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       call<void>('noteMarks', identitySeq, accountAt),
     trust: () => call<TrustRecord[]>('trust'),
     putTrust: (r: TrustRecord) => call<void>('putTrust', r),
+    trustSee: (username: string, dir: Directory) =>
+      call<{ event: Observed; record: TrustRecord | null }>('trustSee', username, dir),
+    trustEdit: (username: string, edit: TrustEdit) =>
+      call<TrustRecord | null>('trustEdit', username, edit),
+    // Sets this device up for `username` after sign-in: binding the keys it holds, or registering
+    // new ones. The account's first device makes the account's key, which needs `reauth`.
+    setUp: (
+      username: string,
+      shared: boolean,
+      label: string,
+      limits: SyncSite['limits'],
+      reauth: ReAuthBody | null
+    ) => call<Setup>('setUp', username, shared, label, limits, reauth),
+    // The approval code text as a device approval code reads, or null.
+    readQr: (text: string) => call<ApproveQr | null>('readQr', text),
+    // The code this pending device shows for another device of `username` to approve it.
+    askQr: (username: string) => call<string | null>('askQr', username),
+    checkScan: (username: string, q: ApproveQr) => call<Checked>('checkScan', username, q),
+    approveByQr: (username: string, q: ApproveQr) => call<Approved>('approveByQr', username, q),
+    receiveApproval: (username: string, deviceId: string) =>
+      call<Received>('receiveApproval', username, deviceId),
+    revokeOther: (id: string, reason: 'lost' | 'retired', reauth: ReAuthBody | null) =>
+      call<Revoked>('revokeOther', id, reason, reauth),
+    makeNewKey: (username: string, reauth: ReAuthBody) =>
+      call<number>('makeNewKey', username, reauth),
+    setApprovedOnly: (on: boolean) => call<void>('setApprovedOnly', on),
+    ownDevices: (username: string) => call<OwnDevices>('ownDevices', username),
+    // Whether `dev`'s certificate verifies under the account key `aek` of `username`.
+    certified: (username: string, dev: Device, aek: string) =>
+      call<boolean>('certified', username, dev, aek),
+    // The group sync of this device, which tells the page its news.
+    syncStart: (me: SyncMe, site: SyncSite) => call<void>('syncStart', me, site),
+    syncSite: (site: SyncSite) => call<void>('syncSite', site),
+    syncStop: () => call<void>('syncStop'),
+    onHandshake: (ev: unknown) => call<void>('onHandshake', ev),
+    onCommitRequest: (ev: unknown) => call<boolean>('onCommitRequest', ev),
+    onCreateRequest: (ev: unknown) => call<boolean>('onCreateRequest', ev),
+    onWelcome: (ev: unknown) => call<void>('onWelcome', ev),
+    onKeyPackagesLow: (ev: unknown) => call<void>('onKeyPackagesLow', ev),
+    directoryChanged: (username: string) => call<void>('directoryChanged', username),
+    // Tops the KeyPackages up, reads every group's log and the Welcomes, and renews keys due.
+    catchUp: () => call<void>('catchUp'),
+    upkeep: () => call<void>('upkeep'),
+    rotateNow: (gid: string) => call<void>('rotateNow', gid),
     // Seals `inner` for `scope` in group `gid` at its current epoch, signed by this device's
     // leaf: a new message, or with `about` an edit, reaction, vote or poll close of message
     // `about.target`. Null when it doesn't fit or the device holds no leaf there.
@@ -517,7 +579,13 @@ export const serve = (e: Engine, msg: unknown, post: (m: unknown) => void) => {
   if (!fn) return post({ e2ee: { id, ok: false, error: `Unknown call ${method}` } })
   fn(...args).then(
     value => post({ e2ee: { id, ok: true, value } }),
-    (err: unknown) =>
-      post({ e2ee: { id, ok: false, error: err instanceof Error ? err.message : String(err) } })
+    (err: unknown) => post({ e2ee: { id, ok: false, ...failure(err) } })
   )
+}
+
+// A failure as the page gets it: a refusal of the instance keeps its status and body.
+const failure = (err: unknown) => {
+  const e = (err && typeof err === 'object' ? err : {}) as { status?: unknown; data?: unknown }
+  const error = err instanceof Error ? err.message : String(err)
+  return typeof e.status === 'number' ? { error, status: e.status, data: e.data } : { error }
 }

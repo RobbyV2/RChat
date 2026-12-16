@@ -6,7 +6,7 @@ import {
   identityBytes,
   parseIdentity,
   type RChatGroupFields,
-} from '../e2ee/certs'
+} from './helpers/certs'
 import { chainOk, noticeHash, parseNotice } from '../e2ee/notices'
 import { hybrid } from './fixtures/hybrid_keys'
 

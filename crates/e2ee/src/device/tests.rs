@@ -722,3 +722,76 @@ fn a_fingerprint_is_four_groups_of_four_hex_digits() {
     assert_eq!(print.split(' ').count(), 8);
     assert_eq!(device_fingerprint("not base64url!"), "");
 }
+
+fn bob_dir(seeds: &[u8]) -> Directory {
+    let keys: Vec<SignatureKeys> = seeds
+        .iter()
+        .map(|n| SignatureKeys::from_seed(&[*n; 32]))
+        .collect();
+    let seq = keys.len() as u32;
+    let last = &keys[keys.len() - 1];
+    let rotations = match keys.len() {
+        1 => vec![],
+        n => {
+            let old = &keys[n - 2];
+            let msg = codec::rotate_bytes("bob", old.public(), last.public(), seq).unwrap();
+            vec![RotationRecord {
+                seq,
+                old_pub: Some(codec::b64u(old.public())),
+                new_pub: codec::b64u(last.public()),
+                sig: Some(codec::b64u(&old.sign_bytes(&msg))),
+                device_id: None,
+                at: 5,
+            }]
+        }
+    };
+    Directory {
+        identity_pub: Some(codec::b64u(last.public())),
+        identity_seq: Some(seq),
+        account: None,
+        devices: vec![],
+        rotations,
+    }
+}
+
+#[test]
+fn the_trust_book_writes_through_and_serves_the_leaf_policy() {
+    use super::core::TrustEdit;
+    use super::policy::TrustView;
+    use super::trust::Observed;
+    let ds = Server::new("alice", NOW);
+    let mem = Rc::new(Mem::default());
+    let c = run(Core::start(
+        SimHost::with_mem(&ds, "s1", 1, mem.clone()),
+        true,
+    ))
+    .unwrap();
+    set_up(&c, true);
+    let k1 = codec::b64u(SignatureKeys::from_seed(&[1; 32]).public());
+    let k2 = codec::b64u(SignatureKeys::from_seed(&[2; 32]).public());
+    let (event, made) = run(c.see_trust("bob", &bob_dir(&[1]))).unwrap();
+    assert_eq!(event, Observed::None);
+    assert_eq!(made.map(|r| r.first_aek), Some(k1.clone()));
+    assert_eq!(c.aek("bob"), Some(k1.clone()));
+    let verified = run(c.edit_trust("bob", TrustEdit::Verify(k1.clone()))).unwrap();
+    assert_eq!(verified.and_then(|r| r.verified_aek), Some(k1.clone()));
+    run(c.edit_trust("bob", TrustEdit::Ack("d1".into()))).unwrap();
+    assert!(c.acked("d1"));
+    assert_eq!(
+        run(c.edit_trust("carol", TrustEdit::Ack("d1".into()))).unwrap(),
+        None
+    );
+    let (event, _) = run(c.see_trust("bob", &bob_dir(&[1, 2]))).unwrap();
+    assert_eq!(event, Observed::KeyChanged);
+    let (event, kept) = run(c.see_trust("bob", &bob_dir(&[1]))).unwrap();
+    assert_eq!((event, kept), (Observed::RefusedLower, None));
+    assert_eq!(c.aek("bob"), Some(k2.clone()));
+    let again = run(Core::start(SimHost::with_mem(&ds, "s1", 1, mem), true)).unwrap();
+    assert_eq!(again.aek("bob"), None);
+    let stored = run(again.trust()).unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].first_aek, k2);
+    assert_eq!(stored[0].verified_aek.as_deref(), Some(k1.as_str()));
+    assert_eq!(stored[0].acked_devices, ["d1"]);
+    assert_eq!(again.aek("bob"), Some(k2));
+}
