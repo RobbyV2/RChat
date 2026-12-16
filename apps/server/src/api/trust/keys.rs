@@ -1,5 +1,6 @@
 //! The keys that seal trust strings: the rows `trust_key_<n>` of the `settings` table, which
-//! every copy shares. `GET /api/v1/settings` never reads them.
+//! every copy shares, sealed under the instance's `secrets` key when one seals.
+//! `GET /api/v1/settings` never reads them.
 
 use std::collections::BTreeSet;
 
@@ -7,20 +8,31 @@ use rchat_pow::service::Keys;
 use sqlx::Row;
 use zeroize::Zeroizing;
 
+use crate::crypt::secrets::{Sealer, open_trust_key, seal_trust_key, trust_key_sealed};
 use crate::db::Db;
 
 type Stored = Vec<(String, Zeroizing<String>)>;
 
-async fn rows<'e, E>(ex: E) -> sqlx::Result<Stored>
-where
-    E: sqlx::Executor<'e, Database = sqlx::Any>,
-{
+/// The rows as they are stored: each sealed, or plain from before a key sealed them.
+async fn raw(conn: &mut sqlx::AnyConnection) -> sqlx::Result<Stored> {
     sqlx::query("SELECT key, value FROM settings WHERE key LIKE 'trust!_key!_%' ESCAPE '!'")
-        .fetch_all(ex)
+        .fetch_all(&mut *conn)
         .await?
         .iter()
         .map(|row| Ok((row.try_get(0)?, Zeroizing::new(row.try_get(1)?))))
         .collect()
+}
+
+/// The rows as stored, and with their values opened.
+async fn rows(db: &Db, conn: &mut sqlx::AnyConnection) -> anyhow::Result<(Stored, Stored)> {
+    let stored = raw(conn).await?;
+    let ring = crate::db::ring(db);
+    let mut plain = Vec::with_capacity(stored.len());
+    for (name, value) in &stored {
+        let opened = open_trust_key(&ring, conn, name, value).await?;
+        plain.push((name.clone(), opened));
+    }
+    Ok((stored, plain))
 }
 
 fn keys(stored: &Stored, now: u64) -> anyhow::Result<Keys> {
@@ -33,30 +45,57 @@ fn keys(stored: &Stored, now: u64) -> anyhow::Result<Keys> {
     .map_err(|_| anyhow::anyhow!("the stored trust keys can't be read"))
 }
 
-async fn keep<'e, E>(ex: E, name: &str, value: &str) -> sqlx::Result<()>
-where
-    E: sqlx::Executor<'e, Database = sqlx::Any>,
-{
+/// Stores a new key row, sealed when a key seals. The row that was stored first stays.
+async fn keep(
+    conn: &mut sqlx::AnyConnection,
+    sealer: &Sealer,
+    name: &str,
+    value: &str,
+) -> sqlx::Result<()> {
     sqlx::query("INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO NOTHING")
         .bind(name)
-        .bind(value)
-        .execute(ex)
+        .bind(seal_trust_key(sealer, name, value).as_str())
+        .execute(&mut *conn)
         .await
         .map(|_| ())
 }
 
+/// Seals the rows stored plain, each only while it still holds what was read.
+async fn seal_plain(
+    conn: &mut sqlx::AnyConnection,
+    sealer: &Sealer,
+    stored: &Stored,
+) -> sqlx::Result<()> {
+    if !sealer.seals() {
+        return Ok(());
+    }
+    for (name, value) in stored.iter().filter(|(_, v)| !trust_key_sealed(v)) {
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = $2 AND value = $3")
+            .bind(seal_trust_key(sealer, name, value).as_str())
+            .bind(name)
+            .bind(value.as_str())
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
 /// The stored keys as of `now`. An instance without one gets its first key, which seals at
 /// once; copies that start together keep the one that was stored first.
+/// Rows stored plain are sealed when a key seals.
 pub async fn load(db: &Db, now: u64) -> anyhow::Result<Keys> {
-    let mut stored = rows(db).await?;
+    let sealer = Sealer::of(db).await?;
+    let mut conn = db.acquire().await?;
+    let (mut stored, mut plain) = rows(db, &mut conn).await?;
     if stored.is_empty() {
         let first = Keys::first(now).map_err(|_| anyhow::anyhow!("no trust key could be made"))?;
         for (name, value) in first.storage_rows() {
-            keep(db, &name, &value).await?;
+            keep(&mut conn, &sealer, &name, &value).await?;
         }
-        stored = rows(db).await?;
+        (stored, plain) = rows(db, &mut conn).await?;
     }
-    keys(&stored, now)
+    seal_plain(&mut conn, &sealer, &stored).await?;
+    keys(&plain, now)
 }
 
 /// What `turn` does to the stored keys.
@@ -72,8 +111,9 @@ pub enum Turn {
 /// has no key yet. Copies that turn together store one new key: the row that was written first
 /// stays.
 pub async fn turn(db: &Db, now: u64, turn: Turn) -> anyhow::Result<bool> {
+    let sealer = Sealer::of(db).await?;
     let mut tx = crate::db::begin_write(db).await?;
-    let stored = rows(&mut *tx).await?;
+    let (_, stored) = rows(db, &mut tx).await?;
     if stored.is_empty() {
         return Ok(false);
     }
@@ -92,7 +132,7 @@ pub async fn turn(db: &Db, now: u64, turn: Turn) -> anyhow::Result<bool> {
     let after: Stored = ring.storage_rows().collect();
     for (name, value) in &after {
         if !before.contains(name.as_str()) {
-            keep(&mut *tx, name, value).await?;
+            keep(&mut tx, &sealer, name, value).await?;
         }
     }
     for name in before {

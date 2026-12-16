@@ -26,6 +26,21 @@ async fn stored(db: &Db) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The rows with their values opened.
+async fn opened(db: &Db) -> Vec<(String, String)> {
+    let rows = stored(db).await;
+    let ring = crate::db::ring(db);
+    let mut conn = db.acquire().await.expect("conn");
+    let mut out = Vec::new();
+    for (name, value) in rows {
+        let plain = crate::crypt::secrets::open_trust_key(&ring, &mut conn, &name, &value)
+            .await
+            .expect("opens");
+        out.push((name, plain.to_string()));
+    }
+    out
+}
+
 #[tokio::test]
 async fn the_first_key_seals_at_once_and_is_made_once() {
     let (state, path) = temp_state("trust_keys_first").await;
@@ -34,7 +49,7 @@ async fn the_first_key_seals_at_once_and_is_made_once() {
     assert_eq!(shown(&keys, T), [("1".to_string(), T - 120, true)]);
     let rows = stored(&state.db).await;
     assert_eq!(rows.len(), 1);
-    let (name, value) = &rows[0];
+    let (name, value) = &opened(&state.db).await[0];
     let (hex, created) = value.split_once(':').expect("key and time");
     assert_eq!(name, "trust_key_1");
     assert!(hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -49,7 +64,7 @@ async fn the_first_key_seals_at_once_and_is_made_once() {
 async fn copies_that_start_together_keep_one_first_key() {
     let (state, path) = temp_state("trust_keys_race").await;
     let (a, b) = tokio::join!(load(&state.db, T), load(&state.db, T));
-    let rows = stored(&state.db).await;
+    let rows = opened(&state.db).await;
     assert_eq!(rows.len(), 1);
     for keys in [a.expect("a"), b.expect("b")] {
         let kept: Vec<(String, String)> = keys
@@ -118,7 +133,7 @@ async fn copies_that_rotate_together_store_one_new_key() {
         .storage_rows()
         .map(|(name, value)| (name, value.to_string()))
         .collect();
-    assert_eq!(kept, rows);
+    assert_eq!(kept, opened(db).await);
     done(state, path).await;
 }
 
@@ -166,7 +181,7 @@ async fn the_settings_never_show_a_key() {
     let public = serde_json::to_string(&crate::api::PublicSettings::load(&state.db).await)
         .expect("settings");
     assert!(!public.contains("trust_key"));
-    let (_, value) = stored(&state.db).await.remove(0);
+    let (_, value) = opened(&state.db).await.remove(0);
     let secret = value.split_once(':').expect("key").0.to_string();
     assert!(!public.contains(&secret));
     done(state, path).await;
@@ -196,5 +211,55 @@ async fn the_hourly_job_rotates_after_the_configured_days_and_never_makes_the_fi
     assert!(rotate_due(Jobs::for_tests(&state)).await.expect("due"));
     assert_eq!(stored(&state.db).await.len(), 2);
     assert!(!rotate_due(Jobs::for_tests(&state)).await.expect("done"));
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn keys_are_sealed_at_rest_and_a_plain_row_from_before_is_sealed_at_the_next_start() {
+    let (state, path) = temp_state("trust_keys_sealed").await;
+    let db = &state.db;
+    assert!(crate::crypt::secrets::Sealer::of(db).await.unwrap().seals());
+    let made = load(db, T).await.expect("first");
+    let (name, value) = stored(db).await.remove(0);
+    assert_eq!(name, "trust_key_1");
+    assert!(value.starts_with("s:"), "sealed at rest");
+    let plain: Vec<(String, String)> = made
+        .storage_rows()
+        .map(|(n, v)| (n, v.to_string()))
+        .collect();
+    assert!(
+        !value.contains(&plain[0].1[..64]),
+        "the key is not readable at rest"
+    );
+
+    sqlx::query("UPDATE settings SET value = $1 WHERE key = 'trust_key_1'")
+        .bind(&plain[0].1)
+        .execute(db)
+        .await
+        .expect("a row from before sealing");
+    let again = load(db, T + 10).await.expect("opens");
+    let kept: Vec<(String, String)> = again
+        .storage_rows()
+        .map(|(n, v)| (n, v.to_string()))
+        .collect();
+    assert_eq!(kept, plain, "the same key");
+    let (_, resealed) = stored(db).await.remove(0);
+    assert!(resealed.starts_with("s:"));
+
+    assert!(turn(db, T + 7 * DAY, WEEK).await.expect("rotated"));
+    let rows = stored(db).await;
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter().all(|(_, v)| v.starts_with("s:")),
+        "new keys are sealed too"
+    );
+    sqlx::query("UPDATE settings SET value = 's:AAAA' WHERE key = 'trust_key_1'")
+        .execute(db)
+        .await
+        .expect("a damaged row");
+    assert!(
+        load(db, T + 7 * DAY).await.is_err(),
+        "a row that doesn't open is an error"
+    );
     done(state, path).await;
 }

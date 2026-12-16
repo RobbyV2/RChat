@@ -316,6 +316,86 @@ async fn seal_plain(
     Ok(())
 }
 
+/// The prefix of a trust key row stored sealed: `s:` and the record, base64url.
+const TRUST_SEALED: &str = "s:";
+
+/// The stored form of the trust key row `name`: sealed under the active `secrets` key when one
+/// seals, else plain.
+pub fn seal_trust_key(sealer: &Sealer, name: &str, plain: &str) -> Zeroizing<String> {
+    match sealer.seal(SETTINGS_TABLE, SETTINGS_COLUMN, name, plain) {
+        Some(record) => Zeroizing::new(format!("{TRUST_SEALED}{}", URL_SAFE_NO_PAD.encode(record))),
+        None => Zeroizing::new(plain.to_owned()),
+    }
+}
+
+/// The plain value of the trust key row `name`: its sealed record opened, or the row itself when
+/// it is stored plain.
+pub async fn open_trust_key(
+    ring: &Ring,
+    conn: &mut AnyConnection,
+    name: &str,
+    stored: &str,
+) -> anyhow::Result<Zeroizing<String>> {
+    match stored.strip_prefix(TRUST_SEALED) {
+        Some(record) => open_setting(ring, conn, name, record).await,
+        None => Ok(Zeroizing::new(stored.to_owned())),
+    }
+}
+
+/// Whether the trust key row value `stored` is sealed.
+pub fn trust_key_sealed(stored: &str) -> bool {
+    stored.starts_with(TRUST_SEALED)
+}
+
+/// Seals the trust key rows a key of `retiring` sealed (or that are plain, when a key seals)
+/// again under the active `secrets` key, each only while it still holds what was read.
+async fn reseal_trust_keys(
+    ring: &Ring,
+    conn: &mut AnyConnection,
+    retiring: &[u32],
+    active: Option<&(u32, Key)>,
+    tally: &mut Tally,
+) -> anyhow::Result<()> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT key, value FROM settings WHERE key LIKE 'trust!_key!_%' ESCAPE '!'")
+            .fetch_all(&mut *conn)
+            .await?;
+    for (name, stored) in rows {
+        let due = match stored.strip_prefix(TRUST_SEALED) {
+            Some(record) => URL_SAFE_NO_PAD
+                .decode(record.trim())
+                .ok()
+                .and_then(|raw| header(&raw).ok())
+                .is_some_and(|h| retiring.contains(&h.key_id)),
+            None => false,
+        };
+        if !due {
+            continue;
+        }
+        let Ok(plain) = open_trust_key(ring, conn, &name, &stored).await else {
+            tally.add(Outcome::Lost);
+            continue;
+        };
+        let Some((id, dek)) = active.filter(|(id, _)| !retiring.contains(id)) else {
+            tally.add(Outcome::Left);
+            continue;
+        };
+        let aad = row_aad(SETTINGS_TABLE, SETTINGS_COLUMN, &name, *id);
+        let fresh = format!(
+            "{TRUST_SEALED}{}",
+            URL_SAFE_NO_PAD.encode(seal(*id, dek, &aad, plain.as_bytes()))
+        );
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = $2 AND value = $3")
+            .bind(fresh)
+            .bind(&name)
+            .bind(&stored)
+            .execute(&mut *conn)
+            .await?;
+        tally.add(Outcome::Moved);
+    }
+    Ok(())
+}
+
 /// Seals the stored `settings` secrets a key of `retiring` sealed again under the active `secrets`
 /// key, each only while it still holds the record that was read.
 pub(crate) async fn reseal_settings(db: &Db, retiring: &[u32]) -> anyhow::Result<Tally> {
@@ -351,6 +431,7 @@ pub(crate) async fn reseal_settings(db: &Db, retiring: &[u32]) -> anyhow::Result
             .await?;
         tally.add(Outcome::Moved);
     }
+    reseal_trust_keys(&ring, conn, retiring, active.as_ref(), &mut tally).await?;
     Ok(tally)
 }
 
