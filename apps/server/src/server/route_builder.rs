@@ -13,6 +13,30 @@ use hyper_util::client::legacy::{Client, connect::HttpConnector};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 
 type ProxyClient = Client<HttpConnector, Body>;
+
+/// Idle connections to the frontend close here before Next's keep-alive (5 s) closes them there.
+fn proxy_client() -> ProxyClient {
+    Client::builder(TokioExecutor::new())
+        .pool_idle_timeout(std::time::Duration::from_secs(4))
+        .build_http()
+}
+
+/// A page read (GET or HEAD without a body) again, to send on another connection when the one
+/// it went out on closed before answering.
+fn read_again(req: &Request) -> Option<Request> {
+    let headers = req.headers();
+    let empty = !headers.contains_key(hyper::header::CONTENT_LENGTH)
+        && !headers.contains_key(hyper::header::TRANSFER_ENCODING);
+    if !matches!(*req.method(), hyper::Method::GET | hyper::Method::HEAD) || !empty {
+        return None;
+    }
+    let mut again = Request::new(Body::empty());
+    *again.method_mut() = req.method().clone();
+    *again.uri_mut() = req.uri().clone();
+    *again.version_mut() = req.version();
+    *again.headers_mut() = headers.clone();
+    Some(again)
+}
 use crate::config::AppConfig;
 use crate::limits::{Limits, http};
 use crate::peerjs::Peers;
@@ -65,7 +89,7 @@ pub fn register_routes(
     };
     let router = match frontend {
         Some(Frontend::Proxy(url)) => {
-            let client: ProxyClient = Client::builder(TokioExecutor::new()).build_http();
+            let client: ProxyClient = proxy_client();
             let pages = state.clone();
             router.fallback(move |OriginalUri(asked): OriginalUri, mut req: Request| {
                 *req.uri_mut() = asked;
@@ -315,13 +339,17 @@ async fn proxy_to_frontend(proxy_url: Arc<str>, client: ProxyClient, mut req: Re
 
     let client_upgrade = req.extensions_mut().remove::<OnUpgrade>();
 
+    let again = client_upgrade.is_none().then(|| read_again(&req)).flatten();
     let sent = client.request(req);
     let answered = match client_upgrade {
         Some(_) => match tokio::time::timeout(UPGRADE_WAIT, sent).await {
             Ok(answered) => answered,
             Err(_) => return StatusCode::GATEWAY_TIMEOUT.into_response(),
         },
-        None => sent.await,
+        None => match (sent.await, again) {
+            (Err(e), Some(again)) if !e.is_connect() => client.request(again).await,
+            (answered, _) => answered,
+        },
     };
 
     match answered {
@@ -626,10 +654,53 @@ mod tests {
         (url, held)
     }
 
+    /// A frontend that answers the first request on each connection and keeps it open, then
+    /// closes it on the next request without answering, as one closing an idle connection at
+    /// the moment a request arrives does.
+    async fn closing_frontend() -> (Arc<str>, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let url: Arc<str> = Arc::from(format!("http://{}", listener.local_addr().expect("addr")));
+        let held = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let mut seen = Vec::new();
+                    while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match socket.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => seen.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    let page = b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\npage";
+                    if socket.write_all(page).await.is_err() {
+                        return;
+                    }
+                    let _ = socket.read(&mut buf).await;
+                });
+            }
+        });
+        (url, held)
+    }
+
+    #[tokio::test]
+    async fn a_page_survives_the_frontend_closing_a_kept_connection() {
+        let (url, held) = closing_frontend().await;
+        let client: ProxyClient = proxy_client();
+        for _ in 0..3 {
+            let res =
+                proxy_to_frontend(Arc::clone(&url), client.clone(), req("GET", "/", &[])).await;
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+        held.abort();
+    }
+
     #[tokio::test]
     async fn a_stray_upgrade_does_not_hold_the_proxy_open() {
         let (url, held) = silent_frontend().await;
-        let client: ProxyClient = Client::builder(TokioExecutor::new()).build_http();
+        let client: ProxyClient = proxy_client();
         let mut upgrade = req(
             "GET",
             DEV_HMR[0],
