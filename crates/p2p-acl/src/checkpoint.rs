@@ -660,7 +660,7 @@ pub fn heads_of(ix: &Ix) -> Vec<Id> {
 }
 
 /// The frontier state's form over the whole index.
-pub fn front_form(acl: &mut AclState, cx: &dyn Ctx, pos: &[usize]) -> (Rc<Packed>, CpFront) {
+pub fn front_form(acl: &AclState, cx: &dyn Ctx, pos: &[usize]) -> (Rc<Packed>, CpFront) {
     let st = acl.state(cx);
     let pf = acl.packed_of(&st);
     let cut = State::cuts_of(&acl.ix, &pf);
@@ -670,7 +670,7 @@ pub fn front_form(acl: &mut AclState, cx: &dyn Ctx, pos: &[usize]) -> (Rc<Packed
 
 /// The signer's pass over every recorded state of the index (C(frontier) is the whole index: the
 /// signer holds no header). `sig`: each event's wire signature.
-pub fn form_of(acl: &mut AclState, cx: &dyn Ctx, sig: &dyn Fn(&str) -> String) -> CpForm {
+pub fn form_of(acl: &AclState, cx: &dyn Ctx, sig: &dyn Fn(&str) -> String) -> CpForm {
     let (pos, ids) = positions(&acl.ix);
     let (pf, front) = front_form(acl, cx, &pos);
     let n = acl.ix.n;

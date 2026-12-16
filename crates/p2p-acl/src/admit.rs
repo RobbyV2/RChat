@@ -1060,7 +1060,11 @@ impl AclReplica {
         matches!(self.status.get(id), Some(Verdict::A))
     }
     /// The current state Eval(S) of every admitted event.
-    pub fn state(&mut self) -> EvalResult {
+    pub fn binds(&self) -> &Binds {
+        &self.binds
+    }
+
+    pub fn state(&self) -> EvalResult {
         self.acl.state(&self.store)
     }
 

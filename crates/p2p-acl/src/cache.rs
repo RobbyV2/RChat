@@ -62,6 +62,18 @@ fn subset_of(ix: &Ix, bits: &[u32]) -> Rc<Vec<u8>> {
     )
 }
 
+/// Eval(C(ap)) over an index, past every cache.
+pub fn fresh_state(ix: &Ix, ap: &[Id]) -> EvalResult {
+    let (bits, size) = ix.closure(ap);
+    if size == 0 {
+        return empty_result();
+    }
+    let ms = subset_of(ix, &bits);
+    let mut fe = FastEval::new(ix, Some(ms));
+    fe.compute(ix);
+    subset_result(ix, &fe, false, None)
+}
+
 impl AclState {
     pub fn new(cx: &dyn Ctx) -> AclState {
         let ix = Ix::new(cx);
@@ -253,14 +265,7 @@ impl AclState {
 
     /// Eval(C(ap)) worked out again, past every cache (checking a recorded state).
     pub fn fresh_state_of(&self, ap: &[Id]) -> EvalResult {
-        let (bits, size) = self.ix.closure(ap);
-        if size == 0 {
-            return empty_result();
-        }
-        let ms = subset_of(&self.ix, &bits);
-        let mut fe = FastEval::new(&self.ix, Some(ms));
-        fe.compute(&self.ix);
-        subset_result(&self.ix, &fe, false, None)
+        fresh_state(&self.ix, ap)
     }
 
     /// St(m) of a content position: from the content cache, the merge cache, or one evaluation

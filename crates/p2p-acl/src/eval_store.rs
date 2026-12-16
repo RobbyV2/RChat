@@ -68,12 +68,15 @@ fn rank_json(r: &Option<Rank>) -> Value {
     }
 }
 
-/// A rank position as stored: a number, or the text of an infinity, which JSON cannot hold.
+/// Infinite rank positions as stored: ±2^53, which no position (a safe integer) can be.
+const BIG: f64 = 9_007_199_254_740_992.0;
+
+/// A rank position as stored, infinities as ±2^53.
 fn num(p: f64) -> Value {
     if p == f64::INFINITY {
-        json!("Infinity")
+        json!(BIG as i64)
     } else if p == f64::NEG_INFINITY {
-        json!("-Infinity")
+        json!(-BIG as i64)
     } else if p.fract() == 0.0 && p.abs() < 9e15 {
         json!(p as i64)
     } else {
@@ -97,8 +100,8 @@ impl SavedEval {
             "FI": pairs(&self.fi),
             "RF": self.rf.iter().map(|x| &**x).collect::<Vec<_>>(),
             "PC": self.pc.iter().map(|x| &**x).collect::<Vec<_>>(),
-            "X": self.x,
-            "tail": self.tail,
+            "X": self.x.iter().map(|&w| w as i32).collect::<Vec<_>>(),
+            "tail": self.tail.iter().map(|&w| w as i32).collect::<Vec<_>>(),
             "tailBy": self.tail_by.iter().map(|(o, l)| json!([o, l])).collect::<Vec<_>>(),
             "marks": self.marks.iter().map(|m| json!({ "r": m.r, "dev": &*m.dev, "seen": m.seen })).collect::<Vec<_>>(),
             "cut": decided(&self.cut),
@@ -132,7 +135,11 @@ fn rank_of(x: &Value) -> Option<Option<Rank>> {
             let pos = match &p[0] {
                 Value::String(s) if s == "Infinity" => f64::INFINITY,
                 Value::String(s) if s == "-Infinity" => f64::NEG_INFINITY,
-                v => v.as_f64()?,
+                v => match v.as_f64()? {
+                    BIG => f64::INFINITY,
+                    p if p == -BIG => f64::NEG_INFINITY,
+                    p => p,
+                },
             };
             let tie = p[1].as_str()?;
             Some(Some(Rank(pos, js::id(tie))))

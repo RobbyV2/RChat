@@ -50,7 +50,7 @@ fn every_trace_signs_and_restores_as_the_client_does() {
         for e in &evs {
             rep.receive(e.clone());
         }
-        let form = form_of(&mut rep.acl, &rep.store, &sig_of);
+        let form = form_of(&rep.acl, &rep.store, &sig_of);
         assert_eq!(ids(&form.frontier), want["frontier"], "{name}: frontier");
         assert_eq!(json!(form.count), want["count"], "{name}: count");
         assert_eq!(
@@ -118,7 +118,7 @@ fn every_trace_signs_and_restores_as_the_client_does() {
             want["adopted"],
             "{name}: adopted state"
         );
-        let again = form_of(&mut joiner.acl, &joiner.store, &sig_of);
+        let again = form_of(&joiner.acl, &joiner.store, &sig_of);
         assert_eq!(again, form, "{name}: the joiner's own pass");
 
         let mut short = replica(lim);

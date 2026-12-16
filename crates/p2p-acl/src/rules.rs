@@ -347,6 +347,26 @@ pub struct Rec {
 pub enum Local {
     Ready(EvalResult),
     Adopted(Rc<crate::checkpoint::Adopted>),
+    /// Worked out over the index when first read (a stored header's).
+    Later(Rc<Later>),
+}
+
+/// An admission state worked out over the index when first read.
+pub struct Later {
+    st: std::cell::OnceCell<EvalResult>,
+    make: std::cell::RefCell<Option<LaterFn>>,
+}
+
+type LaterFn = Box<dyn FnOnce(&crate::reach::Ix) -> EvalResult>;
+
+impl Local {
+    /// A state worked out over the index by `make` when first read.
+    pub fn later(make: impl FnOnce(&crate::reach::Ix) -> EvalResult + 'static) -> Local {
+        Local::Later(Rc::new(Later {
+            st: std::cell::OnceCell::new(),
+            make: std::cell::RefCell::new(Some(Box::new(make))),
+        }))
+    }
 }
 
 impl Local {
@@ -354,6 +374,10 @@ impl Local {
         match self {
             Local::Ready(st) => st,
             Local::Adopted(a) => a.state(ix),
+            Local::Later(l) => l.st.get_or_init(|| {
+                let make = l.make.borrow_mut().take().expect("made once");
+                make(ix)
+            }),
         }
     }
 }

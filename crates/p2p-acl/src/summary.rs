@@ -844,3 +844,79 @@ pub fn canonical_summary(s: &Value) -> String {
     }
     serde_json::to_string(&norm(s, "")).expect("json")
 }
+
+/// The summary entries kept by id: a delta puts and deletes them one by one.
+const KEYED: [&str; 19] = [
+    "members",
+    "roles",
+    "channels",
+    "overwrites",
+    "categories",
+    "chcats",
+    "forums",
+    "channelFeatures",
+    "intake",
+    "annc",
+    "followWrites",
+    "fol",
+    "fwr",
+    "hooks",
+    "hooksOut",
+    "frames",
+    "guestMods",
+    "separators",
+    "codes",
+];
+
+/// The summary of a room nothing is known of.
+pub fn no_summary() -> Value {
+    empty_summary(Value::Null, 0)
+}
+
+/// What changed from summary `a` to `b`: top-level fields that differ, and per keyed field the
+/// entries put and the ids deleted. None when nothing changed.
+pub fn diff_summary(a: &Value, b: &Value) -> Option<Value> {
+    let empty = Map::new();
+    let mut out = Map::new();
+    let mut top = Map::new();
+    for (k, v) in b.as_object().into_iter().flatten() {
+        if KEYED.contains(&k.as_str()) {
+            continue;
+        }
+        if a.get(k) != Some(v) {
+            top.insert(k.clone(), v.clone());
+        }
+    }
+    if !top.is_empty() {
+        out.insert("top".into(), Value::Object(top));
+    }
+    let mut puts = Map::new();
+    let mut dels = Map::new();
+    for k in KEYED {
+        let x = a.get(k).and_then(Value::as_object).unwrap_or(&empty);
+        let y = b.get(k).and_then(Value::as_object).unwrap_or(&empty);
+        let put: Map<String, Value> = y
+            .iter()
+            .filter(|(id, v)| x.get(*id) != Some(*v))
+            .map(|(id, v)| (id.clone(), v.clone()))
+            .collect();
+        let del: Vec<Value> = x
+            .keys()
+            .filter(|id| !y.contains_key(*id))
+            .map(|id| Value::String(id.clone()))
+            .collect();
+        if !put.is_empty() {
+            puts.insert(k.into(), Value::Object(put));
+        }
+        if !del.is_empty() {
+            dels.insert(k.into(), Value::Array(del));
+        }
+    }
+    if !puts.is_empty() {
+        out.insert("put".into(), Value::Object(puts));
+    }
+    if !dels.is_empty() {
+        out.insert("del".into(), Value::Object(dels));
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
