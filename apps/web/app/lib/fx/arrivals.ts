@@ -7,9 +7,9 @@ import { shownContent } from '../p2p/shown_message'
 import {
   inDm,
   isHosted,
+  P2pDm,
   type HostedDm,
   type HostedServer,
-  type P2pDm,
   type P2pRoom,
   type Place,
 } from '../place/place'
@@ -171,9 +171,11 @@ function live(event: FxDelivery, now: number) {
 const validCount = (count: number | null) =>
   count === null || (Number.isSafeInteger(count) && count >= 0)
 
+// A conversation's streak counts its thread replies with it.
 export function streakKey(place: HostedDm | P2pDm) {
   if (isHosted(place)) return place.id
-  return JSON.stringify([place.app.localId, place.app.useP2p.getState().me, place.id])
+  const home = place.list === 'main' ? place : P2pDm.open(place.app, place.room)
+  return JSON.stringify([place.app.localId, place.app.useP2p.getState().me, home.id])
 }
 
 export function createArrivals(clock: Time, profileFor?: (place: Place) => FxAccount | null) {

@@ -32,6 +32,8 @@ interface Shown {
   key: string
   room: string
   dm: boolean
+  // The open thread's list, a place of its own.
+  thread: boolean
   rows: readonly P2pMessage[]
   // Every message of the list is loaded.
   whole: boolean
@@ -44,6 +46,7 @@ const lists = (s: P2pState): Shown[] => [
           key: chatKey(s.chat),
           room: s.chat.room,
           dm: !s.chat.ch,
+          thread: false,
           rows: s.chat.messages,
           whole: !s.chat.more && !s.chat.newer && !s.chat.loading,
         },
@@ -55,6 +58,7 @@ const lists = (s: P2pState): Shown[] => [
           key: threadKey(s.thread),
           room: s.thread.room,
           dm: !s.thread.ch,
+          thread: true,
           rows: s.thread.messages,
           whole: false,
         },
@@ -103,7 +107,10 @@ export function createPeerFx(clock: Time) {
         for (const list of shown) {
           const message = list.rows.find(row => row.id === entry.id)
           if (!message) continue
-          const place = list.dm ? P2pDm.open(app, list.room) : P2pRoom.open(app, list.room)
+          const kind = list.thread ? 'thread' : 'main'
+          const place = list.dm
+            ? P2pDm.open(app, list.room, kind)
+            : P2pRoom.open(app, list.room, kind)
           if (entry.kind === 'message') {
             if (message.pending) return !message.failed
             const { via } = entry

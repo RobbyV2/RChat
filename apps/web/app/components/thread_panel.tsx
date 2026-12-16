@@ -3,7 +3,15 @@ import { Button, IconButton } from './controls'
 import { PeerActorTag, ViewActorTag } from './view_actor'
 import { useAccount } from '../lib/client/react'
 
-import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import type { OpenThread, ThreadState } from '../lib/place/thread'
 import { useRows } from '../lib/place/use_rows'
 import { useLoadedPeople } from '../lib/place/use_looks'
@@ -12,7 +20,9 @@ import { useRowHandlers } from './row_handlers'
 import { useThread } from '../lib/place/use_thread'
 import { Bell, BellOff, MessageSquareText } from 'lucide-react'
 import { useLive, usePlace } from '../lib/place/react'
-import { isHosted } from '../lib/place/place'
+import { isHosted, type Place } from '../lib/place/place'
+import { threadKey as peerThreadKey } from '../lib/p2p/app/store'
+import { ListEffects, readToBottom } from './message_list'
 import { ListedRow } from './listed_row'
 import { ListReactPicker } from './list_picker'
 import { useStore } from '../lib/store'
@@ -136,6 +146,24 @@ function ThreadFollow({ scope }: { scope: string }) {
 // The thread panel of a conversation, whichever place it is in: the header, bars above the list,
 // the list (the way to older replies, the root, the reply count, the replies), who is typing and
 // the composer (or what a caller puts in its place). The rows are the caller's.
+const idle = () => () => {}
+const none = () => null
+
+// The key of the thread's drafts, which live effects are sent by: the thread's own scope on an
+// instance, the open thread's key in a P2P place.
+function useThreadDraftKey(place: Place | null, scope: string | null) {
+  const app = place && !isHosted(place) ? place.app : null
+  const peer = useSyncExternalStore(
+    app?.useP2p.subscribe ?? idle,
+    () => {
+      const open = app?.useP2p.getState().thread
+      return open ? peerThreadKey(open) : null
+    },
+    none
+  )
+  return app ? peer : scope
+}
+
 export function ThreadPanelView({
   thread,
   state,
@@ -157,6 +185,9 @@ export function ThreadPanelView({
 }) {
   const { older, newer, pagesOnSight, count } = state
   const { listRef, contentRef, scroll, beforePage, fresh, first } = at
+  const place = usePlace()
+  const draftKey = useThreadDraftKey(place, state.scope)
+  const atBottom = useCallback(() => readToBottom(listRef.current), [listRef])
   const away = pagesOnSight && newer.more
   const onScroll = () => {
     scroll.onScroll()
@@ -191,47 +222,49 @@ export function ThreadPanelView({
         {!away && scroll.positioned && fresh > 0 && (
           <PresentBar count={fresh} onJump={scroll.toBottom} />
         )}
-        <Inset
-          ref={listRef}
-          onScroll={onScroll}
-          pad="md"
-          inset="ends"
-          look="overflow-y-auto"
-          place="flex-1"
-        >
-          <div ref={contentRef}>
-            {pagesOnSight
-              ? scroll.positioned &&
-                first !== undefined &&
-                older.more && (
-                  <EdgeSentinel key={first} root={listRef} edge="top" onVisible={onTop} />
-                )
-              : older.more && (
-                  <Surface pad="sm" tone="plain" radius="none" align="center">
-                    <Button onClick={thread.loadOlder}>Show older replies</Button>
-                  </Surface>
-                )}
-            {state.root === 'shown' ? (
-              root
-            ) : (
-              <Surface pad="lg" tone="plain" radius="none">
-                <p className="text-sm text-on-surface-variant italic">
-                  {state.root === 'loading' ? 'Loading…' : 'Message unavailable'}
-                </p>
+        <ListEffects place={place} draftKey={draftKey} atBottom={atBottom}>
+          <Inset
+            ref={listRef}
+            onScroll={onScroll}
+            pad="md"
+            inset="ends"
+            look="overflow-y-auto"
+            place="flex-1"
+          >
+            <div ref={contentRef}>
+              {pagesOnSight
+                ? scroll.positioned &&
+                  first !== undefined &&
+                  older.more && (
+                    <EdgeSentinel key={first} root={listRef} edge="top" onVisible={onTop} />
+                  )
+                : older.more && (
+                    <Surface pad="sm" tone="plain" radius="none" align="center">
+                      <Button onClick={thread.loadOlder}>Show older replies</Button>
+                    </Surface>
+                  )}
+              {state.root === 'shown' ? (
+                root
+              ) : (
+                <Surface pad="lg" tone="plain" radius="none">
+                  <p className="text-sm text-on-surface-variant italic">
+                    {state.root === 'loading' ? 'Loading…' : 'Message unavailable'}
+                  </p>
+                </Surface>
+              )}
+              <Surface pad="lg" inset="bar" tone="plain" radius="none">
+                <Row gap="sm">
+                  <span className="h-px flex-1 bg-outline-variant" />
+                  <span className="text-xs text-on-surface-variant">
+                    {count} {count === 1 ? 'reply' : 'replies'}
+                  </span>
+                  <span className="h-px flex-1 bg-outline-variant" />
+                </Row>
               </Surface>
-            )}
-            <Surface pad="lg" inset="bar" tone="plain" radius="none">
-              <Row gap="sm">
-                <span className="h-px flex-1 bg-outline-variant" />
-                <span className="text-xs text-on-surface-variant">
-                  {count} {count === 1 ? 'reply' : 'replies'}
-                </span>
-                <span className="h-px flex-1 bg-outline-variant" />
-              </Row>
-            </Surface>
-            {children}
-          </div>
-        </Inset>
+              {children}
+            </div>
+          </Inset>
+        </ListEffects>
       </div>
       <div className="relative shrink-0">
         <ComposerStatus list="thread" />

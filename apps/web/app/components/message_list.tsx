@@ -89,8 +89,12 @@ export function ChatEmpty({ title, line }: { title: ReactNode; line: ReactNode }
 // How near its end a list counts as read to the bottom.
 const BOTTOM_SLACK = 32
 
+// Whether a scrolling list shows its newest rows.
+export const readToBottom = (view: HTMLElement | null) =>
+  !!view && view.scrollHeight - view.scrollTop - view.clientHeight < BOTTOM_SLACK
+
 // The viewport live effects play over, for a list that takes drafts in a place.
-function ListEffects({
+export function ListEffects({
   place,
   draftKey,
   atBottom,
@@ -159,10 +163,7 @@ export function MessageList({
   children: ReactNode
 }) {
   const place = usePlace()
-  const atBottom = useCallback(() => {
-    const view = listRef.current
-    return !!view && view.scrollHeight - view.scrollTop - view.clientHeight < BOTTOM_SLACK
-  }, [listRef])
+  const atBottom = useCallback(() => readToBottom(listRef.current), [listRef])
   const { older, newer, pagesOnSight, scope } = state
   const away = pagesOnSight && newer.more
   const onTop = () => {

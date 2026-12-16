@@ -105,6 +105,28 @@ test('a pushed message is reported once its row shows, and a synced one never', 
   ])
 })
 
+test("a row of the open thread is reported on the thread's own place", () => {
+  const { app, fx } = peer()
+  const { messages } = heard()
+  fx.arrived({ id: 'reply', type: 'msg' } as never, 'push')
+  const reply = { id: 'reply', sender: 'them', reactions: [], pending: false } as never
+  app.useP2p.setState({
+    thread: {
+      room: 'room',
+      ch: null,
+      root: 'a',
+      head: null,
+      messages: [reply],
+      more: false,
+      loading: false,
+    },
+  })
+  fx.settle(app, app.useP2p.getState())
+  expect(messages.map(m => [m.key, m.place.kind, 'list' in m.place && m.place.list])).toEqual([
+    ['room#a', 'p2pDm', 'thread'],
+  ])
+})
+
 test('an own send waits for delivery, and is the first only in a wholly loaded empty list', () => {
   const { fx, row, show, clock } = peer()
   const { messages } = heard()

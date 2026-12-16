@@ -5,6 +5,7 @@ import { eggFor, EGGS, EGG_PHRASES } from '../fx/eggs'
 import type { FxTab } from '../fx/tab'
 import { isMotionChoice, MOTION_CHOICES, motionLabel } from '../motion/setting'
 import { notAName } from '../names'
+import { chatKey } from '../p2p/app/store'
 import { parseQuery } from '../palette'
 import { HostedDm, HostedServer, P2pDm, P2pRoom } from '../place/place'
 import { messageServer } from '../selectors'
@@ -40,12 +41,16 @@ function replayRow({ acct, s, target, identity }: ActionCtx) {
     return null
   const { place, draftKey } = target.chat
   if (!place) return null
+  // A thread's rows carry its own draft key, and its list is a place of its own.
+  const list = draftKey === chatKey({ room: place.room, ch: place.ch }) ? 'main' : 'thread'
   return {
     source: 'peer' as const,
     key: draftKey,
     message: target.p,
     place:
-      place.ch === null ? P2pDm.open(identity, place.room) : P2pRoom.open(identity, place.room),
+      place.ch === null
+        ? P2pDm.open(identity, place.room, list)
+        : P2pRoom.open(identity, place.room, list),
   }
 }
 
