@@ -14,6 +14,8 @@ import { Dialog } from '../ui'
 import { PhraseWords } from './phrase_words'
 import { ReAuthPrompt } from './reauth_prompt'
 import { WordCheck } from './word_check'
+import { FxLayer } from '../fx/fx_layer'
+import { Celebrate } from '../fx/fun_moments'
 import { ops } from '../../lib/asks'
 
 export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
@@ -31,7 +33,12 @@ export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
       >
         Set or reset backup phrase
       </Button>
-      {saved && <p role="status">Backup phrase saved</p>}
+      {saved && (
+        <FxLayer area="dialog">
+          <p role="status">Backup phrase saved</p>
+          <Celebrate />
+        </FxLayer>
+      )}
       {saved && offer && (
         <Row gap="md" wrap>
           <p className="text-sm text-on-surface-variant">

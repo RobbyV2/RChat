@@ -1,4 +1,6 @@
 'use client'
+import { FxLayer, useFxHost } from './fx/fx_layer'
+import { friendAdded } from './fx/fun_moments'
 import { ProfileBanner } from './profile_banner'
 import { Covered } from './covered'
 import { ask, asked, together, type Ask } from '../lib/asks'
@@ -22,7 +24,14 @@ import {
 } from './friends_accounts'
 import { AccountTag } from './account_tag'
 
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 import {
   Check,
   MessageCircle,
@@ -166,7 +175,17 @@ export function FriendRow({ friend }: { friend: Friend }) {
 }
 
 export function RequestRow({ request }: { request: FriendRequest }) {
+  return (
+    <FxLayer area="dialog">
+      <RequestRowBody request={request} />
+    </FxLayer>
+  )
+}
+
+function RequestRowBody({ request }: { request: FriendRequest }) {
   const acct = useAccount()
+  const host = useFxHost()
+  const row = useRef<HTMLDivElement>(null)
 
   const acceptFriend = useStore(s => s.acceptFriend)
   const denyFriend = useStore(s => s.denyFriend)
@@ -175,6 +194,7 @@ export function RequestRow({ request }: { request: FriendRequest }) {
   const called = useNameLabel(personCalled(user.display_name, user.username), 'this person')
   return (
     <div
+      ref={row}
       data-request={user.username}
       {...longPress((x, y) =>
         openActionMenu(
@@ -210,7 +230,11 @@ export function RequestRow({ request }: { request: FriendRequest }) {
                 tooltip="Accept"
                 tone="primary"
                 size="lg"
-                onClick={() => void acceptFriend(user)}
+                onClick={() =>
+                  void acceptFriend(user).then(() => {
+                    if (host && row.current) friendAdded(host, row.current)
+                  })
+                }
               />
               <IconButton
                 icon={X}

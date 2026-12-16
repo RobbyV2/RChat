@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { streakKey } from '../../lib/fx/arrivals'
 import { greeting, streakLabel, yearsToday } from '../../lib/fx/moments'
 import type { FxHost } from '../../lib/fx/tab'
@@ -162,5 +162,17 @@ export function SendMilestone({
   button: RefObject<HTMLButtonElement | null>
 }) {
   useSendMilestone(place, draftKey, button)
+  return null
+}
+
+// A confetti burst over the layer around it, once, when it is mounted where a step was finished.
+export function Celebrate() {
+  const host = useFxHost()
+  const done = useRef(false)
+  useEffect(() => {
+    if (!host || done.current) return
+    done.current = true
+    onboardingDone(host)
+  }, [host])
   return null
 }
