@@ -124,12 +124,22 @@ describe('the Peer-to-peer card on Home', () => {
     expect(shown({ status: 'unsupported' })).toEqual([
       'unsupported',
       UNSUPPORTED,
-      webRtcHelp(false),
+      webRtcHelp({ kind: 'browser' }),
     ])
-    expect(webRtcHelp(false)).not.toMatch(/Firefox|Chrome|Safari|Edge|about:config/i)
-    expect(homeCard(input({ status: 'unsupported' }), true).note).toBe(webRtcHelp(true))
-    expect(webRtcHelp(true)).toContain('Restart the app')
-    expect([webRtcHelp(true), ADDRESS_HIDDEN].join(' ')).not.toMatch(/browser|extension/i)
+    expect(webRtcHelp({ kind: 'browser' })).not.toMatch(/Firefox|Chrome|Safari|Edge|about:config/i)
+    const webview = { kind: 'webview' } as const
+    expect(homeCard(input({ status: 'unsupported' }), webview).note).toBe(webRtcHelp(webview))
+    expect(webRtcHelp(webview)).toContain('check for system updates')
+    // The Linux app brings its own engine: a system update can't help, and its reason is shown.
+    const engine = { kind: 'engine', error: 'no UDP socket' } as const
+    expect(homeCard(input({ status: 'unsupported' }), engine).note).toBe(webRtcHelp(engine))
+    expect(webRtcHelp(engine)).toContain('didn’t start, so P2P is off: no UDP socket.')
+    for (const host of [engine, { kind: 'engine', error: null } as const]) {
+      expect(webRtcHelp(host)).toContain('install the app again')
+      expect(webRtcHelp(host)).not.toMatch(/system|update/i)
+    }
+    for (const host of [webview, engine])
+      expect([webRtcHelp(host), ADDRESS_HIDDEN].join(' ')).not.toMatch(/browser|extension/i)
     expect(shown({ status: 'online' })).toEqual(['online', 'Online', null])
     expect(shown({ status: 'connecting' })).toEqual(['connecting', 'Connecting…', null])
     expect(shown({ status: 'unreachable', paused: true })).toEqual(['paused', 'Paused', null])

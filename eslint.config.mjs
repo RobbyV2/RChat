@@ -531,6 +531,19 @@ export default tseslint.config(
       },
     },
   },
+  // The shell and the smoke script both prepend this file to a page script that calls it.
+  {
+    files: ['apps/desktop/scripts/webrtc_check.js'],
+    languageOptions: {
+      globals: {
+        window: 'readonly',
+        setTimeout: 'readonly',
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { varsIgnorePattern: '^webRtcCheck$' }],
+    },
+  },
   {
     files: ['apps/desktop/scripts/smoke.js'],
     languageOptions: {
@@ -547,6 +560,7 @@ export default tseslint.config(
         SMOKE_INSTANCE: 'readonly',
         SMOKE_HOLD: 'readonly',
         SMOKE_SERVER: 'readonly',
+        webRtcCheck: 'readonly',
         fetch: 'readonly',
       },
     },

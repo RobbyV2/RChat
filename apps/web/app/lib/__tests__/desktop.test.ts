@@ -6,6 +6,7 @@ import {
   mobileOs,
   shellInfo,
   shellOf,
+  webRtcHost,
   type Invoke,
   type ShellSettings,
 } from '../platform/desktop'
@@ -67,6 +68,26 @@ describe('desktop detection', () => {
     expect(mobileOs({ __RCHAT_DESKTOP__: { os: 'linux', version: '1' } })).toBeNull()
     expect(shellInfo({ __RCHAT_DESKTOP__: { os: 'linux', version: '1' } })?.os).toBe('linux')
     expect(inShell({ ...android, __TAURI_INTERNALS__: {} })).toBe(true)
+  })
+
+  test('WebRTC comes from the browser, the system webview or the Linux engine', () => {
+    const shell = (os: string, engine?: unknown) => ({
+      __RCHAT_DESKTOP__: { os, version: '1' },
+      __TAURI_WEBRTC__: engine,
+    })
+    expect(webRtcHost({})).toEqual({ kind: 'browser' })
+    for (const os of ['windows', 'macos', 'android', 'ios'])
+      expect(webRtcHost(shell(os, { error: 'unused' }))).toEqual({ kind: 'webview' })
+    expect(webRtcHost(shell('linux', { available: false, error: 'no UDP socket' }))).toEqual({
+      kind: 'engine',
+      error: 'no UDP socket',
+    })
+    for (const engine of [undefined, null, 'x', {}, { error: null }, { error: '' }, { error: 7 }])
+      expect(webRtcHost(shell('linux', engine))).toEqual({ kind: 'engine', error: null })
+    expect(webRtcHost(shell('linux', { error: 'x'.repeat(500) }))).toEqual({
+      kind: 'engine',
+      error: 'x'.repeat(200),
+    })
   })
 
   test('native calls need the real shell, not just the flag', () => {

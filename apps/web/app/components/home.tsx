@@ -111,7 +111,7 @@ import { useAddingAllowed } from './add_instance'
 import { AccountTag, ActorAvatar } from './account_tag'
 import { holder } from '../lib/stable_key'
 import { time } from '../lib/platform/time'
-import { shellInfo } from '../lib/platform/desktop'
+import { webRtcHost } from '../lib/platform/desktop'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import { featureOf, HostedAccount, P2pIdentity, type Holder } from '../lib/place/holder'
 import { constant, type Live } from '../lib/place/live'
@@ -314,7 +314,7 @@ const useP2pCard = () => {
           label,
           error,
         },
-        shellInfo() !== null
+        webRtcHost()
       ),
     [
       enabled,

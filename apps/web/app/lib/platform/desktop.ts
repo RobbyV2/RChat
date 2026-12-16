@@ -38,6 +38,28 @@ export const shellInfo = (
     : null
 }
 
+// Where this page gets WebRTC from. The Linux app carries its own engine and says whether it
+// started; the other apps use the system's webview.
+export type WebRtcHost =
+  { kind: 'browser' } | { kind: 'webview' } | { kind: 'engine'; error: string | null }
+
+const ENGINE_ERROR_MAX = 200
+
+export const webRtcHost = (
+  w: unknown = typeof window === 'undefined' ? undefined : window
+): WebRtcHost => {
+  const shell = shellInfo(w)
+  if (!shell) return { kind: 'browser' }
+  if (shell.os !== 'linux') return { kind: 'webview' }
+  const engine = (w as { __TAURI_WEBRTC__?: unknown }).__TAURI_WEBRTC__
+  const error =
+    typeof engine === 'object' && engine !== null ? (engine as { error?: unknown }).error : null
+  return {
+    kind: 'engine',
+    error: typeof error === 'string' && error !== '' ? error.slice(0, ENGINE_ERROR_MAX) : null,
+  }
+}
+
 // The shell on a computer: window chrome, tray, updates.
 export const desktopInfo = (
   w: unknown = typeof window === 'undefined' ? undefined : window

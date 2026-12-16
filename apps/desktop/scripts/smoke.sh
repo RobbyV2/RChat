@@ -29,7 +29,7 @@ fi
 {
   printf "var SMOKE_INSTANCE = '%s';\nvar SMOKE_HOLD = %s;\n" "$instance" "${SMOKE_HOLD:-3}"
   printf "var SMOKE_SERVER = %d;\n" "${RCHAT_SMOKE_SERVER:-0}"
-  cat "$here/smoke.js"
+  cat "$here/webrtc_check.js" "$here/smoke.js"
 } > "$work/smoke.js"
 
 export RCHAT_SMOKE=$work/smoke.js

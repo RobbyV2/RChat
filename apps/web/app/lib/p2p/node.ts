@@ -78,6 +78,7 @@ import {
   type SasDeps,
   type SasState,
 } from '../e2ee/sas'
+import type { WebRtcHost } from '../platform/desktop'
 import { malformed, unentitled } from './strike'
 
 // A P2P node: this browser's identity, its contacts and its sessions with them. It listens on
@@ -156,10 +157,19 @@ export const UNREACHABLE_TEXT = `${UNREACHABLE}, so contacts can't reach you. Tr
 export const ADDRESS_HIDDEN =
   'Your network address is hidden. If contacts can’t reach you, add a relay in Settings.'
 export const UNSUPPORTED = 'WebRTC unavailable'
-export const webRtcHelp = (app: boolean) =>
-  app
-    ? 'The app couldn’t start WebRTC for P2P. Restart the app and check for system updates.'
-    : 'P2P uses WebRTC. Check whether your browser settings or extensions block WebRTC, then reload.'
+const REINSTALL = 'Restart the app. If this keeps happening, install the app again.'
+export const webRtcHelp = (host: WebRtcHost) => {
+  switch (host.kind) {
+    case 'browser':
+      return 'P2P uses WebRTC. Check whether your browser settings or extensions block WebRTC, then reload.'
+    case 'webview':
+      return 'The app couldn’t start WebRTC for P2P. Restart the app and check for system updates.'
+    case 'engine':
+      return host.error === null
+        ? `The app couldn’t start WebRTC for P2P. ${REINSTALL}`
+        : `The app’s WebRTC engine didn’t start, so P2P is off: ${host.error}. ${REINSTALL}`
+  }
+}
 export const OTHER_HOST = (host: string) =>
   `Contact uses ${host}. P2P across instances isn't supported.`
 

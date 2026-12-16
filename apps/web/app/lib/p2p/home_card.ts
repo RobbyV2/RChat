@@ -8,6 +8,7 @@ import {
   type Presence,
   type Status,
 } from './node'
+import type { WebRtcHost } from '../platform/desktop'
 
 // What Home's Peer-to-peer card shows, from the P2P state.
 
@@ -99,7 +100,7 @@ const stateOf = ({ enabled, elsewhere, loading, status, paused }: CardInput): Ca
   return loading ? 'starting' : nodeState(status, paused)
 }
 
-export const homeCard = (s: CardInput, app = false): HomeCard => {
+export const homeCard = (s: CardInput, host: WebRtcHost = { kind: 'browser' }): HomeCard => {
   const state = stateOf(s)
   if (state === 'off')
     return {
@@ -126,7 +127,7 @@ export const homeCard = (s: CardInput, app = false): HomeCard => {
     asks: s.coOwnerAsks + s.transferAsks,
     note:
       state === 'unsupported'
-        ? webRtcHelp(app)
+        ? webRtcHelp(host)
         : state === 'unreachable'
           ? UNREACHABLE_TEXT
           : failure,

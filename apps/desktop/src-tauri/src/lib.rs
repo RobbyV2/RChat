@@ -55,6 +55,8 @@ mod smoke;
 mod tray;
 #[cfg(desktop)]
 mod tray_smoke;
+#[cfg(target_os = "linux")]
+mod webrtc_smoke;
 
 use rchat_desktop_core::settings::{self, Settings};
 use std::path::PathBuf;
@@ -803,6 +805,9 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         None => builder,
     };
     #[cfg(target_os = "linux")]
+    let builder =
+        builder.initialization_script(app.state::<linux_media::VideoCodecs>().page_script());
+    #[cfg(target_os = "linux")]
     let media_origin = dev.clone();
     let window = builder
         .on_navigation(move |url| {
@@ -842,6 +847,10 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().any(|a| a == linux_media::CODEC_PROBE) {
+        linux_media::run_codec_probe();
+    }
     let context = tauri::generate_context!();
     // GTK reads the program name before creating the event loop. Use the same ID for
     // Wayland, the X11 fallback and every window, even when launched from an AppImage.
@@ -853,6 +862,10 @@ pub fn run() {
     #[cfg(desktop)]
     if std::env::args_os().any(|a| a == tray_smoke::FLAG) {
         return tray_smoke::run(context);
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().any(|a| a == webrtc_smoke::FLAG) {
+        return webrtc_smoke::run(context);
     }
     #[cfg(all(desktop, feature = "server"))]
     if std::env::args_os().any(|a| a == rchat_desktop_core::server::smoke::FLAG) {
@@ -889,18 +902,8 @@ pub fn run() {
         .plugin(tauri_plugin_rchat_share::init())
         .plugin(tauri_plugin_deep_link::init());
     let builder = builder.plugin(tauri_plugin_notification::init());
-    // One WebRTC engine on every distro: most WebKitGTK builds have none, and the rest have an
-    // incomplete one. The cap sits above the P2P node's own session and handshake limits.
     #[cfg(target_os = "linux")]
-    let builder = match linux_media::webrtc_supported() {
-        true => builder.plugin(
-            tauri_plugin_webrtc::Builder::new()
-                .force_shim(true)
-                .max_peers_per_webview(256)
-                .build(),
-        ),
-        false => builder,
-    };
+    let builder = linux_media::with_webrtc(builder);
     // The mobile delegate forwards local alerts to the notification plugin.
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_rchat_push::init());
@@ -1021,6 +1024,10 @@ pub fn run() {
                 gtk::gdk::set_program_class(id);
                 gtk::Window::set_default_icon_name(id);
             }
+            #[cfg(target_os = "linux")]
+            app.manage(linux_media::VideoCodecs::remembered(
+                app.path().app_cache_dir()?.join("video-codecs"),
+            ));
             let dir = app.path().app_config_dir()?;
             let loaded = settings::load(&dir);
             #[cfg(desktop)]
