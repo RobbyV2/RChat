@@ -1510,7 +1510,8 @@ export async function evictableBallots(
 // `oldestBodies`. One walk gives both those outside their grace (`ids`) and those fetched back
 // less than `backGraceMs` before `now` (`late`). `seen`: records walked, at most `walk`. `from`: where
 // the walk starts (the `from` an earlier walk returned: nothing before it has a body to give).
-// `undelivered`: our own, kept while no peer has them.
+// `undelivered`: our own, kept while no peer has them. A purge keeps its body: what it names is
+// read from it.
 export const oldestBodies = async (
   db: P2pDatabase,
   room: string,
@@ -1539,7 +1540,7 @@ export const oldestBodies = async (
     const r = cursor.value
     seen += 1
     last = r.sortKey
-    if (r.layer === 'c' && !r.purged && !r.redacted) {
+    if (r.layer === 'c' && r.type !== 'purge' && !r.purged && !r.redacted) {
       first ??= r.sortKey
       const o = opts.undelivered ? await outbox.get(r.id) : undefined
       if (o && !o.deliveredTo.length) {

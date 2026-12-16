@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { logLines } from '../audit_format'
 import { P } from '../p2p/acl/rules'
-import { insertEvent } from '../p2p/dag'
+import { insertEvent, oldestBodies, purgeServer } from '../p2p/dag'
 import { dmRoomId, loadMessages } from '../p2p/dm'
 import { buildEvent, type Wire } from '../p2p/event_v1'
 import { CHANNEL_CONTENT, SEAL } from '../p2p/event_v2'
@@ -27,6 +27,7 @@ import {
   ManualClock,
   planOf,
   pump,
+  restart,
   signed,
   type Member,
 } from './p2p_server_net'
@@ -135,7 +136,7 @@ const room3 = async () => {
       },
       `everyone shows ${want.join(', ')}`
     )
-  return { clock, a, b, c, room, ch, mod, say, shows, settled }
+  return { hub, clock, a, b, c, room, ch, mod, say, shows, settled }
 }
 
 test('a moderator deletes listed messages and a range by author, except the ones left out', async () => {
@@ -200,6 +201,24 @@ test('a moderator deletes listed messages and a range by author, except the ones
   for (const m of [a, b, c])
     for (const l of m.servers.sync.linksOf(room)) expect(l.session.strikes).toBe(0)
 }, 120_000)
+
+test('a purge keeps what it names when its signer’s oldest bodies go for space', async () => {
+  const { hub, clock, a, b, c, room, ch, say, settled } = await room3()
+  await say(c, 'c1')
+  const b1 = await say(b, 'b1')
+  await settled(['c1', 'b1'])
+  await clock.advance(10)
+  const purge = await b.servers.purges.purge(room, ch, {
+    range: { to: clock.now(), by: c.node.ik },
+  })
+  await settled(['b1'])
+  const oldest = await oldestBodies(a.store.db, room, b.node.ik, 1e9, clock.now(), LOCAL.dag)
+  expect(oldest.ids).toContain(b1)
+  expect(oldest.ids).not.toContain(purge)
+  await purgeServer(a.store.db, room, oldest.ids, a.node.ik, 'evict')
+  const again = await restart(hub, a, clock)
+  expect(await bodies(again, room, ch)).not.toContain('c1')
+})
 
 test('a purge reaches a message its signer never held, and not one positioned after a later change', async () => {
   const { clock, a, b, c, room, ch, say, settled, shows } = await room3()
