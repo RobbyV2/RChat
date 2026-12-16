@@ -124,7 +124,8 @@ describe('the saved reply book', () => {
     const b = book()
     for (let i = 0; i < 200; i++) expect(save(b, 'item' + i, 'x')).toBeNull()
     expect(save(b, 'extra', 'x')).toContain('200')
-    const key = memoryStorage.key(0)!
+    const key = 'rchat_snippets:' + JSON.stringify([home.origin, 'alice', null])
+    expect(memoryStorage.getItem(key)).not.toBeNull()
     for (const raw of ['{', '{"v":2}', '{"v":1,"trigger":false,"entries":[null]}']) {
       memoryStorage.setItem(key, raw)
       expect(book().get().damaged).toBe(true)
