@@ -519,3 +519,67 @@ fn a_string_of_a_key_the_ring_lacks_is_told_apart_from_one_it_holds() {
     assert_eq!(t.settings().k, 4);
     assert_eq!(t.keys().metadata(T).count(), 1);
 }
+
+#[test]
+fn one_sign_in_token_buys_one_general_token_of_at_least_the_general_work() {
+    let mut t = service();
+    let req = guest(A);
+    let signin = |t: &mut Trust, name: &str| {
+        let c = t
+            .challenge(
+                &req,
+                Ask {
+                    purpose: Purpose::Signin,
+                    username: Some(name),
+                    ..Ask::default()
+                },
+                Signals::default(),
+                T,
+            )
+            .unwrap();
+        let target = crate::target_for(c.k, c.work);
+        let (nonces, _) = crate::solve(&crate::seed_of(&c.challenge), c.k, target);
+        t.token(
+            &req,
+            Solution {
+                challenge: &c.challenge,
+                nonces: &crate::encode_nonces(&nonces),
+                username: None,
+            },
+            T,
+        )
+        .unwrap()
+        .token
+    };
+    let wire = signin(&mut t, "alice");
+    let session = Session::resolved(FIRST, T, false).unwrap();
+    let pay = |t: &mut Trust| match t.gate(&req, Some(&wire), Action::Signin(Some("alice")), 0, T) {
+        Ok(Decision::Paid(p)) => Ok(p),
+        Ok(Decision::NotNeeded) => panic!("not needed"),
+        Err(e) => Err(e),
+    };
+    let first = pay(&mut t).unwrap();
+    let second = pay(&mut t).unwrap();
+    assert!(t.after_signin(&req, first, session, T).is_ok());
+    assert_eq!(
+        t.after_signin(&req, second, session, T).err(),
+        Some(Error::Exhausted),
+        "the first grant spent the rest of the token"
+    );
+    assert!(pay(&mut t).is_err());
+
+    let mut raised = active();
+    raised.work_general = 4096;
+    raised.work_max = 8192;
+    let wire = signin(&mut t, "bob");
+    t.configure(raised).unwrap();
+    let low = match t.gate(&req, Some(&wire), Action::Signin(Some("bob")), 0, T) {
+        Ok(Decision::Paid(p)) => p,
+        _ => panic!("paid"),
+    };
+    assert_eq!(
+        t.after_signin(&req, low, session, T).err(),
+        Some(Error::Invalid),
+        "a sign-in that proved less than a general token asks buys none"
+    );
+}

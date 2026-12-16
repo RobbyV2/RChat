@@ -193,6 +193,8 @@ pub struct Payment {
     renew: bool,
     owner: Id,
     kid: String,
+    id: Id,
+    budget: u32,
 }
 
 impl Payment {
@@ -324,6 +326,8 @@ impl Trust {
             renew,
             owner: self.owner(req),
             kid: crate::kid_of("t1", wire).ok_or(required)?.to_owned(),
+            id,
+            budget: token.bud,
         })
     }
 
@@ -349,7 +353,9 @@ impl Trust {
             .map(Decision::Paid)
     }
 
-    /// Consume a paid sign-in only after the login handler created its new session.
+    /// Consume a paid sign-in only after the login handler created its new session. The grant
+    /// spends what the sign-in token has left, so one sign-in token buys one general token, and
+    /// none is given for a sign-in that proved less work than a general token asks.
     pub fn after_signin(
         &mut self,
         original: &Request<'_>,
@@ -365,9 +371,17 @@ impl Trust {
             || payment.owner != self.owner(original)
             || payment.status.expires_at.saturating_add(super::SKEW) <= now
             || !self.keys.contains(&payment.kid)
+            || payment.status.level < self.settings.work_general
         {
             return Err(Error::Invalid);
         }
+        let until = payment.status.expires_at;
+        self.spent
+            .claim(&self.secret, original, payment.id, until, now)
+            .map_err(|_| Error::Exhausted)?;
+        let _ = self
+            .meter
+            .charge(payment.id, payment.budget, until, super::Cost::All, now);
         let key = self.keys.sealing(now).ok_or(Error::Unavailable)?;
         let subject = crate::binding(key.bytes(), crate::Caller::Session(session.stored));
         self.issue(Purpose::General, true, subject, payment.status.level, now)
