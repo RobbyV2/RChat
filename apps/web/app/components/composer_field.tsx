@@ -28,7 +28,8 @@ import {
   type Compose,
   type FilesState,
 } from '../lib/place/composer'
-import { useLive } from '../lib/place/react'
+import { useLive, usePlace } from '../lib/place/react'
+import { SendMilestone } from './fx/fun_moments'
 import { charCount, counterFrom } from '../lib/rules'
 import { clock } from '../lib/slowmode'
 import { sedInDraft } from '../lib/sed'
@@ -155,6 +156,7 @@ export function ComposerField({
   const ownRef = useRef<HTMLTextAreaElement>(null)
   const sel = useRef({ start: 0, end: 0 })
   const sendLater = useSendLater(later, compose, key)
+  const place = usePlace()
   const scheduling = useLive(compose.later).stop === null
   const library = files.library
   const gifs = !!library || cards.gifs
@@ -544,6 +546,7 @@ export function ComposerField({
                 {...longPress(() => openPicker(true))}
               />
             )}
+            {place && <SendMilestone place={place} draftKey={key} button={sendLater.button} />}
             {sendButton && !forwardOnly && (
               <SendButton
                 showLater={scheduling}

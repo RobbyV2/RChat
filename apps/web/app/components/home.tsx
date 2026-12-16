@@ -1,4 +1,6 @@
 'use client'
+import { FxLayer } from './fx/fx_layer'
+import { HomeGreeting } from './fx/fun_moments'
 import { Covered } from './covered'
 import { Name, NameSelect, useNameLabel, useNameLabels } from './name'
 import {
@@ -226,24 +228,27 @@ function Greeting({ total, accounts = 1 }: { total?: number; accounts?: number }
   const pings = useInboxCount()
   const [hour] = useState(() => new Date(time().now()).getHours())
   return (
-    <Surface tone="plain" radius="none" pad="2xs" gap="2xs">
-      <h1 className="text-2xl font-semibold text-on-surface sm:text-3xl">
-        {streamer || !me ? (
-          'Welcome back'
-        ) : (
-          <>
-            {greeting(hour)}, <Name of={personCalled(me.display_name, null, true)} />
-          </>
-        )}
-      </h1>
-      <p className="text-sm text-on-surface-variant">
-        {accounts > 1
-          ? `You have ${pingLabel(total ?? pings)} across ${accounts} accounts.`
-          : (total ?? pings) > 0
-            ? `You have ${pingLabel(total ?? pings)}.`
-            : "You're all caught up."}
-      </p>
-    </Surface>
+    <FxLayer area="home" place={null} empty={false}>
+      <Surface tone="plain" radius="none" pad="2xs" gap="2xs">
+        <h1 className="text-2xl font-semibold text-on-surface sm:text-3xl">
+          {streamer || !me ? (
+            'Welcome back'
+          ) : (
+            <>
+              {greeting(hour)}, <Name of={personCalled(me.display_name, null, true)} />
+            </>
+          )}
+        </h1>
+        <HomeGreeting />
+        <p className="text-sm text-on-surface-variant">
+          {accounts > 1
+            ? `You have ${pingLabel(total ?? pings)} across ${accounts} accounts.`
+            : (total ?? pings) > 0
+              ? `You have ${pingLabel(total ?? pings)}.`
+              : "You're all caught up."}
+        </p>
+      </Surface>
+    </FxLayer>
   )
 }
 

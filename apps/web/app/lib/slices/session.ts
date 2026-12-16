@@ -1743,6 +1743,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'loadInstance'
     | 'switchInstance'
     | 'loadSettings'
+    | 'loadMadeAt'
     | 'loadBrand'
     | 'setBrand'
     | 'setTheme'
@@ -1847,6 +1848,20 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         return null
       } catch (e) {
         return errorText(e)
+      }
+    },
+
+    loadMadeAt: async () => {
+      const { me, guest, madeAt } = get()
+      if (!me || guest || madeAt?.who === me.username) return
+      const who = me.username
+      const mark = sessionMark()
+      try {
+        const profile = await api.call(ops.profile, { path: { username: who }, query: {} })
+        if (mark === sessionMark() && get().me?.username === who)
+          set({ madeAt: { who, at: profile.created_at } })
+      } catch {
+        // The anniversary is skipped for this session.
       }
     },
 

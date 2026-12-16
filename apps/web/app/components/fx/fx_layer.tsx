@@ -237,7 +237,9 @@ export function FxLayer(props: Scope & { children: ReactNode }) {
       gap="none"
       data-fx-area={area}
       place={
-        emptyArea(area) || area === 'list' ? 'relative min-w-0 min-h-0 flex-1' : 'relative min-w-0'
+        area !== 'home' && (emptyArea(area) || area === 'list')
+          ? 'relative min-w-0 min-h-0 flex-1'
+          : 'relative min-w-0'
       }
     >
       <Host.Provider value={host}>{children}</Host.Provider>

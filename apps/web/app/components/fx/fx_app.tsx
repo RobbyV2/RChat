@@ -1,6 +1,14 @@
 'use client'
 
-import { useCallback, useMemo, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from 'react'
+import { useStore } from 'zustand'
 import type { AccountSession } from '../../lib/client/session'
 import { accountPolicy } from '../../lib/fx/access'
 import PROJECTS from '../../lib/fx/credits.json'
@@ -43,12 +51,19 @@ export function FxApp({ account, children }: { account: AccountSession; children
       }),
     [account]
   )
+  // The anniversary needs the day the account was made, which only its own profile says.
+  const username = useStore(account.store, s => (s.guest ? null : (s.me?.username ?? null)))
+  const made = useStore(account.store, s => s.madeAt)
+  useEffect(() => {
+    if (tab && username !== null) void account.store.getState().loadMadeAt()
+  }, [account, tab, username])
+  const createdAt = made && made.who === username ? made.at : null
   const openSettings = useCallback(
     () => account.store.getState().openDialog({ kind: 'settings', section: 'general' }),
     [account]
   )
   return (
-    <FxProvider tab={tab} account={account} policy={policy}>
+    <FxProvider tab={tab} account={account} policy={policy} createdAt={createdAt}>
       <FxShell root={PAGE} projects={PROJECTS} openSettings={openSettings}>
         {children}
         <StyleToast />

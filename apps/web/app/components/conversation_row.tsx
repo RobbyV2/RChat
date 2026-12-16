@@ -1,5 +1,6 @@
 'use client'
 
+import { DmStreak } from './fx/fun_moments'
 import { useSyncExternalStore } from 'react'
 import { client } from '../lib/client/client'
 import { identityPerson } from '../lib/people'
@@ -49,12 +50,14 @@ function Face({ c, size }: { c: Conversation; size?: number }) {
 // A conversation as a line of the DM list beside the instance's servers.
 function Line({
   c,
+  place,
   active,
   drag,
   where,
   data,
 }: {
   c: Conversation
+  place: ConversationPlace
   active: boolean
   drag?: DragSpec
   where: 'dms' | 'home'
@@ -72,6 +75,7 @@ function Line({
     >
       <Face c={c} />
       <Name of={s.name} withUsername={s.withUsername} look="truncate" />
+      {!s.self && <DmStreak place={place} />}
       {s.scope && <MutedIcon scope={s.scope} />}
       {s.self ? (
         <>
@@ -207,7 +211,7 @@ export function ConversationRow({
   const here = featureAt(conversationFeature, place)
   if (isUnsupported(here)) return null
   return look === 'line' ? (
-    <Line c={here} active={active} drag={drag} where={where} data={data} />
+    <Line c={here} place={place} active={active} drag={drag} where={where} data={data} />
   ) : (
     <Card c={here} active={active} where={where} drag={drag} />
   )

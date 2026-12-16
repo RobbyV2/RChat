@@ -40,7 +40,7 @@ export function DmStreak({ place }: { place: HostedDm | P2pDm }) {
       role="img"
       title={streakLabel(days)}
       aria-label={streakLabel(days)}
-      className="text-xs tabular-nums"
+      className="shrink-0 text-xs tabular-nums"
     >
       ✨ {days}
     </span>
@@ -149,4 +149,18 @@ export function useSendMilestone(
       stop()
     }
   }, [tab, profile, place, key, button])
+}
+
+// Mounted beside a composer's Send button, which it never wraps.
+export function SendMilestone({
+  place,
+  draftKey,
+  button,
+}: {
+  place: Place
+  draftKey: string | null
+  button: RefObject<HTMLButtonElement | null>
+}) {
+  useSendMilestone(place, draftKey, button)
+  return null
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import { NewYearTimer } from './fx/fun_moments'
 import type { ReactNode } from 'react'
 import { Menu } from 'lucide-react'
 import { PrivateMark, SlowMark } from './channel_marks'
@@ -74,6 +75,7 @@ export function PaneActions({
   return (
     <Row gap="2xs" place="ml-auto shrink-0">
       {calls}
+      <NewYearTimer />
       <StatusClock timeCls="@max-lg:hidden" />
       {scope && <SelectButton scope={scope} narrowHidden />}
       {scope && <PinsButton narrowHidden />}

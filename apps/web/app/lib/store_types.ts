@@ -512,6 +512,10 @@ export interface RChatState extends E2eeActions {
   settings: SiteSettings
   // The instance has sent its settings in this session; until then `settings` holds defaults.
   settingsLoaded: boolean
+  // When the signed-in account was made, once its own profile said so.
+  madeAt: { who: string; at: number } | null
+  // Asks the instance when the signed-in account was made, once per account.
+  loadMadeAt: () => Promise<void>
   // The brand the account's instance sets; null until it is read, and on an instance without
   // one.
   brand: Brand | null

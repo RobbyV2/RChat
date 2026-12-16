@@ -547,6 +547,7 @@ export function createChatStore(acct: AccountSession) {
       adminPage: null,
       brand: null,
       settingsLoaded: false,
+      madeAt: null,
       settings: {
         profanity_filter: false,
         profanity_targets: {
