@@ -717,7 +717,7 @@ describe('welcome and leave messages, rendered locally', () => {
 })
 
 describe('layering', () => {
-  test('pure: the shared rules, the ACL rules, the hashes and what those load', () => {
+  test('pure: the shared rules, the ACL rules, the hashes, the P2P module and what those load', () => {
     const files = [...importsOf('apps/web/app/lib/p2p/automation_runner.ts')].sort()
     expect(files).toEqual([
       'apps/web/app/lib/automation.ts',
@@ -731,7 +731,9 @@ describe('layering', () => {
       'apps/web/app/lib/p2p/announcements.ts',
       'apps/web/app/lib/p2p/canonical.ts',
       'apps/web/app/lib/p2p/channel_follows.ts',
+      'apps/web/app/lib/p2p/core_load.ts',
       'apps/web/app/lib/p2p/limits.ts',
+      'apps/web/app/lib/p2p/register_read.ts',
       'apps/web/app/lib/perms.ts',
       'apps/web/app/lib/perms_load.ts',
       'apps/web/app/lib/schema.ts',

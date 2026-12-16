@@ -1,4 +1,6 @@
-import { utf8 } from './canonical'
+import { jsonText } from './canonical'
+import { answer, core } from './core_load'
+import { registerRead } from './register_read'
 import type { ContentEv } from './acl/visibility'
 
 type Fields = Record<string, unknown>
@@ -15,12 +17,7 @@ export interface Publication {
 }
 
 export function validAnnouncement(c: Fields) {
-  if (utf8(JSON.stringify(c)).length > 4096) return false
-  if (c.gone !== undefined && typeof c.gone !== 'boolean') return false
-  return (
-    c.gone === true ||
-    (typeof c.on === 'boolean' && (c.auto === undefined || typeof c.auto === 'boolean'))
-  )
+  return registerRead('announce', c).valid
 }
 
 export function announcementContent(
@@ -28,10 +25,8 @@ export function announcementContent(
   ch: string,
   change: AnnouncementChange
 ): Fields {
-  const value: Fields = { on: false, ...old, ...change, ch }
-  delete value.gone
-  if (change.on === false) value.auto = false
-  return value
+  const before = old === undefined ? undefined : jsonText(old)
+  return answer(core().announcementContent(before, ch, JSON.stringify(change)))
 }
 
 const later = (a: ContentEv, b: ContentEv) => a.ts > b.ts || (a.ts === b.ts && a.id > b.id)

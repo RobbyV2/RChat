@@ -18,7 +18,7 @@ use rchat_crypto::sig::{Signature, SigningKey, VerifyingKey};
 use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::bytes::{b64u, bytes_of, from_b64u, hex};
+use crate::bytes::{b64u, bytes_of, from_b64u, hex, trim};
 use crate::canonical::{canonical, int_at_least, is_int};
 
 pub mod tag {
@@ -469,27 +469,12 @@ fn hidden(c: char) -> bool {
         | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-/// What `String.prototype.trim` takes off both ends.
-fn space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
-}
-
 /// A name as records hold it: NFC, without control characters and marks that hide or reorder
 /// text, trimmed, at most [`NAME_MAX`] characters.
 pub fn clean_name(raw: &str) -> String {
     let shown: String = raw.nfc().filter(|c| !hidden(*c)).collect();
-    let cut: String = shown.trim_matches(space).chars().take(NAME_MAX).collect();
-    cut.trim_matches(space).to_string()
+    let cut: String = trim(&shown).chars().take(NAME_MAX).collect();
+    trim(&cut).to_string()
 }
 
 fn profile_body(p: &Map<String, Value>) -> Value {

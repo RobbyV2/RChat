@@ -1853,13 +1853,13 @@
     {
       "fwd": { "name": "Vera", "ts": 1762400000000, "body": "forwarded" },
       "place": {
-        "ev": null,
-        "dm": false,
-        "rn": null,
-        "cn": null,
-        "ts": 1762400000000,
+        "atts": [],
         "body": "forwarded",
-        "atts": []
+        "cn": null,
+        "dm": false,
+        "ev": null,
+        "rn": null,
+        "ts": 1762400000000
       }
     },
     {
@@ -1871,13 +1871,13 @@
         "src": { "dm": true, "rn": "ignored" }
       },
       "place": {
-        "ev": "eSiosGif6RdAD7ia9eLk8UM-Fkg--txhYLNDfPhCiDk",
-        "dm": true,
-        "rn": null,
-        "cn": null,
-        "ts": 1762400000000,
+        "atts": [],
         "body": "forwarded",
-        "atts": []
+        "cn": null,
+        "dm": true,
+        "ev": "eSiosGif6RdAD7ia9eLk8UM-Fkg--txhYLNDfPhCiDk",
+        "rn": null,
+        "ts": 1762400000000
       }
     },
     {
@@ -1889,13 +1889,13 @@
         "src": { "rn": " Room ", "cn": "" }
       },
       "place": {
-        "ev": null,
-        "dm": false,
-        "rn": " Room ",
-        "cn": null,
-        "ts": 1762400000000,
+        "atts": [],
         "body": "forwarded",
-        "atts": []
+        "cn": null,
+        "dm": false,
+        "ev": null,
+        "rn": " Room ",
+        "ts": 1762400000000
       }
     },
     {
@@ -1918,42 +1918,42 @@
         ]
       },
       "place": {
-        "ev": null,
-        "dm": false,
-        "rn": null,
-        "cn": "general",
-        "ts": 1762400000000,
-        "body": "forwarded",
         "atts": [
           {
-            "h": "jwTyGvpRPKOCefN75r7uqUO7FxRB_1uhS04lWYmvvqI",
-            "size": 1234,
             "blocks": 1,
+            "h": "jwTyGvpRPKOCefN75r7uqUO7FxRB_1uhS04lWYmvvqI",
+            "mime": "image/png",
             "name": "a",
-            "mime": "image/png"
+            "size": 1234
           }
-        ]
+        ],
+        "body": "forwarded",
+        "cn": "general",
+        "dm": false,
+        "ev": null,
+        "rn": null,
+        "ts": 1762400000000
       }
     },
     {
       "fwd": { "name": "Vera", "ts": 1762400000000, "body": "forwarded", "att": ["nope"] },
       "place": {
-        "ev": null,
-        "dm": false,
-        "rn": null,
-        "cn": null,
-        "ts": 1762400000000,
+        "atts": null,
         "body": "forwarded",
-        "atts": null
+        "cn": null,
+        "dm": false,
+        "ev": null,
+        "rn": null,
+        "ts": 1762400000000
       }
     },
     {
       "fwd": { "ts": 1.5, "body": 9 },
-      "place": { "ev": null, "dm": false, "rn": null, "cn": null, "ts": 0, "body": "", "atts": [] }
+      "place": { "atts": [], "body": "", "cn": null, "dm": false, "ev": null, "rn": null, "ts": 0 }
     },
     {
       "fwd": null,
-      "place": { "ev": null, "dm": false, "rn": null, "cn": null, "ts": 0, "body": "", "atts": [] }
+      "place": { "atts": [], "body": "", "cn": null, "dm": false, "ev": null, "rn": null, "ts": 0 }
     }
   ],
   "fits": [

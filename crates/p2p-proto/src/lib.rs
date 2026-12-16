@@ -6,12 +6,17 @@
 //! a format, layer, op or kind it does not know, which costs the sender nothing, and a
 //! [`parse::Strike`] only for what the four constructors of [`parse::Strike`] name.
 
+pub mod acl_content;
 pub mod bytes;
 pub mod canonical;
 pub mod chain;
 pub mod claims;
+pub mod content;
+pub mod event1;
+pub mod event2;
 pub mod keys;
 pub mod limits;
 pub mod parse;
 pub mod protection;
+pub mod registers;
 pub mod rng;

@@ -1,23 +1,12 @@
-import { sha256 } from '../crypto/hash'
 import type { RichEmbed } from '../types'
 import { isRecord } from '../bytes'
 import { reactionKey } from '../reactions'
-import {
-  b64u,
-  bytesOf,
-  canonical,
-  canonicalBytes,
-  fromB64u,
-  hasKeys,
-  utf8,
-  isInt,
-} from './canonical'
-import { blockCount, EMPTY_ROOT } from './hashing'
-import { isShortId } from './state'
-import { isKeyId, type KeyPair } from './keys'
+import { bytesOf, jsonText } from './canonical'
+import { answer, core } from './core_load'
+import type { KeyPair } from './keys'
 
 // The content of room events, as both formats carry it (v1 in DMs, v2 in P2P servers): its types,
-// size limits and checks.
+// size limits and checks. The P2P module checks it.
 
 // `move`: written by a new device right after a device move, on top of the room heads it brought
 // along, so the old device's events before the move stay vouched for (see sync).
@@ -222,9 +211,11 @@ export const CALL_ID_LEN = 16
 
 export const isCallId = (x: unknown): x is string => bytesOf(x, CALL_ID_LEN) !== null
 
-const chars = (s: string) => Array.from(s).length
-
-export const contentHash = (c: Content) => b64u(sha256(canonicalBytes(c)))
+export const contentHash = (c: Content) => {
+  const hash = core().contentHash(jsonText(c))
+  if (hash === undefined) throw new Error('not canonical')
+  return hash
+}
 
 export interface Author {
   ik: KeyPair
@@ -233,122 +224,26 @@ export interface Author {
 
 // ----- Content schemas -----
 
-const isBody = (x: unknown): x is string => typeof x === 'string' && chars(x) <= LIMITS.body
+export const isAttachment = (x: unknown): x is Attachment => core().isAttachment(jsonText(x))
 
-const isDim = (x: unknown) => x === undefined || (isInt(x, 1) && (x as number) <= LIMITS.dims)
-
-export const isAttachment = (x: unknown): x is Attachment => {
-  if (!isRecord(x) || !hasKeys(x, ['h', 'size', 'blocks', 'name', 'mime'])) return false
-  const { h, size, blocks, name, mime, spoiler, w, h_px, dur, thumb } = x
-  if (thumb !== undefined) {
-    const t = typeof thumb === 'string' ? bytesLen(thumb) : null
-    if (t === null || t === 0 || t > LIMITS.thumb) return false
-  }
-  return (
-    bytesOf(h, 32) !== null &&
-    isInt(size) &&
-    // An empty file has exactly one root; any other zero-length claim is refused, so it can
-    // never stand for (and block) a real file.
-    ((size as number) > 0 || h === EMPTY_ROOT) &&
-    isInt(blocks) &&
-    blocks === blockCount(size as number) &&
-    typeof name === 'string' &&
-    name.trim() !== '' &&
-    chars(name) <= LIMITS.attName &&
-    utf8(name).length <= LIMITS.attNameBytes &&
-    typeof mime === 'string' &&
-    mime.length <= LIMITS.mime &&
-    /^[\x21-\x7e]*$/.test(mime) &&
-    (spoiler === undefined || spoiler === true) &&
-    isDim(w) &&
-    isDim(h_px) &&
-    (dur === undefined || isInt(dur))
-  )
-}
-
-// Decoded length of a b64u string, or null when it isn't one.
-const bytesLen = (s: string) => {
-  try {
-    return fromB64u(s).length
-  } catch {
-    return null
-  }
-}
-
-const isAtts = (x: unknown): x is Attachment[] =>
-  Array.isArray(x) &&
-  x.length > 0 &&
-  x.length <= LIMITS.att &&
-  x.every(isAttachment) &&
-  new Set(x.map(a => a.h)).size === x.length
-
-const isFwd = (x: unknown): x is Fwd =>
-  isRecord(x) &&
-  hasKeys(x, ['name', 'ts', 'body']) &&
-  typeof x.name === 'string' &&
-  chars(x.name) <= LIMITS.name &&
-  isInt(x.ts) &&
-  isBody(x.body) &&
-  (x.att === undefined || isAtts(x.att))
-
-const placeName = (x: unknown) =>
-  typeof x === 'string' && x.trim() !== '' && chars(x) <= LIMITS.name ? x : null
-
-export const readFwdSrc = (fwd: unknown): FwdPlace => {
-  const f: Record<string, unknown> = isRecord(fwd) ? fwd : {}
-  const src: Record<string, unknown> = isRecord(f.src) ? f.src : {}
-  const dm = src.dm === true
-  return {
-    ev: isEventId(f.ev) ? f.ev : null,
-    dm,
-    rn: dm ? null : placeName(src.rn),
-    cn: dm ? null : placeName(src.cn),
-    ts: isInt(f.ts) ? f.ts : 0,
-    body: typeof f.body === 'string' ? f.body : '',
-    atts:
-      f.att === undefined
-        ? []
-        : Array.isArray(f.att) && f.att.every(isAttachment)
-          ? (f.att as Attachment[])
-          : null,
-  }
-}
+export const readFwdSrc = (fwd: unknown): FwdPlace => answer(core().readFwdSrc(jsonText(fwd)))
 
 // A message forwarding a copy: when it would be too big, it leaves out where the copy is from,
 // then the original's event id.
-export const fitForward = <T extends { fwd?: Fwd }>(c: T): T => {
-  let out = c
-  for (const drop of ['src', 'ev'] as const) {
-    if (!out.fwd || sizeOf(out) <= contentMax(out)) return out
-    const fwd = { ...out.fwd }
-    delete fwd[drop]
-    out = { ...out, fwd }
-  }
-  return out
-}
+export const fitForward = <T extends { fwd?: Fwd }>(c: T): T =>
+  answer(core().fitForward(jsonText(c)))
 
 // Root hashes of the files a message carries, its own and forwarded ones.
-export const attsOf = (c: Content | null | undefined): string[] => {
-  if (!c || !('body' in c) || 'target' in c) return []
-  const m = c as MsgContent
-  return [...new Set([...(m.att ?? []), ...(m.fwd?.att ?? [])].map(a => a.h))]
-}
+export const attsOf = (c: Content | null | undefined): string[] =>
+  c ? answer(core().filesOf('msg', jsonText(c))) : []
 
 // The files a delivered copy carries with its original, read without a strike.
-export const copyFiles = (c: unknown): Attachment[] => (isRecord(c) && isAtts(c.att) ? c.att : [])
+export const copyFiles = (c: unknown): Attachment[] => answer(core().copyFiles(jsonText(c)))
 
 // Root hashes of the files an event of `kind` carries: a message's own and forwarded files, and
 // a delivered copy's files, which its receiving room serves.
 export const filesOf = (kind: string, c: unknown): string[] =>
-  kind === 'msg' ? attsOf(c as Content | null) : kind === 'fcopy' ? copyFiles(c).map(a => a.h) : []
-
-const isMentions = (x: unknown): x is string[] =>
-  Array.isArray(x) &&
-  x.length <= LIMITS.mentions &&
-  new Set(x).size === x.length &&
-  x.every(isKeyId)
-
-const reactKeyOk = (x: unknown): x is string => typeof x === 'string' && x.length > 0
+  answer(core().filesOf(kind, jsonText(c)))
 
 // Any short key is admitted (versions must agree), but only an emoji shows: a chip, a ping, a
 // notification. Others are inert.
@@ -365,92 +260,19 @@ export const TARGETED: readonly string[] = [
   ...POLL_EVENTS,
 ]
 
-export const checkContent = (type: string, c: unknown): c is Content => {
-  if (!isRecord(c)) return false
-  switch (type) {
-    case 'msg':
-      return (
-        hasKeys(c, ['body']) &&
-        isBody(c.body) &&
-        (c.ch === undefined || isShortId(c.ch)) &&
-        (c.everyone === undefined || c.everyone === true) &&
-        (c.reply === undefined || isEventId(c.reply)) &&
-        (c.thread === undefined || isEventId(c.thread)) &&
-        (c.mentions === undefined || isMentions(c.mentions)) &&
-        (c.fwd === undefined || isFwd(c.fwd)) &&
-        (c.att === undefined || (c.fwd === undefined && isAtts(c.att))) &&
-        (c.body.trim() !== '' || c.fwd !== undefined || c.att !== undefined)
-      )
-    case 'edit':
-      return (
-        hasKeys(c, ['target', 'body']) &&
-        isEventId(c.target) &&
-        isBody(c.body) &&
-        c.body.trim() !== ''
-      )
-    case 'redact':
-      return isEventId(c.target)
-    case 'line_react':
-    case 'react':
-      return isEventId(c.target) && reactKeyOk(c.key) && typeof c.on === 'boolean'
-    case 'pin':
-      return isEventId(c.target) && typeof c.on === 'boolean'
-    case 'move':
-      return true
-    case 'call':
-      // An outcome a newer version adds is kept and not shown; `dur` is read only for `ended`.
-      return (
-        isCallId(c.id) &&
-        typeof c.video === 'boolean' &&
-        isTypeName(c.outcome) &&
-        (c.outcome !== 'ended' || (isInt(c.dur) && c.dur <= LIMITS.callDur))
-      )
-    default:
-      // A type this version doesn't know: any object, within the size limit.
-      return true
-  }
-}
+export const checkContent = (type: string, c: unknown): c is Content =>
+  core().checkContent(type, jsonText(c))
 
 // Messages with files may be larger (names and thumbnails); everything else stays small.
-export const contentMax = (c: unknown) =>
-  isRecord(c) && (Array.isArray(c.att) || (isRecord(c.fwd) && Array.isArray(c.fwd.att)))
-    ? LIMITS.attContent
-    : LIMITS.content
+export const contentMax = (c: unknown) => core().contentMax(jsonText(c))
 
 // Drops thumbnails until the content fits, the link previews' first and then the files', each
 // from the last one back, and then the previews themselves; null when it still can't.
 export const fitContent = <T extends { att?: { thumb?: string }[]; prev?: unknown }>(
   c: T
 ): T | null => {
-  if (sizeOf(c) <= contentMax(c)) return c
-  const out: T = { ...c }
-  const over = () => sizeOf(out) > contentMax(out)
-  if (Array.isArray(c.prev)) {
-    const prev: unknown[] = c.prev.map(p => (isRecord(p) ? { ...p } : p))
-    out.prev = prev
-    for (let i = prev.length - 1; i >= 0 && over(); i -= 1) {
-      const p = prev[i]
-      if (isRecord(p)) {
-        delete p.thumb
-        delete p.w
-        delete p.h
-      }
-    }
-    while (prev.length && over()) prev.pop()
-    if (!prev.length) delete out.prev
-  }
-  if (over() && c.att?.length) {
-    const att = c.att.map(a => ({ ...a }))
-    out.att = att
-    for (let i = att.length - 1; i >= 0 && over(); i -= 1) delete att[i].thumb
-  }
-  return over() ? null : out
+  const fit = core().fitContent(jsonText(c))
+  return fit === undefined ? null : answer(fit)
 }
 
-export const sizeOf = (x: unknown) => {
-  try {
-    return utf8(canonical(x)).length
-  } catch {
-    return Infinity
-  }
-}
+export const sizeOf = (x: unknown) => core().sizeOf(jsonText(x))

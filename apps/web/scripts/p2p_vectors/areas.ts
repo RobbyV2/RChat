@@ -12,6 +12,7 @@ import { handshakeVectors } from './handshake'
 import { keysVectors } from './keys'
 import { limitsVectors } from './limits'
 import { recordsVectors } from './records'
+import { registersVectors } from './registers'
 import { searchVectors } from './search'
 import { sessionVectors } from './session'
 import { signalVectors } from './signal'
@@ -40,6 +41,7 @@ export const AREAS: Record<string, () => unknown | Promise<unknown>> = {
   presence: presenceVectors,
   reconcile: reconcileVectors,
   records: recordsVectors,
+  registers: registersVectors,
   search: searchVectors,
   session: sessionVectors,
   signal: signalVectors,

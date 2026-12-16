@@ -1,4 +1,4 @@
-//! Bytes as text: base64url without padding, in its one encoding.
+//! Bytes as text: base64url without padding, in its one encoding; and text as a client trims it.
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -57,6 +57,26 @@ pub fn bytes_of<const N: usize>(text: &str) -> Option<[u8; N]> {
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What `String.prototype.trim` takes off both ends.
+fn space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
+}
+
+/// Text without what `String.prototype.trim` takes off both ends.
+pub fn trim(text: &str) -> &str {
+    text.trim_matches(space)
 }
 
 #[cfg(test)]

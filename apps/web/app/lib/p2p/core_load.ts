@@ -180,6 +180,92 @@ export interface P2pModule {
   creationOf(e: string, a: string): string | undefined
   carriedOf(e: string, a: string): string
   signerOf(e: string): string
+  contentHash(c: string): string | undefined
+  sizeOf(x: string): number
+  isAttachment(x: string): boolean
+  checkContent(kind: string, c: string): boolean
+  contentMax(c: string): number
+  fitContent(c: string): string | undefined
+  fitForward(c: string): string
+  filesOf(kind: string, c: string): string
+  copyFiles(c: string): string
+  readFwdSrc(fwd: string): string
+  eventId1(core: string): string | undefined
+  eventIdBytes1(core: string): Bytes | undefined
+  buildEvent1(
+    ik: Uint8Array,
+    dk: Uint8Array,
+    room: string,
+    kind: string,
+    c: string,
+    prev: string,
+    depth: number,
+    ts: number
+  ): string
+  validate1(raw: string, room: string, members: string | undefined, devices: string): string
+  claimedId1(raw: string): string | undefined
+  authorizeTarget(ev: string, target?: string): boolean
+  targetOf(kind: string, c: string): string | undefined
+  effTsOf(ts: number, receivedAt: number, prev: Float64Array): number
+  sortKeyOf(effTs: number, depth: number, id: string): string
+  newerEvent(ev: string): boolean
+  refusedFor(why: string, id?: string): string
+  eventId2(core: string): string | undefined
+  eventIdBytes2(core: string): Bytes | undefined
+  identitySigned(rules: string | undefined, L: string, t: string): boolean
+  buildEvent2(
+    ik: Uint8Array,
+    dk: Uint8Array,
+    srv: string | undefined,
+    t: string,
+    L: string,
+    c: string,
+    chain: string,
+    ts: number,
+    rules: string | undefined
+  ): string
+  checkWire2(
+    raw: string,
+    srv: string | undefined,
+    rules: string | undefined,
+    signed: boolean
+  ): string
+  claimedId2(raw: string): string | undefined
+  sigJobs(id: string, wire: string): string
+  headerOk(id: string, x: string, srv: string, rules?: string): boolean
+  upgradeInput(srv: string, g: string): Bytes
+  signUpgrade(ik: Uint8Array, srv: string, g: string, rules?: string): string
+  upgradeSigOk(ik: string, srv: string, g: string, sig: string, rules?: string): boolean
+  revokeInput(srv: string, c: string): Bytes
+  signRevocation2(ik: Uint8Array, srv: string, dk: string, seen: number): string
+  ownRevocation(ik: Uint8Array, srv: string, dk: string, seen: number, rules?: string): string
+  signRevocation6(ik: Uint8Array, srv: string, dk: string, seen: number): string
+  signRotation2(
+    ik: Uint8Array,
+    srv: string,
+    dev: string,
+    iprev: string | undefined,
+    c: string
+  ): string
+  ownRotation(
+    ik: Uint8Array,
+    srv: string,
+    dev: string,
+    iprev: string | undefined,
+    c: string,
+    rules?: string
+  ): string
+  aclEvOf(id: string, wire: string): string
+  contentEvOf(id: string, wire: string): string
+  registerRead(kind: string, c: string): string
+  registerKept(kind: string, writes: string, intake?: string): string
+  frameOrigin(text: string): string | undefined
+  frameLinksOf(raw: string): string
+  postMark(c: string): string | undefined
+  intakeContent(old: string | undefined, ch: string, change: string): string
+  announcementContent(old: string | undefined, ch: string, change: string): string
+  parseVisitors(raw: string): string
+  visitorsContent(current: string | undefined, change: string): string | undefined
 }
 
 type Built = P2pModule & { default: (init: { module_or_path: string }) => Promise<unknown> }
