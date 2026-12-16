@@ -402,6 +402,10 @@ pub struct SettingsPatch {
     fun_effects: Option<bool>,
     /// Moving to another device through this site.
     device_move: Option<bool>,
+    /// Whether the API asks for a proof-of-work trust token.
+    pow: Option<bool>,
+    /// Whether browsers solve the puzzle before the site's pages load.
+    pow_pages: Option<bool>,
     /// Add emoji reactions to messages.
     reactions: Option<bool>,
     /// Pin messages to a channel or direct message.
@@ -650,6 +654,8 @@ pub(crate) async fn patch_settings(
         reminders,
         fun_effects,
         device_move,
+        pow,
+        pow_pages,
         reactions,
         pins,
         polls,
@@ -882,6 +888,8 @@ pub(crate) async fn patch_settings(
         reminders,
         fun_effects,
         device_move,
+        pow,
+        pow_pages,
         reactions,
         pins,
         polls,

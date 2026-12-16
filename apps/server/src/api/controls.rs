@@ -181,13 +181,14 @@ impl Control {
             },
             Kind::Text { min, max, lines } => {
                 let text = brand::clean_text(raw, min, max, lines)?;
-                if matches!(
-                    self.key,
-                    "push_services" | "push_vapid_subject" | "push_delivery_policies"
-                ) {
-                    super::push::policy::control_text(self.key, &text)
-                } else {
-                    Ok(text)
+                use super::trust::settings as pow;
+                match self.key {
+                    "push_services" | "push_vapid_subject" | "push_delivery_policies" => {
+                        super::push::policy::control_text(self.key, &text)
+                    }
+                    pow::CLASSES => pow::clean_classes(&text),
+                    pow::EXEMPT_RANGES | pow::SUSPECT_RANGES => pow::clean_ranges(self.key, &text),
+                    _ => Ok(text),
                 }
             }
             Kind::Links => brand::parse_links(raw),
@@ -989,6 +990,9 @@ mod tests {
                     ["any", "narrower", "site"] => "expected any, narrower or site".to_string(),
                     ["required", "encouraged"] => "expected required or encouraged".to_string(),
                     ["full", "truncated", "off"] => "expected full, truncated or off".to_string(),
+                    ["both", "guests", "accounts", "none"] => {
+                        "expected both, guests, accounts or none".to_string()
+                    }
                     other => panic!("{other:?} has no expected text"),
                 },
                 Kind::Targets => format!(

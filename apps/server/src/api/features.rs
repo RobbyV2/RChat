@@ -65,6 +65,8 @@ site_features! {
     Reminders => REMINDERS,
     FunEffects => FUN_EFFECTS,
     DeviceMove => DEVICE_MOVE,
+    Pow => POW,
+    PowPages => POW_PAGES,
     Reactions => REACTIONS,
     Pins => PINS,
     Polls => POLLS,

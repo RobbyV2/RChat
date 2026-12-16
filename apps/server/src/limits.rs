@@ -285,6 +285,18 @@ pub struct Limits {
     pub device_move_relay_anon_mib: i64,
     pub device_move_account_mib_per_day: i64,
     pub device_move_grant_seconds: i64,
+    /// The highest `pow_work_max` the admin page may set.
+    pub pow_max_work_ceiling: u64,
+    /// Tries per second of one slow phone thread: it sets each challenge's life.
+    pub pow_slow_rate: u64,
+    /// Days before the key that seals trust strings is replaced.
+    pub pow_key_days: u32,
+    /// In-flight API requests on this copy that count as high load.
+    pub pow_load_high: u32,
+    /// Trust tokens this copy meters at once.
+    pub pow_meter_max_tokens: usize,
+    /// Requests from a loopback peer with no proxy header need no trust token.
+    pub pow_exempt_loopback: bool,
     pub device_move_grants_per_day: i64,
     pub follow_workers: usize,
     pub follow_attempts: i64,
@@ -631,6 +643,12 @@ impl Limits {
             device_move_relay_anon_mib: e.get(&st::DEVICE_MOVE_RELAY_ANON_MIB)?,
             device_move_account_mib_per_day: e.get(&st::DEVICE_MOVE_ACCOUNT_MIB_PER_DAY)?,
             device_move_grant_seconds: e.get(&st::DEVICE_MOVE_GRANT_SECONDS)?,
+            pow_max_work_ceiling: e.get(&st::POW_MAX_WORK_CEILING)?,
+            pow_slow_rate: e.get(&st::POW_SLOW_RATE)?,
+            pow_key_days: e.get(&st::POW_KEY_DAYS)?,
+            pow_load_high: e.get(&st::POW_LOAD_HIGH)?,
+            pow_meter_max_tokens: e.get(&st::POW_METER_MAX_TOKENS)?,
+            pow_exempt_loopback: e.switch(&st::POW_EXEMPT_LOOPBACK)?,
             device_move_grants_per_day: e.get(&st::DEVICE_MOVE_GRANTS_PER_DAY)?,
             follow_workers: e.get(&st::FOLLOW_WORKERS)?,
             follow_attempts: e.get(&st::FOLLOW_ATTEMPTS)?,
@@ -853,6 +871,12 @@ impl Limits {
             device_move_relay_anon_mib,
             device_move_account_mib_per_day,
             device_move_grant_seconds,
+            pow_max_work_ceiling,
+            pow_slow_rate,
+            pow_key_days,
+            pow_load_high,
+            pow_meter_max_tokens,
+            pow_exempt_loopback: _,
             device_move_grants_per_day,
             follow_workers,
             follow_attempts,
@@ -1408,6 +1432,11 @@ impl Limits {
                 &st::DEVICE_MOVE_GRANT_SECONDS.setting,
                 set(device_move_grant_seconds),
             ),
+            (&st::POW_MAX_WORK_CEILING.setting, set(pow_max_work_ceiling)),
+            (&st::POW_SLOW_RATE.setting, set(pow_slow_rate)),
+            (&st::POW_KEY_DAYS.setting, set(pow_key_days)),
+            (&st::POW_LOAD_HIGH.setting, set(pow_load_high)),
+            (&st::POW_METER_MAX_TOKENS.setting, set(pow_meter_max_tokens)),
             (
                 &st::DEVICE_MOVE_GRANTS_PER_DAY.setting,
                 set(device_move_grants_per_day),
@@ -1885,7 +1914,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 209);
+        assert_eq!(ranges().len(), 214);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

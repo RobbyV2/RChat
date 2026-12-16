@@ -7043,6 +7043,7 @@ dependencies = [
  "rchat-notify",
  "rchat-perms",
  "rchat-place",
+ "rchat-pow",
  "rchat-profanity",
  "rchat-reports",
  "rchat-settings",

@@ -35,7 +35,7 @@ impl Action<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Rate {
     pub accounts: bool,
     pub guests: bool,
@@ -52,7 +52,7 @@ impl Rate {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Rates {
     pub read: Rate,
     pub write: Rate,
@@ -82,6 +82,58 @@ impl Default for Rates {
 }
 
 impl Rates {
+    pub const COST_MAX: u32 = 10_000;
+
+    fn class(&mut self, name: &str) -> Option<&mut Rate> {
+        Some(match name {
+            "read" => &mut self.read,
+            "write" => &mut self.write,
+            "create" => &mut self.create,
+            "search" => &mut self.search,
+            "upload" => &mut self.upload,
+            "media" => &mut self.media,
+            "realtime" => &mut self.realtime,
+            "signin" => &mut self.signin,
+            "bulk" => &mut self.bulk,
+            _ => return None,
+        })
+    }
+
+    /// These rates with the classes a JSON object names laid over them. A class gives any of
+    /// `guests`, `accounts` and `cost`; the error names the first class or field it refuses.
+    pub fn merged(mut self, json: &str) -> Result<Rates, String> {
+        if json.trim().is_empty() {
+            return Ok(self);
+        }
+        let classes: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(json).map_err(|_| "expected a JSON object of classes")?;
+        for (name, fields) in &classes {
+            let rate = self
+                .class(name)
+                .ok_or_else(|| format!("unknown class {name}"))?;
+            let fields = fields
+                .as_object()
+                .ok_or_else(|| format!("{name}: expected an object"))?;
+            for (field, value) in fields {
+                match (field.as_str(), value.as_bool(), value.as_u64()) {
+                    ("guests", Some(on), _) => rate.guests = on,
+                    ("accounts", Some(on), _) => rate.accounts = on,
+                    ("cost", _, Some(cost)) if cost <= u64::from(Self::COST_MAX) => {
+                        rate.cost = cost as u32
+                    }
+                    ("cost", _, _) => {
+                        return Err(format!("{name}.cost: expected 0 to {}", Self::COST_MAX));
+                    }
+                    ("guests" | "accounts", _, _) => {
+                        return Err(format!("{name}.{field}: expected true or false"));
+                    }
+                    _ => return Err(format!("{name}: unknown field {field}")),
+                }
+            }
+        }
+        Ok(self)
+    }
+
     pub(super) fn valid(&self) -> bool {
         [
             self.read,
@@ -95,7 +147,7 @@ impl Rates {
             self.bulk,
         ]
         .iter()
-        .all(|rate| rate.cost <= 10_000)
+        .all(|rate| rate.cost <= Self::COST_MAX)
     }
 
     pub(super) fn charge(self, action: Action<'_>, account: bool) -> Option<Cost> {

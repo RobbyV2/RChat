@@ -98,6 +98,14 @@ export interface SiteSettings {
   // The app's fun effects. Absent on older servers: on.
   fun_effects?: boolean
   device_move?: boolean
+  // Whether the API asks for a proof-of-work trust token. Absent on older servers: off.
+  pow?: boolean
+  // Who solves for the API while `pow` is on. Absent on older servers: both.
+  pow_who?: 'both' | 'guests' | 'accounts' | 'none'
+  // Whether sign-in, sign-up and recovery need a sign-in token. Absent on older servers: on.
+  pow_signin?: boolean
+  // Whether browsers solve before the site's pages load. Absent on older servers: off.
+  pow_pages?: boolean
   calls?: boolean
   incoming_webhooks?: boolean
   // The default servers anyone can read, where guests start.

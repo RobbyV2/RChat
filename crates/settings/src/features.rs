@@ -857,6 +857,22 @@ features! {
         p2p: P2p::OwnApp,
         ..site(&st::FEATURE_DEVICE_MOVE, "Accounts")
     };
+    Pow POW = FeatureSwitch {
+        label: "Proof of work",
+        subject: Subject::One("Proof of work"),
+        line: "Clients solve a short puzzle to get a token the API needs.",
+        off_line: Some("No request needs a token."),
+        keywords: &["pow", "puzzle", "trust", "bots", "abuse"],
+        ..site(&st::FEATURE_POW, "Safety")
+    };
+    PowPages POW_PAGES = FeatureSwitch {
+        label: "Page check",
+        subject: Subject::One("The page check"),
+        line: "Browsers solve the puzzle before the site's pages load.",
+        keywords: &["pow", "puzzle", "crawlers", "interstitial"],
+        parent: Some(&POW),
+        ..site(&st::FEATURE_POW_PAGES, "Safety")
+    };
     FollowOut FOLLOW_OUT = FeatureSwitch {
         key: "follow_out",
         label: "Others can follow our channels",

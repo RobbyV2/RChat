@@ -11,6 +11,7 @@ import {
   rowsUnder,
 } from '../admin_rows'
 import { BRAND_ROWS } from '../admin_brand'
+import { POW_ROWS, powRow } from '../admin_pow'
 import { patchFor } from '../admin_config'
 import { searchRows } from '../settings_search'
 import type { SiteSettings } from '../types'
@@ -55,6 +56,10 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   reminders: true,
   fun_effects: true,
   device_move: true,
+  pow: true,
+  pow_who: true,
+  pow_signin: true,
+  pow_pages: true,
   interactive_docs: true,
   member_lists: true,
   profile_pictures: true,
@@ -114,7 +119,7 @@ const registry = JSON.parse(
 const marked = registry.settings.filter(s => s.scope === 'live').map(s => s.env)
 
 test('every site setting has a row', () => {
-  const keys = ADMIN_ROWS.map(r => r.key)
+  const keys = [...ADMIN_ROWS, ...POW_ROWS].map(r => r.key)
   for (const key of Object.keys(SETTINGS)) {
     if (DERIVED.includes(key)) expect(keys).not.toContain(key)
     else expect(keys).toContain(key)
@@ -122,8 +127,24 @@ test('every site setting has a row', () => {
 })
 
 test('every setting the server config marks for the admin page has a row', () => {
-  const envs = [...ADMIN_ROWS, ...BRAND_ROWS].map(r => r.env)
+  const envs = [...ADMIN_ROWS, ...BRAND_ROWS, ...POW_ROWS].map(r => r.env)
   for (const env of marked) expect(envs).toContain(env)
+})
+
+test('the proof of work rows are their own section', () => {
+  const features = ADMIN_ROWS.map(r => r.key)
+  for (const row of POW_ROWS) expect(features).not.toContain(row.key)
+  expect(features).toContain('pow')
+  expect(features).toContain('pow_pages')
+  const who = powRow('pow_who')
+  expect(who?.kind === 'choice' && who.options.map(o => o.value)).toEqual([
+    'both',
+    'guests',
+    'accounts',
+    'none',
+  ])
+  const max = powRow('pow_work_max')
+  expect(max?.kind === 'number' && [max.min, max.max]).toEqual([4096, 1099511627776])
 })
 
 test('a control is a feature or a part of the brand, never both', () => {

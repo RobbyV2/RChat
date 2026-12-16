@@ -96,6 +96,9 @@ fn every_item_keeps_the_rules_of_the_registry() {
 const NOT_FEATURES: &[&str] = &[
     "profanity_filter",
     "profanity_strict_file_names",
+    "pow_exempt_sso",
+    "pow_page_bind_address",
+    "pow_signin",
     "push_allow_previews",
     "push_mobile",
     "push_peer_wakes",
@@ -201,6 +204,8 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("reminders", "FEATURE_REMINDERS", true),
             ("fun_effects", "FEATURE_FUN_EFFECTS", true),
             ("device_move", "FEATURE_DEVICE_MOVE", true),
+            ("pow", "FEATURE_POW", false),
+            ("pow_pages", "FEATURE_POW_PAGES", false),
         ]
     );
 }

@@ -94,6 +94,7 @@ pub mod text;
 pub mod threads;
 pub mod tickets;
 pub mod timeouts;
+pub mod trust;
 pub mod upload_expiry;
 pub mod users;
 pub(crate) mod visitors;
@@ -126,7 +127,7 @@ pub use crate::api::error::{
     ApiError, ApiErrorBody, Problem, Reason, ReasonKind, SERVER_BUSY, SERVER_ERROR,
 };
 use crate::api::features::{Feature, Registration};
-use crate::api::policy::{Builtin, DmCreation, ServerCreation, ServerJoining, TempChange};
+use crate::api::policy::{Builtin, DmCreation, PowWho, ServerCreation, ServerJoining, TempChange};
 pub use crate::api::separators::{CategoryStyle, SeparatorStyle};
 use crate::config::Roles;
 use crate::db::{
@@ -1960,6 +1961,19 @@ pub struct Settings {
     /// /api/v1/move/slots` and the move relay answer 404.
     #[serde(default = "yes")]
     pub device_move: bool,
+    /// Whether the API asks for a proof-of-work trust token.
+    #[serde(default)]
+    pub pow: bool,
+    /// Who needs a trust token for the API while `pow` is on: `both` (accounts and people
+    /// without one), `guests`, `accounts` or `none`.
+    #[serde(default)]
+    pub pow_who: PowWho,
+    /// Whether sign-in, sign-up and recovery need a sign-in trust token while `pow` is on.
+    #[serde(default = "yes")]
+    pub pow_signin: bool,
+    /// Whether browsers solve the puzzle before the site's pages load.
+    #[serde(default)]
+    pub pow_pages: bool,
     /// Add emoji reactions to messages.
     #[serde(default = "yes")]
     pub reactions: bool,
@@ -2258,6 +2272,10 @@ impl Settings {
         reminders: false,
         fun_effects: false,
         device_move: false,
+        pow: false,
+        pow_who: PowWho::Both,
+        pow_signin: true,
+        pow_pages: false,
         reactions: false,
         pins: false,
         polls: false,
@@ -2373,6 +2391,10 @@ impl Settings {
             reminders: feature(Feature::Reminders),
             fun_effects: feature(Feature::FunEffects),
             device_move: feature(Feature::DeviceMove),
+            pow: feature(Feature::Pow),
+            pow_who: PowWho::from_text(&stored(PowWho::KEY)).unwrap_or_default(),
+            pow_signin: on(trust::settings::SIGNIN),
+            pow_pages: feature(Feature::PowPages),
             reactions: feature(Feature::Reactions),
             pins: feature(Feature::Pins),
             polls: feature(Feature::Polls),
@@ -2530,6 +2552,8 @@ impl Settings {
             reminders,
             fun_effects,
             device_move,
+            pow,
+            pow_pages,
             reactions,
             pins,
             polls,

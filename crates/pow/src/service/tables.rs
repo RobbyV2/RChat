@@ -296,7 +296,16 @@ mod tests {
 
     #[test]
     fn a_shorter_challenge_releases_both_shares_first() {
-        let peer = |n| Request::new([192, 0, 2, n].into(), None, "test", None).unwrap();
+        let peer = |n| {
+            Request::new(
+                [192, 0, 2, n].into(),
+                [192, 0, 2, 0].into(),
+                None,
+                "test",
+                None,
+            )
+            .unwrap()
+        };
         let mut s = Spent {
             live: Live::new(3),
             counts: HashMap::new(),

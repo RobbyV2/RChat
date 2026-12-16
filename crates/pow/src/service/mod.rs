@@ -1,4 +1,5 @@
-//! Instance-local trust state. Supply a resolved session and a canonical client IP.
+//! Instance-local trust state. Supply a resolved session and the client's address group and
+//! wider network.
 //! Every exchange for the instance must use the same state and server clock.
 
 mod gate;
@@ -11,7 +12,6 @@ use std::net::IpAddr;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rchat_netguard::network::Network;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -153,7 +153,8 @@ pub struct Request<'a> {
 
 impl<'a> Request<'a> {
     pub fn new(
-        address: IpAddr,
+        group: IpAddr,
+        wide: IpAddr,
         client: Option<&'a str>,
         ua: &'a str,
         session: Option<Session<'a>>,
@@ -161,10 +162,9 @@ impl<'a> Request<'a> {
         if ua.len() > 8192 {
             return Err(Error::Invalid);
         }
-        let net = Network::from(address);
         Ok(Self {
-            group: net.group().to_string(),
-            wide: net.wide().to_string(),
+            group: group.to_string(),
+            wide: wide.to_string(),
             client: client.filter(|id| client_id_ok(id)),
             ua,
             session,

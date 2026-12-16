@@ -1,6 +1,6 @@
 use super::{DAY, Error, Purpose, Request, Session};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Terms {
     pub life: u64,
     pub budget: u32,
@@ -18,7 +18,7 @@ impl Terms {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
     Both,
     Accounts,
@@ -26,7 +26,30 @@ pub enum Who {
     Nobody,
 }
 
-#[derive(Clone, Copy)]
+impl Who {
+    pub const WORDS: [&str; 4] = ["both", "guests", "accounts", "none"];
+
+    pub fn parse(word: &str) -> Option<Who> {
+        match word {
+            "both" => Some(Who::Both),
+            "guests" => Some(Who::Guests),
+            "accounts" => Some(Who::Accounts),
+            "none" => Some(Who::Nobody),
+            _ => None,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Who::Both => "both",
+            Who::Guests => "guests",
+            Who::Accounts => "accounts",
+            Who::Nobody => "none",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub enabled: bool,
     pub who: Who,

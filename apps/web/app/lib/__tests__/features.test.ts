@@ -67,6 +67,8 @@ const SWITCHES = [
   'reminders',
   'fun_effects',
   'device_move',
+  'pow',
+  'pow_pages',
   'reactions',
   'pins',
   'polls',

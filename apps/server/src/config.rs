@@ -432,6 +432,7 @@ impl AppConfig {
         crate::identity::IssuerPorts::parse(
             config.other_instance_ports.as_deref().unwrap_or_default(),
         )?;
+        crate::api::trust::settings::check_start(&config.controls, &config.limits)?;
         config.ice()?;
         config.relay()?;
         config.sfu()?;

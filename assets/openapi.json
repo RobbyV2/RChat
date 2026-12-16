@@ -62273,6 +62273,16 @@
           }
         }
       },
+      "PowWho": {
+        "type": "string",
+        "description": "Who needs a proof-of-work trust token for the API: `both` (accounts and people without\none), `guests`, `accounts` or `none`.",
+        "enum": [
+          "both",
+          "guests",
+          "accounts",
+          "none"
+        ]
+      },
       "PresenceChoice": {
         "type": "string",
         "description": "A member's choice for one place: `default` follows their account-wide Appear offline setting,\n`online` shows them while connected, `offline` hides them.",
@@ -68332,6 +68342,22 @@
             "type": "boolean",
             "description": "Create polls and vote in them."
           },
+          "pow": {
+            "type": "boolean",
+            "description": "Whether the API asks for a proof-of-work trust token."
+          },
+          "pow_pages": {
+            "type": "boolean",
+            "description": "Whether browsers solve the puzzle before the site's pages load."
+          },
+          "pow_signin": {
+            "type": "boolean",
+            "description": "Whether sign-in, sign-up and recovery need a sign-in trust token while `pow` is on."
+          },
+          "pow_who": {
+            "$ref": "#/components/schemas/PowWho",
+            "description": "Who needs a trust token for the API while `pow` is on: `both` (accounts and people\nwithout one), `guests`, `accounts` or `none`."
+          },
           "profanity_filter": {
             "type": "boolean",
             "description": "Master switch of the profanity filter. Off by default (`PROFANITY_FILTER`).\nWhen on, content matching a target in `profanity_targets` is rejected with 400\n`Content blocked by profanity filter`."
@@ -68873,6 +68899,20 @@
               "null"
             ],
             "description": "Create polls and vote in them."
+          },
+          "pow": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the API asks for a proof-of-work trust token."
+          },
+          "pow_pages": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether browsers solve the puzzle before the site's pages load."
           },
           "profanity_filter": {
             "type": [

@@ -27,18 +27,33 @@ fn service() -> Trust {
     Trust::new(active(), Keys::first(T).unwrap()).unwrap()
 }
 
+fn peer<'a>(
+    address: u8,
+    client: Option<&'a str>,
+    ua: &'a str,
+    session: Option<Session<'a>>,
+) -> Request<'a> {
+    Request::new(
+        [192, 0, 2, address].into(),
+        [192, 0, 2, 0].into(),
+        client,
+        ua,
+        session,
+    )
+    .unwrap()
+}
+
 fn guest(client: &str) -> Request<'_> {
-    Request::new([192, 0, 2, 1].into(), Some(client), "Browser", None).unwrap()
+    peer(1, Some(client), "Browser", None)
 }
 
 fn user(address: u8, stored: &str) -> Request<'_> {
-    Request::new(
-        [192, 0, 2, address].into(),
+    peer(
+        address,
         None,
         "Browser",
         Some(Session::resolved(stored, T - 8 * DAY, false).unwrap()),
     )
-    .unwrap()
 }
 
 struct Finished {
@@ -284,7 +299,7 @@ fn page_passes_are_address_and_agent_bound_and_never_pay_for_api_calls() {
     assert!(t.pass(&a, proof.send(), T).is_err());
     assert!(t.page_ok(&a, &pass.cookie, T));
     assert!(!t.page_ok(&user(2, FIRST), &pass.cookie, T));
-    let other = Request::new([192, 0, 2, 1].into(), Some(A), "Other", None).unwrap();
+    let other = peer(1, Some(A), "Other", None);
     assert!(!t.page_ok(&other, &pass.cookie, T));
     assert!(t.gate(&a, Some(&pass.cookie), Action::Read, 0, T).is_err());
     let ask = Ask {
@@ -441,4 +456,55 @@ fn an_anonymous_gateway_pays_the_write_cost() {
         .gate(&req, Some(&issued.token), Action::GatewayWrite, 0, T)
         .unwrap();
     assert_eq!(paid(upload).status().remaining, 8);
+}
+
+#[test]
+fn class_rates_merge_over_the_defaults_and_refuse_what_they_do_not_know() {
+    let d = Rates::default();
+    assert_eq!(d.merged(""), Ok(d));
+    assert_eq!(d.merged("{}"), Ok(d));
+    let got = d
+        .merged(r#"{"search":{"cost":8},"media":{"guests":false},"bulk":{"cost":0}}"#)
+        .unwrap();
+    assert_eq!(
+        (got.search.cost, got.search.guests, got.search.accounts),
+        (8, true, true)
+    );
+    assert!(!got.media.guests && got.media.accounts && got.media.cost == 2);
+    assert_eq!(got.bulk.cost, 0);
+    assert_eq!(got.read, d.read);
+    assert_eq!(
+        d.merged(r#"{"read":{"cost":10000}}"#).map(|r| r.read.cost),
+        Ok(10_000)
+    );
+    for (bad, said) in [
+        ("[]", "expected a JSON object of classes"),
+        (r#"{"reads":{}}"#, "unknown class reads"),
+        (r#"{"read":1}"#, "read: expected an object"),
+        (
+            r#"{"read":{"cost":10001}}"#,
+            "read.cost: expected 0 to 10000",
+        ),
+        (r#"{"read":{"cost":-1}}"#, "read.cost: expected 0 to 10000"),
+        (r#"{"read":{"cost":"1"}}"#, "read.cost: expected 0 to 10000"),
+        (
+            r#"{"read":{"guests":1}}"#,
+            "read.guests: expected true or false",
+        ),
+        (r#"{"read":{"price":1}}"#, "read: unknown field price"),
+    ] {
+        assert_eq!(d.merged(bad), Err(said.to_string()), "{bad}");
+    }
+    assert_eq!(
+        serde_json::to_value(d).unwrap()["create"],
+        serde_json::json!({"accounts": true, "guests": true, "cost": 20})
+    );
+}
+
+#[test]
+fn who_solves_has_four_words() {
+    for word in Who::WORDS {
+        assert_eq!(Who::parse(word).map(Who::word), Some(word));
+    }
+    assert_eq!(Who::parse("everyone"), None);
 }

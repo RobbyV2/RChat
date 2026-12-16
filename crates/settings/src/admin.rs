@@ -52,6 +52,8 @@ pub enum Place {
         under: Option<&'static str>,
     },
     Branding,
+    /// The Proof of work section.
+    ProofOfWork,
 }
 
 pub struct Row {
@@ -511,6 +513,8 @@ pub const ROWS: &[Row] = &[
         &[],
         View::Info,
     ),
+    feature(&features::POW),
+    feature(&features::POW_PAGES),
     feature(&features::WIDGETS),
     feature(&features::WIDGET_CHAT),
     feature(&features::WIDGET_READ_LINKS),
@@ -697,6 +701,189 @@ pub const ROWS: &[Row] = &[
         &["servers list", "default list", "other instances"],
         View::Suggestions,
     ),
+    row(
+        &POW_WHO.setting,
+        Place::ProofOfWork,
+        "Who solves",
+        "Who needs a token for the API.",
+        &["guests", "accounts"],
+        View::Choice {
+            options: &[
+                Opt {
+                    value: "both",
+                    label: "Everyone",
+                    line: Some("Everyone without an account and every account."),
+                },
+                Opt {
+                    value: "guests",
+                    label: "Without an account",
+                    line: Some("Only people without an account."),
+                },
+                Opt {
+                    value: "accounts",
+                    label: "Accounts",
+                    line: Some("Only accounts."),
+                },
+                Opt {
+                    value: "none",
+                    label: "Nobody",
+                    line: Some("Nobody solves for the API."),
+                },
+            ],
+            list: true,
+            note: Some(
+                "Older apps can't solve. They show 'This instance needs a newer version of the app'. To let them keep working, choose Nobody and turn off the sign-in check.",
+            ),
+        },
+    ),
+    row(
+        &POW_SIGNIN.setting,
+        Place::ProofOfWork,
+        "Sign-in, sign-up and recovery",
+        "A puzzle before each sign-in, sign-up and recovery.",
+        &["login", "register"],
+        View::Switch { off: None },
+    ),
+    row(
+        &POW_WORK.setting,
+        Place::ProofOfWork,
+        "Strength",
+        "Tries an account's puzzle takes on average.",
+        &["work", "difficulty"],
+        View::Number { unit: "tries" },
+    ),
+    row(
+        &POW_WORK_SIGNIN.setting,
+        Place::ProofOfWork,
+        "Sign-in strength",
+        "Tries a sign-in puzzle takes on average.",
+        &["work", "difficulty"],
+        View::Number { unit: "tries" },
+    ),
+    row(
+        &POW_WORK_MAX.setting,
+        Place::ProofOfWork,
+        "Most work",
+        "Past this, people are asked to wait.",
+        &["cap"],
+        View::Number { unit: "tries" },
+    ),
+    row(
+        &POW_K.setting,
+        Place::ProofOfWork,
+        "Puzzle parts",
+        "More parts make the solve time steadier.",
+        &[],
+        View::Number { unit: "parts" },
+    ),
+    row(
+        &POW_GUEST_LIFE_SECS.setting,
+        Place::ProofOfWork,
+        "Token life without an account",
+        "How long a token of someone without an account lasts.",
+        &["lifetime"],
+        View::Number { unit: "seconds" },
+    ),
+    row(
+        &POW_GUEST_BUDGET.setting,
+        Place::ProofOfWork,
+        "Token budget without an account",
+        "Units a token of someone without an account spends.",
+        &[],
+        View::Number { unit: "units" },
+    ),
+    row(
+        &POW_ACCOUNT_LIFE_SECS.setting,
+        Place::ProofOfWork,
+        "Account token life",
+        "How long an account's token lasts.",
+        &["lifetime"],
+        View::Number { unit: "seconds" },
+    ),
+    row(
+        &POW_ACCOUNT_BUDGET.setting,
+        Place::ProofOfWork,
+        "Account token budget",
+        "Units an account's token spends.",
+        &[],
+        View::Number { unit: "units" },
+    ),
+    row(
+        &POW_SIGNIN_LIFE_SECS.setting,
+        Place::ProofOfWork,
+        "Sign-in token life",
+        "How long a sign-in token lasts.",
+        &["lifetime"],
+        View::Number { unit: "seconds" },
+    ),
+    row(
+        &POW_SIGNIN_ATTEMPTS.setting,
+        Place::ProofOfWork,
+        "Sign-in attempts",
+        "Attempts one sign-in token pays for.",
+        &[],
+        View::Number { unit: "attempts" },
+    ),
+    row(
+        &POW_CLASSES.setting,
+        Place::ProofOfWork,
+        "Action classes",
+        "Who pays for each kind of request, and how much.",
+        &["cost"],
+        View::Text { placeholder: None },
+    ),
+    row(
+        &POW_EXEMPT_RANGES.setting,
+        Place::ProofOfWork,
+        "Trusted networks",
+        "Addresses and ranges that never solve.",
+        &["exempt", "cidr"],
+        View::Text {
+            placeholder: Some("10.0.0.0/8, 192.0.2.10"),
+        },
+    ),
+    row(
+        &POW_EXEMPT_ACCOUNT_DAYS.setting,
+        Place::ProofOfWork,
+        "Accounts older than",
+        "Accounts older than this never solve. 0: every account solves.",
+        &["exempt"],
+        View::Number { unit: "days" },
+    ),
+    row(
+        &POW_EXEMPT_SSO.setting,
+        Place::ProofOfWork,
+        "Accounts from single sign-on",
+        "Accounts from your sign-in provider never solve.",
+        &["exempt", "sso"],
+        View::Switch { off: None },
+    ),
+    row(
+        &POW_SUSPECT_RANGES.setting,
+        Place::ProofOfWork,
+        "Suspect networks",
+        "Addresses and ranges that get harder puzzles.",
+        &["cidr"],
+        View::Text {
+            placeholder: Some("198.51.100.0/24"),
+        },
+    ),
+    row(
+        &POW_PAGE_DAYS.setting,
+        Place::ProofOfWork,
+        "Page check lasts",
+        "Days before a browser solves the page check again.",
+        &[],
+        View::Number { unit: "days" },
+    ),
+    row(
+        &POW_PAGE_BIND_ADDRESS.setting,
+        Place::ProofOfWork,
+        "Tie the page check to the address",
+        "A changed network address solves the page check again.",
+        &[],
+        View::Switch { off: None },
+    ),
 ];
 
 fn js(text: &str) -> String {
@@ -811,6 +998,11 @@ pub fn rows_ts() -> String {
         .filter(|r| matches!(r.place, Place::Branding))
         .map(|r| format!("  {},\n", row_ts(r)))
         .collect();
+    let pow: Vec<String> = ROWS
+        .iter()
+        .filter(|r| matches!(r.place, Place::ProofOfWork))
+        .map(|r| format!("  {},\n", row_ts(r)))
+        .collect();
     let kinds: Vec<String> = crate::ALL
         .iter()
         .filter_map(|s| {
@@ -848,16 +1040,19 @@ pub fn rows_ts() -> String {
         "// Written by `UPDATE_FIXTURES=1 cargo test -p rchat-settings` from crates/settings: the site\n\
          // admin page's rows and the number settings' defaults.\n\n\
          import type {{ BrandRow }} from '../admin_brand'\n\
+         import type {{ PowRow }} from '../admin_pow'\n\
          import type {{ AdminRow }} from '../admin_rows'\n\n\
          export const ADMIN_GROUPS = [{}] as const\n\n\
          export const ADMIN_ROWS: AdminRow[] = [\n{}]\n\n\
          export const BRAND_ROWS: BrandRow[] = [\n{}]\n\n\
+         export const POW_ROWS: PowRow[] = [\n{}]\n\n\
          export const SETTING_DEFAULTS = {{\n{}}} as const\n\n\
          // How each control's value is written, by key.\n\
          export const CONTROL_KINDS: Record<string, string> = {{\n{}}}\n",
         groups.join(", "),
         features.concat(),
         branding.concat(),
+        pow.concat(),
         defaults.concat(),
         kinds.concat()
     )

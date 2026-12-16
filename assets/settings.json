@@ -1251,6 +1251,44 @@
       "text_only": false
     },
     {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Safety",
+      "key": "pow",
+      "keywords": ["pow", "puzzle", "trust", "bots", "abuse"],
+      "label": "Proof of work",
+      "line": "Clients solve a short puzzle to get a token the API needs.",
+      "off": "No request needs a token.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_POW",
+      "subject": {
+        "one": "Proof of work"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Safety",
+      "key": "pow_pages",
+      "keywords": ["pow", "puzzle", "crawlers", "interstitial"],
+      "label": "Page check",
+      "line": "Browsers solve the puzzle before the site's pages load.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "pow",
+      "server": "no",
+      "site": "FEATURE_POW_PAGES",
+      "subject": {
+        "one": "The page check"
+      },
+      "text_only": false
+    },
+    {
       "before": true,
       "channel": "no",
       "dms": false,
@@ -2915,6 +2953,254 @@
       },
       {
         "note": "# The general rate limit and password budgets count per client address. Behind a proxy, set TRUSTED_PROXIES."
+      }
+    ],
+    [
+      {
+        "note": "# Proof of work"
+      },
+      {
+        "note": "# Admin page: proof of work, on or off. On: apps solve a short puzzle to get a token the API needs. Apps that can't solve are told to update."
+      },
+      {
+        "env": "FEATURE_POW",
+        "name": "FEATURE_POW",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Admin page: who solves, both, guests, accounts or none. none with POW_SIGNIN off lets apps that can't solve keep working."
+      },
+      {
+        "env": "POW_WHO",
+        "name": "POW_WHO",
+        "set": false,
+        "value": "both"
+      },
+      {
+        "note": "# Admin page: a puzzle before sign-in, sign-up and recovery, on or off."
+      },
+      {
+        "env": "POW_SIGNIN",
+        "name": "POW_SIGNIN",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: the page check, on or off. On: browsers solve the puzzle before the site's pages load."
+      },
+      {
+        "env": "FEATURE_POW_PAGES",
+        "name": "FEATURE_POW_PAGES",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Admin page: changes to the action classes, as JSON of up to 2000 characters laid over the defaults, for example '{\"search\":{\"cost\":8}}'. Classes: read, write, create, search, upload, media, realtime, signin, bulk. Each takes guests and accounts (true or false) and cost (0 to 10000)."
+      },
+      {
+        "env": "POW_CLASSES",
+        "name": "POW_CLASSES",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: tries an account's puzzle takes on average, 1024 to 1099511627776 and at most POW_WORK_MAX."
+      },
+      {
+        "env": "POW_WORK",
+        "name": "POW_WORK",
+        "set": false,
+        "value": "1048576"
+      },
+      {
+        "note": "# Admin page: tries a sign-in puzzle takes on average, 1024 to 1099511627776 and at most POW_WORK_MAX."
+      },
+      {
+        "env": "POW_WORK_SIGNIN",
+        "name": "POW_WORK_SIGNIN",
+        "set": false,
+        "value": "4194304"
+      },
+      {
+        "note": "# Admin page: the most tries any puzzle asks for, 4096 to 1099511627776 and at most POW_MAX_WORK_CEILING. Past it, the caller is told to wait."
+      },
+      {
+        "env": "POW_WORK_MAX",
+        "name": "POW_WORK_MAX",
+        "set": false,
+        "value": "33554432"
+      },
+      {
+        "note": "# Admin page: parts of one puzzle, 1 to 64."
+      },
+      {
+        "env": "POW_K",
+        "name": "POW_K",
+        "set": false,
+        "value": "16"
+      },
+      {
+        "note": "# Admin page: seconds a token of someone without an account lasts, 300 to 86400."
+      },
+      {
+        "env": "POW_GUEST_LIFE_SECS",
+        "name": "POW_GUEST_LIFE_SECS",
+        "set": false,
+        "value": "3600"
+      },
+      {
+        "note": "# Admin page: units a token of someone without an account spends, 10 to 1000000."
+      },
+      {
+        "env": "POW_GUEST_BUDGET",
+        "name": "POW_GUEST_BUDGET",
+        "set": false,
+        "value": "3000"
+      },
+      {
+        "note": "# Admin page: seconds an account's token lasts, 300 to 604800."
+      },
+      {
+        "env": "POW_ACCOUNT_LIFE_SECS",
+        "name": "POW_ACCOUNT_LIFE_SECS",
+        "set": false,
+        "value": "43200"
+      },
+      {
+        "note": "# Admin page: units an account's token spends, 10 to 10000000."
+      },
+      {
+        "env": "POW_ACCOUNT_BUDGET",
+        "name": "POW_ACCOUNT_BUDGET",
+        "set": false,
+        "value": "30000"
+      },
+      {
+        "note": "# Admin page: seconds a sign-in token lasts, 60 to 3600."
+      },
+      {
+        "env": "POW_SIGNIN_LIFE_SECS",
+        "name": "POW_SIGNIN_LIFE_SECS",
+        "set": false,
+        "value": "900"
+      },
+      {
+        "note": "# Admin page: sign-in attempts one sign-in token pays for, 1 to 1000."
+      },
+      {
+        "env": "POW_SIGNIN_ATTEMPTS",
+        "name": "POW_SIGNIN_ATTEMPTS",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# Admin page: up to 256 addresses or CIDR ranges that never solve, comma separated, in up to 12000 characters. Example: 10.0.0.0/8,192.0.2.10"
+      },
+      {
+        "env": "POW_EXEMPT_RANGES",
+        "name": "POW_EXEMPT_RANGES",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: up to 4096 addresses or CIDR ranges that get harder puzzles, comma separated, in up to 200000 characters. Example: 198.51.100.0/24"
+      },
+      {
+        "env": "POW_SUSPECT_RANGES",
+        "name": "POW_SUSPECT_RANGES",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: accounts older than this many days never solve, 0 to 3650. 0 means every account solves."
+      },
+      {
+        "env": "POW_EXEMPT_ACCOUNT_DAYS",
+        "name": "POW_EXEMPT_ACCOUNT_DAYS",
+        "set": false,
+        "value": "0"
+      },
+      {
+        "note": "# Admin page: accounts from single sign-on never solve, on or off."
+      },
+      {
+        "env": "POW_EXEMPT_SSO",
+        "name": "POW_EXEMPT_SSO",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Admin page: days a passed page check lasts, 1 to 30."
+      },
+      {
+        "env": "POW_PAGE_DAYS",
+        "name": "POW_PAGE_DAYS",
+        "set": false,
+        "value": "7"
+      },
+      {
+        "note": "# Admin page: tie a passed page check to the network address, on or off. On: a changed address solves again."
+      },
+      {
+        "env": "POW_PAGE_BIND_ADDRESS",
+        "name": "POW_PAGE_BIND_ADDRESS",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# The highest POW_WORK_MAX the admin page may set, 4096 to 1099511627776."
+      },
+      {
+        "env": "POW_MAX_WORK_CEILING",
+        "name": "POW_MAX_WORK_CEILING",
+        "set": false,
+        "value": "1073741824"
+      },
+      {
+        "note": "# Tries per second of one slow phone thread, 10000 to 100000000. It sets how long a puzzle may take."
+      },
+      {
+        "env": "POW_SLOW_RATE",
+        "name": "POW_SLOW_RATE",
+        "set": false,
+        "value": "500000"
+      },
+      {
+        "note": "# Days before the key that signs tokens is replaced, 1 to 90."
+      },
+      {
+        "env": "POW_KEY_DAYS",
+        "name": "POW_KEY_DAYS",
+        "set": false,
+        "value": "7"
+      },
+      {
+        "note": "# API requests in flight on one copy that count as high load and raise new puzzles, 16 to 1000000."
+      },
+      {
+        "env": "POW_LOAD_HIGH",
+        "name": "POW_LOAD_HIGH",
+        "set": false,
+        "value": "512"
+      },
+      {
+        "note": "# Tokens one copy meters at once, 1000 to 10000000."
+      },
+      {
+        "env": "POW_METER_MAX_TOKENS",
+        "name": "POW_METER_MAX_TOKENS",
+        "set": false,
+        "value": "200000"
+      },
+      {
+        "note": "# Requests from this computer with no proxy header never solve, on or off. The desktop app sets it for its own server."
+      },
+      {
+        "env": "POW_EXEMPT_LOOPBACK",
+        "name": "POW_EXEMPT_LOOPBACK",
+        "set": false,
+        "value": "off"
       }
     ],
     [
@@ -6160,6 +6446,254 @@
       "kind": "number",
       "max": 100000,
       "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "FEATURE_POW",
+      "key": "pow",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "both",
+      "env": "POW_WHO",
+      "key": "pow_who",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "words": ["both", "guests", "accounts", "none"]
+    },
+    {
+      "default": "on",
+      "env": "POW_SIGNIN",
+      "key": "pow_signin",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "FEATURE_POW_PAGES",
+      "key": "pow_pages",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "",
+      "env": "POW_CLASSES",
+      "key": "pow_classes",
+      "kind": "text",
+      "lines": false,
+      "max": 2000,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 1048576,
+      "env": "POW_WORK",
+      "key": "pow_work_general",
+      "kind": "number",
+      "max": 1099511627776,
+      "min": 1024,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 4194304,
+      "env": "POW_WORK_SIGNIN",
+      "key": "pow_work_signin",
+      "kind": "number",
+      "max": 1099511627776,
+      "min": 1024,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 33554432,
+      "env": "POW_WORK_MAX",
+      "key": "pow_work_max",
+      "kind": "number",
+      "max": 1099511627776,
+      "min": 4096,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 16,
+      "env": "POW_K",
+      "key": "pow_k",
+      "kind": "number",
+      "max": 64,
+      "min": 1,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 3600,
+      "env": "POW_GUEST_LIFE_SECS",
+      "key": "pow_guest_life_secs",
+      "kind": "number",
+      "max": 86400,
+      "min": 300,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 3000,
+      "env": "POW_GUEST_BUDGET",
+      "key": "pow_guest_budget",
+      "kind": "number",
+      "max": 1000000,
+      "min": 10,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 43200,
+      "env": "POW_ACCOUNT_LIFE_SECS",
+      "key": "pow_account_life_secs",
+      "kind": "number",
+      "max": 604800,
+      "min": 300,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 30000,
+      "env": "POW_ACCOUNT_BUDGET",
+      "key": "pow_account_budget",
+      "kind": "number",
+      "max": 10000000,
+      "min": 10,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 900,
+      "env": "POW_SIGNIN_LIFE_SECS",
+      "key": "pow_signin_life_secs",
+      "kind": "number",
+      "max": 3600,
+      "min": 60,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 10,
+      "env": "POW_SIGNIN_ATTEMPTS",
+      "key": "pow_signin_attempts",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": "",
+      "env": "POW_EXEMPT_RANGES",
+      "key": "pow_exempt_ranges",
+      "kind": "text",
+      "lines": false,
+      "max": 12000,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": "",
+      "env": "POW_SUSPECT_RANGES",
+      "key": "pow_suspect_ranges",
+      "kind": "text",
+      "lines": false,
+      "max": 200000,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 0,
+      "env": "POW_EXEMPT_ACCOUNT_DAYS",
+      "key": "pow_exempt_account_days",
+      "kind": "number",
+      "max": 3650,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "POW_EXEMPT_SSO",
+      "key": "pow_exempt_sso",
+      "kind": "switch",
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 7,
+      "env": "POW_PAGE_DAYS",
+      "key": "pow_page_days",
+      "kind": "number",
+      "max": 30,
+      "min": 1,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "POW_PAGE_BIND_ADDRESS",
+      "key": "pow_page_bind_address",
+      "kind": "switch",
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 1073741824,
+      "env": "POW_MAX_WORK_CEILING",
+      "kind": "number",
+      "max": 1099511627776,
+      "min": 4096,
+      "scope": "start"
+    },
+    {
+      "default": 500000,
+      "env": "POW_SLOW_RATE",
+      "kind": "number",
+      "max": 100000000,
+      "min": 10000,
+      "scope": "start"
+    },
+    {
+      "default": 7,
+      "env": "POW_KEY_DAYS",
+      "kind": "number",
+      "max": 90,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 512,
+      "env": "POW_LOAD_HIGH",
+      "kind": "number",
+      "max": 1000000,
+      "min": 16,
+      "scope": "start"
+    },
+    {
+      "default": 200000,
+      "env": "POW_METER_MAX_TOKENS",
+      "kind": "number",
+      "max": 10000000,
+      "min": 1000,
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "POW_EXEMPT_LOOPBACK",
+      "kind": "switch",
       "scope": "start"
     },
     {

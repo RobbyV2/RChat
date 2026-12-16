@@ -51,6 +51,25 @@ impl ServerJoining {
 }
 
 crate::stored::text_enum! {
+    /// Who needs a proof-of-work trust token for the API: `both` (accounts and people without
+    /// one), `guests`, `accounts` or `none`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum PowWho {
+        #[default]
+        Both = "both",
+        Guests = "guests",
+        Accounts = "accounts",
+        None = "none",
+    }
+}
+
+impl PowWho {
+    pub const KEY: &str = rchat_settings::items::POW_WHO.key();
+    pub const ENV: &str = rchat_settings::items::POW_WHO.env();
+}
+
+crate::stored::text_enum! {
     /// Who may start a direct conversation with `POST /api/v1/dms`: `everyone`, `friends` (only
     /// with a friend) or `nobody`. Conversations that exist keep working, and so does the self DM.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

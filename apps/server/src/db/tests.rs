@@ -5932,6 +5932,111 @@ async fn server_creation_controls_are_added_to_an_old_database() {
 }
 
 #[tokio::test]
+async fn the_proof_of_work_controls_are_added_to_an_old_database() {
+    controls_reach_an_old_database(
+        "pow_controls",
+        &crate::api::trust::settings::KEYS,
+        &[
+            "0", "both", "1", "0", "", "1048576", "4194304", "33554432", "16", "3600", "3000",
+            "43200", "30000", "900", "10", "", "", "0", "0", "7", "0",
+        ],
+        &[
+            ("FEATURE_POW", "on", "1"),
+            ("POW_WHO", "Guests", "guests"),
+            ("POW_SIGNIN", "off", "0"),
+            ("FEATURE_POW_PAGES", "on", "1"),
+            (
+                "POW_CLASSES",
+                r#"{"search":{"cost":8}}"#,
+                r#"{"search":{"cost":8}}"#,
+            ),
+            ("POW_WORK", "2048", "2048"),
+            ("POW_WORK_SIGNIN", "4096", "4096"),
+            ("POW_WORK_MAX", " 8192 ", "8192"),
+            ("POW_K", "8", "8"),
+            ("POW_GUEST_LIFE_SECS", "600", "600"),
+            ("POW_GUEST_BUDGET", "500", "500"),
+            ("POW_ACCOUNT_LIFE_SECS", "7200", "7200"),
+            ("POW_ACCOUNT_BUDGET", "9000", "9000"),
+            ("POW_SIGNIN_LIFE_SECS", "120", "120"),
+            ("POW_SIGNIN_ATTEMPTS", "3", "3"),
+            (
+                "POW_EXEMPT_RANGES",
+                "10.0.0.0/8, 192.0.2.10",
+                "10.0.0.0/8,192.0.2.10",
+            ),
+            ("POW_SUSPECT_RANGES", "198.51.100.0/24", "198.51.100.0/24"),
+            ("POW_EXEMPT_ACCOUNT_DAYS", "30", "30"),
+            ("POW_EXEMPT_SSO", "on", "1"),
+            ("POW_PAGE_DAYS", "30", "30"),
+            ("POW_PAGE_BIND_ADDRESS", "on", "1"),
+        ],
+    )
+    .await;
+}
+
+/// Every `settings` row but those of `keys` and the env records, and the row count of each
+/// table that holds what people made.
+async fn outside_controls(db: &Db, keys: &[&str]) -> (Vec<(String, String)>, Vec<i64>) {
+    let rows: Vec<(String, String)> = sqlx::query("SELECT key, value FROM settings ORDER BY key")
+        .fetch_all(db)
+        .await
+        .expect("settings")
+        .iter()
+        .map(|r| (r.try_get(0).expect("key"), r.try_get(1).expect("value")))
+        .filter(|(key, _): &(String, String)| !keys.contains(&key.as_str()))
+        .filter(|(key, _)| !key.starts_with("env"))
+        .collect();
+    let mut counts = Vec::new();
+    for table in ["users", "servers", "channels", "messages", "members"] {
+        counts.push(count(db, &format!("SELECT COUNT(*) FROM {table}")).await);
+    }
+    (rows, counts)
+}
+
+#[tokio::test]
+async fn an_upgrade_seeds_the_proof_of_work_rows_once_and_changes_nothing_else() {
+    use crate::api::trust::settings::KEYS;
+    on_each_database("pow_seed", |url| async move {
+        before_controls(&url, &KEYS).await;
+        let db = open(Some(&url)).await.expect("old");
+        let before = outside_controls(&db, &KEYS).await;
+        assert!(
+            before
+                .0
+                .iter()
+                .any(|(key, value)| key == "schema_version"
+                    && *value == SCHEMA_VERSION.to_string())
+        );
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_with(Some(&url), &env_opts(&[])).await.expect("start");
+            assert_eq!(outside_controls(&db, &KEYS).await, before, "start {round}");
+            for key in KEYS {
+                let default = crate::api::controls::Control::find(key)
+                    .expect("control")
+                    .default;
+                assert_eq!(
+                    stored(&db, key).await.as_deref(),
+                    Some(default),
+                    "{key} after start {round}"
+                );
+            }
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM settings WHERE key LIKE 'pow%'").await,
+                21
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM settings WHERE key LIKE 'trust%'").await,
+                0
+            );
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn server_joining_controls_are_added_to_an_old_database() {
     controls_reach_an_old_database(
         "joining_controls",
