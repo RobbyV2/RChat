@@ -72,7 +72,7 @@ Every instance serves the docs at http://localhost:3000/docs/ (`/docs`), built b
 - From source: `just src prod` builds and serves RChat on http://localhost:3000 (`SERVER_PORT`). For an opt-in PGO-optimized server binary, run `just src build-api-pgo` (`scripts/pgo-server.sh`).
 - Docker: `docker run -p 3000:3000 -v rchat-data:/data ghcr.io/robbyv2/rchat:latest` serves RChat on http://localhost:3000 (`weekly` for the newest weekly build).
 - Multi-replica with nginx, Postgres and Valkey: `docker compose -f deploy/compose.scale.yml up -d` serves RChat on http://localhost:8080; see the top of `deploy/compose.scale.yml` for required variables.
-- Kubernetes: fill in `deploy/k8s/secrets.env` (from `secrets.env.example`), the `REPLACE` values in `deploy/k8s/config.yaml` and the host in `deploy/k8s/ingress.yaml`, then run `kubectl apply -k deploy/k8s`.
+- Kubernetes: use the [Helm chart](deploy/helm/rchat/README.md), or with Kustomize fill in `deploy/k8s/secrets.env` (from `secrets.env.example`), the `REPLACE` values in `deploy/k8s/config.yaml` and the host in `deploy/k8s/ingress.yaml`, then run `kubectl apply -k deploy/k8s`.
 
 Put a reverse proxy in front of `SERVER_PORT` on the HTTPS address set in `PUBLIC_URL`, forwarding every path and WebSocket upgrades for `/api/ws` and `/peerjs`.
 

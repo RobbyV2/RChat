@@ -1306,7 +1306,7 @@ pub(crate) async fn save_within(
     let id = fresh_id(&state.db).await?;
     let uploaded_at = state.clock.unix();
     let placeholder = placeholder_of(data).await;
-    let in_db = match (&state.s3, sealed) {
+    let in_db = match (&state.bucket(), sealed) {
         (Some(bucket), Some(key)) => {
             bucket
                 .put_object_with_content_type(
@@ -1339,7 +1339,7 @@ pub(crate) async fn save_within(
         placeholder: placeholder.as_ref(),
     };
     if let Err(e) = store_within(&state.db, &file, charge, budget).await {
-        s3_delete(state.s3.as_deref(), &id).await;
+        s3_delete(state.bucket().as_deref(), &id).await;
         return Err(e);
     }
     Ok((id, uploaded_at))
@@ -1419,7 +1419,7 @@ pub(crate) async fn delete_media(
             }
             tx.commit().await?;
             if !shared {
-                s3_delete(state.s3.as_deref(), &media_id).await;
+                s3_delete(state.bucket().as_deref(), &media_id).await;
             }
         }
     }
@@ -1924,7 +1924,7 @@ pub(crate) async fn download_media(
         .and_then(|v| v.to_str().ok())
         .filter(|_| if_range_ok(&headers, &etag));
     let stored = u64::try_from(size).unwrap_or_default();
-    let (body, wanted, total) = match (key, inline != 0, chunks > 0, &state.s3) {
+    let (body, wanted, total) = match (key, inline != 0, chunks > 0, &state.bucket()) {
         (Some(key), _, true, _) => {
             let wanted = wanted_range(asked, stored);
             let body = match wanted {
@@ -2179,7 +2179,7 @@ pub(crate) async fn sweep(db: &Db, s3: Option<&Bucket>) -> sqlx::Result<Vec<WsEv
 }
 
 pub async fn sweep_expired(state: &AppState) {
-    let events = match sweep(&state.db, state.s3.as_deref()).await {
+    let events = match sweep(&state.db, state.bucket().as_deref()).await {
         Ok(events) => events,
         Err(e) => {
             tracing::warn!("media sweep failed: {e}");
@@ -3869,7 +3869,7 @@ mod tests {
             .await
             .expect("read media");
         assert!(blobs.is_empty());
-        db.close().await;
+        crate::db::close(&db).await;
     }
 
     async fn general(db: &crate::db::Db) -> i64 {
@@ -4464,7 +4464,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_and_head_answer_ranges_through_the_router() {
-        use crate::config::{AppConfig, Roles};
+        use crate::config::AppConfig;
         use crate::server::client_ip::ProxyTrust;
         use crate::server::route_builder::{api_router, resolve_versions};
         let (state, path) = temp_state("media_ranges_router").await;
@@ -4489,14 +4489,8 @@ mod tests {
             .execute(&state.db)
             .await
             .expect("attach");
-        let config = AppConfig {
-            roles: Roles {
-                web: false,
-                ..Roles::ALL
-            },
-            proxy_trust: ProxyTrust::Any,
-            ..AppConfig::defaults()
-        };
+        let mut config = AppConfig::without_frontend();
+        config.proxy_trust = ProxyTrust::Any;
         let app = resolve_versions(api_router(&config, state.clone()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await

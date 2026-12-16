@@ -369,9 +369,14 @@ impl Seat<'_> {
 }
 
 pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut slot: AddrSlot) {
-    let Ok(Some(Ok(Frame::Text(first)))) =
-        tokio::time::timeout(state.hub.auth_wait(), socket.recv()).await
-    else {
+    let auth = tokio::select! {
+        _ = super::drain::Drain::stopping(&state.hub) => {
+            let _ = socket.send(super::protocol::close_frame(super::drain::RESTART)).await;
+            return;
+        }
+        auth = tokio::time::timeout(state.hub.auth_wait(), socket.recv()) => auth,
+    };
+    let Ok(Some(Ok(Frame::Text(first)))) = auth else {
         return;
     };
     let Ok(hello) = serde_json::from_str::<Hello>(&first) else {
@@ -414,6 +419,7 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
     let server = initial.widget.server;
     let channel = initial.channel.id();
     let conn = state.hub.next_conn();
+    let mut drain = super::drain::Drain::subscribe(&state.hub);
     let mut access = Access::new(user.map(|u| u.username), false, HashSet::new());
     access.subs.insert(server.clone());
     if let Some(grant) = &hello.grant {
@@ -461,6 +467,9 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
     {
         loop {
             tokio::select! {
+                frame = drain.next() => {
+                    if !super::drain::send(&mut socket, frame).await { break; }
+                }
                 frame = socket.recv() => {
                     heard = Instant::now();
                     match frame {
@@ -571,6 +580,7 @@ async fn watch(
     let room = shown.room.room().to_string();
     let channel = shown.frame.ch.clone();
     let conn = state.hub.next_conn();
+    let mut drain = super::drain::Drain::subscribe(&state.hub);
     let name = guest
         .as_ref()
         .map(|(name, _)| name.clone())
@@ -598,6 +608,9 @@ async fn watch(
     {
         loop {
             tokio::select! {
+                frame = drain.next() => {
+                    if !super::drain::send(&mut socket, frame).await { break; }
+                }
                 frame = socket.recv() => {
                     heard = Instant::now();
                     match frame {

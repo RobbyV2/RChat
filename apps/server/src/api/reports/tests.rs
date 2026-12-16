@@ -1650,13 +1650,7 @@ async fn hidden_references_are_404() {
 }
 
 async fn serve(state: AppState) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    let config = crate::config::AppConfig {
-        roles: crate::config::Roles {
-            web: false,
-            ..crate::config::Roles::ALL
-        },
-        ..crate::config::AppConfig::defaults()
-    };
+    let config = crate::config::AppConfig::without_frontend();
     let app = crate::server::build_router(None, None, &config, state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

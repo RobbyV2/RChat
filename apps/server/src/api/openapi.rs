@@ -113,7 +113,8 @@ impl Modify for AuditReason {
 struct Busy;
 
 /// Paths that never wait for the database, or answer for it themselves.
-const NEVER_BUSY: [&str; 5] = [
+const NEVER_BUSY: [&str; 6] = [
+    "/_rchat/metrics",
     "/api/v1/health",
     "/api/v1/ready",
     "/scim/v2/ServiceProviderConfig",
@@ -170,6 +171,17 @@ impl Modify for Busy {
 
 impl Modify for Bearer {
     fn modify(&self, doc: &mut utoipa::openapi::OpenApi) {
+        doc.components
+            .get_or_insert_with(Default::default)
+            .add_security_scheme(
+                "metrics",
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .description(Some("Configured metrics scraper token"))
+                        .build(),
+                ),
+            );
         doc.components
             .get_or_insert_with(Default::default)
             .add_security_scheme(
@@ -612,6 +624,7 @@ impl Modify for Bearer {
         super::reports::export::export_reports,
         super::health::health,
         super::health::ready,
+        super::metrics::scrape,
         super::instance::instance,
         super::instance::well_known,
         super::instance::jwks,
@@ -714,6 +727,7 @@ impl Modify for Bearer {
         (name = "Realtime", description = "The WebSocket gateway for live events, presence, voice and calls, and the PeerJS signaling for peer-to-peer connections when the instance serves it itself."),
         (name = "Reports", description = "Reports to a server's moderators and to the instance: the forms people fill in, sending a report, and reading and handling reports."),
         (name = "Instance", description = "Instance discovery, public settings, identity assertions for federation, P2P identity bindings for account badges and ICE servers for peer-to-peer connections."),
+        (name = "Operations", description = "Private monitoring on the application listener."),
         (name = "Health", description = "Liveness and readiness probes for load balancers and orchestrators."),
     )
 )]
@@ -926,7 +940,8 @@ pub(crate) mod tests {
     const ADMIN_REASON: &str =
         "site-admin only; site admins must stay hidden, so the public document leaves these out";
 
-    const ROUTE_SOURCES: [(&str, &str); 7] = [
+    const ROUTE_SOURCES: [(&str, &str); 8] = [
+        ("", include_str!("metrics.rs")),
         ("", include_str!("brand.rs")),
         ("/scim", include_str!("scim.rs")),
         ("/api/v1", include_str!("mod.rs")),
@@ -1447,18 +1462,12 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn every_route_answers_on_both_prefixes() {
-        use crate::config::{AppConfig, Roles};
+        use crate::config::AppConfig;
         use crate::server::client_ip::ProxyTrust;
         use crate::server::route_builder::{api_router, resolve_versions};
         let (state, path) = crate::api::test_util::temp_state("both_prefixes").await;
-        let config = AppConfig {
-            roles: Roles {
-                web: false,
-                ..Roles::ALL
-            },
-            proxy_trust: ProxyTrust::Any,
-            ..AppConfig::defaults()
-        };
+        let mut config = AppConfig::without_frontend();
+        config.proxy_trust = ProxyTrust::Any;
         const UNROUTED: u16 = 418;
         let app = resolve_versions(
             api_router(&config, state.clone())

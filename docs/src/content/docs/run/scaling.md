@@ -30,7 +30,8 @@ Set the two compliance settings on one copy only, route `/api/v1/admin/e2ee/comp
 
 ## Shared state
 
-- `REDIS_URL` carries realtime events between copies, and makes message rates, friend requests, invite previews and joins count across them. Use a password and a private network: the server connects to Redis without TLS.
+- `REDIS_URL` carries realtime events between copies, and makes message rates, friend requests, invite previews and joins count across them. Use a password and a private network. Choose Redis or Valkey with cluster mode disabled. The bus needs multi-key reads. Use `rediss://` for TLS and `REDIS_CA_FILE` for a private CA.
+- With `RCHAT_REMOTE=true`, the bus requires TLS and each Postgres URL must specify at least `sslmode=require`. Choose `sslmode=verify-full` to check the certificate and host name. Set `DATABASE_CA_FILE` to trust a private CA on the primary and all replicas.
 - P2P signaling at `/peerjs` is per process. With several copies, set `PEERJS_BUILTIN=false` on all of them and send `/peerjs` to one separate PeerJS server (`deploy/peer`).
 - Move codes and the move relay (`/api/v1/move/slots`, `/api/v1/move/claims`, `/api/v1/move/relay`) are per process. With several copies, route these three paths to one copy.
 - Start every copy with identical settings, and upgrade all copies together.
@@ -38,8 +39,20 @@ Set the two compliance settings on one copy only, route `/api/v1/admin/e2ee/comp
 
 ## Postgres
 
-Every copy has a separate pool (`DATABASE_MAX_CONNECTIONS`, two per core from 8 to 32 by default). Keep Postgres `max_connections` above the sum of the pools plus room for maintenance. Site administration → Config shows this copy's pools and index builds.
+Every copy has a separate pool (`DATABASE_MAX_CONNECTIONS`, two per core from 8 to 32 by default). Keep Postgres `max_connections` above the sum of the pools plus room for maintenance. The jobs role builds indexes on large tables in the background, on one connection from its pool. Allow at least two connections if the copy handles other requests during a build. Site administration → Config shows this copy's pools and index builds.
 
 `DATABASE_REPLICA_URLS` lists streaming replicas (up to 16) for the copies that serve searches and older pages. Give each replica a replication slot and at least the primary's `max_connections`, and drop the slot when retiring the replica. `DATABASE_REPLICA_MAX_LAG_MS` (2000) is the largest replay delay at which a copy still reads from a replica.
 
 Large installations keep uploads in S3 (see [Database and file storage](/docs/run/storage/)).
+
+## Restart and recovery
+
+During shutdown, readiness returns 503. The server spreads WebSocket reconnects over
+`WS_DRAIN_SECS` (20 seconds by default). Allow extra time for HTTP requests and database cleanup.
+Use `server db migrate` to apply the schema before replacing copies. Keep a backup of the previous
+database. An older server can refuse to start on a newer schema.
+
+For SQLite, set `BACKUP_RECIPIENTS` to an age public key and `SQLITE_BACKUP_HOURS` to 1 through 168. The jobs process writes encrypted archives under `backups/` beside the database. It keeps
+the latest seven by default. Use `SQLITE_BACKUP_KEEP` to change the count. Back up the root keys
+separately and copy the archives off the machine. Run `server db verify FILE --identity KEYFILE`
+on a trusted machine to decrypt the archive and check its contents.

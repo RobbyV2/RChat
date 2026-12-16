@@ -866,16 +866,10 @@ async fn a_purge_of_held_p2p_data_is_noted_once_with_counts_only() {
 
 #[tokio::test]
 async fn the_confirmation_works_over_http_and_keeps_the_reason_header() {
-    use crate::config::{AppConfig, Roles};
+    use crate::config::AppConfig;
     for (state, temp) in each_db("staff_audit_http").await {
         let db = &state.db;
-        let config = AppConfig {
-            roles: Roles {
-                web: false,
-                ..Roles::ALL
-            },
-            ..AppConfig::defaults()
-        };
+        let config = AppConfig::without_frontend();
         let app = crate::server::build_router(None, None, &config, state.clone())
             .layer(crate::server::cors_layer());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

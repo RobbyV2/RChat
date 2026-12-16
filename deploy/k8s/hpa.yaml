@@ -26,6 +26,12 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: rchat-gateway
+  behavior:
+    scaleDown:
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
   minReplicas: 2
   maxReplicas: 10
   metrics:

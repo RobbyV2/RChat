@@ -100,6 +100,9 @@ use crate::state::AppState;
 /// and the peer id of both tabs), `p2p_hosted` (tells a `p2p_hosting` sender which of its files are still live
 /// attachments, and the key it checks download tokens with), `p2p_peer`, `error` (`{message}`, plus the `reason` object of REST errors when the error has one) and `resync` (fetch state again after missed events). Frames
 /// are at most 64 KiB. The token goes in the `auth` frame, not in the bearer security scheme.
+/// A stopping process sends a local control frame {type: "reconnect", after_ms}. The
+/// client may keep receiving events until its assigned delay, then open a new connection.
+/// Remaining connections close with 1012 at the deadline.
 /// General rate-limit bucket for the upgrade request.
 #[utoipa::path(get, path = "/api/v1/ws", tag = "Realtime", responses((status = 101, description = "WebSocket upgrade"), (status = 429, description = "Too many requests in the general bucket, or too many open connections from this address", content((crate::api::ApiErrorBody = "application/json"), (String = "text/plain"))), (status = 503, description = "`Realtime is busy, try again in a moment` (JSON, reason `capacity`, control `ws_sockets_max`, `Retry-After: 5`): this copy holds `WS_SOCKETS_MAX` connections. Or `Realtime bus not ready` (plain text)", content((crate::api::ApiErrorBody = "application/json"), (String = "text/plain")))), security(()))]
 pub async fn handler(
@@ -119,6 +122,14 @@ pub async fn handler(
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
     let slot = match state.hub.addr_slot(addr) {
         Ok(slot) => slot,
+        Err(SlotRefused::Draining) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                [("retry-after", "5")],
+                REALTIME_BUSY,
+            )
+                .into_response();
+        }
         Err(SlotRefused::Instance) => {
             if COPY_FULL.admit(Instant::now()) {
                 warn!("refused a realtime connection: this copy holds WS_SOCKETS_MAX connections");
@@ -275,17 +286,24 @@ async fn handle_voice(
 }
 
 async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
+    let mut drain = super::drain::Drain::subscribe(&state.hub);
     let conn = state.hub.next_conn();
-    let (token, caps) =
-        match tokio::time::timeout(state.hub.auth_wait(), first_frame(&mut socket)).await {
-            Ok(Some(first)) => first,
-            Ok(None) => return,
-            Err(_) => {
-                debug!("closed a realtime connection that sent no auth frame in time");
-                let _ = socket.send(close_frame(CLOSE_NO_AUTH)).await;
-                return;
-            }
-        };
+    let auth = tokio::select! {
+        _ = super::drain::Drain::stopping(&state.hub) => {
+            let _ = socket.send(close_frame(super::drain::RESTART)).await;
+            return;
+        }
+        auth = tokio::time::timeout(state.hub.auth_wait(), first_frame(&mut socket)) => auth,
+    };
+    let (token, caps) = match auth {
+        Ok(Some(first)) => first,
+        Ok(None) => return,
+        Err(_) => {
+            debug!("closed a realtime connection that sent no auth frame in time");
+            let _ = socket.send(close_frame(CLOSE_NO_AUTH)).await;
+            return;
+        }
+    };
     let mut inbox = state.hub.open(conn, &HashSet::from([Topic::All]));
     let _listening = Listening {
         hub: state.hub.clone(),
@@ -442,6 +460,16 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
             }
         }
         tokio::select! {
+            frame = drain.next() => {
+                let close = matches!(frame, Frame::Close(_));
+                if close {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), out.tx.send(frame)).await;
+                    break;
+                }
+                if matches!(out.push(frame), Sent::Closed) {
+                    break;
+                }
+            }
             _ = tokio::time::sleep(until_expiry.unwrap_or_default()), if until_expiry.is_some() => continue,
             got = inbox.rx.recv() => {
                 let Some(fanned) = got else {

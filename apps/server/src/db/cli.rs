@@ -6,10 +6,12 @@ use clap::Subcommand;
 
 use crate::config::AppConfig;
 use crate::crypt::ring::Ring;
-use crate::db::DbOptions;
+use crate::db::{Db, DbOptions};
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum DbCommand {
+    /// Apply database migrations without starting a server or changing site settings.
+    Migrate,
     /// Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone
     /// from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead.
     Compact,
@@ -48,6 +50,16 @@ pub enum DbCommand {
 
 pub async fn run(config: &AppConfig, command: DbCommand) -> anyhow::Result<String> {
     match command {
+        DbCommand::Migrate => {
+            with_db(config, Keys::Load, async |db| {
+                super::build_online(db, &config.limits).await?;
+                Ok(format!(
+                    "Database schema {} is ready.",
+                    super::SCHEMA_VERSION
+                ))
+            })
+            .await
+        }
         DbCommand::Compact => compact(config).await,
         DbCommand::Backup {
             path,
@@ -57,6 +69,36 @@ pub async fn run(config: &AppConfig, command: DbCommand) -> anyhow::Result<Strin
         DbCommand::Verify { path, identity } => verified(&path, identity.as_deref()),
         DbCommand::Restore { path, identity, to } => restored(config, &path, &identity, &to),
     }
+}
+
+/// Commands which inspect key status or reclaim free pages must also work when
+/// the decryption key is missing. Everything else opens the configured key ring.
+pub(crate) enum Keys {
+    Load,
+    Skip,
+}
+
+/// Command-line tools never apply the server's environment as a change to the stored
+/// controls. Always release per-database caches and the pool, including on command errors.
+pub(crate) async fn with_db<T>(
+    config: &AppConfig,
+    keys: Keys,
+    action: impl AsyncFnOnce(&Db) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let url = config.database_url();
+    let ring = match keys {
+        Keys::Load => Some(std::sync::Arc::new(Ring::load(&config.encryption, url)?)),
+        Keys::Skip => None,
+    };
+    let opts = DbOptions {
+        controls: None,
+        ring,
+        ..config.db_options()
+    };
+    let db = super::open_with(url, &opts).await?;
+    let result = action(&db).await;
+    super::close(&db).await;
+    result
 }
 
 fn read(path: &Path, what: &str) -> anyhow::Result<String> {
@@ -70,7 +112,7 @@ async fn backed_up(
     given: &[String],
     with_keys: bool,
 ) -> anyhow::Result<String> {
-    let Some(file) = crate::db::sqlite_file(config.database_url.as_deref()) else {
+    let Some(file) = crate::db::sqlite_file(config.database_url()) else {
         anyhow::bail!(
             "db backup works on a SQLite database file. On Postgres use pg_dump: what the database stores encrypted stays encrypted in its dump"
         );
@@ -82,7 +124,7 @@ async fn backed_up(
     let recipients = super::backup::recipients(&named)?;
     let keys = match with_keys {
         true => {
-            let ring = Ring::load(&config.encryption, config.database_url.as_deref())?;
+            let ring = Ring::load(&config.encryption, config.database_url())?;
             let why = match ring.kms_only() {
                 true => "--with-keys: the key service holds the root key, so no key can go inside",
                 false => "--with-keys: no root key is set here",
@@ -179,34 +221,134 @@ fn restored(config: &AppConfig, path: &Path, identity: &Path, to: &Path) -> anyh
 }
 
 async fn compact(config: &AppConfig) -> anyhow::Result<String> {
-    let Some(file) = crate::db::sqlite_file(config.database_url.as_deref()) else {
+    let Some(file) = crate::db::sqlite_file(config.database_url()) else {
         anyhow::bail!(
             "db compact works on SQLite. On Postgres run VACUUM FULL (or pg_repack) on the database instead"
         );
     };
     let size = |path: &std::path::Path| std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let before = size(&file);
-    let opts = DbOptions {
-        controls: None,
-        ..config.db_options()
-    };
-    let db = crate::db::open_with(config.database_url.as_deref(), &opts).await?;
-    let done = async {
-        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(&db)
-            .await?;
-        sqlx::query("VACUUM").execute(&db).await?;
-        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(&db)
-            .await
-    }
-    .await;
-    crate::db::close(&db).await;
-    done?;
+    with_db(config, Keys::Skip, async |db| {
+        for statement in [
+            "PRAGMA wal_checkpoint(TRUNCATE)",
+            "VACUUM",
+            "PRAGMA wal_checkpoint(TRUNCATE)",
+        ] {
+            sqlx::query(statement).execute(db).await?;
+        }
+        Ok(())
+    })
+    .await?;
     Ok(format!(
         "Compacted {}: {} bytes before, {} now.",
         file.display(),
         before,
         size(&file)
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs `body` on a fresh SQLite file and, when `TEST_POSTGRES_URL` is set, on a fresh
+    /// Postgres database.
+    async fn on_each_database(tag: &str, body: impl AsyncFn(AppConfig)) {
+        let config = |url: &str| {
+            AppConfig::from_map(&[
+                ("DATABASE_URL", url),
+                ("INSTANCE_NAME", "From the environment"),
+            ])
+            .unwrap()
+        };
+        let path = crate::db::temp_db_path(tag);
+        body(config(path.to_str().unwrap())).await;
+        if let Some(pg) = crate::api::test_util::pg_temp(tag).await {
+            body(config(&pg.url)).await;
+        }
+    }
+
+    async fn stored(config: &AppConfig) -> Option<i64> {
+        crate::db::stored_schema_version(config.database_url())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn repeating_migrate_preserves_site_configuration() {
+        on_each_database("migrate_command", async |config| {
+            assert_eq!(
+                run(&config, DbCommand::Migrate).await.unwrap(),
+                format!("Database schema {} is ready.", crate::db::SCHEMA_VERSION)
+            );
+            with_db(&config, Keys::Load, async |db| {
+                sqlx::query("INSERT INTO settings(key, value) VALUES('instance_name', 'From admin') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+                    .execute(db).await?;
+                Ok(())
+            }).await.unwrap();
+            run(&config, DbCommand::Migrate).await.unwrap();
+            assert_eq!(stored(&config).await, Some(crate::db::SCHEMA_VERSION));
+            with_db(&config, Keys::Load, async |db| {
+                let value: String =
+                    sqlx::query_scalar("SELECT value FROM settings WHERE key = 'instance_name'")
+                        .fetch_one(db)
+                        .await?;
+                assert_eq!(value, "From admin");
+                Ok(())
+            })
+            .await
+            .unwrap();
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn migrate_brings_an_older_schema_up_and_refuses_a_newer_one() {
+        on_each_database("migrate_versions", async |config| {
+            run(&config, DbCommand::Migrate).await.unwrap();
+            let mark = async |version: i64| {
+                with_db(&config, Keys::Load, async |db| {
+                    sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+                        .bind(version.to_string())
+                        .execute(db)
+                        .await?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            };
+            mark(crate::db::SCHEMA_VERSION - 1).await;
+            run(&config, DbCommand::Migrate).await.unwrap();
+            assert_eq!(stored(&config).await, Some(crate::db::SCHEMA_VERSION));
+            mark(crate::db::SCHEMA_VERSION + 1).await;
+            let refused = run(&config, DbCommand::Migrate).await.unwrap_err();
+            assert!(refused.to_string().contains("newer release"), "{refused}");
+            assert_eq!(stored(&config).await, Some(crate::db::SCHEMA_VERSION + 1));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn migrate_fails_when_the_database_cannot_be_opened() {
+        let config = AppConfig::from_map(&[(
+            "DATABASE_URL",
+            "postgres://nobody@127.0.0.1:1/absent?connect_timeout=1",
+        )])
+        .unwrap();
+        assert!(run(&config, DbCommand::Migrate).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_failed_command_releases_the_pool() {
+        let path = crate::db::temp_db_path("tool_close");
+        let config = AppConfig::from_map(&[("DATABASE_URL", path.to_str().unwrap())]).unwrap();
+        let mut held = None;
+        let result: anyhow::Result<()> = with_db(&config, Keys::Load, async |db| {
+            held = Some(db.clone());
+            anyhow::bail!("command failed")
+        })
+        .await;
+        assert!(result.is_err());
+        assert!(held.unwrap().is_closed());
+    }
 }

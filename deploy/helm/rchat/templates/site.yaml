@@ -1,0 +1,8 @@
+{{- $site := include "rchat.plan" . | fromJson -}}
+{{- $input := dict "root" . "site" $site -}}
+{{ include "rchat.settings" $input }}
+{{ include "rchat.stores" $input }}
+{{ include "rchat.workloads" $input }}
+{{ include "rchat.jobs" $input }}
+{{ include "rchat.network" $input }}
+{{ include "rchat.routes" $input }}

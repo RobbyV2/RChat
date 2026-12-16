@@ -29,10 +29,14 @@ fi
 
 export HOSTNAME="${FRONTEND_HOST:-127.0.0.1}"
 
-case "${DATABASE_URL:-}" in
+database=${DATABASE_URL:-}
+if [ -z "$database" ] && [ "${DATABASE_URL_FILE:-}" = /etc/rchat-database ]; then
+    database=/data/rchat.db
+fi
+case "$database" in
     postgres:* | postgresql:* | "") ;;
     *)
-        data=$(dirname "${DATABASE_URL#sqlite:}")
+        data=$(dirname "${database#sqlite:}")
         if [ -d "$data" ] && [ ! -w "$data" ]; then
             echo "$data is not writable by user $(id -u). Volumes made by images before 0.3.0 belong to root; fix once with: docker run --rm -u 0 -v <volume>:$data --entrypoint chown <image> -R 10001:10001 $data" >&2
             exit 1

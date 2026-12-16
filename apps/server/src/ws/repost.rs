@@ -17,11 +17,12 @@ use crate::state::AppState;
 
 /// Asks the connections on servers whose extra passwords expired in `(since, until]` to
 /// recheck their access, so guests let in through those passwords are cut even when idle.
-pub async fn announce_expired_passwords(
-    state: &AppState,
+pub(crate) async fn announce_expired_passwords(
+    job: crate::run::Jobs<'_>,
     since: i64,
     until: i64,
 ) -> sqlx::Result<()> {
+    let state = job.state();
     let db = &state.read();
     for name in servers_with_expired_passwords(db, since, until).await? {
         if let Some(server) = ws_server_lite(&crate::ws::LAYER, db, &name).await? {
@@ -31,8 +32,9 @@ pub async fn announce_expired_passwords(
     Ok(())
 }
 
-pub async fn sweep_and_log(state: &AppState, idle: i64) {
-    for end in state.hub.sweep_voice(idle).await {
+pub(crate) async fn sweep_and_log(job: crate::run::Jobs<'_>) {
+    let state = job.state();
+    for end in state.hub.sweep_voice(state.limits.voice_idle_secs).await {
         finalize_call_log(state, end, false).await;
     }
 }

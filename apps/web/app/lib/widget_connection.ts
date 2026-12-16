@@ -33,6 +33,7 @@ import { cleanServers } from './ice'
 import { refusalOf, statusOf } from './api_errors'
 import { slowModeRefusal, slowRefusalWait } from './slowmode'
 import { SLOWMODE_MAX } from './rules'
+import { Restart } from './ws_restart'
 import { versioned } from './settings'
 
 // The widget socket's own frames, besides the realtime events it passes on.
@@ -44,8 +45,7 @@ const WIDGET_FRAME = tagged('type', {
 
 type Event = WsEvent | Infer<typeof WIDGET_FRAME>
 
-const readEvent = (text: string): Parsed<Event> => {
-  const value = readJson(text)
+const readEvent = (value: unknown): Parsed<Event> => {
   const tag =
     typeof value === 'object' && value !== null ? (value as { type?: unknown }).type : null
   return typeof tag === 'string' && tag.startsWith('widget_')
@@ -81,6 +81,7 @@ const OPEN = 1
 export class WidgetConnection {
   private api = createApi(location.origin + '/api', 'omit')
   private socket: WebSocket | null = null
+  private readonly restart = new Restart()
   private ticket = ''
   private parent = parentOrigin()
   private readonly storageKey: string
@@ -358,6 +359,7 @@ export class WidgetConnection {
     url.searchParams.set('widget', this.id)
     const ws = this.api.socket(url.href)
     this.socket = ws
+    let restarting = false
     ws.onopen = () => {
       if (this.socket !== ws) return
       ws.send(
@@ -371,7 +373,21 @@ export class WidgetConnection {
     }
     ws.onmessage = e => {
       if (this.socket !== ws) return
-      const read = readEvent(e.data as string)
+      let raw: unknown
+      try {
+        raw = readJson(e.data as string)
+      } catch {
+        return
+      }
+      if (
+        this.restart.accept(raw, () => {
+          if (this.stopped || this.socket !== ws) return
+          restarting = true
+          ws.close()
+        })
+      )
+        return
+      const read = readEvent(raw)
       if (!read.ok) return
       const event = read.value
       switch (event.type) {
@@ -435,6 +451,7 @@ export class WidgetConnection {
     }
     ws.onclose = () => {
       if (this.socket !== ws) return
+      this.restart.clear()
       this.socket = null
       this.name = ''
       this.roomVoice.lost()
@@ -442,8 +459,8 @@ export class WidgetConnection {
         this.error ||= 'Voice disconnected.'
         this.release()
       }
-      // Recheck discovery and local viewing settings on disconnect. The timer retries the socket.
-      void this.refresh(false)
+      // A scheduled move can reconnect at once. The timer retries unexpected closes.
+      void this.refresh(restarting)
       this.changed()
     }
   }
@@ -553,6 +570,7 @@ export class WidgetConnection {
     return [mic, sound].filter((t): t is string => t !== null)
   }
   private closeSocket() {
+    this.restart.clear()
     const ws = this.socket
     this.socket = null
     this.name = ''

@@ -18,7 +18,7 @@ pub struct Health {
 /// Readiness result.
 #[derive(Serialize, ToSchema)]
 pub struct Readiness {
-    /// `db`, `bus` and `sockets` are all `true`.
+    /// The database, bus and socket checks passed and shutdown has not begun.
     pub ok: bool,
     /// The database answered a trivial query, or every connection of this copy is in use.
     pub db: bool,
@@ -27,6 +27,8 @@ pub struct Readiness {
     pub bus: bool,
     /// This copy takes new realtime connections: `false` while it holds `WS_SOCKETS_MAX`.
     pub sockets: bool,
+    /// This copy has started shutting down and refuses new WebSocket upgrades.
+    pub draining: bool,
 }
 
 /// Check that the process is up
@@ -49,7 +51,8 @@ pub(crate) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Re
     let db = db_ready(&state.db).await;
     let bus = state.hub.ready();
     let sockets = !state.hub.sockets_full();
-    let ok = db && bus && sockets;
+    let draining = state.hub.draining();
+    let ok = db && bus && sockets && !draining;
     let status = match ok {
         true => StatusCode::OK,
         false => StatusCode::SERVICE_UNAVAILABLE,
@@ -61,6 +64,7 @@ pub(crate) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Re
             db,
             bus,
             sockets,
+            draining,
         }),
     )
 }
@@ -99,6 +103,22 @@ mod tests {
         AnyPoolOptions::new()
             .max_connections(1)
             .acquire_timeout(wait)
+    }
+
+    #[tokio::test]
+    async fn draining_drops_readiness_even_when_the_bus_and_database_are_available() {
+        use crate::api::test_util::{done, temp_state};
+        use axum::extract::State;
+        use axum::http::StatusCode;
+
+        let (state, path) = temp_state("draining").await;
+        let (status, _) = super::ready(State(state.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        state.hub.begin_drain(Instant::now());
+        let (status, answer) = super::ready(State(state.clone())).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(answer.db && answer.bus && answer.sockets && answer.draining && !answer.ok);
+        done(state, path).await;
     }
 
     #[tokio::test]

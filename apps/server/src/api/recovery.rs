@@ -1897,15 +1897,9 @@ mod tests {
 
     #[tokio::test]
     async fn the_phrase_routes_work_over_http() {
-        use crate::config::{AppConfig, Roles};
+        use crate::config::AppConfig;
         let (state, path) = temp_state("phrase_http").await;
-        let config = AppConfig {
-            roles: Roles {
-                web: false,
-                ..Roles::ALL
-            },
-            ..AppConfig::defaults()
-        };
+        let config = AppConfig::without_frontend();
         let app = crate::server::build_router(None, None, &config, state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await

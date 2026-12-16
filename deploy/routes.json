@@ -1,0 +1,121 @@
+[
+  {
+    "path": "/_rchat",
+    "match": "Prefix",
+    "role": "deny"
+  },
+  {
+    "path": "/api/internal",
+    "match": "Prefix",
+    "role": "deny"
+  },
+  {
+    "path": "/api/ws",
+    "match": "Exact",
+    "role": "gateway",
+    "socket": true
+  },
+  {
+    "path": "/api/ws/g",
+    "match": "Prefix",
+    "role": "gateway",
+    "socket": true,
+    "group": true
+  },
+  {
+    "path": "/api/p2p/pipe",
+    "match": "Exact",
+    "role": "api",
+    "socket": true
+  },
+  {
+    "path": "/api/media",
+    "match": "Prefix",
+    "role": "media",
+    "exactZone": "strict"
+  },
+  {
+    "path": "/api/auth",
+    "match": "Prefix",
+    "role": "api",
+    "zone": "strict"
+  },
+  {
+    "path": "/api/me/password",
+    "match": "Exact",
+    "role": "api",
+    "zone": "strict"
+  },
+  {
+    "path": "/api/widgets/[a-f0-9]+/guest-access",
+    "match": "Regex",
+    "role": "api",
+    "zone": "strict"
+  },
+  {
+    "path": "/api/servers/[^/]+/guest_access",
+    "match": "Regex",
+    "role": "api",
+    "zone": "strict"
+  },
+  {
+    "path": "/api/servers/[^/]+/join",
+    "match": "Regex",
+    "role": "api",
+    "zone": "joins"
+  },
+  {
+    "path": "/api/invites",
+    "match": "Prefix",
+    "role": "api",
+    "zone": "invites"
+  },
+  {
+    "path": "/api/invite_codes",
+    "match": "Prefix",
+    "role": "api",
+    "zone": "invites"
+  },
+  {
+    "path": "/api/search",
+    "match": "Exact",
+    "role": "search"
+  },
+  {
+    "path": "/api/server_search",
+    "match": "Exact",
+    "role": "search"
+  },
+  {
+    "path": "/api",
+    "match": "Prefix",
+    "role": "api"
+  },
+  {
+    "path": "/.well-known/rchat",
+    "match": "Exact",
+    "role": "api"
+  },
+  {
+    "path": "/.well-known/jwks.json",
+    "match": "Exact",
+    "role": "api"
+  },
+  {
+    "path": "/peerjs",
+    "match": "Prefix",
+    "role": "peerjs",
+    "zone": "peerjs_req",
+    "socket": true
+  },
+  {
+    "path": "/scim",
+    "match": "Prefix",
+    "role": "api"
+  },
+  {
+    "path": "/",
+    "match": "Prefix",
+    "role": "web"
+  }
+]

@@ -1,0 +1,30 @@
+{{- $site := include "rchat.plan" . | fromJson -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-ready
+  labels:
+    rchat.app/readiness-test: {{ .Release.Name | quote }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  {{- include "rchat.pod" . | nindent 2 }}
+  restartPolicy: Never
+  containers:
+    - name: ready
+      image: {{ include "rchat.image" . | quote }}
+      securityContext: {{ include "rchat.restricted" . | nindent 8 }}
+      command: ["sh", "-ec"]
+      args:
+        - |
+          {{- range $u := $site.units }}
+          {{- $host := printf "%s-%s" $.Release.Name $u.name }}
+          {{- if eq $u.role "deny" }}
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://{{ $host }}:3000/_rchat/metrics)" = 404
+          {{- else if eq $u.role "peerjs" }}
+          curl -fsS --max-time 5 http://{{ $host }}:9001/peerjs -o /dev/null
+          {{- else }}
+          curl -fsS --max-time 5 {{ if $site.serveTLS }}-k https{{ else }}http{{ end }}://{{ $host }}:3000/api/v1/ready -o /dev/null
+          {{- end }}
+          {{- end }}

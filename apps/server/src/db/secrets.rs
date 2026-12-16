@@ -1,16 +1,7 @@
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
-
 use sha2::{Digest, Sha256};
 
-use super::pool::{Db, pool_key};
-use crate::crypt::ring::Ring;
+use super::pool::{Db, cache_pepper, cached_pepper};
 use crate::crypt::secrets::{PEPPER, secret_setting};
-
-pub(super) static PEPPERS: LazyLock<Mutex<HashMap<String, Vec<u8>>>> =
-    LazyLock::new(Default::default);
-pub(super) static RINGS: LazyLock<Mutex<HashMap<String, Arc<Ring>>>> =
-    LazyLock::new(Default::default);
 
 /// The pepper of server password lookups: `PASSWORD_PEPPER` when it is set, else the value
 /// stored in the database at first start.
@@ -20,14 +11,13 @@ pub async fn pepper(db: &Db) -> sqlx::Result<Vec<u8>> {
 
 #[cfg(test)]
 pub(crate) fn forget_pepper(db: &Db) {
-    PEPPERS.lock().expect("pepper cache").remove(&pool_key(db));
+    cache_pepper(db, None);
 }
 
 /// `pepper`, taking `configured` (`PASSWORD_PEPPER`) over the stored value when it is not
 /// cached yet.
 pub(super) async fn pepper_with(db: &Db, configured: Option<&str>) -> sqlx::Result<Vec<u8>> {
-    let key = pool_key(db);
-    if let Some(pepper) = PEPPERS.lock().ok().and_then(|m| m.get(&key).cloned()) {
+    if let Some(pepper) = cached_pepper(db) {
         return Ok(pepper);
     }
     let pepper = match configured {
@@ -38,9 +28,7 @@ pub(super) async fn pepper_with(db: &Db, configured: Option<&str>) -> sqlx::Resu
             .as_bytes()
             .to_vec(),
     };
-    if let Ok(mut peppers) = PEPPERS.lock() {
-        peppers.insert(key, pepper.clone());
-    }
+    cache_pepper(db, Some(pepper.clone()));
     Ok(pepper)
 }
 

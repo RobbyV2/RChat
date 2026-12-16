@@ -46,6 +46,7 @@ fn process_env(name: &str) -> Option<String> {
 }
 
 fn main() -> anyhow::Result<()> {
+    rchat_server::install_tls_provider();
     let runtime = rchat_server::threads::runtime().build()?;
     rchat_server::threads::block_on(&runtime, "server", command_line)?
 }

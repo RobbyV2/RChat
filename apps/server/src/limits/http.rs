@@ -159,13 +159,7 @@ mod tests {
     }
 
     async fn serve(state: &AppState) -> Served {
-        let config = AppConfig {
-            roles: Roles {
-                web: false,
-                ..Roles::ALL
-            },
-            ..AppConfig::defaults()
-        };
+        let config = AppConfig::without_frontend();
         let app = register_routes(None, None, &config, state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await

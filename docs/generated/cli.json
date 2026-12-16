@@ -238,6 +238,13 @@
       "args": [],
       "commands": [
         {
+          "about": "Apply database migrations without starting a server or changing site settings",
+          "args": [],
+          "commands": [],
+          "name": "migrate",
+          "usage": "server db migrate"
+        },
+        {
           "about": "Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead",
           "args": [],
           "commands": [],

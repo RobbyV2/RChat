@@ -30,6 +30,7 @@ pub struct InstanceConfig {
     pub other_instance_ports: Option<String>,
     pub peerjs_port: Option<u16>,
     pub proxy_trust: ProxyTrust,
+    pub https: bool,
     pub ice: IceConfig,
     pub relay_secret: Option<Secret>,
     pub p2p_secret: Option<Secret>,
@@ -104,6 +105,7 @@ pub struct Instance {
     /// The port of a separate PeerJS server on this host (`PEERJS_PORT`).
     pub peerjs_port: Option<u16>,
     pub proxy_trust: ProxyTrust,
+    pub https: bool,
     pub stun: Vec<String>,
     pub ice: IceConfig,
     pub relay_secret: Secret,
@@ -149,6 +151,7 @@ impl Instance {
             other_instance_ports,
             peerjs_port,
             proxy_trust,
+            https,
             ice,
             relay_secret,
             p2p_secret,
@@ -205,6 +208,7 @@ impl Instance {
             allowed_hosts: parse_allowed_hosts(allowed_hosts.as_deref().unwrap_or_default())?,
             peerjs_port: *peerjs_port,
             proxy_trust: proxy_trust.clone(),
+            https: *https,
         }))
     }
 
@@ -222,6 +226,7 @@ impl Instance {
             allowed_hosts: Vec::new(),
             peerjs_port: None,
             proxy_trust: ProxyTrust::default(),
+            https: false,
             stun: Vec::new(),
             ice: IceConfig::default(),
             relay_secret: Secret::new(crate::identity::random_id()),
@@ -359,7 +364,7 @@ impl Instance {
                 .map(|_| "https"),
             false => None,
         }
-        .unwrap_or("http");
+        .unwrap_or(if self.https { "https" } else { "http" });
         format!("{proto}://{host}")
     }
 

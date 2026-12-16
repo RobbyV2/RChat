@@ -342,11 +342,12 @@ pub(crate) async fn remove_timeout(
 
 /// Tells moderators, the members and voice channels about timeouts that ended in
 /// `(since, until]`, so their apps clear without a reload. The checks never need this.
-pub async fn announce_expired_timeouts(
-    state: &AppState,
+pub(crate) async fn announce_expired_timeouts(
+    job: crate::run::Jobs<'_>,
     since: i64,
     until: i64,
 ) -> sqlx::Result<()> {
+    let state = job.state();
     let ended = crate::db::members::timeouts_ended(&state.read(), since, until).await?;
     for (server, username) in &ended {
         let running =
@@ -1135,7 +1136,8 @@ mod tests {
             }
             got
         };
-        announce_expired_timeouts(state, t - 5, t)
+        let job = crate::run::Jobs::for_tests(state);
+        announce_expired_timeouts(job, t - 5, t)
             .await
             .expect("announce");
         assert_eq!(
@@ -1145,7 +1147,7 @@ mod tests {
                 format!("muted bob {lounge} false"),
             ]
         );
-        announce_expired_timeouts(state, t, t + 5)
+        announce_expired_timeouts(job, t, t + 5)
             .await
             .expect("announce");
         assert_eq!(

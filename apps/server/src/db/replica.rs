@@ -26,6 +26,7 @@ impl Sample {
 }
 
 struct Replica {
+    _binding: super::pool::ReplicaBinding,
     pool: Db,
     host: String,
     sample: Mutex<Sample>,
@@ -49,11 +50,12 @@ pub(crate) struct Replicas {
 }
 
 impl Replicas {
-    pub(crate) fn open(urls: &[url::Url], limits: &Limits) -> anyhow::Result<Self> {
+    pub(crate) fn open(primary: &Db, urls: &[url::Url], limits: &Limits) -> anyhow::Result<Self> {
         let mut entries = Vec::with_capacity(urls.len());
         for url in urls {
             let pool = super::pool::replica_pool(url, limits)?;
             entries.push(Replica {
+                _binding: super::pool::ReplicaBinding::attach(primary, &pool)?,
                 pool,
                 host: format!(
                     "{}:{}{}",
@@ -215,7 +217,7 @@ mod tests {
             .expect("test primary");
         let mut url = url::Url::parse(&replica).expect("test standby address");
         url.set_path(url::Url::parse(&temp.url).unwrap().path());
-        let replicas = Replicas::open(&[url], &Limits::default()).unwrap();
+        let replicas = Replicas::open(&state.db, &[url], &Limits::default()).unwrap();
         let entry = &replicas.entries[0];
         let instance = &state.instance.id;
         tokio::time::timeout(Duration::from_secs(30), async {
@@ -298,7 +300,15 @@ mod tests {
             "postgres://two/db",
         ]
         .map(|s| url::Url::parse(s).unwrap());
-        let set = Replicas::open(&urls, &Limits::default()).unwrap();
+        let file = crate::db::temp_db_path("replica_metadata");
+        let primary = crate::db::open_keyed(file.to_str()).await.unwrap();
+        let set = Replicas::open(&primary, &urls, &Limits::default()).unwrap();
+        for r in &set.entries {
+            assert!(Arc::ptr_eq(
+                &crate::db::ring(&primary),
+                &crate::db::ring(&r.pool)
+            ));
+        }
         assert!(set.choose().is_none());
         for r in &set.entries {
             *r.sample.lock().unwrap() = Sample {
@@ -315,5 +325,11 @@ mod tests {
         set.entries[0].sample.lock().unwrap().checked =
             Instant::now().checked_sub(Duration::from_secs(4));
         assert_eq!(set.choose().unwrap().host, "two:5432/db");
+        let ring = crate::db::ring(&primary);
+        let replica = set.entries[0].pool.clone();
+        drop(set);
+        assert!(!Arc::ptr_eq(&ring, &crate::db::ring(&replica)));
+        assert!(Arc::ptr_eq(&ring, &crate::db::ring(&primary)));
+        crate::db::close(&primary).await;
     }
 }

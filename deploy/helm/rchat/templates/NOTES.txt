@@ -1,0 +1,31 @@
+{{ $site := include "rchat.plan" . | fromJson -}}
+{{ if $site.remote -}}
+Set externalPools.{{ .Values.pool }}.connections to {{ .Values.connections }} on the main release.
+This release reserves {{ int $site.total }} connections during an upgrade.
+Only route group sockets over a private encrypted link. Tokens and messages cross it.
+{{ else -}}
+Open {{ .Values.publicUrl }}.
+{{ if eq .Values.publicUrl "http://localhost:3000" -}}
+{{ if $site.single -}}
+Forward the Service first with kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-all 3000:3000.
+{{ else -}}
+Forward port 3000 to the shared router so that the web client, API and sockets use the same address.
+{{ end -}}
+{{ end -}}
+For a new site, keep sign-up closed until you create the first account.
+kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ .Release.Name }}-{{ ternary "all" "api" $site.single }} -- /app/server user create yourname
+{{ if $site.single -}}
+Back up the volume and keep the root keys separately.
+{{ else -}}
+Plan for {{ int $site.total }} Postgres connections plus eight reserved slots.
+Match each external pool's connection count to its release. Use an encrypted private link.
+{{ end -}}
+{{ if eq $site.router "gateway" -}}
+Allow routes from {{ .Release.Namespace }} on the Gateway listeners. Set certificates on any shared Gateway.
+{{ end -}}
+Public controllers need WebSocket support, body limits for uploads and backups, and site-wide rate limits.
+{{ end -}}
+The default signing key lives in the database. Changing PASSWORD_PEPPER expires temporary server passwords and tickets.
+{{ if .Values.secrets -}}
+Helm stores your inline credentials in release history. Prefer existingSecret.
+{{ end -}}

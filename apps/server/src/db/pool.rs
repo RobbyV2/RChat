@@ -1,13 +1,21 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex};
+mod opened;
+
+use std::sync::Arc;
+
+use opened::Opened;
+pub(crate) use opened::pool_key;
+#[cfg(test)]
+pub(crate) use opened::set_fts;
+pub(super) use opened::{ReplicaBinding, cache_pepper, cached_pepper};
+pub use opened::{close, has_fts};
 use std::time::Duration;
 
 use sqlx::any::{AnyPoolOptions, install_default_drivers};
 use sqlx::{AnyConnection, AnyPool, Row};
 
 use super::migrate::{ConfigChange, ConfigStart, init_schema};
-use super::schema::{probe_fts, set_fts, sqlite_search_index};
-use super::secrets::{PEPPERS, RINGS, pepper_with};
+use super::schema::{probe_fts, sqlite_search_index};
+use super::secrets::pepper_with;
 use crate::api::controls::{Control, ControlSeeds};
 use crate::crypt::ring::Ring;
 use crate::crypt::secrets::Supplied;
@@ -16,19 +24,6 @@ use crate::limits::Limits;
 pub type Db = AnyPool;
 
 const SCHEMA_LOCK: i64 = 0x7263_6861_7400;
-
-static READERS: LazyLock<Mutex<HashMap<String, Db>>> = LazyLock::new(Default::default);
-
-/// The writing pool of each database that has a separate reader.
-static WRITERS: LazyLock<Mutex<HashMap<String, Db>>> = LazyLock::new(Default::default);
-
-static CONFIG_STARTS: LazyLock<Mutex<HashMap<String, ConfigStart>>> =
-    LazyLock::new(Default::default);
-
-static LIMITS: LazyLock<Mutex<HashMap<String, Limits>>> = LazyLock::new(Default::default);
-
-/// The databases whose bookkeeping writes wait for the disk (`DATABASE_LIGHT_COMMITS=sync`).
-static SYNC_LIGHT: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 /// How bookkeeping writes commit on Postgres (`DATABASE_LIGHT_COMMITS`): `Async` returns
 /// before the commit reaches the disk, so a crash can lose the last fraction of a second of
@@ -60,9 +55,7 @@ impl LightCommits {
 /// for the disk, unless `DATABASE_LIGHT_COMMITS=sync`. Never for messages, moderation,
 /// accounts, settings or anything audited.
 pub(in crate::db) async fn light(db: &Db, tx: &mut AnyConnection) -> sqlx::Result<()> {
-    let sync = SYNC_LIGHT
-        .lock()
-        .is_ok_and(|sync| sync.contains(&pool_key(db)));
+    let sync = Opened::get(db).is_some_and(|s| s.light == LightCommits::Sync);
     if is_sqlite(db) || sync {
         return Ok(());
     }
@@ -73,7 +66,7 @@ pub(in crate::db) async fn light(db: &Db, tx: &mut AnyConnection) -> sqlx::Resul
 }
 
 pub(super) fn light_mode(db: &Db) -> &'static str {
-    if SYNC_LIGHT.lock().unwrap().contains(&pool_key(db)) {
+    if Opened::get(db).is_some_and(|s| s.light == LightCommits::Sync) {
         "sync"
     } else {
         "async"
@@ -112,29 +105,17 @@ impl std::fmt::Debug for DbOptions {
 
 /// What the `open_with` of `db` did to the stored controls. Answers it once.
 pub fn take_config_start(db: &Db) -> ConfigStart {
-    CONFIG_STARTS
-        .lock()
-        .ok()
-        .and_then(|mut starts| starts.remove(&pool_key(db)))
-        .unwrap_or_default()
+    Opened::get(db).map(|s| s.take_start()).unwrap_or_default()
 }
 
-/// The limits `db` was opened with: the server config's for a server start.
 pub fn opened_limits(db: &Db) -> Limits {
-    LIMITS
-        .lock()
-        .ok()
-        .and_then(|limits| limits.get(&pool_key(db)).cloned())
+    Opened::get(db)
+        .map(|s| s.limits.clone())
         .unwrap_or_default()
 }
 
-/// The key ring `db` was opened with; one without root keys for a tool.
 pub fn ring(db: &Db) -> Arc<Ring> {
-    RINGS
-        .lock()
-        .ok()
-        .and_then(|rings| rings.get(&pool_key(db)).cloned())
-        .unwrap_or_default()
+    Opened::get(db).map(|s| s.ring.clone()).unwrap_or_default()
 }
 
 pub fn reader(db: &Db) -> Db {
@@ -142,51 +123,13 @@ pub fn reader(db: &Db) -> Db {
 }
 
 pub(super) fn separate_reader(db: &Db) -> Option<Db> {
-    READERS
-        .lock()
-        .ok()
-        .and_then(|readers| readers.get(&pool_key(db)).cloned())
+    Opened::get(db).and_then(|s| s.read())
 }
 
-/// The pool that writes to the database `db` reads: `db` itself unless it is the separate
-/// reader of a local database.
 pub(crate) fn writer(db: &Db) -> Db {
-    WRITERS
-        .lock()
-        .ok()
-        .and_then(|writers| writers.get(&pool_key(db)).cloned())
+    Opened::get(db)
+        .and_then(|s| s.write())
         .unwrap_or_else(|| db.clone())
-}
-
-pub async fn close(db: &Db) {
-    if let Ok(mut peppers) = PEPPERS.lock() {
-        peppers.remove(&pool_key(db));
-    }
-    if let Ok(mut rings) = RINGS.lock() {
-        rings.remove(&pool_key(db));
-    }
-    take_config_start(db);
-    if let Ok(mut limits) = LIMITS.lock() {
-        limits.remove(&pool_key(db));
-    }
-    if let Ok(mut sync) = SYNC_LIGHT.lock() {
-        sync.remove(&pool_key(db));
-    }
-    if let Ok(mut writers) = WRITERS.lock() {
-        writers.remove(&pool_key(db));
-    }
-    let read = READERS
-        .lock()
-        .ok()
-        .and_then(|mut readers| readers.remove(&pool_key(db)));
-    if let Some(read) = read {
-        read.close().await;
-    }
-    db.close().await;
-}
-
-pub(crate) fn pool_key(db: &Db) -> String {
-    db.connect_options().database_url.to_string()
 }
 
 pub fn is_sqlite(db: &Db) -> bool {
@@ -196,8 +139,8 @@ pub fn is_sqlite(db: &Db) -> bool {
         .starts_with("sqlite")
 }
 
-/// A transaction that writes: on SQLite it takes the writer before its first read. A handle
-/// to the read pool uses the writer of that same database.
+/// Reserve SQLite's writer before reading the values that decide a change.
+/// A handle to the read pool uses the writer of that same database opening.
 pub(crate) async fn begin_write(db: &Db) -> sqlx::Result<sqlx::Transaction<'static, sqlx::Any>> {
     match is_sqlite(db) {
         true => writer(db).begin_with("BEGIN IMMEDIATE").await,
@@ -475,12 +418,6 @@ pub async fn open_with(database_url: Option<&str>, opts: &DbOptions) -> anyhow::
         },
     };
     let pool = on_connect(options, session).connect(&url).await?;
-    if let Ok(mut sync) = SYNC_LIGHT.lock() {
-        match light_commits {
-            LightCommits::Sync => sync.insert(pool_key(&pool)),
-            LightCommits::Async => sync.remove(&pool_key(&pool)),
-        };
-    }
     let mut tx = pool.begin().await?;
     no_statement_limit(&mut tx).await?;
     if !is_sqlite {
@@ -511,9 +448,6 @@ pub async fn open_with(database_url: Option<&str>, opts: &DbOptions) -> anyhow::
         }
     };
     tx.commit().await?;
-    if let Ok(mut rings) = RINGS.lock() {
-        rings.insert(pool_key(&pool), ring.clone().unwrap_or_default());
-    }
     for ConfigChange {
         key,
         from,
@@ -542,19 +476,12 @@ pub async fn open_with(database_url: Option<&str>, opts: &DbOptions) -> anyhow::
             "{env} is not set at this start, and a start in the last 10 minutes set it. Start every copy with the same settings"
         );
     }
-    if let Ok(mut map) = CONFIG_STARTS.lock() {
-        map.insert(pool_key(&pool), started);
-    }
-    if let Ok(mut map) = LIMITS.lock() {
-        map.insert(pool_key(&pool), limits.clone());
-    }
-    match is_sqlite {
+    let (fts, reader) = match is_sqlite {
         true => {
             if let Err(e) = sqlite_search_index(&pool).await {
                 tracing::warn!("FTS5 trigram unavailable, search falls back to LIKE: {e}");
             }
             let fts = probe_fts(&pool).await;
-            set_fts(&pool, fts);
             if fts && let Err(e) = super::channel_index::create(&pool).await {
                 tracing::warn!(
                     "channel search index unavailable, search reads the message index: {e}"
@@ -570,22 +497,20 @@ pub async fn open_with(database_url: Option<&str>, opts: &DbOptions) -> anyhow::
                         .clamp(2, 8)
                 }),
             };
-            if readers > 0 {
-                let read = open_reader(&url, readers, limits.acquire_timeout_secs()).await?;
-                if let Ok(mut map) = READERS.lock() {
-                    map.insert(pool_key(&pool), read);
-                }
-                if let Ok(mut map) = WRITERS.lock() {
-                    map.insert(pool_key(&pool), pool.clone());
-                }
-            }
+            let reader = match readers {
+                0 => None,
+                n => Some(open_reader(&url, n, limits.acquire_timeout_secs()).await?),
+            };
+            (fts, reader)
         }
-        false => set_fts(&pool, false),
-    }
+        false => (false, None),
+    };
+    let pending = Opened::register(&pool, reader, opts, started, fts);
     let pepper = pepper_with(&pool, pepper.as_ref().map(|s| s.expose().as_str())).await;
     if ring.is_some() {
         pepper?;
     }
+    pending.finish();
     Ok(pool)
 }
 
@@ -675,7 +600,7 @@ pub(in crate::db) async fn no_statement_limit(tx: &mut AnyConnection) -> sqlx::R
 pub struct ConnectionBudget {
     /// This process's pool size.
     pub pool: u32,
-    /// `max_connections` without `superuser_reserved_connections`.
+    /// `max_connections` less the slots reserved for superusers and privileged roles.
     pub allowed: i64,
     /// Client connections open now, this process's included.
     pub used: i64,
@@ -717,7 +642,7 @@ pub async fn connection_budget(db: &Db) -> sqlx::Result<Option<ConnectionBudget>
     if is_sqlite(db) {
         return Ok(None);
     }
-    let row = sqlx::query("SELECT CAST(current_setting('max_connections') AS BIGINT) - CAST(current_setting('superuser_reserved_connections') AS BIGINT), (SELECT COUNT(*) FROM pg_stat_activity WHERE backend_type = 'client backend')")
+    let row = sqlx::query("SELECT CAST(current_setting('max_connections') AS BIGINT) - CAST(current_setting('superuser_reserved_connections') AS BIGINT) - COALESCE(CAST(current_setting('reserved_connections', true) AS BIGINT), 0), (SELECT COUNT(*) FROM pg_stat_activity WHERE backend_type = 'client backend')")
         .fetch_one(db)
         .await?;
     Ok(Some(ConnectionBudget {

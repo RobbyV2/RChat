@@ -12,7 +12,7 @@ use crate::ws::Hub;
 pub struct AppState {
     pub db: Db,
     pub hub: Hub,
-    pub s3: Option<Arc<Bucket>>,
+    pub s3: Option<crate::config::MediaStore>,
     pub bus: Option<Bus>,
     reader: Db,
     pub(crate) replicas: Arc<crate::db::replica::Replicas>,
@@ -37,13 +37,13 @@ impl AppState {
     pub fn new(
         db: Db,
         hub: Hub,
-        s3: Option<Arc<Bucket>>,
+        s3: Option<crate::config::MediaStore>,
         bus: Option<Bus>,
         instance: Arc<Instance>,
     ) -> AppState {
         let reader = crate::db::reader(&db);
         let crypt = crate::db::ring(&db);
-        let limits = Arc::new(Limits::default());
+        let limits = Arc::new(crate::db::opened_limits(&db));
         AppState {
             db,
             hub,
@@ -99,6 +99,11 @@ impl AppState {
 
     pub fn with_crypt(self, crypt: Arc<crate::crypt::ring::Ring>) -> Self {
         Self { crypt, ..self }
+    }
+
+    /// Pins the credentials for one operation without blocking their renewal.
+    pub(crate) fn bucket(&self) -> Option<Arc<Bucket>> {
+        self.s3.as_ref().map(crate::config::MediaStore::current)
     }
 
     pub fn read(&self) -> Db {

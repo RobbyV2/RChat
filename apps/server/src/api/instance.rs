@@ -548,18 +548,12 @@ mod tests {
 
     use super::*;
     use crate::api::test_util::{done, temp_state};
-    use crate::config::{AppConfig, Roles};
+    use crate::config::AppConfig;
     use crate::identity::{IssuerPorts, IssuerRules, Verifier, VerifyError, verify_with};
     use crate::instance::{Instance, InstanceConfig};
 
     async fn serve(state: AppState) -> (SocketAddr, tokio::task::JoinHandle<()>) {
-        let config = AppConfig {
-            roles: Roles {
-                web: false,
-                ..Roles::ALL
-            },
-            ..AppConfig::defaults()
-        };
+        let config = AppConfig::without_frontend();
         let app = crate::server::build_router(None, None, &config, state);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await

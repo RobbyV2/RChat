@@ -105,6 +105,8 @@ impl<'a> Env<'a> {
     /// The secret `name`, from the variable or the file `NAME_FILE` names. An unreadable file
     /// is an error naming `NAME_FILE`.
     fn secret_named(&self, name: &str) -> Result<Option<String>, Invalid> {
+        use std::io::Read;
+        const MAX: u64 = 4 * 1024 * 1024;
         if let Some(value) = (self.0)(name).filter(|s| !s.trim().is_empty()) {
             return Ok(Some(value.trim().to_owned()));
         }
@@ -112,8 +114,13 @@ impl<'a> Env<'a> {
         let Some(path) = (self.0)(&key).filter(|s| !s.trim().is_empty()) else {
             return Ok(None);
         };
-        let contents = std::fs::read_to_string(path.trim())
+        let mut contents = String::new();
+        std::fs::File::open(path.trim())
+            .and_then(|file| file.take(MAX + 1).read_to_string(&mut contents))
             .map_err(|error| Invalid(format!("{key} cannot be read: {error}")))?;
+        if contents.len() as u64 > MAX {
+            return Err(Invalid(format!("{key} is larger than 4 MiB")));
+        }
         let value = contents.trim();
         Ok((!value.is_empty()).then(|| value.to_owned()))
     }

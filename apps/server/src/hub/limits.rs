@@ -187,11 +187,9 @@ impl AddrSlot {
 
 impl Drop for AddrSlot {
     fn drop(&mut self) {
-        let _ = self
-            .hub
-            .inner
-            .sockets
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+        if self.hub.inner.sockets.fetch_sub(1, Ordering::Relaxed) == 1 && self.hub.draining() {
+            self.hub.inner.empty.notify_one();
+        }
         let mut addrs = self.hub.inner.addrs.lock().unwrap();
         if let Some((all, guests)) = addrs.get_mut(&self.addr) {
             *all = all.saturating_sub(1);

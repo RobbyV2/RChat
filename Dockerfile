@@ -86,9 +86,12 @@ ENV HOST=0.0.0.0
 ENV SERVER_PORT=3000
 ENV PORT=3001
 ENV APP_MODE=full
-ENV DATABASE_URL=/data/rchat.db
+# A direct DATABASE_URL wins over a mounted file. Keep the image default in
+# a replaceable file so both the server and docker exec use the same source.
+ENV DATABASE_URL_FILE=/etc/rchat-database
 
-RUN groupadd --system rchat \
+RUN printf '%s\n' /data/rchat.db > /etc/rchat-database \
+    && groupadd --system rchat \
     && useradd --uid 10001 --gid rchat --home-dir /app --no-create-home --no-log-init rchat \
     && mkdir -p /data /app/.next/cache \
     && chown rchat:rchat /data /app/.next/cache
@@ -109,6 +112,6 @@ USER rchat
 EXPOSE 3000 3478/udp 49160-49415/udp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -fs "http://localhost:${SERVER_PORT:-3000}/api/health" > /dev/null || exit 1
+    CMD if [ -n "${TLS_CERT_FILE:-}" ]; then curl -kfs "https://localhost:${SERVER_PORT:-3000}/api/health"; else curl -fs "http://localhost:${SERVER_PORT:-3000}/api/health"; fi > /dev/null || exit 1
 
 CMD ["/app/start.sh"]

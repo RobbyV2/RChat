@@ -1,7 +1,6 @@
-use std::collections::HashSet;
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
 
-use super::pool::{Db, is_sqlite, pool_key};
+use super::pool::{Db, is_sqlite};
 
 /// The tables and indexes of both databases. `{ID}` is the identity key column type, `{INT}` a
 /// 64-bit integer, `{BYTES}` a byte string and `{INTS}` a list of integers.
@@ -429,27 +428,6 @@ pub(super) const POSTGRES_TRIGGERS: &[&str] = &[
     "DROP TRIGGER IF EXISTS messages_media_release ON messages",
     "CREATE TRIGGER messages_media_release AFTER DELETE ON messages FOR EACH ROW WHEN (OLD.media_id IS NOT NULL AND OLD.media_kind = 'server' AND OLD.fwd_created_at IS NULL) EXECUTE FUNCTION rchat_media_release()",
 ];
-
-static FTS_READY: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
-
-pub fn has_fts(db: &Db) -> bool {
-    FTS_READY
-        .lock()
-        .is_ok_and(|ready| ready.contains(&pool_key(db)))
-}
-
-pub(crate) fn set_fts(db: &Db, ready: bool) {
-    if let Ok(mut set) = FTS_READY.lock() {
-        match ready {
-            true => {
-                set.insert(pool_key(db));
-            }
-            false => {
-                set.remove(&pool_key(db));
-            }
-        }
-    }
-}
 
 pub(super) async fn probe_fts(db: &Db) -> bool {
     is_sqlite(db)

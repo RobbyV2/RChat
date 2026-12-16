@@ -1,10 +1,13 @@
+mod objects;
+pub(crate) mod storage;
+
+pub use objects::MediaStore;
+
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use rchat_settings::{Env, items as st};
-use s3::creds::Credentials;
-use s3::{Bucket, Region};
 
 use crate::api::controls::ControlSeeds;
 use crate::db::DbOptions;
@@ -147,19 +150,15 @@ pub struct AppConfig {
     pub app_mode: AppMode,
     pub host: String,
     pub server_port: u16,
+    pub(crate) tls: Option<crate::server::tls::Files>,
     pub port: u16,
     pub server_proxy_url: Option<String>,
-    pub database_url: Option<String>,
-    pub database_replica_urls: Option<Secret>,
-    pub s3_endpoint: Option<String>,
-    pub s3_bucket: Option<String>,
-    pub s3_access_key: Option<Secret>,
-    pub s3_secret_key: Option<Secret>,
-    pub s3_region: Option<String>,
+    database: storage::Database,
+    objects: Option<objects::StoreConfig>,
     /// The GIF provider, when `GIF_API_KEY` is set.
     pub gifs: Option<crate::api::gifs::GifConfig>,
     pub rchat_roles: Option<String>,
-    pub redis_url: Option<String>,
+    pub(crate) bus: Option<Secret<redis::Client>>,
     pub redis_prefix: String,
     pub trust_proxy: bool,
     pub trusted_proxies: Option<String>,
@@ -194,6 +193,7 @@ pub struct AppConfig {
     pub webhook_allow_http: bool,
     pub roles: Roles,
     pub proxy_trust: ProxyTrust,
+    pub(crate) metrics: Option<crate::api::metrics::Access>,
     pub limits: Limits,
     pub secrets: Secrets,
     pub encryption: crate::crypt::ring::KeyConfig,
@@ -246,14 +246,10 @@ pub(crate) fn test_env(name: &str) -> Option<String> {
     process_env(name)
 }
 
-/// A secret, `None` (with the reason logged) when its file can't be read.
-fn secret(e: &Env, item: &rchat_settings::Secret) -> Option<Secret> {
-    e.secret(item)
-        .unwrap_or_else(|error| {
-            tracing::error!("{error}");
-            None
-        })
-        .map(Secret::new)
+/// An explicit secret file must be usable. Falling back to a generated value can
+/// silently invalidate existing credentials on the next restart.
+fn secret(e: &Env<'_>, item: &rchat_settings::Secret) -> anyhow::Result<Option<Secret>> {
+    Ok(e.required_secret(item)?.map(Secret::new))
 }
 
 /// Prints no secrets: the S3 key, database and Redis URLs (passwords) and fixed ICE servers
@@ -337,7 +333,7 @@ impl AppConfig {
                 _ => String::new(),
             })
         };
-        let given = |item: &rchat_settings::Secret| e.given(&item.setting);
+        let remote = e.switch(&st::RCHAT_REMOTE)?;
         let mut config = AppConfig {
             app_mode,
             host: cli.host.clone().unwrap_or_else(|| or(&st::HOST)),
@@ -345,18 +341,14 @@ impl AppConfig {
                 Some(port) => port,
                 None => e.get(&st::SERVER_PORT)?,
             },
+            tls: crate::server::tls::Files::from_env(&e)?,
             port: e.get(&st::PORT)?,
             server_proxy_url: e.value(&st::SERVER_PROXY_URL),
-            database_url: given(&st::DATABASE_URL),
-            database_replica_urls: given(&st::DATABASE_REPLICA_URLS).map(Secret::new),
-            s3_endpoint: e.value(&st::S3_ENDPOINT),
-            s3_bucket: e.value(&st::S3_BUCKET),
-            s3_access_key: given(&st::S3_ACCESS_KEY).map(Secret::new),
-            s3_secret_key: given(&st::S3_SECRET_KEY).map(Secret::new),
-            s3_region: e.value(&st::S3_REGION),
+            database: storage::Database::load(&e, remote)?,
+            objects: objects::StoreConfig::load(&e)?,
             gifs: crate::api::gifs::GifConfig::from_env(&e)?,
             rchat_roles: cli.roles.clone().or_else(|| e.value(&st::RCHAT_ROLES)),
-            redis_url: given(&st::REDIS_URL),
+            bus: storage::bus(&e, remote)?,
             redis_prefix: or(&st::REDIS_PREFIX),
             trust_proxy: e.switch(&st::TRUST_PROXY)?,
             trusted_proxies: e.value(&st::TRUSTED_PROXIES),
@@ -366,16 +358,10 @@ impl AppConfig {
             public_ws_url: e.value(&st::PUBLIC_WS_URL),
             public_peerjs_url: e.value(&st::PUBLIC_PEERJS_URL),
             session_geoip_file: e.value(&st::SESSION_GEOIP_FILE),
-            push_vapid_key: e
-                .secret(&st::PUSH_VAPID_KEY)?
-                .map(crate::secret::Secret::new),
-            push_apns_credentials: e
-                .secret(&st::PUSH_APNS_CREDENTIALS)?
-                .map(crate::secret::Secret::new),
-            push_fcm_credentials: e
-                .secret(&st::PUSH_FCM_CREDENTIALS)?
-                .map(crate::secret::Secret::new),
-            instance_signing_key: given(&st::INSTANCE_SIGNING_KEY).map(Secret::new),
+            push_vapid_key: secret(&e, &st::PUSH_VAPID_KEY)?,
+            push_apns_credentials: secret(&e, &st::PUSH_APNS_CREDENTIALS)?,
+            push_fcm_credentials: secret(&e, &st::PUSH_FCM_CREDENTIALS)?,
+            instance_signing_key: secret(&e, &st::INSTANCE_SIGNING_KEY)?,
             allowed_hosts: e.value(&st::ALLOWED_HOSTS),
             other_instance_ports: e.value(&st::OTHER_INSTANCE_PORTS),
             peerjs_port: e.opt(&st::PEERJS_PORT)?,
@@ -392,17 +378,18 @@ impl AppConfig {
             relay_denied_peers: e.value(&st::RELAY_DENIED_PEERS),
             sfu_port: e.get(&st::SFU_PORT)?,
             sfu_public_ip: e.value(&st::SFU_PUBLIC_IP),
-            ice_servers: given(&st::ICE_SERVERS),
+            ice_servers: e.required_secret(&st::ICE_SERVERS)?,
             webhook_allowed_hosts: e.value(&st::WEBHOOK_ALLOWED_HOSTS),
             webhook_allow_http: e.switch(&st::WEBHOOK_ALLOW_HTTP)?,
             roles: Roles::default(),
             proxy_trust: ProxyTrust::default(),
+            metrics: crate::api::metrics::Access::load(&e)?,
             limits: Limits::load(lookup)?,
             secrets: Secrets {
-                password_pepper: secret(&e, &st::PASSWORD_PEPPER),
-                relay_secret: secret(&e, &st::RELAY_SECRET),
-                p2p_secret: secret(&e, &st::P2P_SECRET),
-                bridge_secret: secret(&e, &st::BRIDGE_SECRET),
+                password_pepper: secret(&e, &st::PASSWORD_PEPPER)?,
+                relay_secret: secret(&e, &st::RELAY_SECRET)?,
+                p2p_secret: secret(&e, &st::P2P_SECRET)?,
+                bridge_secret: secret(&e, &st::BRIDGE_SECRET)?,
             },
             encryption: crate::crypt::ring::KeyConfig::load(lookup)?,
             backup_recipients: e
@@ -461,7 +448,7 @@ impl AppConfig {
     /// The warning to log at start when this process serves PeerJS signaling and may be one of
     /// several.
     pub fn peerjs_warning(&self) -> Option<&'static str> {
-        (self.limits.peerjs_builtin && self.redis_url.is_some()).then_some(
+        (self.limits.peerjs_builtin && self.bus.is_some()).then_some(
             "PEERJS_BUILTIN is on and REDIS_URL is set, so this may be one of several processes; built-in PeerJS signaling is per process, so send /peerjs to exactly one of them, or run the separate PeerJS server and set PEERJS_BUILTIN=false",
         )
     }
@@ -715,64 +702,30 @@ impl AppConfig {
         Ok(self.roles.sfu.then_some(config))
     }
 
-    pub(crate) fn replica_urls(&self) -> anyhow::Result<Vec<url::Url>> {
-        let Some(value) = &self.database_replica_urls else {
-            return Ok(Vec::new());
-        };
-        let mut urls = Vec::new();
-        for raw in value.expose().split(',') {
-            let url = url::Url::parse(raw.trim())
-                .ok()
-                .filter(|url| url.scheme() == "postgres" && url.host().is_some())
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "DATABASE_REPLICA_URLS expects comma-separated postgres:// addresses"
-                    )
-                })?;
-            if urls.len() >= 16 {
-                anyhow::bail!("DATABASE_REPLICA_URLS accepts at most 16 addresses");
-            }
-            urls.push(url);
-        }
-        Ok(urls)
+    pub fn database_url(&self) -> Option<&str> {
+        self.database.url()
+    }
+
+    pub(crate) fn replica_urls(&self) -> &[url::Url] {
+        self.database.replicas()
     }
 
     fn check_shared_state(&self) -> anyhow::Result<()> {
-        let shared = [
-            ("DATABASE_URL", &self.database_url),
-            ("REDIS_URL", &self.redis_url),
-        ];
-        for (name, value) in shared {
-            if value.as_deref().is_some_and(|v| v.trim().is_empty()) {
-                anyhow::bail!("{name} is set but empty: give it a value or unset it");
-            }
-        }
-        let postgres = self
-            .database_url
-            .as_deref()
-            .map(str::trim)
-            .is_some_and(|u| u.starts_with("postgres://") || u.starts_with("postgresql://"));
-        let replicas = self.replica_urls()?;
-        if !replicas.is_empty() && !postgres {
-            anyhow::bail!("DATABASE_REPLICA_URLS needs DATABASE_URL=postgres://...");
-        }
+        let postgres = matches!(self.database, storage::Database::Postgres { .. });
         if self.relay_enabled && self.roles.relay && !self.roles.api && !postgres {
             anyhow::bail!(
                 "RCHAT_ROLES={} runs the relay without the api role, so it must share the relay secret with the api processes through one Postgres (DATABASE_URL=postgres://...)",
                 self.roles.names().join(",")
             );
         }
-        if self.relay_enabled && self.roles.relay && !self.roles.api && self.redis_url.is_none() {
+        if self.relay_enabled && self.roles.relay && !self.roles.api && self.bus.is_none() {
             anyhow::bail!(
                 "RCHAT_ROLES={} runs the relay without the api role, so it learns about site bans and account deletions only through the shared Redis bus; set REDIS_URL to the one the api processes use",
                 self.roles.names().join(",")
             );
         }
         let compliance_apart = self.roles.compliance && !self.roles.api;
-        if compliance_apart
-            && self.e2ee_compliance.is_some()
-            && !(postgres && self.redis_url.is_some())
-        {
+        if compliance_apart && self.e2ee_compliance.is_some() && !(postgres && self.bus.is_some()) {
             anyhow::bail!(
                 "RCHAT_ROLES={} runs the compliance service without the api role, so it must share one Postgres (DATABASE_URL=postgres://...) and one Redis (REDIS_URL) with the api processes",
                 self.roles.names().join(",")
@@ -782,7 +735,7 @@ impl AppConfig {
             return Ok(());
         }
         let roles = self.roles.names().join(",");
-        match (postgres, &self.redis_url) {
+        match (postgres, &self.bus) {
             (true, Some(_)) => Ok(()),
             (_, _) => anyhow::bail!(
                 "RCHAT_ROLES={roles} runs only part of the backend, so the other roles run in other processes that must share one Postgres (DATABASE_URL=postgres://...) and one Redis (REDIS_URL); set both, or run RCHAT_ROLES=all"
@@ -817,6 +770,7 @@ impl AppConfig {
             other_instance_ports: self.other_instance_ports.clone(),
             peerjs_port: self.peerjs_port.or(self.web_peerjs_port),
             proxy_trust: self.proxy_trust.clone(),
+            https: self.tls.is_some(),
             ice: self.ice().unwrap_or_default(),
         }
     }
@@ -826,33 +780,21 @@ impl AppConfig {
         AppConfig::from_map(HashMap::new()).expect("default config")
     }
 
-    pub fn s3(&self) -> anyhow::Result<Option<Arc<Bucket>>> {
-        match (
-            &self.s3_endpoint,
-            &self.s3_bucket,
-            &self.s3_access_key,
-            &self.s3_secret_key,
-        ) {
-            (Some(endpoint), Some(bucket), Some(access), Some(secret)) => {
-                let region = Region::Custom {
-                    region: self.s3_region.clone().unwrap_or_else(|| "us-east-1".into()),
-                    endpoint: endpoint.clone(),
-                };
-                let creds = Credentials::new(
-                    Some(access.expose()),
-                    Some(secret.expose()),
-                    None,
-                    None,
-                    None,
-                )?;
-                Ok(Some(Arc::from(
-                    Bucket::new(bucket, region, creds)?.with_path_style(),
-                )))
-            }
-            (None, None, None, None) => Ok(None),
-            _ => anyhow::bail!(
-                "S3 requires all of S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY"
-            ),
+    #[cfg(test)]
+    pub(crate) fn without_frontend() -> Self {
+        Self {
+            roles: Roles {
+                web: false,
+                ..Roles::ALL
+            },
+            ..Self::defaults()
+        }
+    }
+
+    pub async fn s3(&self) -> anyhow::Result<Option<MediaStore>> {
+        match &self.objects {
+            Some(store) => store.open(crate::clock::Clock::system()).await.map(Some),
+            None => Ok(None),
         }
     }
 
@@ -1132,6 +1074,9 @@ mod tests {
         assert_eq!((set.budget, set.buffer), (0, 64 * 1024 * 1024));
         assert!(load(&[("UPLOAD_BUFFER_MIB", "8")]).is_err());
         let config = load(&[
+            ("S3_ENDPOINT", "http://127.0.0.1:9000"),
+            ("S3_BUCKET", "media"),
+            ("S3_ACCESS_KEY", "test"),
             ("S3_SECRET_KEY", "s3-hunter2"),
             ("DATABASE_URL", "postgres://u:pg-hunter2@db/x"),
             ("REDIS_URL", "redis://:redis-hunter2@r:6379"),
@@ -1157,7 +1102,7 @@ mod tests {
         assert!(!config.roles.web && config.roles.api);
         assert_eq!(config.proxy_url(), None);
         assert_eq!(
-            config.database_url.as_deref(),
+            config.database_url(),
             Some("sqlite:///data/rchat.db?mode=rwc")
         );
         assert_eq!(config.instance_name.as_deref(), Some("My server"));
@@ -1896,6 +1841,14 @@ mod tests {
             ("OIDC_PROVIDERS", "okta"),
             ("OIDC_OKTA_ISSUER", "https://okta.example.com"),
             ("OIDC_OKTA_CLIENT_ID", "id"),
+            // These readers only ask for their credentials when enabled. Loading
+            // the configuration does not read a web identity token or contact AWS.
+            ("METRICS", "on"),
+            ("S3_BUCKET", "media"),
+            ("S3_ENDPOINT", "https://s3.eu-west-1.amazonaws.com"),
+            ("AWS_REGION", "eu-west-1"),
+            ("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/chat/media"),
+            ("AWS_WEB_IDENTITY_TOKEN_FILE", "/run/token"),
         ]
         .into_iter()
         .collect();
@@ -1949,29 +1902,41 @@ mod tests {
             let lookup = |name: &str| map.get(name).cloned();
             secret(&Env::new(&lookup), &st::RELAY_SECRET)
         };
-        assert_eq!(read(&[]), None);
+        assert_eq!(read(&[]).unwrap(), None);
         assert_eq!(
             read(&[("RELAY_SECRET_FILE", path)])
+                .unwrap()
                 .as_ref()
                 .map(|s| s.expose().as_str()),
             Some("from-file")
         );
         assert_eq!(
             read(&[("RELAY_SECRET", "  direct "), ("RELAY_SECRET_FILE", path)])
+                .unwrap()
                 .as_ref()
                 .map(|s| s.expose().as_str()),
             Some("direct")
         );
         assert_eq!(
-            read(&[("RELAY_SECRET", " ")]),
+            read(&[("RELAY_SECRET", " ")]).unwrap(),
             None,
             "blank counts as unset"
         );
-        assert_eq!(
-            read(&[("RELAY_SECRET_FILE", "/nonexistent/rchat")]),
-            None,
-            "an unreadable file is logged"
-        );
+        std::fs::write(&file, "  ").unwrap();
+        assert!(read(&[("RELAY_SECRET_FILE", path)]).is_err());
+        for name in [
+            "RELAY_SECRET_FILE",
+            "PASSWORD_PEPPER_FILE",
+            "S3_ACCESS_KEY_FILE",
+            "PUSH_APNS_CREDENTIALS_FILE",
+            "INSTANCE_SIGNING_KEY_FILE",
+            "ICE_SERVERS_FILE",
+        ] {
+            let message = AppConfig::from_map(&[(name, "/nonexistent/rchat")])
+                .unwrap_err()
+                .to_string();
+            assert!(message.contains(name));
+        }
         let _ = std::fs::remove_file(file);
     }
 }

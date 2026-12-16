@@ -32,3 +32,11 @@ pub mod state;
 pub mod stored;
 pub mod threads;
 pub mod ws;
+
+/// Both ring and aws-lc are in the dependency graph. Select a provider before any client
+/// asks rustls to infer one. An embedding process may already have made its choice.
+pub fn install_tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    }
+}

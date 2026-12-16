@@ -521,13 +521,7 @@ mod tests {
     async fn the_frontend_sees_the_path_the_client_asked_for() {
         let (url, frontend) = echo_frontend().await;
         let (state, path) = crate::api::test_util::temp_state("frontend_path").await;
-        let config = AppConfig {
-            roles: crate::config::Roles {
-                web: false,
-                ..crate::config::Roles::ALL
-            },
-            ..AppConfig::defaults()
-        };
+        let config = AppConfig::without_frontend();
         let app = register_routes(
             Some(Frontend::Proxy(Arc::from(url))),
             None,
@@ -566,30 +560,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rchat-docs-routes-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
         std::fs::write(dir.join("index.html"), "the docs").expect("write");
-        let full = AppConfig {
-            docs_dir: Some(dir.display().to_string()),
-            ..AppConfig::defaults()
+        let mut full = AppConfig::defaults();
+        full.docs_dir = Some(dir.display().to_string());
+        let mut api_only = full.clone();
+        api_only.roles.web = false;
+        let mut gateway = full.clone();
+        gateway.roles = crate::config::Roles {
+            gateway: true,
+            ..crate::config::Roles::NONE
         };
-        let api_only = AppConfig {
-            roles: crate::config::Roles {
-                web: false,
-                ..crate::config::Roles::ALL
-            },
-            ..full.clone()
-        };
-        let gateway = AppConfig {
-            roles: crate::config::Roles {
-                gateway: true,
-                ..crate::config::Roles::NONE
-            },
-            ..full.clone()
-        };
-        let web_only = AppConfig {
-            roles: crate::config::Roles {
-                web: true,
-                ..crate::config::Roles::NONE
-            },
-            ..full.clone()
+        let mut web_only = full.clone();
+        web_only.roles = crate::config::Roles {
+            web: true,
+            ..crate::config::Roles::NONE
         };
         let service = Router::new().fallback(|| async { "the app" });
         for (config, frontend, docs) in [

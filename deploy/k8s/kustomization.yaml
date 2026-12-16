@@ -13,7 +13,9 @@ resources:
   - valkey.yaml
   - roles.yaml
   - peerjs.yaml
+  - deny.yaml
   - networkpolicy.yaml
+  # To use your Gateway, replace this entry with httproute.yaml.
   - ingress.yaml
   - hpa.yaml
 

@@ -1,0 +1,136 @@
+# Routes from deploy/routes.json. Edit a copy for your site.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: rchat
+spec:
+  parentRefs:
+    - name: public
+  hostnames: [chat.example.com]
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /_rchat
+        - path:
+            type: PathPrefix
+            value: /api/internal
+        - path:
+            type: PathPrefix
+            value: /api/v1/internal
+      backendRefs:
+        - name: rchat-deny
+          port: 3000
+    - matches:
+        - path:
+            type: Exact
+            value: /api/ws
+        - path:
+            type: Exact
+            value: /api/v1/ws
+        - path:
+            type: PathPrefix
+            value: /api/ws/g
+        - path:
+            type: PathPrefix
+            value: /api/v1/ws/g
+      timeouts: { request: 0s }
+      backendRefs:
+        - name: rchat-gateway
+          port: 3000
+    - matches:
+        - path:
+            type: Exact
+            value: /api/p2p/pipe
+        - path:
+            type: Exact
+            value: /api/v1/p2p/pipe
+      timeouts: { request: 0s }
+      backendRefs:
+        - name: rchat-api
+          port: 3000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/media
+        - path:
+            type: PathPrefix
+            value: /api/v1/media
+      backendRefs:
+        - name: rchat-media
+          port: 3000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/auth
+        - path:
+            type: PathPrefix
+            value: /api/v1/auth
+        - path:
+            type: Exact
+            value: /api/me/password
+        - path:
+            type: Exact
+            value: /api/v1/me/password
+        - path:
+            type: PathPrefix
+            value: /api/invites
+        - path:
+            type: PathPrefix
+            value: /api/v1/invites
+        - path:
+            type: PathPrefix
+            value: /api/invite_codes
+        - path:
+            type: PathPrefix
+            value: /api/v1/invite_codes
+      backendRefs:
+        - name: rchat-api
+          port: 3000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+        - path:
+            type: Exact
+            value: /.well-known/rchat
+        - path:
+            type: Exact
+            value: /.well-known/jwks.json
+        - path:
+            type: PathPrefix
+            value: /scim
+      backendRefs:
+        - name: rchat-api
+          port: 3000
+    - matches:
+        - path:
+            type: Exact
+            value: /api/search
+        - path:
+            type: Exact
+            value: /api/v1/search
+        - path:
+            type: Exact
+            value: /api/server_search
+        - path:
+            type: Exact
+            value: /api/v1/server_search
+      backendRefs:
+        - name: rchat-search
+          port: 3000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /peerjs
+      timeouts: { request: 0s }
+      backendRefs:
+        - name: rchat-peerjs
+          port: 9001
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: rchat-web
+          port: 3000

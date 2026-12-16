@@ -11,7 +11,8 @@ spec:
       labels:
         app.kubernetes.io/name: rchat-api
     spec:
-      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -43,20 +44,24 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /api/ready
+              path: /api/v1/ready
               port: http
             periodSeconds: 5
           resources:
@@ -81,6 +86,11 @@ kind: Deployment
 metadata:
   name: rchat-gateway
 spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: rchat-gateway
@@ -89,7 +99,8 @@ spec:
       labels:
         app.kubernetes.io/name: rchat-gateway
     spec:
-      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -121,20 +132,24 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /api/ready
+              path: /api/v1/ready
               port: http
             periodSeconds: 5
           resources:
@@ -168,7 +183,8 @@ spec:
       labels:
         app.kubernetes.io/name: rchat-media
     spec:
-      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -200,20 +216,24 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /api/ready
+              path: /api/v1/ready
               port: http
             periodSeconds: 5
           resources:
@@ -247,7 +267,8 @@ spec:
       labels:
         app.kubernetes.io/name: rchat-search
     spec:
-      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -279,20 +300,24 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /api/ready
+              path: /api/v1/ready
               port: http
             periodSeconds: 5
           resources:
@@ -326,7 +351,8 @@ spec:
       labels:
         app.kubernetes.io/name: rchat-embeds
     spec:
-      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -358,20 +384,24 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /api/ready
+              path: /api/v1/ready
               port: http
             periodSeconds: 5
           resources:
@@ -405,7 +435,8 @@ spec:
       labels:
         app.kubernetes.io/name: rchat-jobs
     spec:
-      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -437,20 +468,24 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /api/ready
+              path: /api/v1/ready
               port: http
             periodSeconds: 5
           resources:
@@ -483,7 +518,8 @@ spec:
       labels:
         app.kubernetes.io/name: rchat-web
     spec:
-      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -515,20 +551,24 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: http
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /api/ready
+              path: /api/v1/ready
               port: http
             periodSeconds: 5
           resources:

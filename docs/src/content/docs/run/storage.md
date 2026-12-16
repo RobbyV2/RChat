@@ -25,6 +25,18 @@ S3_SECRET_KEY=...
 
 The server addresses the bucket by path (`https://s3.example.com/rchat/...`), which MinIO and most S3-compatible stores accept.
 
+On AWS, you can use a projected web identity token. Leave both static keys unset. Set the IAM role's trust policy to the exact service account and `sts.amazonaws.com` audience. Grant it read, write and delete access to `media/*` in this bucket.
+
+```sh
+S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com
+S3_BUCKET=chat-files
+AWS_REGION=eu-west-1
+AWS_ROLE_ARN=arn:aws:iam::123456789012:role/chat-media
+AWS_WEB_IDENTITY_TOKEN_FILE=/run/identity/token
+```
+
+Allow HTTPS to the regional S3 and STS endpoints. The server reads the projected token again five minutes before each session expires. If renewal fails, it retries with the current session until AWS expires it. Uploads stay on the configured store. To use the global STS endpoint in the standard partition, set `AWS_STS_REGIONAL_ENDPOINTS=legacy`. If the bucket is in a different region, set `S3_REGION` and use that region's S3 endpoint.
+
 | Setting                    | Default | Limit                                                                         |
 | -------------------------- | ------- | ----------------------------------------------------------------------------- |
 | `UPLOAD_MAX_MIB`           | 25      | Largest upload, 1 to 512 MiB.                                                 |

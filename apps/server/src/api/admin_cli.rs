@@ -2,11 +2,10 @@ use crate::api::auth::{NewAccount, add_account, hash_password, shaped_display_na
 use crate::api::policy::Policy;
 use crate::api::temp_passwords::{self, Issued, Issuer};
 use crate::api::{ApiError, ProfanityTarget, Settings, check_profanity, instance_audit};
-use std::sync::Arc;
 
 use crate::config::AppConfig;
-use crate::crypt::ring::Ring;
-use crate::db::{AvatarKind, Db, DbOptions, get_user, now};
+use crate::db::cli::{Keys, with_db};
+use crate::db::{AvatarKind, Db, get_user, now};
 use crate::limits::Limits;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -34,16 +33,12 @@ pub enum UserCommand {
 /// they are.
 pub async fn run(config: &AppConfig, command: UserCommand) -> anyhow::Result<String> {
     crate::api::auth::configure(&config.limits);
-    let ring = Ring::load(&config.encryption, config.database_url.as_deref())?;
-    let opts = DbOptions {
-        controls: None,
-        ring: Some(Arc::new(ring)),
-        ..config.db_options()
-    };
-    let db = crate::db::open_with(config.database_url.as_deref(), &opts).await?;
-    let out = act(&db, &config.limits, command).await;
-    crate::db::close(&db).await;
-    out.map_err(|error| anyhow::anyhow!("{error}"))
+    with_db(config, Keys::Load, async |db| {
+        act(db, &config.limits, command)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))
+    })
+    .await
 }
 
 async fn act(db: &Db, limits: &Limits, command: UserCommand) -> Result<String, ApiError> {

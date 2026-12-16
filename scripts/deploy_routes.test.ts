@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import table from '../deploy/routes.json'
+import { routesForDeploy } from './deploy_routes.mjs'
 
 const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
 
@@ -49,7 +51,8 @@ const sample = (loc: Location) => {
     .replace(/^\^/, '')
     .replace(/\$$/, '')
     .replace('(/v1)?', '')
-    .replace('.+', 'x')
+    .replace('[^/]+', 'x')
+    .replace('[a-f0-9]+', 'abc')
   const whole = loc.kind === '=' || loc.path.endsWith('$')
   return whole ? path : `${path}${path.endsWith('/') ? 'x' : '/x'}`
 }
@@ -76,6 +79,28 @@ const API_PATHS = [
 
 describe('deploy routing of both API prefixes', () => {
   const nginx = locations(read('deploy/nginx.conf'))
+
+  test('all public route examples follow the route table', () => {
+    const files = routesForDeploy(table, read('deploy/nginx.conf'))
+    for (const [name, body] of Object.entries(files)) {
+      const got = read(`deploy/${name}`)
+      if (name.endsWith('.json')) expect(JSON.parse(got)).toEqual(JSON.parse(body))
+      else expect(got).toBe(body)
+    }
+  })
+
+  test('private paths have no upstream and group sockets use gateways', () => {
+    for (const path of ['/_rchat/metrics', '/_rchat/drain', '/api/internal', '/api/v1/internal']) {
+      expect(refused(pick(nginx, path))).toBe(true)
+      expect(route(pick(nginx, path)).upstream).toBeNull()
+    }
+    for (const prefix of ['/api', '/api/v1']) {
+      expect(route(pick(nginx, `${prefix}/ws/g/townhall`)).upstream).toBe('gateway')
+      expect(route(pick(nginx, `${prefix}/ws/ghost`)).upstream).toBe('api')
+      expect(route(pick(nginx, `${prefix}/media_stats`)).upstream).toBe('api')
+      expect(route(pick(nginx, `${prefix}/widgets/abcdef/guest-access`)).limit).toBe('strict')
+    }
+  })
 
   test('nginx sends /api/v1/<x> to the same upstream and limit as /api/<x>', () => {
     const tails = new Set(API_PATHS)
@@ -135,7 +160,7 @@ describe('deploy routing of both API prefixes', () => {
       metadata: { name: string }
       spec: { rules: { http: { paths: Path[] } }[] }
     }
-    const docs = Bun.YAML.parse(read('deploy/k8s/ingress.yaml')) as Ingress[]
+    const docs = [Bun.YAML.parse(read('deploy/k8s/ingress.yaml')) as Ingress | Ingress[]].flat()
     let twins = 0
     for (const doc of docs.filter(d => d.kind === 'Ingress')) {
       const paths = doc.spec.rules.flatMap(r => r.http.paths)
@@ -223,6 +248,48 @@ describe('one public address', () => {
     const nginx = locations(conf)
     for (const [path, role] of kinds)
       expect({ path, role: route(pick(nginx, path)).upstream }).toEqual({ path, role })
+  })
+
+  test('the Kubernetes ingress keeps its timeouts and request size and limits every zone', () => {
+    type Path = { path: string; backend: { service: { name: string } } }
+    type Ingress = {
+      metadata: { name: string; annotations: Record<string, string> }
+      spec: { ingressClassName: string; rules: { http: { paths: Path[] } }[] }
+    }
+    const docs = [Bun.YAML.parse(read('deploy/k8s/ingress.yaml')) as Ingress | Ingress[]].flat()
+    const note = (doc: Ingress, key: string) =>
+      doc.metadata.annotations[`nginx.ingress.kubernetes.io/${key}`]
+    for (const doc of docs) {
+      expect(doc.spec.ingressClassName).toBe('nginx')
+      expect(note(doc, 'proxy-body-size')).toBe('26m')
+      expect(note(doc, 'proxy-read-timeout')).toBe('3600')
+    }
+    const limited = new Map(
+      docs
+        .filter(doc => note(doc, 'limit-rps') === '2')
+        .map(doc => [
+          doc.metadata.name.replace('rchat-', ''),
+          doc.spec.rules.flatMap(r => r.http.paths),
+        ])
+    )
+    expect(note(docs[0], 'limit-rps')).toBeUndefined()
+    expect([...limited.keys()].sort()).toEqual(['invites', 'joins', 'strict'])
+    const zoneOf = (path: string) =>
+      [...limited].find(([, paths]) => paths.some(p => new RegExp(`^${p.path}`).test(path)))?.[0]
+    for (const prefix of ['/api', '/api/v1']) {
+      expect(zoneOf(`${prefix}/auth/login`)).toBe('strict')
+      expect(zoneOf(`${prefix}/me/password`)).toBe('strict')
+      expect(zoneOf(`${prefix}/media`)).toBe('strict')
+      expect(zoneOf(`${prefix}/servers/club/guest_access`)).toBe('strict')
+      expect(zoneOf(`${prefix}/widgets/abc/guest-access`)).toBe('strict')
+      expect(zoneOf(`${prefix}/servers/club/join`)).toBe('joins')
+      expect(zoneOf(`${prefix}/invites/club`)).toBe('invites')
+      expect(zoneOf(`${prefix}/invite_codes/k7m2p9xq4tzr`)).toBe('invites')
+      expect(zoneOf(`${prefix}/media/abc`)).toBeUndefined()
+      expect(zoneOf(`${prefix}/me`)).toBeUndefined()
+    }
+    const media = limited.get('strict')?.find(p => p.path === '/api/media$')
+    expect(media?.backend.service.name).toBe('rchat-media')
   })
 
   test('in the Kubernetes example only the Ingress is public, on one host', () => {

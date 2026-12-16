@@ -1519,11 +1519,12 @@ async fn run_one(state: &AppState, claimed: Claimed, t: i64) -> sqlx::Result<boo
 
 /// Sends the scheduled messages that are due, one after another, and takes over the ones a
 /// stopped copy held past their lease. Answers how many it sent.
-pub async fn run_due(state: &AppState) -> sqlx::Result<u64> {
+pub(crate) async fn run_due(job: crate::run::Jobs<'_>) -> sqlx::Result<u64> {
+    let state = job.state();
     run_due_at(state, state.clock.unix()).await
 }
 
-pub(crate) async fn run_due_at(state: &AppState, t: i64) -> sqlx::Result<u64> {
+async fn run_due_at(state: &AppState, t: i64) -> sqlx::Result<u64> {
     let mut sent = 0;
     for from in [Stored::Waiting, Stored::Sending] {
         let ids: Vec<i64> = sqlx::query("SELECT id FROM scheduled_messages WHERE status = $1 AND next_at <= $2 ORDER BY next_at LIMIT $3")

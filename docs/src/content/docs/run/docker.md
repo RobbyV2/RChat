@@ -11,15 +11,17 @@ docker run -p 3000:3000 -v rchat-data:/data ghcr.io/robbyv2/rchat:latest
 
 Open http://localhost:3000. `latest` is the newest stable release and `weekly` the newest weekly build. The image holds the server, the web app, these docs and the separate PeerJS server, and runs as user 10001.
 
-| Setting in the image | Value                                    |
-| -------------------- | ---------------------------------------- |
-| `APP_MODE`           | `full`                                   |
-| `HOST`               | `0.0.0.0`                                |
-| `SERVER_PORT`        | `3000`, the published port               |
-| `PORT`               | `3001`, the web app inside the container |
-| `DATABASE_URL`       | `/data/rchat.db`, in the volume          |
+| Setting in the image | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| `APP_MODE`           | `full`                                             |
+| `HOST`               | `0.0.0.0`                                          |
+| `SERVER_PORT`        | `3000`, the published port                         |
+| `PORT`               | `3001`, the web app inside the container           |
+| `DATABASE_URL_FILE`  | `/etc/rchat-database`, containing `/data/rchat.db` |
 
 Pass other settings with `-e NAME=value`. The health check calls `/api/health`. The image also exposes UDP 3478 and 49160 to 49415 for the built-in relay, which stays off unless `RELAY_ENABLED` is on.
+
+To use a database URL from a file, mount the file read-only and set `DATABASE_URL_FILE` to its path inside the container. The server and the command-line tools both read it as user 10001. A nonempty `DATABASE_URL` in the environment takes precedence.
 
 An account from the command line, also while the container runs:
 

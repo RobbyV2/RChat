@@ -7,18 +7,12 @@ use sqlx::Row;
 use crate::api::access::perms::Perm;
 use crate::api::audit::{self, Action, Entry, REASON_INVALID, REASON_TOO_LONG, parse_reason};
 use crate::api::test_util::{done, temp_state};
-use crate::config::{AppConfig, Roles};
+use crate::config::AppConfig;
 use crate::db::Db;
 use crate::state::AppState;
 
 async fn serve(state: AppState) -> (SocketAddr, tokio::task::JoinHandle<()>) {
-    let config = AppConfig {
-        roles: Roles {
-            web: false,
-            ..Roles::ALL
-        },
-        ..AppConfig::defaults()
-    };
+    let config = AppConfig::without_frontend();
     let app = crate::server::build_router(None, None, &config, state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

@@ -173,7 +173,7 @@ static SEALING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 /// plain object was left (`plain_object`) only has that object deleted. Returns whether this
 /// call changed something.
 pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiError> {
-    let Some(bucket) = state.s3.as_deref() else {
+    let Some(bucket) = state.bucket() else {
         return Ok(false);
     };
     let _permit = SEALING.acquire().await.map_err(ApiError::internal)?;
@@ -233,7 +233,7 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
 /// Deletes the plain S3 object of the sealed file `id` and clears its mark; a failed delete
 /// keeps the mark for the next sweep.
 async fn plain_gone(state: &AppState, id: &str) -> Result<(), ApiError> {
-    let Some(bucket) = state.s3.as_deref() else {
+    let Some(bucket) = state.bucket() else {
         return Ok(());
     };
     bucket
@@ -369,7 +369,7 @@ pub(crate) async fn reseal_now(
     let total = chunks(size as u64);
     let in_s3 = stored == 0 && size > 0;
     let _permit = SEALING.acquire().await.map_err(ApiError::internal)?;
-    let resealed = match (in_s3, state.s3.as_deref()) {
+    let resealed = match (in_s3, state.bucket()) {
         (true, None) => return Ok(Some(Outcome::Left)),
         (true, Some(bucket)) => {
             let object = bucket
@@ -424,7 +424,7 @@ pub(crate) async fn reseal_now(
     if marked == 0 && in_s3 {
         let now = files::seal_key(db, id).await?;
         if matches!(now, None | Some(None))
-            && let Some(bucket) = state.s3.as_deref()
+            && let Some(bucket) = state.bucket()
             && let Err(e) = bucket.delete_object(sealed_key(id)).await
         {
             tracing::warn!("s3 delete failed for {}: {e}", sealed_key(id));
@@ -457,7 +457,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     };
     let total = chunks(size as u64);
     let in_s3 = stored == 0 && size > 0;
-    let data = match (in_s3, state.s3.as_deref()) {
+    let data = match (in_s3, state.bucket()) {
         (false, _) => {
             let rows = files::chunks(db, id).await?;
             let mut data = Vec::with_capacity(size as usize);
@@ -488,7 +488,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     if data.len() as i64 != size {
         return Ok(false);
     }
-    if let (true, Some(bucket)) = (in_s3, state.s3.as_deref()) {
+    if let (true, Some(bucket)) = (in_s3, state.bucket()) {
         bucket
             .put_object_with_content_type(s3_key(id), &data, &mime)
             .await
@@ -504,7 +504,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     }
     tx.commit().await?;
     if marked == 1
-        && let Some(bucket) = state.s3.as_deref()
+        && let Some(bucket) = state.bucket()
         && let Err(e) = bucket.delete_object(sealed_key(id)).await
     {
         tracing::warn!("s3 delete failed for {}: {e}", sealed_key(id));

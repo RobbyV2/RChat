@@ -53,6 +53,67 @@ fn built(built: &[&'static str], dropped: &[&'static str]) -> Built {
 }
 
 #[tokio::test]
+async fn online_builds_use_one_pool_slot_and_discard_their_session() {
+    let Some(pg) = pg_temp("online_pool").await else {
+        return;
+    };
+    let mut options = crate::db::DbOptions::default();
+    options.limits.database_max_connections = Some(1);
+    let db = crate::db::open_with(Some(&pg.url), &options)
+        .await
+        .expect("open");
+    let mut held = db.acquire().await.expect("only slot");
+    let pid: i64 = sqlx::query_scalar("SELECT CAST(pg_backend_pid() AS BIGINT)")
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+    let limits = Limits::default();
+    let building = build(&db, &limits, &[]);
+    tokio::pin!(building);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut building)
+            .await
+            .is_err()
+    );
+    drop(held);
+    assert_eq!(building.await.unwrap(), Built::default());
+    let next: i64 = sqlx::query_scalar("SELECT CAST(pg_backend_pid() AS BIGINT)")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_ne!(pid, next);
+    close(&db).await;
+}
+
+#[tokio::test]
+async fn an_incomplete_migration_reports_the_index_and_preserves_its_predecessor() {
+    let Some(pg) = pg_temp("online_failed").await else {
+        return;
+    };
+    let db = open_started(Some(&pg.url)).await.expect("open");
+    big_table(&db).await;
+    let broken = [OnlineIndex {
+        name: "idx_online_broken",
+        table: "online_t",
+        body: "ON online_t(missing_column)",
+        replaces: &["idx_online_t_old"],
+        extensions: &[],
+    }];
+    let error = build_when_free(&db, &Limits::default(), &broken, Duration::from_millis(10))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("idx_online_broken"));
+    assert!(!error.contains("missing_column"));
+    assert_eq!(state(&db, "idx_online_t_old").await, Some(true));
+    assert_eq!(
+        build(&db, &Limits::default(), ON_BIG).await.unwrap(),
+        built(&["idx_online_t_new"], &["idx_online_t_old"])
+    );
+    close(&db).await;
+}
+
+#[tokio::test]
 async fn online_index_on_a_big_table_builds_after_start() {
     let Some(pg) = pg_temp("online_big").await else {
         return;

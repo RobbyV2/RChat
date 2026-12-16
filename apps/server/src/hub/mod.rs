@@ -37,6 +37,7 @@ pub use limits::{
 pub enum SlotRefused {
     /// This instance holds `sockets_max` sockets.
     Instance,
+    Draining,
     /// The address holds `sockets_per_ip` sockets on this instance.
     Address,
 }
@@ -151,6 +152,9 @@ struct Inner {
     addrs: Mutex<HashMap<IpAddr, (usize, usize)>>,
     guests: AtomicUsize,
     sockets: AtomicUsize,
+    batch_lag: AtomicU64,
+    drain: watch::Sender<Option<Instant>>,
+    empty: tokio::sync::Notify,
     limits: Mutex<Limits>,
     auth_wait: Mutex<Duration>,
     reannounced: Mutex<(Option<Instant>, bool)>,
@@ -207,6 +211,9 @@ impl Hub {
                 addrs: Mutex::new(HashMap::new()),
                 guests: AtomicUsize::new(0),
                 sockets: AtomicUsize::new(0),
+                batch_lag: AtomicU64::new(0),
+                drain: watch::channel(None).0,
+                empty: tokio::sync::Notify::new(),
                 limits: Mutex::new(Limits::default()),
                 auth_wait: Mutex::new(AUTH_WAIT),
                 reannounced: Mutex::new((None, false)),
@@ -322,6 +329,20 @@ impl Hub {
 
     pub fn is_replicated(&self) -> bool {
         self.inner.link.is_some()
+    }
+
+    /// Age of the newest entry in the last nonempty batch, when dispatched. A clock
+    /// difference between Redis and this host can affect this gauge.
+    pub(crate) fn note_batch(&self, last: &str) {
+        let ms = stream_pos(last).0;
+        self.inner.batch_lag.store(
+            (now_ms().max(0) as u64).saturating_sub(ms),
+            Ordering::Relaxed,
+        );
+    }
+
+    pub(crate) fn batch_lag_ms(&self) -> u64 {
+        self.inner.batch_lag.load(Ordering::Relaxed)
     }
 
     pub fn ready(&self) -> bool {
@@ -1329,12 +1350,46 @@ impl Hub {
         *self.inner.limits.lock().unwrap()
     }
 
+    /// Publish the deadline under the admission lock. A request either owns a live
+    /// slot before shutdown or sees the refusal, even during a WebSocket upgrade.
+    pub(crate) fn begin_drain(&self, deadline: Instant) {
+        let _guard = self.inner.addrs.lock().unwrap();
+        self.inner.drain.send_if_modified(|current| {
+            if current.is_some() {
+                return false;
+            }
+            *current = Some(deadline);
+            true
+        });
+    }
+
+    pub(crate) fn draining(&self) -> bool {
+        self.inner.drain.borrow().is_some()
+    }
+
+    pub(crate) fn drain_deadline(&self) -> watch::Receiver<Option<Instant>> {
+        self.inner.drain.subscribe()
+    }
+
+    pub(crate) fn sockets(&self) -> usize {
+        self.inner.sockets.load(Ordering::Relaxed)
+    }
+
+    pub(crate) async fn wait_for_sockets(&self) {
+        while self.sockets() != 0 {
+            self.inner.empty.notified().await;
+        }
+    }
+
     /// Counts a new realtime socket from `addr` (an IPv6 /64 counts as one address). Refused
     /// when this instance holds `sockets_max` sockets, or the address `sockets_per_ip`.
     pub fn addr_slot(&self, addr: IpAddr) -> Result<AddrSlot, SlotRefused> {
         let addr = crate::api::budget::group(addr);
         let limits = self.limits();
         let mut addrs = self.inner.addrs.lock().unwrap();
+        if self.draining() {
+            return Err(SlotRefused::Draining);
+        }
         if self.full_with(limits) {
             return Err(SlotRefused::Instance);
         }

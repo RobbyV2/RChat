@@ -12,7 +12,8 @@ use super::{
 };
 use crate::api::seal::jobs::{Direction, Target, begin, run_job, still_sealed};
 use crate::config::AppConfig;
-use crate::db::DbOptions;
+use crate::db::cli::{Keys, with_db};
+use crate::state::AppState;
 
 const EXPORT_FORMAT: &str = "rchat-keys1";
 const EXPORT_AAD: &[u8] = b"rchat-keys1";
@@ -323,7 +324,7 @@ pub fn printed(status: &RingStatus) -> String {
 
 /// Runs `command` against the keys and database of `config` and answers what to print.
 pub async fn run(config: &AppConfig, command: KeysCommand) -> anyhow::Result<String> {
-    let ring = || Ring::load(&config.encryption, config.database_url.as_deref());
+    let ring = || Ring::load(&config.encryption, config.database_url());
     match command {
         KeysCommand::New { id } => {
             check_key_id(&id).map_err(|e| anyhow::anyhow!("--id: {e}"))?;
@@ -331,14 +332,10 @@ pub async fn run(config: &AppConfig, command: KeysCommand) -> anyhow::Result<Str
         }
         KeysCommand::Status => {
             let ring = ring()?;
-            let opts = DbOptions {
-                controls: None,
-                ..config.db_options()
-            };
-            let db = crate::db::open_with(config.database_url.as_deref(), &opts).await?;
-            let status = ring.status(&db).await;
-            crate::db::close(&db).await;
-            Ok(printed(&status?))
+            with_db(config, Keys::Skip, async |db| {
+                Ok(printed(&ring.status(db).await?))
+            })
+            .await
         }
         KeysCommand::Export {
             out,
@@ -366,19 +363,15 @@ pub async fn run(config: &AppConfig, command: KeysCommand) -> anyhow::Result<Str
             out,
         } => imported(&input, passphrase_file.as_deref(), out.as_deref()),
         KeysCommand::Rewrap => {
-            let ring = std::sync::Arc::new(ring()?);
-            let opts = DbOptions {
-                controls: None,
-                ring: Some(ring.clone()),
-                ..config.db_options()
-            };
-            let db = crate::db::open_with(config.database_url.as_deref(), &opts).await?;
-            let moved = ring.rewrap(&db, true).await;
-            crate::db::close(&db).await;
-            let first = ring
-                .first_kek()
-                .ok_or_else(|| anyhow::anyhow!("no root key is set: set ENCRYPTION_KEYS"))?;
-            Ok(format!("Moved {} data keys under the key {first}.", moved?))
+            with_db(config, Keys::Load, async |db| {
+                let ring = crate::db::ring(db);
+                let moved = ring.rewrap(db, true).await?;
+                let first = ring
+                    .first_kek()
+                    .ok_or_else(|| anyhow::anyhow!("no root key is set: set ENCRYPTION_KEYS"))?;
+                Ok(format!("Moved {moved} data keys under the key {first}."))
+            })
+            .await
         }
         KeysCommand::Rotate { purpose } => {
             let purposes = match purpose.as_deref() {
@@ -387,7 +380,7 @@ pub async fn run(config: &AppConfig, command: KeysCommand) -> anyhow::Result<Str
                     anyhow::anyhow!("--purpose must be content, media, secrets, search or bus")
                 })?],
             };
-            rotated(config, &purposes).await
+            with_state(config, async |state| rotated(state, &purposes).await).await
         }
         KeysCommand::Unseal { server, dm } => {
             let target = match (server, dm) {
@@ -395,39 +388,41 @@ pub async fn run(config: &AppConfig, command: KeysCommand) -> anyhow::Result<Str
                 (None, Some(id)) => Target::Dm(id),
                 (None, None) => Target::All,
             };
-            unsealed(config, &target).await
+            with_state(config, async |state| unsealed(state, &target).await).await
         }
     }
 }
 
-/// Rotates the data keys of `purposes` and seals what the old ones sealed again, here, to the
-/// end.
-async fn rotated(config: &AppConfig, purposes: &[Purpose]) -> anyhow::Result<String> {
-    let opts = DbOptions {
-        controls: None,
-        ring: Some(std::sync::Arc::new(Ring::load(
-            &config.encryption,
-            config.database_url.as_deref(),
-        )?)),
-        ..config.db_options()
-    };
-    let db = crate::db::open_with(config.database_url.as_deref(), &opts).await?;
-    let instance = crate::instance::Instance::load(&db, &config.instance()).await?;
-    let state =
-        crate::state::AppState::new(db, crate::ws::Hub::new(), config.s3()?, None, instance);
+async fn with_state(
+    config: &AppConfig,
+    action: impl AsyncFnOnce(AppState) -> anyhow::Result<String>,
+) -> anyhow::Result<String> {
+    with_db(config, Keys::Load, async |db| {
+        let instance = crate::instance::Instance::load(db, &config.instance()).await?;
+        let state = AppState::new(
+            db.clone(),
+            crate::ws::Hub::new(),
+            config.s3().await?,
+            None,
+            instance,
+        );
+        action(state).await
+    })
+    .await
+}
+
+async fn rotated(state: AppState, purposes: &[Purpose]) -> anyhow::Result<String> {
     let fail = |e| anyhow::anyhow!("{e}");
     let rotation = crate::api::seal::rotate::begin(&state, purposes)
         .await
         .map_err(fail)?;
     if rotation.purposes.is_empty() {
-        crate::db::close(&state.db).await;
         return Ok("No data key to rotate: nothing is encrypted with one yet.".to_owned());
     }
     let ran = crate::api::seal::rotate::run(&state).await.map_err(fail)?;
     let left = crate::api::seal::rotate::current(&state.db)
         .await
         .map_err(fail)?;
-    crate::db::close(&state.db).await;
     let names = rotation.purposes.join(", ");
     Ok(match (ran, left) {
         (false, _) => {
@@ -444,24 +439,11 @@ async fn rotated(config: &AppConfig, purposes: &[Purpose]) -> anyhow::Result<Str
 }
 
 /// Runs the decrypting job of `target` here, to its end.
-async fn unsealed(config: &AppConfig, target: &Target) -> anyhow::Result<String> {
-    let opts = DbOptions {
-        controls: None,
-        ring: Some(std::sync::Arc::new(Ring::load(
-            &config.encryption,
-            config.database_url.as_deref(),
-        )?)),
-        ..config.db_options()
-    };
-    let db = crate::db::open_with(config.database_url.as_deref(), &opts).await?;
-    let instance = crate::instance::Instance::load(&db, &config.instance()).await?;
-    let state =
-        crate::state::AppState::new(db, crate::ws::Hub::new(), config.s3()?, None, instance);
+async fn unsealed(state: AppState, target: &Target) -> anyhow::Result<String> {
     let job = begin(&state, target, Direction::Unseal, None)
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     if !run_job(&state, job.id).await {
-        crate::db::close(&state.db).await;
         anyhow::bail!(
             "a running server is decrypting {} already; it goes on there",
             target.key()
@@ -474,7 +456,6 @@ async fn unsealed(config: &AppConfig, target: &Target) -> anyhow::Result<String>
     let left = still_sealed(&state.db, target)
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
-    crate::db::close(&state.db).await;
     if ended.as_deref() != Some("done") {
         anyhow::bail!("decrypting {} stopped; run it again to go on", target.key());
     }

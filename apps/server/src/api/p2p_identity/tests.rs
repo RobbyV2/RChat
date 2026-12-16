@@ -880,16 +880,10 @@ async fn two_appends_at_once() {
 
 #[tokio::test]
 async fn the_identity_routes_work_over_http() {
-    use crate::config::{AppConfig, Roles};
+    use crate::config::AppConfig;
     use utoipa::OpenApi;
     let (state, path) = temp_state("p2p_identity_http").await;
-    let config = AppConfig {
-        roles: Roles {
-            web: false,
-            ..Roles::ALL
-        },
-        ..AppConfig::defaults()
-    };
+    let config = AppConfig::without_frontend();
     let app = crate::server::build_router(None, None, &config, state.clone())
         .layer(crate::server::cors_layer());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

@@ -325,7 +325,7 @@ async fn files_follow_their_place_in_s3() {
     for (state, temp) in each_db_keyed("media_sealed_s3").await {
         let (stub, bucket) = Stub::start().await;
         let mut state = state;
-        state.s3 = Some(bucket);
+        state.s3 = Some(bucket.into());
         let db = &state.db;
         let cid = setup(db).await;
         switch(&state, true).await;
@@ -402,7 +402,7 @@ async fn ranges_of_encrypted_files_are_cut_from_what_opens() {
         let data = bytes(2 * MEDIA_CHUNK + 5);
         let size = data.len();
         let mut s3 = state.clone();
-        s3.s3 = Some(bucket);
+        s3.s3 = Some(bucket.into());
         for state in [&state, &s3] {
             let id = upload(state, Some(Place::Channel(cid)), "photo.png", &data).await;
             post(state, cid, &id).await;
@@ -522,7 +522,7 @@ async fn s3_files_marked_for_sealing_are_finished_by_the_sweep() {
     for (state, temp) in each_db_keyed("media_sealed_marks").await {
         let (stub, bucket) = Stub::start().await;
         let mut state = state;
-        state.s3 = Some(bucket);
+        state.s3 = Some(bucket.into());
         let db = &state.db;
         setup(db).await;
         switch(&state, true).await;

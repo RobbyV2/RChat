@@ -1515,19 +1515,13 @@ fn honest_hourly_uploads_stall_on_the_expected_days() {
 
 #[tokio::test]
 async fn the_backup_routes_work_over_http() {
-    use crate::config::{AppConfig, Roles};
+    use crate::config::AppConfig;
     let (state, path) = temp_state("p2p_backup_http").await;
     let state = sized(Limits {
         p2p_backup_max_mib: 1,
         ..Limits::default()
     })(state);
-    let config = AppConfig {
-        roles: Roles {
-            web: false,
-            ..Roles::ALL
-        },
-        ..AppConfig::defaults()
-    };
+    let config = AppConfig::without_frontend();
     let app = crate::server::build_router(None, None, &config, state.clone())
         .layer(crate::server::cors_layer());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

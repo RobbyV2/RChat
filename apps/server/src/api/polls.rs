@@ -1650,7 +1650,8 @@ pub(crate) async fn update_event(db: &Db, id: i64) -> Result<Option<WsEvent>, Ap
 }
 
 /// Closes polls whose deadline passed (the jobs sweep), each once, and announces them.
-pub async fn close_due(state: &AppState) -> sqlx::Result<usize> {
+pub(crate) async fn close_due(job: crate::run::Jobs<'_>) -> sqlx::Result<usize> {
+    let state = job.state();
     let t = state.clock.unix();
     let ids: Vec<i64> = sqlx::query("SELECT message_id FROM polls WHERE closed_at IS NULL AND closes_at IS NOT NULL AND closes_at <= $1 ORDER BY closes_at LIMIT $2")
         .bind(t)
@@ -3405,7 +3406,8 @@ mod tests {
         cast(&state, "bob", m.id, ballot(&[o[0]]))
             .await
             .expect("in time");
-        assert_eq!(close_due(&state).await.expect("sweep"), 0, "not due yet");
+        let job = crate::run::Jobs::for_tests(&state);
+        assert_eq!(close_due(job).await.expect("sweep"), 0, "not due yet");
         exec(
             db,
             &format!(
@@ -3425,9 +3427,9 @@ mod tests {
             Some((StatusCode::BAD_REQUEST, "This poll is closed".to_string()))
         );
         let mut rx = state.hub.subscribe();
-        assert_eq!(close_due(&state).await.expect("sweep"), 1);
+        assert_eq!(close_due(job).await.expect("sweep"), 1);
         assert_eq!(
-            close_due(&state).await.expect("sweep"),
+            close_due(job).await.expect("sweep"),
             0,
             "closing is idempotent"
         );

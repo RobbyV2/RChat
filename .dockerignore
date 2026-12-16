@@ -1,5 +1,5 @@
 .git
-.*/**
+**/.*/**
 !.cargo/**
 shots
 apps/desktop/src-tauri/gen
@@ -11,8 +11,16 @@ target
 .env
 .env.local
 .env*.local
+**/.env
+**/.env.*
+**/secrets.env
+**/*.tfstate*
+**/*.tfvars*
+**/.terraform
+**/values.private.yaml
 .DS_Store
 i.txt
 apps/web/public/wasm
 docs/dist
 docs/.astro
+!.env.local.example

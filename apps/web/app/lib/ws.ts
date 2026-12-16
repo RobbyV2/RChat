@@ -1,4 +1,5 @@
 import { nextAttempt, reconnectDelay, type ReconnectTimings } from './backoff'
+import { Restart } from './ws_restart'
 import { DEFAULT_LIMITS } from './instance_limits'
 import type { RoomVoiceMsg, VoiceMsg, WsEvent, WsStatus } from './types'
 import type { TypingMsg } from './typing'
@@ -80,6 +81,7 @@ export class WsClient {
   private rooms: string[] = []
   private grants: Record<string, Secret> = {}
   private stopped = true
+  private readonly restart = new Restart()
   private reconnectTimer: Cancel | null = null
   private connectTimer: Cancel | null = null
   private attempt = 0
@@ -116,6 +118,7 @@ export class WsClient {
     this.finishGap(false)
     this.stopped = true
     this.token = null
+    this.restart.clear()
     this.reconnectTimer?.()
     this.connectTimer?.()
     this.reconnectTimer = null
@@ -230,6 +233,7 @@ export class WsClient {
 
   private connect() {
     if (this.stopped) return
+    this.restart.clear()
     const ws = this.endpoints.open()
     this.ws = ws
     this.connectTimer = time().after(5_000, () => {
@@ -251,7 +255,14 @@ export class WsClient {
     ws.onmessage = e => {
       if (this.ws !== ws) return
       try {
-        const read = decode.WsEvent.parse(readJson(e.data as string))
+        const raw = readJson(e.data as string)
+        if (
+          this.restart.accept(raw, () => {
+            if (this.ws === ws && !this.stopped) this.reconnectAfterGap()
+          })
+        )
+          return
+        const read = decode.WsEvent.parse(raw)
         if (read.ok) this.onEvent(read.value)
         else if (!read.unknown) logWarn('ws event not read')
       } catch (err) {
@@ -260,6 +271,7 @@ export class WsClient {
     }
     ws.onclose = e => {
       if (this.ws !== ws || this.stopped) return
+      this.restart.clear()
       this.finishGap(false)
       this.connectTimer?.()
       this.connectTimer = null

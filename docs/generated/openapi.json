@@ -106,6 +106,37 @@
         ]
       }
     },
+    "/_rchat/metrics": {
+      "get": {
+        "tags": [
+          "Operations"
+        ],
+        "summary": "Read this process's Prometheus counters",
+        "description": "Off by default. Use a separate scraper token or connect directly from a network in\nMETRICS_PEERS. Forwarded requests always require the token. Scraping reads memory only.",
+        "operationId": "scrape",
+        "responses": {
+          "200": {
+            "description": "Prometheus text exposition",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Scraping is off or this request is not allowed"
+          }
+        },
+        "security": [
+          {},
+          {
+            "metrics": []
+          }
+        ]
+      }
+    },
     "/api/v1/announcements": {
       "get": {
         "tags": [
@@ -43039,7 +43070,7 @@
           "Realtime"
         ],
         "summary": "Open the realtime WebSocket",
-        "description": "Upgrades to a WebSocket carrying JSON text frames, each an object tagged by `type` in\nsnake_case. The first frame must be `{\"type\": \"auth\", \"token\": \"<token>\"}`; leave out\n`token` (or send an unknown one) to connect as a guest, which only works while guest access\nis on, otherwise the socket closes. Any other first frame also connects as a guest.\n\nA signed-in user is online in every server they are a member of while any of their\nconnections is open, unless they appear offline. They go offline about 10 seconds after\ntheir last connection closes, so a quick reconnect shows nothing. Switching to appear\noffline hides them at once; coming back online is allowed a few times in a row, then\nabout once per 10 seconds (the last setting wins). An account keeps at most 20\nconnections open by default: opening another closes the oldest with code 4008. Opening\nthem too often closes the new one with code 4029 (try again later). Then the client sends\n`viewing` (the open\nserver, for its `presence_snapshot` and `presence_changed` events), `subscribe` (servers to\nfollow, with guest grants for password-protected ones), `voice_join` (optional `muted` and\n`deafened`: what the joiner says about its own mic and sound) / `voice_leave`, `voice_audio`\n(`{muted, deafened, camera, screen}` for the voice seat the connection holds, ignored without one; paced per\naccount, a few per second, the latest waits and wins), `call_start` (with `p2p` and `video` flags) / `call_accept` / `call_decline` / `call_leave`\nfor DM calls, `rtc_signal` for\nWebRTC signalling, and `p2p_hosting` / `p2p_who` / `p2p_peer` for P2P files (`p2p_peer`\ngives a reader of one message the hoster's peer id and a short-lived download token; `p2p_who`\nnever carries peer ids). `call_start` / `call_accept` for P2P calls and `p2p_hosting` (per\nfile id) may declare `relays`: up to 4 relay hosts (no port, no credentials) the sender's\nside connects through; only the other side of that call or download gets them, in\n`call_state.relays` and `p2p_peer.relays`. `typing` / `typing_stop` with a `scope` (`c{channel}`,\n`t{root}` or `d{dm}`) show or clear a typing indicator where the sender may send messages\n(others are ignored silently); the client repeats `typing` every few seconds while typing.\nOthers there get `typing` (`{scope, username, display_name, until}`, `until` in unix\nseconds, 0 when stopped), routed like messages and never to the typer's own connections.\n`room_follow` (`{publications}`, at most 20 ids) makes those the published P2P servers the\nconnection follows, for an account or a guest: each only while `GET /api/v1/rooms/{publication}`\nwould answer it, the others are left out silently. Followers get `room_content`\n(`{publication, channel, message}`: a message that arrived, or `message` null when the\nchannel is to be read again) and `room_updated` (`{publication}`: read the server again).\nGuests are read-only: no presence, typing or calls. A guest connection first gets\n`guest_name` (`{name}`): its name in voice rooms, `@guest:` and 16 hex digits, new for each\nconnection. A guest may join the voice channels it can view in the servers it follows\n(`subscribe`), say its `voice_audio` there and send `rtc_signal` to the others in its room. While the instance's `calls`\nsetting is off, `voice_join`, and `call_start` and `call_accept` for a call that is not\nP2P, get an `error` frame with reason `off_site` and control `calls`, and running voice\nrooms and calls end (`voice_ended` with `Calls were turned off`, `call_state` ended); P2P\ncalls follow `p2p` the same way. The server sends the events in `WsEvent` (`apps/server/src/ws/event.rs`),\nfor example `message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`,\n`voice_state` (in the snapshot a connection gets on opening or subscribing, `audio` lists\neach user in the room not at the default with `{username, muted, deafened, camera, screen}`), `voice_audio`\n(`{server, channel_id, username, muted, deafened, camera, screen}`, one change), `call_state` (with `kind` and `video`; an active P2P call also carries its id\nand the peer id of both tabs), `p2p_hosted` (tells a `p2p_hosting` sender which of its files are still live\nattachments, and the key it checks download tokens with), `p2p_peer`, `error` (`{message}`, plus the `reason` object of REST errors when the error has one) and `resync` (fetch state again after missed events). Frames\nare at most 64 KiB. The token goes in the `auth` frame, not in the bearer security scheme.\nGeneral rate-limit bucket for the upgrade request.",
+        "description": "Upgrades to a WebSocket carrying JSON text frames, each an object tagged by `type` in\nsnake_case. The first frame must be `{\"type\": \"auth\", \"token\": \"<token>\"}`; leave out\n`token` (or send an unknown one) to connect as a guest, which only works while guest access\nis on, otherwise the socket closes. Any other first frame also connects as a guest.\n\nA signed-in user is online in every server they are a member of while any of their\nconnections is open, unless they appear offline. They go offline about 10 seconds after\ntheir last connection closes, so a quick reconnect shows nothing. Switching to appear\noffline hides them at once; coming back online is allowed a few times in a row, then\nabout once per 10 seconds (the last setting wins). An account keeps at most 20\nconnections open by default: opening another closes the oldest with code 4008. Opening\nthem too often closes the new one with code 4029 (try again later). Then the client sends\n`viewing` (the open\nserver, for its `presence_snapshot` and `presence_changed` events), `subscribe` (servers to\nfollow, with guest grants for password-protected ones), `voice_join` (optional `muted` and\n`deafened`: what the joiner says about its own mic and sound) / `voice_leave`, `voice_audio`\n(`{muted, deafened, camera, screen}` for the voice seat the connection holds, ignored without one; paced per\naccount, a few per second, the latest waits and wins), `call_start` (with `p2p` and `video` flags) / `call_accept` / `call_decline` / `call_leave`\nfor DM calls, `rtc_signal` for\nWebRTC signalling, and `p2p_hosting` / `p2p_who` / `p2p_peer` for P2P files (`p2p_peer`\ngives a reader of one message the hoster's peer id and a short-lived download token; `p2p_who`\nnever carries peer ids). `call_start` / `call_accept` for P2P calls and `p2p_hosting` (per\nfile id) may declare `relays`: up to 4 relay hosts (no port, no credentials) the sender's\nside connects through; only the other side of that call or download gets them, in\n`call_state.relays` and `p2p_peer.relays`. `typing` / `typing_stop` with a `scope` (`c{channel}`,\n`t{root}` or `d{dm}`) show or clear a typing indicator where the sender may send messages\n(others are ignored silently); the client repeats `typing` every few seconds while typing.\nOthers there get `typing` (`{scope, username, display_name, until}`, `until` in unix\nseconds, 0 when stopped), routed like messages and never to the typer's own connections.\n`room_follow` (`{publications}`, at most 20 ids) makes those the published P2P servers the\nconnection follows, for an account or a guest: each only while `GET /api/v1/rooms/{publication}`\nwould answer it, the others are left out silently. Followers get `room_content`\n(`{publication, channel, message}`: a message that arrived, or `message` null when the\nchannel is to be read again) and `room_updated` (`{publication}`: read the server again).\nGuests are read-only: no presence, typing or calls. A guest connection first gets\n`guest_name` (`{name}`): its name in voice rooms, `@guest:` and 16 hex digits, new for each\nconnection. A guest may join the voice channels it can view in the servers it follows\n(`subscribe`), say its `voice_audio` there and send `rtc_signal` to the others in its room. While the instance's `calls`\nsetting is off, `voice_join`, and `call_start` and `call_accept` for a call that is not\nP2P, get an `error` frame with reason `off_site` and control `calls`, and running voice\nrooms and calls end (`voice_ended` with `Calls were turned off`, `call_state` ended); P2P\ncalls follow `p2p` the same way. The server sends the events in `WsEvent` (`apps/server/src/ws/event.rs`),\nfor example `message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`,\n`voice_state` (in the snapshot a connection gets on opening or subscribing, `audio` lists\neach user in the room not at the default with `{username, muted, deafened, camera, screen}`), `voice_audio`\n(`{server, channel_id, username, muted, deafened, camera, screen}`, one change), `call_state` (with `kind` and `video`; an active P2P call also carries its id\nand the peer id of both tabs), `p2p_hosted` (tells a `p2p_hosting` sender which of its files are still live\nattachments, and the key it checks download tokens with), `p2p_peer`, `error` (`{message}`, plus the `reason` object of REST errors when the error has one) and `resync` (fetch state again after missed events). Frames\nare at most 64 KiB. The token goes in the `auth` frame, not in the bearer security scheme.\nA stopping process sends a local control frame {type: \"reconnect\", after_ms}. The\nclient may keep receiving events until its assigned delay, then open a new connection.\nRemaining connections close with 1012 at the deadline.\nGeneral rate-limit bucket for the upgrade request.",
         "operationId": "handler",
         "responses": {
           "101": {
@@ -56778,7 +56809,8 @@
           "ok",
           "db",
           "bus",
-          "sockets"
+          "sockets",
+          "draining"
         ],
         "properties": {
           "bus": {
@@ -56789,9 +56821,13 @@
             "type": "boolean",
             "description": "The database answered a trivial query, or every connection of this copy is in use."
           },
+          "draining": {
+            "type": "boolean",
+            "description": "This copy has started shutting down and refuses new WebSocket upgrades."
+          },
           "ok": {
             "type": "boolean",
-            "description": "`db`, `bus` and `sockets` are all `true`."
+            "description": "The database, bus and socket checks passed and shutdown has not begun."
           },
           "sockets": {
             "type": "boolean",
@@ -63041,6 +63077,11 @@
         "scheme": "bearer",
         "description": "A session token from `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/recovery` or `POST /api/v1/auth/oidc/exchange`, sent as `Authorization: Bearer <token>`. Tokens do not expire; `POST /api/v1/auth/logout` revokes one, a password change revokes all others, and a recovery revokes every earlier one. An unknown token on an endpoint that also allows guests is treated as no token."
       },
+      "metrics": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Configured metrics scraper token"
+      },
       "scim": {
         "type": "http",
         "scheme": "bearer",
@@ -63160,6 +63201,10 @@
     {
       "name": "Instance",
       "description": "Instance discovery, public settings, identity assertions for federation, P2P identity bindings for account badges and ICE servers for peer-to-peer connections."
+    },
+    {
+      "name": "Operations",
+      "description": "Private monitoring on the application listener."
     },
     {
       "name": "Health",

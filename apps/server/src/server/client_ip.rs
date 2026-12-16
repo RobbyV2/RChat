@@ -36,6 +36,10 @@ impl Cidr {
         Some(Cidr { net, len })
     }
 
+    pub(crate) fn every_address(&self) -> bool {
+        self.len == 0
+    }
+
     pub fn contains(&self, ip: IpAddr) -> bool {
         let (net, addr, width) = match (self.net, ip.to_canonical()) {
             (IpAddr::V4(n), IpAddr::V4(a)) => (u32::from(n) as u128, u32::from(a) as u128, 32),

@@ -18,6 +18,8 @@ settings! {
     APP_MODE: Choice = choice(&["full", "api-only"], "full");
     HOST: Value = value_or("127.0.0.1");
     SERVER_PORT: Number<u16> = number(3000, 0, 65_535);
+    TLS_CERT_FILE: Value = value();
+    TLS_KEY_FILE: Value = value();
     PORT: Number<u16> = number(3001, 0, 65_535);
     FRONTEND_HOST: Value = value_or("127.0.0.1").build();
     SERVER_PROXY_URL: Value = value_picked("http://127.0.0.1:${PORT}");
@@ -38,6 +40,7 @@ settings! {
     INSTANCE_SIGNING_KEY: Secret = secret();
     OTHER_INSTANCE_PORTS: Value = value();
     DATABASE_URL: Secret = secret();
+    DATABASE_CA_FILE: Value = value();
     DATABASE_MAX_CONNECTIONS: OptNumber<u32> = picked(1, 1000, "two per core, from 8 to 32");
     DATABASE_MIN_CONNECTIONS: OptNumber<u32> = picked(0, 1000, "none");
     DATABASE_ACQUIRE_TIMEOUT_SECS: OptNumber<u64> = picked(1, 3600, "10");
@@ -62,11 +65,17 @@ settings! {
     ENCRYPTION_REQUIRED: Choice = choice(&["off", "on"], "off");
     SEARCH_SEALED: Choice = choice(&["keyed", "scan"], "keyed");
     BACKUP_RECIPIENTS: Value = value();
+    SQLITE_BACKUP_HOURS: Number<u64> = number(0, 0, 168);
+    SQLITE_BACKUP_KEEP: Number<usize> = number(7, 1, 100);
     S3_ENDPOINT: Value = value();
     S3_BUCKET: Value = value();
     S3_ACCESS_KEY: Secret = secret();
     S3_SECRET_KEY: Secret = secret();
     S3_REGION: Value = value();
+    AWS_ROLE_ARN: Value = value();
+    AWS_WEB_IDENTITY_TOKEN_FILE: Value = value();
+    AWS_REGION: Value = value();
+    AWS_STS_REGIONAL_ENDPOINTS: Choice = choice(&["regional", "legacy"], "regional");
     UPLOAD_MAX_MIB: Number<u64> = number(25, 1, 512);
     UPLOAD_BUDGET_MIB: Number<u64> = number(2048, 0, 1_048_576);
     UPLOAD_SERVER_KEPT_MIB: Number<u64> = number(8192, 0, 1_048_576);
@@ -85,6 +94,12 @@ settings! {
     PING_KEEP_DAYS: Number<i64> = number(30, 1, 3650);
     RCHAT_ROLES: Value = value_picked("from APP_MODE");
     REDIS_URL: Secret = secret();
+    REDIS_CA_FILE: Value = value();
+    RCHAT_REMOTE: Switch = switch(false);
+    METRICS: Switch = switch(false);
+    METRICS_PEERS: Value = value();
+    METRICS_TOKEN: Secret = secret();
+    METRICS_TOKEN_FILE: Value = value();
     REDIS_PREFIX: Value = value_or("rchat");
     REDIS_HUB_MAXLEN: Number<u64> = number(100_000, 1000, 100_000_000);
     TRUSTED_PROXIES: Value = value();
@@ -113,6 +128,7 @@ settings! {
     WS_INBOX_FRAMES: Number<usize> = number(512, 16, 65_536);
     WS_OUT_FRAMES: Number<usize> = number(256, 16, 65_536);
     WS_SEND_TIMEOUT_SECS: Number<u64> = number(10, 1, 600);
+    WS_DRAIN_SECS: Number<u64> = number(20, 0, 300);
     WS_READ_BUFFER_KIB: Number<usize> = number(128, 4, 65_536);
     WS_WRITE_BUFFER_KIB: Number<usize> = number(128, 0, 65_536);
     WS_MAX_WRITE_BUFFER_KIB: Number<usize> = number(0, 0, 1_048_576);

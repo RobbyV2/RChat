@@ -4,7 +4,7 @@ use tokio::time::Instant;
 
 use sqlx::{AnyConnection, Connection, Row};
 
-use super::pool::{Db, is_sqlite, pool_key};
+use super::pool::{Db, is_sqlite};
 use crate::limits::Limits;
 
 /// An index that Postgres builds without stopping writes to its table. SQLite, and Postgres
@@ -427,6 +427,12 @@ pub(super) async fn build_when_free(
 ) -> anyhow::Result<Built> {
     loop {
         let done = build(db, limits, entries).await?;
+        if !done.failed.is_empty() {
+            anyhow::bail!(
+                "Could not finish these database indexes: {}",
+                done.failed.join(", ")
+            );
+        }
         if !done.busy {
             return Ok(done);
         }
@@ -442,11 +448,14 @@ pub(super) async fn build(
     if is_sqlite(db) {
         return Ok(Built::default());
     }
-    let mut conn = AnyConnection::connect(&pool_key(db)).await?;
+    // Charge this session to the configured pool. It must never return to traffic
+    // with a session lock or an unlimited timeout, even if the task is cancelled.
+    let mut conn = db.acquire().await?;
+    conn.close_on_drop();
     let locked: i64 =
         sqlx::query("SELECT CAST(CASE WHEN pg_try_advisory_lock($1) THEN 1 ELSE 0 END AS BIGINT)")
             .bind(INDEX_LOCK)
-            .fetch_one(&mut conn)
+            .fetch_one(&mut *conn)
             .await?
             .try_get(0)?;
     if locked == 0 {
@@ -472,10 +481,7 @@ pub(super) async fn build(
             done.failed.push(entry.name);
         }
     }
-    sqlx::query("SELECT COUNT(*) FROM pg_advisory_unlock($1)")
-        .bind(INDEX_LOCK)
-        .execute(&mut conn)
-        .await?;
+    // Closing the session releases INDEX_LOCK on both the success and error paths.
     conn.close().await?;
     Ok(done)
 }

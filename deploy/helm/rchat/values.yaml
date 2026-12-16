@@ -1,0 +1,104 @@
+# Use the release tag of your image in production.
+image:
+  repository: ghcr.io/robbyv2/rchat
+  tag: weekly
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# single uses one SQLite volume. split uses Postgres and a Redis-compatible bus.
+# pool joins an existing split site over a private connection.
+mode: single
+publicUrl: http://localhost:3000
+hostnames: [localhost]
+trustedProxies: ""
+env: { AUTH_REGISTRATION: closed }
+existingSecret: ""
+# Helm stores inline secrets in the release history. Prefer existingSecret.
+secrets: {}
+secretRevision: ""
+storage:
+  size: 10Gi
+  className: ""
+  existingClaim: ""
+# Optional projected AWS credentials for uploaded media.
+webIdentity:
+  roleArn: ""
+  region: ""
+  bucket: ""
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+
+database:
+  bundled: none
+  maxConnections: 500
+  poolPerCopy: 8
+  caConfigMap: ""
+  storage: 20Gi
+  instances: 3
+valkey:
+  bundled: false
+  image: valkey/valkey:8-alpine
+  storage: 4Gi
+  caConfigMap: ""
+migrateJob: true
+drain: { seconds: 20 }
+backup:
+  sqlite: { hours: 0, keep: 7 }
+  postgres:
+    schedule: ""
+    s3: ""
+    databaseSecret: ""
+    credentialsSecret: ""
+    databaseImage: postgres:16-alpine
+    uploadImage: public.ecr.aws/aws-cli/aws-cli:2.23.14
+
+# In split mode an empty roles map uses the defaults in the chart.
+# A nonempty map describes the complete set of roles in this cluster.
+roles: {}
+pools: {}
+externalPools: {}
+router:
+  kind: auto
+  gateway:
+    parentRefs: []
+    create: false
+    className: ""
+    annotations: {}
+    socketTimeoutAnnotation: ""
+  ingress: { className: "", annotations: {} }
+  tls:
+    certManagerIssuer: ""
+    secretName: ""
+networkPolicy:
+  routerNamespace: ingress-nginx
+  routerLabels: {}
+  egress: open
+  egressTo: []
+  stsCidrs: []
+metrics:
+  enabled: false
+  serviceMonitor: false
+  peers: ""
+  tokenSecret: ""
+  scrapeNamespace: monitoring
+  prometheusAddress: ""
+
+# Pool releases only
+pool: ""
+tags: {}
+groups: []
+dedicated: true
+connections: 0
+allowFrom: []
+service:
+  type: ClusterIP
+  platform: other
+  annotations: {}
+  internal: true
+tls:
+  enabled: true
+  terminate: copies
+  hostname: ""
+  secretName: ""
+  certManagerIssuer: ""
+  caConfigMap: ""

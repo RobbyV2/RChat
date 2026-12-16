@@ -301,6 +301,9 @@ pub struct Limits {
     pub ws_inbox_frames: usize,
     pub ws_out_frames: usize,
     pub ws_send_timeout_secs: u64,
+    pub ws_drain_secs: u64,
+    pub sqlite_backup_hours: u64,
+    pub sqlite_backup_keep: usize,
     pub ws_read_buffer_kib: usize,
     pub ws_write_buffer_kib: usize,
     pub ws_max_write_buffer_kib: usize,
@@ -644,6 +647,9 @@ impl Limits {
             ws_inbox_frames: e.get(&st::WS_INBOX_FRAMES)?,
             ws_out_frames: e.get(&st::WS_OUT_FRAMES)?,
             ws_send_timeout_secs: e.get(&st::WS_SEND_TIMEOUT_SECS)?,
+            ws_drain_secs: e.get(&st::WS_DRAIN_SECS)?,
+            sqlite_backup_hours: e.get(&st::SQLITE_BACKUP_HOURS)?,
+            sqlite_backup_keep: e.get(&st::SQLITE_BACKUP_KEEP)?,
             ws_read_buffer_kib: e.get(&st::WS_READ_BUFFER_KIB)?,
             ws_write_buffer_kib: e.get(&st::WS_WRITE_BUFFER_KIB)?,
             ws_max_write_buffer_kib: e.get(&st::WS_MAX_WRITE_BUFFER_KIB)?,
@@ -863,6 +869,9 @@ impl Limits {
             ws_inbox_frames,
             ws_out_frames,
             ws_send_timeout_secs,
+            ws_drain_secs,
+            sqlite_backup_hours,
+            sqlite_backup_keep,
             ws_read_buffer_kib,
             ws_write_buffer_kib,
             ws_max_write_buffer_kib,
@@ -1418,6 +1427,9 @@ impl Limits {
             (&st::WS_INBOX_FRAMES.setting, set(ws_inbox_frames)),
             (&st::WS_OUT_FRAMES.setting, set(ws_out_frames)),
             (&st::WS_SEND_TIMEOUT_SECS.setting, set(ws_send_timeout_secs)),
+            (&st::WS_DRAIN_SECS.setting, set(ws_drain_secs)),
+            (&st::SQLITE_BACKUP_HOURS.setting, set(sqlite_backup_hours)),
+            (&st::SQLITE_BACKUP_KEEP.setting, set(sqlite_backup_keep)),
             (&st::WS_READ_BUFFER_KIB.setting, set(ws_read_buffer_kib)),
             (&st::WS_WRITE_BUFFER_KIB.setting, set(ws_write_buffer_kib)),
             (
@@ -1873,7 +1885,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 206);
+        assert_eq!(ranges().len(), 209);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

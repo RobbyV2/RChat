@@ -1,9 +1,10 @@
 # Scaled RChat: each role runs in its own container behind nginx, with one Postgres and one
 # Valkey (any Redis-protocol server works).
 #
-#   VALKEY_PASSWORD=$(openssl rand -hex 24) docker compose -f deploy/compose.scale.yml up -d
+#   Create deploy/.env with POSTGRES_PASSWORD and VALKEY_PASSWORD (openssl rand -hex 24 for each).
+#   docker compose -f deploy/compose.scale.yml up -d
 #
-# You can also put VALKEY_PASSWORD in deploy/.env. Use a hex password (it goes in REDIS_URL).
+# Keep deploy/.env private. Both passwords appear in connection URLs.
 # Valkey is not published on the host. Keep it on a private network (no TLS).
 #
 # nginx is the only proxy. It shares the edge network (RCHAT_EDGE_SUBNET, default
@@ -18,6 +19,7 @@
 x-rchat: &rchat
   image: ${RCHAT_IMAGE:-ghcr.io/robbyv2/rchat:weekly}
   restart: unless-stopped
+  stop_grace_period: 35s
   networks: [edge, backend]
   depends_on:
     postgres:
@@ -30,6 +32,7 @@ x-env: &env
   DATABASE_URL: postgres://rchat:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/rchat
   REDIS_URL: redis://:${VALKEY_PASSWORD:?set VALKEY_PASSWORD}@valkey:6379
   TRUSTED_PROXIES: ${RCHAT_EDGE_SUBNET:-10.240.80.0/24}
+  DATABASE_MAX_CONNECTIONS: "8"
   RUST_LOG: ${RUST_LOG:-info}
   # Set PUBLIC_URL to the origin people open. Without it, the request host is used only if it is
   # loopback or in ALLOWED_HOSTS.

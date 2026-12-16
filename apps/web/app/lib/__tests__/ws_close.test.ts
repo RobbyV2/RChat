@@ -1,3 +1,5 @@
+import { ManualTime } from './helpers/test_clock'
+import { setTime } from '../platform/time'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { recordedWarnings } from './helpers/logs'
 import { CLOSE_TOO_MANY, WS_MESSAGE_MAX, WsClient, mayConnectEarly, reconnectsAfter } from '../ws'
@@ -204,5 +206,51 @@ describe('realtime close codes', () => {
     expect(sent.length).toBe(1)
     expect(sent[0].length < WS_MESSAGE_MAX).toBe(true)
     client.stop()
+  })
+})
+
+describe('gateway restarts', () => {
+  test('receive events until the assigned time, then switch once', () => {
+    const clock = new ManualTime()
+    setTime(clock)
+    const { client, ws } = openClient()
+    try {
+      const events: string[] = []
+      client.onEvent = event => events.push(event.type)
+      const notice = (after_ms: unknown) =>
+        ws.onmessage?.({ data: JSON.stringify({ type: 'reconnect', after_ms }) })
+      for (const delay of [-1, 300001, 0.5, '10']) notice(delay)
+      notice(1500)
+      notice(1)
+      clock.advance(1499)
+      ws.onmessage?.({ data: '{"type":"guest_name","name":"g1"}' })
+      expect(events).toEqual(['guest_name'])
+      expect(sockets).toHaveLength(1)
+      clock.advance(1)
+      expect(sockets).toHaveLength(2)
+      expect(ws.readyState).toBe(3)
+      ws.onclose?.({ code: 1012 })
+      clock.advance(2000)
+      expect(sockets).toHaveLength(2)
+    } finally {
+      client.stop()
+      setTime()
+    }
+  })
+
+  test('a delayed restart cannot sign the old account back in', () => {
+    const clock = new ManualTime()
+    setTime(clock)
+    const { client, ws } = openClient()
+    try {
+      ws.onmessage?.({ data: '{"type":"reconnect","after_ms":100}' })
+      client.stop()
+      clock.advance(100)
+      expect(clock.pending).toBe(0)
+      expect(sockets).toHaveLength(1)
+    } finally {
+      client.stop()
+      setTime()
+    }
   })
 })

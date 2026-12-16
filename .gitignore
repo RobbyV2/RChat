@@ -54,6 +54,12 @@ release/
 i.txt
 temp/
 deploy/k8s/secrets.env
+.claude/
+*.tfstate*
+*.tfvars
+*.tfvars.json
+.terraform/
+values.private.yaml
 
 # P2P bench universes
 /apps/web/.bench/

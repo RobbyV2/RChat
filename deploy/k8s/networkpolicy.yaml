@@ -26,6 +26,7 @@ spec:
           - rchat-jobs
           - rchat-web
           - rchat-peerjs
+          - rchat-deny
   policyTypes:
     - Ingress
   ingress:

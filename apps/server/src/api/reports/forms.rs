@@ -1073,7 +1073,7 @@ mod tests {
 
     #[tokio::test]
     async fn guests_and_unauthenticated_callers_get_401() {
-        use crate::config::{AppConfig, Roles};
+        use crate::config::AppConfig;
         use crate::server::client_ip::ProxyTrust;
         use crate::server::route_builder::{api_router, resolve_versions};
         let (state, path) = temp_state("report_forms_401").await;
@@ -1087,14 +1087,8 @@ mod tests {
             .0
             .token
             .into_inner();
-        let config = AppConfig {
-            roles: Roles {
-                web: false,
-                ..Roles::ALL
-            },
-            proxy_trust: ProxyTrust::Any,
-            ..AppConfig::defaults()
-        };
+        let mut config = AppConfig::without_frontend();
+        config.proxy_trust = ProxyTrust::Any;
         let app = resolve_versions(api_router(&config, state.clone()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await

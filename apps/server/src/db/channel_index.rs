@@ -6,8 +6,7 @@ use tokio::time::Instant;
 
 use sqlx::Row;
 
-use super::pool::{Db, is_sqlite};
-use super::schema::has_fts;
+use super::pool::{Db, has_fts, is_sqlite};
 
 const NEXT: &str = "messages_fts_channel_next";
 const DONE: &str = "messages_fts_channel_done";

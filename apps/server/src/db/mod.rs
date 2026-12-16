@@ -52,23 +52,21 @@ pub(crate) use migrate::PINNED;
 #[cfg(test)]
 pub(crate) use migrate::ROLE_ORDER_INIT;
 pub use migrate::{ConfigChange, ConfigStart, SCHEMA_VERSION, trigger_version};
-pub(crate) use pool::begin_write;
-pub(crate) use pool::pool_key;
+pub use pool::has_fts;
+#[cfg(test)]
+pub(crate) use pool::set_fts;
 #[cfg(test)]
 pub(crate) use pool::temp_db_path;
-pub(crate) use pool::writer;
 pub use pool::{
     ConnectionBudget, Db, DbOptions, LightCommits, close, connection_budget, default_pool,
     has_accounts, is_sqlite, open, open_with, opened_limits, reader, ring, sqlite_file,
     stored_schema_version, take_config_start, writer_connections,
 };
+pub(crate) use pool::{begin_write, pool_key, writer};
 #[cfg(test)]
 pub(crate) use pool::{
     keyed_ring, keyed_ring_with, open_keyed, open_started, test_ring, test_sources,
 };
-pub use schema::has_fts;
-#[cfg(test)]
-pub(crate) use schema::set_fts;
 #[cfg(test)]
 pub(crate) use secrets::forget_pepper;
 pub use secrets::{pepper, secret_key};

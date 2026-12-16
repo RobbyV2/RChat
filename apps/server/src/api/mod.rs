@@ -47,6 +47,7 @@ pub mod media;
 pub mod media_cookie;
 pub mod member_search;
 pub mod messages;
+pub(crate) mod metrics;
 pub mod names;
 pub mod network_caps;
 pub mod notices;

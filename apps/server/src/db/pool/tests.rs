@@ -531,6 +531,60 @@ fn a_temp_database_goes_with_the_thread_that_made_it() {
 }
 
 #[tokio::test]
+async fn a_tool_and_server_can_open_the_same_database_independently() {
+    let file = temp_db_path("independent_opens");
+    let make = |n, pepper: &str| DbOptions {
+        limits: Limits {
+            database_read_connections: Some(n),
+            ..Limits::default()
+        },
+        pepper: Some(crate::secret::Secret::new(pepper.to_owned())),
+        ring: Some(Arc::default()),
+        ..DbOptions::default()
+    };
+    let first = open_with(file.to_str(), &make(2, "one")).await.unwrap();
+    let read = reader(&first);
+    let second = open_with(file.to_str(), &make(3, "two")).await.unwrap();
+    let other = reader(&second);
+    assert_eq!(pool_key(&first), pool_key(&second));
+    assert_eq!(opened_limits(&read).database_read_connections, Some(2));
+    assert_eq!(opened_limits(&other).database_read_connections, Some(3));
+    assert!(Arc::ptr_eq(&ring(&first), &ring(&read)));
+    assert!(!Arc::ptr_eq(&ring(&first), &ring(&second)));
+    assert!(Arc::ptr_eq(
+        &writer(&read).connect_options(),
+        &first.connect_options()
+    ));
+    assert_eq!(crate::db::pepper(&read).await.unwrap(), b"one");
+    assert_eq!(crate::db::pepper(&other).await.unwrap(), b"two");
+    set_fts(&read, false);
+    set_fts(&other, true);
+    assert!(!has_fts(&first));
+    assert!(has_fts(&second));
+    close(&second).await;
+    assert!(other.is_closed());
+    assert!(Opened::get(&other).is_none());
+    assert!(!read.is_closed());
+    assert_eq!(crate::db::pepper(&first).await.unwrap(), b"one");
+    close(&first).await;
+    assert!(read.is_closed());
+    assert!(Opened::get(&first).is_none());
+}
+
+#[tokio::test]
+async fn local_cache_keys_are_opaque_even_for_unregistered_pools() {
+    install_default_drivers();
+    let pool = |db| AnyPoolOptions::new().connect_lazy(db).unwrap();
+    let a = pool("postgres://user:private@db/first");
+    let b = pool("postgres://user:private@db/second");
+    let key = pool_key(&a);
+    assert_eq!(key, pool_key(&a.clone()));
+    assert_ne!(key, pool_key(&b));
+    assert_eq!(key.len(), 64);
+    assert!(key.bytes().all(|byte| byte.is_ascii_hexdigit()));
+}
+
+#[tokio::test]
 async fn a_write_started_from_a_reader_uses_its_own_single_writer() {
     let path = temp_db_path("reader_write");
     let db = open(path.to_str()).await.unwrap();

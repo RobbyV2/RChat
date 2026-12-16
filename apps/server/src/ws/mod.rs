@@ -16,6 +16,7 @@ mod audience;
 pub mod calls;
 mod conn;
 mod doc;
+mod drain;
 mod event;
 mod filter;
 mod guests;
@@ -40,9 +41,8 @@ pub(crate) use guests::{
 pub use protocol::{
     CLOSE_NO_AUTH, CLOSE_TOO_MANY, CLOSE_TOO_MANY_ADDR, CLOSE_TOO_MANY_GUESTS, CLOSE_TOO_OFTEN,
 };
-pub use repost::{
-    announce_expired_passwords, announce_purge, depart, settle, spawn_aftermath, sweep_and_log,
-};
+pub(crate) use repost::{announce_expired_passwords, sweep_and_log};
+pub use repost::{announce_purge, depart, settle, spawn_aftermath};
 
 /// Proof that the caller is the socket layer. Only code in `ws` can make one, so the gate's
 /// socket predicates and the socket session lookup cannot be called from anywhere else.

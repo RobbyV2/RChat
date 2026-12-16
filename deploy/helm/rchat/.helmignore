@@ -1,0 +1,8 @@
+*.private.yaml
+*.env
+*.pem
+*.key
+*.crt
+*.tgz
+.DS_Store
+.*/

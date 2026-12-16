@@ -245,11 +245,55 @@ pub async fn connect(
     roles: Roles,
     frames: Arc<Frames>,
 ) -> anyhow::Result<(Hub, Bus)> {
-    let client = Client::open(url)?;
+    connect_client(Client::open(url)?, prefix, hub_maxlen, roles, frames).await
+}
+
+/// Refuse incompatible servers before starting publishers, readers or worker tasks.
+/// Managed services may disallow INFO, so also try the operation the reader needs.
+/// XREAD on unused keys neither creates them nor reads application data.
+async fn require_multi_key_reads(conn: &mut ConnectionManager, prefix: &str) -> anyhow::Result<()> {
+    const CLUSTER: &str = "REDIS_URL points at a Redis in cluster mode. Use cluster mode disabled.";
+    let info = redis::cmd("INFO")
+        .arg("cluster")
+        .query_async::<String>(conn)
+        .await;
+    if info.is_ok_and(|text| cluster_enabled(&text)) {
+        anyhow::bail!(CLUSTER);
+    }
+    let nonce = crate::identity::random_id();
+    let reply = redis::cmd("XREAD")
+        .arg("COUNT")
+        .arg(1)
+        .arg("STREAMS")
+        .arg(format!("{prefix}:probe:{nonce}:a"))
+        .arg(format!("{prefix}:probe:{nonce}:b"))
+        .arg("$")
+        .arg("$")
+        .query_async::<redis::Value>(conn)
+        .await;
+    match reply {
+        Ok(_) => Ok(()),
+        Err(e) if matches!(e.code(), Some("CROSSSLOT" | "MOVED" | "ASK")) => anyhow::bail!(CLUSTER),
+        Err(_) => anyhow::bail!("REDIS_URL must allow XREAD on two stream keys under REDIS_PREFIX"),
+    }
+}
+
+fn cluster_enabled(info: &str) -> bool {
+    info.lines().any(|line| line.trim() == "cluster_enabled:1")
+}
+
+pub(crate) async fn connect_client(
+    client: Client,
+    prefix: &str,
+    hub_maxlen: u64,
+    roles: Roles,
+    frames: Arc<Frames>,
+) -> anyhow::Result<(Hub, Bus)> {
+    crate::install_tls_provider();
     let mut conn = client
         .get_connection_manager_with_config(manager_config(Duration::from_secs(10)))
         .await?;
-    let _: String = redis::cmd("PING").query_async(&mut conn).await?;
+    require_multi_key_reads(&mut conn, prefix).await?;
     let tail = client.get_connection_manager_lazy(blocking_config())?;
     let log = Log {
         stream: format!("{prefix}:hub"),
@@ -472,7 +516,9 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
             hub.resync(true);
             continue;
         }
-        for entry in entries(reply) {
+        let batch = entries(reply);
+        let count = batch.len();
+        for entry in batch {
             let live = is_live(&entry.id, boundary.as_deref());
             match entry_text(&log.frames, Stream::Hub, &entry, "op")
                 .await
@@ -482,6 +528,9 @@ async fn follow(mut conn: ConnectionManager, log: Log, hub: Hub) {
                 Err(e) => skip(&format!("skipping realtime entry {}: {e}", entry.id)),
             }
             last = entry.id;
+        }
+        if count > 0 {
+            hub.note_batch(&last);
         }
         if !caught && reached(&last, boundary.as_deref()) {
             caught = true;
@@ -1876,4 +1925,13 @@ mod tests {
         crate::db::close(&db).await;
         let _ = std::fs::remove_file(path);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn cluster_mode_is_detected_from_info() {
+    assert!(cluster_enabled("# Cluster\r\ncluster_enabled:1\r\n"));
+    assert!(!cluster_enabled(
+        "cluster_enabled:0\r\nother_cluster_enabled:1\r\n"
+    ));
 }

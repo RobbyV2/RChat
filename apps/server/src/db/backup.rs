@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 use sqlx::Connection;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 
+pub(crate) mod schedule;
+
 pub const FORMAT: u32 = 1;
 pub const DATABASE: &str = "rchat.db";
 pub const KEYS: &str = "rchat.db.keys";

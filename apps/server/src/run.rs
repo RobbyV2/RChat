@@ -1,3 +1,7 @@
+mod jobs;
+
+pub(crate) use jobs::Jobs;
+
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -113,8 +117,8 @@ impl Running {
         Ok(crate::db::has_accounts(&self.state.db).await?)
     }
 
-    /// Stops taking requests, lets the open ones finish, then closes the relay and the
-    /// database. Tasks of open realtime connections end with the runtime.
+    /// Stop admitting sockets, let clients move to another copy, then finish open
+    /// requests and release the realtime resources and database.
     pub async fn shutdown(self) {
         self.close(None).await;
     }
@@ -133,6 +137,24 @@ impl Running {
             stop,
             mut serving,
         } = self;
+        // The standalone server drains on a signal. An embedded server with an explicit
+        // shutdown budget closes sockets immediately, inside that budget.
+        let window = if grace.is_some() {
+            Duration::ZERO
+        } else {
+            Duration::from_secs(state.limits.ws_drain_secs)
+        };
+        let deadline = tokio::time::Instant::now() + window;
+        state.hub.begin_drain(deadline);
+        if grace.is_none() && state.hub.sockets() > 0 {
+            // Hold the listener open for readiness probes and retryable 503s until the
+            // last slot leaves, with a short allowance for close frames at the deadline.
+            let _ = tokio::time::timeout_at(
+                deadline + Duration::from_secs(1),
+                state.hub.wait_for_sockets(),
+            )
+            .await;
+        }
         let _ = stop.send(true);
         let served = match grace {
             None => Ok((&mut serving).await),
@@ -158,6 +180,7 @@ impl Running {
 /// Starts the server `config` describes on the current runtime and returns once it listens.
 /// A failed start leaves nothing running.
 pub async fn start(config: AppConfig, opts: RunOptions) -> anyhow::Result<Running> {
+    crate::install_tls_provider();
     let mut held = Held::default();
     match Box::pin(boot(&config, opts, &mut held)).await {
         Ok((addr, state, stop, serving)) => Ok(Running {
@@ -183,6 +206,11 @@ type Booted = (
 
 async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::Result<Booted> {
     let RunOptions { frontend } = opts;
+    let backups = crate::db::backup::schedule::Schedule::load(config)?;
+    let tls = match &config.tls {
+        Some(files) => Some((files.clone(), files.open().await?)),
+        None => None,
+    };
     for warning in [
         config.limits.upload_buffer_warning(),
         config.limits.p2p_backup_buffer_warning(),
@@ -198,13 +226,13 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     let roles = config.roles;
     let ring = Arc::new(crate::crypt::ring::Ring::load(
         &config.encryption,
-        config.database_url.as_deref(),
+        config.database_url(),
     )?);
     let opts = crate::db::DbOptions {
         ring: Some(ring.clone()),
         ..config.db_options()
     };
-    let db = crate::db::open_with(config.database_url.as_deref(), &opts).await?;
+    let db = crate::db::open_with(config.database_url(), &opts).await?;
     held.db = Some(db.clone());
     ring.note_source(&db).await?;
     match crate::db::connection_budget(&db).await {
@@ -213,46 +241,14 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         Ok(None) => {}
         Err(e) => tracing::warn!("could not read the Postgres connection limit: {e}"),
     }
-    let (indexes, limits) = (db.clone(), config.limits.clone());
-    held.spawn(async move {
-        match crate::db::build_online(&indexes, &limits).await {
-            Ok(built) => {
-                if !built.built.is_empty() || !built.dropped.is_empty() {
-                    info!(
-                        "Online indexes: built {:?}, dropped {:?}",
-                        built.built, built.dropped
-                    );
-                }
-            }
-            Err(e) => tracing::warn!("online index builds failed: {e}"),
-        }
-    });
-    let search = db.clone();
-    held.spawn(async move {
-        loop {
-            let built = crate::db::build_channel_index(&search).await;
-            if let Err(e) = &built {
-                tracing::warn!("channel search index maintenance: {e}");
-            }
-            if built.is_ok() && !crate::db::is_sqlite(&search) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        }
-    });
     held.grant_ttl = config.limits.guest_grant_ttl();
     let instance = crate::instance::Instance::load(&db, &config.instance()).await?;
     crate::log::set_key(&instance.p2p_secret);
     info!("Instance: {} ({})", instance.name, instance.id);
-    let web_only = roles
-        == Roles {
-            web: true,
-            ..Roles::NONE
-        };
-    let (hub, bus) = match config.redis_url.as_deref().map(str::trim) {
-        Some(url) if !web_only => {
-            let (hub, bus) = crate::bus::connect(
-                url,
+    let (hub, bus) = match &config.bus {
+        Some(client) if !opts.web_only => {
+            let (hub, bus) = crate::bus::connect_client(
+                client.expose().clone(),
                 &config.redis_prefix,
                 config.limits.redis_hub_maxlen,
                 roles,
@@ -295,7 +291,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
                 false => "",
             }
         );
-        if config.redis_url.is_some() {
+        if config.bus.is_some() {
             tracing::warn!(
                 "Relay: REDIS_URL is set, so this may be one of several processes; allocation quotas and bandwidth caps are per relay process, so run the relay role in exactly one"
             );
@@ -305,18 +301,16 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     if let Some(settings) = config.sfu()? {
         let sfu = Arc::new(crate::sfu::Sfu::start(&settings).await?);
         info!("Media server: udp {}, reached on {}", sfu.local, sfu.public);
-        if config.redis_url.is_some() {
+        if config.bus.is_some() {
             tracing::warn!(
                 "Media server: REDIS_URL is set, so this may be one of several processes; each call must reach the process that runs it, so run the sfu role in exactly one"
             );
         }
         held.sfu = Some(sfu);
     }
-    let mut state = AppState::new(db, hub, config.s3()?, bus, instance)
+    let mut state = AppState::new(db, hub, config.s3().await?, bus, instance)
         .with_sfu(held.sfu.clone())
-        .with_limits(Arc::new(config.limits.clone()))
-        .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?))
-        .with_crypt(ring);
+        .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?));
     let mut push = match &config.push_vapid_key {
         Some(key) => crate::api::push::Runtime::with_key(key.clone())?,
         None => crate::api::push::Runtime::default(),
@@ -363,9 +357,13 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     {
         tracing::warn!("{warning}");
     }
-    let urls = config.replica_urls()?;
+    let urls = config.replica_urls();
     if !urls.is_empty() {
-        state.replicas = Arc::new(crate::db::replica::Replicas::open(&urls, &state.limits)?);
+        state.replicas = Arc::new(crate::db::replica::Replicas::open(
+            &state.db,
+            urls,
+            &state.limits,
+        )?);
         held.spawn(state.replicas.clone().monitor(
             state.instance.id.clone(),
             state.limits.database_replica_max_lag_ms,
@@ -377,12 +375,6 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     crate::api::embeds::configure(&config.limits);
     crate::api::gifs::configure(config.gifs.clone());
     held.hold(crate::api::webhooks::spawn(&state, roles.jobs));
-    if roles.jobs {
-        held.hold([crate::api::follows::spawn(&state)]);
-    }
-    if roles.jobs {
-        held.spawn(crate::api::push::work(state.clone()));
-    }
     held.hold(crate::ws::spawn_aftermath(&state));
     if roles.api {
         held.hold(crate::automations::spawn(&state));
@@ -428,9 +420,6 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
             }
         }
     });
-    if roles.jobs {
-        spawn_jobs(&state, held);
-    }
 
     let frontend = frontend.or_else(|| config.proxy_url().map(Frontend::Proxy));
     let proxy_url = match &frontend {
@@ -454,8 +443,15 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     let signaling = peers.is_some();
     let app = build_router(frontend, peers, config, state.clone()).layer(cors_layer());
 
+    let app = crate::api::metrics::serve(app, config, state.clone());
     let listener = tokio::net::TcpListener::bind(&config.addr()).await?;
     let addr = listener.local_addr()?;
+    if roles.jobs {
+        jobs::spawn(&state, held);
+        if let Some(schedule) = backups {
+            held.spawn(schedule.run(state.instance.id.to_string()));
+        }
+    }
 
     let mode_label = match roles == Roles::ALL {
         true => "all (proxy to frontend)".to_string(),
@@ -463,13 +459,14 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     };
 
     info!("Starting rchat-server server [roles: {mode_label}]");
-    info!("Listening on http://{addr}");
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    info!("Listening on {scheme}://{addr}");
 
     if let Some(url) = proxy_url {
         info!("Proxying frontend requests to {url}");
     }
     if signaling {
-        info!("PeerJS signaling at http://{addr}/peerjs");
+        info!("PeerJS signaling at {scheme}://{addr}/peerjs");
     }
 
     info!(
@@ -488,229 +485,31 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     }
 
     let (stop, mut stopped) = watch::channel(false);
-    let serving = tokio::spawn(async move {
-        axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .with_graceful_shutdown(async move {
-            let _ = stopped.wait_for(|stop| *stop).await;
-        })
-        .await
-    });
-    Ok((addr, state, stop, serving))
-}
-
-fn spawn_jobs(state: &AppState, held: &mut Held) {
-    let sso = state.clone();
-    held.spawn(async move {
-        if holds(&sso, "sso-reconcile", Duration::from_secs(300)).await
-            && crate::sso::groups::reconcile_all(&sso).await.is_err()
-        {
-            tracing::warn!("Startup SSO group reconciliation failed");
-        }
-    });
-    let following = state.clone();
-    held.spawn(async move {
-        let mut period = tokio::time::interval(Duration::from_secs(5));
-        loop {
-            period.tick().await;
-            if holds(&following, "follow-sweep", Duration::from_secs(4)).await
-                && let Err(error) = crate::api::follows::sweep(&following).await
-            {
-                tracing::warn!("could not remove expired channel follows: {error}");
-            }
-        }
-    });
-    let sweeper = state.clone();
-    held.spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(60));
-        loop {
-            interval.tick().await;
-            if holds(&sweeper, "media-sweep", Duration::from_secs(55)).await {
-                if let Err(e) = crate::db::expire_messages(&sweeper.db, sweeper.clock.unix()).await
-                {
-                    tracing::warn!("message expiry failed: {e}");
-                }
-                crate::api::media::sweep_expired(&sweeper).await;
-            }
-        }
-    });
-    let joins = state.clone();
-    held.spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(60));
-        loop {
-            interval.tick().await;
-            if holds(&joins, "onboarding-sweep", Duration::from_secs(55)).await {
-                match crate::api::onboarding::members::admit_due(&joins).await {
-                    Ok(0) => {}
-                    Ok(n) => info!("let in {n} members whose waiting time passed"),
-                    Err(e) => tracing::warn!("onboarding sweep failed: {e}"),
-                }
-            }
-        }
-    });
-    let requests = state.clone();
-    held.spawn(async move {
-        let mut interval =
-            tokio::time::interval(Duration::from_secs(crate::e2ee::committer::CHECK_SECS));
-        loop {
-            interval.tick().await;
-            if holds(&requests, "e2ee-requests", Duration::from_secs(4)).await
-                && let Err(e) = crate::e2ee::committer::check(&requests).await
-            {
-                tracing::warn!("encryption requests could not be checked: {}", e.error());
-            }
-        }
-    });
-    let devices = state.clone();
-    held.spawn(async move {
-        let mut interval =
-            tokio::time::interval(Duration::from_secs(crate::e2ee::sessions::CHECK_SECS));
-        loop {
-            interval.tick().await;
-            if holds(&devices, "e2ee-sessions", Duration::from_secs(55)).await {
-                crate::e2ee::sessions::ended(&devices).await;
-            }
-        }
-    });
-    let rosters = state.clone();
-    held.spawn(async move {
-        let mut interval =
-            tokio::time::interval(Duration::from_secs(crate::e2ee::driver::SWEEP_SECS));
-        let mut after = String::new();
-        loop {
-            interval.tick().await;
-            if holds(&rosters, "e2ee-reconcile", Duration::from_secs(55)).await {
-                match crate::e2ee::driver::sweep(&rosters, &after).await {
-                    Ok(next) => after = next.unwrap_or_default(),
-                    Err(e) => tracing::warn!("encryption reconcile failed: {}", e.error()),
-                }
-            }
-        }
-    });
-    let sessions = state.clone();
-    held.spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(60));
-        loop {
-            interval.tick().await;
-            if holds(&sessions, "session-sweep", Duration::from_secs(55)).await {
-                match crate::api::auth::sweep_sessions(&sessions).await {
-                    Ok(0) => {}
-                    Ok(n) => info!("ended {n} sessions past their age or idle limit"),
-                    Err(e) => tracing::warn!("session sweep failed: {e}"),
-                }
-                if let Err(e) = crate::api::admin_cli::announce_resets(&sessions).await {
-                    tracing::warn!("could not look for passwords reset at the command line: {e}");
-                }
-            }
-        }
-    });
-    let stale = state.clone();
-    held.spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(600));
-        loop {
-            interval.tick().await;
-            if holds(&stale, "db-sweep", Duration::from_secs(590)).await {
-                match crate::db::sweep_stale(&stale.db, &stale.limits).await {
-                    Ok(swept) if swept != crate::db::Swept::default() => {
-                        info!("swept stale rows: {swept:?}")
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("stale row sweep failed: {e}"),
-                }
-            }
-        }
-    });
-    let sealing = state.clone();
-    held.spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(300));
-        loop {
-            interval.tick().await;
-            if let Err(e) = crate::db::ring(&sealing.db).note_keys(&sealing.db).await {
-                tracing::warn!("reading the data keys' states failed: {e}");
-            }
-            if holds(&sealing, "seal-sweep", Duration::from_secs(290)).await {
-                if let Err(e) = crate::api::seal::sweep(&sealing.db).await {
-                    tracing::warn!("the sweep for messages to encrypt failed: {e}");
-                }
-                if let Err(e) = crate::api::scheduled::seal_pending(&sealing.db).await {
-                    tracing::warn!("the sweep for scheduled messages to encrypt failed: {e}");
-                }
-                if let Err(e) = crate::api::avatars::stored::seal_accounts(&sealing.db).await {
-                    tracing::warn!("the sweep for account pictures to encrypt failed: {e}");
-                }
-                if let Err(e) = crate::api::media::sealed::sweep(&sealing).await {
-                    tracing::warn!("the sweep for files to encrypt failed: {e}");
-                }
-                if let Err(e) = crate::api::seal::resume_jobs(&sealing).await {
-                    tracing::warn!("resuming the jobs over stored messages failed: {e}");
-                }
-                if let Err(e) = crate::api::seal::rotate::keep_up(&sealing).await {
-                    tracing::warn!("keeping the data keys failed: {e}");
-                }
-            }
-        }
-    });
-    let purges = state.clone();
-    held.spawn(async move {
-        let every = crate::api::admin::PURGE_SWEEP_SECS;
-        let mut interval = tokio::time::interval(Duration::from_secs(every));
-        loop {
-            interval.tick().await;
-            if holds(&purges, "purge-sweep", Duration::from_secs(every - 5)).await {
-                match crate::api::admin::resume_purges(&purges).await {
-                    Ok(0) => {}
-                    Ok(n) => info!("resumed {n} interrupted deletions"),
-                    Err(e) => tracing::warn!("resuming interrupted deletions failed: {e}"),
-                }
-            }
-        }
-    });
-    let scheduled = state.clone();
-    held.spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(5));
-        loop {
-            interval.tick().await;
-            if holds(&scheduled, "scheduled-send", Duration::from_millis(4_500)).await
-                && let Err(e) = crate::api::scheduled::run_due(&scheduled).await
-            {
-                tracing::warn!("sending scheduled messages failed: {e}");
-            }
-        }
-    });
-    let voice = state.clone();
-    let idle = voice.limits.voice_idle_secs;
-    held.spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(5));
-        let mut since = voice.clock.unix();
-        let mut timeouts_since = since;
-        loop {
-            interval.tick().await;
-            if holds(&voice, "voice-sweep", Duration::from_millis(4_500)).await {
-                crate::ws::sweep_and_log(&voice, idle).await;
-                if let Err(e) = crate::api::polls::close_due(&voice).await {
-                    tracing::warn!("closing due polls failed: {e}");
-                }
-                match crate::api::bulk_delete::resume_jobs(&voice).await {
-                    Ok(0) => {}
-                    Ok(n) => info!("resumed {n} interrupted bulk deletions"),
-                    Err(e) => tracing::warn!("resuming bulk deletions failed: {e}"),
-                }
-                let until = voice.clock.unix();
-                match crate::ws::announce_expired_passwords(&voice, since, until).await {
-                    Ok(()) => since = until,
-                    Err(e) => tracing::warn!("password expiry recheck failed: {e}"),
-                }
-                match crate::api::timeouts::announce_expired_timeouts(&voice, timeouts_since, until)
+    let shutdown = async move {
+        let _ = stopped.wait_for(|stop| *stop).await;
+    };
+    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    let serving = match tls {
+        Some((files, cert)) => {
+            use axum::serve::ListenerExt;
+            held.spawn(files.refresh(cert.clone()));
+            // TapIo preserves ConnectInfo<SocketAddr> on custom listeners.
+            let listener = crate::server::tls::Https::new(listener, cert).tap_io(|stream| {
+                let _ = stream.get_ref().0.set_nodelay(true);
+            });
+            tokio::spawn(async move {
+                axum::serve(listener, service)
+                    .with_graceful_shutdown(shutdown)
                     .await
-                {
-                    Ok(()) => timeouts_since = until,
-                    Err(e) => tracing::warn!("timeout expiry announcement failed: {e}"),
-                }
-            }
+            })
         }
-    });
+        None => tokio::spawn(async move {
+            axum::serve(listener, service)
+                .with_graceful_shutdown(shutdown)
+                .await
+        }),
+    };
+    Ok((addr, state, stop, serving))
 }
 
 /// The built-in PeerJS signaling serves while P2P or P2P attachments are on.
@@ -724,15 +523,6 @@ fn p2p_serves(settings: Settings) -> bool {
 async fn follow_p2p(peers: Peers, state: AppState, mut changes: watch::Receiver<u64>) {
     while changes.changed().await.is_ok() {
         peers.set_on(p2p_serves(Settings::load(&state.db).await));
-    }
-}
-
-/// Whether this instance runs the periodic `job` now: always without a bus, else while it
-/// holds the job's lock for `hold`.
-async fn holds(state: &AppState, job: &str, hold: Duration) -> bool {
-    match &state.bus {
-        Some(bus) => bus.try_lock(job, hold).await,
-        None => true,
     }
 }
 

@@ -1,0 +1,43 @@
+# Ingress and HTTPRoute can both route a private prefix to a fixed 404.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rchat-deny
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rchat-deny
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rchat-deny
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: deny
+          image: ghcr.io/robbyv2/rchat:weekly
+          command: ["bun", "-e", "Bun.serve({port:3000,fetch:()=>new Response(null,{status:404})})"]
+          ports:
+            - name: http
+              containerPort: 3000
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rchat-deny
+spec:
+  selector:
+    app.kubernetes.io/name: rchat-deny
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
