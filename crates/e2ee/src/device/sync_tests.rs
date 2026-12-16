@@ -604,3 +604,182 @@ fn a_welcome_that_fails_its_binding_leaves_a_kept_group_as_it_was() {
     assert_eq!(run(a1.core().groups()).unwrap().len(), 1);
     assert_eq!(run(a1.core().position(GID)).unwrap().map(|p| p.0), Some(1));
 }
+
+fn inner(from: &Device, exp: u32, text: &str) -> Vec<u8> {
+    format!(
+        r#"{{"v":1,"k":"msg","id":"i1","ts":1,"from":{{"u":"{}","d":"{}"}},"exp":{exp},"fk":"{}","text":"{text}"}}"#,
+        from.me().username,
+        from.me().device,
+        codec::b64u(&[7; 32])
+    )
+    .into_bytes()
+}
+
+fn fields_of(env: &str, scope: &str) -> super::content::Fields {
+    let e = crate::envelope::Envelope::decode(&codec::unb64u(env).unwrap()).unwrap();
+    super::content::Fields {
+        group: codec::hex(&e.group_id),
+        epoch: e.epoch,
+        leaf: e.sender_leaf,
+        timer: e.timer,
+        window: e.window,
+        row: 1,
+        scope: scope.into(),
+        thread_root: 0,
+        target: 0,
+    }
+}
+
+#[test]
+fn content_sealed_by_one_device_opens_on_the_others() {
+    let w = World::new();
+    let a1 = w.device(&w.alice, "a1", 1);
+    let b1 = w.device(&w.bob, "b1", 2);
+    w.dm(&a1, &[&b1]);
+    for exp in [0, 300] {
+        let sealed = run(a1
+            .core()
+            .seal_content(GID, "d:7", &inner(&a1, exp, "hi"), 1, 0))
+        .unwrap()
+        .expect("seals");
+        let f = fields_of(&sealed.env, "d:7");
+        assert_eq!(f.timer, exp);
+        let key = codec::unb64u(&a1.me().signature_pub).unwrap();
+        let signer = super::content::Signer {
+            public: &key,
+            username: &a1.me().username,
+            device: &a1.me().device,
+        };
+        let opened = run(b1
+            .core()
+            .open_content(&f, &sealed.env, &sealed.frank, &signer))
+        .unwrap();
+        let super::owner::OpenedContent::Opened(opened) = opened else {
+            panic!("opens");
+        };
+        let super::content::Opened::Ok(s) = *opened else {
+            panic!("opens: {opened:?}");
+        };
+        assert_eq!(s.head.exp, exp);
+        let other = super::content::Fields {
+            epoch: 9,
+            ..f.clone()
+        };
+        assert_eq!(
+            run(b1
+                .core()
+                .open_content(&other, &sealed.env, &sealed.frank, &signer))
+            .unwrap(),
+            super::owner::OpenedContent::MissingEpoch
+        );
+    }
+    assert_eq!(
+        run(a1
+            .core()
+            .seal_content(GID, "d:7", &inner(&a1, 7, "odd timer"), 1, 0))
+        .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_key_backup_carries_epochs_and_trust_to_a_device_that_opens_its_header() {
+    let w = World::new();
+    let a1 = w.device(&w.alice, "a1", 1);
+    let b1 = w.device(&w.bob, "b1", 2);
+    w.dm(&a1, &[&b1]);
+    let phrase = [8u8; 32];
+    let phrase_pub = codec::b64u(&super::core::kem_pub_of(&phrase));
+    let (pubs_sig, header) = run(a1.core().seal_backup("alice", 1, &phrase_pub)).unwrap();
+    assert!(!pubs_sig.is_empty());
+    run(a1.core().keep_backup(1, &phrase_pub)).unwrap();
+    let facts = run(a1.core().backup()).unwrap().expect("a backup");
+    assert_eq!((facts.version, facts.items_version), (1, 1));
+    let (items, upto) = run(a1.core().backup_items("alice"))
+        .unwrap()
+        .expect("items");
+    assert!(items.iter().any(|i| i.kind == "epochs"));
+    run(a1.core().backup_done(&upto)).unwrap();
+    let (again, _) = run(a1.core().backup_items("alice"))
+        .unwrap()
+        .expect("items");
+    assert!(again.is_empty());
+    // A second device of the account opens the header with the phrase and restores.
+    let a2 = w.device(&w.alice, "a2", 3);
+    let opened = run(a2
+        .core()
+        .open_header("alice", 1, &codec::b64u(&phrase), &header))
+    .unwrap();
+    let (identity_pub, seq) = opened.expect("opens");
+    assert_eq!(
+        (identity_pub, seq),
+        w.alice.borrow().account.clone().unwrap()
+    );
+    run(a2.core().keep_backup(1, &phrase_pub)).unwrap();
+    let restored = run(a2.core().restore_items("alice", &items)).unwrap();
+    assert_eq!(restored.failed, 0);
+    assert!(restored.epochs >= 2);
+    assert_eq!(content_of(&a2, 1), content_of(&a1, 1));
+    assert_eq!(
+        run(a2
+            .core()
+            .open_header("alice", 1, &codec::b64u(&[9; 32]), &header))
+        .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_keys_file_moves_epochs_and_the_current_account_key() {
+    let w = World::new();
+    let a1 = w.device(&w.alice, "a1", 1);
+    let b1 = w.device(&w.bob, "b1", 2);
+    w.dm(&a1, &[&b1]);
+    let plain = run(a1.core().keys_payload(true)).unwrap();
+    let a2 = w.device(&w.alice, "a2", 3);
+    let (public, seq) = w.alice.borrow().account.clone().unwrap();
+    let took = run(a2.core().take_keys(&plain, Some(&public), seq))
+        .unwrap()
+        .expect("takes");
+    assert_eq!(took.identity, super::owner::KeysIdentity::Imported);
+    assert!(took.epochs >= 2);
+    assert_eq!(run(a2.core().identity()).unwrap().unwrap().public, public);
+    let bobs = run(b1.core().take_keys(&plain, None, 0)).unwrap();
+    assert_eq!(bobs, Err(super::owner::KeysRefused::OtherAccount));
+    assert_eq!(
+        run(a2.core().take_keys(b"not json", None, 0)).unwrap(),
+        Err(super::owner::KeysRefused::Damaged)
+    );
+}
+
+#[test]
+fn call_keys_agree_between_the_devices_of_a_group() {
+    let w = World::new();
+    let a1 = w.device(&w.alice, "a1", 1);
+    let b1 = w.device(&w.bob, "b1", 2);
+    w.dm(&a1, &[&b1]);
+    let state = run(a1.core().call_state(GID))
+        .unwrap()
+        .expect("in the group");
+    assert_eq!(state.epoch, 1);
+    assert_eq!(state.epochs[0].1.len(), 2);
+    let ask = super::owner::CallKeyAsk {
+        epoch: 1,
+        mode_seq: 0,
+        leaf: 1,
+        source: 2,
+        instance: vec![5; 4],
+    };
+    let past = super::owner::CallKeyAsk {
+        epoch: 0,
+        ..ask.clone()
+    };
+    let mine = run(a1
+        .core()
+        .call_keys(GID, "d:7", &[1; 16], &[ask.clone(), past.clone()]))
+    .unwrap();
+    let theirs = run(b1.core().call_keys(GID, "d:7", &[1; 16], &[ask])).unwrap();
+    assert_eq!(mine[0], theirs[0]);
+    assert!(mine[0].is_some());
+    assert_eq!(mine[1], None);
+}

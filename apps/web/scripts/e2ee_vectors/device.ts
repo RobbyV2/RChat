@@ -26,6 +26,8 @@ import { kemPubOf, signWith, signaturePubOf } from '../../app/lib/e2ee/profile'
 import { nextLeafMap, type MemberLeaf } from '../../app/lib/e2ee/engine'
 import type { StagedCommit } from '../../app/lib/e2ee/mls_client'
 import { changedLeaves } from '../../app/lib/e2ee/sync'
+import { callSecret, frameKeyBytes } from '../../app/lib/e2ee/frame_keys'
+import type { Scope } from '../../app/lib/e2ee/envelope'
 import { hex } from '../../app/lib/e2ee/bytes'
 
 export const seed = (n: number) => new Uint8Array(32).fill(n)
@@ -464,8 +466,31 @@ const changed = () => {
   return cases.map(s => ({ staged: s, before, leaves: changedLeaves(s, before) }))
 }
 
+const callKeys = () =>
+  [
+    { root: 1, scope: 'd:7', call: 2, mode: 0, leaf: 1, source: 2, instance: 3 },
+    { root: 4, scope: 'c:42', call: 5, mode: 2 ** 31 - 1, leaf: 300, source: 255, instance: 6 },
+  ].map(c => {
+    const root = new Uint8Array(32).fill(c.root)
+    const callId = new Uint8Array(16).fill(c.call)
+    const instance = new Uint8Array(4).fill(c.instance)
+    const secret = callSecret(root, c.scope as Scope, callId, c.mode)
+    return {
+      root: hex(root),
+      scope: c.scope,
+      call_id: hex(callId),
+      mode_seq: c.mode,
+      leaf: c.leaf,
+      source: c.source,
+      instance: hex(instance),
+      secret: hex(secret),
+      key: hex(frameKeyBytes(secret, c.leaf, c.source, instance)),
+    }
+  })
+
 export const deviceVectors = async () => ({
   v: 1,
+  call_keys: callKeys(),
   leaf_map: leafMaps(),
   changed_leaves: changed(),
   keys_hash: [

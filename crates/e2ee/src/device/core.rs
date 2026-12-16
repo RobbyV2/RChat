@@ -239,6 +239,8 @@ struct State {
     mls: Option<client::Device>,
     /// An account key made or opened here and not yet kept.
     fresh: Option<Seed>,
+    /// The items keys of a backup header made or opened here and not yet kept, newest first.
+    fresh_items: Option<Vec<(u32, Zeroizing<Vec<u8>>)>>,
     /// The highest message id the page saw per group, and the epoch it saw it in.
     seen: HashMap<String, (u64, u64)>,
     /// Groups a call watches, and the call roots of their ended epochs with when each goes.
@@ -333,6 +335,92 @@ impl<H: Host> Core<H> {
         let mut out = [0u8; N];
         self.host.random(&mut out);
         out
+    }
+
+    pub(crate) fn opened_or_closed(&self) -> Done<()> {
+        self.opened()
+    }
+
+    pub(crate) async fn meta_row<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &str,
+    ) -> Done<Option<T>> {
+        self.meta(name).await
+    }
+
+    pub(crate) async fn put_meta_row<T: serde::Serialize>(
+        &self,
+        name: &str,
+        row: Option<&T>,
+    ) -> Done<()> {
+        self.write_meta(name, row).await
+    }
+
+    pub(crate) async fn raise_marks(
+        &self,
+        identity_seq: u32,
+        account_at: u64,
+        backup: Option<(u32, &str)>,
+    ) -> Done<()> {
+        self.raise(identity_seq, account_at, backup).await
+    }
+
+    pub(crate) async fn put_trust_rows(&self, rows: &[TrustRecord]) -> Done<()> {
+        self.write_trust(rows).await
+    }
+
+    pub(crate) fn hold_items(&self, keys: Vec<(u32, Zeroizing<Vec<u8>>)>) {
+        self.st.borrow_mut().fresh_items = Some(keys);
+    }
+
+    pub(crate) fn take_items(&self) -> Option<Vec<(u32, Zeroizing<Vec<u8>>)>> {
+        self.st.borrow_mut().fresh_items.take()
+    }
+
+    pub(crate) fn hold_fresh(&self, sk: Seed) {
+        self.st.borrow_mut().fresh = Some(sk);
+    }
+
+    pub(crate) fn cached_root(&self, gid: &str, epoch: u64) -> Option<Zeroizing<Vec<u8>>> {
+        self.st.borrow().roots.get(gid)?.get(&epoch).cloned()
+    }
+
+    pub(crate) fn cache_roots(&self, gid: &str, known: BTreeMap<u64, Zeroizing<Vec<u8>>>) {
+        self.st.borrow_mut().roots.insert(gid.to_owned(), known);
+    }
+
+    /// The account key this device holds, opened: its sequence and seed.
+    pub(crate) async fn held_raw_identity(
+        &self,
+        row: &DeviceRow,
+        sealing: Sealing,
+    ) -> Done<Option<(u32, Seed)>> {
+        let Some(id) = self.meta::<IdentityRow>(meta::IDENTITY).await? else {
+            return Ok(None);
+        };
+        let sk = self.open_identity(sealing, &row.id, &id).await?;
+        Ok(Some((id.seq, sk)))
+    }
+
+    /// Keeps `sk` as the account key `public` at `seq`.
+    pub(crate) async fn install_identity(
+        &self,
+        row: &DeviceRow,
+        sealing: Sealing,
+        public: &str,
+        seq: u32,
+        sk: &[u8; 32],
+    ) -> Done<()> {
+        let kept = IdentityRow {
+            v: One,
+            public: public.to_owned(),
+            seq,
+            sk: self
+                .seal(sealing, &device_aad("aek", &row.id), &sk[..])
+                .await?,
+        };
+        self.write_meta(meta::IDENTITY, Some(&kept)).await?;
+        self.raise(seq, 0, None).await
     }
 
     fn opened(&self) -> Done<()> {
@@ -918,7 +1006,7 @@ impl<H: Host> Core<H> {
 
     /// The account key this device holds, of the profile's suite: a key of an older suite signs
     /// nothing new.
-    async fn held_key(&self) -> Done<(DeviceRow, Sealing, IdentityRow, Seed)> {
+    pub(crate) async fn held_key(&self) -> Done<(DeviceRow, Sealing, IdentityRow, Seed)> {
         let (row, sealing) = self.ready().await?;
         let id = self
             .meta::<IdentityRow>(meta::IDENTITY)

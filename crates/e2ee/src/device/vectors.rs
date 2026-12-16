@@ -541,3 +541,29 @@ fn the_leaf_map_and_the_changed_leaves_are_the_browsers() {
         assert_eq!(Value::Array(made), c["leaves"]);
     }
 }
+
+#[test]
+fn call_keys_are_the_browsers() {
+    let v = json(DEVICE);
+    let cases = v["call_keys"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    for c in cases {
+        let hex_of = |k: &str| codec::unhex(c[k].as_str().unwrap()).unwrap();
+        let secret = super::owner::call_secret(
+            &hex_of("root"),
+            c["scope"].as_str().unwrap(),
+            &hex_of("call_id"),
+            of(&c["mode_seq"]),
+        )
+        .unwrap();
+        assert_eq!(codec::hex(&secret[..]), c["secret"].as_str().unwrap());
+        let key = super::owner::frame_key(
+            &secret,
+            of(&c["leaf"]),
+            of(&c["source"]),
+            &hex_of("instance"),
+        )
+        .unwrap();
+        assert_eq!(codec::hex(&key[..]), c["key"].as_str().unwrap());
+    }
+}

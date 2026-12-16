@@ -419,6 +419,15 @@ impl<H: Host> Core<H> {
             .collect())
     }
 
+    /// The leaf map of a kept group.
+    pub(crate) async fn leaf_map(&self, gid: &str) -> Done<Vec<LeafInterval>> {
+        Ok(self
+            .group_row(gid)
+            .await?
+            .map(|g| g.leaf_map)
+            .unwrap_or_default())
+    }
+
     async fn group_row(&self, gid: &str) -> Done<Option<StoredGroup>> {
         Ok(self
             .host()

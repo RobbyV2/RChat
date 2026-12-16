@@ -9,6 +9,7 @@ pub mod content;
 pub mod core;
 pub mod groups;
 pub mod host;
+pub mod owner;
 pub mod policy;
 pub mod records;
 pub mod runs;
