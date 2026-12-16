@@ -21,13 +21,21 @@ const KEYS_MAX: usize = 200_000;
 const NOT_FOUND_RUN: u32 = 20;
 const ANSWER: Duration = Duration::from_millis(50);
 
+/// A username as the counts keep it: 16 bytes of its hash, whatever its length.
+type Name = [u8; 16];
+
+fn name_of(username: &str) -> Name {
+    let digest = Sha256::digest(rchat_pow::username_key(username).as_bytes());
+    digest[..16].try_into().expect("a 16-byte prefix")
+}
+
 /// What a failure counts against.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Key {
-    /// A failed sign-in for a username from an address group.
-    GroupUser(IpAddr, String),
-    /// A failed sign-in for a username from a wider network.
-    WideUser(IpAddr, String),
+    /// A failed sign-in for a username (its hash) from an address group.
+    GroupUser(IpAddr, Name),
+    /// A failed sign-in for a username (its hash) from a wider network.
+    WideUser(IpAddr, Name),
     /// Any other failure from an address group.
     Group(IpAddr),
     /// Not-found answers to an address group, which count as failures in runs.
@@ -38,8 +46,8 @@ impl Key {
     /// The key as Redis holds it: a hash, so no username or address is stored there.
     fn shared(&self, prefix: &str) -> String {
         let text = match self {
-            Key::GroupUser(ip, user) => format!("gu\0{ip}\0{user}"),
-            Key::WideUser(ip, user) => format!("wu\0{ip}\0{user}"),
+            Key::GroupUser(ip, user) => format!("gu\0{ip}\0{}", hex::encode(user)),
+            Key::WideUser(ip, user) => format!("wu\0{ip}\0{}", hex::encode(user)),
             Key::Group(ip) => format!("g\0{ip}"),
             Key::NotFound(ip) => format!("nf\0{ip}"),
         };
@@ -82,21 +90,49 @@ impl Score {
         self.in_flight.load(Ordering::Relaxed)
     }
 
-    /// Adds one to `key` at `now` and gives its count.
-    fn add(&self, key: Key, now: u64) -> u32 {
-        let Ok(mut counts) = self.counts.lock() else {
-            return 0;
-        };
+    /// Adds one to `key` at `now` and gives its count. `None` when the table is full of live
+    /// keys: the caller counts the failure against something wider.
+    fn add(&self, key: Key, now: u64) -> Option<u32> {
+        let mut counts = self.counts.lock().ok()?;
         if counts.len() >= KEYS_MAX && !counts.contains_key(&key) {
             counts.retain(|_, (_, since)| now.saturating_sub(*since) < WINDOW);
             if counts.len() >= KEYS_MAX {
-                return 0;
+                return None;
             }
         }
         let entry = counts.entry(key).or_insert((0, now));
         if now.saturating_sub(entry.1) >= WINDOW {
             *entry = (0, now);
         }
+        entry.0 = entry.0.saturating_add(1);
+        Some(entry.0)
+    }
+
+    /// Adds one to `key`, or, when the table is full, to the address group's own count, which
+    /// is kept even then.
+    fn add_or_group(&self, key: Key, group: IpAddr, now: u64) -> u32 {
+        match self.add(key, now) {
+            Some(count) => count,
+            None => self.force(Key::Group(group), now),
+        }
+    }
+
+    /// Adds one to `key` even when the table is full, by forgetting the oldest key.
+    fn force(&self, key: Key, now: u64) -> u32 {
+        if let Some(count) = self.add(key.clone(), now) {
+            return count;
+        }
+        let Ok(mut counts) = self.counts.lock() else {
+            return 0;
+        };
+        if let Some(oldest) = counts
+            .iter()
+            .min_by_key(|(_, (_, since))| *since)
+            .map(|(key, _)| key.clone())
+        {
+            counts.remove(&oldest);
+        }
+        let entry = counts.entry(key).or_insert((0, now));
         entry.0 = entry.0.saturating_add(1);
         entry.0
     }
@@ -131,15 +167,12 @@ async fn shared_add(state: &AppState, keys: &[Key]) {
 
 /// A sign-in for `username` from `ip` failed.
 pub async fn signin_failed(state: &AppState, ip: IpAddr, username: &str) {
-    let user = rchat_pow::username_key(username);
+    let user = name_of(username);
     let (group, wide) = (budget::group(ip), budget::wide(ip));
-    let keys = [
-        Key::GroupUser(group, user.clone()),
-        Key::WideUser(wide, user),
-    ];
+    let keys = [Key::GroupUser(group, user), Key::WideUser(wide, user)];
     let at = now(state);
     for key in &keys {
-        state.trust.score.add(key.clone(), at);
+        state.trust.score.add_or_group(key.clone(), group, at);
     }
     shared_add(state, &keys).await;
 }
@@ -147,16 +180,17 @@ pub async fn signin_failed(state: &AppState, ip: IpAddr, username: &str) {
 /// Something else from `ip` failed: a solution that was refused.
 pub async fn failed(state: &AppState, ip: IpAddr) {
     let key = Key::Group(budget::group(ip));
-    state.trust.score.add(key.clone(), now(state));
+    state.trust.score.force(key.clone(), now(state));
     shared_add(state, &[key]).await;
 }
 
 /// A request from `ip` was answered not found. Every run of 20 counts as one failure.
 pub async fn not_found(state: &AppState, ip: IpAddr) {
+    let group = budget::group(ip);
     let count = state
         .trust
         .score
-        .add(Key::NotFound(budget::group(ip)), now(state));
+        .add_or_group(Key::NotFound(group), group, now(state));
     if count.is_multiple_of(NOT_FOUND_RUN) {
         failed(state, ip).await;
     }
@@ -166,9 +200,9 @@ pub async fn not_found(state: &AppState, ip: IpAddr) {
 /// copy's counts, or the shared ones when they are higher.
 pub async fn failures(state: &AppState, ip: IpAddr, username: Option<&str>) -> Failures {
     let (group, wide) = (budget::group(ip), budget::wide(ip));
-    let user = username.map(rchat_pow::username_key);
+    let user = username.map(name_of);
     let keys = [
-        user.clone().map(|user| Key::GroupUser(group, user)),
+        user.map(|user| Key::GroupUser(group, user)),
         user.map(|user| Key::WideUser(wide, user)),
         Some(Key::Group(group)),
     ];
@@ -213,3 +247,35 @@ pub async fn failures(state: &AppState, ip: IpAddr, username: Option<&str>) -> F
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod full {
+    use super::{Key, Score, name_of};
+
+    #[test]
+    fn a_full_table_counts_against_the_address_and_keeps_names_short() {
+        let score = Score::default();
+        let group: std::net::IpAddr = [192, 0, 2, 1].into();
+        let long = "x".repeat(100_000);
+        assert_eq!(name_of(&long).len(), 16);
+        assert_eq!(name_of("Alice"), name_of("alice"));
+        {
+            let mut counts = score.counts.lock().unwrap();
+            for n in 0..super::KEYS_MAX {
+                let ip = [10, (n >> 16) as u8, (n >> 8) as u8, n as u8];
+                counts.insert(Key::Group(ip.into()), (1, 0));
+            }
+        }
+        assert_eq!(score.add(Key::GroupUser(group, name_of(&long)), 1), None);
+        let first = score.add_or_group(Key::GroupUser(group, name_of(&long)), group, 1);
+        let second = score.add_or_group(Key::GroupUser(group, name_of("bob")), group, 2);
+        assert_eq!((first, second), (1, 2));
+        assert_eq!(score.read(&Key::Group(group), 2), 2);
+        assert_eq!(score.counts.lock().unwrap().len(), super::KEYS_MAX);
+        assert_eq!(
+            score.add(Key::GroupUser(group, name_of("bob")), super::WINDOW + 1),
+            Some(1),
+            "expired keys make room"
+        );
+    }
+}
