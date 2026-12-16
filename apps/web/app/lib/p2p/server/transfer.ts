@@ -18,6 +18,8 @@ import type { Carried } from '../acl_room'
 import { b64u, canonical, randomBytes } from '../canonical'
 import { blankRoom } from '../dag'
 import { serverWire, type Carry } from '../db'
+import { CARD_KIND, cardRef, p2pAbout, withoutCardEvent } from '../../server_about'
+import { writeCard } from './card'
 import {
   buildEvent2,
   signUpgrade,
@@ -37,7 +39,15 @@ import {
 import type { Message } from '../frames'
 import { keyId } from '../keys'
 import type { Session } from '../session'
-import { channelsOf, knownChannel, knownSettings, membershipOf, EVERYONE, nameOf } from '../state'
+import {
+  channelsOf,
+  docChannel,
+  knownChannel,
+  knownSettings,
+  membershipOf,
+  EVERYONE,
+  nameOf,
+} from '../state'
 import { switchPages } from '../../features/register'
 import type { ServerCtx } from './context'
 import { SYNC_TEXT, OLD_GONE_TEXT, ServerError, type Migrated } from './types'
@@ -136,11 +146,14 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     s => s.profileMode,
     cur => cur.profiles !== null
   ),
+  // The card's event for members stays in the old copy: the whole card is written again after
+  // the registers (`card`).
   once(
     'about',
     'about',
     s => s.about,
-    cur => cur.about !== null
+    cur => cur.about !== null,
+    withoutCardEvent
   ),
   once(
     'colors',
@@ -789,6 +802,23 @@ export async function carryOver(cx: ServerCtx, to: string) {
           },
         ])
     for (const reg of CARRY_REGISTERS) if (reg.afterRoles) register(reg)
+    // The sections of the card only members see, as the old copy holds them here, written
+    // again as content of the new copy.
+    steps.push([
+      'card',
+      async () => {
+        const id = cardRef(s.about)
+        const was = id ? await cx.db.get('events', id) : undefined
+        if (was?.room !== from || was.type !== CARD_KIND || was.layer !== 'c') return
+        const whole = p2pAbout(s.about, serverWire(was).c)
+        const now = p2pAbout(cur().about)
+        const before = now.preview
+        const layout = whole.preview?.layout
+        if (!layout || whole.partial || !before || cardRef(cur().about)) return
+        if (!docChannel(cur(), cx.local.display)) return
+        await cx.locked(to, () => writeCard(cx, to, { before, layout }))
+      },
+    ])
     // The onboarding that applies in the old copy, signed again by the new owner, in the channel
     // its doc was in (channels keep their ids).
     for (const part of ONB_PARTS)

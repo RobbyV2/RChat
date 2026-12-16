@@ -10,6 +10,7 @@ import {
   reportManagerBits,
   CHANGE_PROFILE,
   channelPerms,
+  everyoneSees,
   canSend,
   textOnlyChannel,
   cmp,
@@ -314,6 +315,15 @@ export const chanFactsOf = (s: Summary): ChanFacts => {
 export const timedOut = (s: Summary, ik: string, now: number) =>
   (s.members[ik]?.timeoutUntil ?? -Infinity) > now
 
+// Where a room's signed docs go: the first text channel everyone in the server sees.
+export const docChannel = (s: Summary, lim: DisplayNames) => {
+  const F = chanFactsOf(s)
+  return (
+    channelsOf(s, lim)
+      .filter(c => c.kind === 'text')
+      .find(c => everyoneSees(F, c.id))?.id ?? null
+  )
+}
 
 const buildChanFacts = (s: Summary): ChanFacts => ({
   owners: new Set(s.owners),

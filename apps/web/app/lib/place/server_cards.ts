@@ -225,7 +225,7 @@ function peer({ account, app }: P2pIdentity): ServerCards {
               voice: listedVoiceCount(v.channels, v.voice, ch => channels.has(ch.id)),
             },
             preview: v.about.preview === undefined ? initialPreview : v.about.preview,
-            detailed: true,
+            detailed: !v.about.partial,
             unread: peerUnread(v, prefs, now),
             pings: serverPings(v, prefs),
             muted: mutedOf(prefs, { kind: 'p2ps', room: id }, now),

@@ -29,6 +29,9 @@ export interface SyncRt {
   vouchedAt: number
   // Our own ACL events we must hold before we sign again.
   need: Set<string>
+  // The content of the event the `about` register names for members (the whole card), once a
+  // member's device holds it.
+  card: Record<string, unknown> | null
 }
 
 // Storage passes, bodies wanted back, proofs and acknowledgements (storage.ts, the only writer;

@@ -1,11 +1,15 @@
 import { parsePic, picWire, type P2pPic } from './p2p/pictures'
 import {
   nextPreview,
+  parseLayout,
   publicLayout,
+  sameLayout,
   savedPreview,
   type PreviewEdit,
+  type PreviewLayout,
   type SavedPreview,
 } from './server_browser/preview'
+import { isRecord } from './bytes'
 import type { IconKind } from './api/gen'
 import { charCount, charsLeft, cleanBio } from './rules'
 
@@ -29,6 +33,8 @@ export interface ServerAbout {
   // The uploaded picture of a P2P server, as P2P files. A hosted server's is `icon_image`.
   pic?: P2pPic
   preview?: SavedPreview | null
+  // The card has sections for members that this device does not hold yet.
+  partial?: true
 }
 
 export const NO_ABOUT: ServerAbout = { text: null, icon: 'letter' }
@@ -58,27 +64,75 @@ export const hostedAbout = (s: { description?: string | null; icon_kind?: string
   icon: iconKind(s.icon_kind),
 })
 
+// A P2P server's card is in two places. The `about` register, which invitees receive, holds the
+// sections an invite shows, and names (`members`) a content event of kind `card`, which only
+// members receive, that holds the whole card.
+export const CARD_KIND = 'card'
+
+const ID_MAX = 64
+
+// The content event a room's `about` register names for its members.
+export const cardRef = (about: unknown): string | null => {
+  const preview = isRecord(about) ? about.preview : undefined
+  const id = isRecord(preview) ? preview.members : undefined
+  return typeof id === 'string' && id.length > 0 && id.length <= ID_MAX ? id : null
+}
+
+// A register's content without the event it names: a copy of the room has its own events.
+export const withoutCardEvent = (about: Record<string, unknown>): Record<string, unknown> => {
+  if (!isRecord(about.preview)) return { ...about }
+  const { members: _, ...preview } = about.preview
+  return { ...about, preview }
+}
+
+const registerPreview = (raw: unknown): SavedPreview | null => {
+  if (!isRecord(raw)) return savedPreview(raw)
+  const { members: _, ...own } = raw
+  const saved = savedPreview(own)
+  return saved && { ...saved, layout: publicLayout(saved.layout) }
+}
+
+// The content of a `card` event: the whole card, when it extends what the register shows.
+const wholeCard = (card: unknown, shown: SavedPreview): SavedPreview | null => {
+  if (!isRecord(card) || card.v !== 1 || card.layout === undefined || card.layout === null)
+    return null
+  const layout = parseLayout(card.layout)
+  return layout && sameLayout(publicLayout(layout), shown.layout) ? { ...shown, layout } : null
+}
+
 // The `about` register of a P2P server, read field by field: a malformed field reads as unset.
-export const p2pAbout = (c: unknown): ServerAbout => {
+// `card`: the content of the event the register names, on a member's device that holds it.
+// Without it the card is what an invite shows.
+export const p2pAbout = (c: unknown, card?: unknown): ServerAbout => {
   if (c === null || typeof c !== 'object' || Array.isArray(c)) return NO_ABOUT
   const r = c as Record<string, unknown>
   const pic = parsePic(r.pic)
+  const shown = r.preview === undefined ? undefined : registerPreview(r.preview)
+  const whole = shown && cardRef(r) ? wholeCard(card, shown) : null
   return {
     text: aboutText(r.text),
     icon: iconKind(r.icon),
     ...(pic ? { pic } : {}),
-    ...(r.preview === undefined ? {} : { preview: savedPreview(r.preview) }),
+    ...(shown === undefined ? {} : { preview: whole ?? shown }),
+    ...(shown && cardRef(r) && !whole ? { partial: true as const } : {}),
   }
 }
 
-export const inviteAbout = (raw: unknown): ServerAbout => {
-  const about = p2pAbout(raw)
-  return about.preview
-    ? {
-        ...about,
-        preview: { ...about.preview, layout: publicLayout(about.preview.layout) },
-      }
-    : about
+// What saving a card writes: the register's part, and the content event for members when the
+// card has sections an invite does not show. `invite` gives the sections an invite shows.
+export const cardWrite = (
+  current: ServerAbout,
+  edit: PreviewEdit,
+  invite: (layout: PreviewLayout) => PreviewLayout | null
+): { preview: SavedPreview; members: { v: 1; layout: PreviewLayout } | null } => {
+  if (current.partial) throw new Error('Reload the server preview before saving.')
+  const next = nextPreview(current.preview, edit)
+  const shown = invite(next.layout)
+  if (!shown) throw new Error('Reload the server preview before saving.')
+  return {
+    preview: { revision: next.revision, layout: shown },
+    members: sameLayout(shown, next.layout) ? null : { v: 1, layout: next.layout },
+  }
 }
 
 export interface AboutChange {
@@ -87,6 +141,12 @@ export interface AboutChange {
   // A P2P server's picture: null removes it.
   pic?: P2pPic | null
   preview?: PreviewEdit
+}
+
+// The register's card as a save writes it (`cardWrite`), naming the event for members.
+export interface CardRegister {
+  preview: SavedPreview
+  members: string | null
 }
 
 // What a save changes: only the fields that differ from what is saved.
@@ -102,10 +162,11 @@ export const aboutChange = (saved: ServerAbout, text: string, icon: ServerIconKi
 // newer app wrote stay.
 export const p2pAboutContent = (
   current: Record<string, unknown> | null,
-  change: AboutChange
+  change: Omit<AboutChange, 'preview'>,
+  card?: CardRegister
 ): Record<string, unknown> => {
   const out: Record<string, unknown> = { ...(current ?? {}) }
-  if (change.preview) out.preview = nextPreview(out.preview, change.preview)
+  if (card) out.preview = { ...card.preview, ...(card.members ? { members: card.members } : {}) }
   if (change.text !== undefined) {
     if (change.text === null) delete out.text
     else out.text = clipped(cleanAbout(change.text), ABOUT_MAX)

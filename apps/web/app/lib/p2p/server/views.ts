@@ -95,7 +95,7 @@ import { autoRows, withRunnerPosts } from './auto_rows'
 // The read-only part of a room's runtime record a view reads.
 export type RtView = Pick<
   Rt,
-  'mods' | 'reached' | 'reapply' | 'joinWait' | 'conflict' | 'migrateDiff' | 'waits'
+  'mods' | 'reached' | 'reapply' | 'joinWait' | 'conflict' | 'migrateDiff' | 'waits' | 'card'
 >
 
 // What else a server's view reads, from the facade, each when the view first needs it: our
@@ -307,7 +307,7 @@ export function serverView(
     rules: rulesOf(s.rules),
     name: n?.name ?? r.name ?? 'P2P server',
     color: n?.color ?? null,
-    about: p2pAbout(s.about),
+    about: p2pAbout(s.about, me === 'join' ? rt?.card : null),
     memberList: parseP2pMemberList(s.memberList),
     colors: parseRoomColors(s.colors),
     features: resolvedChoices(s.features) ?? {},

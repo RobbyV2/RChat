@@ -4,10 +4,13 @@ import { AGREED } from '../p2p/limits'
 import { KICK, SERVER, type AclContent } from '../p2p/acl/rules'
 import { CANT_TEXT, actParts, effectHolds } from '../p2p/flows'
 import { emptySummary } from '../p2p/acl/summary'
-import { roomColor } from '../p2p/state'
-import { NO_ABOUT, p2pAbout, type ServerAbout } from '../server_about'
+import { EVERYONE, P, roomColor } from '../p2p/state'
+import { CARD_KIND, NO_ABOUT, cardRef, p2pAbout, type ServerAbout } from '../server_about'
+import { initialPreview, type Block, type PreviewLayout } from '../server_browser/preview'
+import { Session } from '../p2p/session'
+import { NO_CARD_CHANNEL } from '../p2p/server/card'
 import { Hub, ManualClock } from './p2p_net'
-import { joinWithCode, makeMember, pump } from './p2p_server_net'
+import { joinWithCode, makeMember, pump, type Member } from './p2p_server_net'
 
 const world = () => {
   const w = new AclWorld({ model: false, agreed: AGREED })
@@ -128,6 +131,143 @@ describe('about between devices', () => {
       (e: Error) => e.message
     )
     expect(refused).toBe(CANT_TEXT)
+  })
+})
+
+describe('the card between devices', () => {
+  const SECRET = 'Members meet at nine'
+  const tag = { kind: 'topics', audience: 'invite', tags: ['Jazz'] } satisfies Block
+  const whole: PreviewLayout = {
+    v: 1,
+    blocks: [
+      { kind: 'note', audience: 'members', text: SECRET },
+      tag,
+      { kind: 'online', audience: 'members' },
+    ],
+  }
+  const shown: PreviewLayout = { v: 1, blocks: [tag] }
+  type Emit = (room: string, t: string, ...rest: unknown[]) => Promise<string>
+  const sumOf = (m: Member, room: string) =>
+    (m.servers as unknown as { sumOf: (room: string) => { about: unknown } }).sumOf(room)
+  const text = (x: unknown) =>
+    JSON.stringify(x, (_k, v: unknown) =>
+      v instanceof Uint8Array ? new TextDecoder().decode(v) : v
+    )
+  // Everything a device keeps: every record of every store of its database.
+  const everything = async (m: Member) => {
+    const db = m.store.db
+    const out: string[] = []
+    for (const name of Array.from(db.objectStoreNames))
+      out.push(text(await db.getAll(name as 'events')))
+    return out.join('\n')
+  }
+  const preview = (m: Member, room: string) => m.servers.views.view(room)?.about.preview
+
+  test('an invitee is never sent and never stores the sections only members see', async () => {
+    const hub = new Hub()
+    const clock = new ManualClock()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const d = await makeMember(hub, 'Dave', clock)
+    // Every message any device sends, by who it goes to, as it is before the session seals it.
+    const sent = new Map<string, string[]>()
+    const send = Session.prototype.send
+    Session.prototype.send = function (msg) {
+      const to = this.remote?.ik ?? ''
+      sent.set(to, [...(sent.get(to) ?? []), text(msg)])
+      return send.call(this, msg)
+    }
+    try {
+      await a.node.addContact(await d.node.myCard())
+      await pump(clock, () => d.node.contact(a.node.ik)?.state === 'incoming', 'request')
+      await d.node.accept(a.node.ik)
+      await pump(clock, () => a.node.contact(d.node.ik)?.state === 'mutual', 'mutual')
+      const room = await a.servers.create('Readers')
+      await joinWithCode(clock, a, room, b)
+      await a.servers.emitter.setHistory(room, 'joined')
+      // Dave is invited and waits: his device holds the room's state and has not joined.
+      const real = (d.servers as unknown as { emit: Emit }).emit.bind(d.servers)
+      ;(d.servers as unknown as { emit: Emit }).emit = (r, t, ...rest) =>
+        t === 'join' ? Promise.reject(new Error('later')) : real(r, t, ...rest)
+      await a.servers.codes.invite(room, d.node.ik)
+      await pump(clock, () => d.servers.codes.invites().length === 1, 'dave sees the invite')
+      await d.servers.codes.acceptInvite(room)
+      await pump(clock, () => d.servers.myMembership(room) === 'invite', 'dave invited')
+
+      await a.servers.emitter.setAbout(room, {
+        text: 'Books',
+        preview: { before: initialPreview, layout: whole },
+      })
+      expect(preview(a, room)).toEqual({ revision: 1, layout: whole })
+      const id = cardRef(sumOf(a, room).about)!
+      expect(sumOf(a, room).about).toEqual({
+        text: 'Books',
+        preview: { revision: 1, layout: shown, members: id },
+      })
+      await pump(clock, () => preview(b, room)?.layout.blocks.length === 3, 'bob has the card')
+      expect(preview(b, room)).toEqual({ revision: 1, layout: whole })
+      expect(b.servers.views.view(room)?.about.partial).toBeUndefined()
+      await pump(clock, () => cardRef(sumOf(d, room).about) === id, 'dave has the register')
+      // Dave asks for the event by its id, as a changed app could.
+      d.servers.sync.fetch(room, [id])
+      for (let i = 0; i < 12; i += 1) await clock.advance(10_000)
+
+      expect(sumOf(d, room).about).toEqual(sumOf(a, room).about)
+      expect(p2pAbout(sumOf(d, room).about).preview).toEqual({ revision: 1, layout: shown })
+      expect(preview(d, room)).toEqual({ revision: 1, layout: shown })
+      expect(await d.store.db.get('events', id)).toBeUndefined()
+      const kept = await everything(d)
+      expect(kept).toContain('Jazz')
+      expect(kept).not.toContain(SECRET)
+      const toDave = (sent.get(d.node.ik) ?? []).join('\n')
+      expect(toDave).toContain('Jazz')
+      expect(toDave).not.toContain(SECRET)
+      expect(toDave).not.toContain(`"t":"${CARD_KIND}"`)
+      // The same taps do see it where it may go.
+      expect((sent.get(b.node.ik) ?? []).join('\n')).toContain(SECRET)
+      expect(await everything(b)).toContain(SECRET)
+
+      // Once he is a member the whole card comes, though it was written before he joined.
+      ;(d.servers as unknown as { emit: Emit }).emit = real
+      await d.servers.codes.acceptInvite(room)
+      await pump(clock, () => d.servers.myMembership(room) === 'join', 'dave joined')
+      await pump(clock, () => preview(d, room)?.layout.blocks.length === 3, 'dave has the card')
+      expect(preview(d, room)).toEqual({ revision: 1, layout: whole })
+    } finally {
+      Session.prototype.send = send
+    }
+  }, 120_000)
+
+  test('a card of invite sections is one register write; member sections need a channel everyone views', async () => {
+    const hub = new Hub()
+    const clock = new ManualClock()
+    const a = await makeMember(hub, 'Alice', clock)
+    const room = await a.servers.create('Readers')
+    await a.servers.emitter.setAbout(room, { preview: { before: initialPreview, layout: shown } })
+    expect(sumOf(a, room).about).toEqual({ preview: { revision: 1, layout: shown } })
+    expect(
+      await a.store.db.getAllFromIndex(
+        'events',
+        'room_type_sort',
+        IDBKeyRange.bound([room, CARD_KIND, ''], [room, CARD_KIND, '￿'])
+      )
+    ).toEqual([])
+    const emit = (a.servers as unknown as { emit: Emit }).emit.bind(a.servers)
+    for (const ch of a.servers.views.view(room)!.channels)
+      await emit(room, 'chperm', () => ({
+        ch: ch.id,
+        subj: `r:${EVERYONE}`,
+        allow: 0,
+        deny: P.ViewChannel,
+      }))
+    const refused = await a.servers.emitter
+      .setAbout(room, { preview: { before: preview(a, room)!, layout: whole } })
+      .then(
+        () => 'ok',
+        (e: Error) => e.message
+      )
+    expect(refused).toBe(NO_CARD_CHANNEL)
+    expect(preview(a, room)).toEqual({ revision: 1, layout: shown })
   })
 })
 

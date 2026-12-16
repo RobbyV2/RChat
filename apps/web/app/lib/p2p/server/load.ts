@@ -31,6 +31,7 @@ import {
   unindexAll,
 } from '../dag'
 import { serverWire, type RoomRecord, type ServerCache } from '../db'
+import { CARD_KIND, cardRef } from '../../server_about'
 import { evalKey } from '../eval_store'
 import { contentEvOf, headerOk, SEAL, validate2, type CheckedWire2 } from '../event_v2'
 import { cutOut } from '../flows'
@@ -369,6 +370,27 @@ export async function saveCache(cx: ServerCtx, room: string) {
     await cx.updateRoom(room, cur => ({ ...cur, server: null, ...(n ? { name: n } : {}) }))
 }
 
+// The whole card of a room we are in: the content of the event its `about` register names, once
+// held here, and asked of the room's peers until then. Nobody else is served that event.
+export async function readCard(cx: ServerCtx, room: string) {
+  const rt = cx.ensureRt(room)
+  const id = cx.myMembership(room) === 'join' ? cardRef(rt.sum.about) : null
+  const rec = id ? await cx.db.get('events', id) : undefined
+  const held =
+    rec?.room === room &&
+    rec.layer === 'c' &&
+    rec.type === CARD_KIND &&
+    !rec.redacted &&
+    !rec.purged &&
+    !rec.unreadable
+      ? serverWire(rec).c
+      : null
+  if (id && !held) cx.sync.fetch(room, [id])
+  if (JSON.stringify(held) === JSON.stringify(rt.card)) return
+  syncPart(rt).card = held
+  cx.changed(room)
+}
+
 // What a state change means here: we were let in, or put out.
 export async function afterState(cx: ServerCtx, room: string, before: Summary, changed?: string[]) {
   const was = membershipOf(before, cx.me)
@@ -378,6 +400,7 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
   const rt = cx.ensureRt(room)
   storeDue(rt)
   rt.views.clear()
+  await readCard(cx, room)
   // A channel we may view now that we couldn't: what peers held back can come.
   const seen = (s: Summary) => {
     const F = chanFactsOf(s)

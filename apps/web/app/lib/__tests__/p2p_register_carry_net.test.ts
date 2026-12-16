@@ -10,6 +10,8 @@ import { keyId } from '../p2p/keys'
 import type { Carried } from '../p2p/acl_room'
 import { CARRY_MEMBER_REGISTERS, CARRY_REGISTERS } from '../p2p/server/transfer'
 import { emptySummary } from '../p2p/acl/summary'
+import { cardRef } from '../server_about'
+import { initialPreview, type PreviewLayout } from '../server_browser/preview'
 import { Hub, ManualClock } from './p2p_net'
 import { joinWithCode, makeMember, pump, type Member } from './p2p_server_net'
 
@@ -114,7 +116,17 @@ describe('what a room upgrade carries of the registers', () => {
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
     await a.servers.setStore(room, true)
-    await a.servers.emitter.setAbout(room, { text: 'A club' })
+    const card: PreviewLayout = {
+      v: 1,
+      blocks: [
+        { kind: 'note', audience: 'members', text: 'Thursdays' },
+        { kind: 'about', audience: 'invite' },
+      ],
+    }
+    await a.servers.emitter.setAbout(room, {
+      text: 'A club',
+      preview: { before: initialPreview, layout: card },
+    })
     await a.servers.storage.setProfileMode(room, 'no_names')
     await a.servers.emitter.setJoinsPause(room, { until: null })
     const cat = await a.servers.categories.createCategory(room, 'Talk')
@@ -142,6 +154,19 @@ describe('what a room upgrade carries of the registers', () => {
     const s = sumOf(a, next)
     expect(s.store).toMatchObject({ on: true, earlier: true })
     expect(s.about).toMatchObject({ text: 'A club' })
+    // The card's event for members is written again in the new copy, which names its own.
+    await pump(
+      clock,
+      () => c.servers.views.view(next)?.about.preview?.layout.blocks.length === 2,
+      'the whole card in the new copy',
+      1_000,
+      120_000
+    )
+    expect(c.servers.views.view(next)?.about.preview?.layout).toEqual(card)
+    expect(cardRef(sumOf(a, next).about)).not.toBe(cardRef(sumOf(a, room).about))
+    expect(await a.store.db.get('events', cardRef(sumOf(a, next).about)!)).toMatchObject({
+      room: next,
+    })
     expect(s.profiles).toBe('no_names')
     expect(a.servers.views.view(next)?.pause).toEqual({ until: null })
     expect(s.categories[cat]?.name).toBe('Talk')

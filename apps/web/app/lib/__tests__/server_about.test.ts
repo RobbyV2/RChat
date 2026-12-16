@@ -8,11 +8,13 @@ import {
   hostedAbout,
   hostedAboutPatch,
   iconKind,
-  inviteAbout,
+  cardRef,
+  cardWrite,
   p2pAbout,
   p2pAboutContent,
+  withoutCardEvent,
 } from '../server_about'
-import { type Block, initialPreview } from '../server_browser/preview'
+import { type Block, initialPreview, publicLayout } from '../server_browser/preview'
 import { iconLook } from '../server_icon'
 import { contrast } from '../server_colors'
 
@@ -95,15 +97,79 @@ describe('room card settings', () => {
     layout: { v: 1 as const, blocks: [note, tag] },
   }
 
-  test('the first edit sets the revision and a stale revision cannot overwrite it', () => {
-    const first = p2pAboutContent({ keep: true }, { preview })
-    expect(p2pAbout(first).preview).toEqual({ layout: preview.layout, revision: 1 })
-    expect(() => p2pAboutContent(first, { preview })).toThrow()
-    expect(p2pAboutContent(first, { text: 'Hello' })).toEqual({ ...first, text: 'Hello' })
+  const invite = publicLayout
+  const saved = (current: Record<string, unknown> | null, card: unknown, edit = preview) => {
+    const write = cardWrite(p2pAbout(current, card), edit, invite)
+    const register = p2pAboutContent(
+      current,
+      {},
+      {
+        preview: write.preview,
+        members: write.members && 'event-1',
+      }
+    )
+    return { register, members: write.members }
+  }
+
+  test('the register holds what an invite shows and names the event with the whole card', () => {
+    const { register, members } = saved({ keep: true }, null)
+    expect(register).toEqual({
+      keep: true,
+      preview: { revision: 1, layout: { v: 1, blocks: [tag] }, members: 'event-1' },
+    })
+    expect(JSON.stringify(register)).not.toContain('Members meet')
+    expect(members).toEqual({ v: 1, layout: preview.layout })
+    expect(cardRef(register)).toBe('event-1')
+    expect(p2pAbout(register, members).preview).toEqual({ revision: 1, layout: preview.layout })
+    expect(p2pAbout(register, members).partial).toBeUndefined()
+    expect(p2pAbout(register)).toMatchObject({
+      preview: { revision: 1, layout: { v: 1, blocks: [tag] } },
+      partial: true,
+    })
+    expect(withoutCardEvent(register)).toEqual({
+      keep: true,
+      preview: { revision: 1, layout: { v: 1, blocks: [tag] } },
+    })
+  })
+
+  test('a card with only invite sections needs no event', () => {
+    const open = { before: initialPreview, layout: { v: 1 as const, blocks: [tag] } }
+    const { register, members } = saved(null, null, open)
+    expect(members).toBeNull()
+    expect(register).toEqual({ preview: { revision: 1, layout: open.layout } })
+    expect(p2pAbout(register)).toMatchObject({ preview: { revision: 1, layout: open.layout } })
+    expect(p2pAbout(register).partial).toBeUndefined()
+  })
+
+  test('an event that does not extend the register, and member sections in a register, do not show', () => {
+    const { register } = saved(null, null)
+    const other = { v: 1, layout: { v: 1, blocks: [note] } }
+    expect(p2pAbout(register, other)).toMatchObject({
+      preview: { layout: { blocks: [tag] } },
+      partial: true,
+    })
+    const leaked = { preview: { revision: 3, layout: preview.layout } }
+    expect(p2pAbout(leaked).preview).toEqual({ revision: 3, layout: { v: 1, blocks: [tag] } })
+  })
+
+  test('a stale revision, and a card not held whole, cannot be saved over', () => {
+    const { register, members } = saved(null, null)
+    expect(() => saved(register, members)).toThrow()
+    expect(() =>
+      saved(register, null, {
+        before: p2pAbout(register).preview!,
+        layout: preview.layout,
+      })
+    ).toThrow()
+    const next = saved(register, members, {
+      before: p2pAbout(register, members).preview!,
+      layout: { v: 1, blocks: [tag] },
+    })
+    expect(next.register).toEqual({ preview: { revision: 2, layout: { v: 1, blocks: [tag] } } })
+    expect(p2pAboutContent(register, { text: 'Hello' })).toEqual({ ...register, text: 'Hello' })
     expect(hostedAboutPatch({ preview })).toEqual({
       preview: { layout: preview.layout, revision: 0 },
     })
-    expect(inviteAbout(first).preview?.layout.blocks).toEqual([tag])
   })
 
   test('newer settings survive icon edits and reject unsupported preview edits', () => {
@@ -111,7 +177,7 @@ describe('room card settings', () => {
     expect(p2pAbout(future).preview).toBeNull()
     expect(p2pAboutContent(future, { icon: 'letter' }).preview).toEqual(future.preview)
     expect(() =>
-      p2pAboutContent(future, { preview: { ...preview, before: future.preview } })
+      cardWrite(p2pAbout(future), { ...preview, before: future.preview }, publicLayout)
     ).toThrow()
   })
 })

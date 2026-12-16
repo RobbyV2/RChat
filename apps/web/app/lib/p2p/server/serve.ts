@@ -9,6 +9,7 @@ import { historyFor, membershipOf } from '../state'
 import type { Link, Walked } from '../sync'
 import type { ServerCtx } from './context'
 import { isDocKind, liveDocIds } from './docs'
+import { cardRef } from '../../server_about'
 
 // What we serve a member: everything, only what belongs to their history (history `joined`, or
 // a channel they hold no Read history in, with the automation and onboarding docs that apply),
@@ -26,16 +27,19 @@ export function gate(cx: ServerCtx, room: string, ik: string): 'all' | 'joined' 
 }
 
 // Which of `recs` belong to `ik`'s history under history `joined`: what the evaluator says, and
-// the automation and onboarding docs that apply, which every member gets whenever they joined.
+// the automation and onboarding docs that apply and the server's card, which every member gets
+// whenever they joined.
 async function inHistory(cx: ServerCtx, room: string, ik: string, recs: EventRecord[]) {
   const ok = await cx.host.history(
     room,
     ik,
     recs.map(r => r.id)
   )
-  if (!recs.some((r, i) => !ok[i] && isDocKind(r.type))) return ok
+  const card = cardRef(cx.sumOf(room).about)
+  const whole = ok.map((yes, i) => yes || recs[i].id === card)
+  if (!recs.some((r, i) => !whole[i] && isDocKind(r.type))) return whole
   const live = await liveDocIds(cx, room)
-  return ok.map((yes, i) => yes || live.has(recs[i].id))
+  return whole.map((yes, i) => yes || live.has(recs[i].id))
 }
 
 export async function walk(

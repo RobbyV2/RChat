@@ -465,6 +465,7 @@ export class Servers {
         const rt = this.rt(room)
         if (l && (rt?.want.size || rt?.viewed.size))
           this.sync.fetch(room, [...new Set([...rt.want, ...rt.viewed])])
+        if (l) void loader.readCard(ctx(this), room).catch(() => {})
         return l
       },
       unlink: (s, room) => this.sync.unlink(s, room),
@@ -809,6 +810,7 @@ export class Servers {
         vouch: new Map(),
         vouchedAt: -Infinity,
         need: new Set(),
+        card: null,
         storeDirty: true,
         storeAt: -Infinity,
         bodiless: new Set(),

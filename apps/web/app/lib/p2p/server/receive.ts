@@ -33,6 +33,7 @@ import {
   type Inserted,
 } from '../dag'
 import { serverWire, type ChanCounts, type EventRecord } from '../db'
+import { CARD_KIND } from '../../server_about'
 import { claimedId2, validate2, type CheckedWire2 } from '../event_v2'
 import { copyFiles, replyPings, shownReaction, type Attachment, type MsgContent } from '../content'
 import { addressedGroups, countedInRoom, shownGroups } from '../group_mentions'
@@ -519,6 +520,7 @@ async function decide(
   } else {
     evictBelow(cx, room, res.rec)
     await purgeRedacted(cx, room, res.rec)
+    if (res.rec.type === CARD_KIND || res.rec.type === 'redact') await loader.readCard(cx, room)
   }
   return res
 }

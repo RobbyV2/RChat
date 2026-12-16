@@ -65,7 +65,7 @@ import {
 import type { Servers } from '../server'
 import { unsentText } from '../flows'
 import { membershipOf, roomColor, type HistoryVis } from '../state'
-import { inviteAbout, p2pAbout, type AboutChange } from '../../server_about'
+import { p2pAbout, type AboutChange } from '../../server_about'
 import { parseP2pMemberList, type P2pMemberListChange } from '../../member_list'
 import { parseRoomColors, type RoomColorsChange } from '../../server_colors'
 import { resolvedChoices } from '../../features/register'
@@ -121,7 +121,7 @@ const inviteRows = (sv: Servers) =>
     name: r.name ?? 'P2P server',
     from: r.invite?.from ?? '',
     at: r.invite?.at ?? 0,
-    about: inviteAbout({ ...sv.sumOf(r.id).about, pic: r.invite?.pic }),
+    about: p2pAbout({ ...sv.sumOf(r.id).about, pic: r.invite?.pic }),
     color: roomColor(sv.sumOf(r.id)),
   }))
 

@@ -62,6 +62,7 @@ import {
   type SystemContent,
 } from '../state'
 import { p2pAboutContent, type AboutChange } from '../../server_about'
+import { writeCard } from './card'
 import { p2pMemberListContent, type P2pMemberListChange } from '../../member_list'
 import { roomColorsContent, type RoomColorsChange } from '../../server_colors'
 import { switchesContent } from '../../features/register'
@@ -472,11 +473,14 @@ export function settings(cx: ServerCtx, room: string, patch: Record<string, unkn
 
 // The server's description and icon (`about`): the admitted content with only our fields
 // changed, so fields a newer app wrote stay.
+// A change of the card writes the sections an invite shows into the register, which invitees
+// receive, and the whole card as content, which only members are served, when it has more.
 export async function setAbout(cx: ServerCtx, room: string, change: AboutChange) {
   if (!can(cx.sumOf(room), cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'about', () =>
-    p2pAboutContent(cx.sumOf(room).about as Record<string, unknown> | null, change)
-  )
+  const { preview: edit, ...rest } = change
+  const current = () => cx.sumOf(room).about as Record<string, unknown> | null
+  if (!edit) return cx.emit(room, 'about', () => p2pAboutContent(current(), rest))
+  return cx.locked(room, () => writeCard(cx, room, edit, rest))
 }
 
 // Who sees the member list (`member_list`): the admitted content with only our change, so fields

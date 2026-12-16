@@ -28,7 +28,7 @@ import {
   splitOnboarding,
   validateOnboardingP2p,
 } from './automation'
-import { canView, everyoneSees, rulesOf } from './p2p/acl/rules'
+import { canView, rulesOf } from './p2p/acl/rules'
 import type { Summary } from './p2p/acl/summary'
 import {
   type AutoDoc,
@@ -41,7 +41,14 @@ import {
 } from './p2p/automation_docs'
 import { b64u, canonical, randomBytes } from './p2p/canonical'
 import type { Local } from './p2p/limits'
-import { chanFactsOf, channelsOf, isOwner, managesAutomationsIn, permsOf } from './p2p/state'
+import {
+  chanFactsOf,
+  channelsOf,
+  docChannel,
+  isOwner,
+  managesAutomationsIn,
+  permsOf,
+} from './p2p/state'
 import { arr, obj, opt, str } from './schema'
 
 export type { OnboardingConfig }
@@ -119,12 +126,6 @@ const textChannels = (s: Summary, lim: Local['display']) =>
   channelsOf(s, lim)
     .filter(c => c.kind === 'text')
     .map(c => c.id)
-
-// Where docs go: the first text channel everyone in the server sees.
-const docChannel = (s: Summary, lim: Local['display']) => {
-  const facts = chanFactsOf(s)
-  return textChannels(s, lim).find(ch => everyoneSees(facts, ch)) ?? null
-}
 
 const placeOf = (s: Summary, me: string, lim: Local['display']) => {
   const facts = chanFactsOf(s)
