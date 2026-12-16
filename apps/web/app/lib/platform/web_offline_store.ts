@@ -9,7 +9,7 @@ import {
   scopeOf,
   type Part,
   type Scope,
-} from '../offline/layout'
+} from '../offline/copy_layout'
 import { packPages, unpackPage, type PackedPage } from '../offline/page_codec'
 import { DEFAULT_RETENTION, MIB, deviceLimit, plan, type ScopeState } from '../offline/retention'
 import { lastingMessage } from '../selection'

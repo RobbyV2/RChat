@@ -1,5 +1,5 @@
 import type { Message } from '../api/gen'
-import type { Part, Scope, Snapshot, Update } from '../offline/layout'
+import type { Part, Scope, Snapshot, Update } from '../offline/copy_layout'
 import type { Retention } from '../offline/retention'
 
 export interface OfflineOwner {

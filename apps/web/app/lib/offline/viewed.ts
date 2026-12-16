@@ -20,7 +20,7 @@ import { readLocal, writeLocal } from '../settings'
 import { ChannelPermBit, type Message, type WsEvent } from '../types'
 import { viewKey } from '../view'
 import { VIEWED_HISTORY_ENABLED } from './availability'
-import { partOf, scopeOf, type Part, type Scope } from './layout'
+import { partOf, scopeOf, type Part, type Scope } from './copy_layout'
 import { DEFAULT_RETENTION } from './retention'
 
 const preference = obj({ v: lit(1), on: bool, device: str({ min: 1, max: 512 }) })

@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test'
-import { addSpan, applyUpdate, emptyCopy, gaps, trimNewest, type Snapshot } from '../offline/layout'
+import {
+  addSpan,
+  applyUpdate,
+  emptyCopy,
+  gaps,
+  trimNewest,
+  type Snapshot,
+} from '../offline/copy_layout'
 import { decodePage, encodePage, packPages, unpackPage } from '../offline/page_codec'
 import { msg, user } from './fixtures'
 
