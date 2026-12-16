@@ -158,6 +158,10 @@ opt-level = 3
 [profile.release.package.str0m]
 opt-level = 3
 
+# The apps solve proof-of-work puzzles natively, where speed matters more than size.
+[profile.release.package.rchat-pow]
+opt-level = 3
+
 # Optimize heavy crypto and hashing dependencies in dev/test builds so `cargo test` runs fast
 # while workspace crates stay unoptimized for fast incremental compilation.
 [profile.dev.package.argon2]

@@ -10,6 +10,7 @@ mod integration;
 mod links;
 #[cfg(target_os = "linux")]
 mod linux_media;
+mod pow;
 #[cfg(all(desktop, feature = "server"))]
 mod server;
 #[cfg(desktop)]
@@ -882,7 +883,7 @@ pub fn run() {
     if std::env::args_os().any(|a| a == rchat_desktop_core::server::smoke::FLAG) {
         std::process::exit(rchat_desktop_core::server::smoke::run());
     }
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().manage(pow::Solves::default());
     #[cfg(desktop)]
     let builder = {
         use tauri_plugin_window_state::StateFlags;
@@ -940,6 +941,8 @@ pub fn run() {
             take_incoming_share,
             screen_start,
             screen_stop,
+            pow::pow_solve,
+            pow::pow_cancel,
             #[cfg(desktop)]
             activation::config_pending,
             #[cfg(desktop)]

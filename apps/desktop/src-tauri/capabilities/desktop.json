@@ -22,6 +22,8 @@
     "allow-notify-permission",
     "allow-notify-request",
     "allow-set-badge",
+    "allow-pow-solve",
+    "allow-pow-cancel",
     "allow-copy-text",
     "allow-save-begin",
     "allow-save-chunk",

@@ -14,7 +14,7 @@ const NAME_MAX: usize = 64;
 const BAD_ADDRESS: &str = "Enter an address like https://chat.example.com";
 
 // Settings the form owns, each with what to do instead of naming it in the extra settings.
-const MANAGED: [(&str, &str); 9] = [
+const MANAGED: [(&str, &str); 10] = [
     ("APP_MODE", "APP_MODE can't be changed here."),
     ("HOST", "Set the listen address in the form above."),
     ("SERVER_PORT", "Set the port in the form above."),
@@ -24,6 +24,10 @@ const MANAGED: [(&str, &str); 9] = [
     ("TRUSTED_PROXIES", "Set the proxy under Access above."),
     ("PEERJS_BUILTIN", "PEERJS_BUILTIN can't be changed here."),
     ("RELAY_ENABLED", "Use the relay switch above."),
+    (
+        "POW_EXEMPT_LOOPBACK",
+        "POW_EXEMPT_LOOPBACK can't be changed here.",
+    ),
 ];
 
 fn plain(byte: u8) -> bool {
@@ -227,6 +231,9 @@ pub fn unchecked_env(settings: &ServerSettings, dir: &str) -> Result<Env, String
     .into_iter()
     .map(|(key, value)| (key.to_string(), value))
     .collect();
+    if settings.access.mode == AccessMode::Local {
+        env.insert("POW_EXEMPT_LOOPBACK".into(), "on".into());
+    }
     if settings.access.mode == AccessMode::Https {
         let trusted = match settings.access.proxy {
             ProxyHost::Local => "127.0.0.1,::1".to_string(),
@@ -272,7 +279,7 @@ mod tests {
         }
     }
 
-    const LOCAL: [(&str, &str); 7] = [
+    const COMMON: [(&str, &str); 7] = [
         ("APP_MODE", "api-only"),
         ("DATABASE_URL", "sqlite:/data/rchat.db?mode=rwc"),
         ("HOST", "127.0.0.1"),
@@ -282,22 +289,39 @@ mod tests {
         ("SERVER_PORT", "3470"),
     ];
 
-    fn local_with(more: &[(&str, &str)]) -> Env {
-        let mut all = env(&LOCAL);
+    fn https_with(more: &[(&str, &str)]) -> Env {
+        let mut all = env(&COMMON);
         all.extend(env(more));
         all
     }
 
+    fn local_with(more: &[(&str, &str)]) -> Env {
+        https_with(&[[("POW_EXEMPT_LOOPBACK", "on")].as_slice(), more].concat())
+    }
+
     #[test]
     fn only_this_computer_listens_on_loopback_with_no_public_address() {
-        assert_eq!(env_map(&ServerSettings::default(), DIR), Ok(env(&LOCAL)));
+        assert_eq!(
+            env_map(&ServerSettings::default(), DIR),
+            Ok(local_with(&[]))
+        );
+    }
+
+    #[test]
+    fn only_this_computer_asks_no_proof_of_work_of_its_own_callers() {
+        let local = env_map(&ServerSettings::default(), DIR).expect("env");
+        assert_eq!(local["POW_EXEMPT_LOOPBACK"], "on");
+        for proxy in [ProxyHost::Local, ProxyHost::Device] {
+            let reached = env_map(&https(proxy, "192.168.1.5"), DIR).expect("env");
+            assert!(!reached.contains_key("POW_EXEMPT_LOOPBACK"));
+        }
     }
 
     #[test]
     fn a_typed_address_is_unused_outside_the_https_mode() {
         let mut settings = https(ProxyHost::Device, "192.168.1.5");
         settings.access.mode = AccessMode::Local;
-        assert_eq!(env_map(&settings, DIR), Ok(env(&LOCAL)));
+        assert_eq!(env_map(&settings, DIR), Ok(local_with(&[])));
         assert_eq!(
             client_url(&settings, at("127.0.0.1")),
             "http://127.0.0.1:3470"
@@ -333,7 +357,7 @@ mod tests {
         let settings = https(ProxyHost::Local, "192.168.1.5");
         assert_eq!(
             env_map(&settings, DIR),
-            Ok(local_with(&[
+            Ok(https_with(&[
                 ("PUBLIC_URL", "https://chat.example.com"),
                 ("TRUSTED_PROXIES", "127.0.0.1,::1"),
             ]))
@@ -348,7 +372,7 @@ mod tests {
     fn a_proxy_on_another_device_is_trusted_and_can_reach_the_port() {
         assert_eq!(
             env_map(&https(ProxyHost::Device, " 192.168.1.5 "), DIR),
-            Ok(local_with(&[
+            Ok(https_with(&[
                 ("HOST", "0.0.0.0"),
                 ("PUBLIC_URL", "https://chat.example.com"),
                 ("TRUSTED_PROXIES", "192.168.1.5"),

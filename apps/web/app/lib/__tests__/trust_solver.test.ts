@@ -175,7 +175,7 @@ describe('the web adapter', () => {
     expect(await solveWith()).toBe('js-main')
   })
 
-  test('without either it still solves, on the main thread', async () => {
+  test('without either it solves on the main thread', async () => {
     without('WebAssembly')
     without('Worker')
     expect(await solveWith()).toBe('js-main')

@@ -44,7 +44,8 @@ cargo +1.99.1 build -p rchat-pow-wasm --release --target wasm32-unknown-unknown 
   --config 'profile.release.package.blake2.opt-level=3' \
   --config 'profile.release.package.hkdf.opt-level=3' \
   --config 'profile.release.package.hmac.opt-level=3' \
-  --config 'profile.release.package.str0m.opt-level=3'
+  --config 'profile.release.package.str0m.opt-level=3' \
+  --config 'profile.release.package.rchat-pow.opt-level=3'
 mkdir -p apps/web/public/pow
 install -m 644 "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/rchat_pow_wasm.wasm" \
   apps/web/public/pow/rchat_pow.wasm

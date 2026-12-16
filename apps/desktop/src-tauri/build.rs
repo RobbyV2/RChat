@@ -17,6 +17,8 @@ fn main() {
         "take_incoming_share",
         "screen_start",
         "screen_stop",
+        "pow_solve",
+        "pow_cancel",
         "config_pending",
         "take_menu_section",
         "app_menu",
