@@ -236,7 +236,7 @@ pub(crate) async fn requeue_rekeyed(
                 ));
             }
         }
-        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = super::begin_write(db).await?;
         let stream: Option<i64> =
             sqlx::query_scalar("SELECT stream FROM search_documents WHERE id = $1")
                 .bind(id)
@@ -270,7 +270,7 @@ pub(crate) async fn requeue_rekeyed(
 /// The messages that exist then wait for `build_step`; searches read the index once it holds
 /// them all.
 pub(super) async fn create(pool: &Db) -> anyhow::Result<()> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = super::begin_write(pool).await?;
     let position = stored_next(&mut tx).await?;
     let unsealed: Option<String> =
         sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = $1")
@@ -354,7 +354,7 @@ pub(super) async fn create(pool: &Db) -> anyhow::Result<()> {
 /// Indexes up to `batch` of the messages the index does not hold yet, oldest first, in one short
 /// write. `true` once the index holds every message.
 pub(crate) async fn build_step(db: &Db, batch: i64) -> anyhow::Result<bool> {
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = super::begin_write(db).await?;
     let Some(next) = stored_next(&mut tx).await? else {
         anyhow::bail!("the database has no channel search index");
     };
@@ -470,7 +470,7 @@ async fn merge_document(
         }
     }
     let terms = serde_json::to_string(&terms)?;
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = super::begin_write(db).await?;
     // Recheck both the pending entry and the source after doing the text work without a writer.
     let stream: Option<i64> = sqlx::query_scalar("SELECT d.stream FROM search_merge q JOIN search_documents d ON d.id=q.id JOIN messages m ON m.id=q.id WHERE q.id=$1 AND m.content=$2")
         .bind(id).bind(body).fetch_optional(&mut *tx).await?;
@@ -548,7 +548,7 @@ async fn merge_sealed(
         Some(channel) => sealed_terms(db, id, channel, author, &record).await?,
         None => None,
     };
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = super::begin_write(db).await?;
     let stream: Option<i64> = sqlx::query_scalar("SELECT d.stream FROM search_merge q JOIN search_documents d ON d.id=q.id JOIN messages m ON m.id=q.id WHERE q.id=$1 AND m.body=$2")
         .bind(id).bind(&record).fetch_optional(&mut *tx).await?;
     if let Some(stream) = stream {

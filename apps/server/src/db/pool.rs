@@ -196,10 +196,11 @@ pub fn is_sqlite(db: &Db) -> bool {
         .starts_with("sqlite")
 }
 
-/// A transaction that writes: on SQLite it takes the writer before its first read.
+/// A transaction that writes: on SQLite it takes the writer before its first read. A handle
+/// to the read pool uses the writer of that same database.
 pub(crate) async fn begin_write(db: &Db) -> sqlx::Result<sqlx::Transaction<'static, sqlx::Any>> {
     match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await,
+        true => writer(db).begin_with("BEGIN IMMEDIATE").await,
         false => db.begin().await,
     }
 }

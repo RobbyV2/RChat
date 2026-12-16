@@ -529,3 +529,32 @@ fn a_temp_database_goes_with_the_thread_that_made_it() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_write_started_from_a_reader_uses_its_own_single_writer() {
+    let path = temp_db_path("reader_write");
+    let db = open(path.to_str()).await.unwrap();
+    let read = separate_reader(&db).expect("file reader");
+    let mut tx = begin_write(&read).await.unwrap();
+    assert!(db.try_acquire().is_none());
+    sqlx::query("INSERT INTO servers(name, display_name, created_at) VALUES('club', 'Club', 1)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let visible = || {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM servers WHERE name = 'club'")
+            .fetch_one(&read)
+    };
+    assert_eq!(visible().await.unwrap(), 0);
+    tx.rollback().await.unwrap();
+    assert_eq!(visible().await.unwrap(), 0);
+
+    let mut tx = begin_write(&db).await.unwrap();
+    sqlx::query("INSERT INTO servers(name, display_name, created_at) VALUES('club', 'Club', 2)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(visible().await.unwrap(), 1);
+    close(&db).await;
+}
