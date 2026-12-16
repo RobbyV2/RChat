@@ -34,6 +34,8 @@ for (const file of [
   'rchat_crypto_wasm.js',
   'rchat_crypto_wasm_bg.wasm',
   'rchat_crypto_wasm_js.js',
+  'rchat_p2p_wasm.js',
+  'rchat_p2p_wasm_bg.wasm',
 ])
   cpSync(join(root, 'apps/web/public/wasm', file), join(out, 'wasm', file))
 console.log(out)
