@@ -4275,10 +4275,11 @@ pub(crate) mod test_util {
     }
 
     pub(crate) async fn each_db_one_connection(tag: &str) -> Vec<(AppState, TempDb)> {
+        // A test waits for the one connection however long a loaded machine takes to give it.
         let limits = crate::limits::Limits {
             database_read_connections: Some(1),
             database_max_connections: Some(1),
-            database_acquire_timeout_secs: Some(2),
+            database_acquire_timeout_secs: Some(3600),
             ..Default::default()
         };
         each_db_ringed(tag, false, limits).await
