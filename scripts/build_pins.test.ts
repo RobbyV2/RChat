@@ -50,8 +50,9 @@ describe('wasm builds', () => {
         .stdout.split('\0')
         .filter(Boolean)
     const inputs = new Set(tracked(...BUILDS.wasm.inputs))
+    // Integration tests under a crate's `tests/` never reach a wasm build.
     const included = tracked('crates')
-      .filter(file => file.endsWith('.rs'))
+      .filter(file => file.endsWith('.rs') && !/^crates\/[^/]+\/tests\//.test(file))
       .flatMap(file =>
         [...read(file).matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"/g)].map(m =>
           relative(root, resolve(root, dirname(file), m[1]))
