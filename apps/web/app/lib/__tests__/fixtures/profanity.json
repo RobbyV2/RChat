@@ -460,5 +460,59 @@
     "masked": "** *****",
     "profane": true,
     "text": "bi tches"
+  },
+  {
+    "file_name": "remove 34efeff6",
+    "masked": "remove 34efeff6",
+    "profane": false,
+    "text": "remove 34efeff6"
+  },
+  {
+    "file_name": "remove 34ef",
+    "masked": "remove 34ef",
+    "profane": false,
+    "text": "remove 34ef"
+  },
+  {
+    "file_name": "move 34efeff6",
+    "masked": "move 34efeff6",
+    "profane": false,
+    "text": "move 34efeff6"
+  },
+  {
+    "file_name": "Remove 34EFEFF6 now",
+    "masked": "Remove 34EFEFF6 now",
+    "profane": false,
+    "text": "Remove 34EFEFF6 now"
+  },
+  {
+    "file_name": "remove 0xef",
+    "masked": "remove 0xef",
+    "profane": false,
+    "text": "remove 0xef"
+  },
+  {
+    "file_name": "remove #34ef",
+    "masked": "remove #34ef",
+    "profane": false,
+    "text": "remove #34ef"
+  },
+  {
+    "file_name": "keep 34efeff6",
+    "masked": "keep 34efeff6",
+    "profane": false,
+    "text": "keep 34efeff6"
+  },
+  {
+    "file_name": "remove abcdef12",
+    "masked": "remove abcdef12",
+    "profane": false,
+    "text": "remove abcdef12"
+  },
+  {
+    "file_name": "** ***",
+    "masked": "** ***",
+    "profane": true,
+    "text": "fu 2ck"
   }
 ]

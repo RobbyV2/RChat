@@ -94,6 +94,39 @@ fn long_numbers(text: &str) -> String {
     out
 }
 
+// Whether a word is a hex number (a commit hash, an id, a colour): hex digits after "0x"
+// ("0xef"), or a digit and then hex digits with a letter among them ("34efeff6"). A word that
+// starts with a letter is read as a word ("fa6").
+fn hex_number(word: &str) -> bool {
+    let body = match word.get(..2) {
+        Some("0x" | "0X") => &word[2..],
+        _ if word.starts_with(|c: char| c.is_ascii_digit())
+            && word.contains(|c: char| c.is_ascii_alphabetic()) =>
+        {
+            word
+        }
+        _ => "",
+    };
+    !body.is_empty() && body.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+// A hex number reads as nothing, as a long number does; rustrict would read its digits through
+// and its letters into the words around it ("move 34efeff6" as "move efeff").
+fn hex_numbers(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for piece in text.split_inclusive(|c: char| !c.is_alphanumeric()) {
+        let word = piece.trim_end_matches(|c: char| !c.is_alphanumeric());
+        match hex_number(word) {
+            true => {
+                out.extend(std::iter::repeat_n(' ', word.len()));
+                out.push_str(&piece[word.len()..]);
+            }
+            false => out.push_str(piece),
+        }
+    }
+    out
+}
+
 const EXTENSIONS: &[&str] = &[
     "7z", "aac", "apk", "avi", "avif", "bat", "bmp", "bz2", "cfg", "cjs", "conf", "cpp", "cs",
     "css", "csv", "dart", "db", "deb", "diff", "dll", "dmg", "doc", "docx", "env", "epub", "exe",
@@ -200,7 +233,7 @@ fn read_text(text: &str, paths: bool, stems: Stems) -> String {
         at = i + len;
     }
     out.push_str(&stems.read(&text[at..], false));
-    long_numbers(&issue_refs(&out))
+    long_numbers(&hex_numbers(&issue_refs(&out)))
 }
 
 fn phrases(text: &str, bridge: bool, links: bool, stems: Stems) -> Vec<String> {
@@ -881,6 +914,56 @@ mod tests {
             "f2ck",
             "b2tch",
             "f8ck you",
+        ] {
+            caught(text);
+        }
+    }
+
+    // rustrict reads the digits of "move 34efeff6" through, as "move efeff" ("queef"). A hex
+    // number (a commit hash, an id, a colour) reads as nothing; a word that starts with a letter
+    // is still read as a word ("fa6 got").
+    #[test]
+    fn hex_numbers_read_as_nothing() {
+        for text in [
+            "remove 34efeff6",
+            "remove 34ef",
+            "move 34efeff6",
+            "Remove 34EFEFF6",
+            "remove 34efeff6 now",
+            "move 34efeff6.",
+            "remove 34ef12",
+            "remove 2ef3",
+            "remove 4ef0",
+            "move 12ef",
+            "move 123ef",
+            "move 7ef",
+            "love 0ef",
+            "drove 34ef",
+            "stove 5ef",
+            "above 34ef",
+            "remove #34ef",
+            "remove 0xef",
+            "remove 0x34efeff6",
+            "glove 9eff",
+            "revert 34efeff6",
+            "keep 34efeff6",
+            "remove abcdef12",
+            "34efeff6",
+        ] {
+            passes(text);
+        }
+        for text in [
+            "fa6 got",
+            "fu 2ck",
+            "f 2ck",
+            "f 2 ck",
+            "fu 2ck you",
+            "sh 1t",
+            "a55",
+            "b00b",
+            "a55 hole",
+            "remove 5h1t",
+            "remove 34ef shit",
         ] {
             caught(text);
         }
