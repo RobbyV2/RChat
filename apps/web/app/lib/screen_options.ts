@@ -29,7 +29,8 @@ export const SOURCE_CHOICES: readonly { value: ShareSourceKind; label: string }[
 ]
 
 // What a capture starts from; `id` names the capture device, null for the system's default.
-export type ShareFrom = { kind: 'screen' | 'window' } | { kind: 'device'; id: string | null }
+export type ShareFrom =
+  { kind: 'screen' | 'window'; audioApp?: string | null } | { kind: 'device'; id: string | null }
 
 export interface ShareOptions {
   source: ShareSourceKind

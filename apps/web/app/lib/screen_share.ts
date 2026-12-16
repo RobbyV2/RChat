@@ -29,7 +29,9 @@ export const useShareOptions = create<ShareState>(set => ({
 
 // The question before a share starts (what to send): `start` runs once the sharer chose. One for
 // the device, since one call holds the media at a time.
-export const useShareSetup = create<{ start: (() => void) | null }>(() => ({ start: null }))
+export const useShareSetup = create<{ start: (() => void) | null; audioApp: string | null }>(
+  () => ({ start: null, audioApp: null })
+)
 
 // The setting as stored, read on first use.
 export const shareOptions = (): ShareOptions => {
@@ -41,7 +43,10 @@ export const shareOptions = (): ShareOptions => {
 // What the calls of one account share with: this device's setting inside the caps of the
 // account's instance.
 export const shareSource = (caps: () => ShareCaps): ShareSource => ({
-  from: () => shareFrom(shareOptions()),
+  from: () => {
+    const from = shareFrom(shareOptions())
+    return from.kind === 'device' ? from : { ...from, audioApp: useShareSetup.getState().audioApp }
+  },
   target: () => shareTarget(shareOptions(), caps()),
   audio: () => shareOptions().audio,
   preview: () => shareOptions().preview,

@@ -135,10 +135,21 @@ export function CallShareSetup() {
   const change = useShareOptions(s => s.change)
   const onDevice = options.source === 'device'
   const device = useCaptureDevices(start !== null && onDevice)
-  const [native, setNative] = useState(nativeAudio().system())
+  const [native, setNative] = useState(nativeAudio().offer())
+  const [audioApp, setAudioApp] = useState<string | null>(null)
   useEffect(() => () => useShareSetup.setState({ start: null }), [])
   useEffect(() => {
-    if (start) void nativeAudio().probe().then(setNative)
+    if (!start) return
+    let open = true
+    setAudioApp(null)
+    void nativeAudio()
+      .probe()
+      .then(offer => {
+        if (open) setNative(offer)
+      })
+    return () => {
+      open = false
+    }
   }, [start])
   if (!start) return null
   const audio = canShareAudio() && !onDevice
@@ -147,7 +158,8 @@ export function CallShareSetup() {
     const listed = device.devices
     if (onDevice && listed.length && !listed.some(d => d.id === options.device))
       change({ device: listed[0].id })
-    onClose()
+    if (!onDevice && native.apps !== null) change({ audio: audioApp !== null })
+    useShareSetup.setState({ start: null, audioApp: audio ? audioApp : null })
     start()
   }
   return (
@@ -165,23 +177,37 @@ export function CallShareSetup() {
         <SettingNotes gap="md">
           <ShareQuality caps={caps} />
         </SettingNotes>
-        <SettingSwitch
-          label="Share audio"
-          hint={
-            onDevice
-              ? DEVICE_AUDIO
-              : native
-                ? "Shares your computer's sound, without this app's."
-                : audio
-                  ? 'Choose whether to include audio when you pick what to share.'
-                  : inShell()
-                    ? NO_SHARE_AUDIO_DEVICE
-                    : NO_SHARE_AUDIO
-          }
-          value={audio && options.audio}
-          disabled={!audio}
-          onChange={on => change({ audio: on })}
-        />
+        {!onDevice && native.apps?.length ? (
+          <Choice
+            label="Share audio"
+            value={audioApp ?? ''}
+            options={[
+              { value: '', label: 'No audio' },
+              ...native.apps.map(app => ({ value: app.id, label: app.label })),
+            ]}
+            onChange={id => setAudioApp(id || null)}
+          />
+        ) : (
+          <SettingSwitch
+            label="Share audio"
+            hint={
+              onDevice
+                ? DEVICE_AUDIO
+                : native.apps
+                  ? 'Open an app that plays sound, then reopen this picker.'
+                  : native.system
+                    ? "Shares your computer's sound, without this app's."
+                    : audio
+                      ? 'Choose whether to include audio when you pick what to share.'
+                      : inShell()
+                        ? NO_SHARE_AUDIO_DEVICE
+                        : NO_SHARE_AUDIO
+            }
+            value={audio && options.audio}
+            disabled={!audio}
+            onChange={on => change({ audio: on })}
+          />
+        )}
         <SettingSwitch
           label="Share a preview image"
           hint="People in the call who are not watching see a small still picture of your share."

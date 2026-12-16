@@ -14,6 +14,7 @@ pub struct ShareSound {
 
 impl ShareSound {
     pub fn reset(&mut self) -> Option<Capture> {
+        self.next = self.next.wrapping_add(1);
         self.running.take().map(|(_, capture)| capture)
     }
 }
@@ -26,29 +27,41 @@ fn end(capture: Option<Capture>) {
 }
 
 #[tauri::command]
-pub fn share_audio_offer() -> Offer {
-    share_audio::offer()
+pub async fn share_audio_offer() -> Result<Offer, String> {
+    tauri::async_runtime::spawn_blocking(share_audio::offer)
+        .await
+        .map_err(|_| "Could not list application audio".into())
 }
 
 #[tauri::command]
 pub async fn share_audio_start(
     window: WebviewWindow,
     shell: State<'_, Shell>,
+    app: Option<String>,
     frames: Channel<InvokeResponseBody>,
 ) -> Result<u32, String> {
     if window.label() != MAIN {
         return Err("Only the main window shares".into());
     }
+    let id = {
+        let mut sound = lock(&shell.share_audio);
+        sound.next = sound.next.wrapping_add(1);
+        sound.next
+    };
     let capture = tauri::async_runtime::spawn_blocking(move || {
-        share_audio::start(Box::new(move |chunk| {
-            frames.send(InvokeResponseBody::Raw(chunk.to_vec())).is_ok()
-        }))
+        share_audio::start(
+            app,
+            Box::new(move |chunk| frames.send(InvokeResponseBody::Raw(chunk.to_vec())).is_ok()),
+        )
     })
     .await
     .map_err(|_| "Share audio did not start".to_string())??;
     let mut sound = lock(&shell.share_audio);
-    sound.next = sound.next.checked_add(1).unwrap_or(1);
-    let id = sound.next;
+    if sound.next != id {
+        drop(sound);
+        end(Some(capture));
+        return Err("Share audio was cancelled".into());
+    }
     let old = sound
         .running
         .replace((id, capture))
@@ -69,7 +82,7 @@ pub fn share_audio_stop(window: WebviewWindow, shell: State<'_, Shell>, id: u32)
         .as_ref()
         .is_some_and(|(running, _)| *running == id)
     {
-        let old = sound.reset();
+        let old = sound.running.take().map(|(_, capture)| capture);
         drop(sound);
         end(old);
     }

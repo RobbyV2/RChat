@@ -202,8 +202,8 @@ describe('captureScreen', () => {
     let stopped = 0
     let starts = 0
     setNativeAudio({
-      system: () => true,
-      probe: async () => true,
+      offer: () => ({ system: true, apps: null }),
+      probe: async () => ({ system: true, apps: null }),
       start: async () => {
         starts++
         return {
@@ -226,11 +226,66 @@ describe('captureScreen', () => {
       display(() => media([new Track('video', { displaySurface: 'monitor' })]))
       expect((await capture(TEXT, false))?.audio).toBe(null)
       expect(starts).toBe(1)
-      setNativeAudio({ system: () => true, probe: async () => true, start: async () => null })
+      setNativeAudio({
+        offer: () => ({ system: true, apps: null }),
+        probe: async () => ({ system: true, apps: null }),
+        start: async () => null,
+      })
       display(() => media([new Track('video', { displaySurface: 'monitor' })]))
       const without = await capture(TEXT, true)
       expect(without?.audio).toBe(null)
       expect(without?.audioNote).toBe(true)
+    } finally {
+      setNativeAudio(noShareAudio)
+    }
+  })
+
+  test('a screen closed while its application audio starts releases the late capture', async () => {
+    const video = Object.assign(new Track('video'), { readyState: 'live' })
+    let stopped = false
+    const offer = { system: true, apps: null }
+    setNativeAudio({
+      offer: () => offer,
+      probe: async () => offer,
+      start: async () => {
+        video.readyState = 'ended'
+        return {
+          track: new Track('audio') as unknown as MediaStreamTrack,
+          stop: () => {
+            stopped = true
+          },
+        }
+      },
+    })
+    try {
+      display(() => media([video]))
+      expect(await capture(TEXT, true)).toBeNull()
+      expect(stopped).toBe(true)
+    } finally {
+      setNativeAudio(noShareAudio)
+    }
+  })
+
+  test('shares only the chosen application when the desktop lists audio streams', async () => {
+    const offer = { system: false, apps: [{ id: '9:13', label: 'Player' }] }
+    const starts: (string | null)[] = []
+    setNativeAudio({
+      offer: () => offer,
+      probe: async () => offer,
+      start: async id => {
+        starts.push(id)
+        return null
+      },
+    })
+    try {
+      display(() => media([new Track('video', { displaySurface: 'window' })]))
+      expect((await capture(TEXT, true))?.audioNote).toBe(false)
+      expect(starts).toEqual([])
+      expect((asked[0] as { audio: unknown }).audio).toBe(false)
+      expect((await capture(TEXT, true, { kind: 'window', audioApp: '9:13' }))?.audioNote).toBe(
+        true
+      )
+      expect(starts).toEqual(['9:13'])
     } finally {
       setNativeAudio(noShareAudio)
     }

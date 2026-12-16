@@ -53,6 +53,7 @@ const ACTIVATE_MS: u32 = 5000;
 
 pub(super) fn offer() -> Offer {
     Offer {
+        apps: None,
         system: crate::streaming::windows_build().is_some_and(|b| b >= PROCESS_LOOPBACK_BUILD),
     }
 }

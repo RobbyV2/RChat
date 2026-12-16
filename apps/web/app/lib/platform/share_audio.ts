@@ -2,55 +2,74 @@ import { getBasePath } from '../basePath'
 import type { Invoke } from './desktop'
 
 // The sound of a screen share captured by the desktop app, for webviews that cannot capture it
-// themselves: on Windows everything the computer plays except this app. The shell sends 16-bit
-// stereo chunks at 48 kHz, which a worklet plays into a track the call sends.
+// themselves: on Windows everything the computer plays except this app, on Linux with PipeWire
+// one application that is playing. The shell sends 16-bit stereo chunks at 48 kHz, which a
+// worklet plays into a track the call sends.
 
-export interface ShareAudio {
-  // Whether the computer's sound can come with a share; known once `probe` resolved.
-  system(): boolean
-  probe(): Promise<boolean>
-  // The sound as a track, and its end; null when it does not start.
-  start(): Promise<{ track: MediaStreamTrack; stop: () => void } | null>
+export interface AudioOffer {
+  // Everything the computer plays except this app.
+  system: boolean
+  // The applications playing sound now; null where the computer cannot capture one alone.
+  apps: readonly { id: string; label: string }[] | null
 }
 
+export interface ShareAudio {
+  // What the computer can capture, as the last `probe` found it.
+  offer(): AudioOffer
+  probe(): Promise<AudioOffer>
+  // The sound of `app` (null: the computer's) as a track, and its end; null when it does not
+  // start.
+  start(app: string | null): Promise<{ track: MediaStreamTrack; stop: () => void } | null>
+}
+
+const NONE: AudioOffer = { system: false, apps: null }
 export const noShareAudio: ShareAudio = {
-  system: () => false,
-  probe: async () => false,
+  offer: () => NONE,
+  probe: async () => NONE,
   start: async () => null,
 }
 
 const RATE = 48_000
 
 export const desktopShareAudio = (invoke: Invoke): ShareAudio => {
-  let known: boolean | null = null
-  let probing: Promise<boolean> | null = null
+  let known = NONE
+  let probing: Promise<AudioOffer> | null = null
   const probe = () =>
-    (probing ??= invoke<{ system: boolean }>('share_audio_offer')
-      .then(offer => offer.system === true)
-      .catch(() => false)
-      .then(system => (known = system)))
+    (probing ??= invoke<AudioOffer>('share_audio_offer')
+      .then(offer => ({ system: offer.system === true, apps: offer.apps ?? null }))
+      .catch(() => NONE)
+      .then(offer => (known = offer))
+      .finally(() => {
+        probing = null
+      }))
   return {
-    system: () => known === true,
+    offer: () => known,
     probe,
-    start: async () => {
-      if (!(await probe()) || typeof AudioWorkletNode !== 'function') return null
-      const context = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
+    start: async app => {
+      if (
+        !(app ? known.apps?.some(a => a.id === app) : known.system) ||
+        typeof AudioWorkletNode !== 'function'
+      )
+        return null
+      let context: AudioContext | undefined
       try {
-        await context.audioWorklet.addModule(`${getBasePath()}/worklets/pcm_feed.js`)
-        if (context.state !== 'running') await context.resume()
-        const node = new AudioWorkletNode(context, 'rchat-pcm-feed', {
+        const ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
+        context = ctx
+        await ctx.audioWorklet.addModule(`${getBasePath()}/worklets/pcm_feed.js`)
+        if (ctx.state !== 'running') await ctx.resume()
+        const node = new AudioWorkletNode(ctx, 'rchat-pcm-feed', {
           numberOfInputs: 0,
           numberOfOutputs: 1,
           outputChannelCount: [2],
         })
-        const out = context.createMediaStreamDestination()
+        const out = ctx.createMediaStreamDestination()
         node.connect(out)
         const { Channel } = await import('@tauri-apps/api/core')
         const frames = new Channel<ArrayBuffer>()
         frames.onmessage = chunk => {
           if (chunk instanceof ArrayBuffer) node.port.postMessage(chunk, [chunk])
         }
-        const id = await invoke<number>('share_audio_start', { frames })
+        const id = await invoke<number>('share_audio_start', { app, frames })
         const track = out.stream.getAudioTracks()[0]
         let stopped = false
         const stop = () => {
@@ -61,12 +80,12 @@ export const desktopShareAudio = (invoke: Invoke): ShareAudio => {
           node.port.postMessage('stop')
           node.disconnect()
           track.stop()
-          void context.close()
+          void ctx.close().catch(() => undefined)
         }
         track.addEventListener('ended', stop, { once: true })
         return { track, stop }
       } catch {
-        void context.close()
+        void context?.close().catch(() => undefined)
         return null
       }
     },

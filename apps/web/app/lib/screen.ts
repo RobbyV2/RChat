@@ -153,7 +153,9 @@ const canRestrict = () => supported().restrictOwnAudio === true
 // ones that can name the display audio constraints among those they support.
 export const canShareAudio = () => {
   if (!canDisplay()) return false
-  if (nativeAudio().system()) return true
+  const { system, apps } = nativeAudio().offer()
+  if (apps !== null) return apps.length > 0
+  if (system) return true
   const known = supported()
   return known.restrictOwnAudio === true || known.suppressLocalAudioPlayback === true
 }
@@ -183,8 +185,11 @@ export async function captureScreen(
   if (!canDisplay()) return capturePhone(target)
   const md = navigator.mediaDevices
   // The desktop app's own capture of the computer's sound takes the place of the webview's.
-  const native = withAudio && nativeAudio().system()
-  const ask = withAudio && !native
+  const adapter = nativeAudio()
+  const offer = adapter.offer()
+  const app = from.audioApp ?? null
+  const native = withAudio && (offer.system || app !== null)
+  const ask = withAudio && !native && offer.apps === null
   let media: MediaStream
   try {
     media = await md
@@ -221,11 +226,19 @@ export async function captureScreen(
     audio.stop()
     audio = null
   }
-  const own = native ? await nativeAudio().start() : null
+  const own = native ? await adapter.start(app).catch(() => null) : null
+  if (video.readyState === 'ended') {
+    own?.stop()
+    audio?.stop()
+    return null
+  }
   if (own) audio = own.track
   if (audio && 'contentHint' in audio) audio.contentHint = 'music'
   const hold = streaming().hold(surface === 'monitor')
+  let released = false
   const release = () => {
+    if (released) return
+    released = true
     hold()
     own?.stop()
   }

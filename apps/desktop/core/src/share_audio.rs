@@ -5,6 +5,8 @@
 
 use serde::Serialize;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
@@ -14,16 +16,25 @@ pub const CHANNELS: usize = 2;
 pub const CHUNK: usize = 960;
 
 // What this computer can capture for a share.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct AudioApp {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Offer {
     // Everything it plays except this app.
     pub system: bool,
+    pub apps: Option<Vec<AudioApp>>,
 }
 
 pub fn offer() -> Offer {
     #[cfg(windows)]
     return windows::offer();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::offer();
+    #[cfg(not(any(windows, target_os = "linux")))]
     Offer::default()
 }
 
@@ -68,6 +79,8 @@ pub type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
 pub struct Capture {
     #[cfg(windows)]
     _running: windows::Capture,
+    #[cfg(target_os = "linux")]
+    _running: linux::Capture,
 }
 
 impl Capture {
@@ -75,14 +88,17 @@ impl Capture {
     pub fn stop(self) {}
 }
 
-pub fn start(send: Sink) -> Result<Capture, String> {
+pub fn start(app: Option<String>, send: Sink) -> Result<Capture, String> {
     #[cfg(windows)]
-    return windows::start(send).map(|running| Capture { _running: running });
-    #[cfg(not(windows))]
-    {
-        drop(send);
-        Err("Share audio isn't available on this computer".into())
+    if app.is_none() {
+        return windows::start(send).map(|running| Capture { _running: running });
     }
+    #[cfg(target_os = "linux")]
+    if let Some(id) = app {
+        return linux::start(&id, send).map(|running| Capture { _running: running });
+    }
+    let _ = (app, send);
+    Err("Share audio isn't available for this source".into())
 }
 
 #[cfg(test)]
@@ -137,10 +153,10 @@ mod tests {
         assert!(!chunks.silence(CHUNK * CHANNELS, &mut |_| false));
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     #[test]
     fn other_systems_offer_nothing() {
         assert_eq!(offer(), Offer::default());
-        assert!(start(Box::new(|_| true)).is_err());
+        assert!(start(None, Box::new(|_| true)).is_err());
     }
 }
