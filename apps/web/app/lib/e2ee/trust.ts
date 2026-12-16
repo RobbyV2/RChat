@@ -14,10 +14,13 @@ export type AccountTrust = 'unverified' | 'verified' | 'changed'
 // Why the key changed: a rotation the old key signed, or a key that replaced it.
 export type Cause = 'new_key' | 'replaced'
 
+// An account key as base64url text: a signature key of the profile's suite.
+const AEK = str({ max: 4096 })
+
 export const TRUST_RECORD = obj({
   username: str({ min: 1, max: 64 }),
-  first_aek: str({ max: 64 }),
-  verified_aek: opt(str({ max: 64 })),
+  first_aek: AEK,
+  verified_aek: opt(AEK),
   verified_at: opt(int()),
   identity_seq: int(),
   account_at: int(),

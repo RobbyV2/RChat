@@ -15,6 +15,7 @@ import {
   trustBook,
   verify,
   CHANGE_MARK_MS,
+  TRUST_RECORD,
   type TrustRecord,
 } from '../e2ee/trust'
 
@@ -31,6 +32,13 @@ test('the first key seen is trusted on first use and unverified', () => {
   expect(next.first_aek).toBe('K1')
   expect(stateOf(next, 'K1')).toBe('unverified')
   expect(stateOf(undefined, 'K1')).toBe('unverified')
+})
+
+test('a record keeps account keys of the profile suite as it is stored and read back', () => {
+  const aek = b64u(hybrid.getPublicKey(new Uint8Array(32).fill(7)))
+  const r = verify(observe('bob', undefined, seen(aek, 1), 10).next, aek, 20)
+  const parsed = TRUST_RECORD.parse(r)
+  expect(parsed.ok && parsed.value).toEqual(r)
 })
 
 test('verified, then a new key makes it changed until verified again', () => {
