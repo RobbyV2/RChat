@@ -1,0 +1,10 @@
+[package]
+name = "rchat-p2p-acl"
+version = "0.4.0"
+edition.workspace = true
+license = "MIT"
+repository = "https://github.com/RobbyV2/RChat"
+description = "Who may do what in a P2P server, decided from its signed events alone"
+
+[dependencies]
+rchat-p2p-proto = { path = "../p2p-proto" }

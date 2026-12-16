@@ -1,0 +1,18 @@
+[package]
+name = "rchat-p2p-wasm"
+version = "0.4.0"
+edition.workspace = true
+license = "MIT"
+repository = "https://github.com/RobbyV2/RChat"
+description = "The P2P core as its own wasm module, loaded when an account first uses P2P"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
+rchat-p2p = { path = "../p2p" }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

@@ -1,0 +1,19 @@
+[package]
+name = "rchat-p2p"
+version = "0.4.0"
+edition.workspace = true
+license = "MIT"
+repository = "https://github.com/RobbyV2/RChat"
+description = "The P2P core: one identity's storage, sync and places over whatever host runs it"
+
+[features]
+# The hosts tests run on: a clock and timers the test moves, fixed randomness, links in memory.
+sim = []
+
+[dependencies]
+rchat-crypto = { path = "../crypto" }
+rchat-p2p-acl = { path = "../p2p-acl" }
+rchat-p2p-proto = { path = "../p2p-proto" }
+
+[dev-dependencies]
+serde_json = "1"

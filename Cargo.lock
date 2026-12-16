@@ -6907,6 +6907,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-p2p"
+version = "0.4.0"
+dependencies = [
+ "rchat-crypto",
+ "rchat-p2p-acl",
+ "rchat-p2p-proto",
+ "serde_json",
+]
+
+[[package]]
+name = "rchat-p2p-acl"
+version = "0.4.0"
+dependencies = [
+ "rchat-p2p-proto",
+]
+
+[[package]]
+name = "rchat-p2p-native"
+version = "0.4.0"
+dependencies = [
+ "rchat-p2p",
+]
+
+[[package]]
+name = "rchat-p2p-proto"
+version = "0.4.0"
+dependencies = [
+ "rchat-crypto",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rchat-p2p-wasm"
+version = "0.4.0"
+dependencies = [
+ "console_error_panic_hook",
+ "rchat-p2p",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "rchat-perms"
 version = "0.4.0"
 dependencies = [

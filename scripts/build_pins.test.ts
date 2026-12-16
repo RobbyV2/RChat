@@ -71,6 +71,7 @@ describe('wasm builds', () => {
       'automation-wasm',
       'crypto-wasm',
       'e2ee-wasm',
+      'p2p-wasm',
     ])
       expect(read(`crates/${crate}/LICENSE`)).toBe(license)
   })
@@ -167,6 +168,7 @@ printf damaged > "$2"`
       'automation-wasm',
       'crypto-wasm',
       'e2ee-wasm',
+      'p2p-wasm',
     ])
       expect(read(`crates/${crate}/Cargo.toml`)).toContain(
         '[package.metadata.wasm-pack.profile.release]\nwasm-opt = false\n'
@@ -260,6 +262,16 @@ printf damaged > "$2"`
       image.indexOf('COPY --from=rust-builder /app/apps/web/public/wasm ./apps/web/public/wasm')
     )
     expect(read('scripts/wasm_dev.ts')).toContain("'crates/e2ee-wasm'")
+  })
+
+  test('every build of the wasm modules builds and optimizes the P2P module, which has no JavaScript form', () => {
+    const pack =
+      'wasm-pack build crates/p2p-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release'
+    expect(read('package.json')).toContain(`${pack} && `)
+    expect(read('Dockerfile')).toContain(`RUN ${pack}\n`)
+    expect(read('scripts/wasm_opt.ts')).toContain('rchat_p2p_wasm: OPT_FLAGS')
+    expect(read('scripts/wasm_dev.ts')).toContain("'crates/p2p-wasm'")
+    expect(read('scripts/wasm_js.ts')).not.toContain('rchat_p2p_wasm')
   })
 })
 

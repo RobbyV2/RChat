@@ -1,0 +1,11 @@
+//! The P2P protocol as pure, synchronous code: what peers send each other and how it is read.
+//! Nothing here reads a clock, draws randomness on its own or touches storage; the caller hands
+//! in the time and a [`rng::Rng`].
+//!
+//! Peers of other versions are part of the protocol. A reader answers [`parse::Read::Newer`] for
+//! a format, layer, op or kind it does not know, which costs the sender nothing, and a
+//! [`parse::Strike`] only for what the four constructors of [`parse::Strike`] name.
+
+pub mod limits;
+pub mod parse;
+pub mod rng;
