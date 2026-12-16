@@ -1,4 +1,5 @@
 import { VIEWED_HISTORY_ENABLED } from '../offline/availability'
+import { fxConfig } from '../fx/config_target'
 import { forgetViewed } from '../offline/viewed'
 import { restoreSlowPosts } from '../hosted_slowmode'
 import { parseRoomPath, roomPath } from '../visit/room_visits'
@@ -615,6 +616,12 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (want.has('spoilers') && doc.spoilers !== undefined) saveShowSpoilers(doc.spoilers)
     if (want.has('relays') && doc.relays && me)
       relayBook.save(mergeRelays(relayBook.prefs, doc.relays))
+    const fx = fxConfig.current()
+    if (want.has('fun') && doc.fun && !fx?.importFun(doc.fun)) failed.push(sectionOf('fun').label)
+    if (want.has('style') && doc.style) {
+      if (fx) fx.importStyle(doc.style)
+      else failed.push(sectionOf('style').label)
+    }
     return failed.length ? `Couldn't apply: ${failed.join(', ')}` : null
   }
 

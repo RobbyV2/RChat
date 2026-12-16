@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { cleanFun } from '../fx/config_target'
 import {
   DAMAGED,
   JSON_MAX,
@@ -699,5 +700,32 @@ describe('the P2P rail', () => {
     expect(out.doc.layout?.p2p).toEqual([R1, R2, R3])
     const none = sanitizeConfig({ v: 1, layout: { servers: [], p2p: ['nope'] } }, NOW)
     expect(none.ok && none.doc.layout && 'p2p' in none.doc.layout).toBe(false)
+  })
+})
+
+describe('fun effects and the app style', () => {
+  test('travel without the birthday, and read field by field', () => {
+    const shared = cleanFun({
+      v: 2,
+      on: false,
+      eggs: false,
+      birthday: '10-04',
+      seasonOff: ['halloween', 'nope'],
+    })!
+    expect(shared).not.toHaveProperty('birthday')
+    expect([shared.on, shared.eggs, shared.seasonOff]).toEqual([false, false, ['halloween']])
+    expect(cleanFun('on')).toBeNull()
+    const doc = sanitizeConfig({
+      v: 1,
+      fun: { v: 2, on: false, birthday: '01-01' },
+      style: { style: 'vintage', options: { v: 1, dither: false } },
+    })
+    expect(doc.ok && doc.doc.fun?.on).toBe(false)
+    expect(doc.ok && doc.doc.fun).not.toHaveProperty('birthday')
+    expect(doc.ok && doc.doc.style).toEqual({
+      style: 'vintage',
+      options: { v: 1, aprilFools: true, dither: false, cursors: true, pixelEverywhere: false },
+    })
+    expect(sanitizeConfig({ v: 1, style: { style: 'neon' } })).toEqual({ ok: true, doc: { v: 1 } })
   })
 })

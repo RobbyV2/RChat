@@ -54,6 +54,7 @@ import { plainCopy } from './stable_key'
 import { anything, arr, num, obj, parseJson } from './schema'
 import { time } from './platform/time'
 import { cleanPersonalNotes, type PersonalNotes } from './personal_notes'
+import { cleanFun, cleanStyle, type FunShared, type StyleShared } from './fx/config_target'
 
 const CONFIG_VERSION = 1
 export const PREFIX = 'rc1.'
@@ -128,6 +129,8 @@ export interface ConfigDoc {
   spoilers?: ShowSpoilers
   relays?: RelaysSection
   notes?: PersonalNotes
+  fun?: FunShared
+  style?: StyleShared
   p2p?: P2pSection
 }
 
@@ -145,6 +148,8 @@ export type SectionKey =
   | 'spoilers'
   | 'relays'
   | 'notes'
+  | 'fun'
+  | 'style'
 
 export interface Section {
   key: SectionKey
@@ -178,6 +183,8 @@ export const SECTIONS: Section[] = [
   // Relay URLs and allowed hosts only. Links are stored on the server, so relays stay out.
   { key: 'relays', label: 'Relays', account: true, device: false, link: false },
   { key: 'notes', label: 'Personal notes', account: true, device: false, link: false },
+  { key: 'fun', label: 'Fun effects', account: false, device: false, link: true },
+  { key: 'style', label: 'App style', account: false, device: false, link: true },
 ]
 
 export const sectionOf = (key: SectionKey) => SECTIONS.find(s => s.key === key) as Section
@@ -205,6 +212,8 @@ export interface ConfigSource {
   spoilers: ShowSpoilers | null
   relays: RelayPrefs | null
   notes?: PersonalNotes
+  fun?: FunShared | null
+  style?: StyleShared | null
 }
 
 const copyEntry = (e: RailEntry): RailEntry =>
@@ -260,6 +269,8 @@ export const buildConfig = (src: ConfigSource, include: ReadonlySet<SectionKey>)
   if (on('spoilers') && src.spoilers !== null) doc.spoilers = src.spoilers
   if (on('relays') && src.relays) doc.relays = exportRelays(src.relays)
   if (on('notes') && src.notes) doc.notes = src.notes
+  if (on('fun') && src.fun) doc.fun = src.fun
+  if (on('style') && src.style) doc.style = src.style
   return doc
 }
 
@@ -403,6 +414,8 @@ export const sanitizeConfig = (data: unknown, now = time().now()): Decoded => {
     spoilers,
     relays,
     p2p,
+    fun,
+    style,
   } = data
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) return { ok: false, error: DAMAGED }
   if (v > CONFIG_VERSION) return { ok: false, error: NEWER }
@@ -428,6 +441,10 @@ export const sanitizeConfig = (data: unknown, now = time().now()): Decoded => {
   if (r) doc.relays = r
   const p = cleanP2pSection(p2p)
   if (p) doc.p2p = p
+  const f = cleanFun(fun)
+  if (f) doc.fun = f
+  const st = cleanStyle(style)
+  if (st) doc.style = st
   return { ok: true, doc }
 }
 
@@ -647,6 +664,10 @@ export const describeChanges = (doc: ConfigDoc, src: ConfigSource): Change[] => 
       }
       case 'relays':
         return d.relays ? relaysText(d.relays) : 'Needs an account'
+      case 'fun':
+        return d.fun ? onOff(d.fun.on) : 'Not set'
+      case 'style':
+        return d.style ? (d.style.style === 'vintage' ? 'Vintage' : 'Standard') : 'Not set'
     }
   }
   return presentSections(doc).map(key => ({

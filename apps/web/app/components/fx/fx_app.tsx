@@ -11,6 +11,7 @@ import {
 import { useStore } from 'zustand'
 import type { AccountSession } from '../../lib/client/session'
 import { accountPolicy } from '../../lib/fx/access'
+import { fxConfig } from '../../lib/fx/config_target'
 import PROJECTS from '../../lib/fx/credits.json'
 import { createFxTab, type FxTab } from '../../lib/fx/tab'
 import { ToastRegion } from '../toast_region'
@@ -62,6 +63,13 @@ export function FxApp({ account, children }: { account: AccountSession; children
     () => account.store.getState().openDialog({ kind: 'settings', section: 'general' }),
     [account]
   )
+  useEffect(() => {
+    if (!tab) return
+    return fxConfig.bind({
+      importFun: value => tab.scope()?.profile.importShared(value) ?? false,
+      importStyle: value => tab.style.importShared(value),
+    })
+  }, [tab])
   return (
     <FxProvider tab={tab} account={account} policy={policy} createdAt={createdAt}>
       <FxShell root={PAGE} projects={PROJECTS} openSettings={openSettings}>

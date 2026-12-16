@@ -1,5 +1,6 @@
 'use client'
 
+import { useFx } from './fx/fx_layer'
 import { ask, asked, sendTo } from '../lib/asks'
 import { instanceName, accountLabel } from '../lib/names'
 import { Name } from './name'
@@ -128,13 +129,24 @@ const useConfigSource = (): ConfigSource => {
     () => (username ? exportPersonalNotes(account.conn, username, ik) : undefined),
     [account, username, ik, notesRevision]
   )
+  const fx = useFx()
+  const profile = fx?.profile ?? null
+  const tab = fx?.tab ?? null
+  const revision = tab?.revision() ?? 0
+  const fun = useMemo(
+    () => (revision >= 0 && profile ? profile.shared() : null),
+    [profile, revision]
+  )
+  const style = useMemo(() => (revision >= 0 && tab ? tab.style.shared() : null), [tab, revision])
   return useMemo(
     () => ({
       ...src,
+      fun,
+      style,
       ...(notes && { notes }),
       ...(src.layout && p2pRail.length ? { layout: { ...src.layout, p2p: p2pRail } } : {}),
     }),
-    [src, p2pRail, notes]
+    [src, p2pRail, notes, fun, style]
   )
 }
 
