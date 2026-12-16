@@ -268,6 +268,12 @@ export const measure = (page: Page) =>
       const caps = cs.textTransform === 'uppercase' && !!ownText(el) && cs.display === 'block'
       if (!caps && !el.matches('h2,h3,h4,h5,h6')) continue
       if (!visible(el) || el.closest('button,a,[role=button],[role=tab],[role=option]')) continue
+      // A field's own label heads only that field.
+      if (
+        el.parentElement?.matches('label') &&
+        el.parentElement.querySelector('input,select,textarea')
+      )
+        continue
       const r = el.getBoundingClientRect()
       if (r.height === 0) continue
       const top = r.top + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth)

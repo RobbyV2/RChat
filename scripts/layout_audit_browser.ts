@@ -423,7 +423,8 @@ const SCENES: Record<string, Scene> = {
       page.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
     const tip = page.getByRole('tooltip')
     const described = row(topicName)
-    if (!f.phone) {
+    // Hover cards open only where a fine pointer can hover.
+    if (!isTouch(f)) {
       await described.hover()
       await tip.locator('strong').getByText(topicName, { exact: true }).waitFor()
       await tip.getByText(info, { exact: true }).waitFor()
@@ -449,7 +450,7 @@ const SCENES: Record<string, Scene> = {
       .locator('main:visible header [data-topic]')
       .filter({ hasText: info })
       .first()
-    if (f.phone) {
+    if (isTouch(f)) {
       const fits = await preview.evaluate(el => {
         const box = el.getBoundingClientRect()
         const header = el.closest('header')!.getBoundingClientRect()
@@ -470,7 +471,7 @@ const SCENES: Record<string, Scene> = {
     await full.waitFor({ state: 'detached' })
     if (f.phone) await openMenu(page)
 
-    if (f.phone) {
+    if (isTouch(f)) {
       await press(page, f, row(long))
       const menu = page
         .getByRole('menu')
