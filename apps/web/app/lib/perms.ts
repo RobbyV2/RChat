@@ -21,6 +21,7 @@ import {
 type Tie = string | undefined
 
 export interface PermsModule {
+  canonical_json(text: string): string | undefined
   mask_profanity(text: string): string
   mask_file_name(name: string): string
   perms_registry(): string

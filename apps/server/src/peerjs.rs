@@ -43,11 +43,6 @@ const ID_MAX: usize = 128;
 const TOKEN_MAX: usize = 256;
 /// How long a join challenge stays good for a new claim of a device id.
 const CHALLENGE_FOR: Duration = Duration::from_secs(600);
-/// What a device signs to claim its peer id, before the id and the challenge.
-const JOIN_TAG: &str = "rchat-peerjs-join1\0";
-/// What a device's peer id is derived from, before its key (the client's `TAG.peer`).
-const PEER_TAG: &[u8] = b"rchat-p2p-peer\0";
-/// Most messages kept for one peer that is not connected.
 const WAITING_MAX: usize = 64;
 /// Most bytes of messages kept for peers that are not connected: from the connections of one
 /// client address, and in all.
@@ -308,33 +303,9 @@ fn challenge_at(now: Instant) -> String {
     format!("{t}.{}", hex::encode(&tag[..16]))
 }
 
-/// The peer id of the device key `dk`, as clients derive it: `rcp-` and 26 letters of the base32
-/// of a hash of the key.
-fn device_peer(dk: &[u8; 32]) -> String {
-    use sha2::Digest;
-    const B32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
-    let hash = sha2::Sha256::new()
-        .chain_update(PEER_TAG)
-        .chain_update(dk)
-        .finalize();
-    let mut out = String::from("rcp-");
-    let (mut acc, mut bits) = (0u32, 0u32);
-    for byte in hash.iter() {
-        acc = (acc << 8) | u32::from(*byte);
-        bits += 8;
-        while bits >= 5 {
-            out.push(char::from(B32[((acc >> (bits - 5)) & 31) as usize]));
-            bits -= 5;
-        }
-        acc &= (1 << bits) - 1;
-    }
-    out.truncate(30);
-    out
-}
-
 /// How a connection may take its id. A device id (`rchat_place::listing::peer_ok`) needs the
 /// device key it is derived from: a token `p1.<challenge>.<key>.<signature>` signing
-/// `JOIN_TAG`, the id and a challenge of this process. A challenge older than `CHALLENGE_FOR`
+/// the join tag, the id and a challenge of this process. A challenge older than `CHALLENGE_FOR`
 /// only takes back an id its token already holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Claim {
@@ -344,39 +315,22 @@ enum Claim {
 }
 
 fn claim_of(id: &str, token: &str, now: Instant) -> Option<Claim> {
-    use base64::Engine;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use hmac::Mac;
     if !rchat_place::listing::peer_ok(id) {
         return Some(Claim::Open);
     }
-    let mut parts = token.split('.');
-    let (Some("p1"), Some(t), Some(mac), Some(dk), Some(sig), None) = (
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-    ) else {
-        return None;
-    };
+    let token = rchat_p2p_proto::keys::read_join_token(token)?;
+    let (t, mac) = token
+        .challenge
+        .split_once('.')
+        .filter(|(_, mac)| !mac.contains('.'))?;
     let at: u64 = t.parse().ok()?;
     challenge_mac(at)
         .verify_truncated_left(&hex::decode(mac).ok().filter(|m| m.len() == 16)?)
         .ok()?;
-    let dk: [u8; 32] = URL_SAFE_NO_PAD.decode(dk).ok()?.try_into().ok()?;
-    let key = ed25519_dalek::VerifyingKey::from_bytes(&dk).ok()?;
-    let base = id
-        .rsplit_once('-')
-        .filter(|(_, n)| n.len() == 1)
-        .map_or(id, |(b, _)| b);
-    if key.is_weak() || device_peer(&dk) != base {
+    if !token.claims(id) {
         return None;
     }
-    let sig = ed25519_dalek::Signature::from_slice(&URL_SAFE_NO_PAD.decode(sig).ok()?).ok()?;
-    let signed = format!("{JOIN_TAG}{id}\0{t}.{mac}");
-    key.verify_strict(signed.as_bytes(), &sig).ok()?;
     let age = now
         .saturating_duration_since(*EPOCH)
         .as_secs()
@@ -1363,7 +1317,7 @@ mod tests {
         use base64::Engine;
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
         use ed25519_dalek::Signer;
-        let signed = format!("{JOIN_TAG}{id}\0{challenge}");
+        let signed = format!("{}{id}\0{challenge}", rchat_p2p_proto::keys::tag::JOIN);
         format!(
             "p1.{challenge}.{}.{}",
             URL_SAFE_NO_PAD.encode(key.verifying_key().to_bytes()),
@@ -1375,7 +1329,7 @@ mod tests {
     fn a_device_id_is_derived_from_its_key_as_clients_derive_it() {
         let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
         assert_eq!(
-            device_peer(&key.verifying_key().to_bytes()),
+            rchat_p2p_proto::keys::peer_id(&key.verifying_key().to_bytes()),
             "rcp-hi7pl6xcwhf6yhse6pxoengzox"
         );
     }
@@ -1383,7 +1337,7 @@ mod tests {
     #[test]
     fn a_device_id_needs_a_fresh_proof_by_its_own_key() {
         let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
-        let id = device_peer(&key.verifying_key().to_bytes());
+        let id = rchat_p2p_proto::keys::peer_id(&key.verifying_key().to_bytes());
         let now = *EPOCH + Duration::from_secs(1);
         let challenge = challenge_at(now);
         assert_eq!(claim_of("alice", "anything", now), Some(Claim::Open));
@@ -1440,7 +1394,7 @@ mod tests {
     async fn squatting_a_device_id_takes_its_key() {
         let served = serve(Settings::default()).await;
         let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
-        let id = device_peer(&key.verifying_key().to_bytes());
+        let id = rchat_p2p_proto::keys::peer_id(&key.verifying_key().to_bytes());
         let mut squatter = dial(
             served.addr,
             &format!("key=peerjs&id={id}&token=squat"),

@@ -5,7 +5,17 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use rchat_crypto::Suite;
+use rchat_p2p_proto::chain::tag;
+
 use super::*;
+
+const CREATE_TAG: &[u8] = tag::CREATE.as_bytes();
+const CHAIN_TAG: &[u8] = tag::CHAIN.as_bytes();
+
+fn digest(body: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(body.as_bytes()))
+}
 
 pub(crate) const AT: u64 = 1_762_400_000_000;
 
@@ -255,8 +265,8 @@ fn every_chain_vector_reads_as_the_client_reads_it() {
         assert_eq!(primary, expect.primary, "{name}");
         assert_eq!(in_force, expect.in_force, "{name}");
         assert_eq!(read.frozen(), expect.frozen, "{name}");
-        assert_eq!(read.refused(), expect.refused, "{name}");
-        assert_eq!(read.dead(), expect.dead, "{name}");
+        assert_eq!(read.refused_places(), expect.refused, "{name}");
+        assert_eq!(read.dead_places(), expect.dead, "{name}");
         assert!(heads.iter().all(|h| read.primary(h).is_some()), "{name}");
         assert_eq!(
             verify(ik, &cr, &chain).err(),
@@ -539,8 +549,8 @@ fn after_a_removal_the_primary_plays_recovery() {
     let frozen = verify(&ik, &cr, &[removal, rival]).expect("both are signed");
     assert!(frozen.frozen());
     assert_eq!(frozen.heads(), vec![head_of(&cr)]);
-    assert_eq!(frozen.dead(), vec![0, 1]);
-    assert_eq!(frozen.refused(), Vec::<usize>::new());
+    assert_eq!(frozen.dead_places(), vec![0, 1]);
+    assert_eq!(frozen.refused_places(), Vec::<usize>::new());
 }
 
 #[test]
@@ -703,9 +713,9 @@ fn a_chain_extends_one_it_holds_every_record_of() {
     }
     let twice = [r1.clone(), reset2.clone(), r1.clone()];
     let read = verify(&ik, &cr, &twice).expect("a record twice");
-    assert_eq!(read.records(), vec![0, 1]);
-    assert_eq!(chain(&[&reset2, &sibling, &r1]).records().len(), 3);
-    assert_eq!(chain(&[&reset2, &r1]).records(), vec![1, 0]);
+    assert_eq!(read.record_places(), vec![0, 1]);
+    assert_eq!(chain(&[&reset2, &sibling, &r1]).record_places().len(), 3);
+    assert_eq!(chain(&[&reset2, &r1]).record_places(), vec![1, 0]);
 }
 
 // The expected text is what the client's `canonical` gives for the same value.

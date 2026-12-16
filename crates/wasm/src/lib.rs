@@ -14,6 +14,14 @@ pub fn init_panic_hook() {
     console_error_panic_hook::set_once();
 }
 
+/// The canonical JSON of a JSON text: the bytes signed P2P records are hashed and signed over.
+/// Nothing when the value has none (a fraction, a number out of range, text that is not NFC).
+#[wasm_bindgen]
+pub fn canonical_json(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    rchat_p2p_proto::canonical::canonical(&value)
+}
+
 fn join_mode(mode: &str) -> Option<rchat_place::join::Mode> {
     rchat_place::join::Mode::parse(mode)
 }

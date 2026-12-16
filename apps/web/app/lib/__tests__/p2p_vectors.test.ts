@@ -12,6 +12,7 @@ import { kdfBounds, open, summarize, unlockP2p, type P2pSection } from '../p2p/t
 import { isRecord } from '../bytes'
 import { recordedDiagnostics } from './helpers/logs'
 import { aclVectors } from './p2p_vectors_acl'
+import { protectionVectors } from './p2p_vectors_protection'
 
 // assets/p2p/*.json hold what this build's P2P protocol code makes of fixed inputs. Every file
 // but the stored records is made again here and must not have changed; `UPDATE_FIXTURES=1`
@@ -51,6 +52,17 @@ describe('P2P vectors', () => {
     expect(traces.every(t => t.batch_equal)).toBe(true)
     const verdicts = new Set(traces.flatMap(t => t.verdicts))
     for (const v of ['A', 'R:parent', 'R:forked', 'R:seen']) expect(verdicts).toContain(v)
+  }, 300_000)
+
+  test('assets/p2p/protection.json is what this build makes', () => {
+    const text = `${JSON.stringify(protectionVectors())}\n`
+    if (UPDATE) writeFileSync(assetPath('protection'), text)
+    expect(read('protection') === text).toBe(true)
+    const { worlds } = json<{ worlds: { protection: { ids: Record<string, { st: string }> } }[] }>(
+      'protection'
+    )
+    const states = new Set(worlds.flatMap(w => Object.values(w.protection.ids).map(k => k.st)))
+    expect([...states].sort()).toEqual(['frozen', 'protected', 'void'])
   }, 300_000)
 
   test('every area names refusals of malformed input and input of a newer version', () => {

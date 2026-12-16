@@ -3,10 +3,12 @@
 // `bun apps/web/scripts/p2p_vectors.ts [area...]` and commit the result.
 import { writeFileSync } from 'node:fs'
 import { ensureCrypto } from '../app/lib/__tests__/helpers/crypto'
+import { ensureP2pCore } from '../app/lib/__tests__/helpers/p2p_core'
 import { ensurePerms } from '../app/lib/__tests__/helpers/perms'
 
 await ensureCrypto()
 await ensurePerms()
+await ensureP2pCore()
 const { AREAS, assetPath, filesOf, vectorText } = await import('./p2p_vectors/areas')
 const asked = process.argv.slice(2)
 for (const area of asked.length ? asked : Object.keys(AREAS)) {

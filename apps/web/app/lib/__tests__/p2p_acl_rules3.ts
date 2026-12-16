@@ -25,9 +25,12 @@ import { protectionOracle } from './acl_model_rules3/props'
 import { RK_TEMPLATES } from './acl_model_rules3/tplfuzz'
 import type { World } from './acl_model_rules3/world'
 import { ensureCrypto } from './helpers/crypto'
+import { ensureP2pCore } from './helpers/p2p_core'
+import { ensurePerms } from './helpers/perms'
 
-// Keys and records hash through the crypto module, also when this file runs as a script.
-await ensureCrypto()
+// Keys and records go through the crypto module, the shared rules (canonical JSON) and the P2P
+// module, also when this file runs as a script.
+await Promise.all([ensureCrypto(), ensurePerms(), ensureP2pCore()])
 
 // Turns the events of the rules-3 model (keys and devices are names, chain records name their signer)
 // into the rules-3 wire fields with real keys, real creation and chain records and

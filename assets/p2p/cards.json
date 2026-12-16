@@ -10,12 +10,12 @@
       "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
       "certs": [
         {
-          "v": 1,
-          "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
-          "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
           "created": 1762400000001,
+          "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+          "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
           "label": "Device 1",
-          "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+          "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+          "v": 1
         }
       ],
       "name": "Vera",
@@ -247,7 +247,7 @@
     },
     {
       "name": "JSON that is not canonical",
-      "text": "rcp1.AWgBl_57InYiOjEsImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImNlcnRzIjpbeyJ2IjoxLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEifV0sIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIn0",
+      "text": "rcp1.AWgBl_57InYiOjEsImlrIjoiaDZFSlJVMWlhQWdiUWtzWGhKa0NmSzhjQkpWOWRGX081djlRX2tPblBkOCIsImNlcnRzIjpbeyJjcmVhdGVkIjoxNzYyNDAwMDAwMDAxLCJkayI6IjdUM1gwdGtndzJWMHVPeFdaelhhRFJZb0Q2bFRXREdmN0laay1pVXlnTTgiLCJpayI6Img2RUpSVTFpYUFnYlFrc1hoSmtDZks4Y0JKVjlkRl9PNXY5UV9rT25QZDgiLCJsYWJlbCI6IkRldmljZSAxIiwic2lnIjoiTlBhM0s2bFZ0eG5nTW5vaWRJb1MyZExaeEVEUDZjT0Fsa0VyM053Slh0UDZLSjFucmZQVW1Caldzdk11N1JYTlprS2wyUVlIa0pPVkZhNGhfMzJtREEiLCJ2IjoxfV0sIm5hbWUiOiJWZXJhIiwic2lnX2hvc3QiOiJjaGF0LmV4YW1wbGUub3JnIn0",
       "looks": true,
       "card": null,
       "error": "That isn't a valid P2P contact code"
@@ -310,12 +310,12 @@
         "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
-            "v": 1,
-            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
-            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
             "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
             "label": "Device 1",
-            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
           }
         ],
         "name": "Vera",
@@ -326,12 +326,12 @@
         "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
-            "v": 1,
-            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
-            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
             "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
             "label": "Device 1",
-            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
           }
         ],
         "name": "Vera",
@@ -346,12 +346,12 @@
         "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
-            "v": 1,
-            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
-            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
             "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
             "label": "Device 1",
-            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
           }
         ],
         "name": "Vera",
@@ -363,12 +363,12 @@
         "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
         "certs": [
           {
-            "v": 1,
-            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
-            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
             "created": 1762400000001,
+            "dk": "7T3X0tkgw2V0uOxWZzXaDRYoD6lTWDGf7IZk-iUygM8",
+            "ik": "h6EJRU1iaAgbQksXhJkCfK8cBJV9dF_O5v9Q_kOnPd8",
             "label": "Device 1",
-            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA"
+            "sig": "NPa3K6lVtxngMnoidIoS2dLZxEDP6cOAlkEr3NwJXtP6KJ1nrfPUmBjWsvMu7RXNZkKl2QYHkJOVFa4h_32mDA",
+            "v": 1
           }
         ],
         "name": "Vera",

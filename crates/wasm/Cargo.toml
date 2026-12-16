@@ -16,6 +16,7 @@ rchat-content = { path = "../content" }
 rchat-notify = { path = "../notify" }
 rchat-perms = { path = "../perms" }
 rchat-profanity = { path = "../profanity" }
+rchat-p2p-proto = { path = "../p2p-proto" }
 rchat-place = { path = "../place" }
 rchat-reports = { path = "../reports" }
 rchat-settings = { path = "../settings" }

@@ -252,7 +252,7 @@ pub(crate) async fn put_at(
         None => false,
     };
     let chain: Vec<Value> = offered
-        .records()
+        .record_places()
         .into_iter()
         .map(|i| chain[i].clone())
         .collect();

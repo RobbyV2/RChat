@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { ready as cryptoReady } from '../../crypto/load'
 import { loadPermissionRules, setRulesBase } from '../../perms_load'
+import { ready as coreReady } from '../core_load'
 import { bridgeEnv, linkUrl } from './config'
 import type { LinkSocket } from './link'
 import { installRuntime } from './runtime'
@@ -32,7 +33,7 @@ export const runBridge = async (
   const env = bridgeEnv(vars)
   await installRuntime({ dataDir: env.dataDir })
   setRulesBase(wasmBase())
-  await Promise.all([loadPermissionRules(), cryptoReady()])
+  await Promise.all([loadPermissionRules(), cryptoReady(), coreReady()])
   const { startBridge } = await import('./bridge')
   const url = linkUrl(env.apiUrl)
   const bridge = await startBridge({

@@ -46,6 +46,7 @@ import type { IdentityScope, P2pParts } from './scope'
 import { loaded } from '../../perms'
 import { loaded as cryptoLoaded, ready as cryptoReady } from '../../crypto/load'
 import { loadPermissionRules } from '../../perms_load'
+import { loaded as coreLoaded, NO_P2P, ready as coreReady } from '../core_load'
 import { unavailable } from '../../capabilities'
 import { time } from '../../platform/time'
 import { sleep } from '../../clock'
@@ -387,19 +388,20 @@ export function createAccountPart(
   // `create` is the name for a new identity, when one should be made: only the boot that first
   // runs a node here can make it, so a later turn of the lock never brings back an identity that
   // another tab deleted.
-  // P2P decides through the shared permission rules and signs and hashes through the crypto
-  // module, so nothing starts before both are loaded.
+  // P2P decides through the shared permission rules, signs and hashes through the crypto module
+  // and reads its records through the P2P module, so nothing starts before all three are loaded.
   const run = (username: string, create: string | null) => {
-    if (loaded() && cryptoLoaded()) return start(username, create)
+    if (loaded() && cryptoLoaded() && coreLoaded()) return start(username, create)
     const mine = state.gen
     const live = () => mine === state.gen && scope.current(username)
     useP2p.setState({ loading: true })
-    void Promise.all([loadPermissionRules(), cryptoReady()]).then(
+    void Promise.all([loadPermissionRules(), cryptoReady(), coreReady()]).then(
       () => {
         if (live()) start(username, create)
       },
-      () => {
-        if (live()) useP2p.setState({ loading: false, error: RULES_UNAVAILABLE })
+      (e: unknown) => {
+        const error = e instanceof Error && e.message === NO_P2P ? NO_P2P : RULES_UNAVAILABLE
+        if (live()) useP2p.setState({ loading: false, error })
       }
     )
   }

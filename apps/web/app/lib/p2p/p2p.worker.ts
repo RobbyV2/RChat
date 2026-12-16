@@ -1,7 +1,8 @@
 import type { AdmitOpts } from './acl/admit'
 import type { AclRoom } from './acl_room'
 import { cryptoModule, ready as cryptoReady } from '../crypto/load'
-import { loadPermissionRules } from '../perms_load'
+import { loadPermissionRules, rulesBase } from '../perms_load'
+import { p2pModule, ready as coreReady } from './core_load'
 import { hashBlob } from './hashing'
 import { runKdfJob, type KdfJob } from './kdf_job'
 import { serveAcl, type HostRequest } from './resolve_host'
@@ -87,7 +88,10 @@ self.onmessage = (
   const m = e.data
   if ('verify' in m) {
     const { id, jobs, base } = m.verify
-    void cryptoReady(base === undefined ? undefined : cryptoModule(base)).then(
+    void Promise.all([
+      cryptoReady(base === undefined ? undefined : cryptoModule(base)),
+      coreReady(p2pModule(base ?? rulesBase())),
+    ]).then(
       () => post({ verified: { id, ok: jobs.map(runSigJob) } } satisfies Verified),
       (err: unknown) => post({ verified: { id, err: String(err) } } satisfies Verified)
     )
@@ -95,9 +99,11 @@ self.onmessage = (
     if (m.readable && m.writable) runFrameJob(m, { readable: m.readable, writable: m.writable })
   } else if ('e2ee' in m) serve((mls ??= engine()), m, post)
   else if ('op' in m && m.op === 'rules') {
-    rules = Promise.all([loadPermissionRules(m.base), cryptoReady(cryptoModule(m.base))]).then(
-      () => {}
-    )
+    rules = Promise.all([
+      loadPermissionRules(m.base),
+      cryptoReady(cryptoModule(m.base)),
+      coreReady(p2pModule(m.base)),
+    ]).then(() => {})
     rules.catch(() => post({ id: 0, err: RULES_FAILED }))
     pool?.end()
     pool = typeof Worker === 'undefined' ? null : poolFor(m.base)

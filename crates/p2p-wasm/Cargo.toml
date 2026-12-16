@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 wasm-bindgen = "0.2"
 console_error_panic_hook = "0.1"
 rchat-p2p = { path = "../p2p" }
+serde_json = "1"
 
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false

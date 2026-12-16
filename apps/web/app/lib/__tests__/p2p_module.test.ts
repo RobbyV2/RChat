@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, statSync } from 'node:fs'
 import { UNAVAILABLE } from '../capabilities'
 import { core, loaded, NO_P2P, P2P_MODULE, p2pModule, ready, unload } from '../p2p/core_load'
@@ -6,7 +6,10 @@ import { fit } from '../p2p/limits'
 import { p2pWasm } from './helpers/p2p_core'
 import { built } from './helpers/perms'
 
-afterEach(unload)
+// Every other test file has the core loaded (helpers/p2p_preload.ts), so this one starts each
+// test without it and leaves it loaded.
+beforeEach(unload)
+afterAll(() => ready(p2pWasm))
 
 describe('the P2P core is its own module', () => {
   test('the module stays under its size', () => {

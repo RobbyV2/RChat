@@ -1,10 +1,12 @@
-import { fromBase64Url, isRecord, toBase64Url } from '../bytes'
+import { fromBase64Url, toBase64Url } from '../bytes'
+import { sharedRules } from '../perms'
 import { anything, parseJson } from '../schema'
 
 // Canonical JSON, the RFC 8785 (JCS) subset every signed P2P record is hashed and signed over:
 // keys sorted by UTF-16 code units, no whitespace, JSON.stringify string escaping, integers only
 // (within +-(2^53 - 1)). Floats, -0, non-finite numbers, undefined and strings that are not NFC
-// are refused, so two clients can never disagree about the bytes of a record.
+// are refused, so two clients can never disagree about the bytes of a record. The shared rules
+// module writes it.
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 
@@ -14,55 +16,40 @@ const fail = (why: string): never => {
   throw new CanonicalError(why)
 }
 
-// A lone surrogate has no UTF-8 form, so the bytes would differ between encoders.
-const wellFormed = (s: string) => {
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s.charCodeAt(i)
-    if (c >= 0xd800 && c <= 0xdbff) {
-      const n = s.charCodeAt(i + 1)
-      if (!(n >= 0xdc00 && n <= 0xdfff)) return false
-      i += 1
-    } else if (c >= 0xdc00 && c <= 0xdfff) return false
-  }
-  return true
-}
+// What canonical JSON refuses, written as a value it refuses too: a fraction.
+const REFUSED = '1.5'
 
-const str = (s: string) => {
-  if (!wellFormed(s)) fail('string has a lone surrogate')
-  if (s.normalize('NFC') !== s) fail('string is not NFC')
-  return JSON.stringify(s)
-}
-
-const byUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-
-export const canonical = (value: unknown): string => {
-  if (value === null) return 'null'
+// A value as JSON text for the shared modules. JSON parts are written as JSON.stringify writes
+// them; -0 is written as itself, and what JSON cannot hold (undefined, a non-finite number, a
+// string with a lone surrogate, a typed array or other class instance, a function) as a value
+// canonical JSON refuses. So a record holding one is refused where it is checked, and the rest
+// of the value is read as it is.
+export const jsonText = (value: unknown): string => {
   switch (typeof value) {
     case 'boolean':
       return value ? 'true' : 'false'
     case 'number':
-      if (!Number.isSafeInteger(value)) fail('only safe integers are allowed')
-      if (Object.is(value, -0)) fail('-0 is not allowed')
-      return String(value)
+      if (Object.is(value, -0)) return '-0'
+      return Number.isFinite(value) ? JSON.stringify(value) : REFUSED
     case 'string':
-      return str(value)
+      return value.isWellFormed() ? JSON.stringify(value) : REFUSED
     case 'object': {
-      if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-      if (!isRecord(value) || Object.getPrototypeOf(value) !== Object.prototype)
-        fail('only plain objects are allowed')
+      if (value === null) return 'null'
+      if (Array.isArray(value)) return `[${value.map(jsonText).join(',')}]`
+      if (Object.getPrototypeOf(value) !== Object.prototype) return REFUSED
       const rec = value as Record<string, unknown>
-      const keys = Object.keys(rec).sort(byUnits)
-      return `{${keys
-        .map(k => {
-          if (rec[k] === undefined) fail(`undefined value at ${k}`)
-          return `${str(k)}:${canonical(rec[k])}`
-        })
-        .join(',')}}`
+      const fields = Object.keys(rec).map(k =>
+        k.isWellFormed() ? `${JSON.stringify(k)}:${jsonText(rec[k])}` : `"":${REFUSED}`
+      )
+      return `{${fields.join(',')}}`
     }
     default:
-      return fail(`${typeof value} is not JSON`)
+      return REFUSED
   }
 }
+
+export const canonical = (value: unknown): string =>
+  sharedRules().canonical_json(jsonText(value)) ?? fail('not canonical')
 
 const enc = new TextEncoder()
 const dec = new TextDecoder('utf-8', { fatal: true })

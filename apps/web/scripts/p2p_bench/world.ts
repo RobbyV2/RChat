@@ -10,10 +10,11 @@ import { idOp, type AclContent, type AclEv } from '../../app/lib/p2p/acl/rules'
 import type { CheckedWire2 } from '../../app/lib/p2p/event_v2'
 import { AGREED, type Agreed } from '../../app/lib/p2p/limits'
 import { ensureCrypto } from '../../app/lib/__tests__/helpers/crypto'
+import { ensureP2pCore } from '../../app/lib/__tests__/helpers/p2p_core'
 import { ensurePerms } from '../../app/lib/__tests__/helpers/perms'
 
 // Rooms decide through the shared permission rules and hash through the crypto module.
-await Promise.all([ensurePerms(), ensureCrypto()])
+await Promise.all([ensurePerms(), ensureCrypto(), ensureP2pCore()])
 
 export type Obj = Record<string, unknown>
 

@@ -5,6 +5,7 @@ import { parseOn, p2pKey } from '../p2p/app/store'
 import { accountStorage, peerStorage } from './keys'
 import { readLocal } from '../instances'
 import { CHANGED } from '../p2p/transfer'
+import { ready as coreReady } from '../p2p/core_load'
 import { cleanName } from '../p2p/keys'
 import { sameSecret } from '../secret'
 import { time } from '../platform/time'
@@ -47,6 +48,7 @@ export function identityOwner(account: AccountSession) {
 export async function reserveIdentity(account: AccountSession, name: string) {
   const owner = identityOwner(account)
   const main = account.identities.get()
+  await coreReady()
   if (!main || !cleanName(name)) throw Error('Enter an identity name')
   const other = crypto.randomUUID()
   const added = time().now()

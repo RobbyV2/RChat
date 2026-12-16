@@ -8,20 +8,19 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;
 use rchat_crypto::{Pinned, Suite, sig};
+use rchat_p2p_proto::{chain, keys};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use url::{Host, Url};
 
-use crate::p2p_chain::{Head, canonical};
+use crate::p2p_chain::Head;
 
 pub const ASSERTION_TTL_SECS: i64 = 300;
 pub const BINDING_AUD: &str = "rchat-p2p-bind";
 pub const BINDING_TTL_SECS: i64 = 7 * 24 * 60 * 60;
 pub const BINDING_SKEW_SECS: u64 = 300;
 pub const BRIDGE_AUD: &str = "rchat-p2p-bridge";
-const BINDING_TAG: &[u8] = b"rchat-p2p-bind1\0";
-const BINDING2_TAG: &[u8] = b"rchat-p2p-bind2\0";
 pub const JWKS_PATH: &str = "/.well-known/jwks.json";
 /// What this instance's tokens say they are signed with: the hybrid suite.
 pub const ALG: &str = "RC-H1";
@@ -331,29 +330,19 @@ pub struct BridgeClaims {
 
 /// What a binding proof signs: the domain tag, the account, a zero byte and the time in decimal.
 pub fn binding_message(sub: &str, ts: i64) -> Vec<u8> {
-    [
-        BINDING_TAG,
-        sub.as_bytes(),
-        b"\0",
-        ts.to_string().as_bytes(),
-    ]
-    .concat()
+    keys::binding_message(sub, ts)
 }
 
 /// What the binding proof of an identity with a key chain signs: the domain tag and the
 /// canonical JSON of `{sub, ik, head: {n, d}, ts}`. `None` when `sub` has no canonical form.
 pub fn binding2_message(sub: &str, ik: &str, head: &Head, ts: u64) -> Option<Vec<u8>> {
-    let Head { n, d } = head;
-    let body = canonical(&json!({"sub": sub, "ik": ik, "head": {"n": n, "d": d}, "ts": ts}))?;
-    Some([BINDING2_TAG, body.as_bytes()].concat())
+    keys::tagged(chain::tag::BIND, &chain::binding_body2(sub, ik, head, ts))
 }
 
 /// A P2P identity key: base64url Ed25519 in one spelling, a canonical point not of small order,
 /// read under the classical suite.
 pub fn p2p_key(ik: &str) -> Option<sig::VerifyingKey> {
-    let bytes = URL_SAFE_NO_PAD.decode(ik).ok()?;
-    let key = sig::VerifyingKey::from_raw(Suite::C1, &bytes).ok()?;
-    (URL_SAFE_NO_PAD.encode(&bytes) == ik).then_some(key)
+    sig::VerifyingKey::from_raw(Suite::C1, &keys::key_bytes(ik)?).ok()
 }
 
 /// Whether `sig` (base64url, 64 bytes) is a strict Ed25519 signature by `key` over `msg`.
@@ -368,11 +357,8 @@ pub fn sig_ok(key: &sig::VerifyingKey, msg: &[u8], sig: &str) -> bool {
 /// The hybrid key of the P2P key `id`: base64url of an `h1` key with its suite id, in one
 /// spelling, that holds the Ed25519 key `id` names.
 pub fn p2p_hybrid_key(id: &str, keyh: &str) -> Option<sig::VerifyingKey> {
-    let named = p2p_key(id)?;
-    let bytes = URL_SAFE_NO_PAD.decode(keyh).ok()?;
-    let key = sig::VerifyingKey::decode(&bytes).ok()?;
-    let same = key.classical_bytes() == named.classical_bytes();
-    (URL_SAFE_NO_PAD.encode(&bytes) == keyh && key.suite() == Suite::H1 && same).then_some(key)
+    let key = keys::hybrid_key_of(&json!(id), &json!(keyh))?;
+    sig::VerifyingKey::decode(&key).ok()
 }
 
 /// Whether `sig` (base64url of an `h1` signature with its suite id) is a signature by the hybrid

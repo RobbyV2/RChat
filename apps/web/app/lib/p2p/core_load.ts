@@ -3,13 +3,183 @@
 // has no P2P.
 import { probeWasm, unavailable } from '../capabilities'
 import { rulesBase } from '../perms_load'
+import { anything, parseJson } from '../schema'
 
 export const P2P_MODULE = 'rchat_p2p_wasm'
 export const NO_P2P = unavailable('P2P needs WebAssembly, which is turned off here.')
 
+type Bytes = Uint8Array<ArrayBuffer>
+
+// A key chain the module read. Heads, records and keys cross as JSON text.
+export interface ChainRead {
+  creation(): string
+  heads(): string
+  top(): number
+  frozen(): boolean
+  has(d: string): boolean
+  verifies(record: string): boolean
+  counts(d: string): boolean
+  dead(d: string): boolean
+  deadKey(key: string): boolean
+  under(a: string, b: string): boolean
+  primary(head: string): string
+  primaryKey(head: string): string
+  inForce(head: string): string
+  inForceKey(head: string): string
+  trusted(head: string): string
+  signer(d: string): string
+  record(d: string): string | undefined
+  records(): string
+  recoveryKeys(head: string): string
+  atHead(record: string): boolean
+  revokes(head: string, revocation: string): boolean
+  trustedDevices(certs1: string, certs2: string, revs2: string): string
+  tokenOk(token: string): string
+  free(): void
+}
+
+// What one contact holds about an identity, kept in the module.
+export interface Claims {
+  receive(m: string, src: string, now: number): void
+  setNow(now: number): void
+  chain(): ChainRead | undefined
+  trusted(): string
+  name(cardName?: string): string | undefined
+  half(): string | undefined
+  accept(ref: string): boolean
+  verify(ref: string): boolean
+  undo(ref: string): boolean
+  held(): string
+  warnings(name: string): string
+  toJSON(): string
+  free(): void
+}
+
 export interface P2pModule {
   p2pVersion(): string
   limitFit(name: string, value: number): number | undefined
+  canonicalOf(text: string): string | undefined
+  keyBytes(id: string): Bytes | undefined
+  signTagged(sk: Uint8Array, tag: string, body: string): string
+  verifyTagged(pk: string, tag: string, body: string, sig: string): boolean
+  verifyTaggedStrict(pk: string, tag: string, body: string, sig: string): boolean
+  signCert(ik: Uint8Array, dk: Uint8Array, created: number, label: string): string
+  isCert(x: string): boolean
+  verifyCert(x: string, ik?: string): boolean
+  hybridPublicOf(sk: Uint8Array): Bytes
+  hybridSign(sk: Uint8Array, msg: Uint8Array): Bytes
+  upgradeStatement(sk: Uint8Array): Bytes
+  signHcert(ik: Uint8Array, dk: Uint8Array): string
+  verifyHybrid(ik: string, dk: string, statement: Uint8Array, hcert: string): Bytes | undefined
+  verifyHybridSig(key: Uint8Array, msg: Uint8Array, sig: Uint8Array): boolean
+  verifyCofactored(pk: Uint8Array, msg: Uint8Array, sig: Uint8Array): boolean
+  runSigJob(hybrid: boolean, key: Uint8Array, msg: Uint8Array, sig: Uint8Array): boolean
+  pinDigest(pin: Uint8Array): string
+  keyDigest(keyh: string): string | undefined
+  hybridKeyOf(id: string, keyh: string): Bytes | undefined
+  isHybridSig(x: string): boolean
+  hybridSignTagged(sk: Uint8Array, tag: string, body: string): string
+  verifyHybridTagged(keyh: string, tag: string, body: string, sig: string): boolean
+  signRevocation(ik: Uint8Array, dk: string, revokedAt: number, successor?: string): string
+  verifyRevocation(x: string, ik?: string): boolean
+  cleanName(raw: string): string
+  signProfile(ik: Uint8Array, name: string, updated: number, color?: string): string
+  verifyProfile(x: string, ik?: string): boolean
+  signSuccession(old: Uint8Array, next: Uint8Array, at: number): string
+  verifySuccession(x: string): boolean
+  bindingMessage(sub: string, ts: number): Bytes
+  bindingProof(ik: Uint8Array, sub: string, ts: number): string
+  fingerprint(ik: string): string
+  base32(bytes: Uint8Array): string
+  peerId(dk: Uint8Array): string
+  joinToken(dk: Uint8Array, id: string, challenge: string): string
+  recordId(record: string): string | undefined
+  isCreation(x: string): boolean
+  isChainRecord(x: string): boolean
+  chainKeyOf(sk: Uint8Array): string
+  makeCreation(ik: Uint8Array, rk: Uint8Array, pk: string, at: number): string
+  makeRecord(
+    kind: 'recovery' | 'reset' | 'removal',
+    ik: string,
+    rk: Uint8Array,
+    next: Uint8Array | undefined,
+    prev: string,
+    pk: string,
+    keep: string,
+    at: number
+  ): string
+  readKeys(x: string): string | undefined
+  readChain(cr: string, records: string): ChainRead
+  signCertV2(
+    pk: Uint8Array,
+    ik: string,
+    n: number,
+    dk: string,
+    created: number,
+    label: string
+  ): string
+  verifyCertV2(x: string, ik?: string): boolean
+  signRevocationV2(
+    by: Uint8Array,
+    ik: string,
+    pk: string,
+    n: number,
+    dk: string,
+    revokedAt: number,
+    successor?: string
+  ): string
+  isRevocationV2(x: string, ik?: string): boolean
+  verifyRevocationV2(x: string, by: string, ik?: string): boolean
+  revocationSigner(r: string, keys: string): string | undefined
+  signProfileV2(
+    pk: Uint8Array,
+    ik: string,
+    n: number,
+    name: string,
+    updated: number,
+    color?: string
+  ): string
+  verifyProfileV2(x: string, ik?: string): boolean
+  signSuccessionV1(old: Uint8Array, newRk: Uint8Array, newCr: string, at: number): string
+  signSuccessionV2(
+    oldKey: Uint8Array,
+    old: string,
+    head: string,
+    newRk: Uint8Array,
+    newCr: string,
+    at: number
+  ): string
+  isSuccessionV1(x: string): boolean
+  verifySuccessionV1(x: string, newCr: string): boolean
+  isSuccessionV2(x: string): boolean
+  verifySuccessionV2New(x: string, newCr: string): boolean
+  succession2SignedBy(x: string, by: string): boolean
+  verifySuccessionV2(x: string, newCr: string, by: string): boolean
+  readSuccession(x: string): string | undefined
+  bindingProof2(pk: Uint8Array, sub: string, ik: string, head: string, ts: number): string
+  bindingHead2(sub: string, request: string): string | undefined
+  safetyKey(ik: string, rk?: string): Bytes
+  safetyHalf(ik: string, rk?: string): string
+  Claims: {
+    new (ik: string, src: string, first: string, now: number, lim: string): Claims
+    parse(x: string, lim: string): Claims | undefined
+  }
+  warningText(code: string, name: string): string
+  serverSuccClaims(writes: string): string
+  rankRestore(rk: string, ids: string, crs: string, recs: string): string
+  protection(events: string, ids: string, ghosts: string): string
+  droppedBy(
+    events: string,
+    ids: string,
+    ghosts: string,
+    r: string,
+    set: string,
+    devCap: number
+  ): string
+  voidDevice(events: string, cut: string, ids: string, a: string, dev: string): boolean
+  creationOf(e: string, a: string): string | undefined
+  carriedOf(e: string, a: string): string
+  signerOf(e: string): string
 }
 
 type Built = P2pModule & { default: (init: { module_or_path: string }) => Promise<unknown> }
@@ -53,4 +223,11 @@ export const unload = () => {
 export const core = (): P2pModule => {
   if (!mod) throw new Error(NO_P2P)
   return mod
+}
+
+// A JSON answer of the module: what its serializer wrote for the type the caller names.
+export const answer = <T>(text: string): T => {
+  const read = parseJson(text, anything)
+  if (!read.ok) throw new Error('The P2P module answered something that is not JSON.')
+  return read.value as T
 }

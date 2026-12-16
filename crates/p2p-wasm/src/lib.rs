@@ -1,6 +1,8 @@
 //! The P2P core for the web client, in a module of its own that a device loads when an account
 //! first uses P2P. Bytes cross as byte arrays.
 
+mod proto;
+
 use rchat_p2p::proto::limits::registry;
 use wasm_bindgen::prelude::*;
 

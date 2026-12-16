@@ -6,7 +6,16 @@ license = "MIT"
 repository = "https://github.com/RobbyV2/RChat"
 description = "The P2P protocol without I/O: bytes, records, frames and the limits peers run under"
 
+[features]
+# OpenAPI schemas for the types the instance serves.
+schema = ["dep:utoipa"]
+
 [dependencies]
 rchat-crypto = { path = "../crypto" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+unicode-normalization = "=0.1.26"
+utoipa = { version = "6", optional = true }
+
+[dev-dependencies]
+rchat-crypto = { path = "../crypto" }

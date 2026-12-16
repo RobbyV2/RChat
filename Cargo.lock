@@ -6937,6 +6937,8 @@ dependencies = [
  "rchat-crypto",
  "serde",
  "serde_json",
+ "unicode-normalization",
+ "utoipa",
 ]
 
 [[package]]
@@ -6945,6 +6947,7 @@ version = "0.4.0"
 dependencies = [
  "console_error_panic_hook",
  "rchat-p2p",
+ "serde_json",
  "wasm-bindgen",
 ]
 
@@ -7084,6 +7087,7 @@ dependencies = [
  "rchat-e2ee",
  "rchat-media-strip",
  "rchat-notify",
+ "rchat-p2p-proto",
  "rchat-perms",
  "rchat-place",
  "rchat-pow",
@@ -7176,6 +7180,7 @@ dependencies = [
  "console_error_panic_hook",
  "rchat-content",
  "rchat-notify",
+ "rchat-p2p-proto",
  "rchat-perms",
  "rchat-place",
  "rchat-profanity",
