@@ -138,11 +138,56 @@ pub(super) enum Cost {
     All,
 }
 
-pub(super) struct Meter(Live<u32>);
+/// Units each token spent here, as far as this copy knows: what every copy had spent at the
+/// last flush plus what this copy spent since (`pending`, not yet counted with the others).
+pub(super) struct Meter(Live<u32>, HashMap<Id, (u32, u64)>, bool);
+
+/// Units one token spent on this copy since the last flush.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spend {
+    pub id: Id,
+    pub units: u32,
+    /// When the token stops being accepted, after which its count may go.
+    pub until: u64,
+}
 
 impl Meter {
     pub(super) fn new(max: usize) -> Self {
-        Self(Live::new(max))
+        Self(Live::new(max), HashMap::new(), false)
+    }
+
+    /// Keeps what this copy spends for `drain`, while copies share their counts.
+    pub(super) fn share(&mut self, on: bool) {
+        self.2 = on;
+        if !on {
+            self.1.clear();
+        }
+    }
+
+    /// What this copy spent since the last flush, to add to the shared counts. Until
+    /// `settle` or `restore`, it is spent nowhere else.
+    pub(super) fn drain(&mut self) -> Vec<Spend> {
+        self.1
+            .drain()
+            .map(|(id, (units, until))| Spend { id, units, until })
+            .collect()
+    }
+
+    /// The flush failed: what it took counts as unflushed again.
+    pub(super) fn restore(&mut self, spends: &[Spend]) {
+        for spend in spends {
+            let entry = self.1.entry(spend.id).or_insert((0, spend.until));
+            entry.0 = entry.0.saturating_add(spend.units);
+        }
+    }
+
+    /// Every copy together spent `total` of the token `id` as of the flush. What this copy
+    /// spent since stays on top.
+    pub(super) fn settle(&mut self, id: Id, total: u32) {
+        let since = self.1.get(&id).map_or(0, |p| p.0);
+        if let Some(used) = self.0.rows.get_mut(&id) {
+            *used = (*used).max(total.saturating_add(since));
+        }
     }
 
     pub(super) fn remaining(&mut self, id: &Id, budget: u32, now: u64) -> u32 {
@@ -168,11 +213,15 @@ impl Meter {
         }
         let after = before - cost;
         if cost != 0 {
+            let until = exp.checked_add(SKEW).ok_or(Error::Invalid)?;
             if let Some(used) = self.0.rows.get_mut(&id) {
                 *used = budget - after;
             } else {
-                let until = exp.checked_add(SKEW).ok_or(Error::Invalid)?;
                 self.0.insert(id, cost, until)?;
+            }
+            if self.2 {
+                let pending = self.1.entry(id).or_insert((0, until));
+                pending.0 = pending.0.saturating_add(cost);
             }
         }
         Ok(after)

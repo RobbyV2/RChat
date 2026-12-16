@@ -380,6 +380,9 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         held.hold(crate::automations::spawn(&state));
     }
     held.hold([crate::api::Settings::follow(&state)]);
+    if roles.api {
+        held.hold(crate::api::trust::meter::spawn(&state));
+    }
     if let Some(bus) = &state.bus {
         bus.spawn_workers(&state);
     }

@@ -93,6 +93,10 @@ impl SigninPaid {
     /// paid for the request, and once per request.
     pub async fn for_new_session(&self, state: &AppState, token: &str) -> Option<TrustGrant> {
         let Paid { payment, asker } = self.0.lock().ok()?.take()?;
+        let (key, until) = payment.spent_key();
+        if !super::meter::first_use(state, &key, until).await {
+            return None;
+        }
         let original = asker.request().ok()?;
         let stored = crate::db::secret_key(token);
         let now = state.clock.unix();

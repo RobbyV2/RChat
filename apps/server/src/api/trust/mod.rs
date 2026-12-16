@@ -5,6 +5,7 @@ pub mod classes;
 pub mod endpoints;
 pub mod gate;
 pub mod keys;
+pub mod meter;
 pub mod settings;
 mod state;
 #[cfg(test)]

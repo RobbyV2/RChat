@@ -294,10 +294,17 @@ pub(crate) async fn token(
     let issued = state
         .trust
         .run(&state, &[&body.challenge], |trust, now| {
-            trust.token(&request, solution, now)
+            let issued = trust.token(&request, solution, now)?;
+            Ok((issued, trust.spent_key(&body.challenge)))
         })
         .await?
         .map_err(refused)?;
+    let (issued, spent) = issued;
+    if let Some((r, until)) = spent
+        && !super::meter::first_use(&state, &r, until).await
+    {
+        return Err(refused(Error::Invalid));
+    }
     Ok(Json(answer(issued)))
 }
 
@@ -398,13 +405,20 @@ pub async fn redeem(
         nonces,
         username: None,
     };
-    state
+    let (solved, spent) = state
         .trust
         .run(state, &[challenge], |trust, now| {
-            trust.redeem(&request, solution, 0, now)
+            let solved = trust.redeem(&request, solution, 0, now)?;
+            Ok((solved, trust.spent_key(challenge)))
         })
         .await?
-        .map_err(refused)
+        .map_err(refused)?;
+    match spent {
+        Some((r, until)) if !super::meter::first_use(state, &r, until).await => {
+            Err(refused(Error::Invalid))
+        }
+        _ => Ok(solved),
+    }
 }
 
 #[cfg(test)]

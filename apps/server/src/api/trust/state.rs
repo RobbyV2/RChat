@@ -1,5 +1,6 @@
 //! This copy's trust service: the keys every copy shares, and what this copy counts in memory.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use rchat_pow::service::{Reload, Trust};
@@ -18,6 +19,9 @@ struct Inner {
 #[derive(Default)]
 pub struct TrustState {
     inner: Mutex<Inner>,
+    /// Copies share their token counts through Redis.
+    sharing: AtomicBool,
+    pub(super) link: super::meter::Link,
 }
 
 /// A key as the site admin sees it: never the key itself.
@@ -64,7 +68,9 @@ impl TrustState {
         match (loaded, &mut inner.trust) {
             (Some(Ok(keys)), Some(trust)) => trust.reload(keys),
             (Some(Ok(keys)), None) => {
-                inner.trust = Some(Trust::new(settings.core, keys).map_err(|_| try_again())?);
+                let mut trust = Trust::new(settings.core, keys).map_err(|_| try_again())?;
+                trust.share_meter(self.sharing.load(Ordering::Relaxed));
+                inner.trust = Some(trust);
             }
             (Some(Err(e)), _) => tracing::warn!("the trust keys could not be read: {e}"),
             (None, _) => {}
@@ -74,6 +80,18 @@ impl TrustState {
             tracing::warn!("the proof-of-work settings could not be applied");
         }
         Ok(act(trust, now))
+    }
+
+    /// Runs `act` on the service as it is, without reading keys or settings. Before the first
+    /// request made the service, it answers the default.
+    pub(super) fn with<T: Default>(&self, act: impl FnOnce(&mut Trust) -> T) -> T {
+        self.lock().trust.as_mut().map(act).unwrap_or_default()
+    }
+
+    /// Whether this copy shares its token counts with the others.
+    pub(super) fn share(&self, on: bool) {
+        self.sharing.store(on, Ordering::Relaxed);
+        self.with(|trust| trust.share_meter(on));
     }
 
     /// The keys this copy holds, as of the clock's time.

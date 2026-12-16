@@ -520,6 +520,104 @@ fn a_string_of_a_key_the_ring_lacks_is_told_apart_from_one_it_holds() {
     assert_eq!(t.keys().metadata(T).count(), 1);
 }
 
+/// Copies that flush to one shared count each second, as a Redis `INCRBY` would.
+fn flush(copies: &mut [Trust], shared: &mut std::collections::HashMap<Id, u32>) {
+    for copy in copies.iter_mut() {
+        let spent = copy.meter_drain();
+        for Spend {
+            id,
+            units,
+            until: _,
+        } in spent
+        {
+            let total = shared.entry(id).or_default();
+            *total += units;
+            let total = *total;
+            copy.meter_settle(id, total);
+        }
+    }
+}
+
+#[test]
+fn copies_that_share_their_counts_stay_within_one_flush_of_the_budget() {
+    let rows: Vec<(String, String)> = Keys::first(T)
+        .unwrap()
+        .storage_rows()
+        .map(|(name, value)| (name, value.to_string()))
+        .collect();
+    let keys = || Keys::from_rows(rows.iter().map(|(n, v)| (n.as_str(), v.as_str())), T).unwrap();
+    let mut copies: Vec<Trust> = (0..4)
+        .map(|_| {
+            let mut t = Trust::new(active(), keys()).unwrap();
+            t.share_meter(true);
+            t
+        })
+        .collect();
+    let req = guest(A);
+    let token = issue(&mut copies[0], &req, T).token;
+    let mut shared = std::collections::HashMap::new();
+    let mut served = 0u32;
+    let mut refused_after_flush = false;
+    for second in 0..10 {
+        let mut this_second = 0;
+        for copy in copies.iter_mut() {
+            if copy.gate(&req, Some(&token), Action::Read, 0, T).is_ok() {
+                served += 1;
+                this_second += 1;
+            }
+        }
+        flush(&mut copies, &mut shared);
+        if second > 0 && this_second == 0 {
+            refused_after_flush = true;
+        }
+    }
+    let budget = active().guest.budget;
+    assert!(served >= budget, "{served}");
+    assert!(
+        served <= budget + 4,
+        "at most one flush of every copy over: {served}"
+    );
+    assert!(refused_after_flush);
+    assert_eq!(shared.values().sum::<u32>(), served);
+}
+
+#[test]
+fn a_failed_flush_keeps_its_units_for_the_next_one_and_a_copy_alone_keeps_nothing() {
+    let mut t = service();
+    let req = guest(A);
+    let token = issue(&mut t, &req, T).token;
+    t.gate(&req, Some(&token), Action::Read, 0, T).unwrap();
+    assert!(t.meter_drain().is_empty(), "nothing kept while not sharing");
+    t.share_meter(true);
+    t.gate(&req, Some(&token), Action::Read, 0, T).unwrap();
+    t.gate(&req, Some(&token), Action::Read, 0, T).unwrap();
+    let spent = t.meter_drain();
+    assert_eq!(spent.iter().map(|s| s.units).collect::<Vec<_>>(), [2]);
+    t.meter_restore(&spent);
+    t.gate(&req, Some(&token), Action::Read, 0, T).unwrap();
+    let again = t.meter_drain();
+    assert_eq!(again.iter().map(|s| s.units).collect::<Vec<_>>(), [3]);
+    t.meter_settle(again[0].id, 9);
+    let status = t.status(&req, &token, T).unwrap().unwrap();
+    assert_eq!(
+        status.remaining, 1,
+        "the shared count wins when it is higher"
+    );
+}
+
+#[test]
+fn a_used_solution_names_its_shared_key() {
+    let mut t = service();
+    let req = guest(A);
+    let challenge = t
+        .challenge(&req, Ask::default(), Signals::default(), T)
+        .unwrap();
+    let (r, until) = t.spent_key(&challenge.challenge).expect("key");
+    assert_eq!(r.len(), 22);
+    assert_eq!(until, challenge.expires_at + SKEW);
+    assert_eq!(t.spent_key("c1.1.e30.AAAA"), None);
+}
+
 #[test]
 fn one_sign_in_token_buys_one_general_token_of_at_least_the_general_work() {
     let mut t = service();

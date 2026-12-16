@@ -205,6 +205,15 @@ impl Payment {
     pub fn renew(&self) -> bool {
         self.renew
     }
+
+    /// The paying token's single-use key and when it may be forgotten, for a set every copy
+    /// shares.
+    pub fn spent_key(&self) -> (String, u64) {
+        (
+            format!("t:{}", crate::hex(&self.id)),
+            self.status.expires_at.saturating_add(super::SKEW),
+        )
+    }
 }
 
 /// A successful trust payment gives no authority over a server or an account.

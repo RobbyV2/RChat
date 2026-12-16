@@ -20,12 +20,12 @@ pub use gate::{Action, Decision, Needs, Payment, Rate, Rates, Status};
 pub use keys::{Keys, Reload};
 pub use settings::{Settings, Signals, Terms, Who};
 pub use socket::{Advice, Socket};
-pub use tables::Bootstrap;
+pub use tables::{Bootstrap, Spend};
 use tables::{Cost, Limits, Meter, Spent};
 
 const SKEW: u64 = 30;
 const DAY: u64 = 86_400;
-type Id = [u8; 16];
+pub type Id = [u8; 16];
 
 fn random() -> Result<Id, Error> {
     let mut id = [0; 16];
@@ -352,6 +352,35 @@ impl Trust {
         }
         self.settings = settings;
         Ok(())
+    }
+
+    /// Whether this copy shares its token counts with other copies. Off, nothing is kept for
+    /// `meter_drain`.
+    pub fn share_meter(&mut self, on: bool) {
+        self.meter.share(on);
+    }
+
+    /// What this copy's tokens spent since the last flush, to add to the counts every copy
+    /// shares.
+    pub fn meter_drain(&mut self) -> Vec<Spend> {
+        self.meter.drain()
+    }
+
+    /// A flush that failed: its units count as unflushed again.
+    pub fn meter_restore(&mut self, spends: &[Spend]) {
+        self.meter.restore(spends);
+    }
+
+    /// The shared count of the token `id` after a flush.
+    pub fn meter_settle(&mut self, id: Id, total: u32) {
+        self.meter.settle(id, total);
+    }
+
+    /// The single-use key of a challenge this ring sealed, with when it may be forgotten: for
+    /// a set of used solutions that every copy shares. Read only after the solution passed.
+    pub fn spent_key(&self, challenge: &str) -> Option<(String, u64)> {
+        let (_, puzzle) = self.keys.open::<Puzzle>("c1", challenge)?;
+        Some((puzzle.r, puzzle.exp.checked_add(SKEW)?))
     }
 
     pub fn reload(&mut self, keys: Keys) {
