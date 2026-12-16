@@ -162,10 +162,16 @@ pub async fn handler(
         0 => ws,
         kib => ws.max_write_buffer_size(kib * 1024),
     };
+    let pow = crate::api::trust::settings::PowSettings::cached(&state.db, &state.limits).await;
+    let upgrade = super::trust::Upgrade {
+        group: addr,
+        exempt: crate::api::trust::gate::exempt_network(&pow, &key, &extensions, &headers),
+        headers,
+    };
     ws.on_upgrade(move |socket| async move {
         match query.widget {
             Some(id) => super::widget_socket::run(state, id, socket, slot).await,
-            None => run(state, socket, slot).await,
+            None => run(state, socket, slot, upgrade).await,
         }
     })
 }
@@ -285,7 +291,12 @@ async fn handle_voice(
     }
 }
 
-async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
+async fn run(
+    state: AppState,
+    mut socket: WebSocket,
+    mut slot: AddrSlot,
+    upgrade: super::trust::Upgrade,
+) {
     let mut drain = super::drain::Drain::subscribe(&state.hub);
     let conn = state.hub.next_conn();
     let auth = tokio::select! {
@@ -295,7 +306,7 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
         }
         auth = tokio::time::timeout(state.hub.auth_wait(), first_frame(&mut socket)) => auth,
     };
-    let (token, caps) = match auth {
+    let super::protocol::First { token, caps, trust } = match auth {
         Ok(Some(first)) => first,
         Ok(None) => return,
         Err(_) => {
@@ -341,6 +352,28 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
             return;
         }
     };
+    let session = token.as_deref().filter(|_| username.is_some());
+    let mut paying =
+        match super::trust::Paying::open(&state, &upgrade, session, trust.as_deref()).await {
+            Ok(paying) => paying,
+            Err(()) => {
+                debug!("closed a realtime connection without an accepted trust token");
+                let refused = WsEvent::Error {
+                    message: super::trust::CLOSE_TRUST.1.to_string(),
+                    reason: crate::api::ApiError::trust_required("general", None)
+                        .reason()
+                        .cloned(),
+                    request: None,
+                };
+                if let Ok(text) = serde_json::to_string(&refused) {
+                    let _ = socket.send(Frame::Text(text.into())).await;
+                }
+                let _ = socket.send(close_frame(super::trust::CLOSE_TRUST)).await;
+                return;
+            }
+        };
+    let every = state.trust.rent_every();
+    let mut rent = tokio::time::interval_at(Instant::now() + every, every);
     let mut mode = None;
     if let (Some(user), Some(token)) = (&username, &token) {
         if !state.hub.connect_ok(user) {
@@ -471,6 +504,20 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                 }
             }
             _ = tokio::time::sleep(until_expiry.unwrap_or_default()), if until_expiry.is_some() => continue,
+            _ = rent.tick() => match paying.tick(&state).await {
+                super::trust::Next::Nothing => {}
+                super::trust::Next::Low => {
+                    if matches!(out.text(Utf8Bytes::from_static(r#"{"type":"trust_low"}"#)), Sent::Closed) {
+                        break;
+                    }
+                }
+                super::trust::Next::Reconnect { after_ms } => {
+                    let notice = serde_json::json!({"type": "reconnect", "after_ms": after_ms});
+                    let _ = out.text(notice.to_string().into());
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), out.tx.send(close_frame(super::trust::CLOSE_TRUST))).await;
+                    break;
+                }
+            },
             got = inbox.rx.recv() => {
                 let Some(fanned) = got else {
                     break;
@@ -559,12 +606,15 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                 }
                 match msg {
                     Some(Ok(Frame::Text(text))) => match serde_json::from_str::<ClientMsg>(&text) {
+                        Ok(ClientMsg::Viewing { server: _ }) if !paying.viewing(&state) => {}
                         Ok(ClientMsg::Viewing { server }) => {
                             let seen = look(&state, conn, &mut access, server).await;
                             if let Some(ev) = seen.and_then(|s| presence_snapshot(&state.hub, &access, &s)) && !sent(&mut access, out.event(&ev)) {
                                 break;
                             }
                         }
+                        Ok(ClientMsg::Subscribe { servers, grants: _ })
+                            if access.user.is_none() && !paying.subscribe(&state, servers.len()).await => {}
                         Ok(ClientMsg::Subscribe { servers, grants }) => {
                             access.sub.want(servers, grants);
                             if !try_subscribe(&state, conn, &mut access, &out).await {
@@ -636,7 +686,10 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                                 crate::e2ee::calls::call(&state, (&user, &token), &mut access.e2ee_pace.1, (scope, payload)).await;
                             }
                         }
-                        Ok(ClientMsg::Auth { token: _, caps: _ }) | Err(_) => {}
+                        Ok(ClientMsg::Trust { trust }) => {
+                            paying.renew(&state, &trust).await;
+                        }
+                        Ok(ClientMsg::Auth { token: _, caps: _, trust: _ }) | Err(_) => {}
                         Ok(other) => {
                             let now = Instant::now();
                             let ready = match (access.voice_name(), &other) {

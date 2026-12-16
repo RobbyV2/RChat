@@ -154,6 +154,16 @@ fn exempt(
     caller: Option<&ResolvedCaller>,
     now: i64,
 ) -> bool {
+    exempt_network(settings, key, extensions, headers) || exempt_account(settings, caller, now)
+}
+
+/// Whether the caller's network or this computer needs no token.
+pub(crate) fn exempt_network(
+    settings: &PowSettings,
+    key: &ClientIp,
+    extensions: &Extensions,
+    headers: &HeaderMap,
+) -> bool {
     let local = settings.exempt_loopback
         && ClientIp::peer(extensions).is_some_and(|peer| peer.is_loopback())
         && !ClientIp::forwarded(headers);
@@ -163,12 +173,20 @@ fn exempt(
             .iter()
             .any(|range| range.contains(ip))
     });
-    let account = caller.is_some_and(|caller| {
+    local || listed
+}
+
+/// Whether the caller's account needs no token: old enough, or from single sign-on.
+pub(crate) fn exempt_account(
+    settings: &PowSettings,
+    caller: Option<&ResolvedCaller>,
+    now: i64,
+) -> bool {
+    caller.is_some_and(|caller| {
         let days = i64::from(settings.exempt_account_days);
         let old = days > 0 && now - caller.user.created_at >= days * 86_400;
         old || (settings.exempt_sso && caller.sso)
-    });
-    local || listed || account
+    })
 }
 
 /// The body of a sign-in class request and the username it names.

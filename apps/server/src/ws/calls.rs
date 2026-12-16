@@ -451,7 +451,12 @@ pub(super) async fn voice_msg(
             dm_id,
             payload,
         } => relay_signal(state, user, to, channel_id, dm_id, payload, None).await,
-        ClientMsg::Auth { token: _, caps: _ }
+        ClientMsg::Auth {
+            token: _,
+            caps: _,
+            trust: _,
+        }
+        | ClientMsg::Trust { trust: _ }
         | ClientMsg::Viewing { server: _ }
         | ClientMsg::Subscribe {
             servers: _,

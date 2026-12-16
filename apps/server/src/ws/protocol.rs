@@ -136,6 +136,13 @@ pub(super) enum ClientMsg {
         /// What the app supports: `e2ee1` for end-to-end encryption.
         #[serde(default)]
         caps: Vec<String>,
+        /// A general trust token, while the instance asks for them.
+        #[serde(default)]
+        trust: Option<String>,
+    },
+    /// A new general trust token for the socket, after `trust_low` or before the old one ends.
+    Trust {
+        trust: String,
     },
     Viewing {
         server: Option<String>,
@@ -322,14 +329,29 @@ impl Caps {
 /// The cap of apps that take part in end-to-end encryption.
 pub const E2EE_CAP: &str = "e2ee1";
 
-pub(super) async fn first_frame(socket: &mut WebSocket) -> Option<(Option<String>, Caps)> {
+/// The first frame's session token, what the app supports and its trust token.
+pub(super) struct First {
+    pub token: Option<String>,
+    pub caps: Caps,
+    pub trust: Option<String>,
+}
+
+pub(super) async fn first_frame(socket: &mut WebSocket) -> Option<First> {
     loop {
         match socket.recv().await {
             Some(Ok(Frame::Text(text))) => {
-                return match serde_json::from_str::<ClientMsg>(&text) {
-                    Ok(ClientMsg::Auth { token, caps }) => Some((token, Caps::of(&caps))),
-                    Ok(_) | Err(_) => Some((None, Caps::default())),
-                };
+                return Some(match serde_json::from_str::<ClientMsg>(&text) {
+                    Ok(ClientMsg::Auth { token, caps, trust }) => First {
+                        token,
+                        caps: Caps::of(&caps),
+                        trust,
+                    },
+                    Ok(_) | Err(_) => First {
+                        token: None,
+                        caps: Caps::default(),
+                        trust: None,
+                    },
+                });
             }
             Some(Ok(Frame::Close(_))) | Some(Err(_)) | None => return None,
             Some(Ok(_)) => {}

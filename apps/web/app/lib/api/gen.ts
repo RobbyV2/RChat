@@ -645,7 +645,11 @@ export interface Choice {
 export type ClientMsg = {
   caps?: string[]
   token: string | null
+  trust: string | null
   type: 'auth'
+} | {
+  trust: string
+  type: 'trust'
 } | {
   server: string | null
   type: 'viewing'
@@ -5834,7 +5838,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ChannelPermSet: ref((): Schema<ChannelPermSet> => obj({ allow: opt(nullable(mask)), can_read_history: opt(nullable(bool)), can_send: opt(nullable(bool)), can_view: opt(nullable(bool)), deny: opt(nullable(mask)), mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<ChannelPermSet>),
   Choice: ref((): Schema<Choice> => obj({ id: str(), label: str() }) as Schema<Choice>),
   ClientMsg: ref((): Schema<ClientMsg> => tagged('type', {
-    auth: obj({ caps: opt(arr(str())), token: orNull(str()), type: choice('auth') }),
+    auth: obj({ caps: opt(arr(str())), token: orNull(str()), trust: orNull(str()), type: choice('auth') }),
+    trust: obj({ trust: str(), type: choice('trust') }),
     viewing: obj({ server: orNull(str()), type: choice('viewing') }),
     subscribe: obj({ grants: opt(record(str())), servers: arr(str()), type: choice('subscribe') }),
     voice_join: obj({ channel_id: int(), deafened: opt(bool), muted: opt(bool), type: choice('voice_join') }),

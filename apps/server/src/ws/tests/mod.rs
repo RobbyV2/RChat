@@ -22,6 +22,7 @@ mod p2p;
 mod presence;
 mod repost;
 mod rewrite;
+mod trust;
 mod typing;
 mod widget;
 mod wire;

@@ -52297,10 +52297,36 @@
                   "null"
                 ]
               },
+              "trust": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A general trust token, while the instance asks for them."
+              },
               "type": {
                 "type": "string",
                 "enum": [
                   "auth"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A new general trust token for the socket, after `trust_low` or before the old one ends.",
+            "required": [
+              "trust",
+              "type"
+            ],
+            "properties": {
+              "trust": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "trust"
                 ]
               }
             }

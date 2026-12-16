@@ -60,6 +60,16 @@ impl Asker {
         }
     }
 
+    /// The caller of a socket, whose upgrade request is gone by the time it signs in: the
+    /// address group the upgrade came from and the headers it sent.
+    pub fn of_socket(group: IpAddr, headers: &HeaderMap, caller: Option<&ResolvedCaller>) -> Asker {
+        Asker {
+            group,
+            wide: budget::wide(group),
+            ..Asker::of(headers, caller)
+        }
+    }
+
     pub fn group(&self) -> IpAddr {
         self.group
     }

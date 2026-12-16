@@ -143,7 +143,12 @@ pub(super) async fn guest_voice(
         }
         | ClientMsg::CallDecline { dm_id: _ }
         | ClientMsg::CallLeave { dm_id: _ } => Err(Refused::account(ACCOUNT_FOR_VOICE)),
-        ClientMsg::Auth { token: _, caps: _ }
+        ClientMsg::Auth {
+            token: _,
+            caps: _,
+            trust: _,
+        }
+        | ClientMsg::Trust { trust: _ }
         | ClientMsg::Viewing { server: _ }
         | ClientMsg::Subscribe {
             servers: _,

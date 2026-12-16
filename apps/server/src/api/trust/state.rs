@@ -23,6 +23,8 @@ pub struct TrustState {
     sharing: AtomicBool,
     pub(super) link: super::meter::Link,
     pub(super) score: super::score::Score,
+    /// How often sockets settle their rent. Tests make it short.
+    rent_every: Mutex<Option<std::time::Duration>>,
 }
 
 /// A key as the site admin sees it: never the key itself.
@@ -87,6 +89,22 @@ impl TrustState {
     /// request made the service, it answers the default.
     pub(super) fn with<T: Default>(&self, act: impl FnOnce(&mut Trust) -> T) -> T {
         self.lock().trust.as_mut().map(act).unwrap_or_default()
+    }
+
+    /// How often sockets settle their rent: every minute.
+    pub fn rent_every(&self) -> std::time::Duration {
+        self.rent_every
+            .lock()
+            .ok()
+            .and_then(|every| *every)
+            .unwrap_or(std::time::Duration::from_secs(60))
+    }
+
+    #[cfg(test)]
+    pub fn set_rent_every(&self, every: std::time::Duration) {
+        if let Ok(mut held) = self.rent_every.lock() {
+            *held = Some(every);
+        }
     }
 
     /// Whether this copy shares its token counts with the others.
