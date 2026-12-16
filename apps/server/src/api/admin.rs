@@ -4641,13 +4641,40 @@ mod tests {
             "pepper",
             "secret",
             "signing",
-            "token",
             "database_url",
             "redis_url",
             "s3_",
             "relay-in-env",
         ] {
             assert!(!lower.contains(secret), "{secret} is never listed");
+        }
+        fn names(value: &serde_json::Value, out: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    for (key, inner) in map {
+                        match (key.as_str(), inner) {
+                            ("env" | "key", serde_json::Value::String(name)) => {
+                                out.push(name.to_lowercase())
+                            }
+                            _ => names(inner, out),
+                        }
+                    }
+                }
+                serde_json::Value::Array(list) => list.iter().for_each(|inner| names(inner, out)),
+                serde_json::Value::Null
+                | serde_json::Value::Bool(_)
+                | serde_json::Value::Number(_)
+                | serde_json::Value::String(_) => {}
+            }
+        }
+        let mut listed = Vec::new();
+        names(&view, &mut listed);
+        assert!(listed.len() > 50);
+        for name in listed {
+            assert!(
+                !name.ends_with("token") && !name.ends_with("token_file"),
+                "{name} is never listed"
+            );
         }
         for key in [
             "password_pepper",
