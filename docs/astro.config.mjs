@@ -6,12 +6,14 @@ import { satteri } from '@astrojs/markdown-satteri'
 import starlight from '@astrojs/starlight'
 import { defineConfig, passthroughImageService } from 'astro/config'
 import starlightOpenAPI, { openAPISidebarGroups } from 'starlight-openapi'
+import { islandUrls } from './scripts/island.ts'
 
 // The same docs also ship inside apps and in images that can be served on any domain.
 const site = process.env.PUBLIC_URL || undefined
 
 // The interactive controls run entirely in the browser, including the React client
-// components shared with Next. Compile that entry for the browser before Astro links it.
+// components shared with Next. Compile that entry for the browser before Astro links it, with
+// the files its modules name by `new URL` pointed from the island.
 const island = fileURLToPath(new URL('./src/live/island.tsx', import.meta.url))
   .split(sep)
   .join('/')
@@ -23,6 +25,7 @@ const liveBrowser = {
     if (id !== island) return
     const result = await build({
       entrypoints: [island],
+      plugins: [islandUrls(island)],
       target: 'browser',
       format: 'esm',
       external: ['react', 'react-dom/client', 'react/jsx-runtime', 'zustand'],
