@@ -81,11 +81,11 @@ export function ChannelHeading({
           <Icon size={18} className="shrink-0 text-on-surface-variant" />
         )}
         {channel ? (
-          <Covered what="channel" look="truncate">
+          <Covered what="channel" look="vt-title truncate">
             <Masked text={channel.name} own={own} />
           </Covered>
         ) : (
-          <span className="truncate">{fallback}</span>
+          <span className="vt-title truncate">{fallback}</span>
         )}
         {channel?.announcement && (
           <FollowChannelButton channel={String(channel.id)} name={channel.name} />

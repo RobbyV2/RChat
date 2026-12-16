@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { ManualTime } from '../clock'
 import {
   createStyle,
+  EARLY_STYLE,
   initialStyle,
   STYLE_INSTANCE_KEY,
   STYLE_KEY,
@@ -97,4 +98,51 @@ test('Turn it off persists just the device preference, and imports only use know
   data.set(STYLE_OPTIONS_KEY, '{')
   watches.get(STYLE_OPTIONS_KEY)?.()
   expect(root.vtDither).toBe('on')
+})
+
+test('the script that runs before the first paint decides as the controller does', () => {
+  const dates = [new Date(2026, 3, 1, 12), new Date(2026, 3, 2, 0), new Date(2026, 11, 25)]
+  const styles = [null, 'vintage', 'standard', 'other']
+  const options = [
+    null,
+    '',
+    'not json',
+    '[]',
+    '{"v":2,"aprilFools":false}',
+    '{"v":1}',
+    '{"v":1,"aprilFools":false}',
+    '{"v":1,"dither":false,"cursors":false,"pixelEverywhere":true}',
+    `{"v":1,"pad":"${'x'.repeat(1100)}","dither":false}`,
+  ]
+  const run = new Function('localStorage', 'document', 'Date', EARLY_STYLE)
+  let cases = 0
+  for (const now of dates)
+    for (const style of styles)
+      for (const opts of options)
+        for (const instance of [null, 'on', 'off']) {
+          const data = new Map<string, string>()
+          if (style !== null) data.set(STYLE_KEY, style)
+          if (opts !== null) data.set(STYLE_OPTIONS_KEY, opts)
+          if (instance !== null) data.set(STYLE_INSTANCE_KEY, instance)
+          const expected: DOMStringMap = {}
+          initialStyle(expected, { read: key => data.get(key) ?? null, write: () => true }, now)
+          const dataset: DOMStringMap = {}
+          const Fixed = function () {
+            return now
+          }
+          run(
+            { getItem: (key: string) => data.get(key) ?? null },
+            { documentElement: { dataset } },
+            Fixed
+          )
+          expect([now.getTime(), style, opts, instance, dataset]).toEqual([
+            now.getTime(),
+            style,
+            opts,
+            instance,
+            expected,
+          ])
+          cases++
+        }
+  expect(cases).toBe(324)
 })

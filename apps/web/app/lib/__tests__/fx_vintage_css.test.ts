@@ -12,7 +12,7 @@ import {
   faceOverrides,
   fontFaceCss,
 } from '../fx/vintage_tokens'
-import frozen from './fixtures/fx_color_tokens.json'
+import { themeColorTokens } from './helpers/theme_tokens'
 import metrics from './fixtures/fx_font_metrics.json'
 
 const app = fileURLToPath(new URL('../..', import.meta.url))
@@ -135,9 +135,10 @@ describe('tokens', () => {
     expect(colors(light)).toEqual(Object.keys(VINTAGE_LIGHT).sort())
   })
 
-  test('every color token of the frozen app list is re-mapped in both', () => {
-    expect(frozen.tokens).toHaveLength(45)
-    for (const name of frozen.tokens) {
+  test('every color token of the app is re-mapped in both', () => {
+    const tokens = themeColorTokens()
+    expect(tokens.length).toBeGreaterThan(44)
+    for (const name of tokens) {
       expect([name, block(ROOT)[name] !== undefined]).toEqual([name, true])
       expect([name, block(LIGHT)[name] !== undefined]).toEqual([name, true])
     }

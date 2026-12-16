@@ -504,7 +504,7 @@ function Panel({
         data-sheet={sheet ? '' : undefined}
         aria-modal={role === 'dialog' && backdrop !== 'none' ? 'true' : undefined}
         style={sheet ? style : { ...floating.style, ...style }}
-        className={`${look} flex flex-col ${SURFACE[surface]} shadow-elevation-3 outline-none ${
+        className={`vt-menu ${look} flex flex-col ${SURFACE[surface]} shadow-elevation-3 outline-none ${
           scroll ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden'
         }${selectable ? '' : ' select-none'}`}
       >
@@ -937,9 +937,9 @@ export function PanelHeader<const L extends string>({
   onClose: () => void
 }) {
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-outline-variant px-4">
+    <header className="vt-title-bar flex h-14 shrink-0 items-center gap-2 border-b border-outline-variant px-4">
       <Icon size={18} className="shrink-0 text-on-surface-variant" />
-      <span className="min-w-0 truncate font-medium">{title}</span>
+      <span className="vt-title min-w-0 truncate font-medium">{title}</span>
       {actor}
       <div className="ml-auto flex items-center gap-1">
         {actions}
@@ -1008,7 +1008,7 @@ export function Dialog({
         ref={plays('dialog', panelRef)}
         aria-label={title}
         tabIndex={-1}
-        className={fit.panel}
+        className={`vt-window ${fit.panel}`}
         style={fit.style}
       >
         {children}
@@ -1020,13 +1020,13 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={fit.panel}
+        className={`vt-window ${fit.panel}`}
         style={fit.style}
       >
-        <div className={fit.header}>
+        <div className={`vt-title-bar ${fit.header}`}>
           <h2
             id={titleId}
-            className="line-clamp-2 min-w-0 flex-1 text-lg font-medium wrap-anywhere text-on-surface"
+            className="vt-title line-clamp-2 min-w-0 flex-1 text-lg font-medium wrap-anywhere text-on-surface"
           >
             {title}
           </h2>

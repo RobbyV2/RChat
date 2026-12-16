@@ -32,6 +32,18 @@ describe('cursor faults', () => {
     ])
   })
 
+  test('a drawn cursor counts as the keyword it falls back to', () => {
+    const drawn = 'url("data:image/svg+xml,%3Csvg%3E%3C/svg%3E") 6 0, pointer'
+    const arrow = 'url("data:image/svg+xml,%3Csvg%3E%3C/svg%3E") 1 1, default'
+    expect(cursorFaults([node({ cursor: drawn })])).toEqual([])
+    expect(cursorFaults([node({ cursor: arrow })])).toEqual([
+      { label: 'button "Send"', cursor: arrow, want: 'pointer' },
+    ])
+    expect(cursorFaults([node({ disabled: true, cursor: drawn })])).toEqual([
+      { label: 'button "Send"', cursor: drawn, want: 'default or not-allowed' },
+    ])
+  })
+
   test('text fields and drag handles keep their own cursor', () => {
     expect(cursorFaults([node({ typing: true, cursor: 'text' })])).toEqual([])
     expect(cursorFaults([node({ drag: true, cursor: 'grab' })])).toEqual([])

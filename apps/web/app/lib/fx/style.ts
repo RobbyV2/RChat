@@ -61,6 +61,9 @@ export function initialStyle(root: DOMStringMap, store: DeviceStore, now: Date) 
   paint(root, festive ? 'vintage' : style, options)
 }
 
+// The same decision before the first paint, as the page's inline script: it has no modules.
+export const EARLY_STYLE = `try{var e=document.documentElement.dataset,o={};try{var r=localStorage.getItem('${STYLE_OPTIONS_KEY}');o=r&&r.length<1024?JSON.parse(r):{};if(!o||typeof o!=='object'||o.v!==1)o={}}catch(x){o={}}var s=localStorage.getItem('${STYLE_KEY}')==='vintage',n=new Date(),a=!s&&o.aprilFools!==false&&n.getMonth()===3&&n.getDate()===1&&localStorage.getItem('${STYLE_INSTANCE_KEY}')==='on';e.style=s||a?'vintage':'standard';e.vtDither=o.dither===false?'off':'on';e.vtCursors=o.cursors===false?'off':'on';e.vtPixel=o.pixelEverywhere===true?'on':'off'}catch(x){}`
+
 // Only preferences cross tabs. A temporary override is owned by this tab alone, never
 // written to storage, never exported and never restored over another tab's choice.
 export function createStyle(

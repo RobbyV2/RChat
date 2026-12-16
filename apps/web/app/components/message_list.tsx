@@ -199,7 +199,7 @@ export function MessageList({
           onScroll={onScroll}
           pad="md"
           inset="ends"
-          look={loading ? 'invisible overflow-y-auto' : 'overflow-y-auto'}
+          look={loading ? 'vt-doc invisible overflow-y-auto' : 'vt-doc overflow-y-auto'}
           place="flex-1"
           data-message-scroll=""
         >

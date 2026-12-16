@@ -72,7 +72,7 @@ export function UnreadDivider() {
           as="span"
           pad="xs"
           inset="chip"
-          look="rounded-sm bg-danger text-3xs leading-none font-bold tracking-wider text-on-danger uppercase select-none"
+          look="vt-new rounded-sm bg-danger text-3xs leading-none font-bold tracking-wider text-on-danger uppercase select-none"
           place="shrink-0"
         >
           New

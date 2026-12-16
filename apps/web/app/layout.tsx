@@ -11,6 +11,7 @@ import MobileBridge from './components/mobile_bridge'
 import { DisplayHost } from './components/display_host'
 import { ActionToasts } from './components/action_toasts'
 import { EARLY_ZOOM } from './lib/display'
+import { EARLY_STYLE } from './lib/fx/style'
 
 export const metadata: Metadata = {
   title: 'RChat',
@@ -40,7 +41,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           dangerouslySetInnerHTML={{
             __html:
               "try{var d=window.__RCHAT_DESKTOP__;if(d&&d.os)document.documentElement.dataset.chrome=d.os}catch(e){}try{var t=localStorage.getItem('rchat_theme')||'dark';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=\"theme-color\"]');if(m)m.setAttribute('content',t==='light'?'#fef7ff':'#141218')}catch(e){}" +
-              EARLY_ZOOM,
+              EARLY_ZOOM +
+              EARLY_STYLE,
           }}
         />
         <TitleBar />

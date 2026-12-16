@@ -233,8 +233,8 @@ const OFF =
 const LABELLED = `${FOCUS} ${OFF} app-target`
 
 const BUTTON_TONE: Record<ButtonVariant, string> = {
-  filled: 'bg-primary text-on-primary hover-idle:state-layer',
-  tonal: 'bg-secondary-container text-on-secondary-container hover-idle:state-layer',
+  filled: 'vt-button bg-primary text-on-primary hover-idle:state-layer',
+  tonal: 'vt-button bg-secondary-container text-on-secondary-container hover-idle:state-layer',
   text: `text-primary ${HOVER}`,
   danger: `text-error ${HOVER}`,
   'filled-danger': 'bg-error text-on-error hover-idle:state-layer',
@@ -251,7 +251,7 @@ const BUTTON_SIZE: Record<ButtonSize, string> = {
 // A text field, a select or a text area: its shape, 44 px high on a coarse pointer, and its edge,
 // in the error color while what it holds is wrong.
 export const fieldShapeLook =
-  'app-field min-w-0 flex-1 rounded-xl px-3 py-2 text-base outline-none md:text-sm'
+  'app-field vt-field min-w-0 flex-1 rounded-xl px-3 py-2 text-base outline-none md:text-sm'
 export const fieldEdge = (wrong: boolean) =>
   wrong ? 'edge-error' : 'edge-outline focus:edge-primary'
 export const fieldLook = `${fieldShapeLook} ${fieldEdge(false)}`
@@ -365,13 +365,13 @@ export const buttonLook = (variant: ButtonVariant, size: ButtonSize) =>
 export const BUTTON_ICON: Record<ButtonSize, number> = { sm: 16, md: 18 }
 
 const ICON_TONE: Record<IconButtonTone, string> = {
-  plain: `text-on-surface-variant ${HOVER} hover-idle:text-on-surface`,
+  plain: `vt-tool text-on-surface-variant ${HOVER} hover-idle:text-on-surface`,
   inherit: HOVER,
   primary: `text-primary ${HOVER}`,
   danger: `text-on-surface-variant ${HOVER} hover-idle:text-error`,
   error: `text-error ${HOVER}`,
   tonal:
-    'bg-surface-container-high text-on-surface-variant hover-idle:bg-surface-container-highest hover-idle:text-on-surface',
+    'vt-icon-button bg-surface-container-high text-on-surface-variant hover-idle:bg-surface-container-highest hover-idle:text-on-surface',
   raised:
     'bg-surface-container-highest text-on-surface shadow-elevation-2 hover-idle:bg-surface-bright',
   // On a server's banner: a chip of the color the header sets in `--gear-chip`.
@@ -430,8 +430,8 @@ const ROW_TONE: Record<RowTone, string> = {
 const ROW_VARIANT: Record<RowVariant, string> = {
   plain: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER}`,
   card: 'min-h-11 gap-3 rounded-xl bg-surface-container px-3 py-2 text-sm hover-idle:bg-surface-container-highest',
-  menu: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER} expanded:bg-on-surface/8`,
-  'menu-touch': 'min-h-13 gap-3 px-4 py-3 text-base active:bg-on-surface/8',
+  menu: `vt-menu-item gap-3 rounded-lg px-3 py-2 text-sm ${HOVER} expanded:bg-on-surface/8`,
+  'menu-touch': 'vt-menu-item min-h-13 gap-3 px-4 py-3 text-base active:bg-on-surface/8',
 }
 
 // A row of a list or menu: leading icon, label, trailing slot. A `card` row sits on its own
@@ -575,10 +575,17 @@ const TILE_TONE: Record<TileTone, string> = {
   'p2p-folder-open': 'folder-icon-p2p',
 }
 
+// The tiles that stand for the open place.
+const TILE_ON: Partial<Record<TileTone, true>> = {
+  active: true,
+  'p2p-active': true,
+  'p2p-server-active': true,
+}
+
 // A tile of the rail: a 48 px rounded square holding a glyph, an avatar or an icon, with its
 // badges on its corners.
 export const tileLook = (tone: TileTone) =>
-  `app-target relative size-12 shrink-0 items-center justify-center rounded-2xl text-lg font-semibold ${TILE_TONE[tone]} ${FOCUS}`
+  `app-target vt-tile${TILE_ON[tone] ? ' vt-on' : ''} relative size-12 shrink-0 items-center justify-center rounded-2xl text-lg font-semibold ${TILE_TONE[tone]} ${FOCUS}`
 
 // A small toggle of the rail that folds a group of tiles: a chip (`chip`) or whatever it holds
 // (an avatar).

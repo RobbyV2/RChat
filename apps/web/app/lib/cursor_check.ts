@@ -21,15 +21,16 @@ export interface CursorFault {
   want: string
 }
 
+// The keyword a cursor ends in: a drawn cursor (`url(...) 6 0, pointer`) counts as the one it
+// falls back to.
+const keyword = (cursor: string) => cursor.slice(cursor.lastIndexOf(',') + 1).trim()
+
 export function cursorFaults(nodes: CursorNode[]): CursorFault[] {
   return nodes.flatMap(n => {
     if (n.typing || n.drag) return []
+    const hand = keyword(n.cursor) === 'pointer'
     if (n.disabled)
-      return n.cursor === 'pointer'
-        ? [{ label: n.label, cursor: n.cursor, want: 'default or not-allowed' }]
-        : []
-    return n.clickable && n.cursor !== 'pointer'
-      ? [{ label: n.label, cursor: n.cursor, want: 'pointer' }]
-      : []
+      return hand ? [{ label: n.label, cursor: n.cursor, want: 'default or not-allowed' }] : []
+    return n.clickable && !hand ? [{ label: n.label, cursor: n.cursor, want: 'pointer' }] : []
   })
 }

@@ -550,7 +550,7 @@ export function ServerRail() {
   return (
     <nav
       data-server-rail
-      className="flex h-full w-18 shrink-0 flex-col bg-surface-container-lowest"
+      className="vt-desktop flex h-full w-18 shrink-0 flex-col bg-surface-container-lowest"
     >
       <Surface
         data-rail="instance"

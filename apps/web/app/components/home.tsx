@@ -1652,7 +1652,7 @@ export function HomePage({ onMenu }: { onMenu: () => void }) {
   const signedIn = useStore(s => s.me !== null)
   const menuPings = useStore(allPings)
   return (
-    <main data-home className="relative flex h-full min-w-0 flex-1 flex-col bg-surface">
+    <main data-home className="vt-desktop relative flex h-full min-w-0 flex-1 flex-col bg-surface">
       <Inset
         as="header"
         row

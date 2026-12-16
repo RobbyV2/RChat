@@ -33,7 +33,7 @@ export function PaneHeader({
       inset="sides"
       gap="md"
       border="bottom"
-      look="@container h-14"
+      look="vt-title-bar @container h-14"
       place="shrink-0"
     >
       <IconButton

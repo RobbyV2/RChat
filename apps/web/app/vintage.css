@@ -33,6 +33,8 @@
 
 /* Dark: the late-90s homepage at night. */
 :root[data-style='vintage'] {
+  /* The page's text color as the root has it, for faces inside a title bar. */
+  --vt-ink: var(--color-on-surface);
   --color-primary: #00ffff;
   --color-on-primary: #000000;
   --color-primary-container: #000080;
@@ -78,6 +80,21 @@
   --color-mute-fg: #ff6060;
   --color-code-blue: #80c0ff;
   --color-code-orange: #ffb060;
+  --color-on-scrim: #ffffff;
+  --color-mention: #2a2a00;
+  --color-mention-hover: #3a3a00;
+  --color-mention-bar: #ffff00;
+  --color-tag-1: #000080;
+  --color-tag-2: #006060;
+  --color-tag-3: #800000;
+  --color-tag-4: #800080;
+  --color-tag-5: #004080;
+  --color-tag-6: #804000;
+  --color-on-tag: #ffffff;
+  --color-avatar: #606080;
+  --color-on-avatar: #ffffff;
+  --color-window-close: #d00000;
+  --color-on-window-close: #ffffff;
   --vt-face: #24244a;
   --vt-light: #7070a8;
   --vt-hi: #3a3a6a;
@@ -160,6 +177,21 @@
   --color-mute-fg: #b00000;
   --color-code-blue: #0000c0;
   --color-code-orange: #804000;
+  --color-on-scrim: #ffffff;
+  --color-mention: #ffffc0;
+  --color-mention-hover: #ffff80;
+  --color-mention-bar: #806000;
+  --color-tag-1: #000080;
+  --color-tag-2: #006060;
+  --color-tag-3: #800000;
+  --color-tag-4: #800080;
+  --color-tag-5: #004080;
+  --color-tag-6: #804000;
+  --color-on-tag: #ffffff;
+  --color-avatar: #606060;
+  --color-on-avatar: #ffffff;
+  --color-window-close: #b00000;
+  --color-on-window-close: #ffffff;
   --vt-face: #c0c0c0;
   --vt-light: #ffffff;
   --vt-hi: #dfdfdf;
@@ -182,16 +214,20 @@
 }
 
 /* Filled and tonal buttons: the 88x31 button look at their own size. */
+/* Buttons with a face of their own, and the plain tools of the chrome (title bars, the
+   composer, windows, the desktop). A tool that floats over a message keeps no face. */
 :root[data-style='vintage'] .vt-button,
-:root[data-style='vintage'] .vt-icon-button {
+:root[data-style='vintage'] .vt-icon-button,
+:root[data-style='vintage'] :is(.vt-title-bar, .vt-field, .vt-window, .vt-desktop) .vt-tool {
   background: var(--vt-face);
-  color: var(--color-on-surface);
+  color: var(--vt-ink);
   border-radius: 0;
   box-shadow: var(--vt-bevel-raised);
 }
 
 :root[data-style='vintage'] .vt-button:active,
-:root[data-style='vintage'] .vt-icon-button:active {
+:root[data-style='vintage'] .vt-icon-button:active,
+:root[data-style='vintage'] :is(.vt-title-bar, .vt-field, .vt-window, .vt-desktop) .vt-tool:active {
   box-shadow: var(--vt-bevel-pressed);
 }
 
@@ -221,11 +257,16 @@
 :root[data-style='vintage'] .vt-title-bar {
   background: linear-gradient(90deg, var(--vt-title-from), var(--vt-title-to));
   color: var(--vt-title-text);
+  /* What sits on the bar in the page's text colors reads in the bar's. */
+  --color-on-surface: var(--vt-title-text);
+  --color-on-surface-variant: var(--vt-title-text);
 }
 
 :root[data-style='vintage'] .vt-title-bar.vt-off {
   background: linear-gradient(90deg, var(--vt-title-off-from), var(--vt-title-off-to));
   color: var(--vt-title-off-text);
+  --color-on-surface: var(--vt-title-off-text);
+  --color-on-surface-variant: var(--vt-title-off-text);
 }
 
 :root[data-style='vintage'] .vt-title {
@@ -379,6 +420,9 @@
 @media (forced-colors: active) {
   :root[data-style='vintage'] .vt-button:not(:focus-visible),
   :root[data-style='vintage'] .vt-icon-button:not(:focus-visible),
+  :root[data-style='vintage']
+    :is(.vt-title-bar, .vt-field, .vt-window, .vt-desktop)
+    .vt-tool:not(:focus-visible),
   :root[data-style='vintage'] .vt-field:not(:focus-visible),
   :root[data-style='vintage'] .vt-window:not(:focus-visible),
   :root[data-style='vintage'] .vt-menu:not(:focus-visible),

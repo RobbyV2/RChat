@@ -1,7 +1,10 @@
 /* global TransformStream, crypto, setTimeout, clearTimeout */
-const CACHE = 'rchat-v3'
+const CACHE = 'rchat-v4'
 
-const asset = url => url.pathname.startsWith('/_next/static') || url.pathname.startsWith('/icons')
+const asset = url =>
+  url.pathname.startsWith('/_next/static') ||
+  url.pathname.startsWith('/icons') ||
+  url.pathname.startsWith('/fonts/')
 const html = res => (res.headers.get('content-type') || '').includes('text/html')
 
 self.addEventListener('install', () => self.skipWaiting())

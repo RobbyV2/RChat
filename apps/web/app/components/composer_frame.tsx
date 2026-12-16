@@ -16,7 +16,7 @@ export function ComposerFrame({ children, ...props }: FrameProps) {
       pad="none"
       tone="high"
       radius="hero"
-      look="@container"
+      look="vt-field @container"
       place="relative"
     >
       {children}

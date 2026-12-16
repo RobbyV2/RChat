@@ -9,16 +9,15 @@ import {
   pairsFor,
 } from '../fx/vintage_tokens'
 import frozenPairs from './fixtures/fx_color_pairs.json'
-import frozen from './fixtures/fx_color_tokens.json'
+import { themeColorTokens } from './helpers/theme_tokens'
 import fonts from './fixtures/fx_font_metrics.json'
 
-// A frozen copy of the app's color tokens: the style is not wired in yet, so a new token in
-// `globals.css` must not fail this test.
-const appTokens = frozen.tokens
+// A color token added to `globals.css` needs its vintage value in both variants.
+const appTokens = themeColorTokens()
 
 describe('vintage tokens', () => {
-  test('cover every color token the app defined when the list was frozen', () => {
-    expect(appTokens.length).toBe(45)
+  test('cover every color token the app defines', () => {
+    expect(appTokens.length).toBeGreaterThan(44)
     for (const t of appTokens) {
       expect([t, VINTAGE_LIGHT[t] !== undefined]).toEqual([t, true])
       expect([t, VINTAGE_DARK[t] !== undefined]).toEqual([t, true])
