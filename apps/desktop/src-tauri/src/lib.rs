@@ -821,11 +821,18 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             }
             inside
         })
-        .on_page_load(|webview, payload| {
-            if let PageLoadEvent::Started = payload.event() {
+        .on_page_load(|webview, payload| match payload.event() {
+            PageLoadEvent::Started => {
                 webview.state::<Shell>().saves.clear();
                 #[cfg(desktop)]
                 webview.state::<Shell>().reset_document();
+            }
+            PageLoadEvent::Finished =>
+            {
+                #[cfg(target_os = "linux")]
+                if webview.state::<linux_media::VideoCodecs>().work() {
+                    let _ = webview.eval(linux_media::OPEN_CODECS);
+                }
             }
         })
         .on_new_window(move |url, _| {
@@ -847,6 +854,10 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    linux_media::gstreamer_inside_appimage();
+    #[cfg(target_os = "linux")]
+    linux_media::play_hidden_videos();
     #[cfg(target_os = "linux")]
     if std::env::args_os().any(|a| a == linux_media::CODEC_PROBE) {
         linux_media::run_codec_probe();
@@ -1025,9 +1036,19 @@ pub fn run() {
                 gtk::Window::set_default_icon_name(id);
             }
             #[cfg(target_os = "linux")]
-            app.manage(linux_media::VideoCodecs::remembered(
-                app.path().app_cache_dir()?.join("video-codecs"),
-            ));
+            {
+                let pages = handle.clone();
+                app.manage(linux_media::VideoCodecs::remembered(
+                    app.path().app_cache_dir()?.join("video-codecs"),
+                    move |works| {
+                        if works {
+                            for window in pages.webview_windows().values() {
+                                let _ = window.eval(linux_media::OPEN_CODECS);
+                            }
+                        }
+                    },
+                ));
+            }
             let dir = app.path().app_config_dir()?;
             let loaded = settings::load(&dir);
             #[cfg(desktop)]

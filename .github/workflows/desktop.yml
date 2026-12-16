@@ -292,12 +292,13 @@ jobs:
       - name: Inspect AppImage package
         if: matrix.os == 'linux'
         run: bash apps/desktop/scripts/linux-package.sh target/release/bundle/appimage/*.AppImage
-      # The packages open a WebRTC data channel: the binary with this runner's WebKitGTK, then on
-      # Arch Linux the extracted AppImage with only its own libraries and the .deb's binary with
-      # that system's WebKitGTK.
+      # The packages open a WebRTC data channel and send camera and screen video both ways: the
+      # binary with this runner's WebKitGTK, then on Arch Linux the AppImage with only its own
+      # libraries and the .deb's binary with that system's WebKitGTK, without and with the DMA-BUF
+      # renderer.
       - name: WebRTC smoke (Linux)
         if: matrix.os == 'linux'
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           apps/desktop/scripts/webrtc-smoke.sh target/release/rchat
           apps/desktop/scripts/webrtc-smoke.sh --arch target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb

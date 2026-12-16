@@ -90,6 +90,11 @@
     },
     "iOS": {
       "minimumSystemVersion": "16.4"
+    },
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      }
     }
   },
   "plugins": {

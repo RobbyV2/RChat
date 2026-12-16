@@ -4,6 +4,7 @@ use gtk::{
 };
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use std::{cell::Cell, rc::Rc};
 use url::Url;
@@ -24,6 +25,50 @@ pub fn webkit_version() -> String {
     format!("{major}.{minor}.{micro}")
 }
 
+const PLAY_HIDDEN_VIDEOS: &str = "WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS";
+
+// WebKitGTK 2.54 suspends a muted video that starts before it is laid out in the viewport, and
+// never resumes one whose source is a MediaStream: call tiles stay black and the WebRTC plugin's
+// hidden capture element never yields a frame. WebKit skips that suspension under this
+// variable, which its web processes inherit from this one.
+pub fn play_hidden_videos() {
+    if std::env::var_os(PLAY_HIDDEN_VIDEOS).is_none() {
+        // SAFETY: `run` calls this before the app has started any other thread.
+        unsafe { std::env::set_var(PLAY_HIDDEN_VIDEOS, "1") };
+    }
+}
+
+// linuxdeploy's AppRun sets GStreamer's helper and plugin paths from APPDIR before an extracted
+// AppImage has one, which leaves them outside the AppImage: the web process then loads the
+// system's plugins next to the bundled GStreamer, or every bundled plugin in its own process for
+// want of the scanner, and one of them ends it. Each points back inside where its file is.
+const APPIMAGE_GSTREAMER: [&str; 3] = [
+    "GST_PLUGIN_SCANNER_1_0",
+    "GST_PTP_HELPER_1_0",
+    "GST_PLUGIN_PATH_1_0",
+];
+
+fn inside_appimage(appdir: &Path, path: &Path, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let relative = path.strip_prefix("/").ok()?;
+    let inside = appdir.join(relative);
+    (!path.starts_with(appdir) && exists(&inside)).then_some(inside)
+}
+
+pub fn gstreamer_inside_appimage() {
+    let Some(appdir) = std::env::var_os("APPDIR").map(PathBuf::from) else {
+        return;
+    };
+    for name in APPIMAGE_GSTREAMER {
+        let Some(path) = std::env::var_os(name).map(PathBuf::from) else {
+            continue;
+        };
+        if let Some(inside) = inside_appimage(&appdir, &path, Path::exists) {
+            // SAFETY: `run` calls this before the app has started any other thread.
+            unsafe { std::env::set_var(name, inside) };
+        }
+    }
+}
+
 // The WebRTC plugin reads its settings from this object when its own script runs. Probing for
 // H.264 ends the web process on some WebKitGTK builds, so the answer is fixed and video uses VP8.
 const VP8_ONLY: &str = "(() => {
@@ -35,6 +80,41 @@ const VP8_ONLY: &str = "(() => {
   })
 })()";
 
+// The plugin takes each frame it sends from a hidden video element playing the track. WebKitGTK
+// never calls back requestVideoFrameCallback for a MediaStream when the DMA-BUF renderer is off;
+// without it the plugin takes frames on a timer at the track's frame rate. With the renderer on,
+// WebKitGTK 2.54 makes a frame of a video element in GPU memory, which its own encoder refuses,
+// so frames of a video element are drawn through a canvas, which keeps them in system memory.
+const FRAMES_FROM_VIDEO: &str = "(() => {
+  const video = window.HTMLVideoElement?.prototype
+  if (!video) return
+  delete video.requestVideoFrameCallback
+  delete video.cancelVideoFrameCallback
+  const { VideoFrame } = window
+  if (!VideoFrame) return
+  let canvas = null
+  let paint = null
+  const Drawn = class extends VideoFrame {
+    constructor(source, init) {
+      if (source instanceof HTMLVideoElement) {
+        canvas ??= document.createElement('canvas')
+        paint ??= canvas.getContext('2d')
+        const { videoWidth: width, videoHeight: height } = source
+        if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height })
+        paint.drawImage(source, 0, 0)
+        init = { timestamp: Math.round(source.currentTime * 1e6), ...init }
+        source = canvas
+      }
+      super(source, init)
+    }
+    static [Symbol.hasInstance](value) {
+      return value instanceof VideoFrame
+    }
+  }
+  Object.defineProperty(Drawn, 'name', { value: VideoFrame.name })
+  window.VideoFrame = Drawn
+})()";
+
 // One WebRTC engine on every distro: most WebKitGTK builds have none, and the rest have an
 // incomplete one. The cap sits above the P2P node's own session and handshake limits.
 pub fn with_webrtc(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
@@ -43,6 +123,11 @@ pub fn with_webrtc(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("webrtc-codecs")
                 .js_init_script_on_all_frames(VP8_ONLY)
+                .build(),
+        )
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("webrtc-frames")
+                .js_init_script_on_all_frames(FRAMES_FROM_VIDEO)
                 .build(),
         )
         .plugin(
@@ -89,32 +174,86 @@ const CANDIDATES_AFTER_DESCRIPTION: &str = "(() => {
 
 pub const CODEC_PROBE: &str = "--video-codec-probe";
 
-// Encodes two frames as VP8 and decodes them again, the way the WebRTC plugin handles video.
-const CODEC_PAGE: &str = "<!doctype html><canvas width=320 height=240></canvas><script>
-(async () => {
+// What a page runs before its first video encoder or decoder. WebKitGTK 2.50 registers its
+// encoder element before GStreamer has started, which ends the web process, unless something
+// started GStreamer first: asking the media player about a type does. The decoder of WebKitGTK
+// 2.54 ends the web process when the process has no shared GL display, which only GPU drawing or
+// a WebGL context makes; without the DMA-BUF renderer nothing else does.
+// A page that opens before the spare process has answered gets codecs that refuse to start until
+// the shell opens them; the WebRTC plugin tries again with its next frame.
+const PREPARED_CODECS: &str = "(() => {
+  const { VideoEncoder, VideoDecoder } = window
+  if (!VideoEncoder || !VideoDecoder) return
+  let open = OPEN_AT_START
+  Object.defineProperty(window, '__rchatOpenVideoCodecs', { value: () => (open = true) })
+  let prepared = false
+  const prepare = () => {
+    if (!open) throw new DOMException('Video is not ready yet', 'NotSupportedError')
+    if (prepared) return
+    prepared = true
+    document.createElement('video').canPlayType('video/webm; codecs=\"vp8\"')
+    document.createElement('canvas').getContext('webgl')?.getExtension('WEBGL_lose_context')?.loseContext()
+  }
+  const ready = Codec => {
+    const Ready = class extends Codec {
+      constructor(...args) {
+        prepare()
+        super(...args)
+      }
+      static isConfigSupported(config) {
+        prepare()
+        return Codec.isConfigSupported(config)
+      }
+    }
+    Object.defineProperty(Ready, 'name', { value: Codec.name })
+    return Ready
+  }
+  window.VideoEncoder = ready(VideoEncoder)
+  window.VideoDecoder = ready(VideoDecoder)
+})()";
+
+const OPEN_AT_START: &str = "OPEN_AT_START";
+
+fn prepared_codecs(open: bool) -> String {
+    PREPARED_CODECS.replace(OPEN_AT_START, &open.to_string())
+}
+
+// Run in a page once the codecs are known to work.
+pub const OPEN_CODECS: &str = "window.__rchatOpenVideoCodecs?.()";
+
+// Encodes two frames as VP8 and decodes them again, the way the WebRTC plugin handles video,
+// after the preparation every page makes.
+fn codec_page() -> String {
+    let prepared = prepared_codecs(true);
+    format!(
+        "<!doctype html><canvas width=320 height=240></canvas><script>{prepared}</script><script>
+(async () => {{
   const canvas = document.querySelector('canvas')
   const paint = canvas.getContext('2d')
   const chunks = []
-  const encoder = new VideoEncoder({ output: chunk => chunks.push(chunk), error: () => {} })
-  encoder.configure({ codec: 'vp8', width: 320, height: 240, bitrate: 500000, framerate: 15, latencyMode: 'realtime' })
-  for (let i = 0; i < 2; i++) {
+  const encoder = new VideoEncoder({{ output: chunk => chunks.push(chunk), error: () => {{}} }})
+  encoder.configure({{ codec: 'vp8', width: 320, height: 240, bitrate: 500000, framerate: 15, latencyMode: 'realtime' }})
+  for (let i = 0; i < 2; i++) {{
     paint.fillStyle = i ? '#246' : '#642'
     paint.fillRect(0, 0, 320, 240)
-    const frame = new VideoFrame(canvas, { timestamp: i * 66666 })
-    encoder.encode(frame, { keyFrame: i === 0 })
+    const frame = new VideoFrame(canvas, {{ timestamp: i * 66666 }})
+    encoder.encode(frame, {{ keyFrame: i === 0 }})
     frame.close()
-  }
+  }}
   await encoder.flush()
   let frames = 0
-  const decoder = new VideoDecoder({ output: frame => (frames++, frame.close()), error: () => {} })
-  decoder.configure({ codec: 'vp8' })
+  const decoder = new VideoDecoder({{ output: frame => (frames++, frame.close()), error: () => {{}} }})
+  decoder.configure({{ codec: 'vp8' }})
   for (const chunk of chunks) decoder.decode(chunk)
   await decoder.flush()
   return frames > 0
-})().then(ok => (document.title = ok ? 'works' : 'fails'), () => (document.title = 'fails'))
-</script>";
+}})().then(ok => (document.title = ok ? 'works' : 'fails'), () => (document.title = 'fails'))
+</script>"
+    )
+}
 
-const CODEC_WAIT: Duration = Duration::from_secs(10);
+// Only a hang takes this long: a first start can spend several seconds on GStreamer's plugin scan.
+const CODEC_WAIT: Duration = Duration::from_secs(30);
 
 // The spare process: exits 0 only when the page encoded and decoded video.
 pub fn run_codec_probe() -> ! {
@@ -140,18 +279,19 @@ pub fn run_codec_probe() -> ! {
     let window = gtk::OffscreenWindow::new();
     window.add(&view);
     window.show_all();
-    view.load_html(CODEC_PAGE, Some("http://127.0.0.1/"));
+    view.load_html(&codec_page(), Some("http://127.0.0.1/"));
     gtk::main();
     std::process::exit(1)
 }
 
 const NO_VIDEO_CODECS: &str = "delete window.VideoEncoder; delete window.VideoDecoder;";
 
-// Encoding or decoding video ends or stalls the web process on some WebKitGTK builds, and asking
-// whether it works does too. A spare process tries it, once for each version of the app and of
-// WebKitGTK, and the answer counts from the next start; until then pages get no video codecs.
-// Only this value can say the page may keep them, and a window needs it to be built.
-pub struct VideoCodecs(bool);
+// A WebKitGTK build whose codecs end the web process even after the preparation must not take
+// a page down with it. A spare process tries them, once for each version of the app and of
+// WebKitGTK, and the answer is kept. Until it is in, pages get codecs that wait for it; where the
+// codecs fail, pages get none. Only this value can say the page may use them, and a window needs
+// it to be built.
+pub struct VideoCodecs(Arc<OnceLock<bool>>);
 
 fn answer(works: bool) -> &'static str {
     match works {
@@ -199,37 +339,50 @@ fn try_codecs() -> bool {
 }
 
 impl VideoCodecs {
-    // Reads the answer kept in `note`, or finds it in the background for the next start.
-    pub fn remembered(note: PathBuf) -> Self {
+    // Reads the answer kept in `note`, or finds it in the background, keeps it there and passes
+    // it to `answered`.
+    pub fn remembered(note: PathBuf, answered: impl FnOnce(bool) + Send + 'static) -> Self {
         let versions = versions();
         let known = std::fs::read_to_string(&note)
             .ok()
             .and_then(|kept| kept_answer(&kept, &versions));
-        if known.is_none() {
-            std::thread::spawn(move || {
-                let works = try_codecs();
-                let _ = std::fs::create_dir_all(note.parent().unwrap_or(Path::new(".")));
-                let _ = std::fs::write(&note, format!("{versions} {}", answer(works)));
-            });
+        let codecs = Self(Arc::default());
+        match known {
+            Some(works) => {
+                let _ = codecs.0.set(works);
+            }
+            None => {
+                let found = codecs.0.clone();
+                std::thread::spawn(move || {
+                    let works = try_codecs();
+                    let _ = found.set(works);
+                    let _ = std::fs::create_dir_all(note.parent().unwrap_or(Path::new(".")));
+                    let _ = std::fs::write(&note, format!("{versions} {}", answer(works)));
+                    answered(works);
+                });
+            }
         }
-        Self(known == Some(true))
+        codecs
     }
 
     // Finds the answer now, for a run that has no earlier start to learn from.
     pub fn tried() -> Self {
-        Self(try_codecs())
+        let codecs = Self(Arc::default());
+        let _ = codecs.0.set(try_codecs());
+        codecs
     }
 
     pub fn work(&self) -> bool {
-        self.0
+        self.0.get() == Some(&true)
     }
 
-    // The script a new page starts with: nothing where video works, and no video codecs where
-    // using them would end the page.
-    pub fn page_script(&self) -> &'static str {
-        match self.work() {
-            true => "",
-            false => NO_VIDEO_CODECS,
+    // The script a new page starts with: prepared video codecs where they work or may, and none
+    // where using them would end the page.
+    pub fn page_script(&self) -> String {
+        match self.0.get() {
+            Some(true) => prepared_codecs(true),
+            Some(false) => NO_VIDEO_CODECS.into(),
+            None => prepared_codecs(false),
         }
     }
 }
@@ -373,6 +526,49 @@ mod tests {
         ] {
             assert!(!trusted(uri, Some(&dev)));
         }
+    }
+
+    #[test]
+    fn gstreamer_paths_outside_an_extracted_appimage_point_back_inside() {
+        let appdir = Path::new("/tmp/app/squashfs-root");
+        let scanner = Path::new("/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner");
+        let bundled = appdir.join("usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner");
+        let present = |path: &Path| path == bundled;
+        assert_eq!(
+            inside_appimage(appdir, scanner, present),
+            Some(bundled.clone())
+        );
+        assert_eq!(inside_appimage(appdir, &bundled, |_| true), None);
+        assert_eq!(inside_appimage(appdir, scanner, |_| false), None);
+        assert_eq!(
+            inside_appimage(appdir, Path::new("relative/scanner"), |_| true),
+            None
+        );
+    }
+
+    #[test]
+    fn a_kept_answer_decides_the_page_script_without_the_spare_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("video-codecs");
+        fn unasked(_: bool) {
+            panic!("the spare process ran")
+        }
+        std::fs::write(&note, format!("{} works", versions())).unwrap();
+        let works = VideoCodecs::remembered(note.clone(), unasked);
+        assert!(works.work());
+        assert_eq!(works.page_script(), prepared_codecs(true));
+        std::fs::write(&note, format!("{} fails", versions())).unwrap();
+        let fails = VideoCodecs::remembered(note, unasked);
+        assert!(!fails.work());
+        assert_eq!(fails.page_script(), NO_VIDEO_CODECS);
+    }
+
+    #[test]
+    fn pages_opened_before_the_answer_get_codecs_that_wait_for_it() {
+        let waiting = VideoCodecs(Arc::default()).page_script();
+        assert!(waiting.contains("let open = false"));
+        assert!(!waiting.contains(OPEN_AT_START));
+        assert!(prepared_codecs(true).contains("let open = true"));
     }
 
     #[test]
