@@ -11,10 +11,9 @@ import { ownsP2pServer } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { PAGE, pageGroups } from '../paging'
 import { onlineSection } from '../presence'
-import { hostedMembersHidden, p2pMembersHidden, type MembersHidden } from '../member_list'
+import { serverMembersHidden, p2pMembersHidden, type MembersHidden } from '../member_list'
 import { loaded as rulesLoaded } from '../perms'
 import { loadPermissionRules } from '../perms_load'
-import { seesMembers } from '../profile_choice'
 import type { Look } from '../role_looks'
 import { roleLook } from '../selectors'
 import { byShownName, lookIn, shownParts, shownUser } from '../server_profile'
@@ -103,28 +102,9 @@ const plain = (
 const sameParts = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length === b.length && a.every((x, i) => Object.is(x, b[i]))
 
-// Why the server keeps its member list from the viewer, in the open channel (`inChannel`) or
-// anywhere in it; null when it shows it. Until the permission rules are loaded only the rule
-// for people outside the server is known; the server refuses what it hides either way.
-const hostedHidden = (s: RChatState, server: string, inChannel: boolean): MembersHidden | null => {
-  const detail = s.servers[server]
-  const member = s.me?.servers.some(x => x.name === server) ?? false
-  const siteAdmin = s.me?.is_site_admin ?? false
-  if (!rulesLoaded())
-    return seesMembers(detail?.members_visible, member, siteAdmin) ? null : 'outside'
-  const open = s.view?.kind === 'channel' && s.view.server === server ? s.view.channelId : null
-  return hostedMembersHidden({
-    siteOn: s.settings.member_lists !== false,
-    siteAdmin,
-    member,
-    detail,
-    channel: inChannel && open !== null ? detail?.channels.find(c => c.id === open) : null,
-  })
-}
-
 // The channel a member list loads for: the open one while only it shows the list.
 const hostedScope = (s: RChatState, server: string) =>
-  hostedHidden(s, server, true) === null && hostedHidden(s, server, false) !== null
+  serverMembersHidden(s, server, true) === null && serverMembersHidden(s, server, false) !== null
     ? s.view?.kind === 'channel' && s.view.server === server
       ? s.view.channelId
       : null
@@ -139,7 +119,7 @@ const hostedList = (s: RChatState, server: string) => {
     s.interacted[server],
     s.hoisted[server],
     s.timeouts[server],
-    hostedHidden(s, server, true),
+    serverMembersHidden(s, server, true),
     s.me !== null,
     parts.names,
     parts.rest,
@@ -335,7 +315,7 @@ const hosted = ({
             again = false
             const s = act()
             const detail = s.servers[server]
-            if (!detail || hostedHidden(s, server, true) !== null) break
+            if (!detail || serverMembersHidden(s, server, true) !== null) break
             const nowScope = hostedScope(s, server)
             if (nowScope !== scope) {
               scope = nowScope

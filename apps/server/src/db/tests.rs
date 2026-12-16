@@ -12380,3 +12380,40 @@ async fn scim_external_keys_are_added_to_an_old_database() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn server_previews_follow_their_server_across_restarts_and_renames() {
+    on_each_database("server_preview_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "INSERT INTO servers(name, display_name, created_at) VALUES('club', 'Club', 7)",
+            "DROP TABLE server_previews",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND display_name = 'Club' AND created_at = 7").await, 1);
+            if round == 0 {
+                assert_eq!(count(&db, "SELECT COUNT(*) FROM server_previews").await, 0);
+                sqlx::query("INSERT INTO server_previews(server, revision, layout) VALUES('club', 1, $1)")
+                    .bind(r#"{"v":1,"blocks":[]}"#)
+                    .execute(&db).await.expect("preview");
+            } else {
+                sqlx::query("UPDATE servers SET name = 'studio' WHERE name = 'club'")
+                    .execute(&db).await.expect("rename");
+                assert_eq!(count(&db, "SELECT COUNT(*) FROM server_previews WHERE server = 'studio' AND revision = 1").await, 1);
+                sqlx::query("DELETE FROM servers WHERE name = 'studio'").execute(&db).await.expect("delete");
+                assert_eq!(count(&db, "SELECT COUNT(*) FROM server_previews").await, 0);
+            }
+            close(&db).await;
+        }
+    }).await;
+}

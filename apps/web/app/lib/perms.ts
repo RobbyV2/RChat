@@ -147,6 +147,7 @@ export interface PermsModule {
     mode: string,
     peers: string
   ): string | undefined
+  place_preview(layout: string, invite: boolean): string | undefined
   place_listing_by_max(): number
   place_invite_lifetimes(side: string): string
   place_invite_stopped(maker: string, mayInvite: boolean): string | undefined

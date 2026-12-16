@@ -474,7 +474,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 121: disappearing messages by channel and sender role, and deadlines on their uploads.
 /// 122: the lookup key of a SCIM account's `externalId` (`scim_users.external_key`).
 /// 123: sign-in grants of a move to another device (`move_grants`).
-pub const SCHEMA_VERSION: i64 = 123;
+/// 124: server card layouts (`server_previews`).
+pub const SCHEMA_VERSION: i64 = 124;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

@@ -1633,6 +1633,7 @@ export interface InstanceInfo {
 }
 
 export interface Invite {
+  card?: InviteCard
   channel: Landing | null
   guests_only?: boolean
   inviter: UserRef | null
@@ -1647,6 +1648,8 @@ export interface Invite {
   server: ServerSummaryLite
   status: InviteStatus
 }
+
+export type InviteCard = PreviewLayout
 
 export interface InviteLinkInfo {
   code: string
@@ -1959,6 +1962,11 @@ export interface MemberLook extends MemberLookExtra {
   avatar_image: string | null
   avatar_kind: AvatarKind | null
   name: string | null
+}
+
+export interface MemberPreview {
+  layout: PreviewLayout
+  revision: number
 }
 
 export type MemberSort = 'name' | 'joined_desc' | 'joined_asc' | 'created_desc' | 'created_asc'
@@ -2707,7 +2715,47 @@ export interface PressReq {
   values?: string[]
 }
 
+export type PreviewAudience = 'members' | 'invite'
+
+export type PreviewBlock = {
+  audience: PreviewAudience
+  kind: 'about'
+} & { id?: never; tags?: never; text?: never } | {
+  audience: PreviewAudience
+  kind: 'note'
+  text: string
+} & { id?: never; tags?: never } | {
+  audience: PreviewAudience
+  kind: 'topics'
+  tags: string[]
+} & { id?: never; text?: never } | {
+  audience: PreviewMembers
+  kind: 'online'
+} & { id?: never; tags?: never; text?: never } | {
+  audience: PreviewMembers
+  kind: 'members'
+} & { id?: never; tags?: never; text?: never } | {
+  audience: PreviewMembers
+  kind: 'voice'
+} & { id?: never; tags?: never; text?: never } | {
+  audience: PreviewMembers
+  id: string
+  kind: 'channel'
+} & { tags?: never; text?: never }
+
+export type PreviewChange = {
+  layout: PreviewLayout
+  revision: number
+}
+
 export type PreviewKind = 'image' | 'gif'
+
+export type PreviewLayout = {
+  blocks: PreviewBlock[]
+  v: number
+}
+
+export type PreviewMembers = 'members'
 
 export interface PreviewVideo {
   looping: boolean
@@ -3651,6 +3699,7 @@ export interface ServerDetail {
   name: string
   name_color: string | null
   online_count: number
+  preview?: MemberPreview
   profiles_mode: ProfilesMode
   public_read: boolean | null
   read_only: number[]
@@ -3743,6 +3792,7 @@ export interface ServerPatch {
   name?: string | null
   name_color?: string | null
   password?: string | null
+  preview?: PreviewChange | null
   profiles_mode?: ProfilesMode | null
   protected?: boolean | null
   public_read?: boolean | null
@@ -3782,12 +3832,14 @@ export interface ServerResult {
 export interface ServerSummary {
   banner_color: string | null
   creator: string | null
+  description?: string
   display_name: string
   icon_image: string | null
   icon_kind: IconKind
   is_admin: boolean
   name: string
   name_color: string | null
+  preview?: MemberPreview
   profiles_mode: ProfilesMode
   shows_everyone?: boolean
   timed_out_remaining: number | null
@@ -5208,6 +5260,7 @@ export interface Decoded {
   InstanceFx: InstanceFx
   InstanceInfo: InstanceInfo
   Invite: Invite
+  InviteCard: InviteCard
   InviteLinkInfo: InviteLinkInfo
   InviteStatus: InviteStatus
   IssuedPassword: IssuedPassword
@@ -5254,6 +5307,7 @@ export interface Decoded {
   MemberGate: MemberGate
   MemberHit: MemberHit
   MemberLook: MemberLook
+  MemberPreview: MemberPreview
   MemberSort: MemberSort
   MemberTimeout: MemberTimeout
   MentionKind: MentionKind
@@ -5372,7 +5426,12 @@ export interface Decoded {
   PresenceChoices: PresenceChoices
   PresencePatch: PresencePatch
   PressReq: PressReq
+  PreviewAudience: PreviewAudience
+  PreviewBlock: PreviewBlock
+  PreviewChange: PreviewChange
   PreviewKind: PreviewKind
+  PreviewLayout: PreviewLayout
+  PreviewMembers: PreviewMembers
   PreviewVideo: PreviewVideo
   Privacy: Privacy
   PrivacyPatch: PrivacyPatch
@@ -5853,7 +5912,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   InstanceAuditEntry: ref((): Schema<InstanceAuditEntry> => obj({ action: str(), actor: orNull(str()), at: int(), detail: anything, id: int(), target: orNull(str()) }) as Schema<InstanceAuditEntry>),
   InstanceFx: ref((): Schema<InstanceFx> => obj({ seasons: ref(() => decode.AllowedSeasons) }) as Schema<InstanceFx>),
   InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: ref(() => decode.AuthInfo), e2ee: bool, e2ee_ds_key: orNull(str()), features: ref(() => decode.Features), fx: opt(ref(() => decode.InstanceFx)), host: str(), ice: ref(() => decode.Ice), id: str(), instance_url: str(), jwks_uri: str(), limits: ref(() => decode.Limits), mark_url: orNull(str()), name: str(), peerjs_url: opt(str()), public_url: str(), sfu: bool, software: str(), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
-  Invite: ref((): Schema<Invite> => obj({ channel: orNull(ref(() => decode.Landing)), guests_only: opt(bool), inviter: orNull(ref(() => decode.UserRef)), member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(ref(() => decode.Message)), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: ref(() => decode.ServerSummaryLite), status: ref(() => decode.InviteStatus) }) as Schema<Invite>),
+  Invite: ref((): Schema<Invite> => obj({ card: opt(ref(() => decode.InviteCard)), channel: orNull(ref(() => decode.Landing)), guests_only: opt(bool), inviter: orNull(ref(() => decode.UserRef)), member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(ref(() => decode.Message)), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: ref(() => decode.ServerSummaryLite), status: ref(() => decode.InviteStatus) }) as Schema<Invite>),
+  InviteCard: ref((): Schema<InviteCard> => ref(() => decode.PreviewLayout) as Schema<InviteCard>),
   InviteLinkInfo: ref((): Schema<InviteLinkInfo> => obj({ code: str(), custom: opt(bool), path: str() }) as Schema<InviteLinkInfo>),
   InviteStatus: ref((): Schema<InviteStatus> => choice('member', 'banned', 'joinable', 'readable') as Schema<InviteStatus>),
   IssuedPassword: ref((): Schema<IssuedPassword> => obj({ expires_at: orNull(int()), temp_password: str() }) as Schema<IssuedPassword>),
@@ -5900,6 +5960,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MemberGate: ref((): Schema<MemberGate> => obj({ missing: arr(jsonObject), state: ref(() => decode.GateState) }) as Schema<MemberGate>),
   MemberHit: ref((): Schema<MemberHit> => merged(ref(() => decode.Member), obj({ created_at: orNull(int()), joined_at: int() })) as Schema<MemberHit>),
   MemberLook: ref((): Schema<MemberLook> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: orNull(ref(() => decode.AvatarKind)), name: orNull(str()) }) as Schema<MemberLook>),
+  MemberPreview: ref((): Schema<MemberPreview> => obj({ layout: ref(() => decode.PreviewLayout), revision: int() }) as Schema<MemberPreview>),
   MemberSort: ref((): Schema<MemberSort> => choice('name', 'joined_desc', 'joined_asc', 'created_desc', 'created_asc') as Schema<MemberSort>),
   MemberTimeout: ref((): Schema<MemberTimeout> => obj({ reason: orNull(str()), remaining: int(), until: int() }) as Schema<MemberTimeout>),
   MentionKind: ref((): Schema<MentionKind> => choice('users', 'roles', 'everyone') as Schema<MentionKind>),
@@ -6018,7 +6079,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PresenceChoices: ref((): Schema<PresenceChoices> => obj({ choices: arr(ref(() => decode.ServerPresence)) }) as Schema<PresenceChoices>),
   PresencePatch: ref((): Schema<PresencePatch> => obj({ choice: ref(() => decode.PresenceChoice) }) as Schema<PresencePatch>),
   PressReq: ref((): Schema<PressReq> => obj({ values: opt(arr(str())) }) as Schema<PressReq>),
+  PreviewAudience: ref((): Schema<PreviewAudience> => choice('members', 'invite') as Schema<PreviewAudience>),
+  PreviewBlock: ref((): Schema<PreviewBlock> => union(obj({ audience: ref(() => decode.PreviewAudience), kind: choice('about') }), obj({ audience: ref(() => decode.PreviewAudience), kind: choice('note'), text: str() }), obj({ audience: ref(() => decode.PreviewAudience), kind: choice('topics'), tags: arr(str()) }), obj({ audience: ref(() => decode.PreviewMembers), kind: choice('online') }), obj({ audience: ref(() => decode.PreviewMembers), kind: choice('members') }), obj({ audience: ref(() => decode.PreviewMembers), kind: choice('voice') }), obj({ audience: ref(() => decode.PreviewMembers), id: str(), kind: choice('channel') })) as Schema<PreviewBlock>),
+  PreviewChange: ref((): Schema<PreviewChange> => obj({ layout: ref(() => decode.PreviewLayout), revision: int() }) as Schema<PreviewChange>),
   PreviewKind: ref((): Schema<PreviewKind> => choice('image', 'gif') as Schema<PreviewKind>),
+  PreviewLayout: ref((): Schema<PreviewLayout> => obj({ blocks: arr(ref(() => decode.PreviewBlock)), v: int() }) as Schema<PreviewLayout>),
+  PreviewMembers: ref((): Schema<PreviewMembers> => choice('members') as Schema<PreviewMembers>),
   PreviewVideo: ref((): Schema<PreviewVideo> => obj({ looping: bool, url: str() }) as Schema<PreviewVideo>),
   Privacy: ref((): Schema<Privacy> => obj({ dms: ref(() => decode.DmPolicy), friend_requests: ref(() => decode.RequestPolicy), profile: opt(ref(() => decode.ProfilePolicy)) }) as Schema<Privacy>),
   PrivacyPatch: ref((): Schema<PrivacyPatch> => obj({ dms: opt(nullable(ref(() => decode.DmPolicy))), friend_requests: opt(nullable(ref(() => decode.RequestPolicy))), profile: opt(nullable(ref(() => decode.ProfilePolicy))) }) as Schema<PrivacyPatch>),
@@ -6155,7 +6221,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
   ServerCommand: ref((): Schema<ServerCommand> => obj({ args: arr(ref(() => decode.CommandArg)), automation_id: int(), channels: orNull(arr(int())), description: str(), name: str() }) as Schema<ServerCommand>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
-  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), gate: opt(ref(() => decode.MemberGate)), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), my_role_ids: opt(arr(int())), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
+  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), gate: opt(ref(() => decode.MemberGate)), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), my_role_ids: opt(arr(int())), name: str(), name_color: orNull(str()), online_count: int(), preview: opt(ref(() => decode.MemberPreview)), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),
   ServerJoining: ref((): Schema<ServerJoining> => choice('everyone', 'invites', 'nobody') as Schema<ServerJoining>),
   ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<ServerMatch>),
@@ -6163,12 +6229,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerOptions: ref((): Schema<ServerOptions> => obj({ channels: opt(nullable(ref(() => decode.StartChannels))), join: opt(nullable(ref(() => decode.JoinMode))), listed: opt(nullable(bool)), notices: opt(nullable(bool)), public_read: opt(nullable(bool)), standing_link: opt(nullable(bool)), upload_expiry: opt(nullable(ref(() => decode.UploadExpiry))) }) as Schema<ServerOptions>),
   ServerPassword: ref((): Schema<ServerPassword> => obj({ channel_id: orNull(int()), created_at: int(), created_by: orNull(str()), expires_at: orNull(int()), guests_only: opt(bool), id: int(), kind: ref(() => decode.PasswordKind), label: orNull(str()), link: orNull(ref(() => decode.InviteLinkInfo)), max_uses: orNull(int()), status: ref(() => decode.PasswordStatus), stopped: orNull(ref(() => decode.LinkStop)), tail: orNull(str()), uses: int() }) as Schema<ServerPassword>),
   ServerPasswords: ref((): Schema<ServerPasswords> => obj({ closed: bool, next: orNull(int()), passwords: arr(ref(() => decode.ServerPassword)), permanent: bool, protected: bool }) as Schema<ServerPasswords>),
-  ServerPatch: ref((): Schema<ServerPatch> => obj({ banner_color: opt(nullable(str())), description: opt(nullable(str())), guest_chat_opt_in: opt(nullable(bool)), guest_voice: opt(nullable(bool)), guest_voice_opt_in: opt(nullable(bool)), hide_members: opt(nullable(bool)), icon_kind: opt(nullable(ref(() => decode.IconKind))), join: opt(nullable(ref(() => decode.JoinMode))), keep_guests: opt(bool), listed: opt(nullable(bool)), members: opt(ref(() => decode.PasswordMembers)), members_visible: opt(nullable(bool)), name: opt(nullable(str())), name_color: opt(nullable(str())), password: opt(nullable(str())), profiles_mode: opt(nullable(ref(() => decode.ProfilesMode))), protected: opt(nullable(bool)), public_read: opt(nullable(bool)), seal: opt(nullable(bool)) }) as Schema<ServerPatch>),
+  ServerPatch: ref((): Schema<ServerPatch> => obj({ banner_color: opt(nullable(str())), description: opt(nullable(str())), guest_chat_opt_in: opt(nullable(bool)), guest_voice: opt(nullable(bool)), guest_voice_opt_in: opt(nullable(bool)), hide_members: opt(nullable(bool)), icon_kind: opt(nullable(ref(() => decode.IconKind))), join: opt(nullable(ref(() => decode.JoinMode))), keep_guests: opt(bool), listed: opt(nullable(bool)), members: opt(ref(() => decode.PasswordMembers)), members_visible: opt(nullable(bool)), name: opt(nullable(str())), name_color: opt(nullable(str())), password: opt(nullable(str())), preview: opt(nullable(ref(() => decode.PreviewChange))), profiles_mode: opt(nullable(ref(() => decode.ProfilesMode))), protected: opt(nullable(bool)), public_read: opt(nullable(bool)), seal: opt(nullable(bool)) }) as Schema<ServerPatch>),
   ServerPresence: ref((): Schema<ServerPresence> => obj({ choice: ref(() => decode.PresenceChoice), server: str() }) as Schema<ServerPresence>),
   ServerProfile: ref((): Schema<ServerProfile> => obj({ banner_color: orNull(str()), bio: orNull(str()), effective: ref(() => decode.UserRef), effective_banner: orNull(str()), effective_bio: orNull(str()), locked_until: orNull(int()), look: ref(() => decode.MemberLook), mode: ref(() => decode.ProfilesMode) }) as Schema<ServerProfile>),
   ServerProfilePatch: ref((): Schema<ServerProfilePatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), name: opt(nullable(str())) }) as Schema<ServerProfilePatch>),
   ServerResult: ref((): Schema<ServerResult> => obj({ error: orNull(str()), ok: bool, server: str() }) as Schema<ServerResult>),
-  ServerSummary: ref((): Schema<ServerSummary> => obj({ banner_color: orNull(str()), creator: orNull(str()), display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), is_admin: bool, name: str(), name_color: orNull(str()), profiles_mode: ref(() => decode.ProfilesMode), shows_everyone: opt(bool), timed_out_remaining: orNull(int()), timed_out_until: orNull(int()) }) as Schema<ServerSummary>),
+  ServerSummary: ref((): Schema<ServerSummary> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: opt(str()), display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), is_admin: bool, name: str(), name_color: orNull(str()), preview: opt(ref(() => decode.MemberPreview)), profiles_mode: ref(() => decode.ProfilesMode), shows_everyone: opt(bool), timed_out_remaining: orNull(int()), timed_out_until: orNull(int()) }) as Schema<ServerSummary>),
   ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), features: opt(arr(ref(() => decode.FeatureChoice))), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(ref(() => decode.IconKind)), join_mode: opt(ref(() => decode.JoinMode)), joins_paused: opt(ref(() => decode.JoinPause)), listed: opt(bool), members_visible: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(ref(() => decode.ProfilesMode)), public_read: orNull(bool), seal: ref(() => decode.SealView) }) as Schema<ServerSummaryLite>),
   ServerUpdated: ref((): Schema<ServerUpdated> => merged(ref(() => decode.ServerSummaryLite), obj({ kept: int(), removed: int() })) as Schema<ServerUpdated>),
   Session: ref((): Schema<Session> => obj({ mode: ref(() => decode.Mode), ticket: str() }) as Schema<Session>),

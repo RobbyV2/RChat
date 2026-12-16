@@ -1,4 +1,5 @@
 import { FORUMS_ENABLED } from '../forum/rules'
+import { currentServer } from '../current_server'
 import type { ContextMenuOptions } from '../store_types'
 import { actionPress, openActionMenu } from '../actions/menu'
 import {
@@ -14,7 +15,7 @@ import { roomBanner, viewCan } from '../p2p/roles'
 import { ownsP2pServer } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { roomName, serverCalled, type ServerName } from '../names'
-import { hostedMembersHidden, p2pMembersHidden } from '../member_list'
+import { memberListFor, p2pMembersHidden } from '../member_list'
 import { shownUser, type ShownPerson } from '../people'
 import { hostedServerSeal } from '../sealing'
 import {
@@ -245,7 +246,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
           myPerms(s, server),
           s.me?.username ?? null,
           s.me?.servers,
-          (s.channelLabelEpochs[server] ?? 0) === s.channelLabelEpoch,
+          !!currentServer(s, server),
           account.viewing.useViewing.getState().revision,
         ] as const
       },
@@ -328,18 +329,9 @@ const hosted = (account: AccountSession, server: string): Channels => {
         const of = new Map<string, ChannelEnding>()
         const voices = new Map<string, ShownPerson[]>()
         const ask = new Set<string>()
-        const detail = s.servers[server]
-        const member = s.me?.servers.some(item => item.name === server) ?? false
+        const hidden = memberListFor(s, server)
         const calls = hostedSwitches(s, server).part('calls')
-        const membersVisible = (channel: Channel) =>
-          rulesLoaded() &&
-          hostedMembersHidden({
-            siteOn: s.settings.member_lists !== false,
-            siteAdmin: s.me?.is_site_admin ?? false,
-            member,
-            detail,
-            channel,
-          }) === null
+        const membersVisible = (channel: Channel) => rulesLoaded() && hidden(channel) === null
         for (const c of listed ?? []) {
           if (c.kind === 'voice') {
             const users = visibleVoiceUsers(

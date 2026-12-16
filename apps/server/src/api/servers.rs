@@ -188,6 +188,10 @@ pub enum PasswordMembers {
 /// unchanged.
 #[derive(Deserialize, ToSchema)]
 pub struct ServerPatch {
+    /// The server card shown to members, and the blocks to also show on invite links.
+    /// Requires membership and Manage server. Omit to keep the current card.
+    #[serde(default)]
+    preview: Option<super::server_preview::PreviewChange>,
     /// New server name, with the same rules as when creating a server (trimmed, 1-100
     /// characters, not `.` or `..`, profanity-filtered, not taken). Changes the lowercase `name`
     /// used in URLs as well as the `display_name`. On the built-in rchat server only the
@@ -537,6 +541,10 @@ pub enum InviteStatus {
 /// An invite card for a server.
 #[derive(Serialize, ToSchema)]
 pub struct Invite {
+    /// Only the server card blocks the owner chose to show with invites.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = super::server_preview::InviteCard, required = false)]
+    pub card: Option<super::server_preview::InviteCard>,
     /// True for a link that lets people visit as guests but cannot create a membership.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub guests_only: bool,
@@ -1104,7 +1112,7 @@ pub(crate) async fn role_ids_of(
     Ok(map)
 }
 
-const MY_SERVERS: &str = "SELECT s.name, s.display_name, s.creator, m.is_admin, m.joined_at, s.banner_color, s.name_color, t.until, s.profiles_mode, s.icon_kind, s.icon_image, (SELECT f.enabled FROM server_features f WHERE f.server = s.name AND f.feature = 'appear_offline') FROM members m JOIN servers s ON s.name = m.server LEFT JOIN member_timeouts t ON t.server = m.server AND t.username = m.username WHERE m.username = $1";
+const MY_SERVERS: &str = "SELECT s.name, s.display_name, s.creator, m.is_admin, m.joined_at, s.banner_color, s.name_color, t.until, s.profiles_mode, s.icon_kind, s.icon_image, (SELECT f.enabled FROM server_features f WHERE f.server = s.name AND f.feature = 'appear_offline'), s.description, p.revision AS preview_revision, p.layout AS preview_layout FROM members m JOIN servers s ON s.name = m.server LEFT JOIN server_previews p ON p.server = s.name LEFT JOIN member_timeouts t ON t.server = m.server AND t.username = m.username WHERE m.username = $1";
 
 fn summary_rows(rows: &[sqlx::any::AnyRow]) -> Result<Vec<ServerSummary>, ApiError> {
     let t = now();
@@ -1112,6 +1120,8 @@ fn summary_rows(rows: &[sqlx::any::AnyRow]) -> Result<Vec<ServerSummary>, ApiErr
     for r in rows {
         let timed_out_until = r.try_get::<Option<i64>, _>(7)?.filter(|u| *u > t);
         servers.push(ServerSummary {
+            description: r.try_get(12)?,
+            preview: super::server_preview::MemberPreview::listed(r)?,
             name: r.try_get(0)?,
             display_name: r.try_get(1)?,
             creator: r.try_get(2)?,
@@ -1473,6 +1483,7 @@ async fn server_detail(
         .await?;
     let (roles_version, roles_order_confirmed) = role_order_state(db, &name).await?;
     Ok(ServerDetail {
+        preview: super::server_preview::MemberPreview::detail(db, access, &rights).await?,
         joins_paused,
         seal,
         name: name.clone(),
@@ -3248,6 +3259,10 @@ async fn card_of(
     contents: bool,
     revision: Option<&str>,
 ) -> Result<Invite, ApiError> {
+    let card = match &view {
+        InviteView::Banned(_) => None,
+        InviteView::Open(access) => super::server_preview::invite(db, access).await?,
+    };
     let (server, status, preview, ticket, channel, inviter) = match view {
         InviteView::Banned(lite) => (
             *lite,
@@ -3285,6 +3300,7 @@ async fn card_of(
         }
     };
     Ok(Invite {
+        card,
         guests_only: ticket.is_some_and(|t| t.guests_only),
         online_count: state.hub.online_count(&server.name),
         member_count: member_count(db, &server.name).await?,
@@ -3880,6 +3896,9 @@ pub(crate) async fn leave_server(
 /// `rchat` (a new name changes only its display name); its colors, `public_read`,
 /// `members_visible`, `hide_members` and the guest participation opt-ins may change.
 ///
+/// A `preview` edit requires the revision returned in the server detail. Stale or incomplete
+/// edits return 409. The update and the regular server event omit the card itself.
+///
 /// When `password` is present, `members: remove` removes every other member you could kick
 /// (their roles are dropped, as if kicked; see `ServerDetail.roles_order_confirmed`) and existing
 /// guest grants are revoked unless `keep_guests` is true with `members: keep`. The response
@@ -3908,7 +3927,7 @@ pub(crate) async fn leave_server(
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage server settings permission, missing Kick for `members: remove`, a password or `join` change on the protected rchat server, enabling guest text or voice while its site switch is off, or `public_read: true` while the instance has public reading off (`Public reading is turned off on this site`, with reason `off_site` and control `public_reading`), or `seal: false` while the site requires encrypted storage (`Required by this site`, with reason `forced`)", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
-        (status = 409, description = "Settings changed during the edit, or the new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`", body = ApiErrorBody),
+        (status = 409, description = "Settings changed during the edit, the preview is stale, or the new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict or the general bucket, or `Too many attempts. Try again later` (JSON) while the server is busy checking passwords. With `seal`, `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): a switch posts a system message, so it counts against `MESSAGE_RATE_BURST` and `MESSAGE_RATE_PER_MINUTE` like one", body = ApiErrorBody)
     ),
@@ -3922,6 +3941,7 @@ pub(crate) async fn update_server(
 ) -> Result<Json<ServerUpdated>, ApiError> {
     let key = name.to_lowercase();
     let ServerPatch {
+        preview,
         name,
         password,
         protected,
@@ -3949,6 +3969,10 @@ pub(crate) async fn update_server(
     }
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
     let may_manage_server = access.grant::<grants::ManageServer>(&state.db).await?;
+    let preview = match preview {
+        Some(change) => Some(change.prepare(&state.db, &may_manage_server).await?),
+        None => None,
+    };
     if seal.is_some() {
         crate::api::messages::message_rate(&state, &user).await?;
     }
@@ -4100,6 +4124,10 @@ pub(crate) async fn update_server(
     };
     let mut edit = may_manage_server.edit_settings(&state.db, &new_key).await?;
     before.apply(&mut edit, &next, stored_after).await?;
+    let preview_revision = match preview {
+        Some(card) => Some(card.apply(&mut edit).await?),
+        None => None,
+    };
     let (removed, kept, bypassed) = if purge {
         purge_members(edit.removal()?).await?
     } else {
@@ -4140,6 +4168,10 @@ pub(crate) async fn update_server(
         ),
     };
     let changed = old.changes(&next);
+    let changed = match preview_revision {
+        Some(version) => changed.change("preview_revision", version - 1, version),
+        None => changed,
+    };
     if changed.has_changes() {
         let changed = match passwords_revoked && password_hash.is_none() {
             true => changed.set("passwords_revoked", true),
@@ -9776,6 +9808,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path(server.to_string()),
             Json(ServerPatch {
+                preview: None,
                 seal: Default::default(),
                 name: Some(name.to_string()),
                 password: None,
@@ -11925,6 +11958,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("club".to_string()),
             Json(ServerPatch {
+                preview: None,
                 seal: Default::default(),
                 name: None,
                 password: Some(password.to_string()),
@@ -12388,6 +12422,7 @@ mod tests {
             Authed(actor),
             Path(server.to_string()),
             Json(ServerPatch {
+                preview: None,
                 seal: Default::default(),
                 name: name.map(str::to_string),
                 password: password.map(str::to_string),
@@ -17055,6 +17090,7 @@ mod tests {
                 profiles_mode: None,
                 description: None,
                 icon_kind: None,
+                preview: None,
             }),
         )
         .await
@@ -17114,6 +17150,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("den".to_string()),
             Json(ServerPatch {
+                preview: None,
                 seal: Default::default(),
                 name: None,
                 password: Some("den-password".to_string()),

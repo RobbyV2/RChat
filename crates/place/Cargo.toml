@@ -8,6 +8,7 @@ license = "MIT"
 schema = ["dep:utoipa"]
 
 [dependencies]
+unicode-normalization = "=0.1.26"
 serde = { version = "1", features = ["derive"] }
 utoipa = { version = "6", optional = true }
 

@@ -1,3 +1,4 @@
+import { currentServer } from './current_server'
 // Viewing choices belong to the local profile. Only the shared channel label comes from its host.
 import { create } from 'zustand'
 import { client } from './client/client'
@@ -64,8 +65,7 @@ export const instanceTarget = (
   id: number,
   connection: ViewingInstance = client.homeInstance()
 ) => {
-  if ((s.channelLabelEpochs?.[server] ?? 0) !== (s.channelLabelEpoch ?? 0)) return null
-  const channel = s.servers[server]?.channels.find(c => c.id === id)
+  const channel = currentServer(s, server)?.channels.find(c => c.id === id)
   return channel
     ? channelTarget(s.me?.username ?? null, 'instance', server, channel, connection)
     : null

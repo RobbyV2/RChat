@@ -256,3 +256,19 @@ mod tests {
         assert_eq!(fixture(), expected);
     }
 }
+
+/// A card that can be saved to a room, or its invite-only projection.
+#[wasm_bindgen]
+pub fn place_preview(raw: &str, invite: bool) -> Option<String> {
+    if raw.len() > 8192 {
+        return None;
+    }
+    let layout = serde_json::from_str::<rchat_place::preview::PreviewLayout>(raw)
+        .ok()?
+        .check()?;
+    if invite {
+        serde_json::to_string(&layout.for_invite()).ok()
+    } else {
+        serde_json::to_string(layout.layout()).ok()
+    }
+}

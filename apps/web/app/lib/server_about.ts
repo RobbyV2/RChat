@@ -1,4 +1,12 @@
 import { parsePic, picWire, type P2pPic } from './p2p/pictures'
+import {
+  nextPreview,
+  publicLayout,
+  savedPreview,
+  type PreviewEdit,
+  type SavedPreview,
+} from './server_browser/preview'
+import type { IconKind } from './api/gen'
 import { charCount, charsLeft, cleanBio } from './rules'
 
 // A server's about: a short description and the look of its icon. Hosted servers keep them in
@@ -8,7 +16,7 @@ export const ABOUT_MAX = 300
 
 const ABOUT_WARN = 30
 
-export type ServerIconKind = 'letter' | 'identicon'
+export type ServerIconKind = IconKind
 
 export const ICON_KINDS: readonly { kind: ServerIconKind; label: string }[] = [
   { kind: 'letter', label: 'Letter' },
@@ -20,6 +28,7 @@ export interface ServerAbout {
   icon: ServerIconKind
   // The uploaded picture of a P2P server, as P2P files. A hosted server's is `icon_image`.
   pic?: P2pPic
+  preview?: SavedPreview | null
 }
 
 export const NO_ABOUT: ServerAbout = { text: null, icon: 'letter' }
@@ -54,7 +63,22 @@ export const p2pAbout = (c: unknown): ServerAbout => {
   if (c === null || typeof c !== 'object' || Array.isArray(c)) return NO_ABOUT
   const r = c as Record<string, unknown>
   const pic = parsePic(r.pic)
-  return { text: aboutText(r.text), icon: iconKind(r.icon), ...(pic ? { pic } : {}) }
+  return {
+    text: aboutText(r.text),
+    icon: iconKind(r.icon),
+    ...(pic ? { pic } : {}),
+    ...(r.preview === undefined ? {} : { preview: savedPreview(r.preview) }),
+  }
+}
+
+export const inviteAbout = (raw: unknown): ServerAbout => {
+  const about = p2pAbout(raw)
+  return about.preview
+    ? {
+        ...about,
+        preview: { ...about.preview, layout: publicLayout(about.preview.layout) },
+      }
+    : about
 }
 
 export interface AboutChange {
@@ -62,6 +86,7 @@ export interface AboutChange {
   icon?: ServerIconKind
   // A P2P server's picture: null removes it.
   pic?: P2pPic | null
+  preview?: PreviewEdit
 }
 
 // What a save changes: only the fields that differ from what is saved.
@@ -80,6 +105,7 @@ export const p2pAboutContent = (
   change: AboutChange
 ): Record<string, unknown> => {
   const out: Record<string, unknown> = { ...(current ?? {}) }
+  if (change.preview) out.preview = nextPreview(out.preview, change.preview)
   if (change.text !== undefined) {
     if (change.text === null) delete out.text
     else out.text = clipped(cleanAbout(change.text), ABOUT_MAX)
@@ -93,6 +119,11 @@ export const p2pAboutContent = (
 }
 
 export const hostedAboutPatch = (change: AboutChange) => ({
+  ...(change.preview
+    ? {
+        preview: { revision: change.preview.before.revision, layout: change.preview.layout },
+      }
+    : {}),
   ...(change.text !== undefined ? { description: change.text } : {}),
   ...(change.icon !== undefined ? { icon_kind: change.icon } : {}),
 })

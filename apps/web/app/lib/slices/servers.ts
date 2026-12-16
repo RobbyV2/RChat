@@ -1,3 +1,4 @@
+import { currentServer } from '../current_server'
 import { ownWork, persistently } from '../own_loads'
 import { acceptHostedPolicy } from '../client/hosted_policy'
 import type { AccountSession } from '../client/session'
@@ -236,6 +237,9 @@ export const applyServerChange = (
                   ...x,
                   name: server.name,
                   display_name: server.display_name,
+                  ...(Object.hasOwn(server, 'description')
+                    ? { description: server.description ?? undefined }
+                    : {}),
                   banner_color: server.banner_color ?? null,
                   name_color: server.name_color ?? null,
                   profiles_mode: server.profiles_mode ?? x.profiles_mode,
@@ -1203,8 +1207,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
 
     discoverChannels: (name, refresh = false) => {
       const s = get()
-      if (!refresh && s.servers[name] && (s.channelLabelEpochs[name] ?? 0) === s.channelLabelEpoch)
-        return Promise.resolve()
+      if (!refresh && currentServer(s, name)) return Promise.resolve()
       const key = JSON.stringify([s.channelLabelEpoch, name])
       const pending = discoveries.get(key)
       if (pending) return pending

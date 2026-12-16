@@ -8,9 +8,11 @@ import {
   hostedAbout,
   hostedAboutPatch,
   iconKind,
+  inviteAbout,
   p2pAbout,
   p2pAboutContent,
 } from '../server_about'
+import { type Block, initialPreview } from '../server_browser/preview'
 import { iconLook } from '../server_icon'
 import { contrast } from '../server_colors'
 
@@ -82,5 +84,34 @@ describe('server about', () => {
         expect(contrast(look.bg!, look.fg!)).toBeGreaterThanOrEqual(3)
       }
     }
+  })
+})
+
+describe('room card settings', () => {
+  const note = { kind: 'note', audience: 'members', text: 'Members meet at 9' } as const
+  const tag = { kind: 'topics', audience: 'invite', tags: ['Jazz'] } satisfies Block
+  const preview = {
+    before: initialPreview,
+    layout: { v: 1 as const, blocks: [note, tag] },
+  }
+
+  test('the first edit sets the revision and a stale revision cannot overwrite it', () => {
+    const first = p2pAboutContent({ keep: true }, { preview })
+    expect(p2pAbout(first).preview).toEqual({ layout: preview.layout, revision: 1 })
+    expect(() => p2pAboutContent(first, { preview })).toThrow()
+    expect(p2pAboutContent(first, { text: 'Hello' })).toEqual({ ...first, text: 'Hello' })
+    expect(hostedAboutPatch({ preview })).toEqual({
+      preview: { layout: preview.layout, revision: 0 },
+    })
+    expect(inviteAbout(first).preview?.layout.blocks).toEqual([tag])
+  })
+
+  test('newer settings survive icon edits and reject unsupported preview edits', () => {
+    const future = { preview: { layout: preview.layout, revision: 1, newSetting: true } }
+    expect(p2pAbout(future).preview).toBeNull()
+    expect(p2pAboutContent(future, { icon: 'letter' }).preview).toEqual(future.preview)
+    expect(() =>
+      p2pAboutContent(future, { preview: { ...preview, before: future.preview } })
+    ).toThrow()
   })
 })

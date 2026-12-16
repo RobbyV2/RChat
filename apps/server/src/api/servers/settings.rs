@@ -183,9 +183,11 @@ mod tests {
     use super::*;
     use crate::api::access::perms::Perm;
     use crate::api::access::{Proof, grants::ServerManager, resolve_channel, resolve_server};
+    use crate::api::server_preview::PreviewChange;
     use crate::api::test_util::{add_member, each_db, mem_user};
     use crate::db::Db;
     use axum::http::StatusCode;
+    use serde_json::json;
 
     async fn club(db: &Db) -> i64 {
         sqlx::query(
@@ -344,6 +346,52 @@ mod tests {
                         .unwrap();
                 assert_eq!(description, None);
             }
+            temp.done(state).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn channel_and_card_rights_are_decided_together_with_the_write() {
+        for (state, temp) in each_db("settings_card_visibility").await {
+            let db = &state.db;
+            let channel = club(db).await;
+            let viewer = mem_user("alex", false);
+            let access = resolve_server(db, "club", Some(&viewer), &Proof::none())
+                .await
+                .unwrap();
+            let grant = access.grant::<grants::ManageServer>(db).await.unwrap();
+            let card = |revision: i64, blocks: serde_json::Value| {
+                serde_json::from_value::<PreviewChange>(json!({
+                    "revision": revision, "layout": {"v":1, "blocks":blocks}
+                }))
+                .unwrap()
+            };
+            let block = json!([{"kind":"channel", "audience":"members", "id":channel.to_string()}]);
+            let first = card(0, block.clone()).prepare(db, &grant).await.unwrap();
+            let mut edit = grant.editing(db).await.unwrap();
+            assert_eq!(first.apply(&mut edit).await.unwrap(), 1);
+            edit.commit().await.unwrap();
+
+            let keep = card(1, block).prepare(db, &grant).await.unwrap();
+            let replace = card(1, json!([])).prepare(db, &grant).await.unwrap();
+            sqlx::query("INSERT INTO channel_perms(channel_id, subject, allow, deny) VALUES($1, 'u:alex', 0, $2)")
+                .bind(channel).bind(rchat_perms::masks::VIEW as i64).execute(db).await.unwrap();
+            let mut edit = grant.editing(db).await.unwrap();
+            assert!(matches!(
+                keep.apply(&mut edit).await,
+                Err(ApiError(StatusCode::NOT_FOUND, _, _))
+            ));
+            assert!(matches!(
+                replace.apply(&mut edit).await,
+                Err(ApiError(StatusCode::CONFLICT, _, _))
+            ));
+            let revision: i64 =
+                sqlx::query_scalar("SELECT revision FROM server_previews WHERE server = 'club'")
+                    .fetch_one(edit.conn())
+                    .await
+                    .unwrap();
+            assert_eq!(revision, 1);
+            edit.commit().await.unwrap();
             temp.done(state).await;
         }
     }

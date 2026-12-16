@@ -18,7 +18,7 @@ import { ViewActorTag } from './view_actor'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 import type { P2pApp } from '../lib/p2p/app/runtime'
 
-import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
+import { AccountProvider, useAccount } from '../lib/client/react'
 
 import { useMemo, useState, useId, useSyncExternalStore, type ReactNode } from 'react'
 import { logoutForLogin } from '../login/account_login'
@@ -100,11 +100,10 @@ import { ElsewhereNotice } from './p2p/p2p_home'
 import { LabelText, useInstanceLabel } from './instance_badge'
 
 import { client } from '../lib/client/client'
-import { ownInstance } from '../lib/instances'
-import { createSwitcherSource } from '../lib/client/switcher_rows'
-import { switchActor, switcherSession } from '../lib/client/switch_actor'
+import { ActorScope, useHomeActors } from './home_actors'
+import { switchActor } from '../lib/client/switch_actor'
 import { routeName } from '../lib/client/route_name'
-import { homeActors, type HomeActor } from '../lib/client/home_actors'
+import type { HomeActor } from '../lib/client/home_actors'
 import type { AccountSession } from '../lib/client/session'
 import { useAddingAllowed } from './add_instance'
 import { AccountTag, ActorAvatar } from './account_tag'
@@ -1339,15 +1338,6 @@ function GuestHome() {
   )
 }
 
-function ActorScope({ actor, children }: { actor: HomeActor; children: ReactNode }) {
-  return (
-    <AccountProvider session={actor.account}>
-      <P2pProvider identity={actor.peer ?? actor.account.identities.viewed() ?? null}>
-        {children}
-      </P2pProvider>
-    </AccountProvider>
-  )
-}
 function HomeActorLabel({ actor }: { actor: HomeActor }) {
   return (
     <>
@@ -1575,15 +1565,7 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
   )
 }
 function HomeContent({ member }: { member: boolean }) {
-  const [source] = useState(createSwitcherSource)
-  const model = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot)
-  useLiveSessions()
-  const allowed = useAddingAllowed()
-  const actors = homeActors(
-    model.groups,
-    allowed ? undefined : ownInstance()?.origin,
-    switcherSession
-  )
+  const actors = useHomeActors()
   if (actors.length > 1 && (member || actors.some(a => a.row.active)))
     return <MultiHome actors={actors} />
   return member ? <MemberHome /> : <GuestHome />

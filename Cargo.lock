@@ -6929,6 +6929,7 @@ version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
+ "unicode-normalization",
  "utoipa",
 ]
 

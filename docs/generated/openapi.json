@@ -27381,7 +27381,7 @@
           "Servers"
         ],
         "summary": "Update a server",
-        "description": "Renames the server, switches it between public and password protected or changes how people\njoin it (`join`), sets, changes or clears its permanent password, changes its header colors,\nand sets whether people who aren't members can read it (`public_read`) and see its members\n(`members_visible`), whether members without moderation rights see the member list\n(`hide_members`), whether search lists it (`listed`), and whether guests can participate\nin text and voice (`guest_chat_opt_in`, `guest_voice_opt_in`); every field is optional.\nTurning a guest choice on requires its site switch. A suspended choice can be kept or turned\noff. A server people join with an invite or that is closed keeps its key when it is renamed,\nso its passwords and links keep working; one that turns to `name` or `password` takes its\nlowercase name as its key. Joining by password or by name with `protected` and `password`\nsets the matching `join_mode`.\nRequires the Manage server settings permission; `members: remove` together with `password` also\nrequires Kick. The built-in rchat server can't be given a password and keeps its key\n`rchat` (a new name changes only its display name); its colors, `public_read`,\n`members_visible`, `hide_members` and the guest participation opt-ins may change.\n\nWhen `password` is present, `members: remove` removes every other member you could kick\n(their roles are dropped, as if kicked; see `ServerDetail.roles_order_confirmed`) and existing\nguest grants are revoked unless `keep_guests` is true with `members: keep`. The response\ncarries `removed` and `kept` counts. Making the server public, or changing its lowercase\nname, revokes every extra password (extra password lookups are bound to the name, and invite\nlinks carry it); revoked passwords stay listed until they are purged.\n\nEmits `server_renamed` (with `old_name`) to the server when the name or display name changed,\notherwise `server_updated` with the new state (password flag, colors, description and icon), and\n`members_purged` to the server and the removed members. Voice users who can no longer open\nthe server leave their call, and with `guest_voice: false` every guest in its voice gets\n`voice_ended` (`Guests can't use voice in this server`). Strict and general rate-limit buckets.\nA new `name` counts with the name checks of `GET /api/v1/servers/{name}/available`, and a new\n`password` with new server passwords, as rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an\nhour and `RARE_REQUESTS_PER_DAY` (100) a day per account and kind by default. A password refused\nby its checks, or while the server is busy, does not count.",
+        "description": "Renames the server, switches it between public and password protected or changes how people\njoin it (`join`), sets, changes or clears its permanent password, changes its header colors,\nand sets whether people who aren't members can read it (`public_read`) and see its members\n(`members_visible`), whether members without moderation rights see the member list\n(`hide_members`), whether search lists it (`listed`), and whether guests can participate\nin text and voice (`guest_chat_opt_in`, `guest_voice_opt_in`); every field is optional.\nTurning a guest choice on requires its site switch. A suspended choice can be kept or turned\noff. A server people join with an invite or that is closed keeps its key when it is renamed,\nso its passwords and links keep working; one that turns to `name` or `password` takes its\nlowercase name as its key. Joining by password or by name with `protected` and `password`\nsets the matching `join_mode`.\nRequires the Manage server settings permission; `members: remove` together with `password` also\nrequires Kick. The built-in rchat server can't be given a password and keeps its key\n`rchat` (a new name changes only its display name); its colors, `public_read`,\n`members_visible`, `hide_members` and the guest participation opt-ins may change.\n\nA `preview` edit requires the revision returned in the server detail. Stale or incomplete\nedits return 409. The update and the regular server event omit the card itself.\n\nWhen `password` is present, `members: remove` removes every other member you could kick\n(their roles are dropped, as if kicked; see `ServerDetail.roles_order_confirmed`) and existing\nguest grants are revoked unless `keep_guests` is true with `members: keep`. The response\ncarries `removed` and `kept` counts. Making the server public, or changing its lowercase\nname, revokes every extra password (extra password lookups are bound to the name, and invite\nlinks carry it); revoked passwords stay listed until they are purged.\n\nEmits `server_renamed` (with `old_name`) to the server when the name or display name changed,\notherwise `server_updated` with the new state (password flag, colors, description and icon), and\n`members_purged` to the server and the removed members. Voice users who can no longer open\nthe server leave their call, and with `guest_voice: false` every guest in its voice gets\n`voice_ended` (`Guests can't use voice in this server`). Strict and general rate-limit buckets.\nA new `name` counts with the name checks of `GET /api/v1/servers/{name}/available`, and a new\n`password` with new server passwords, as rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an\nhour and `RARE_REQUESTS_PER_DAY` (100) a day per account and kind by default. A password refused\nby its checks, or while the server is busy, does not count.",
         "operationId": "update_server",
         "parameters": [
           {
@@ -27465,7 +27465,7 @@
             }
           },
           "409": {
-            "description": "Settings changed during the edit, or the new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`",
+            "description": "Settings changed during the edit, the preview is stale, or the new name belonged to a deleted server that is still being purged; try again later. With reason `keys`, for `seal: true`: `This site needs an encryption key first` or `Not available while this site updates`",
             "content": {
               "application/json": {
                 "schema": {
@@ -50512,6 +50512,10 @@
           "preview"
         ],
         "properties": {
+          "card": {
+            "$ref": "#/components/schemas/InviteCard",
+            "description": "Only the server card blocks the owner chose to show with invites."
+          },
           "channel": {
             "oneOf": [
               {
@@ -50599,6 +50603,10 @@
             "description": "The viewer's relation to the server."
           }
         }
+      },
+      "InviteCard": {
+        "$ref": "#/components/schemas/PreviewLayout",
+        "description": "A card for an invite link. It cannot contain a member-only block."
       },
       "InviteLinkInfo": {
         "type": "object",
@@ -52245,6 +52253,25 @@
             ],
             "description": "The name shown for the member in this server.",
             "example": "Ali"
+          }
+        }
+      },
+      "MemberPreview": {
+        "type": "object",
+        "description": "A server card for a current member. The membership list omits all channel references.\nOpen the server detail to get the references this member can see.",
+        "required": [
+          "revision",
+          "layout"
+        ],
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/PreviewLayout",
+            "description": "Visible sections in display order. The server list omits channel references."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current revision to supply when editing the card."
           }
         }
       },
@@ -55890,12 +55917,234 @@
           }
         }
       },
+      "PreviewAudience": {
+        "type": "string",
+        "description": "Members see the block on their card. With `invite`, it is also visible on the invite.",
+        "enum": [
+          "members",
+          "invite"
+        ]
+      },
+      "PreviewBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "audience",
+              "kind"
+            ],
+            "properties": {
+              "audience": {
+                "$ref": "#/components/schemas/PreviewAudience",
+                "description": "Whether the section also appears on invites."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Section to show on the server card.",
+                "enum": [
+                  "about"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "audience",
+              "text",
+              "kind"
+            ],
+            "properties": {
+              "audience": {
+                "$ref": "#/components/schemas/PreviewAudience",
+                "description": "Whether the section also appears on invites."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Section to show on the server card.",
+                "enum": [
+                  "note"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "description": "A single line of up to 160 UTF-16 code units."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "audience",
+              "tags",
+              "kind"
+            ],
+            "properties": {
+              "audience": {
+                "$ref": "#/components/schemas/PreviewAudience",
+                "description": "Whether the section also appears on invites."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Section to show on the server card.",
+                "enum": [
+                  "topics"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Up to five distinct topics, each at most 24 UTF-16 code units."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "audience",
+              "kind"
+            ],
+            "properties": {
+              "audience": {
+                "$ref": "#/components/schemas/PreviewMembers",
+                "description": "Always `members`. Invites omit this section."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Section to show on the server card.",
+                "enum": [
+                  "online"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "audience",
+              "kind"
+            ],
+            "properties": {
+              "audience": {
+                "$ref": "#/components/schemas/PreviewMembers",
+                "description": "Always `members`. Invites omit this section."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Section to show on the server card.",
+                "enum": [
+                  "members"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "audience",
+              "kind"
+            ],
+            "properties": {
+              "audience": {
+                "$ref": "#/components/schemas/PreviewMembers",
+                "description": "Always `members`. Invites omit this section."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Section to show on the server card.",
+                "enum": [
+                  "voice"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "audience",
+              "id",
+              "kind"
+            ],
+            "properties": {
+              "audience": {
+                "$ref": "#/components/schemas/PreviewMembers",
+                "description": "Always `members`. Invites omit this section."
+              },
+              "id": {
+                "type": "string",
+                "description": "Channel identifier. Members without access do not receive this block."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Section to show on the server card.",
+                "enum": [
+                  "channel"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One section of a server card. Counts and channel labels come from the viewer's current server data."
+      },
+      "PreviewChange": {
+        "type": "object",
+        "description": "Changes to the preview shown on a server card.",
+        "required": [
+          "revision",
+          "layout"
+        ],
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/PreviewLayout",
+            "description": "An empty block list shows only the server and the viewer's own activity."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Revision in the server detail, or zero if unset."
+          }
+        },
+        "additionalProperties": false
+      },
       "PreviewKind": {
         "type": "string",
         "description": "What a link preview shows when its link leads straight to a picture.",
         "enum": [
           "image",
           "gif"
+        ]
+      },
+      "PreviewLayout": {
+        "type": "object",
+        "description": "Ordered sections of a server card. An empty list removes custom sections.",
+        "required": [
+          "v",
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewBlock"
+            },
+            "description": "Up to six distinct blocks in display order."
+          },
+          "v": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Layout format. Must be 1.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "PreviewMembers": {
+        "type": "string",
+        "description": "Only members may see this block, even when the server has a public invite.",
+        "enum": [
+          "members"
         ]
       },
       "PreviewVideo": {
@@ -60033,6 +60282,10 @@
             "format": "int64",
             "description": "Number of members of this server who are online right now (anywhere on the site)."
           },
+          "preview": {
+            "$ref": "#/components/schemas/MemberPreview",
+            "description": "The server's preview for this member, if configured."
+          },
           "profiles_mode": {
             "$ref": "#/components/schemas/ProfilesMode",
             "description": "What members may set in their server profile: `all`, `no_names` or `off`. Set with\n`PATCH /api/v1/servers/{name}`."
@@ -60539,6 +60792,17 @@
             ],
             "description": "New permanent join password. Surrounding whitespace is trimmed; a blank value removes\nthe permanent password, which makes the server public unless `protected` is `true`. Omit\nto leave the password as it is. Not allowed on the rchat server."
           },
+          "preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewChange",
+                "description": "The server card shown to members, and the blocks to also show on invite links.\nRequires membership and Manage server. Omit to keep the current card."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "profiles_mode": {
             "oneOf": [
               {
@@ -60723,6 +60987,10 @@
             ],
             "description": "Username of the creator; `null` for the built-in `rchat` server, for a server a site\nadmin made for someone, and once the creator's account is deleted."
           },
+          "description": {
+            "type": "string",
+            "description": "The description for the member's card, when set."
+          },
           "display_name": {
             "type": "string",
             "description": "The name in its original casing.",
@@ -60754,6 +61022,10 @@
               "null"
             ],
             "description": "Color of the server name in that header as `#rrggbb`; `null` uses the theme color."
+          },
+          "preview": {
+            "$ref": "#/components/schemas/MemberPreview",
+            "description": "The server's preview for this member, if configured."
           },
           "profiles_mode": {
             "$ref": "#/components/schemas/ProfilesMode",

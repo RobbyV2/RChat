@@ -85,6 +85,7 @@ pub mod sealed;
 pub mod search_limits;
 pub mod separators;
 pub mod server_about;
+pub mod server_preview;
 pub mod servers;
 pub mod sessions;
 pub mod staff_audit;
@@ -402,6 +403,14 @@ pub(crate) fn page_bounds(offset: Option<i64>, limit: Option<i64>) -> (i64, i64)
 /// A server the signed-in user is a member of.
 #[derive(Clone, Serialize, ToSchema)]
 pub struct ServerSummary {
+    /// The description for the member's card, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = String, required = false)]
+    pub description: Option<String>,
+    /// The server's preview for this member, if configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = server_preview::MemberPreview, required = false)]
+    pub preview: Option<server_preview::MemberPreview>,
     /// Lowercase server name, the server's unique key used in URLs.
     #[schema(example = "rustaceans")]
     pub name: String,
@@ -872,6 +881,10 @@ pub struct JoinedVia {
 /// A server with its channels and roles.
 #[derive(Clone, Serialize, ToSchema)]
 pub struct ServerDetail {
+    /// The server's preview for this member, if configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = server_preview::MemberPreview, required = false)]
+    pub preview: Option<server_preview::MemberPreview>,
     /// Invites are paused until `until`; absent while they aren't.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = JoinPause, required = false)]

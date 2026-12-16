@@ -24,6 +24,7 @@ impl utoipa::Modify for Discriminators {
         for (name, about) in [
             ("ExchangeResp", "Identifies the exchange result."),
             ("PlaceAddress", "Kind of hosted destination in the URL."),
+            ("PreviewBlock", "Section to show on the server card."),
             ("LinkRoom", "Kind of room that contains the message."),
             ("LocatedRoom", "Kind of destination the reader may open."),
         ] {

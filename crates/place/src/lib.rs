@@ -6,3 +6,4 @@ pub mod invites;
 pub mod join;
 pub mod listing;
 pub mod presence;
+pub mod preview;

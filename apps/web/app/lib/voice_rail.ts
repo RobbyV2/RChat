@@ -1,3 +1,4 @@
+import { currentServer } from './current_server'
 import type { RChatState } from './store_types'
 import { channelTarget, type createViewing } from './viewing'
 import { unnamed, type Label } from './names'
@@ -30,18 +31,16 @@ export const listedVoiceCount = <K extends string | number, C extends { id: K; k
   return n
 }
 
-const listCurrent = (s: Omit<Hosted, 'voiceUsers' | 'voiceServers'>, server: string) =>
-  !!s.servers[server] && (s.channelLabelEpochs[server] ?? 0) === s.channelLabelEpoch
-
 const rosterServers = (s: Pick<Hosted, 'voiceServers'>) => new Set(Object.values(s.voiceServers))
 
 // The hosted servers with people in voice, by name.
 export const hostedVoiceCounts = (s: Hosted, account: string | null, viewing: Viewing) => {
   const counts: Record<string, number> = {}
   for (const server of rosterServers(s)) {
-    if (!listCurrent(s, server)) continue
+    const detail = currentServer(s, server)
+    if (!detail) continue
     const n = listedVoiceCount(
-      s.servers[server].channels,
+      detail.channels,
       s.voiceUsers,
       c => !!viewing.canView(channelTarget(account, 'instance', server, c, viewing.connection))
     )
@@ -52,7 +51,7 @@ export const hostedVoiceCounts = (s: Hosted, account: string | null, viewing: Vi
 
 // Hosted servers with people in voice whose current channel list the rail needs.
 export const voiceListsWanted = (s: Hosted) =>
-  [...rosterServers(s)].filter(server => !listCurrent(s, server)).sort()
+  [...rosterServers(s)].filter(server => !currentServer(s, server)).sort()
 
 // The P2P rooms with people in voice, by room.
 export const p2pVoiceCounts = (

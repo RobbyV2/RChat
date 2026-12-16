@@ -80,6 +80,11 @@ impl ChannelRights {
         self.viewed(id).is_some()
     }
 
+    /// Present but hidden, as opposed to a channel that was removed.
+    pub(crate) fn hidden(&self, id: i64) -> bool {
+        self.0.get(&id).is_some_and(|decision| !decision.view())
+    }
+
     pub(crate) fn closed(self) -> Vec<i64> {
         self.0
             .into_iter()

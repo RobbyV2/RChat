@@ -340,9 +340,10 @@ export type Columns = 1 | 2 | 3 | 4 | 6
 // `thirds` a third and two thirds.
 export type GridPair = 'pair' | 'thirds'
 export type GridColumns =
-  Columns | GridPair | { base?: Columns; sm?: Columns; md?: Columns; lg?: Columns }
+  Columns | GridPair | 'cards' | { base?: Columns; sm?: Columns; md?: Columns; lg?: Columns }
 
-const PAIR: Record<GridPair, string> = {
+const GRID_PRESETS: Record<GridPair | 'cards', string> = {
+  cards: 'grid-cols-[repeat(auto-fill,minmax(min(100%,var(--container-xs,20rem)),1fr))]',
   pair: 'grid-cols-[auto_minmax(0,1fr)]',
   thirds: 'grid-cols-[minmax(0,1fr)_minmax(0,2fr)]',
 }
@@ -387,7 +388,7 @@ export const gridLook = (
   lineGap?: Space
 ) => {
   if (typeof cols === 'string')
-    return `min-w-0 ${PAIR[cols]} ${GAP[gap]}${lineGap ? ` ${ROW_GAP[lineGap]}` : ''} ${ITEMS[align]}`
+    return `min-w-0 ${GRID_PRESETS[cols]} ${GAP[gap]}${lineGap ? ` ${ROW_GAP[lineGap]}` : ''} ${ITEMS[align]}`
   const by = typeof cols === 'number' ? { base: cols } : cols
   const steps = (['base', 'sm', 'md', 'lg'] as const).flatMap(k => {
     const n = by[k]

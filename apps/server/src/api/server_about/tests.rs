@@ -247,3 +247,97 @@ async fn the_about_reaches_the_detail_the_rail_and_server_search() {
         temp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn server_previews_require_management_and_do_not_put_channel_ids_on_the_rail() {
+    for (state, temp) in each_db("server_card_changes").await {
+        let db = &state.db;
+        club(db).await;
+        let id: i64 = sqlx::query_scalar("INSERT INTO channels(server, name, created_at) VALUES('club', 'studio', 1) RETURNING id")
+            .fetch_one(db).await.expect("channel");
+        let note = json!({"kind":"note","text":"Rehearsal","audience":"members"});
+        let public = json!({"kind":"topics","tags":["Jazz"],"audience":"invite"});
+        let channel = json!({"kind":"channel","id":id.to_string(),"audience":"members"});
+        let edit = |revision: i64, blocks: Value| {
+            json!({
+                "preview":{"revision":revision,"layout":{"v":1,"blocks":blocks}}
+            })
+        };
+        let create = edit(0, json!([note, public, channel]));
+        assert_eq!(
+            patch(&state, "bob", create.clone()).await.unwrap_err().0,
+            StatusCode::FORBIDDEN
+        );
+        let response = patch(&state, "alice", create.clone()).await.expect("save");
+        assert!(response.get("preview").is_none());
+        assert_eq!(
+            patch(&state, "alice", create).await.unwrap_err().0,
+            StatusCode::CONFLICT
+        );
+        let page = my_servers_page(db, "bob", 0, None, 50)
+            .await
+            .map_err(|e| e.1)
+            .expect("page");
+        let listed = serde_json::to_value(&page.items[0]).unwrap();
+        assert_eq!(listed["preview"]["layout"]["blocks"], json!([note, public]));
+        let Json(detail) = get_server(
+            State(state.clone()),
+            MaybeAuthed(Some(mem_user("bob", false))),
+            HeaderMap::new(),
+            Path("club".into()),
+        )
+        .await
+        .map_err(|e| e.1)
+        .expect("detail");
+        let value = serde_json::to_value(detail).unwrap();
+        assert_eq!(value["preview"]["revision"], 1);
+        assert_eq!(
+            value["preview"]["layout"]["blocks"],
+            json!([note, public, channel])
+        );
+        let access = crate::api::access::resolve_server(
+            db,
+            "club",
+            Some(&mem_user("bob", false)),
+            &crate::api::access::Proof::none(),
+        )
+        .await
+        .map_err(|e| e.1)
+        .expect("access");
+        let invite = crate::api::server_preview::invite(db, &access)
+            .await
+            .map_err(|e| e.1)
+            .expect("invite");
+        assert_eq!(
+            serde_json::to_value(invite).unwrap()["blocks"],
+            json!([public])
+        );
+
+        let missing = json!({"kind":"channel","id":"9007199254740991","audience":"members"});
+        assert_eq!(
+            patch(&state, "alice", edit(1, json!([missing])))
+                .await
+                .unwrap_err()
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            patch(&state, "alice", edit(1, json!([note, note])))
+                .await
+                .unwrap_err()
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        patch(&state, "alice", edit(1, json!([])))
+            .await
+            .expect("clear");
+        assert_eq!(
+            patch(&state, "alice", edit(1, json!([note])))
+                .await
+                .unwrap_err()
+                .0,
+            StatusCode::CONFLICT
+        );
+        temp.done(state).await;
+    }
+}

@@ -1,6 +1,12 @@
 // Who sees a server's member list, in hosted servers and P2P rooms, through the shared rule of
 // `perms.ts` (`memberListHidden`); the P2P `member_list` register; and the words for both.
-import { fromWire, known, memberListHidden, type MembersHidden } from './perms'
+import {
+  fromWire,
+  known,
+  loaded as rulesLoaded,
+  memberListHidden,
+  type MembersHidden,
+} from './perms'
 import { MEMBERS_HIDDEN_LINE as OUTSIDE_LINE, seesMembers } from './profile_choice'
 import { ChannelPermBit } from './types'
 import { isRecord } from './bytes'
@@ -75,20 +81,30 @@ export const hostedMembersHidden = (p: {
   )
 }
 
-// Whether the server of the open channel keeps its member list from us, in that channel
-// (`inChannel`) or anywhere in it; null when it shows it.
-export const viewMembersHidden = (s: RChatState, inChannel: boolean): MembersHidden | null => {
-  const v = s.view
-  if (v?.kind !== 'channel') return null
-  const detail = s.servers[v.server]
-  return hostedMembersHidden({
-    siteOn: s.settings.member_lists !== false,
-    siteAdmin: s.me?.is_site_admin ?? false,
-    member: s.me?.servers.some(x => x.name === v.server) ?? false,
-    detail,
-    channel: inChannel ? detail?.channels.find(c => c.id === v.channelId) : null,
-  })
+// One membership decision per server, shared by the roster, its suggestions and channel rows.
+export const memberListFor = (s: RChatState, server: string) => {
+  const detail = s.servers[server]
+  const member = s.me?.servers.some(x => x.name === server) ?? false
+  const siteAdmin = s.me?.is_site_admin ?? false
+  const siteOn = s.settings.member_lists !== false
+  return (channel?: { my_perms?: bigint | null } | null): MembersHidden | null => {
+    if (!rulesLoaded())
+      return seesMembers(detail?.members_visible, member, siteAdmin) ? null : 'outside'
+    return hostedMembersHidden({ siteOn, siteAdmin, member, detail, channel })
+  }
 }
+
+export const serverMembersHidden = (s: RChatState, server: string, inChannel: boolean) => {
+  const v = s.view
+  const channel =
+    inChannel && v?.kind === 'channel' && v.server === server
+      ? s.servers[server]?.channels.find(c => c.id === v.channelId)
+      : null
+  return memberListFor(s, server)(channel)
+}
+
+export const viewMembersHidden = (s: RChatState, inChannel: boolean): MembersHidden | null =>
+  s.view?.kind === 'channel' ? serverMembersHidden(s, s.view.server, inChannel) : null
 
 // The `member_list` register of a P2P room as this app reads it: the server-wide switch, the
 // roles that see the list (null: everyone), and the channels that keep it from members. A field
