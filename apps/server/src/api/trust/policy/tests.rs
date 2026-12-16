@@ -131,3 +131,27 @@ async fn the_gate_lets_through_denies_and_weighs_by_the_policy() {
     assert_eq!(weighed, base * 4, "16 points double the work twice");
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn a_challenge_rule_asks_a_token_of_callers_the_settings_leave_free() {
+    let (state, path) = temp_state("pow_policy_challenge").await;
+    let state = state.with_clock(crate::clock::Clock::fixed(AT));
+    let served = serve(&state).await;
+    sign_up(&served, "192.0.2.1", "root").await;
+    let text = "bots:\n  - name: watched\n    scope: api\n    remote_addresses: [\"203.0.113.0/24\"]\n    action: CHALLENGE\n";
+    let (_f, file_path) = file(text);
+    state.trust.set_policy(Arc::new(
+        Loaded::from_env(Some(file_path)).unwrap().unwrap(),
+    ));
+    turn_on(&state).await;
+    crate::api::trust::testing::store(&state, &[("pow_who", "accounts")]).await;
+    let free = Who::guest("192.0.2.9", DEVICE_A);
+    assert_ne!(get(&served, &free, "/servers/lobby").await.status, 429);
+    let watched = Who::guest("203.0.113.9", DEVICE_A);
+    assert_eq!(get(&served, &watched, "/servers/lobby").await.status, 429);
+    let held = watched.with(&crate::api::trust::testing::general(&served, &watched).await);
+    let paid = get(&served, &held, "/servers/lobby").await;
+    assert_ne!(paid.status, 429);
+    assert!(paid.header("x-trust-remaining").is_some());
+    done(state, path).await;
+}

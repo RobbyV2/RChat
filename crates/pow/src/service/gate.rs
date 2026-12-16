@@ -362,6 +362,32 @@ impl Trust {
             .map(Decision::Paid)
     }
 
+    /// Like `gate`, but asks a token of the caller whatever the settings say of its kind and
+    /// class, for a request a policy rule challenges. A class the settings leave free for this
+    /// caller costs one unit.
+    pub fn demand(
+        &mut self,
+        req: &Request<'_>,
+        wire: Option<&str>,
+        action: Action<'_>,
+        minimum: u64,
+        now: u64,
+    ) -> Result<Decision, Error> {
+        if !self.settings.enabled {
+            return Ok(Decision::NotNeeded);
+        }
+        let account = req.session.is_some();
+        let cost = self
+            .settings
+            .rates
+            .charge(action, account)
+            .unwrap_or(Cost::Units(1));
+        self.advance(now)?;
+        let token = wire.ok_or(Error::Required(action.purpose(), None))?;
+        self.pay(req, token, action, cost, minimum, now)
+            .map(Decision::Paid)
+    }
+
     /// Consume a paid sign-in only after the login handler created its new session. The grant
     /// spends what the sign-in token has left, so one sign-in token buys one general token, and
     /// none is given for a sign-in that proved less work than a general token asks.

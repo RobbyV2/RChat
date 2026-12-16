@@ -681,3 +681,29 @@ fn one_sign_in_token_buys_one_general_token_of_at_least_the_general_work() {
         "a sign-in that proved less than a general token asks buys none"
     );
 }
+
+#[test]
+fn a_challenged_request_needs_a_token_whatever_the_settings_say() {
+    let mut settings = active();
+    settings.who = Who::Accounts;
+    let mut t = Trust::new(settings, Keys::first(T).unwrap()).unwrap();
+    let req = guest(A);
+    assert!(matches!(
+        t.gate(&req, None, Action::Read, 0, T),
+        Ok(Decision::NotNeeded)
+    ));
+    assert_eq!(
+        t.demand(&req, None, Action::Read, 0, T).err(),
+        Some(Error::Required(Purpose::General, None))
+    );
+    let token = issue(&mut t, &req, T).token;
+    let paid = paid(t.demand(&req, Some(&token), Action::Read, 0, T).unwrap());
+    assert_eq!(paid.status().remaining, 9);
+    let mut off = active();
+    off.enabled = false;
+    t.configure(off).unwrap();
+    assert!(matches!(
+        t.demand(&req, None, Action::Read, 0, T),
+        Ok(Decision::NotNeeded)
+    ));
+}

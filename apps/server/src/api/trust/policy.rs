@@ -45,8 +45,11 @@ impl Loaded {
 /// What the policy says about an API request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Said {
-    /// No rule decided: the gate goes on, with this weight for the score.
+    /// No rule decided: the gate goes on. WEIGH rules act on the work a challenge asks for,
+    /// with this weight.
     Weigh(i32),
+    /// A CHALLENGE rule matched: the request needs a token whatever the settings say.
+    Challenge,
     /// Let through without a token.
     Allow,
     /// Answer the uniform 404.
@@ -84,7 +87,8 @@ pub fn judge(
     match verdict.action {
         Some(Action::Allow) => Said::Allow,
         Some(Action::Deny) => Said::Deny,
-        Some(Action::Challenge | Action::Weigh) | None => Said::Weigh(verdict.weight),
+        Some(Action::Challenge) => Said::Challenge,
+        Some(Action::Weigh) | None => Said::Weigh(verdict.weight),
     }
 }
 

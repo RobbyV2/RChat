@@ -249,7 +249,9 @@ pub(crate) async fn challenge(
             asker.signed_in(),
         ) {
             super::policy::Said::Weigh(weight) => weight,
-            super::policy::Said::Allow | super::policy::Said::Deny => 0,
+            super::policy::Said::Allow
+            | super::policy::Said::Deny
+            | super::policy::Said::Challenge => 0,
         },
         in_flight: state.trust.score.in_flight(),
     };

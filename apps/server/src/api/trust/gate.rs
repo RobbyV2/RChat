@@ -257,6 +257,7 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         req.extensions_mut().insert(TrustInfo::Exempt);
         return next.run(req).await;
     }
+    let mut challenged = false;
     if let Some(remote) = key.exact(req.extensions(), req.headers()) {
         let said = super::policy::judge(
             &state.trust.policy(),
@@ -272,6 +273,7 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
                 return next.run(req).await;
             }
             super::policy::Said::Deny => return crate::api::access::not_found().into_response(),
+            super::policy::Said::Challenge => challenged = true,
             super::policy::Said::Weigh(_) => {}
         }
     }
@@ -303,9 +305,14 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         };
         state
             .trust
-            .run(&state, sent.as_deref().as_slice(), |trust, now| {
-                trust.gate(&request, sent.as_deref(), action, 0, now)
-            })
+            .run(
+                &state,
+                sent.as_deref().as_slice(),
+                |trust, now| match challenged {
+                    true => trust.demand(&request, sent.as_deref(), action, 0, now),
+                    false => trust.gate(&request, sent.as_deref(), action, 0, now),
+                },
+            )
             .await
     };
     let payment = match decided {
