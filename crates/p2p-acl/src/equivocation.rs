@@ -934,7 +934,7 @@ impl Equiv {
                         continue;
                     }
                     seen[w] = i;
-                    let lo = &ix.rec[w].local;
+                    let lo = ix.rec[w].local.get(ix);
                     let lf = lo.forks();
                     let lf = lf.borrow();
                     if self.candidate_in(ix, i, ForkRef::of(&lf)) {

@@ -198,7 +198,7 @@ impl AclState {
     /// with.
     pub fn base_of(&mut self, ap: &[Id]) -> Option<Rc<Packed>> {
         let bi = ap.iter().filter_map(|p| self.ix.at.get(p).copied()).max()?;
-        let local = self.ix.rec[bi].local.clone();
+        let local = self.ix.rec[bi].local.get(&self.ix).clone();
         Some(self.packed_of(&local))
     }
 

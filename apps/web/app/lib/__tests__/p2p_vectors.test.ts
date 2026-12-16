@@ -12,6 +12,7 @@ import { kdfBounds, open, summarize, unlockP2p, type P2pSection } from '../p2p/t
 import { isRecord } from '../bytes'
 import { recordedDiagnostics } from './helpers/logs'
 import { aclVectors } from './p2p_vectors_acl'
+import { checkpointVectors } from './p2p_vectors_checkpoint'
 import { protectionVectors } from './p2p_vectors_protection'
 
 // assets/p2p/*.json hold what this build's P2P protocol code makes of fixed inputs. Every file
@@ -52,6 +53,20 @@ describe('P2P vectors', () => {
     expect(traces.every(t => t.batch_equal)).toBe(true)
     const verdicts = new Set(traces.flatMap(t => t.verdicts))
     for (const v of ['A', 'R:parent', 'R:forked', 'R:seen']) expect(verdicts).toContain(v)
+  }, 300_000)
+
+  test('assets/p2p/checkpoint.json is what this build makes', () => {
+    const text = `${JSON.stringify(checkpointVectors())}\n`
+    if (UPDATE) writeFileSync(assetPath('checkpoint'), text)
+    expect(read('checkpoint') === text).toBe(true)
+    const { forms, transfer } = json<{
+      forms: unknown[]
+      transfer: { cases: { parsed: boolean; refused: string | null }[] }
+    }>('checkpoint')
+    expect(forms.length).toBeGreaterThanOrEqual(100)
+    const refused = new Set(transfer.cases.map(c => (c.parsed ? c.refused : 'parse')))
+    for (const r of [null, 'impl', 'srv', 'signer', 'sig', 'records', 'frontier', 'front', 'parse'])
+      expect(refused).toContain(r)
   }, 300_000)
 
   test('assets/p2p/protection.json is what this build makes', () => {

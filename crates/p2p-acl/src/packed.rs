@@ -12,7 +12,7 @@ use crate::rules::{Rank, rkey};
 
 /// Indices per chunk. Start-only: the shifts below assume 2048.
 pub const CB: usize = 2048;
-const CW: usize = CB >> 5;
+pub const CW: usize = CB >> 5;
 
 /// A chunked bitset: chunk k holds indices [k*CB, (k+1)*CB). Chunks are shared between states.
 pub type Bits = Vec<Option<Rc<[u32; CW]>>>;

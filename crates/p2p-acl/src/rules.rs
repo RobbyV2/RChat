@@ -336,9 +336,32 @@ pub struct Rec {
     pub exempt: bool,
     pub depth: i64,
     pub epoch: Id,
-    pub local: EvalResult,
+    pub local: Local,
     /// U(e), by poster: a relayed revocation is in its relayer's.
     pub pool: Option<Vec<Id>>,
+}
+
+/// An admission state St(e): worked out at admission, or adopted from a checkpoint and restored
+/// over the index that holds it when first read.
+#[derive(Clone)]
+pub enum Local {
+    Ready(EvalResult),
+    Adopted(Rc<crate::checkpoint::Adopted>),
+}
+
+impl Local {
+    pub fn get(&self, ix: &crate::reach::Ix) -> &EvalResult {
+        match self {
+            Local::Ready(st) => st,
+            Local::Adopted(a) => a.state(ix),
+        }
+    }
+}
+
+impl From<EvalResult> for Local {
+    fn from(st: EvalResult) -> Local {
+        Local::Ready(st)
+    }
 }
 
 /// What admission and evaluation read of a replica: its events, their admission records, and

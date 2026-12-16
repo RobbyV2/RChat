@@ -87,7 +87,7 @@ fn rec(v: &Value, local: EvalResult) -> Rec {
         exempt: v["exempt"].as_bool().expect("exempt"),
         depth: v["depth"].as_i64().expect("depth"),
         epoch: id_of(&v["epoch"]),
-        local,
+        local: local.into(),
         pool: v["pool"].as_array().map(|l| l.iter().map(id_of).collect()),
     }
 }
@@ -266,7 +266,7 @@ fn every_trace_evaluates_as_the_client_did() {
                     exempt: true,
                     depth: 0,
                     epoch: js::blank(),
-                    local: empty_result(),
+                    local: empty_result().into(),
                     pool: None,
                 },
                 _ => {

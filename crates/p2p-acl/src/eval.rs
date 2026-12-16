@@ -92,7 +92,7 @@ pub struct OpAnchor<'a> {
 }
 
 pub fn anchor_of(ix: &Ix, o: usize) -> Rc<OpAnchor<'_>> {
-    let lo = ix.rec[o].local.clone();
+    let lo = ix.rec[o].local.get(ix).clone();
     let li_ok = lo.idx().is_some_and(|li| li.ix_token() == ix.token);
     Rc::new(OpAnchor { ix, o, lo, li_ok })
 }
@@ -1241,7 +1241,7 @@ impl FastEval {
         if !ix.has(o, d) {
             return true;
         }
-        let lo = &ix.rec[o].local;
+        let lo = ix.rec[o].local.get(ix);
         match lo.idx().filter(|li| li.ix_token() == ix.token) {
             Some(li) => !li.eff(d),
             None => !lo.has(ix, Status::Eff, &ix.ids[d]),
@@ -1505,7 +1505,7 @@ impl FastEval {
                        o: usize,
                        ci: usize|
          -> Option<Vec<usize>> {
-            let lo = &ix.rec[o].local;
+            let lo = ix.rec[o].local.get(ix);
             let li = lo.idx()?;
             let same = li.ix_token() == ix.token;
             let key = li.ep_key();

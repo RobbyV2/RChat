@@ -58,7 +58,7 @@ pub fn rec(k: Rank, cls: Cls) -> Rec {
         exempt: false,
         depth: -1,
         epoch: js::blank(),
-        local: empty_result(),
+        local: empty_result().into(),
         pool: None,
     }
 }

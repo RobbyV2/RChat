@@ -547,7 +547,7 @@ pub use crate::state::{EvalResult, empty_result};
 
 /// The admission state of event `x` of the index.
 pub fn local_facts(ix: &Ix, x: usize) -> Rc<dyn Facts + '_> {
-    ix.rec[x].local.facts(ix)
+    ix.rec[x].local.get(ix).facts(ix)
 }
 
 /// Two exact computations of one value, each giving up (none) past a number of steps: the first,

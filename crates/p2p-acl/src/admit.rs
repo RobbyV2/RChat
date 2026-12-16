@@ -771,7 +771,7 @@ pub fn decide(e: &AclEv, b: &Past, s: &EvalResult, binds: &Binds) -> Result<Rec,
         exempt,
         depth,
         epoch,
-        local: s.clone(),
+        local: s.clone().into(),
         pool: Some(pool),
     })
 }
@@ -1073,7 +1073,7 @@ impl AclReplica {
         ix.genesis.and_then(|g| ix.ev[g].c.get("rules").cloned())
     }
 
-    fn content_ok(&self, e: &AclEv) -> bool {
+    pub fn content_ok(&self, e: &AclEv) -> bool {
         acl_content_ok(&e.t, &Value::Object((*e.c).clone()), self.rules().as_ref())
     }
 
@@ -1271,7 +1271,7 @@ impl AclReplica {
                     exempt: true,
                     depth: 0,
                     epoch: js::blank(),
-                    local: empty_result(),
+                    local: empty_result().into(),
                     pool: None,
                 }),
             );

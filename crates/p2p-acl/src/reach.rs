@@ -804,7 +804,7 @@ impl Ix {
                     }
                     seen[z] = true;
                     st.push(z);
-                    let lf = self.rec[z].local.facts(self);
+                    let lf = self.rec[z].local.get(self).facts(self);
                     if !lf.mem(&iss) || perms_q(&*lf, &iss) & INVITE == 0 {
                         l.push(z);
                     }

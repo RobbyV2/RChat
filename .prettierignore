@@ -52,4 +52,5 @@ apps/web/app/lib/features/registry.gen.ts
 
 # Written by apps/web/scripts/p2p_vectors.ts and its test, kept byte for byte
 assets/p2p/acl.json
+assets/p2p/checkpoint.json
 assets/p2p/protection.json

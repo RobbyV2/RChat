@@ -7,6 +7,7 @@ pub use rchat_p2p_proto as proto;
 pub mod admit;
 pub mod binding;
 pub mod cache;
+pub mod checkpoint;
 pub mod equivocation;
 pub mod eval;
 pub mod eval_store;
