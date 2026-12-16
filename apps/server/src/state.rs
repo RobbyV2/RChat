@@ -162,8 +162,9 @@ mod tests {
             None,
             state.instance.clone(),
         );
-        assert_eq!(*fresh.limits, Limits::default());
-        assert_eq!(fresh.hub.limits(), Limits::default().ws_limits());
+        let opened = crate::db::opened_limits(&state.db);
+        assert_eq!(*fresh.limits, opened);
+        assert_eq!(fresh.hub.limits(), opened.ws_limits());
         assert_eq!(state.limits, limits, "the first state keeps its own");
         done(fresh, path).await;
     }
