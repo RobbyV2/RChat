@@ -8,6 +8,7 @@ pub mod mentions;
 pub mod polls;
 pub mod reactions;
 pub mod spoilers;
+pub mod timers;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;

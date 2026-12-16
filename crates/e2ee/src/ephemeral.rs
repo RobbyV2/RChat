@@ -4,8 +4,7 @@
 use crate::Error;
 use crate::envelope::{expand, label};
 
-/// The timers a message can carry, in seconds.
-pub const TIMERS: [u32; 6] = [300, 3_600, 28_800, 86_400, 604_800, 2_592_000];
+pub use rchat_content::timers::TIMERS;
 /// How far a server time may run from a device's own.
 pub const SLACK_SECS: u64 = 300;
 

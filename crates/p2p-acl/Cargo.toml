@@ -7,4 +7,11 @@ repository = "https://github.com/RobbyV2/RChat"
 description = "Who may do what in a P2P server, decided from its signed events alone"
 
 [dependencies]
+indexmap = "2"
+rchat-content = { path = "../content" }
 rchat-p2p-proto = { path = "../p2p-proto" }
+rchat-perms = { path = "../perms" }
+rchat-place = { path = "../place" }
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -21,6 +21,7 @@ pub mod hashing;
 pub mod keys;
 pub mod limits;
 pub mod parse;
+pub mod pictures;
 pub mod presence;
 pub mod protection;
 pub mod reconcile;

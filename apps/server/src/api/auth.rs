@@ -1374,7 +1374,7 @@ pub struct MeUpdated {
     pub appear_offline: bool,
 }
 
-pub const BIO_MAX: usize = 190;
+pub const BIO_MAX: usize = rchat_place::profile::BIO_MAX;
 
 pub const DISPLAY_NAME_MAX: usize = 32;
 
@@ -1464,21 +1464,7 @@ pub fn clean_bio(text: &str) -> Result<Option<String>, ApiError> {
 }
 
 pub fn clean_multiline(text: &str, max: usize, what: &str) -> Result<Option<String>, ApiError> {
-    let kept: String = text
-        .chars()
-        .filter(|c| *c == '\n' || !c.is_control())
-        .collect();
-    let mut out = String::with_capacity(kept.len());
-    let mut newlines = 0;
-    for c in kept.trim().chars() {
-        newlines = match c {
-            '\n' => newlines + 1,
-            _ => 0,
-        };
-        if newlines <= 2 {
-            out.push(c);
-        }
-    }
+    let out = rchat_place::profile::clean_multiline(text);
     match out.chars().count() {
         0 => Ok(None),
         n if n > max => Err(ApiError::invalid(

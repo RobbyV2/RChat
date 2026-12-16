@@ -25,6 +25,7 @@ openmls_memory_storage = { version = "=0.6.0", features = [
   "draft-ietf-mls-pq-ciphersuites",
 ] }
 tls_codec = "0.5"
+rchat-content = { path = "../content" }
 rchat-crypto = { path = "../crypto" }
 sha2 = "0.10"
 aes-gcm = "0.10"

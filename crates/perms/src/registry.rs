@@ -400,6 +400,21 @@ pub const fn value(name: &str) -> Mask {
     panic!("unknown permission bit")
 }
 
+/// The P2P wire bit of the permission `name`.
+pub const fn p2p_wire(name: &str) -> u32 {
+    let mut i = 0;
+    while i < BITS.len() {
+        if same(BITS[i].name, name) {
+            match BITS[i].p2p {
+                Some(Wire { value, .. }) => return value,
+                None => panic!("permission bit without a P2P wire bit"),
+            }
+        }
+        i += 1;
+    }
+    panic!("unknown permission bit")
+}
+
 const fn same(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {

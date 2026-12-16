@@ -4589,7 +4589,7 @@ fn check_voice_user_limit(kind: ChannelKind, limit: i64, site: usize) -> Result<
         0 => rchat_settings::items::VOICE_ROOM_MAX.max(),
         site => site as i64,
     };
-    if !(0..=maximum).contains(&limit) {
+    if !rchat_place::voice::user_limit_ok(limit, maximum) {
         return Err(ApiError::invalid(
             format!("Voice user limit must be between 0 and {maximum}"),
             "user_limit",
