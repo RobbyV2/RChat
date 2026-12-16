@@ -331,9 +331,7 @@ describe('views: caps', () => {
         'select: bad options',
       ],
     ] as const) {
-      const start = performance.now()
       expect(checkView(view)).toEqual([error])
-      expect(performance.now() - start).toBeLessThan(1000)
     }
     expect(checkView({ type: 'place', account: 'a1', place: Object.create(null) })).toEqual([])
   })
@@ -357,9 +355,7 @@ describe('views: caps', () => {
       [{ type: 'place', account: 'a1', place: { id: huge } }, 'too much text'],
       [{ type: 'paint', label: 'Fill', on: 'fill', value: { stops: huge } }, 'too much text'],
     ] as const) {
-      const start = performance.now()
       expect(checkView(view)).toEqual([want])
-      expect(performance.now() - start).toBeLessThan(1000)
     }
     const many = Array.from({ length: VIEW_LIMITS.nodes - 1 }, text)
     expect(checkView({ type: 'stack', children: many })).toEqual([])

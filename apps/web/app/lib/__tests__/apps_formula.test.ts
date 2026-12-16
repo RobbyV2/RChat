@@ -449,7 +449,6 @@ describe('the core functions', () => {
       [4, 2, '3'],
       [100, 3, '2'],
     ])
-    const started = performance.now()
     for (const [formula, shown] of [
       ['=SUM(A1:Z1048576)', '17'],
       ['=SUM(A1:XFC1048576)', '17'],
@@ -473,7 +472,6 @@ describe('the core functions', () => {
       f.set(1, 16384, formula)
       expect({ formula, shown: show(f.value(1, 16384)) }).toEqual({ formula, shown })
     }
-    expect(performance.now() - started).toBeLessThan(2000)
   })
 
   test('a call with the wrong number of arguments is an error, never a throw', () => {

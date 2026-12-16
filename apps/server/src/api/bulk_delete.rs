@@ -1127,18 +1127,25 @@ const RETRIES: u32 = 3;
 
 /// Runs job `id` in the background unless this process already runs it, with the reason the
 /// request that started it gave.
+/// The job counts as running here from this call on, before its task first runs.
 pub fn spawn_job(state: &AppState, id: i64, reason: Option<String>) {
+    let Some(entered) = RUNNING.enter(running_key(&state.db, id)) else {
+        return;
+    };
     let state = state.clone();
     tokio::spawn(audit::as_reason(reason, async move {
-        run_job(&state, id).await
+        run_entered(&state, id, entered).await
     }));
 }
 
 /// Runs job `id` to its end (or until another runner took it over).
 pub(crate) async fn run_job(state: &AppState, id: i64) {
-    let Some(_entered) = RUNNING.enter(running_key(&state.db, id)) else {
-        return;
-    };
+    if let Some(entered) = RUNNING.enter(running_key(&state.db, id)) {
+        run_entered(&state.clone(), id, entered).await;
+    }
+}
+
+async fn run_entered(state: &AppState, id: i64, _entered: crate::running::Entered) {
     let mut errors = 0;
     loop {
         let started = tokio::time::Instant::now();

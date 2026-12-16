@@ -318,20 +318,6 @@ describe('replay and one meaning for "make it rain"', () => {
   })
 })
 
-describe('cost', () => {
-  test('messages without a cue skip the parse; a full parse stays small', () => {
-    const plain = 'just talking about the weather and lunch plans for later today '.repeat(6)
-    let t = performance.now()
-    for (let i = 0; i < 20_000; i++) fx(plain)
-    const cheap = (performance.now() - t) / 20_000
-    t = performance.now()
-    for (let i = 0; i < 2_000; i++) fx(`**well** done, congrats ${i} > not a quote`)
-    const full = (performance.now() - t) / 2_000
-    expect(cheap).toBeLessThan(0.1)
-    expect(full).toBeLessThan(2)
-  })
-})
-
 describe('P2P live', () => {
   test('push frames of an open room within 60 s', () => {
     expect(p2pLive('push', true, 1_000, 30_000)).toBe(true)

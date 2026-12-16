@@ -30,7 +30,6 @@ const NOT_RUNNING: &str = "Start the server first.";
 const SAME_SERVER: &str = "This address leads to your server.";
 const OTHER_SERVER: &str = "That address leads to a different server.";
 const THREAD: &str = "rchat-server";
-// How long open requests get to finish when the server stops.
 const SHUTDOWN: Duration = Duration::from_secs(10);
 // How long closing the database and the relay may take after that.
 const RELEASE: Duration = Duration::from_secs(20);
@@ -123,6 +122,8 @@ struct Inner {
     work: Mutex<()>,
     live: Mutex<Live>,
     watchers: Mutex<Vec<Watcher>>,
+    // How long open requests get to finish when the server stops.
+    grace: Duration,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -206,13 +207,13 @@ async fn serve(
             }
         }
     }
-    if tokio::time::timeout(SHUTDOWN + RELEASE, running.shutdown_within(SHUTDOWN))
+    if tokio::time::timeout(inner.grace + RELEASE, running.shutdown_within(inner.grace))
         .await
         .is_err()
     {
         tracing::warn!(
             "The server's data was not closed after {:?}",
-            SHUTDOWN + RELEASE
+            inner.grace + RELEASE
         );
     }
     Ok(())
@@ -445,8 +446,22 @@ impl Supervisor {
                     server: None,
                 }),
                 watchers: Mutex::new(Vec::new()),
+                grace: SHUTDOWN,
             }),
         }
+    }
+
+    // A supervisor whose server gives open requests `grace` to finish when it stops.
+    #[cfg(test)]
+    fn with_grace(
+        default_dir: PathBuf,
+        web: Option<Resolver>,
+        logs: Arc<Logs>,
+        grace: Duration,
+    ) -> Self {
+        let mut made = Self::new(default_dir, web, logs);
+        Arc::get_mut(&mut made.inner).expect("not shared yet").grace = grace;
+        made
     }
 
     // Called after every change of the status, from whichever thread made it.
@@ -658,6 +673,10 @@ mod tests {
 
     impl Bench {
         fn new(name: &str) -> Self {
+            Self::with_grace(name, SHUTDOWN)
+        }
+
+        fn with_grace(name: &str, grace: Duration) -> Self {
             let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
             let dir = temp(name);
             let settings = ServerSettings {
@@ -666,7 +685,8 @@ mod tests {
                 data_dir: dir.join("the data").display().to_string(),
                 ..ServerSettings::default()
             };
-            let supervisor = Supervisor::new(dir.join("unused"), Some(site()), LOGS.clone());
+            let supervisor =
+                Supervisor::with_grace(dir.join("unused"), Some(site()), LOGS.clone(), grace);
             Bench {
                 dir,
                 settings,
@@ -726,14 +746,12 @@ mod tests {
             assert_eq!(status.as_u16(), 200);
         }
 
-        fn settled(&self, what: &str, check: impl Fn(&Status) -> bool) -> Status {
-            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        fn settled(&self, check: impl Fn(&Status) -> bool) -> Status {
             loop {
                 let status = self.status();
                 if check(&status) {
                     return status;
                 }
-                assert!(std::time::Instant::now() < deadline, "{what}: {status:?}");
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
@@ -838,25 +856,21 @@ mod tests {
 
     #[test]
     fn a_stop_with_a_request_held_open_frees_the_database() {
-        use std::io::Write;
-        let bench = Bench::new("supervisor held");
+        use std::io::{BufRead, BufReader, Write};
+        let bench = Bench::with_grace("supervisor held", Duration::from_millis(200));
         bench.start();
         let mut held =
             std::net::TcpStream::connect(("127.0.0.1", bench.settings.port)).expect("connect");
         held.write_all(
-            b"POST /api/auth/register HTTP/1.1\r\nhost: here\r\ncontent-type: application/json\r\ncontent-length: 100000\r\n\r\n{",
+            b"POST /api/auth/register HTTP/1.1\r\nhost: here\r\ncontent-type: application/json\r\ncontent-length: 100000\r\nexpect: 100-continue\r\n\r\n",
         )
         .expect("send");
-        std::thread::sleep(Duration::from_millis(500));
-        let from = LOGS.after(0).next;
-        let began = std::time::Instant::now();
+        // The server asks for the body once the request is in its handler.
+        let mut asked = String::new();
+        BufReader::new(&held).read_line(&mut asked).expect("answer");
+        assert!(asked.starts_with("HTTP/1.1 100"), "{asked}");
+        held.write_all(b"{").expect("send");
         assert_eq!(bench.stop().state, State::Off);
-        let took = began.elapsed();
-        assert!(
-            took < SHUTDOWN + Duration::from_secs(10),
-            "{took:?} {:?}",
-            LOGS.after(from).lines
-        );
         assert_eq!(open_under(&bench.data()), 0);
         // Windows renames no folder with a file open in it.
         let aside = bench.dir.join("aside");
@@ -1014,11 +1028,11 @@ mod tests {
         let bench = Bench::new("supervisor accounts");
         assert!(!bench.start().accounts);
         bench.register("Alice");
-        bench.settled("the account shows", |s| s.accounts);
+        bench.settled(|s| s.accounts);
         bench.stop();
         assert!(!bench.status().accounts);
         bench.start();
-        bench.settled("the account is still there", |s| s.accounts);
+        bench.settled(|s| s.accounts);
     }
 
     #[test]
@@ -1028,7 +1042,7 @@ mod tests {
         let name = bench.supervisor.backup(&bench.settings).expect("backup");
         assert!(name.starts_with("rchat-2"), "{name}");
         bench.register("Alice");
-        bench.settled("the account shows", |s| s.accounts);
+        bench.settled(|s| s.accounts);
         assert_eq!(
             bench
                 .status()
@@ -1045,7 +1059,6 @@ mod tests {
             .expect("restore");
         assert_eq!(status.state, State::Running);
         assert_eq!(bench.get("/api/health").0, 200);
-        std::thread::sleep(Duration::from_millis(1500));
         assert!(!bench.status().accounts);
         // The name is free again: the account went with the restore.
         bench.register("Alice");

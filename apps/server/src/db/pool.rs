@@ -345,7 +345,13 @@ pub(crate) async fn open_keyed(database_url: Option<&str>) -> anyhow::Result<Db>
 
 #[cfg(test)]
 async fn open_ringed(database_url: Option<&str>, ring: Arc<Ring>) -> anyhow::Result<Db> {
+    // A test waits for a connection however long a loaded machine takes to give one.
+    let limits = Limits {
+        database_acquire_timeout_secs: Some(3600),
+        ..Limits::default()
+    };
     let opts = DbOptions {
+        limits,
         controls: Some(ControlSeeds::default()),
         ring: Some(ring),
         ..DbOptions::default()

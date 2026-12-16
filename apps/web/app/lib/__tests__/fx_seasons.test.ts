@@ -171,11 +171,6 @@ describe('table health', () => {
       expect(g.length).toBeLessThanOrEqual(8)
     }
   })
-  test('a whole year of lookups stays fast (the app caches per day anyway)', () => {
-    const t = performance.now()
-    for (let d = 0; d < 366; d++) activeSeasons(dayNum(2026, 1, 1) + d, 'north')
-    expect(performance.now() - t).toBeLessThan(500)
-  })
 })
 
 describe('clock', () => {

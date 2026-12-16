@@ -3,7 +3,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The jobs this process runs now, by key. A job enters once and leaves when its `Entered`
 /// drops: at its end, when its task panics, and when it is cancelled.
-pub struct Running(Mutex<BTreeSet<Arc<str>>>);
+pub struct Running {
+    keys: Mutex<BTreeSet<Arc<str>>>,
+    left: tokio::sync::Notify,
+}
 
 /// A job that entered a `Running` set, in it until dropped.
 #[must_use]
@@ -14,11 +17,14 @@ pub struct Entered {
 
 impl Running {
     pub const fn new() -> Running {
-        Running(Mutex::new(BTreeSet::new()))
+        Running {
+            keys: Mutex::new(BTreeSet::new()),
+            left: tokio::sync::Notify::const_new(),
+        }
     }
 
     fn keys(&self) -> MutexGuard<'_, BTreeSet<Arc<str>>> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
+        self.keys.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Enters the job `key`, or answers `None` while it is in the set.
@@ -33,6 +39,20 @@ impl Running {
     /// Takes out every job whose key starts with `prefix`.
     pub fn forget(&self, prefix: &str) {
         self.keys().retain(|key| !key.starts_with(prefix));
+        self.left.notify_waiters();
+    }
+
+    /// Waits until the job `key` is not in the set.
+    pub async fn left(&self, key: &str) {
+        loop {
+            let left = self.left.notified();
+            tokio::pin!(left);
+            left.as_mut().enable();
+            if !self.keys().contains(key) {
+                return;
+            }
+            left.await;
+        }
     }
 }
 
@@ -52,6 +72,8 @@ impl Drop for Entered {
         {
             keys.remove(&self.key);
         }
+        drop(keys);
+        self.set.left.notify_waiters();
     }
 }
 

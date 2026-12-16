@@ -39,14 +39,13 @@ export const drain = async () => {
   for (let i = 0; i < 4; i++) await new Promise<void>(r => setImmediate(r))
 }
 
-// Polls `done` every tick for up to `ms` of real time, so a fetch chain can finish on a loaded
-// runner. Under a test clock it also runs the timers due within `ms`, one per tick. The caller
-// asserts afterwards.
+// Looks at `done` once a tick, `ms` times at most, so a fetch chain finishes on a loaded runner
+// in as many ticks as on an idle one. Under a test clock it also runs the timers due within
+// `ms`, one per tick. The caller asserts afterwards.
 export const until = async (done: () => boolean, ms = 2000) => {
-  const end = Date.now() + ms
   const clock = activeClock()
   const from = clock?.elapsed() ?? 0
-  while (!done() && Date.now() < end) {
+  for (let left = ms; !done() && left > 0; left -= 1) {
     await flush()
     if (clock && !done()) clock.step(from + ms - clock.elapsed())
   }

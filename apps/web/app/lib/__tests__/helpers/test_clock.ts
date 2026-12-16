@@ -5,17 +5,21 @@ import { own } from './fixture'
 // The runtime's own timer, taken before any test can replace it.
 const realTimeout = setTimeout
 
-// Waits until `ok()` holds, however slow the machine is, looking again every 2 ms of device time
-// so the checks leave the work they wait for room to run. A wait that never ends fails with
-// `what` after `ms`, so it cannot outlive its test.
+// How many looks a wait of budget `ms` gets. The budget counts looks, never time, so a slow
+// machine gets as many as a fast one.
+export const looksIn = (ms: number, each: number) => Math.max(1, Math.ceil(ms / each))
+
+// Waits until `ok()` holds, however slow the machine is, giving the work it waits for a turn of
+// the event loop between looks. A wait that never ends fails with `what` after `ms / 2` looks,
+// so it cannot outlive its test.
 export const waitUntil = async (
   ok: () => boolean | Promise<boolean>,
   what = 'condition',
   ms = 50_000
 ) => {
-  const end = Date.now() + ms
+  let left = looksIn(ms, 2)
   while (!(await ok())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+    if ((left -= 1) < 0) throw new Error(`gave up waiting for ${what}`)
     await new Promise<void>(done => realTimeout(done, 2))
   }
 }

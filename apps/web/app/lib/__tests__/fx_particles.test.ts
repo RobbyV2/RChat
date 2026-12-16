@@ -203,20 +203,22 @@ describe('engine', () => {
 })
 
 describe('budget', () => {
-  test('stepping a full world costs well under the 4 ms frame budget', () => {
+  test('a full world never steps or paints more particles than its budget', () => {
     const w = new FxWorld(1920, 1080, { ...DESKTOP, effects: 3 }, mulberry32(12))
     w.start(rain)
     w.start(effectSpec('fireworks', {}))
     w.start(effectSpec('confetti', { origin: { x: 900, y: 900 } }))
     const p = recorder()
     frames(w, 1)
-    const t = performance.now()
+    let most = 0
     for (let i = 0; i < 1000; i++) {
       w.step(1 / 60)
       w.paint(p)
+      most = Math.max(most, w.live, p.glyphs() + p.dots())
       if (w.idle) w.start(rain)
     }
-    expect((performance.now() - t) / 1000).toBeLessThan(0.5)
+    expect(most).toBeGreaterThan(0)
+    expect(most).toBeLessThanOrEqual(DESKTOP.live)
   })
 })
 

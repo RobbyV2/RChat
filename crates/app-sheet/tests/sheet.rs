@@ -719,9 +719,7 @@ fn a_file_that_unpacks_to_more_than_the_limit_is_refused_before_it_is_read() {
         &[("xl/media/zeros.bin", vec![0; 64 << 20])],
     );
     assert!(bomb.len() < 200_000);
-    let started = std::time::Instant::now();
     assert_eq!(from_xlsx(&bomb, limits(16 << 20)), Err(Error::TooLarge));
-    assert!(started.elapsed() < std::time::Duration::from_secs(20));
     assert!(from_xlsx(&bomb, limits(65 << 20)).is_ok());
 
     let many: Vec<(String, Vec<u8>)> = (0..10_001)

@@ -2,6 +2,7 @@ import { madeHere } from '../photo_details'
 import { waitUntil } from './helpers/test_clock'
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { Hub, makeNode, ManualClock, waitFor } from './p2p_net'
+import { pump } from './p2p_server_net'
 import { identityConflict, P2pNode } from '../p2p/node'
 import { P2pStore, withoutSecrets, type SelfRecord } from '../p2p/db'
 import { Dms, dmRoomId, loadMessages, MOVED_TEXT, MOVING_TEXT } from '../p2p/dm'
@@ -198,11 +199,11 @@ const scene = async (opts: { server?: boolean } = {}) => {
   const server = opts.server ? await sa.create('Club') : null
   if (server) {
     await sb.codes.redeem(await sa.issueCode(server, 60 * 60_000))
-    const end = Date.now() + 15_000
-    while (sa.views.view(server)?.members.find(m => m.ik === b.node.ik)?.m !== 'join') {
-      if (Date.now() > end) throw new Error('timed out waiting for Bob to join')
-      await clock.advance(5_000)
-    }
+    await pump(
+      clock,
+      () => sa.views.view(server)?.members.find(m => m.ik === b.node.ik)?.m === 'join',
+      'Bob to join'
+    )
     // Something storage dropped here: only its id stays.
     await a.store.db.put('dropped', { id: 'A'.repeat(43), room: server, layer: 'c' })
   }

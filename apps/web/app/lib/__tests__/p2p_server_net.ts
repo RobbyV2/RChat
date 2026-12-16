@@ -1,5 +1,5 @@
 import { RULES_VERSION } from '../p2p/acl/rules'
-import { waitUntil } from './helpers/test_clock'
+import { looksIn, waitUntil } from './helpers/test_clock'
 import { own } from './helpers/fixture'
 import { Hub, makeNode, ManualClock, prng, waitFor } from './p2p_net'
 import { CHANNEL_CONTENT, SEAL } from '../p2p/event_v2'
@@ -102,7 +102,9 @@ export const limits = (m: Member) => m.servers.local as Local
 export const eventually = (ok: () => Promise<boolean> | boolean, what: string, ms = 20_000) =>
   waitUntil(ok, what, ms)
 
-// Advances the manual clock in steps while waiting, so gossip ticks and dials run.
+// Advances the manual clock in steps while waiting, so gossip ticks and dials run. Each advance
+// runs what is due to its end, so the wait is counted in advances (`ms / 10` of them), never in
+// time.
 export const pump = async (
   clock: ManualClock,
   ok: () => Promise<boolean> | boolean,
@@ -110,9 +112,9 @@ export const pump = async (
   step = 5_000,
   ms = 30_000
 ) => {
-  const end = Date.now() + ms
+  let left = looksIn(ms, 10)
   while (!(await ok())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+    if ((left -= 1) < 0) throw new Error(`gave up waiting for ${what}`)
     await clock.advance(step)
     await new Promise(r => setTimeout(r, 2))
   }

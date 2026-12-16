@@ -112,15 +112,12 @@ async fn exists(db: &Db, id: i64) -> bool {
         == 1
 }
 
+/// The job once the runner this process spawned for it has ended.
 async fn wait_job(db: &Db, id: i64) -> BulkJob {
-    for _ in 0..400 {
-        let job = load_job(db, id).await.expect("job").expect("job row");
-        if job.status != JobStatus::Running {
-            return job;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("job {id} did not end");
+    RUNNING.left(&running_key(db, id)).await;
+    let job = load_job(db, id).await.expect("job").expect("job row");
+    assert_ne!(job.status, JobStatus::Running, "job {id} ended");
+    job
 }
 
 async fn audits(db: &Db) -> Vec<(Option<String>, i64, Value)> {
