@@ -8,7 +8,13 @@ description = "The proof-of-work puzzle, sealed trust strings and solver shared 
 [features]
 default = ["threads"]
 threads = []
-service = ["dep:getrandom", "dep:rchat-netguard", "dep:serde", "dep:serde_json", "dep:zeroize"]
+service = [
+  "dep:getrandom",
+  "dep:rchat-netguard",
+  "dep:serde",
+  "dep:serde_json",
+  "dep:zeroize",
+]
 policy = ["dep:regex", "dep:serde", "dep:serde_norway"]
 cli = [
   "threads",
