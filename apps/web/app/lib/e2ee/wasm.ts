@@ -50,7 +50,23 @@ export interface MlsDevice {
   free(): void
 }
 
+// One account's encryption device: every call names a method with its arguments as JSON, bytes
+// tagged {"$bytes": "<base64url>"}, and answers JSON the same way.
+export interface E2eeDevice {
+  call(method: string, args: string): Promise<string>
+  free(): void
+}
+
 export interface E2eeWasm {
+  E2eeDevice: {
+    start(
+      store: unknown,
+      vault: unknown,
+      net: unknown,
+      clock: unknown,
+      session: boolean
+    ): Promise<E2eeDevice>
+  }
   default: (init: { module_or_path: string }) => Promise<unknown>
   e2ee_version: () => string
   MlsDevice: new (username: string, deviceId: string, signer?: Uint8Array) => MlsDevice

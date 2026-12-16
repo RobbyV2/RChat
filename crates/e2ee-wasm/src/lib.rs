@@ -7,6 +7,8 @@ use rchat_e2ee::device::content;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
+mod device;
+
 #[wasm_bindgen(start)]
 pub fn start() {
     console_error_panic_hook::set_once();

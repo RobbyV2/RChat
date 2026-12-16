@@ -17,7 +17,8 @@ import {
   type EpochExport,
   type GroupRecord,
 } from '../e2ee/storage'
-import type { E2eeWasm } from '../e2ee/wasm'
+import { SIG_LEN } from '../e2ee/profile'
+import { e2eeWasm } from './helpers/e2ee'
 
 let made = 0
 const scope = () => `test_${(made += 1)}`
@@ -66,30 +67,7 @@ const watched = (db: E2eeDb) => {
 }
 
 // An MLS device that keeps a counter as its KeyPackage store.
-class FakeDevice {
-  packages = new Uint8Array([0])
-  constructor(
-    readonly username: string,
-    readonly id: string,
-    readonly signer?: Uint8Array
-  ) {}
-  signerSecret = () => this.signer ?? bytes(32, 7)
-  signaturePub = () => bytes(32, 8)
-  sign = (m: Uint8Array) => cat(bytes(1, 9), m)
-  keyPackage = () => {
-    this.packages = new Uint8Array([this.packages[0] + 1])
-    return bytes(4, this.packages[0])
-  }
-  exportPackages = () => this.packages
-  importPackages = (b: Uint8Array) => void (this.packages = b.slice())
-  free = () => {}
-}
-
-const deps = (): EngineDeps => ({
-  wasm: async () => ({ MlsDevice: FakeDevice }) as unknown as E2eeWasm,
-  open: openStore,
-  wipe,
-})
+const deps = (): EngineDeps => ({ wasm: e2eeWasm, open: openStore, wipe })
 
 describe('encryption storage', () => {
   test('storage writes are strict', async () => {
@@ -161,7 +139,8 @@ describe('encryption storage', () => {
     expect(await first.start(s, true)).toBeNull()
     const made = await first.newDevice('ann', true, share)
     expect(made.shared).toBe(true)
-    expect((await first.keyPackages(2, false, 0, 56)).length).toBe(2)
+    const now = Math.floor(Date.now() / 1000)
+    expect((await first.keyPackages(2, false, now, 56)).length).toBe(2)
     await first.close()
     const again = engine(deps())
     expect(await again.start(s, true)).toEqual(made)
@@ -170,7 +149,7 @@ describe('encryption storage', () => {
     )
     expect(await again.unlock(b64u(bytes(32, 6)))).toBe(false)
     expect(await again.unlock(share)).toBe(true)
-    expect(await again.sign(bytes(2, 1))).toEqual(new Uint8Array([9, 1, 1]))
+    expect(await again.sign(bytes(2, 1))).toHaveLength(SIG_LEN)
     await again.close()
     const signedOut = engine(deps())
     expect(await signedOut.start(s, false)).toBeNull()
@@ -188,7 +167,8 @@ describe('encryption storage', () => {
     await first.close()
     const later = engine(deps())
     expect(await later.start(s, false)).toEqual(made)
-    expect(await later.keyPackages(1, true, 0, 56)).toEqual([b64u(bytes(4, 1))])
+    const now = Math.floor(Date.now() / 1000)
+    expect(await later.keyPackages(1, true, now, 56)).toHaveLength(1)
     await later.forget()
     const gone = engine(deps())
     expect(await gone.start(s, true)).toBeNull()

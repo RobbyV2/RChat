@@ -24,202 +24,6 @@
       "key": "a4cd313435b2b5d91dff3c0417247fd9"
     }
   ],
-  "leaf_map": [
-    {
-      "prev": [],
-      "leaves": [
-        {
-          "index": 0,
-          "kind": "d",
-          "username": "alice",
-          "device_id": "00000000000000000000000000000001",
-          "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
-        },
-        {
-          "index": 1,
-          "kind": "g",
-          "username": "-",
-          "device_id": "00000000000000000000000000000002",
-          "signature_pub": "0202020202020202020202020202020202020202020202020202020202020202"
-        },
-        {
-          "index": 2,
-          "kind": "c",
-          "username": "-",
-          "device_id": "00000000000000000000000000000003",
-          "signature_pub": "0303030303030303030303030303030303030303030303030303030303030303"
-        }
-      ],
-      "epoch": 0,
-      "next": [
-        {
-          "leaf": 0,
-          "device": "00000000000000000000000000000001",
-          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
-          "from": 0,
-          "to": null
-        },
-        {
-          "leaf": 2,
-          "device": "00000000000000000000000000000003",
-          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
-          "from": 0,
-          "to": null
-        }
-      ]
-    },
-    {
-      "prev": [
-        {
-          "leaf": 0,
-          "device": "00000000000000000000000000000001",
-          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
-          "from": 0,
-          "to": null
-        },
-        {
-          "leaf": 2,
-          "device": "00000000000000000000000000000003",
-          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
-          "from": 0,
-          "to": null
-        }
-      ],
-      "leaves": [
-        {
-          "index": 0,
-          "kind": "d",
-          "username": "alice",
-          "device_id": "00000000000000000000000000000004",
-          "signature_pub": "0404040404040404040404040404040404040404040404040404040404040404"
-        },
-        {
-          "index": 2,
-          "kind": "c",
-          "username": "-",
-          "device_id": "00000000000000000000000000000003",
-          "signature_pub": "0303030303030303030303030303030303030303030303030303030303030303"
-        },
-        {
-          "index": 3,
-          "kind": "d",
-          "username": "bob",
-          "device_id": "00000000000000000000000000000005",
-          "signature_pub": "0505050505050505050505050505050505050505050505050505050505050505"
-        }
-      ],
-      "epoch": 3,
-      "next": [
-        {
-          "leaf": 0,
-          "device": "00000000000000000000000000000001",
-          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
-          "from": 0,
-          "to": 2
-        },
-        {
-          "leaf": 2,
-          "device": "00000000000000000000000000000003",
-          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
-          "from": 0,
-          "to": null
-        },
-        {
-          "leaf": 0,
-          "device": "00000000000000000000000000000004",
-          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
-          "from": 3,
-          "to": null
-        },
-        {
-          "leaf": 3,
-          "device": "00000000000000000000000000000005",
-          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
-          "from": 3,
-          "to": null
-        }
-      ]
-    },
-    {
-      "prev": [
-        {
-          "leaf": 0,
-          "device": "00000000000000000000000000000001",
-          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
-          "from": 0,
-          "to": 2
-        },
-        {
-          "leaf": 2,
-          "device": "00000000000000000000000000000003",
-          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
-          "from": 0,
-          "to": null
-        },
-        {
-          "leaf": 0,
-          "device": "00000000000000000000000000000004",
-          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
-          "from": 3,
-          "to": null
-        },
-        {
-          "leaf": 3,
-          "device": "00000000000000000000000000000005",
-          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
-          "from": 3,
-          "to": null
-        }
-      ],
-      "leaves": [
-        {
-          "index": 3,
-          "kind": "d",
-          "username": "bob",
-          "device_id": "00000000000000000000000000000005",
-          "signature_pub": "0606060606060606060606060606060606060606060606060606060606060606"
-        }
-      ],
-      "epoch": 9,
-      "next": [
-        {
-          "leaf": 0,
-          "device": "00000000000000000000000000000001",
-          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
-          "from": 0,
-          "to": 2
-        },
-        {
-          "leaf": 2,
-          "device": "00000000000000000000000000000003",
-          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
-          "from": 0,
-          "to": 8
-        },
-        {
-          "leaf": 0,
-          "device": "00000000000000000000000000000004",
-          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
-          "from": 3,
-          "to": 8
-        },
-        {
-          "leaf": 3,
-          "device": "00000000000000000000000000000005",
-          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
-          "from": 3,
-          "to": 8
-        },
-        {
-          "leaf": 3,
-          "device": "00000000000000000000000000000005",
-          "signaturePub": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY",
-          "from": 9,
-          "to": null
-        }
-      ]
-    }
-  ],
   "changed_leaves": [
     {
       "staged": {
@@ -983,5 +787,201 @@
         "label": "Device 2"
       }
     ]
-  }
+  },
+  "leaf_map": [
+    {
+      "prev": [],
+      "leaves": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000001",
+          "signature_pub": "0101010101010101010101010101010101010101010101010101010101010101"
+        },
+        {
+          "index": 1,
+          "kind": "g",
+          "username": "-",
+          "device_id": "00000000000000000000000000000002",
+          "signature_pub": "0202020202020202020202020202020202020202020202020202020202020202"
+        },
+        {
+          "index": 2,
+          "kind": "c",
+          "username": "-",
+          "device_id": "00000000000000000000000000000003",
+          "signature_pub": "0303030303030303030303030303030303030303030303030303030303030303"
+        }
+      ],
+      "epoch": 0,
+      "next": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": null
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": null
+        }
+      ]
+    },
+    {
+      "prev": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": null
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": null
+        }
+      ],
+      "leaves": [
+        {
+          "index": 0,
+          "kind": "d",
+          "username": "alice",
+          "device_id": "00000000000000000000000000000004",
+          "signature_pub": "0404040404040404040404040404040404040404040404040404040404040404"
+        },
+        {
+          "index": 2,
+          "kind": "c",
+          "username": "-",
+          "device_id": "00000000000000000000000000000003",
+          "signature_pub": "0303030303030303030303030303030303030303030303030303030303030303"
+        },
+        {
+          "index": 3,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000005",
+          "signature_pub": "0505050505050505050505050505050505050505050505050505050505050505"
+        }
+      ],
+      "epoch": 3,
+      "next": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": 2
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": null
+        },
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000004",
+          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
+          "from": 3,
+          "to": null
+        },
+        {
+          "leaf": 3,
+          "device": "00000000000000000000000000000005",
+          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+          "from": 3,
+          "to": null
+        }
+      ]
+    },
+    {
+      "prev": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": 2
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": null
+        },
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000004",
+          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
+          "from": 3,
+          "to": null
+        },
+        {
+          "leaf": 3,
+          "device": "00000000000000000000000000000005",
+          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+          "from": 3,
+          "to": null
+        }
+      ],
+      "leaves": [
+        {
+          "index": 3,
+          "kind": "d",
+          "username": "bob",
+          "device_id": "00000000000000000000000000000005",
+          "signature_pub": "0606060606060606060606060606060606060606060606060606060606060606"
+        }
+      ],
+      "epoch": 9,
+      "next": [
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000001",
+          "signaturePub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+          "from": 0,
+          "to": 2
+        },
+        {
+          "leaf": 2,
+          "device": "00000000000000000000000000000003",
+          "signaturePub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+          "from": 0,
+          "to": 8
+        },
+        {
+          "leaf": 0,
+          "device": "00000000000000000000000000000004",
+          "signaturePub": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
+          "from": 3,
+          "to": 8
+        },
+        {
+          "leaf": 3,
+          "device": "00000000000000000000000000000005",
+          "signaturePub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+          "from": 3,
+          "to": 8
+        },
+        {
+          "leaf": 3,
+          "device": "00000000000000000000000000000005",
+          "signaturePub": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY",
+          "from": 9,
+          "to": null
+        }
+      ]
+    }
+  ]
 }

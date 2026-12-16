@@ -201,18 +201,6 @@ fn the_leaf_policy_reaches_the_browsers_verdicts() {
     }
 }
 
-// A stored value of the file as the memory store keeps it: bytes as arrays of numbers.
-fn decoded(v: &Value) -> Value {
-    match v {
-        Value::Array(items) => Value::Array(items.iter().map(decoded).collect()),
-        Value::Object(o) => match (o.len(), o.get("$bytes").and_then(Value::as_str)) {
-            (1, Some(b)) => json!(codec::unb64u(b).expect("bytes")),
-            _ => Value::Object(o.iter().map(|(k, v)| (k.clone(), decoded(v))).collect()),
-        },
-        other => other.clone(),
-    }
-}
-
 fn key_of(v: &Value) -> Key {
     match v {
         Value::String(s) => Key::text(s.as_str()),
@@ -243,7 +231,7 @@ fn restored(kept: &Value, records: &Value) -> Rc<Mem> {
             mem.put(
                 store_of(name),
                 Some(key_of(&row["key"])),
-                decoded(&row["value"]),
+                row["value"].clone(),
             )
             .unwrap();
         }
@@ -260,9 +248,8 @@ fn restored(kept: &Value, records: &Value) -> Rc<Mem> {
 
 // Every stored record reads as its type and writes back as it was stored.
 fn same_layout<T: serde::de::DeserializeOwned + serde::Serialize>(stored: &Value) {
-    let value = decoded(stored);
-    let read: T = serde_json::from_value(value.clone()).expect("reads");
-    assert_eq!(serde_json::to_value(&read).unwrap(), value);
+    let read: T = serde_json::from_value(stored.clone()).expect("reads");
+    assert_eq!(&serde_json::to_value(&read).unwrap(), stored);
 }
 
 #[test]

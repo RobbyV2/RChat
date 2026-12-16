@@ -149,10 +149,43 @@ pub enum Sealing {
 /// A secret as stored: AES-256-GCM under a local key.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Sealed {
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "tagged")]
     pub iv: Vec<u8>,
-    #[serde(with = "serde_bytes")]
+    #[serde(with = "tagged")]
     pub ct: Vec<u8>,
+}
+
+/// Bytes as a record holds them: `{"$bytes": "<base64url>"}`, the form a host converts to and
+/// from its own byte arrays. Arrays of numbers read as bytes too.
+pub mod tagged {
+    use serde::Deserialize;
+    use serde::de::{self, Deserializer};
+    use serde::ser::{SerializeMap, Serializer};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        let mut map = s.serialize_map(Some(1))?;
+        map.serialize_entry("$bytes", &crate::codec::b64u(bytes))?;
+        map.end()
+    }
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Form {
+        Tagged {
+            #[serde(rename = "$bytes")]
+            bytes: String,
+        },
+        Numbers(Vec<u8>),
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        match Form::deserialize(d)? {
+            Form::Tagged { bytes } => {
+                crate::codec::unb64u(&bytes).ok_or_else(|| de::Error::custom("not base64url"))
+            }
+            Form::Numbers(bytes) => Ok(bytes),
+        }
+    }
 }
 
 /// The local keys a device's secrets are sealed with. A browser keeps them where their bytes

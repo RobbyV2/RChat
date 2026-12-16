@@ -5,7 +5,7 @@ import { hybrid } from './fixtures/hybrid_keys'
 import type { GroupView, Handshake } from '../api/gen'
 import { b64u, hex } from '../e2ee/bytes'
 import { encodeRChatGroup, type RChatGroupFields } from '../e2ee/certs'
-import { engine, nextLeafMap, type EngineDeps, type MemberLeaf } from '../e2ee/engine'
+import { engine, type EngineDeps, type MemberLeaf } from '../e2ee/engine'
 import { directoryTrust, type Holds } from '../e2ee/leaf_policy'
 import type { StagedCommit } from '../e2ee/mls_client'
 import { localKeys, openStore, readGroup, wipe } from '../e2ee/storage'
@@ -579,24 +579,5 @@ describe('the engine keeps merges', () => {
     expect(after?.exports.at(-1)?.content).toEqual(
       (await sealedGroup(b.scope, gid))!.exports.at(-1)!.content
     )
-  })
-
-  test('the leaf map closes an interval when its leaf changes hands', () => {
-    const leaf = (index: number, device: string, key: string): MemberLeaf => ({
-      index,
-      kind: 'd',
-      username: 'u',
-      device_id: device,
-      signature_pub: key,
-    })
-    const k1 = '01'.repeat(32)
-    const k2 = '02'.repeat(32)
-    const first = nextLeafMap([], [leaf(0, 'd0', k1), { ...leaf(1, '-', k2), kind: 'g' }], 0)
-    expect(first.map(i => [i.leaf, i.device, i.from, i.to])).toEqual([[0, 'd0', 0, null]])
-    const second = nextLeafMap(first, [leaf(0, 'd1', k2)], 3)
-    expect(second.map(i => [i.leaf, i.device, i.from, i.to])).toEqual([
-      [0, 'd0', 0, 2],
-      [0, 'd1', 3, null],
-    ])
   })
 })

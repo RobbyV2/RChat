@@ -23,7 +23,7 @@ import {
 } from '../../app/lib/e2ee/devices'
 import { checkLeaves, type PolicyLeaf } from '../../app/lib/e2ee/leaf_policy'
 import { kemPubOf, signWith, signaturePubOf } from '../../app/lib/e2ee/profile'
-import { nextLeafMap, type MemberLeaf } from '../../app/lib/e2ee/engine'
+import type { MemberLeaf } from '../../app/lib/e2ee/engine'
 import type { StagedCommit } from '../../app/lib/e2ee/mls_client'
 import { changedLeaves } from '../../app/lib/e2ee/sync'
 import { callSecret, frameKeyBytes } from '../../app/lib/e2ee/frame_keys'
@@ -419,23 +419,6 @@ const member = (
   signature_pub: hex(new Uint8Array(32).fill(key)),
 })
 
-const leafMaps = () => {
-  const one = [member(0, 'd', 'alice', 1, 1), member(1, 'g', '-', 2, 2), member(2, 'c', '-', 3, 3)]
-  const first = nextLeafMap([], one, 0)
-  const two = [
-    member(0, 'd', 'alice', 4, 4),
-    member(2, 'c', '-', 3, 3),
-    member(3, 'd', 'bob', 5, 5),
-  ]
-  const second = nextLeafMap(first, two, 3)
-  const third = nextLeafMap(second, [member(3, 'd', 'bob', 5, 6)], 9)
-  return [
-    { prev: [], leaves: one, epoch: 0, next: first },
-    { prev: first, leaves: two, epoch: 3, next: second },
-    { prev: second, leaves: [member(3, 'd', 'bob', 5, 6)], epoch: 9, next: third },
-  ]
-}
-
 const changed = () => {
   const before = [member(0, 'd', 'alice', 1, 1), member(1, 'd', 'bob', 2, 2)]
   const staged = (o: Partial<StagedCommit>): StagedCommit => ({
@@ -491,7 +474,6 @@ const callKeys = () =>
 export const deviceVectors = async () => ({
   v: 1,
   call_keys: callKeys(),
-  leaf_map: leafMaps(),
   changed_leaves: changed(),
   keys_hash: [
     { signature_pub: pub(21), history_pub: kem(22), hash: keysHash(pub(21), kem(22)) },
