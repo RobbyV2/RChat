@@ -57,6 +57,9 @@
       "GET /brand",
       "GET /health",
       "GET /instance",
+      "POST /pow/challenge",
+      "GET /pow/status",
+      "POST /pow/token",
       "GET /ready",
       "GET /settings"
     ],

@@ -2778,7 +2778,7 @@ async fn session_row(
 ) -> sqlx::Result<Option<AnyRow>> {
     let (born_after, used_after) = limits.session_cutoffs(now);
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE {key} = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
+        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, (SELECT COUNT(*) FROM sso_links l WHERE l.username = u.username) AS sso_links, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE {key} = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
     )))
     .bind(value)
     .bind(born_after)
@@ -2856,17 +2856,47 @@ pub(crate) async fn session_for_token(
     token: &str,
 ) -> Result<Option<(User, i64)>, ApiError> {
     match any_session(state, token).await? {
-        Some((user, _)) if restricted(&state.read(), &user, state.clock.unix()).await => {
+        Some(caller) if restricted(&state.read(), &caller.user, state.clock.unix()).await => {
             Err(change_first())
         }
-        session => Ok(session),
+        session => Ok(session.map(|caller| (caller.user, caller.session_created_at))),
+    }
+}
+
+/// Who the bearer token of a request names.
+#[derive(Clone)]
+pub(crate) struct ResolvedCaller {
+    pub user: User,
+    pub session_created_at: i64,
+    /// The account is linked to a sign-in provider.
+    pub sso: bool,
+    stored: String,
+}
+
+impl ResolvedCaller {
+    /// The session token as the database stores it.
+    pub fn stored(&self) -> &str {
+        &self.stored
+    }
+}
+
+/// The caller a request's bearer token names: none without a token or for one no live session
+/// has. A session that must change its temporary password is a caller like any other here;
+/// the extractors refuse it. A lookup that fails is a 503.
+pub(crate) async fn resolve_caller(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<ResolvedCaller>, ApiError> {
+    match bearer_token(headers) {
+        Some(token) => any_session(state, token).await,
+        None => Ok(None),
     }
 }
 
 /// `session_for_token` without the refusal of a session that must change its temporary
 /// password. Only the request extractors call it, and they refuse such a session everywhere
 /// outside `RESTRICTED_MAY`.
-async fn any_session(state: &AppState, token: &str) -> Result<Option<(User, i64)>, ApiError> {
+async fn any_session(state: &AppState, token: &str) -> Result<Option<ResolvedCaller>, ApiError> {
     let row = token_row(&state.read(), &state.limits, state.clock.unix(), token)
         .await
         .map_err(auth_unavailable)?;
@@ -2881,9 +2911,16 @@ async fn any_session(state: &AppState, token: &str) -> Result<Option<(User, i64)
         .await
         .map_err(auth_unavailable)?;
     }
-    row.map(|row| Ok((User::from_row(&row)?, row.try_get("session_created_at")?)))
-        .transpose()
-        .map_err(auth_unavailable)
+    row.map(|row| {
+        Ok(ResolvedCaller {
+            user: User::from_row(&row)?,
+            session_created_at: row.try_get("session_created_at")?,
+            sso: row.try_get::<i64, _>("sso_links")? > 0,
+            stored: crate::db::secret_key(token),
+        })
+    })
+    .transpose()
+    .map_err(auth_unavailable)
 }
 
 /// What a session that must change its temporary password may still ask for, as a method and
@@ -2924,7 +2961,7 @@ async fn bearer_user(parts: &Parts, state: &AppState) -> Result<Option<User>, Ap
     let Some(token) = bearer_token(&parts.headers) else {
         return Ok(None);
     };
-    let user = any_session(state, token).await?.map(|(user, _)| user);
+    let user = any_session(state, token).await?.map(|caller| caller.user);
     if let Some(user) = &user
         && !restricted_may(parts)
         && restricted(&state.read(), user, state.clock.unix()).await
@@ -3287,6 +3324,9 @@ fn api_routes(
         .route("/avatars/{id}/{size}", get(avatars::get_avatar))
         .route("/avatars/{id}/{size}/animated", get(avatars::get_animated))
         .route("/push/config", get(push::config))
+        .route("/pow/challenge", post(trust::endpoints::challenge))
+        .route("/pow/token", post(trust::endpoints::token))
+        .route("/pow/status", get(trust::endpoints::status))
         .route("/me/push/mobile", post(push::register_mobile))
         .route("/me/push/rules", get(push::get_rules).put(push::put_rules))
         .route(

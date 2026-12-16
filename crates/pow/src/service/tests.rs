@@ -204,10 +204,7 @@ fn sessions_move_between_networks_but_not_between_devices() {
     assert_eq!(charge.status().remaining, 29_980);
     let low = t.gate(&a, token, Action::Read, 1025, T).err().unwrap();
     assert_eq!(low.required().as_deref(), Some("general; level=1025"));
-    let status = t
-        .status(&a, &issued.token, Action::Read, T)
-        .unwrap()
-        .unwrap();
+    let status = t.status(&a, &issued.token, T).unwrap().unwrap();
     assert_eq!(status.remaining, 29_980);
     let near = paid(t.gate(&a, token, Action::Read, 0, issued.renew_at).unwrap());
     assert!(near.renew());
@@ -405,10 +402,7 @@ fn realtime_bills_each_period_even_when_renewed_early() {
     let fresh = issue(&mut t, &a, T + 299);
     assert!(socket.renew(&mut t, &a, &fresh.token, T + 299));
     assert_eq!(socket.tick(&mut t, &a, T + 600), Advice::None);
-    let status = t
-        .status(&a, &fresh.token, Action::Realtime, T + 600)
-        .unwrap()
-        .unwrap();
+    let status = t.status(&a, &fresh.token, T + 600).unwrap().unwrap();
     assert_eq!(status.remaining, 8);
     assert!(socket.subscribe(&mut t, &a, 8, T + 600));
     assert_eq!(socket.tick(&mut t, &a, T + 600), Advice::TrustLow);

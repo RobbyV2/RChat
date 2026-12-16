@@ -1,5 +1,13 @@
 //! Proof of work: the trust tokens the API asks for.
 
+pub(crate) mod asker;
 pub mod classes;
+pub mod endpoints;
 pub mod keys;
 pub mod settings;
+mod state;
+#[cfg(test)]
+pub(crate) mod testing;
+
+pub use endpoints::redeem;
+pub use state::{KeyShown, TrustState};

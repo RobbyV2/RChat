@@ -189,13 +189,15 @@ pub enum Bootstrap {
 }
 
 impl Bootstrap {
-    fn limit(self) -> (&'static [u8], u32) {
+    /// The path's name and how many requests one requester gets each minute. A wider network
+    /// gets 100 times as many.
+    pub fn cap(self) -> (&'static str, u32) {
         match self {
-            Self::Challenge => (b"challenge", 30),
-            Self::Token => (b"token", 60),
-            Self::Pass => (b"pass", 10),
-            Self::Status => (b"status", 30),
-            Self::NetworkSelf => (b"self", 30),
+            Self::Challenge => ("challenge", 30),
+            Self::Token => ("token", 60),
+            Self::Pass => ("pass", 10),
+            Self::Status => ("status", 30),
+            Self::NetworkSelf => ("self", 30),
         }
     }
 }
@@ -229,8 +231,8 @@ impl Limits {
         now: u64,
     ) -> Result<(), Error> {
         self.caps.sweep(now, |_| {});
-        let (scope, limit) = path.limit();
-        let shares = Shares::of(secret, req, scope);
+        let (scope, limit) = path.cap();
+        let shares = Shares::of(secret, req, scope.as_bytes());
         let counters = [(shares.wide, 100 * limit), (shares.requester, limit)];
         for (id, max) in counters {
             if self.caps.rows.get(&id).is_some_and(|n| *n >= max) {

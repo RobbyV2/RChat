@@ -457,6 +457,7 @@ impl Instance {
             sfu: limits.sfu_enabled,
             widgets: true,
             fx: (&self.fun_seasons).into(),
+            trust: TrustInfo::of_build(),
         }
     }
 }
@@ -820,6 +821,47 @@ pub struct InstanceInfo {
     /// celebration is allowed.
     #[schema(required = false)]
     pub fx: crate::seasons::InstanceFx,
+    /// What this build does for proof of work. The `pow` switch of `GET /api/v1/settings` says
+    /// whether the API asks for trust tokens. Older servers send nothing and never ask.
+    #[schema(required = false)]
+    pub trust: TrustInfo,
+}
+
+/// How a client gets and sends trust tokens.
+#[derive(Clone, Serialize, ToSchema)]
+pub struct TrustInfo {
+    /// The version of the challenge and token format: 1.
+    pub version: u32,
+    /// The puzzle algorithms the instance hands out.
+    #[schema(example = json!(["s256"]))]
+    pub algs: Vec<String>,
+    /// The request header that carries a token.
+    #[schema(example = "X-Trust-Token")]
+    pub header: String,
+    /// The path of the solver module on the web app's origin: `memory`, `seed_ptr` and
+    /// `pow_chunk`, no imports.
+    #[schema(example = "/pow/rchat_pow.wasm")]
+    pub wasm: String,
+    /// Whether this build can ask browsers to solve before the site's pages load.
+    pub page_gate: bool,
+    /// Whether sign-in through the proxy in front of the instance is on.
+    pub forward_auth: bool,
+}
+
+impl TrustInfo {
+    pub const HEADER: &str = "X-Trust-Token";
+    pub const WASM: &str = "/pow/rchat_pow.wasm";
+
+    fn of_build() -> TrustInfo {
+        TrustInfo {
+            version: 1,
+            algs: vec!["s256".to_string()],
+            header: TrustInfo::HEADER.to_string(),
+            wasm: TrustInfo::WASM.to_string(),
+            page_gate: false,
+            forward_auth: false,
+        }
+    }
 }
 
 /// ICE servers for peer-to-peer connections (calls, P2P files). The instance never adds

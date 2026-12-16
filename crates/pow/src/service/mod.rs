@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::{Caller, Redeemer, binding, client_id_ok};
-pub use gate::{Action, Decision, Payment, Rate, Rates, Status};
+pub use gate::{Action, Decision, Needs, Payment, Rate, Rates, Status};
 pub use keys::{Keys, Reload};
 pub use settings::{Settings, Signals, Terms, Who};
 pub use socket::{Advice, Socket};
@@ -268,6 +268,7 @@ pub struct PagePass {
     pub expires_at: u64,
 }
 
+#[derive(Debug)]
 pub struct Solved {
     r: String,
     level: u64,

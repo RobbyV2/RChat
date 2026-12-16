@@ -529,6 +529,23 @@ export interface Challenge {
   username: string
 }
 
+export interface ChallengeAnswer {
+  alg: string
+  challenge: string
+  estimate: SolveEstimate
+  expires_at: number
+  k: number
+  target: string
+  work: number
+}
+
+export interface ChallengeAsk {
+  algs?: string[] | null
+  class?: string | null
+  min_work?: number
+  username?: string | null
+}
+
 export interface ChallengeReq {
   username: string
 }
@@ -1627,6 +1644,7 @@ export interface InstanceInfo {
   public_url: string
   sfu: boolean
   software: string
+  trust?: TrustInfo
   version: string
   widgets: boolean
   ws_url: string
@@ -4159,6 +4177,17 @@ export interface SnoozeReq {
   due_at: number
 }
 
+export interface SolutionBody {
+  challenge: string
+  nonces: string
+}
+
+export interface SolveEstimate {
+  laptop_ms: number
+  phone_ms: number
+  slow_phone_ms: number
+}
+
 export interface Space {
   compliance: boolean
   dm_id: number | null
@@ -4291,6 +4320,43 @@ export interface TicketResp {
 export interface TimeoutReq {
   reason?: string | null
   seconds: number
+}
+
+export interface TokenAnswer {
+  budget: number
+  expires_at: number
+  kind: string
+  level: number
+  renew_at: number
+  token: string
+}
+
+export interface TokenNeeds {
+  general: boolean
+  signin: boolean
+}
+
+export interface TokenStatus {
+  expires_at: number | null
+  kind: string | null
+  level: number | null
+  remaining: number | null
+  valid: boolean
+}
+
+export interface TrustInfo {
+  algs: string[]
+  forward_auth: boolean
+  header: string
+  page_gate: boolean
+  version: number
+  wasm: string
+}
+
+export interface TrustStatus {
+  enabled: boolean
+  needs: TokenNeeds
+  token: TokenStatus | null
 }
 
 export interface TryReq {
@@ -5105,6 +5171,8 @@ export interface Decoded {
   CategoryStyle: CategoryStyle
   Cert: Cert
   Challenge: Challenge
+  ChallengeAnswer: ChallengeAnswer
+  ChallengeAsk: ChallengeAsk
   ChallengeReq: ChallengeReq
   Channel: Channel
   ChannelKind: ChannelKind
@@ -5598,6 +5666,8 @@ export interface Decoded {
   SnapUser: SnapUser
   Snapshot: Snapshot
   SnoozeReq: SnoozeReq
+  SolutionBody: SolutionBody
+  SolveEstimate: SolveEstimate
   Space: Space
   SpaceGroup: SpaceGroup
   StaffView: StaffView
@@ -5624,6 +5694,11 @@ export interface Decoded {
   TicketReq: TicketReq
   TicketResp: TicketResp
   TimeoutReq: TimeoutReq
+  TokenAnswer: TokenAnswer
+  TokenNeeds: TokenNeeds
+  TokenStatus: TokenStatus
+  TrustInfo: TrustInfo
+  TrustStatus: TrustStatus
   TryReq: TryReq
   UnlinkReq: UnlinkReq
   Unread: Unread
@@ -5735,6 +5810,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   CategoryStyle: ref((): Schema<CategoryStyle> => choice('default', 'dots', 'line') as Schema<CategoryStyle>),
   Cert: ref((): Schema<Cert> => obj({ identity_seq: int(), issued_at: int(), sig: str() }) as Schema<Cert>),
   Challenge: ref((): Schema<Challenge> => obj({ expires_at: int(), nonce: str(), username: str() }) as Schema<Challenge>),
+  ChallengeAnswer: ref((): Schema<ChallengeAnswer> => obj({ alg: str(), challenge: str(), estimate: ref(() => decode.SolveEstimate), expires_at: int(), k: int(), target: str(), work: int() }) as Schema<ChallengeAnswer>),
+  ChallengeAsk: ref((): Schema<ChallengeAsk> => obj({ algs: opt(nullable(arr(str()))), class: opt(nullable(str())), min_work: opt(int()), username: opt(nullable(str())) }) as Schema<ChallengeAsk>),
   ChallengeReq: ref((): Schema<ChallengeReq> => obj({ username: str() }) as Schema<ChallengeReq>),
   Channel: ref((): Schema<Channel> => obj({ announcement: opt(bool), auto_publish: opt(bool), category_id: orNull(int()), disappear_seconds: opt(int()), features: opt(arr(ref(() => decode.FeatureChoice))), followers: opt(int()), follows: opt(ref(() => decode.FollowCounts)), follows_max: opt(int()), id: int(), kind: ref(() => decode.ChannelKind), member_posts: opt(bool), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
   ChannelKind: ref((): Schema<ChannelKind> => choice('text', 'voice') as Schema<ChannelKind>),
@@ -5911,7 +5988,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   IndexStatus: ref((): Schema<IndexStatus> => obj({ name: str(), percent: orNull(int()), size_mib: int(), state: str() }) as Schema<IndexStatus>),
   InstanceAuditEntry: ref((): Schema<InstanceAuditEntry> => obj({ action: str(), actor: orNull(str()), at: int(), detail: anything, id: int(), target: orNull(str()) }) as Schema<InstanceAuditEntry>),
   InstanceFx: ref((): Schema<InstanceFx> => obj({ seasons: ref(() => decode.AllowedSeasons) }) as Schema<InstanceFx>),
-  InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: ref(() => decode.AuthInfo), e2ee: bool, e2ee_ds_key: orNull(str()), features: ref(() => decode.Features), fx: opt(ref(() => decode.InstanceFx)), host: str(), ice: ref(() => decode.Ice), id: str(), instance_url: str(), jwks_uri: str(), limits: ref(() => decode.Limits), mark_url: orNull(str()), name: str(), peerjs_url: opt(str()), public_url: str(), sfu: bool, software: str(), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
+  InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: ref(() => decode.AuthInfo), e2ee: bool, e2ee_ds_key: orNull(str()), features: ref(() => decode.Features), fx: opt(ref(() => decode.InstanceFx)), host: str(), ice: ref(() => decode.Ice), id: str(), instance_url: str(), jwks_uri: str(), limits: ref(() => decode.Limits), mark_url: orNull(str()), name: str(), peerjs_url: opt(str()), public_url: str(), sfu: bool, software: str(), trust: opt(ref(() => decode.TrustInfo)), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
   Invite: ref((): Schema<Invite> => obj({ card: opt(ref(() => decode.InviteCard)), channel: orNull(ref(() => decode.Landing)), guests_only: opt(bool), inviter: orNull(ref(() => decode.UserRef)), member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(ref(() => decode.Message)), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: ref(() => decode.ServerSummaryLite), status: ref(() => decode.InviteStatus) }) as Schema<Invite>),
   InviteCard: ref((): Schema<InviteCard> => ref(() => decode.PreviewLayout) as Schema<InviteCard>),
   InviteLinkInfo: ref((): Schema<InviteLinkInfo> => obj({ code: str(), custom: opt(bool), path: str() }) as Schema<InviteLinkInfo>),
@@ -6255,6 +6332,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SnapUser: ref((): Schema<SnapUser> => obj({ deleted: opt(bool), display_name: orNull(str()), username: orNull(str()) }) as Schema<SnapUser>),
   Snapshot: ref((): Schema<Snapshot> => obj({ channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
   SnoozeReq: ref((): Schema<SnoozeReq> => obj({ due_at: int() }) as Schema<SnoozeReq>),
+  SolutionBody: ref((): Schema<SolutionBody> => obj({ challenge: str(), nonces: str() }) as Schema<SolutionBody>),
+  SolveEstimate: ref((): Schema<SolveEstimate> => obj({ laptop_ms: int(), phone_ms: int(), slow_phone_ms: int() }) as Schema<SolveEstimate>),
   Space: ref((): Schema<Space> => obj({ compliance: bool, dm_id: orNull(int()), generation: int(), id: str(), public: bool, state: str() }) as Schema<Space>),
   SpaceGroup: ref((): Schema<SpaceGroup> => obj({ id: str(), state: str() }) as Schema<SpaceGroup>),
   StaffView: ref((): Schema<StaffView> => obj({ remaining: int(), until: int() }) as Schema<StaffView>),
@@ -6281,6 +6360,11 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TicketReq: ref((): Schema<TicketReq> => obj({ provider: str(), purpose: ref(() => decode.TicketPurpose), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<TicketReq>),
   TicketResp: ref((): Schema<TicketResp> => obj({ ticket: str() }) as Schema<TicketResp>),
   TimeoutReq: ref((): Schema<TimeoutReq> => obj({ reason: opt(nullable(str())), seconds: int() }) as Schema<TimeoutReq>),
+  TokenAnswer: ref((): Schema<TokenAnswer> => obj({ budget: int(), expires_at: int(), kind: str(), level: int(), renew_at: int(), token: str() }) as Schema<TokenAnswer>),
+  TokenNeeds: ref((): Schema<TokenNeeds> => obj({ general: bool, signin: bool }) as Schema<TokenNeeds>),
+  TokenStatus: ref((): Schema<TokenStatus> => obj({ expires_at: orNull(int()), kind: orNull(str()), level: orNull(int()), remaining: orNull(int()), valid: bool }) as Schema<TokenStatus>),
+  TrustInfo: ref((): Schema<TrustInfo> => obj({ algs: arr(str()), forward_auth: bool, header: str(), page_gate: bool, version: int(), wasm: str() }) as Schema<TrustInfo>),
+  TrustStatus: ref((): Schema<TrustStatus> => obj({ enabled: bool, needs: ref(() => decode.TokenNeeds), token: orNull(ref(() => decode.TokenStatus)) }) as Schema<TrustStatus>),
   TryReq: ref((): Schema<TryReq> => obj({ body: jsonObject, event: jsonObject }) as Schema<TryReq>),
   UnlinkReq: ref((): Schema<UnlinkReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<UnlinkReq>),
   Unread: ref((): Schema<Unread> => obj({ group_pings: opt(arr(ref(() => decode.GroupPing))), last_read: int(), latest: int(), mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), server: orNull(str()), thread_pings: arr(ref(() => decode.ThreadPings)) }) as Schema<Unread>),
@@ -6732,6 +6816,9 @@ export const ops = {
   pipe: op<never, { id: string; to: string; kind?: string | null; answer?: number | null }, never, never, false>({ method: 'GET', path: '/p2p/pipe', ok: null, paged: false }),
   place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(ref(() => decode.PlaceLocation))), paged: false }),
   post_role_panel: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/automations/{id}/post', ok: ref(() => decode.OkResp), paged: false }),
+  pow_challenge: op<never, never, ChallengeAsk, ChallengeAnswer, false>({ method: 'POST', path: '/pow/challenge', ok: ref(() => decode.ChallengeAnswer), paged: false }),
+  pow_status: op<never, never, never, TrustStatus, false>({ method: 'GET', path: '/pow/status', ok: ref(() => decode.TrustStatus), paged: false }),
+  pow_token: op<never, never, SolutionBody, TokenAnswer, false>({ method: 'POST', path: '/pow/token', ok: ref(() => decode.TokenAnswer), paged: false }),
   press_component: op<{ id: number; cid: string }, never, PressReq, FeedbackBody, false>({ method: 'POST', path: '/messages/{id}/components/{cid}', ok: ref(() => decode.FeedbackBody), paged: false }),
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),

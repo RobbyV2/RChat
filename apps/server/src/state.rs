@@ -25,6 +25,7 @@ pub struct AppState {
     pub(crate) follows: Arc<crate::api::follows::Runtime>,
     pub(crate) bridge: Arc<crate::api::bridge::Runtime>,
     pub(crate) moves: Arc<crate::api::device_move::Runtime>,
+    pub(crate) trust: Arc<crate::api::trust::TrustState>,
     pub automations: Arc<crate::automations::Runtime>,
     pub clock: crate::clock::Clock,
     /// The compliance archive, on the copy that runs the compliance service.
@@ -60,6 +61,7 @@ impl AppState {
             follows: Arc::default(),
             bridge: Arc::default(),
             moves: Arc::default(),
+            trust: Arc::default(),
             automations: Arc::default(),
             clock: crate::clock::Clock::system(),
             compliance: None,

@@ -175,6 +175,12 @@ impl Rates {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Needs {
+    pub general: bool,
+    pub signin: bool,
+}
+
 #[derive(Serialize)]
 pub struct Status {
     pub kind: Purpose,
@@ -243,15 +249,18 @@ impl Trust {
         Some((token, id))
     }
 
+    /// The state of the token `wire` for this caller: a general one, or a sign-in one that
+    /// names no username.
     pub fn status(
         &mut self,
         req: &Request<'_>,
         wire: &str,
-        action: Action<'_>,
         now: u64,
     ) -> Result<Option<Status>, Error> {
         self.bootstrap(super::Bootstrap::Status, req, now)?;
-        let Some((token, id)) = self.authenticate(req, wire, action.purpose(), action.name(), now)
+        let Some((token, id)) = [Purpose::General, Purpose::Signin]
+            .into_iter()
+            .find_map(|purpose| self.authenticate(req, wire, purpose, None, now))
         else {
             return Ok(None);
         };
@@ -262,6 +271,15 @@ impl Trust {
             remaining,
             level: token.lvl,
         }))
+    }
+
+    /// Which tokens the settings ask of this caller.
+    pub fn needs(&self, req: &Request<'_>) -> Needs {
+        let account = req.session.is_some();
+        Needs {
+            general: self.settings.needed(Purpose::General, account),
+            signin: self.settings.needed(Purpose::Signin, account),
+        }
     }
 
     pub(super) fn owner(&self, req: &Request<'_>) -> Id {
