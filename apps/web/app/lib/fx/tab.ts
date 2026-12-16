@@ -14,6 +14,7 @@ import { placeEffects, type FxPolicy } from './access'
 import { openFxAccount, type FxAccount } from './account'
 import { createArrivals } from './arrivals'
 import { createClock } from './clock'
+import { fxFeed } from './feed'
 import { midnight } from './midnight'
 import { fxKindOn, hemisphereFor, seasonsOff } from './prefs'
 import { FxRuntime, type FxHandle, type FxSurface, type FxSwitch } from './runtime'
@@ -119,6 +120,10 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
       return null
     return placeEffects(place).get() ? current.profile : null
   })
+  const offFeed = fxFeed.listen({
+    message: event => void arrivals.message(event),
+    reaction: event => void arrivals.reaction(event),
+  })
   const countdown = midnight(clock, notify, () => {
     const current = host()
     if (!current?.handle.enabled('seasons')) return
@@ -126,9 +131,10 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     current.handle.play({ kind: 'seasons', effect: 'midnight' })
   })
 
-  const interrupt = () => {
+  // `settled`: the account's state changed under the effects; nobody asked them to stop.
+  const interrupt = (settled = false) => {
     arrivals.cancel()
-    runtime.stopAll()
+    runtime.stopAll(settled)
     style.stop()
     for (const stop of [...interrupts]) stop()
   }
@@ -146,7 +152,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     notify()
   }
   const refresh = () => {
-    interrupt()
+    interrupt(true)
     dayChanged()
   }
   const detach = () => {
@@ -260,14 +266,15 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
   document.addEventListener('keydown', onKey, true)
   document.addEventListener('visibilitychange', page)
   window.addEventListener('pagehide', refresh)
-  window.addEventListener('blur', interrupt)
+  const left = () => interrupt()
+  window.addEventListener('blur', left)
   compact.addEventListener('change', refresh)
   stops.push(
     () => document.removeEventListener('focusin', onFocus, true),
     () => document.removeEventListener('keydown', onKey, true),
     () => document.removeEventListener('visibilitychange', page),
     () => window.removeEventListener('pagehide', refresh),
-    () => window.removeEventListener('blur', interrupt),
+    () => window.removeEventListener('blur', left),
     () => compact.removeEventListener('change', refresh),
     calendar.onDayChange(dayChanged),
     watchReducedMotion(refresh),
@@ -311,6 +318,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
       if (closed) return
       closed = true
       for (const stop of stops) stop()
+      offFeed()
       calendar.stop()
       countdown.sync(false)
       detach()

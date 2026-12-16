@@ -325,3 +325,31 @@ test('a reaction targets the visible part of its chip', () => {
   expect(program('list', box, request, { ...today, excluded: new Set(['halloween']) })).toBeNull()
   expect(program('list', box, request, today)?.glyphs).toContain('🎃')
 })
+
+test('a rain an empty area asked for survives a settled state while it waits, and nothing else does', () => {
+  const { runtime, time, mount, surfaces, policy } = rig()
+  const area = mount('channel_empty')
+  const other = mount('home')
+  expect(area.handle.maybeRain()).toBe(true)
+  expect(other.handle.maybeRain(true)).toBe(true)
+  runtime.stopAll(true)
+  time.advance(preroll + 40)
+  expect(surfaces.made).toHaveLength(1)
+  expect(other.bounds.removed).toBe(0)
+
+  const next = rig()
+  const queued = next.mount('channel_empty')
+  expect(queued.handle.maybeRain()).toBe(true)
+  next.runtime.stopAll()
+  next.time.advance(preroll + 40)
+  expect(next.surfaces.made).toHaveLength(0)
+
+  const hidden = rig()
+  const waiting = hidden.mount('channel_empty')
+  expect(waiting.handle.maybeRain()).toBe(true)
+  hidden.policy.pageVisible = false
+  hidden.runtime.stopAll(true)
+  hidden.time.advance(preroll + 40)
+  expect(hidden.surfaces.made).toHaveLength(0)
+  expect(policy.pageVisible).toBe(true)
+})

@@ -23,6 +23,11 @@ const Tab = createContext<FxTab | null>(null)
 const Host = createContext<FxHost | null>(null)
 const idle = () => () => {}
 const zero = () => 0
+const none = () => null
+const whoIn = (account: FxOwner['account']) => {
+  const { me, guest } = account.store.getState()
+  return me ? `user:${me.username}` : guest ? 'guest' : null
+}
 
 // Render the same children before the client owns the tab. Attachments from an old
 // account are released before layout effects can create pictures for its replacement.
@@ -37,9 +42,12 @@ export function FxProvider({
   children: ReactNode
 }) {
   const session = account.lifetime.sessionMark()
+  // Settings belong to who is signed in: a restored session names its account after the first
+  // render, and the binding follows it.
+  const who = useSyncExternalStore(account.store.subscribe, () => whoIn(account), none)
   useLayoutEffect(
     () => tab?.attach({ account, policy, createdAt }),
-    [tab, account, policy, createdAt, session]
+    [tab, account, policy, createdAt, session, who]
   )
   return <Tab.Provider value={tab}>{children}</Tab.Provider>
 }
@@ -103,6 +111,17 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
     },
   })
   const stop = () => handle.stop()
+  // An empty area found before the account's settings arrive rains once they allow it.
+  let owed = false
+  const rainNow = () => {
+    owed = false
+    if (released || !previous?.rain || document.activeElement?.closest('[data-composer]')) return
+    if (handle.enabled('seasons')) handle.maybeRain()
+    else owed = true
+  }
+  const offTab = tab.subscribe(() => {
+    if (owed) rainNow()
+  })
   const measure = () => {
     if (released) return
     const box = bounds()
@@ -119,9 +138,10 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
       stop()
     if (!previous || previous.rain !== rain || previous.visible !== visible)
       ready(visible ? { handle, rain, root, place } : null)
-    if (rain && !previous?.rain && !document.activeElement?.closest('[data-composer]'))
-      handle.maybeRain()
+    const began = rain && !previous?.rain
     previous = { width: box?.width ?? 0, height: box?.height ?? 0, rain, visible }
+    if (began) rainNow()
+    else if (!rain) owed = false
   }
   const intersection =
     typeof IntersectionObserver === 'function'
@@ -145,6 +165,7 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
   measure()
   return () => {
     released = true
+    offTab()
     intersection?.disconnect()
     resize?.disconnect()
     if (!intersection) window.removeEventListener('scroll', measure, true)

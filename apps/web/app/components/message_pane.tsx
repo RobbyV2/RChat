@@ -553,6 +553,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
             list={list}
             state={listState}
             newest={newest}
+            draftKey={scope}
             listRef={listRef}
             contentRef={contentRef}
             onScroll={onScroll}

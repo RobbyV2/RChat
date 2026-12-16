@@ -1,10 +1,14 @@
 'use client'
 
 import { Button } from './controls'
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { keepTabStop } from '../lib/row_focus'
 import { History } from 'lucide-react'
 import type { Messages, MessagesState } from '../lib/place/messages'
+import { isHosted, type Place } from '../lib/place/place'
+import { usePlace } from '../lib/place/react'
+import { FxLayer } from './fx/fx_layer'
+import { SeasonGlyph } from './fx/season_glyph'
 import type { UnreadSummary } from '../lib/unread_banner'
 import { Inset, Row, Stack, Surface } from './layout'
 import { LightboxList, type LightboxScope } from './media_lightbox'
@@ -76,8 +80,32 @@ export function ChatEmpty({ title, line }: { title: ReactNode; line: ReactNode }
           {title}
         </span>
         <span className="text-center text-sm text-on-surface-variant opacity-70">{line}</span>
+        <SeasonGlyph />
       </Stack>
     </Surface>
+  )
+}
+
+// How near its end a list counts as read to the bottom.
+const BOTTOM_SLACK = 32
+
+// The viewport live effects play over, for a list that takes drafts in a place.
+function ListEffects({
+  place,
+  draftKey,
+  atBottom,
+  children,
+}: {
+  place: Place | null
+  draftKey: string | null
+  atBottom: () => boolean
+  children: ReactNode
+}) {
+  if (!place || !draftKey) return children
+  return (
+    <FxLayer area="list" place={place} draftKey={draftKey} atBottom={atBottom}>
+      {children}
+    </FxLayer>
   )
 }
 
@@ -99,6 +127,7 @@ export function MessageList({
   lightbox,
   head,
   newest = null,
+  draftKey = null,
   children,
 }: {
   list: Messages
@@ -125,8 +154,15 @@ export function MessageList({
   head?: ReactNode
   // The newest row, read to screen readers when it changes at the bottom.
   newest?: NewestRow | null
+  // The key of the list's drafts: live effects play over the list that has it.
+  draftKey?: string | null
   children: ReactNode
 }) {
+  const place = usePlace()
+  const atBottom = useCallback(() => {
+    const view = listRef.current
+    return !!view && view.scrollHeight - view.scrollTop - view.clientHeight < BOTTOM_SLACK
+  }, [listRef])
   const { older, newer, pagesOnSight, scope } = state
   const away = pagesOnSight && newer.more
   const onTop = () => {
@@ -157,49 +193,59 @@ export function MessageList({
       {pagesOnSight && newer.loading && <OlderLoading newer />}
       {away && !newer.loading && <PresentBar onJump={list.toPresent} />}
       {!away && positioned && fresh > 0 && <PresentBar count={fresh} onJump={toBottom} />}
-      <Inset
-        ref={listRef}
-        onScroll={onScroll}
-        pad="md"
-        inset="ends"
-        look={loading ? 'invisible overflow-y-auto' : 'overflow-y-auto'}
-        place="flex-1"
-        data-message-scroll=""
-      >
-        {intro}
-        {empty}
-        <LightboxList rows={lightbox.rows} forward={lightbox.forward}>
-          <div ref={contentRef} data-message-list="">
-            {pagesOnSight
-              ? positioned &&
-                ends &&
-                older.more && (
-                  <EdgeSentinel key={ends.first} root={listRef} edge="top" onVisible={onTop} />
-                )
-              : older.more && (
-                  <Surface pad="sm" tone="plain" radius="none" align="center">
-                    <Button onClick={list.loadOlder}>Show older messages</Button>
-                  </Surface>
-                )}
-            {head}
-            {children}
-            {!pagesOnSight && newer.more && (
-              <Surface data-list-newer pad="lg" tone="plain" radius="none">
-                <Row gap="sm" wrap justify="center">
-                  <History size={14} className="text-on-surface-variant" />
-                  <span className="text-xs text-on-surface-variant">
-                    Newer messages aren&apos;t shown.
-                  </span>
-                  <Button onClick={list.loadNewer} disabled={newer.loading}>
-                    Show newer
-                  </Button>
-                  <Button onClick={list.toPresent}>Jump to present</Button>
-                </Row>
-              </Surface>
-            )}
-          </div>
-        </LightboxList>
-      </Inset>
+      <ListEffects place={place} draftKey={draftKey} atBottom={atBottom}>
+        <Inset
+          ref={listRef}
+          onScroll={onScroll}
+          pad="md"
+          inset="ends"
+          look={loading ? 'invisible overflow-y-auto' : 'overflow-y-auto'}
+          place="flex-1"
+          data-message-scroll=""
+        >
+          {intro}
+          {empty && (
+            <FxLayer
+              area={!place ? 'no_view' : isHosted(place) ? 'channel_empty' : 'p2p_empty'}
+              place={place}
+              empty
+            >
+              {empty}
+            </FxLayer>
+          )}
+          <LightboxList rows={lightbox.rows} forward={lightbox.forward}>
+            <div ref={contentRef} data-message-list="">
+              {pagesOnSight
+                ? positioned &&
+                  ends &&
+                  older.more && (
+                    <EdgeSentinel key={ends.first} root={listRef} edge="top" onVisible={onTop} />
+                  )
+                : older.more && (
+                    <Surface pad="sm" tone="plain" radius="none" align="center">
+                      <Button onClick={list.loadOlder}>Show older messages</Button>
+                    </Surface>
+                  )}
+              {head}
+              {children}
+              {!pagesOnSight && newer.more && (
+                <Surface data-list-newer pad="lg" tone="plain" radius="none">
+                  <Row gap="sm" wrap justify="center">
+                    <History size={14} className="text-on-surface-variant" />
+                    <span className="text-xs text-on-surface-variant">
+                      Newer messages aren&apos;t shown.
+                    </span>
+                    <Button onClick={list.loadNewer} disabled={newer.loading}>
+                      Show newer
+                    </Button>
+                    <Button onClick={list.toPresent}>Jump to present</Button>
+                  </Row>
+                </Surface>
+              )}
+            </div>
+          </LightboxList>
+        </Inset>
+      </ListEffects>
     </div>
   )
 }

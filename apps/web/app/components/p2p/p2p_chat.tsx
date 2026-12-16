@@ -313,6 +313,7 @@ function IdentityChatBody(props: ChatBodyProps) {
           list={list}
           state={listState}
           newest={newest}
+          draftKey={chatKey(chat)}
           listRef={listRef}
           contentRef={contentRef}
           onScroll={scroll.onScroll}

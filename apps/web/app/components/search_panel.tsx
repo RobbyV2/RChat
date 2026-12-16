@@ -1,5 +1,7 @@
 'use client'
 
+import { FxLayer } from './fx/fx_layer'
+import { SeasonGlyph } from './fx/season_glyph'
 import { Name } from './name'
 import { personCalled, serverCalled } from '../lib/names'
 import { PeerActorTag, ViewActorTag } from './view_actor'
@@ -337,9 +339,12 @@ export function SearchView({
                 <MessageListSkeleton seed="search" variant="search" label="Loading results" />
               }
               empty={
-                <Surface pad="xl" tone="plain" radius="none">
-                  <p className="text-center text-sm text-on-surface-variant">No results.</p>
-                </Surface>
+                <FxLayer area="search_empty" place={null} empty>
+                  <Surface pad="xl" tone="plain" radius="none" gap="sm" align="center">
+                    <p className="text-center text-sm text-on-surface-variant">No results.</p>
+                    <SeasonGlyph />
+                  </Surface>
+                </FxLayer>
               }
             >
               {found => (

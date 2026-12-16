@@ -1,5 +1,7 @@
 'use client'
 
+import { FxLayer } from './fx/fx_layer'
+import { SeasonGlyph } from './fx/season_glyph'
 import {
   useCallback,
   useEffect,
@@ -163,11 +165,14 @@ export function InboxPanel(props: PanelProps) {
 
 function Empty({ line, clear }: { line: string; clear?: () => void }) {
   return (
-    <Surface tone="plain" radius="none" pad="xl" gap="sm" align="center">
-      <AtSign size={24} className="text-on-surface-variant" aria-hidden />
-      <span className="text-center text-sm text-on-surface-variant">{line}</span>
-      {clear && <Button onClick={clear}>Clear filters</Button>}
-    </Surface>
+    <FxLayer area="caught_up" place={null} empty>
+      <Surface tone="plain" radius="none" pad="xl" gap="sm" align="center">
+        <AtSign size={24} className="text-on-surface-variant" aria-hidden />
+        <span className="text-center text-sm text-on-surface-variant">{line}</span>
+        <SeasonGlyph />
+        {clear && <Button onClick={clear}>Clear filters</Button>}
+      </Surface>
+    </FxLayer>
   )
 }
 

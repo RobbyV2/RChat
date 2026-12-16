@@ -194,9 +194,12 @@ export class FxRuntime {
     }
   }
 
-  stopAll() {
+  // `keepQueued`: a rain an empty area asked for by itself stays queued behind the display
+  // measurement. It has drawn nothing, and it is checked again when its turn comes.
+  stopAll(keepQueued = false) {
     this.motion = null
-    this.pending.clear()
+    for (const [surface, item] of this.pending)
+      if (!keepQueued || !item.automatic) this.pending.delete(surface)
     for (const surface of this.playing.keys()) this.remove(surface)
     this.schedule()
     this.atlas?.clear()
