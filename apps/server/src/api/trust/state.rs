@@ -22,6 +22,7 @@ pub struct TrustState {
     /// Copies share their token counts through Redis.
     sharing: AtomicBool,
     pub(super) link: super::meter::Link,
+    pub(super) score: super::score::Score,
 }
 
 /// A key as the site admin sees it: never the key itself.

@@ -226,18 +226,24 @@ pub(crate) async fn challenge(
     };
     let algs = algs.unwrap_or_else(|| vec!["s256".to_string()]);
     let algorithms: Vec<&str> = algs.iter().map(String::as_str).collect();
+    let username = username.filter(|_| purpose == Purpose::Signin);
+    let failures = super::score::failures(&state, asker.group(), username.as_deref()).await;
     let signals = Signals {
+        failed_group_user: failures.group_user,
+        failed_wide_user: failures.wide_user,
+        other_failures: failures.other,
         suspect: settings
             .suspect_ranges
             .iter()
             .any(|range| range.contains(asker.group())),
-        ..Signals::default()
+        policy_weight: 0,
+        in_flight: state.trust.score.in_flight(),
     };
     let request = asker.request()?;
     let ask = Ask {
         purpose,
         algorithms: &algorithms,
-        username: username.as_deref().filter(|_| purpose == Purpose::Signin),
+        username: username.as_deref(),
         min_work,
         page_cookie: None,
     };
@@ -297,8 +303,11 @@ pub(crate) async fn token(
             let issued = trust.token(&request, solution, now)?;
             Ok((issued, trust.spent_key(&body.challenge)))
         })
-        .await?
-        .map_err(refused)?;
+        .await?;
+    if issued.as_ref().is_err_and(|e| *e == Error::Invalid) {
+        super::score::failed(&state, asker.group()).await;
+    }
+    let issued = issued.map_err(refused)?;
     let (issued, spent) = issued;
     if let Some((r, until)) = spent
         && !super::meter::first_use(&state, &r, until).await

@@ -191,6 +191,21 @@ async fn signin_body(req: Request) -> Result<(Request, Option<String>), Box<Resp
     Ok((Request::from_parts(parts, Body::from(bytes)), username))
 }
 
+/// Counts a failed sign-in for its username, and not-found answers, toward the work this
+/// address is asked for. Refusals of the gate and of limits never count.
+async fn counted(state: &AppState, class: Class, username: Option<&str>, status: StatusCode) {
+    let Some(ip) = crate::api::budget::client() else {
+        return;
+    };
+    match (class, status, username) {
+        (Class::Signin | Class::Register, StatusCode::UNAUTHORIZED, Some(name)) => {
+            super::score::signin_failed(state, ip, name).await
+        }
+        (_, StatusCode::NOT_FOUND, _) => super::score::not_found(state, ip).await,
+        _ => {}
+    }
+}
+
 pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next: Next) -> Response {
     let settings = PowSettings::cached(&state.db, &state.limits).await;
     if !settings.core.enabled {
@@ -200,6 +215,7 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
     if matches!(class, Class::Exempt(_) | Class::Realtime) {
         return next.run(req).await;
     }
+    let _flight = state.trust.score.fly();
     let caller = match resolve_caller(&state, req.headers()).await {
         Ok(caller) => caller,
         Err(e) => return e.into_response(),
@@ -261,7 +277,9 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         Ok(Err(refusal)) => return required(refusal),
         Ok(Ok(Decision::NotNeeded)) => {
             req.extensions_mut().insert(TrustInfo::NotNeeded);
-            return next.run(req).await;
+            let res = next.run(req).await;
+            counted(&state, class, username.as_deref(), res.status()).await;
+            return res;
         }
         Ok(Ok(Decision::Paid(payment))) => payment,
     };
@@ -284,6 +302,7 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         }
     }
     let mut res = next.run(req).await;
+    counted(&state, class, username.as_deref(), res.status()).await;
     res.headers_mut()
         .insert("x-trust-remaining", HeaderValue::from(remaining));
     if renew {
