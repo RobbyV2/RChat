@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs'
 import { MADE, assetPath, vectorText } from '../../../scripts/e2ee_vectors/files'
 import { decapsulator, hpkeOpen } from '../crypto/kem'
 import { isRefused } from '../crypto/suite'
+import type { Device } from '../api/gen'
 import { b64u, unb64u } from '../e2ee/bytes'
+import { unapprovedAlarms, type Alarm } from '../e2ee/devices'
 import { engine } from '../e2ee/engine'
 import { KEY_SUITE, signaturePubOf } from '../e2ee/profile'
 import { openStore, wipe, type LocalKeys } from '../e2ee/storage'
@@ -18,6 +20,14 @@ describe('assets/e2ee', () => {
     test(`${file}.json is what this build makes`, async () => {
       expect(read(file) === (await vectorText(file, await make()))).toBe(true)
     })
+
+  test("the alarms of unapproved devices are the device core's", () => {
+    const { unapproved } = JSON.parse(read('device')) as {
+      unapproved: { own: Device[]; leaves: string[]; alarms: Alarm[] }
+    }
+    const leaves = unapproved.leaves.map(device => ({ device }))
+    expect(unapprovedAlarms(leaves, unapproved.own)).toEqual(unapproved.alarms)
+  })
 
   type Stored = { key: IDBValidKey; value: unknown }
   interface Kept {

@@ -15,7 +15,7 @@ import {
   withTimer,
 } from '../disappearing'
 import { b64u, hex, unb64u, unhex } from '../e2ee/bytes'
-import { encodeRChatGroup } from '../e2ee/certs'
+import { encodeRChatGroup } from './helpers/certs'
 import { messageInner } from '../e2ee/content'
 import { deleteAt, SLACK_SECS, TIMERS } from '../e2ee/ephemeral'
 import { engine, type EngineDeps } from '../e2ee/engine'

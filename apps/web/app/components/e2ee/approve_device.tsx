@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { useStore } from '../../lib/client/react'
-import { parseApproveQr, type ApproveQr, type Checked } from '../../lib/e2ee/devices'
+import type { ApproveQr, Checked } from '../../lib/e2ee/devices'
 import { errorText } from '../../lib/slices/ctx'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
 import { Button, CheckRow, RadioRow, TextField } from '../controls'
@@ -88,6 +88,7 @@ const SCAN_TEXT: Record<Exclude<Checked['kind'], 'ok'>, string> = {
 // Scanning a new device's code on an approved device, then approving it once you confirm it's
 // the one you expect.
 function Scan({ onClose }: { onClose: () => void }) {
+  const readQr = useStore(s => s.e2eeReadQr)
   const check = useStore(s => s.e2eeCheckScan)
   const approve = useStore(s => s.e2eeApprove)
   const [found, setFound] = useState<{ q: ApproveQr; label: string; at: number } | null>(null)
@@ -97,10 +98,10 @@ function Scan({ onClose }: { onClose: () => void }) {
   const [done, setDone] = useState(false)
   const read = async (text: string) => {
     setError(null)
-    const q = parseApproveQr(text)
-    if (!q) return setError("That isn't a device approval code.")
     setBusy(true)
     try {
+      const q = await readQr(text)
+      if (!q) return setError("That isn't a device approval code.")
       const c = await check(q)
       if (c.kind !== 'ok') return setError(SCAN_TEXT[c.kind])
       setFound({ q, label: c.device.label ?? 'Unnamed device', at: c.device.created_at })

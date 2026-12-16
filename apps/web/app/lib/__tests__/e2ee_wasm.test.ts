@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { hybrid } from './fixtures/hybrid_keys'
 import { hex, utf8 } from '../e2ee/bytes'
-import { encodeRChatGroup } from '../e2ee/certs'
+import { encodeRChatGroup } from './helpers/certs'
 import { E2EE_MODULE, NO_E2EE, e2eeModule, loadE2ee, unloadE2ee, type E2eeWasm } from '../e2ee/wasm'
 import { built } from './helpers/perms'
 

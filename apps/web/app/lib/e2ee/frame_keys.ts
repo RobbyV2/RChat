@@ -1,8 +1,6 @@
 // Call keys from the MLS group of a call's audience. The secrets are worked out in the MLS
 // worker (engine.ts `callKeys`); the page holds only non-extractable keys. Every sender transform
 // draws its own instance, so no key and counter pair repeats whatever starts or stops.
-import { hkdfExpand } from '../crypto/kdf'
-import { cat, lp, u32, u8 } from './bytes'
 import type { Scope } from './envelope'
 import {
   INSTANCE_BYTES,
@@ -29,29 +27,6 @@ export const SOURCE: Record<FrameSource, number> = {
   screen_audio: 4,
 }
 export const MODE_SEQ_LIMIT = 2 ** 31
-
-export const callSecret = (
-  callRoot: Uint8Array,
-  scope: Scope,
-  callId: Uint8Array,
-  modeSeq: number
-): Uint8Array =>
-  hkdfExpand('sha256', callRoot, cat(lp('rchat sframe v1'), lp(scope), callId, u32(modeSeq)), 32)
-
-export const frameKeyBytes = (
-  secret: Uint8Array,
-  leaf: number,
-  source: number,
-  instance: Uint8Array
-): Uint8Array<ArrayBuffer> =>
-  new Uint8Array(
-    hkdfExpand(
-      'sha256',
-      secret,
-      cat(lp('rchat sframe key v2'), u32(leaf), u8(source), instance),
-      16
-    )
-  )
 
 export const frameId = (leaf: number, modeSeq: number, source: number, epoch: number) =>
   leaf * 2 ** 16 + (modeSeq % 2) * 2 ** 15 + source * 2 ** 8 + (epoch % 256)

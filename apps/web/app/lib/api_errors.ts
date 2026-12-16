@@ -105,6 +105,16 @@ export const reworded = (error: unknown, line: string): unknown =>
       ? new Refused({ ...error.refusal, error: line })
       : error
 
+// A failure as it crosses to a worker or another tab: a refusal keeps its message, status and
+// body, and `refusedAgain` makes the same refusal of them on the other side.
+export const crossing = (error: unknown): { error: string; status?: number; data?: unknown } =>
+  error instanceof ApiError
+    ? { error: error.message, status: error.status, data: error.data }
+    : { error: error instanceof Error ? error.message : String(error) }
+
+export const refusedAgain = (message: string, status: number, data: unknown): Error =>
+  new ApiError(message, status, data)
+
 // The status the server answered with; null for a request that got no answer.
 export const statusOf = (error: unknown): number | null => refusalOf(error).status
 

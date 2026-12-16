@@ -3,7 +3,14 @@
 import { ready as cryptoReady } from '../crypto/load'
 import { rulesBase } from '../perms_load'
 import type { Engine } from './engine'
-import { ownerFor, webOwnerEnv, type Owner, type OwnerEnv, type PortLike } from './owner_tab'
+import {
+  ownerFor,
+  webOwnerEnv,
+  type Owner,
+  type OwnerEnv,
+  type PageHandler,
+  type PortLike,
+} from './owner_tab'
 
 export type {
   Ask,
@@ -55,6 +62,31 @@ const CALLS = [
   'noteMarks',
   'trust',
   'putTrust',
+  'trustSee',
+  'trustEdit',
+  'setUp',
+  'readQr',
+  'askQr',
+  'checkScan',
+  'approveByQr',
+  'receiveApproval',
+  'revokeOther',
+  'makeNewKey',
+  'setApprovedOnly',
+  'ownDevices',
+  'certified',
+  'syncStart',
+  'syncSite',
+  'syncStop',
+  'onHandshake',
+  'onCommitRequest',
+  'onCreateRequest',
+  'onWelcome',
+  'onKeyPackagesLow',
+  'directoryChanged',
+  'catchUp',
+  'upkeep',
+  'rotateNow',
   'sealContent',
   'openContent',
   'sweepWindows',
@@ -122,11 +154,13 @@ const handle = (owner: Owner): Mls =>
   )
 
 // The engine of the account `scope` (its instance and username) on this browser profile. Its
-// worker opens the storage first, wiping a shared computer's keys when `session` is false.
+// worker opens the storage first, wiping a shared computer's keys when `session` is false; when
+// this tab runs the worker, `page` makes the requests the device asks for and takes its news.
 export const mls = async (
   scope: string,
   session: boolean,
-  env: (init: OwnerEnv['init']) => OwnerEnv = init => webOwnerEnv(mlsWorker, init)
+  page?: PageHandler,
+  env: (init: OwnerEnv['init']) => OwnerEnv = init => webOwnerEnv(mlsWorker, init, page)
 ): Promise<Mls> => {
   // The page hashes and derives for the engine's envelopes, so it holds the crypto module too.
   await cryptoReady()

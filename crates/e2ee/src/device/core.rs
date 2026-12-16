@@ -16,12 +16,13 @@ use super::approve::{self, ApproveQr, Bundle, ItemsKey};
 use super::host::{
     Host, Key, Local, Net, NetError, Part, Reauth, Sealed, Sealing, Store, StoreName, Vault, Write,
 };
+use super::policy::TrustView;
 use super::records::{
     AskRow, BackupRow, DeviceRow, IdentityRow, ItemsKeyRow, Marks, One, StoredExport, device_aad,
     group_aad, items_aad, meta,
 };
 use super::runs::{self, EpochsItem, KeptEpoch};
-use super::trust::{self, TrustRecord};
+use super::trust::{self, Observed, TrustRecord};
 use super::turns::Turns;
 use crate::client;
 use crate::codec::{self, Identity, Kind};
@@ -248,6 +249,10 @@ struct State {
     held: HashMap<String, BTreeMap<u64, HeldRoot>>,
     /// The content secrets read per group and epoch.
     roots: HashMap<String, BTreeMap<u64, Zeroizing<Vec<u8>>>>,
+    /// The trust records as stored, by username, once read; and how many writes they went
+    /// through.
+    trust: Option<BTreeMap<String, TrustRecord>>,
+    trust_writes: u64,
 }
 
 fn seed_of(bytes: &[u8]) -> Option<Seed> {
@@ -287,6 +292,18 @@ fn signed_by(seed: &[u8; 32], msg: &[u8]) -> String {
 
 fn pub_of(seed: &[u8; 32]) -> String {
     codec::b64u(SignatureKeys::from_seed(seed).public())
+}
+
+const TRUST: &str = "trust";
+
+/// A change to what this device trusts about an account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrustEdit {
+    /// The person checked this key with its owner.
+    Verify(String),
+    /// The person noted this device of the account.
+    Ack(String),
+    Block(String, bool),
 }
 
 /// A device of one account on one host.
@@ -365,8 +382,11 @@ impl<H: Host> Core<H> {
         self.raise(identity_seq, account_at, backup).await
     }
 
-    pub(crate) async fn put_trust_rows(&self, rows: &[TrustRecord]) -> Done<()> {
-        self.write_trust(rows).await
+    /// Merges records restored from a backup or another device into the ones kept here.
+    pub(crate) async fn merge_trust(&self, restored: &[TrustRecord]) -> Done<()> {
+        let _turn = self.turns.take(TRUST).await;
+        let local = self.trust().await?;
+        self.write_trust(&trust::merge_all(&local, restored)).await
     }
 
     pub(crate) fn hold_items(&self, keys: Vec<(u32, Zeroizing<Vec<u8>>)>) {
@@ -829,28 +849,98 @@ impl<H: Host> Core<H> {
         self.write_meta(meta::MARKS, Some(&next)).await
     }
 
-    /// What this device trusts about other accounts.
+    /// What this device trusts about other accounts, by username.
     pub async fn trust(&self) -> Done<Vec<TrustRecord>> {
+        Ok(self.trusted().await?.into_values().collect())
+    }
+
+    async fn trusted(&self) -> Done<BTreeMap<String, TrustRecord>> {
         self.opened()?;
-        let all: Vec<TrustRecord> = self.host.store().all(StoreName::Trust, None).await?;
-        Ok(all.into_iter().filter(TrustRecord::fits).collect())
+        loop {
+            let writes = {
+                let st = self.st.borrow();
+                if let Some(t) = &st.trust {
+                    return Ok(t.clone());
+                }
+                st.trust_writes
+            };
+            let all: Vec<TrustRecord> = self.host.store().all(StoreName::Trust, None).await?;
+            let mut st = self.st.borrow_mut();
+            if st.trust_writes != writes {
+                continue;
+            }
+            let read: BTreeMap<String, TrustRecord> = all
+                .into_iter()
+                .filter(TrustRecord::fits)
+                .map(|r| (r.username.clone(), r))
+                .collect();
+            return Ok(st.trust.get_or_insert(read).clone());
+        }
     }
 
     async fn write_trust(&self, rows: &[TrustRecord]) -> Done<()> {
+        let rows: Vec<&TrustRecord> = rows.iter().filter(|r| r.fits()).collect();
         let mut changes = Vec::new();
-        for r in rows.iter().filter(|r| r.fits()) {
+        for r in &rows {
             changes.push(Write::Put {
                 store: StoreName::Trust,
                 key: None,
-                value: self.host.store().value(r)?,
+                value: self.host.store().value(*r)?,
             });
         }
-        Ok(self.host.store().write(changes).await?)
+        self.host.store().write(changes).await?;
+        let mut st = self.st.borrow_mut();
+        st.trust_writes += 1;
+        if let Some(t) = &mut st.trust {
+            for r in rows {
+                t.insert(r.username.clone(), r.clone());
+            }
+        }
+        Ok(())
     }
 
     pub async fn put_trust(&self, r: &TrustRecord) -> Done<()> {
         self.opened()?;
+        let _turn = self.turns.take(TRUST).await;
         self.write_trust(std::slice::from_ref(r)).await
+    }
+
+    /// Takes `username`'s directory entry: what changed, and the record when it changed.
+    pub async fn see_trust(
+        &self,
+        username: &str,
+        dir: &api::Directory,
+    ) -> Done<(Observed, Option<TrustRecord>)> {
+        let Some(seen) = trust::seen_of(username, dir) else {
+            return Ok((Observed::None, None));
+        };
+        let _turn = self.turns.take(TRUST).await;
+        let have = self.trusted().await?.remove(username);
+        let (next, event) = trust::observe(username, have.as_ref(), &seen, self.now_ms_i64());
+        if have.as_ref() == Some(&next) {
+            return Ok((event, None));
+        }
+        self.write_trust(std::slice::from_ref(&next)).await?;
+        Ok((event, Some(next)))
+    }
+
+    /// Changes the record of `username` when there is one: the record after.
+    pub async fn edit_trust(&self, username: &str, edit: TrustEdit) -> Done<Option<TrustRecord>> {
+        let _turn = self.turns.take(TRUST).await;
+        let Some(r) = self.trusted().await?.remove(username) else {
+            return Ok(None);
+        };
+        let next = match edit {
+            TrustEdit::Verify(aek) => trust::verify(&r, &aek, self.now_ms_i64()),
+            TrustEdit::Ack(device) => trust::ack(&r, &device),
+            TrustEdit::Block(device, on) => trust::block(&r, &device, on),
+        };
+        self.write_trust(std::slice::from_ref(&next)).await?;
+        Ok(Some(next))
+    }
+
+    fn now_ms_i64(&self) -> i64 {
+        i64::try_from(self.host.now_ms()).unwrap_or(i64::MAX)
     }
 
     /// Makes an account key, held here until `keep_identity`, with the account record it signs
@@ -1333,9 +1423,7 @@ impl<H: Host> Core<H> {
         };
         self.write_meta(meta::IDENTITY, Some(&kept)).await?;
         let restored = trust::records(b.trust.as_deref().unwrap_or_default());
-        let local = self.trust().await?;
-        self.write_trust(&trust::merge_all(&local, &restored))
-            .await?;
+        self.merge_trust(&restored).await?;
         let items: Vec<(u32, Zeroizing<Vec<u8>>)> = b
             .items_keys
             .iter()
@@ -1738,6 +1826,33 @@ impl<H: Host> Core<H> {
     pub async fn set_approved_only(&self, on: bool) -> Done<()> {
         let record = self.sign_account(on, self.now_secs()).await?;
         Ok(self.host.net().put_account(&record).await?)
+    }
+}
+
+/// What this device trusts, as read last; nothing before the records are first read.
+impl<H: Host> TrustView for Core<H> {
+    fn aek(&self, username: &str) -> Option<String> {
+        let st = self.st.borrow();
+        st.trust
+            .as_ref()?
+            .get(username)
+            .map(|r| r.first_aek.clone())
+    }
+
+    fn acked(&self, device: &str) -> bool {
+        let st = self.st.borrow();
+        st.trust
+            .iter()
+            .flat_map(|t| t.values())
+            .any(|r| r.acked_devices.iter().any(|d| d == device))
+    }
+
+    fn approved_only(&self, username: &str) -> bool {
+        let st = self.st.borrow();
+        st.trust
+            .as_ref()
+            .and_then(|t| t.get(username))
+            .is_some_and(|r| r.approved_only)
     }
 }
 

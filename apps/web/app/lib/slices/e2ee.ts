@@ -23,28 +23,14 @@ import { dmCalls, type DmCallView } from '../e2ee/dm_call'
 import type { CallLinks } from '../rtc'
 import { e2eeSupported } from '../sfu/e2ee'
 import {
-  approveByQr,
-  approveQr,
-  keysHash,
-  certified,
-  checkScan,
   deviceLabel,
-  makeNewKey,
-  ownKeyAlarm,
-  receiveApproval,
-  revokeOther,
-  setApprovedOnly,
-  setUp,
   unapprovedAlarms,
   type Alarm,
   type ApproveQr,
   type Checked,
-  type DevicesApi,
-  type DevicesDeps,
   type Revoked,
   type Setup,
 } from '../e2ee/devices'
-import { type Holds } from '../e2ee/leaf_policy'
 import {
   approveByPhrase,
   currentHeader,
@@ -60,6 +46,7 @@ import {
 import { seed as phraseSeed } from '../backup_phrase'
 import { ask as asks } from '../asks'
 import { mls, scopeOf, type Mls } from '../e2ee/mls_client'
+import type { PageHandler } from '../e2ee/owner_tab'
 import { E2EE_PREFS, e2eePrefsSetting, type E2eePrefs } from '../e2ee/prefs'
 import { RESUME_GAP_MS, resumed } from '../e2ee/resume'
 import { resumeAfter } from '../platform/background'
@@ -110,7 +97,14 @@ import {
   type DmView,
   type HoldReason,
 } from '../e2ee/dm_mode'
-import { sync, type GroupStatus, type Progress, type Sync, type SyncApi } from '../e2ee/sync'
+import {
+  SYNC_EVENT,
+  type GroupStatus,
+  type Holds,
+  type Progress,
+  type SyncEvent,
+  type SyncSite,
+} from '../e2ee/sync'
 import { exportKeys, importKeys, type KeysImported } from '../e2ee/keys_file'
 import { defaultKdf, kdfBounds, type KdfWatch } from '../p2p/transfer'
 import { limitsFor } from '../p2p/user_limits'
@@ -305,6 +299,9 @@ export interface E2eeActions {
   e2eeSetUp(reauth?: ReAuthBody): Promise<void>
   // Marks the device the next sign-in sets up as a shared computer.
   e2eeSharedNext(on: boolean): void
+  // A device approval code as pasted or scanned; null when it isn't one or this tab has no
+  // device running.
+  e2eeReadQr(text: string): Promise<ApproveQr | null>
   // Reads a scanned code: a pending device of this account the directory lists with that key.
   e2eeCheckScan(q: ApproveQr): Promise<Checked>
   e2eeApprove(q: ApproveQr): Promise<'approved' | 'mismatch' | 'not_pending'>
@@ -617,7 +614,6 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   // The account's sync on this tab. Only the tab that owns the device's worker runs it; the
   // others take over when that tab goes.
   let running: {
-    sync: Sync
     mls: Mls
     scope: string
     owned: boolean
@@ -647,48 +643,78 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
 
   const ask = <T>(request: Parameters<typeof sendTo<T>>[1]) => sendTo<T>(acct, request)
 
-  const api: SyncApi = {
-    group: gid => ask(e2eeApi.group(gid)),
-    handshakes: (gid, after) => ask(e2eeApi.handshakes(gid, { after })),
-    welcomes: () => ask(e2eeApi.welcomes()),
-    deleteWelcome: id => ask(e2eeApi.deleteWelcome(id)),
-    tree: (gid, epoch) => ask(treeOf(gid, epoch)),
-    groupInfo: (gid, resync) => ask(e2eeApi.groupInfo(gid, resync ? { resync: 1 } : {})),
-    createGroup: (gid, body) => ask(e2eeApi.createGroup(gid, body)),
-    commit: (gid, body) => ask(e2eeApi.commit(gid, body)),
-    externalCommit: (gid, body) => ask(e2eeApi.externalCommit(gid, body)),
-    selfUpdate: gid => ask(e2eeApi.selfUpdate(gid)),
-    leave: gid => ask(e2eeApi.leave(gid)),
-    problem: (gid, body) => ask(e2eeApi.problem(gid, body)),
-    directory: username => ask(e2eeApi.userDevices(username)),
-    me: () => ask(e2eeApi.me()),
-    uploadKeyPackages: (id, body) => ask(e2eeApi.uploadKeyPackages(id, body)),
-  }
-
   const patch = (fn: (e: E2eeState) => E2eeState) => set(s => ({ e2ee: fn(s.e2ee) }))
 
-  const devicesApi: DevicesApi = {
-    me: () => ask(e2eeApi.me()),
-    putIdentity: body => ask(e2eeApi.putIdentity(body)),
-    registerDevice: body => ask(e2eeApi.registerDevice(body)),
-    bindChallenge: id => ask(e2eeApi.bindChallenge(id)),
-    bind: (id, body) => ask(e2eeApi.bind(id, body)),
-    directory: username => ask(e2eeApi.userDevices(username)),
-    approve: (id, body) => ask(e2eeApi.approve(id, body)),
-    approval: id => ask(e2eeApi.approval(id)),
-    share: id => ask(e2eeApi.share(id)),
-    revoke: (id, body) => ask(e2eeApi.revoke(id, body)),
-    putAccount: body => ask(e2eeApi.putAccount(body)),
-    rename: (id, label) => ask(e2eeApi.rename(id, { label })),
+  const directory = (username: string) => ask(e2eeApi.userDevices(username))
+
+  // The instance's facts as the device's sync reads them.
+  const siteOf = (): SyncSite => {
+    const st = get()
+    const limits = limitsOf(st.instance).e2ee
+    return {
+      host: (st.instance?.host ?? '').toLowerCase(),
+      dsKey: st.instance?.e2ee_ds_key ?? null,
+      complianceKey: st.settings.e2ee_compliance_key ?? null,
+      limits,
+    }
   }
 
-  const devicesOf = (engine: Mls): DevicesDeps => ({
-    ds: devicesApi,
-    mls: engine,
-    limits: limitsOf(get().instance).e2ee,
-    now: () => acct.time.now(),
-    label: deviceLabel(typeof navigator === 'undefined' ? '' : navigator.userAgent),
-  })
+  // The routes the device asks this tab to make for it, by name, with the arguments its worker
+  // sends; a route that answers nothing gives null.
+  type Body<F extends (...a: never[]) => unknown> = Parameters<F>[1]
+  const text = (v: unknown) => String(v)
+  const none = async (p: Promise<unknown>) => (await p, null)
+  const routes: Record<string, (a: unknown[]) => Promise<unknown>> = {
+    me: () => ask(e2eeApi.me()),
+    putIdentity: a => ask(e2eeApi.putIdentity(a[0] as Parameters<typeof e2eeApi.putIdentity>[0])),
+    registerDevice: a =>
+      ask(e2eeApi.registerDevice(a[0] as Parameters<typeof e2eeApi.registerDevice>[0])),
+    bindChallenge: a => ask(e2eeApi.bindChallenge(text(a[0]))),
+    bind: a => none(ask(e2eeApi.bind(text(a[0]), a[1] as Body<typeof e2eeApi.bind>))),
+    directory: a => directory(text(a[0])),
+    approve: a => ask(e2eeApi.approve(text(a[0]), a[1] as Body<typeof e2eeApi.approve>)),
+    approval: a => ask(e2eeApi.approval(text(a[0]))),
+    share: a => ask(e2eeApi.share(text(a[0]))),
+    revoke: a => none(ask(e2eeApi.revoke(text(a[0]), a[1] as Body<typeof e2eeApi.revoke>))),
+    putAccount: a =>
+      none(ask(e2eeApi.putAccount(a[0] as Parameters<typeof e2eeApi.putAccount>[0]))),
+    group: a => ask(e2eeApi.group(text(a[0]))),
+    handshakes: a => ask(e2eeApi.handshakes(text(a[0]), { after: Number(a[1]) })),
+    welcomes: () => ask(e2eeApi.welcomes()),
+    deleteWelcome: a => none(ask(e2eeApi.deleteWelcome(Number(a[0])))),
+    tree: a => ask(treeOf(text(a[0]), Number(a[1]))),
+    groupInfo: a => ask(e2eeApi.groupInfo(text(a[0]), a[1] === true ? { resync: 1 } : {})),
+    createGroup: a =>
+      none(ask(e2eeApi.createGroup(text(a[0]), a[1] as Body<typeof e2eeApi.createGroup>))),
+    commit: a => ask(e2eeApi.commit(text(a[0]), a[1] as Body<typeof e2eeApi.commit>)),
+    externalCommit: a =>
+      ask(e2eeApi.externalCommit(text(a[0]), a[1] as Body<typeof e2eeApi.externalCommit>)),
+    selfUpdate: a => ask(e2eeApi.selfUpdate(text(a[0]))),
+    leave: a => none(ask(e2eeApi.leave(text(a[0])))),
+    problem: a => none(ask(e2eeApi.problem(text(a[0]), a[1] as Body<typeof e2eeApi.problem>))),
+    uploadKeyPackages: a =>
+      none(
+        ask(e2eeApi.uploadKeyPackages(text(a[0]), a[1] as Body<typeof e2eeApi.uploadKeyPackages>))
+      ),
+    site: async () => {
+      await get().loadInstance(undefined, 'no-cache')
+      return siteOf()
+    },
+  }
+
+  // This tab's page for the device's worker: its requests, and the sync's news.
+  const page: PageHandler = {
+    ask: (route, args) => {
+      const fn = Object.hasOwn(routes, route) ? routes[route] : null
+      return fn ? fn(args) : Promise.reject(new Error(`No route ${route} here`))
+    },
+    event: ev => {
+      const read = SYNC_EVENT.parse(ev)
+      if (read.ok) news(read.value)
+    },
+  }
+
+  const deviceName = () => deviceLabel(typeof navigator === 'undefined' ? '' : navigator.userAgent)
 
   const backupApi: BackupApi = {
     me: () => ask(e2eeApi.me()),
@@ -788,18 +814,13 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   // The account's devices and key as the directory lists them, checked against the key this
   // device holds.
   const readOwn = async (engine: Mls, username: string) => {
-    const dir = await devicesApi.directory(username)
-    const held = await engine.identity()
-    const marks = await engine.marks()
-    const keyAlarm = ownKeyAlarm(username, held, marks?.identitySeq ?? 0, dir)
-    if (!keyAlarm && dir.identity_seq !== null)
-      await engine.noteMarks(dir.identity_seq, dir.account?.at ?? 0)
+    const { dir, keyAlarm, holdsKey } = await engine.ownDevices(username)
     patch(e => ({
       ...e,
       own: dir.devices,
       ownAek: dir.identity_pub,
       approvedOnly: dir.account?.approved_only ?? false,
-      holdsKey: held !== null && held.pub === dir.identity_pub,
+      holdsKey,
       keyAlarm,
     }))
   }
@@ -808,7 +829,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   const followApproval = async (engine: Mls, username: string, id: string, active: boolean) => {
     if (active) {
       if (await engine.identity()) return
-      const got = await receiveApproval(devicesOf(engine), username, id).catch(e => {
+      const got = await engine.receiveApproval(username, id).catch(e => {
         if (statusOf(e) === 404) return null
         throw e
       })
@@ -820,13 +841,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       }
       return
     }
-    const device = await engine.device()
-    if (!device) return
-    const a = await engine.ask()
-    const keys = keysHash(device.signaturePub, device.historyPub)
-    if (!keys) return
-    const qr = approveQr({ username, deviceId: id, keys, code: a.code })
-    patch(e => ({ ...e, ask: qr }))
+    const qr = await engine.askQr(username)
+    if (qr) patch(e => ({ ...e, ask: qr }))
   }
 
   // `local`: what this device keeps for the account (its choices, trust and what it opened)
@@ -851,7 +867,6 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     resumeOff?.()
     resumeOff = null
     if (!running) return
-    running.sync.stop()
     running.mls.close()
     running = null
     if (!local) localFor = null
@@ -873,16 +888,12 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     upkeep?.()
     upkeep = acct.time.after(UPKEEP_MS, () => {
       upkeep = null
-      if (running?.owned) void running.sync.upkeep().catch(() => {})
+      if (running?.owned) void running.mls.upkeep().catch(() => {})
       scheduleUpkeep()
     })
   }
 
-  const catchUp = async (s: Sync) => {
-    await s.topUp().catch(() => {})
-    for await (const p of s.catchUp()) void p
-    await s.upkeep().catch(() => {})
-  }
+  const catchUp = (r: NonNullable<typeof running>) => void r.mls.catchUp().catch(() => {})
 
   // Runs the sync once this tab owns the device's worker, reading what the worker kept first.
   const takeOver = async () => {
@@ -899,10 +910,61 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     }
     r.owned = true
     patch(e => ({ ...e, owned: true }))
-    await r.sync.start()
+    const device = await r.mls.device()
+    if (running !== r || !device) return
+    await r.mls.syncStart(
+      { username: r.username, device: r.device, signaturePub: device.signaturePub },
+      siteOf()
+    )
     if (running !== r) return
     scheduleUpkeep()
-    void catchUp(r.sync)
+    catchUp(r)
+  }
+
+  // What the device's sync tells this tab as it goes.
+  const news = (ev: SyncEvent) => {
+    const r = running
+    if (!r?.owned) return
+    switch (ev.kind) {
+      case 'status': {
+        const { gid, status: st } = ev
+        const moved = !!st && get().e2ee.groups[gid]?.epoch !== st.epoch
+        if (moved) uploadSoon()
+        patch(e => {
+          const groups = { ...e.groups }
+          if (st) groups[gid] = st
+          else delete groups[gid]
+          return { ...e, groups }
+        })
+        if (moved) for (const cb of epochSubs) cb(gid)
+        return
+      }
+      case 'progress':
+        return patch(e => ({ ...e, progress: ev.progress }))
+      case 'holds':
+        return patch(e => ({ ...e, holds: { ...e.holds, [ev.gid]: ev.holds } }))
+      case 'dm':
+        return patch(e =>
+          e.dms[ev.dm] === ev.gid ? e : { ...e, dms: { ...e.dms, [ev.dm]: ev.gid } }
+        )
+      case 'gap':
+        if (!get().e2ee.backup.live) return
+        void fillGap(backupOf(r.mls, r.username), ev.gid)
+          .then(n => {
+            if (n > 0) reopenMissing()
+          })
+          .catch(() => {})
+        return
+      case 'trust':
+        return r.book.take(ev.record)
+    }
+  }
+
+  // The encrypted group of DM `dm` as the sync last told it, and whether it is live.
+  const groupOfDm = (dm: number) => get().e2ee.dms[dm] ?? null
+  const liveGroup = (dm: number) => {
+    const gid = groupOfDm(dm)
+    return gid && get().e2ee.groups[gid]?.state === 'live' ? gid : null
   }
 
   const start = async (username: string) => {
@@ -912,23 +974,23 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     const current = () => starting === scope && get().me?.username === username
     let engine: Mls | null = null
     try {
-      engine = await mls(scope, true)
+      engine = await mls(scope, true, page)
       let device = await engine.device()
-      let me = device && current() ? await api.me() : null
+      let me = device && current() ? await ask(e2eeApi.me()) : null
       if (
         current() &&
         engine.isOwner() &&
         (!device || me?.device?.id !== device.id || device.shared || (await engine.older()))
       ) {
         patch(e => ({ ...e, setup: 'working' }))
-        const done = await setUp(devicesOf(engine), {
-          username,
-          shared: sharedNext,
-          reauth: async () => ({ fresh_session: true }),
-        }).catch(e => {
-          if (statusOf(e) === 401 || statusOf(e) === 400) return { kind: 'first' as const }
-          throw e
-        })
+        const done = await engine
+          .setUp(username, sharedNext, deviceName(), limitsOf(get().instance).e2ee, {
+            fresh_session: true,
+          })
+          .catch(e => {
+            if (statusOf(e) === 401 || statusOf(e) === 400) return { kind: 'first' as const }
+            throw e
+          })
         sharedNext = false
         patch(e => ({
           ...e,
@@ -936,7 +998,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           renewed: e.renewed || renewedOf(done),
         }))
         device = await engine.device()
-        me = device && current() ? await api.me() : null
+        me = device && current() ? await ask(e2eeApi.me()) : null
       }
       const mine = me?.device
       if (!device || !current() || !mine || mine.id !== device.id) {
@@ -956,69 +1018,18 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       await followApproval(engine, username, bound.id, bound.state === 'active')
       await readOwn(engine, username).catch(() => {})
       await readBackup(engine).catch(() => {})
-      const book = trustBook(
-        { all: () => engine!.trust(), put: r => engine!.putTrust(r) },
-        () => acct.time.now(),
-        trust => patch(e => ({ ...e, trust }))
-      )
+      const book = trustBook(engine, trust => patch(e => ({ ...e, trust })))
       await book.load().catch(() => {})
       patch(e => ({
         ...e,
         prefs: e2eePrefsSetting.read(acct.conn, username),
         modes: dmModesSetting.read(acct.conn, username),
       }))
-      const s = sync({
-        ds: {
-          ...api,
-          directory: async u => {
-            const dir = await api.directory(u)
-            if (dir && u !== username) await book.see(u, dir).catch(() => {})
-            return dir
-          },
-        },
-        mls: engine,
-        self: { username, device: device.id, signaturePub: device.signaturePub },
-        site: () => {
-          const st = get()
-          const limits = limitsOf(st.instance).e2ee
-          return {
-            host: (st.instance?.host ?? '').toLowerCase(),
-            dsKey: st.instance?.e2ee_ds_key ?? null,
-            complianceKey: st.settings.e2ee_compliance_key ?? null,
-            limits,
-          }
-        },
-        refreshSite: async () => {
-          await get().loadInstance(undefined, 'no-cache')
-        },
-        trust: book.view,
-        now: () => acct.time.now(),
-        wait: ms => new Promise(resolve => acct.time.after(ms, () => resolve())),
-        status: (gid, st) => {
-          const moved = !!st && get().e2ee.groups[gid]?.epoch !== st.epoch
-          if (moved) uploadSoon()
-          patch(e => {
-            const groups = { ...e.groups }
-            if (st) groups[gid] = st
-            else delete groups[gid]
-            return { ...e, groups }
-          })
-          if (moved) for (const cb of epochSubs) cb(gid)
-        },
-        gap: async gid => {
-          if (!get().e2ee.backup.live) return
-          if ((await fillGap(backupOf(engine!, username), gid)) > 0) reopenMissing()
-        },
-        progress: p => patch(e => ({ ...e, progress: p })),
-        holds: (gid, h) => patch(e => ({ ...e, holds: { ...e.holds, [gid]: h } })),
-        dm: (dm, gid) =>
-          patch(e => (e.dms[dm] === gid ? e : { ...e, dms: { ...e.dms, [dm]: gid } })),
-      })
       if (!current()) {
         engine.close()
         return
       }
-      running = { sync: s, mls: engine, scope, owned: false, username, device: device.id, book }
+      running = { mls: engine, scope, owned: false, username, device: device.id, book }
       starting = null
       patch(e => ({ ...e, reads: true }))
       await takeOver()
@@ -1066,10 +1077,12 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         }),
       () => acct.time.now()
     )
-    if (prev.wsStatus !== 'green' && running.owned) void catchUp(running.sync)
+    if (prev.wsStatus !== 'green' && running.owned) catchUp(running)
+    if (running.owned && s.instance !== prev.instance)
+      void running.mls.syncSite(siteOf()).catch(() => {})
   }
 
-  const owned = () => (running?.owned ? running.sync : null)
+  const owned = () => (running?.owned ? running.mls : null)
   const CALL_GROUP_WAIT_MS = 20_000
   const callsOf = () => {
     const r = running
@@ -1077,10 +1090,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     if (calls && callsFor === r) return calls
     calls?.end()
     callsFor = r
-    const live = (dm: number) => {
-      const gid = r.sync.groupOf(`d:${dm}`)
-      return gid && r.sync.status(gid)?.state === 'live' ? gid : null
-    }
+    const live = liveGroup
     const wait = (ms: number) => new Promise<void>(done => acct.time.after(ms, done))
     calls = dmCalls({
       me: { username: r.username, device: r.device },
@@ -1098,7 +1108,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         }),
       group: async (dm, create) => {
         if (live(dm) || !create) return live(dm)
-        if (!r.sync.groupOf(`d:${dm}`))
+        if (!groupOfDm(dm))
           await ask(
             e2eeApi.dmGroup(dm, { compliance_seen: !!get().settings.e2ee_compliance_key })
           ).catch(e => {
@@ -1154,7 +1164,9 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         .catch(() => {}),
     e2ee_device: ev => {
       const r = running
-      r?.sync.directoryChanged(ev.username)
+      void owned()
+        ?.directoryChanged(ev.username)
+        .catch(() => {})
       if (dirs.delete(ev.username)) void dirOf(ev.username)
       if (!r || ev.username !== r.username) return
       if (ev.device_id === r.device && ev.state === 'revoked') return void signedOut(r)
@@ -1163,12 +1175,13 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     },
     e2ee_identity: ev => {
       const r = running
-      r?.sync.directoryChanged(ev.username)
+      void owned()
+        ?.directoryChanged(ev.username)
+        .catch(() => {})
       dirs.delete(ev.username)
       if (r && ev.username === r.username) void readOwn(r.mls, r.username).catch(() => {})
       else if (r?.book.get(ev.username))
-        void devicesApi
-          .directory(ev.username)
+        void directory(ev.username)
           .then(dir => r.book.see(ev.username, dir))
           .catch(() => {})
     },
@@ -1254,7 +1267,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           payload,
         }),
       keys: async device => {
-        const dir = await devicesApi.directory(peer).catch(() => null)
+        const dir = await directory(peer).catch(() => null)
         if (!dir) return null
         await r.book.see(peer, dir).catch(() => {})
         const key = r.book.get(peer)?.first_aek
@@ -1262,7 +1275,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         const pub = dev ? unb64u(dev.signature_pub) : null
         const k = key ? unb64u(key) : null
         if (!dev || dev.state === 'revoked' || !key || !k || !pub) return null
-        return certified(peer, dev, key) ? { aek: k, signaturePub: pub } : null
+        return (await r.mls.certified(peer, dev, key)) ? { aek: k, signaturePub: pub } : null
       },
       time: acct.time,
       changed: showSas,
@@ -1297,8 +1310,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   const dirOf = async (username: string, fresh = false): Promise<Directory | null> => {
     const held = dirs.get(username)
     if (held !== undefined && (!fresh || held instanceof Promise)) return held
-    const read = devicesApi
-      .directory(username)
+    const read = directory(username)
       .catch(() => null)
       .then(dir => {
         if (dirs.get(username) !== read) return null
@@ -1378,11 +1390,10 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   ): Promise<{ out: T; inner: Inner }> => {
     const r = running
     if (!r?.owned) throw new Error('Encryption runs in another tab')
-    const s = r.sync
     const started = acct.time.now()
     let asked = !create
     for (let attempt = 0; ; attempt++) {
-      const gid = s.groupOf(`d:${dm}`)
+      const gid = groupOfDm(dm)
       if (!gid && !asked) {
         asked = true
         await ask(
@@ -1391,7 +1402,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           if (statusOf(e) !== 409) throw e
         })
       }
-      if (gid && s.status(gid)?.state === 'live') {
+      if (gid && liveGroup(dm) === gid) {
         const made = inner(r)
         const sealed = await r.mls.sealContent(gid, `d:${dm}`, made, about)
         if (sealed) {
@@ -1458,13 +1469,15 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       const at = scopeNow()
       if (!at) return
       patch(e => ({ ...e, setup: 'working' }))
-      const engine = running?.scope === at.scope ? running.mls : await mls(at.scope, true)
+      const engine = running?.scope === at.scope ? running.mls : await mls(at.scope, true, page)
       try {
-        const done = await setUp(devicesOf(engine), {
-          username: at.username,
-          shared: sharedNext,
-          ...(reauth ? { reauth: async () => reauth } : {}),
-        })
+        const done = await engine.setUp(
+          at.username,
+          sharedNext,
+          deviceName(),
+          limitsOf(get().instance).e2ee,
+          reauth ?? null
+        )
         sharedNext = false
         patch(e => ({
           ...e,
@@ -1484,15 +1497,16 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2eeSharedNext: on => {
       sharedNext = on
     },
+    e2eeReadQr: async text => (running ? running.mls.readQr(text) : null),
     e2eeCheckScan: async q => {
       const r = running
       if (!r) return { kind: 'mismatch' }
-      return checkScan(devicesOf(r.mls), r.username, q)
+      return r.mls.checkScan(r.username, q)
     },
     e2eeApprove: async q => {
       const r = running
       if (!r) return 'mismatch'
-      const out = await approveByQr(devicesOf(r.mls), r.username, q)
+      const out = await r.mls.approveByQr(r.username, q)
       await readOwn(r.mls, r.username).catch(() => {})
       return out
     },
@@ -1501,7 +1515,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       if (!r) return 'needs_reauth'
       const st = get().e2ee
       const approvedOne = st.own.some(d => d.id === deviceId && d.state === 'active')
-      const out = await revokeOther(devicesOf(r.mls), deviceId, reason, reauth)
+      const out = await r.mls.revokeOther(deviceId, reason, reauth ?? null)
       await readOwn(r.mls, r.username).catch(() => {})
       const aek = get().e2ee.ownAek
       if (out === 'revoked' && approvedOne && st.backup.live && st.holdsKey && aek) {
@@ -1514,7 +1528,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       const r = running
       if (!r) throw new Error(NOT_SET_UP)
       const sealing = words ? await phraseSeed(words) : null
-      await makeNewKey(devicesOf(r.mls), r.username, reauth)
+      await r.mls.makeNewKey(r.username, reauth)
       await readOwn(r.mls, r.username).catch(() => {})
       if (sealing) {
         await makeBackup(backupOf(r.mls, r.username), sealing).catch(e =>
@@ -1578,7 +1592,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2eeImportKeys: async (text, password, watch) => {
       const r = running
       if (!r) throw new Error(NOT_SET_UP)
-      const dir = await devicesApi.directory(r.username)
+      const dir = await directory(r.username)
       const t = limitsFor(r.username, acct.conn).transfer
       const deps = {
         mls: r.mls,
@@ -1609,19 +1623,19 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2eeApprovedOnly: async on => {
       const r = running
       if (!r) return
-      await setApprovedOnly(devicesOf(r.mls), on)
+      await r.mls.setApprovedOnly(on)
       await readOwn(r.mls, r.username).catch(() => {})
     },
     e2eeRename: async (deviceId, label) => {
       const r = running
       if (!r) return
-      await devicesApi.rename(deviceId, label)
+      await ask(e2eeApi.rename(deviceId, { label }))
       await readOwn(r.mls, r.username).catch(() => {})
     },
     e2eeRotateNow: async dm => {
-      const s = owned()
-      const gid = s?.groupOf(`d:${dm}`)
-      if (s && gid) await s.rotateNow(gid)
+      const m = owned()
+      const gid = groupOfDm(dm)
+      if (m && gid) await m.rotateNow(gid)
     },
     e2eePeer: async username => {
       if (!get().me) return null
@@ -2004,7 +2018,5 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       idle = null
       follow(get(), get())
     },
-    // The running sync, for the screens that send and read encrypted content.
-    sync: () => owned(),
   }
 }

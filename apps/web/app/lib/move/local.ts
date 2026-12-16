@@ -12,7 +12,6 @@ import { createSavedSession } from '../client/saved_session'
 import type { AccountSession } from '../client/session'
 import { switcherSession } from '../client/switch_actor'
 import { SECTIONS, buildConfig, decodeConfig, encodeConfig } from '../config_transfer'
-import { parseApproveQr } from '../e2ee/devices'
 import { configSourceOf } from '../selectors'
 import type { How } from './frames'
 import type { Held } from './manifest'
@@ -62,12 +61,12 @@ export const senderDeps = (paired: Paired, raw: (label: string) => Uint8Array): 
     return encodeConfig(buildConfig(configSourceOf(account.store.getState()), include))
   },
   async approve(origin, username, ask) {
-    const q = parseApproveQr(ask)
-    if (!q || q.username !== username) return 'mismatch'
     const account = sessionOf(origin, username)
     const state = account.store.getState()
     // Only a device that is approved itself can approve another.
     if (state.e2ee.device?.state !== 'active') return 'skipped'
+    const q = await state.e2eeReadQr(ask)
+    if (!q || q.username !== username) return 'mismatch'
     return state.e2eeApprove(q)
   },
   async dump(origin, username, local, files) {

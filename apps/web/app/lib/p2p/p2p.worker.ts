@@ -7,7 +7,8 @@ import { hashBlob } from './hashing'
 import { runKdfJob, type KdfJob } from './kdf_job'
 import { serveAcl, type HostRequest } from './resolve_host'
 import { time } from '../platform/time'
-import { engine, serve, type Engine } from '../e2ee/engine'
+import { pageLink } from '../e2ee/device_host'
+import { engine, serve, webEngineDeps, type Engine } from '../e2ee/engine'
 import { isFrameJob, onTransform, runFrameJob, type TransformEvent } from '../sfu/e2ee.worker'
 import { runSigJob, type SigJob } from './keys'
 import {
@@ -28,6 +29,8 @@ import {
 // - The passphrase key where WebAssembly can't make it (kdf_job.ts). In: `{id, kdf}`.
 // - The MLS engine of the device's encryption, in the worker of the tab that owns it
 //   (e2ee/engine.ts). In: `{e2ee: {id, method, args}}`; out: `{e2ee: {id, ok, value | error}}`.
+//   Its requests to the instance go out through the page: out `{e2ee: {ask: {id, route, args}}}`,
+//   in `{e2ee: {told: {id, ok, value | error, status}}}`; its news: out `{e2ee: {event}}`.
 // - Call frame transforms (sfu/e2ee.worker.ts): `rtctransform` events, or `{sframe, readable,
 //   writable, port}` where only Chromium's older encoded streams exist.
 // - Signature checks of a batch (verify_pool.ts), for the ACL evaluator, which runs them across
@@ -76,6 +79,8 @@ const hash = ({ id, file }: HashJob) => {
 }
 
 let mls: Engine | null = null
+// The page that owns the device: the requests the device makes and the news it gives.
+const page = pageLink(post)
 
 const scope = self as unknown as { onrtctransform: ((e: TransformEvent) => void) | null }
 scope.onrtctransform = onTransform
@@ -97,8 +102,9 @@ self.onmessage = (
     )
   } else if (isFrameJob(m)) {
     if (m.readable && m.writable) runFrameJob(m, { readable: m.readable, writable: m.writable })
-  } else if ('e2ee' in m) serve((mls ??= engine()), m, post)
-  else if ('op' in m && m.op === 'rules') {
+  } else if ('e2ee' in m) {
+    if (!page.told(m.e2ee)) serve((mls ??= engine({ ...webEngineDeps(), page })), m, post)
+  } else if ('op' in m && m.op === 'rules') {
     rules = Promise.all([
       loadPermissionRules(m.base),
       cryptoReady(cryptoModule(m.base)),
