@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import type { CryptoModule } from '../crypto/load'
 import {
   DEVICE_RECORD,
   SERVER_RECORD,
-  dekAad,
   deviceAad,
   openDevice,
   recordHeader,
-  rowAad,
   sealDevice,
 } from '../seal_record'
+import { cryptoJs, cryptoWasm } from './helpers/crypto'
 
 interface Vectors {
   v: number
@@ -39,19 +39,50 @@ const aesKey = (raw: Uint8Array) =>
     'decrypt',
   ])
 
+const builds: [string, () => Promise<CryptoModule>][] = [
+  ['WebAssembly', cryptoWasm],
+  ['JavaScript', cryptoJs],
+]
+
+for (const [name, build] of builds)
+  describe(`sealed records in the crypto module as ${name}`, () => {
+    test('frame and read the vectors as the instance does', async () => {
+      const mod = await build()
+      const dev = vectors.aad.filter(a => a.kind === 'dev')
+      expect(dev.length).toBeGreaterThan(0)
+      for (const { parts, hex: want } of dev) {
+        const [store, key, room] = parts
+        expect(hex(mod.deviceAad(store, key, room))).toBe(want)
+      }
+      for (const record of vectors.records) {
+        const nonceLen = record.version === SERVER_RECORD ? 24 : 12
+        const bytes_ = bytes(record.record)
+        expect(Array.from(mod.recordHeader(bytes_) ?? [])).toEqual([
+          record.version,
+          record.key_id,
+          6,
+          6 + nonceLen,
+        ])
+        if (record.version !== DEVICE_RECORD) continue
+        const framed = mod.deviceRecord(record.key_id, bytes(record.nonce), bytes_.subarray(18))
+        expect(hex(framed)).toBe(record.record)
+      }
+      for (const bad of vectors.malformed) expect(mod.recordHeader(bytes(bad))).toBeUndefined()
+      expect(mod.deviceNonce().length).toBe(12)
+      expect(hex(mod.deviceNonce())).not.toBe(hex(mod.deviceNonce()))
+      expect(() => mod.deviceRecord(1, new Uint8Array(24), new Uint8Array(16))).toThrow('length')
+      expect(() => mod.deviceRecord(1, new Uint8Array(12), new Uint8Array(15))).toThrow('length')
+    })
+  })
+
 describe('assets/seal_vectors.json', () => {
-  test('associated data is built as the instance builds it', () => {
+  test('device associated data is built as the instance builds it', () => {
     expect(vectors.v).toBe(1)
-    expect(vectors.aad.length).toBeGreaterThan(0)
-    for (const { kind, parts, hex: want } of vectors.aad) {
-      const [a, b, c, d] = parts
-      const built =
-        kind === 'row'
-          ? rowAad(a, b, c, Number(d))
-          : kind === 'dek'
-            ? dekAad(a, Number(b), c)
-            : deviceAad(a, b, c)
-      expect(hex(built)).toBe(want)
+    const dev = vectors.aad.filter(a => a.kind === 'dev')
+    expect(dev.length).toBeGreaterThan(0)
+    for (const { parts, hex: want } of dev) {
+      const [store, key, room] = parts
+      expect(hex(deviceAad(store, key, room))).toBe(want)
     }
   })
 

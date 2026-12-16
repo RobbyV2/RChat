@@ -8,6 +8,7 @@ use rchat_crypto::hash::{self, Hash};
 use rchat_crypto::kem::{DecapsulationKey, EncapsulationKey};
 use rchat_crypto::pairing::{self, Checked, Join, Link, Linking, Offer, Paired};
 use rchat_crypto::pinned::{self, Pinned, Upgrade};
+use rchat_crypto::record::{self, Header, Version};
 use rchat_crypto::sig::{Signature, SigningKey, VerifyingKey};
 use rchat_crypto::suite::SUITES;
 use rchat_crypto::{Error, Suite, Verified, hpke, kdf, random};
@@ -340,6 +341,46 @@ pub fn random_bytes(len: usize) -> Result<Vec<u8>, JsError> {
     let mut out = vec![0u8; len];
     random::fill(&mut out).map_err(refused)?;
     Ok(out)
+}
+
+/// The version and key id of a sealed record, then where its nonce and its sealed bytes start;
+/// nothing for bytes that are not a record.
+#[wasm_bindgen(js_name = recordHeader)]
+pub fn record_header(bytes: &[u8]) -> Option<Vec<u32>> {
+    let record::Parts {
+        header: Header { version, key_id },
+        nonce,
+        sealed: _,
+    } = record::parts(bytes).ok()?;
+    let nonce_at = record::HEADER_LEN as u32;
+    Some(vec![
+        u32::from(version.id()),
+        key_id,
+        nonce_at,
+        nonce_at + nonce.len() as u32,
+    ])
+}
+
+/// A fresh nonce for a device record.
+#[wasm_bindgen(js_name = deviceNonce)]
+pub fn device_nonce() -> Result<Vec<u8>, JsError> {
+    random_bytes(Version::Device.nonce_len())
+}
+
+/// The device record of what AES-256-GCM sealed under `nonce` (the ciphertext and its tag).
+#[wasm_bindgen(js_name = deviceRecord)]
+pub fn device_record(key_id: u32, nonce: &[u8], sealed: &[u8]) -> Result<Vec<u8>, JsError> {
+    let head = Header {
+        version: Version::Device,
+        key_id,
+    };
+    record::frame(head, nonce, sealed).map_err(refused)
+}
+
+/// The associated data of a record a device keeps: its store, its key and its room.
+#[wasm_bindgen(js_name = deviceAad)]
+pub fn device_aad(store: &str, key: &str, room: &str) -> Vec<u8> {
+    record::device_aad(store, key, room)
 }
 
 /// SHA-256 of data that arrives in parts.

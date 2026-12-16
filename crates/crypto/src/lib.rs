@@ -14,6 +14,7 @@ pub mod kem;
 pub mod pairing;
 pub mod pinned;
 pub mod random;
+pub mod record;
 pub mod sig;
 pub mod suite;
 

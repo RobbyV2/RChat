@@ -127,6 +127,11 @@ export interface CryptoModule {
     len: number
   ): Bytes
   randomBytes(len: number): Bytes
+  // The version and key id of a sealed record, then where its nonce and sealed bytes start.
+  recordHeader(record: Uint8Array): Uint32Array | undefined
+  deviceNonce(): Bytes
+  deviceRecord(keyId: number, nonce: Uint8Array, sealed: Uint8Array): Bytes
+  deviceAad(store: string, key: string, room: string): Bytes
   Sha256: new () => Sha256Stream
   MoveOffer: {
     new (): MoveOffer

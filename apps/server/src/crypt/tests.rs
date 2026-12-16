@@ -29,7 +29,7 @@ fn a_record_round_trips_with_a_fixed_overhead() {
         assert_eq!(
             header(&record),
             Ok(Header {
-                version: SERVER_RECORD,
+                version: Version::Server,
                 key_id: 9
             })
         );
@@ -202,7 +202,7 @@ fn device_seal(key_id: u32, key: &Key, nonce: [u8; 12], aad: &[u8], plain: &[u8]
 
 fn device_open(key: &Key, aad: &[u8], record: &[u8]) -> Option<Vec<u8>> {
     let head = header(record).ok()?;
-    if head.version != DEVICE_RECORD {
+    if head.version != Version::Device {
         return None;
     }
     let (nonce, sealed) = record[HEADER_LEN..].split_at(DEVICE_NONCE_LEN);
@@ -297,10 +297,13 @@ fn seal_vectors_are_what_this_build_writes_and_reads() {
         k.copy_from_slice(&bytes(&case["key"]));
         let head = header(&record).expect("header");
         assert_eq!(u64::from(head.key_id), case["key_id"].as_u64().unwrap());
-        assert_eq!(u64::from(head.version), case["version"].as_u64().unwrap());
+        assert_eq!(
+            u64::from(head.version.id()),
+            case["version"].as_u64().unwrap()
+        );
         let opened = match head.version {
-            SERVER_RECORD => open(&k, &bytes(&case["aad"]), &record).ok(),
-            _ => device_open(&k, &bytes(&case["aad"]), &record),
+            Version::Server => open(&k, &bytes(&case["aad"]), &record).ok(),
+            Version::Device => device_open(&k, &bytes(&case["aad"]), &record),
         };
         assert_eq!(opened, Some(bytes(&case["plain"])), "{}", case["name"]);
     }

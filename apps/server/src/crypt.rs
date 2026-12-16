@@ -24,18 +24,19 @@ pub mod secrets;
 #[cfg(test)]
 mod tests;
 
+pub use rchat_crypto::record::{
+    HEADER_LEN, Header, MAGIC, TAG_LEN, Version, bus_aad, device_aad, row_aad,
+};
+
 pub const KEY_LEN: usize = 32;
-pub const NONCE_LEN: usize = 24;
-pub const TAG_LEN: usize = 16;
-pub const MAGIC: u8 = 0x52;
 /// A record sealed with XChaCha20-Poly1305 under an instance data key.
-pub const SERVER_RECORD: u8 = 0x01;
+pub const SERVER_RECORD: u8 = Version::Server.id();
 /// A record sealed with AES-256-GCM under a device key.
-pub const DEVICE_RECORD: u8 = 0x02;
-pub const DEVICE_NONCE_LEN: usize = 12;
-pub const HEADER_LEN: usize = 6;
+pub const DEVICE_RECORD: u8 = Version::Device.id();
+pub const DEVICE_NONCE_LEN: usize = Version::Device.nonce_len();
+pub const NONCE_LEN: usize = Version::Server.nonce_len();
 /// Bytes a sealed record adds to its plaintext.
-pub const OVERHEAD: usize = HEADER_LEN + NONCE_LEN + TAG_LEN;
+pub const OVERHEAD: usize = Version::Server.overhead();
 pub const SUBKEY_CACHE: usize = 4096;
 
 pub type Key = Zeroizing<[u8; KEY_LEN]>;
@@ -232,58 +233,9 @@ pub fn parse_keys(text: &str) -> Result<Vec<Kek>, String> {
     }
 }
 
-fn joined(label: &[u8], parts: &[&[u8]]) -> Vec<u8> {
-    let mut out = label.to_vec();
-    for part in parts {
-        out.push(0);
-        out.extend_from_slice(part);
-    }
-    out
-}
-
 /// `"rchat-dek1\0" purpose "\0" gen "\0" kek_id`.
 pub fn dek_aad(purpose: Purpose, generation: i64, kek_id: &str) -> Vec<u8> {
-    joined(
-        b"rchat-dek1",
-        &[
-            purpose.name().as_bytes(),
-            generation.to_string().as_bytes(),
-            kek_id.as_bytes(),
-        ],
-    )
-}
-
-/// `"rchat-row1\0" table "\0" column "\0" binding "\0" key_id`.
-pub fn row_aad(table: &str, column: &str, binding: &str, key_id: u32) -> Vec<u8> {
-    joined(
-        b"rchat-row1",
-        &[
-            table.as_bytes(),
-            column.as_bytes(),
-            binding.as_bytes(),
-            key_id.to_string().as_bytes(),
-        ],
-    )
-}
-
-/// `"rchat-bus1\0" stream "\0" binding "\0" key_id`: the associated data of a bus frame.
-pub fn bus_aad(stream: &str, binding: &str, key_id: u32) -> Vec<u8> {
-    joined(
-        b"rchat-bus1",
-        &[
-            stream.as_bytes(),
-            binding.as_bytes(),
-            key_id.to_string().as_bytes(),
-        ],
-    )
-}
-
-/// `"rchat-dev1\0" store "\0" key "\0" room`: the associated data of a device record.
-pub fn device_aad(store: &str, key: &str, room: &str) -> Vec<u8> {
-    joined(
-        b"rchat-dev1",
-        &[store.as_bytes(), key.as_bytes(), room.as_bytes()],
-    )
+    rchat_crypto::record::dek_aad(purpose.name(), generation, kek_id)
 }
 
 fn encrypt(key: &Key, nonce: &[u8], aad: &[u8], plain: &[u8]) -> Vec<u8> {
@@ -298,44 +250,23 @@ fn decrypt(key: &Key, nonce: &[u8], aad: &[u8], sealed: &[u8]) -> Result<Vec<u8>
         .map_err(|_| CryptError::Open)
 }
 
-/// The version and key id a record names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Header {
-    pub version: u8,
-    pub key_id: u32,
-}
-
-impl Header {
-    pub fn nonce_len(self) -> usize {
-        match self.version {
-            DEVICE_RECORD => DEVICE_NONCE_LEN,
-            _ => NONCE_LEN,
-        }
+fn crypt_error(e: rchat_crypto::Error) -> CryptError {
+    match e {
+        rchat_crypto::Error::Malformed => CryptError::Format,
+        _ => CryptError::Open,
     }
 }
 
 pub fn header(record: &[u8]) -> Result<Header, CryptError> {
-    let [MAGIC, version, a, b, c, d, ..] = *record else {
-        return Err(CryptError::Format);
-    };
-    let head = Header {
-        version,
-        key_id: u32::from_be_bytes([a, b, c, d]),
-    };
-    let known = matches!(version, SERVER_RECORD | DEVICE_RECORD);
-    match known && record.len() >= HEADER_LEN + head.nonce_len() + TAG_LEN {
-        true => Ok(head),
-        false => Err(CryptError::Format),
-    }
+    rchat_crypto::record::header(record).map_err(crypt_error)
 }
 
 fn seal_with(key_id: u32, key: &Key, nonce: &[u8; NONCE_LEN], aad: &[u8], plain: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(plain.len() + OVERHEAD);
-    out.extend_from_slice(&[MAGIC, SERVER_RECORD]);
-    out.extend_from_slice(&key_id.to_be_bytes());
-    out.extend_from_slice(nonce);
-    out.extend_from_slice(&encrypt(key, nonce, aad, plain));
-    out
+    let head = Header {
+        version: Version::Server,
+        key_id,
+    };
+    rchat_crypto::record::seal(head, key, nonce, aad, plain).expect("the record fits the cipher")
 }
 
 /// `0x52 0x01 | key_id u32 BE | nonce(24) | ciphertext | tag(16)` under a fresh random nonce.
@@ -344,12 +275,7 @@ pub fn seal(key_id: u32, key: &Key, aad: &[u8], plain: &[u8]) -> Vec<u8> {
 }
 
 pub fn open(key: &Key, aad: &[u8], record: &[u8]) -> Result<Vec<u8>, CryptError> {
-    let head = header(record)?;
-    if head.version != SERVER_RECORD {
-        return Err(CryptError::Format);
-    }
-    let (nonce, sealed) = record[HEADER_LEN..].split_at(NONCE_LEN);
-    decrypt(key, nonce, aad, sealed)
+    rchat_crypto::record::open(Version::Server, key, aad, record).map_err(crypt_error)
 }
 
 /// `HKDF-SHA256(DEK, salt "rchat-scope1", info scope)`. Scopes are `c:<channel_id>`,
