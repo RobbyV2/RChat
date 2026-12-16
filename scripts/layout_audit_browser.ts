@@ -5,7 +5,8 @@
 // padded surfaces, gaps and padding off the spacing scale, centered rows whose children do not
 // share one center line, group headings as close to the block above them as to their own rows,
 // and radios or checks off the middle of their row's first line (lib/layout_audit.ts).
-// SCENES=a,b runs only those scenes.
+// SCENES=a,b runs only those scenes, FRAMES=a,b only those frames (the `-vintage` frames open
+// in the vintage style).
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
@@ -147,6 +148,8 @@ interface Frame {
   theme: 'dark' | 'light'
   phone: boolean
   touch?: boolean
+  // The app style the frame opens in; Standard when absent.
+  style?: 'vintage'
 }
 
 const isTouch = (f: Frame) => f.touch ?? f.phone
@@ -168,6 +171,38 @@ const FRAMES: Frame[] = [
     theme: 'dark',
     phone: false,
     touch: true,
+  },
+  {
+    name: 'desktop-dark-vintage',
+    width: 1280,
+    height: 800,
+    theme: 'dark',
+    phone: false,
+    style: 'vintage',
+  },
+  {
+    name: 'desktop-light-vintage',
+    width: 1280,
+    height: 800,
+    theme: 'light',
+    phone: false,
+    style: 'vintage',
+  },
+  {
+    name: 'phone-dark-vintage',
+    width: 390,
+    height: 844,
+    theme: 'dark',
+    phone: true,
+    style: 'vintage',
+  },
+  {
+    name: 'phone-light-vintage',
+    width: 390,
+    height: 844,
+    theme: 'light',
+    phone: true,
+    style: 'vintage',
   },
 ]
 
@@ -299,7 +334,8 @@ const SCENES: Record<string, Scene> = {
           style.borderBottomLeftRadius,
         ].every(radius => parseFloat(radius) > 0)
       })
-    if (!rounded) throw new Error('The message box has a square corner')
+    // The vintage style draws the box square on purpose; every corner matches.
+    if (!rounded && f.style !== 'vintage') throw new Error('The message box has a square corner')
     await page
       .getByText('Audit hello')
       .first()
@@ -1193,7 +1229,13 @@ async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, f: 
     colorScheme: f.theme === 'light' ? 'dark' : 'light',
     serviceWorkers: 'block',
   })
-  await ctx.addInitScript(theme => localStorage.setItem('rchat_theme', theme), f.theme)
+  await ctx.addInitScript(
+    ([theme, style]) => {
+      localStorage.setItem('rchat_theme', theme)
+      localStorage.setItem('rchat_style', style)
+    },
+    [f.theme, f.style ?? 'standard'] as const
+  )
   return ctx
 }
 
