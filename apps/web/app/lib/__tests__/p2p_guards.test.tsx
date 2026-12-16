@@ -231,6 +231,7 @@ describe('a runner carrying out a guard', () => {
     await loadAutomation()
     const guestRun: ModRun = {
       s: summary,
+      now: 0,
       author: 'own',
       me: 'own',
       event: {

@@ -310,6 +310,11 @@ export const chanFactsOf = (s: Summary): ChanFacts => {
   return F
 }
 
+// Whether `ik` is timed out at `now`, as the room's state has it.
+export const timedOut = (s: Summary, ik: string, now: number) =>
+  (s.members[ik]?.timeoutUntil ?? -Infinity) > now
+
+
 const buildChanFacts = (s: Summary): ChanFacts => ({
   owners: new Set(s.owners),
   bits: { get: (R: string) => (R === EVERYONE ? s.everyone : s.roles[R]?.bits) },

@@ -443,6 +443,7 @@ export const turnOf = (
     s,
     author: doc.author,
     me: cx.me,
+    now: cx.clock.now(),
     event: e.event,
     memberRole: facts.memberRole,
     writer: facts.writer,
@@ -464,7 +465,13 @@ export const turnOf = (
     event: e.event,
     toggles,
   })
-  const clean = (s: Summary): CleanupRun => ({ s, author: doc.author, me: cx.me, doc: doc.doc.id })
+  const clean = (s: Summary): CleanupRun => ({
+    s,
+    author: doc.author,
+    me: cx.me,
+    doc: doc.doc.id,
+    now: cx.clock.now(),
+  })
   const kit = (s: Summary): KitRun => ({
     s,
     docs,

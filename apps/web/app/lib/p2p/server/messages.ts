@@ -46,7 +46,7 @@ import {
 import { TIMED_OUT_TEXT, TOO_BIG_TEXT } from '../flows'
 import { removalProblem } from '../embed_removal'
 import { viaField } from '../automation_via'
-import { chanFactsOf, isOwner, membersOf, outranks } from '../state'
+import { chanFactsOf, isOwner, membersOf, outranks, timedOut } from '../state'
 import { DmError, mentionsIn } from '../dm'
 import { cleanName } from '../keys'
 import { shownRoomProfile } from '../../profile_reset'
@@ -380,7 +380,10 @@ async function removable(cx: ServerCtx, room: string, target: string) {
   if (
     r.sender !== cx.me &&
     !isOwner(s, cx.me) &&
-    !(mayDelete(chanFactsOf(s), cx.me, r.chan) && outranks(s, cx.me, r.sender))
+    !(
+      mayDelete(chanFactsOf(s), cx.me, r.chan, timedOut(s, cx.me, cx.clock.now())) &&
+      outranks(s, cx.me, r.sender)
+    )
   )
     throw new ServerError("You can't delete this message")
   return r
@@ -503,7 +506,7 @@ export async function publish(cx: ServerCtx, room: string, target: string, on: b
       !mayPublish(
         cx.me === raw.sender,
         canSend(facts, cx.me, ch) && sum.intake?.[ch]?.members !== false,
-        mayDelete(facts, cx.me, ch)
+        mayDelete(facts, cx.me, ch, timedOut(sum, cx.me, cx.clock.now()))
       )
     )
       throw new ServerError("You can't publish this message")
@@ -684,7 +687,8 @@ export function pollAction(cx: ServerCtx, room: string, target: string, action: 
     if ((sum.members[cx.me]?.timeoutUntil ?? 0) > now)
       throw new ServerError("You can't vote while timed out")
     const canWrite = canSend(F, cx.me, ch)
-    const manage = (r.sender === cx.me && canWrite) || mayDelete(F, cx.me, ch)
+    const manage =
+      (r.sender === cx.me && canWrite) || mayDelete(F, cx.me, ch, timedOut(sum, cx.me, now))
     if (action.type !== 'poll_state' && !canWrite) throw new ServerError(NO_SEND_TEXT)
     const c = { ...effectBody(action), target, ch }
     const feature = offPart(action.type, c, switchesIn(cx, room, ch))

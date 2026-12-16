@@ -103,7 +103,13 @@ describe('channel cleanup on the net', () => {
       bits: CHANNELS | MESSAGES,
     })
     await a.servers.roles.assignRole(room, b.node.ik, mods)
-    const run = () => ({ s: a.servers.sumOf(room), author: b.node.ik, me: a.node.ik, doc: 'x' })
+    const run = () => ({
+      s: a.servers.sumOf(room),
+      author: b.node.ik,
+      me: a.node.ik,
+      doc: 'x',
+      now: clock.now(),
+    })
     const clean = { aid: 'd', channel: ch, ageSeconds: 3600 }
     expect(mayCarryCleanup(run(), clean)).toBe(true)
     await a.servers.setOverwrite(room, ch, `r:${mods}`, 0, MESSAGES)

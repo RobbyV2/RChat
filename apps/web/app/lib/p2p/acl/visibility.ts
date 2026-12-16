@@ -116,6 +116,9 @@ const later = (x: ContentEv, y: ContentEv) => x.ts > y.ts || (x.ts === y.ts && x
 // A targeting event acts only in its target's channel (admission checked its own `ch`).
 const sameCh = (t: ContentEv, r: ContentEv) => typeof t.c?.ch === 'string' && r.c?.ch === t.c.ch
 const chOf = (m: ContentEv) => (typeof m.c?.ch === 'string' ? m.c.ch : '')
+// Whether the author of `m` is timed out when it is signed, in its admission state `F`.
+const timedOutAt = (F: Pick<Facts, 'timeouts'>, m: ContentEv) =>
+  (F.timeouts.get(m.a) ?? -Infinity) > m.ts
 const systems = new WeakMap<Facts, SystemContent>()
 function systemAt(facts: Facts) {
   const cached = systems.get(facts)
@@ -989,8 +992,8 @@ export class ContentView {
   }
 
   // A visible redaction of t positioned at or after t, by t's author, an owner, or a member with
-  // Manage messages ranked above t's author in the redaction's admission state. A purge that
-  // names t counts the same way.
+  // Manage messages ranked above t's author in the redaction's admission state who is not timed
+  // out then. A purge that names t counts the same way.
   redactedBy(t: ContentEv): ContentEv | null {
     for (const r of this.aimed.get(t.id) ?? []) {
       if (r.t === 'redact' && this.canRemove(t, r)) return r
@@ -1003,7 +1006,7 @@ export class ContentView {
     if (!sameCh(t, r) || !this.after(t, r) || !this.visible(r)) return false
     if (r.a === t.a || this.ix.owners.has(r.a)) return true
     const F = this.stateOf(r).facts
-    return mayDelete(F, r.a, chOf(r)) && gt(rank(F, r.a), rank(F, t.a))
+    return mayDelete(F, r.a, chOf(r), timedOutAt(F, r)) && gt(rank(F, r.a), rank(F, t.a))
   }
 
   private canRemovePreview(t: ContentEv, r: ContentEv) {
@@ -1163,7 +1166,8 @@ export class ContentView {
       const F = this.stateOf(e).facts
       if (!F.mem.has(e.a) || !canView(F, e.a, ch) || (F.timeouts.get(e.a) ?? 0) > e.ts) continue
       if (e.t === 'poll_state') {
-        if (!(e.a === t.a && canSend(F, e.a, ch)) && !mayDelete(F, e.a, ch)) continue
+        if (!(e.a === t.a && canSend(F, e.a, ch)) && !mayDelete(F, e.a, ch, timedOutAt(F, e)))
+          continue
       } else if (!canSend(F, e.a, ch)) continue
       out.push(e.id)
     }
@@ -1213,7 +1217,7 @@ export class ContentView {
           mayPublish(
             mark.a === t.a,
             canSend(facts, mark.a, ch) && facts.intake.get(ch)?.members !== false,
-            mayDelete(facts, mark.a, ch)
+            mayDelete(facts, mark.a, ch, timedOutAt(facts, mark))
           )
         )
       }

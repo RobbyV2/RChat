@@ -932,8 +932,18 @@ export const holdsIn = (
 // own permission in the channel.
 export const mayPin = (F: ChanFacts, P: string, ch: string, rules = rulesOf(F.rules)) =>
   rules < RULES_NEXT ? (permsQ(F, P) & MESSAGES) !== 0 : holdsIn(F, P, ch, 'PinMessages', rules)
-export const mayDelete = (F: ChanFacts, P: string, ch: string, rules = rulesOf(F.rules)) =>
-  rules < RULES_NEXT ? (permsQ(F, P) & MESSAGES) !== 0 : holdsIn(F, P, ch, 'DeleteMessages', rules)
+// Deleting someone else's message is acting: `timedOut` says whether P is timed out then, which
+// leaves P what a timeout keeps, as on a hosted server.
+export const mayDelete = (
+  F: ChanFacts,
+  P: string,
+  ch: string,
+  timedOut: boolean,
+  rules = rulesOf(F.rules)
+) =>
+  rules < RULES_NEXT
+    ? (permsQ(F, P) & MESSAGES) !== 0
+    : holdsIn(F, P, ch, 'DeleteMessages', rules, timedOut)
 export const mayMentionEveryone = (
   F: ChanFacts,
   P: string,

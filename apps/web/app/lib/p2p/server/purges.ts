@@ -17,7 +17,7 @@ import {
   type Purge,
   type PurgeReq,
 } from '../purge'
-import { chanFactsOf, isOwner, outranks } from '../state'
+import { chanFactsOf, isOwner, outranks, timedOut } from '../state'
 import type { ServerCtx } from './context'
 import { ServerError } from './types'
 
@@ -31,7 +31,8 @@ const mayRemove = (cx: ServerCtx, room: string, ch: string, sender: string) => {
   return (
     sender === cx.me ||
     isOwner(s, cx.me) ||
-    (mayDelete(chanFactsOf(s), cx.me, ch) && outranks(s, cx.me, sender))
+    (mayDelete(chanFactsOf(s), cx.me, ch, timedOut(s, cx.me, cx.clock.now())) &&
+      outranks(s, cx.me, sender))
   )
 }
 

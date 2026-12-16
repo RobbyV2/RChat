@@ -53,6 +53,7 @@ const action = (kind: ModAction['kind'], over: Partial<ModAction> = {}): ModActi
 
 const runOn = (s: Summary, target: string, memberRole: string | null = 'mem'): ModRun => ({
   s,
+  now: 0,
   author: 'own',
   me: 'bob',
   event: { kind: 'message_sent', at: 1, member: { name: target } },
@@ -237,6 +238,7 @@ describe('runners on the net', () => {
     await a.servers.roles.assignRole(room, b.node.ik, mods)
     const run = (): ModRun => ({
       s: a.servers.sumOf(room),
+      now: clock.now(),
       author: b.node.ik,
       me: a.node.ik,
       event: {

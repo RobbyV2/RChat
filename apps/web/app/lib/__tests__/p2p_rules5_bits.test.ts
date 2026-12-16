@@ -136,7 +136,7 @@ describe('content under rules 5', () => {
       true,
       false,
     ])
-    expect(['o', 'm', 'd', 'q', 'p'].map(who => mayDelete(F, who, 'c'))).toEqual([
+    expect(['o', 'm', 'd', 'q', 'p'].map(who => mayDelete(F, who, 'c', false))).toEqual([
       true,
       false,
       true,
@@ -169,7 +169,7 @@ describe('content under rules 5', () => {
   test('up to rules 4 Manage messages pins and deletes, and leaves slow mode out', () => {
     const F = room(RULES_TEXT_ONLY, { 'u:d': { deny: P.ManageMessages } })
     expect(['o', 'm', 'd', 'p'].map(who => mayPin(F, who, 'c'))).toEqual([true, false, true, false])
-    expect(['o', 'm', 'd', 'p'].map(who => mayDelete(F, who, 'c'))).toEqual([
+    expect(['o', 'm', 'd', 'p'].map(who => mayDelete(F, who, 'c', false))).toEqual([
       true,
       false,
       true,

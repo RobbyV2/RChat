@@ -310,6 +310,57 @@ test('a purge signed after its signer lost the permission deletes nothing; an ea
   await settled(['c2', 'a1'])
 }, 120_000)
 
+test('a timed-out moderator deletes only their own messages, one by one and in bulk', async () => {
+  const { clock, a, b, c, room, ch, say, settled, shows } = await room3()
+  const c1 = await say(c, 'c1')
+  const b1 = await say(b, 'b1')
+  const c2 = await say(c, 'c2')
+  await say(b, 'b2')
+  await settled(['c1', 'b1', 'c2', 'b2'])
+  await a.servers.roles.timeout(room, b.node.ik, 3600)
+  await pump(
+    clock,
+    () => [a, b, c].every(m => m.servers.views.view(room)?.members.some(x => x.timeoutUntil)),
+    'Bob is timed out'
+  )
+  expect(await failed(b.servers.purges.purge(room, ch, { ids: [c1] }))).toContain('no messages')
+  expect(await failed(b.servers.messages.redact(room, c1))).toBe("You can't delete this message")
+  // An app that signs them anyway: admitted like any deletion, and they delete nothing.
+  const purge = await signed(b, room, 'purge', { ch, ids: [c1] })
+  const redact = await signed(
+    b,
+    room,
+    'redact',
+    { ch, target: c2 },
+    { cprev: purge.id, seq: purge.seq + 1 }
+  )
+  const seal = await signed(b, room, SEAL, {}, { cprev: redact.id, seq: redact.seq + 1 })
+  for (const m of [a, c]) {
+    for (const e of [purge, redact, seal])
+      expect(await deliver(m, room, e.wire, clock.now())).toBe('new')
+    expect(await shows(m)).toEqual(['c1', 'b1', 'c2', 'b2'])
+  }
+  void b1
+}, 120_000)
+
+test('a timed-out moderator deletes their own messages', async () => {
+  const { clock, a, b, c, room, ch, say, settled } = await room3()
+  await say(c, 'c1')
+  const b1 = await say(b, 'b1')
+  const b2 = await say(b, 'b2')
+  await settled(['c1', 'b1', 'b2'])
+  await a.servers.roles.timeout(room, b.node.ik, 3600)
+  await pump(
+    clock,
+    () => [a, b, c].every(m => m.servers.views.view(room)?.members.some(x => x.timeoutUntil)),
+    'Bob is timed out'
+  )
+  await b.servers.purges.purge(room, ch, { ids: [b1] })
+  await settled(['c1', 'b2'])
+  await b.servers.messages.redact(room, b2)
+  await settled(['c1'])
+}, 120_000)
+
 const pair = async () => {
   const clock = new ManualClock()
   const hub = new Hub()

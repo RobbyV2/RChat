@@ -5,7 +5,7 @@ import type { Summary } from '../acl/summary'
 import { mayRun, mayRunHere, needsOf, type Standing } from '../automation_runner'
 import { serverWire, type EventRecord } from '../db'
 import { PURGE_IDS } from '../purge'
-import { chanFactsOf, channelOf, permsOf, rankOf } from '../state'
+import { chanFactsOf, channelOf, permsOf, rankOf, timedOut } from '../state'
 import type { ServerCtx } from './context'
 import { purge } from './purges'
 import type { Carried } from './runner'
@@ -45,6 +45,7 @@ export interface CleanupRun {
   author: string
   me: string
   doc: string
+  now: number
 }
 
 const standingOf = (s: Summary, ik: string): Standing => ({
@@ -59,7 +60,11 @@ export const mayCarryCleanup = (r: CleanupRun, a: CleanupAction): boolean => {
   const ch = a.channel
   if (needs === null || !ch || !channelOf(r.s, ch)) return false
   const facts = chanFactsOf(r.s)
-  if (![r.author, r.me].every(ik => canView(facts, ik, ch) && mayDelete(facts, ik, ch)))
+  if (
+    ![r.author, r.me].every(
+      ik => canView(facts, ik, ch) && mayDelete(facts, ik, ch, timedOut(r.s, ik, r.now))
+    )
+  )
     return false
   return mayRunHere(standingOf(r.s, r.author), standingOf(r.s, r.me), needs, r.s.rules ?? undefined)
 }

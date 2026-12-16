@@ -3,7 +3,7 @@ import { isRecord } from '../../bytes'
 import { assignBit, canView, MESSAGES, mayDelete, timeouts } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import { mayRun, needsOf, type Standing } from '../automation_runner'
-import { chanFactsOf, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state'
+import { chanFactsOf, memberOf, membershipOf, permsOf, rankOf, roleRank, timedOut } from '../state'
 import type { ServerCtx } from './context'
 import { redact } from './messages'
 import { ban, kick, revokeRole, timeout } from './roles'
@@ -55,6 +55,7 @@ export interface ModRun {
   s: Summary
   author: string
   me: string
+  now: number
   event: AutoEvent
   // The onboarding Member role: a hold takes it.
   memberRole: string | null
@@ -136,7 +137,11 @@ export const mayCarry = (r: ModRun, a: ModAction): boolean => {
       return ranks
     case 'delete_message':
     case 'block':
-      return ranks && !!ch && [r.author, r.me].every(ik => mayDelete(chanFactsOf(r.s), ik, ch))
+      return (
+        ranks &&
+        !!ch &&
+        [r.author, r.me].every(ik => mayDelete(chanFactsOf(r.s), ik, ch, timedOut(r.s, ik, r.now)))
+      )
   }
 }
 
