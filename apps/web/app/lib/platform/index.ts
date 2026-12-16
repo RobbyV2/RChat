@@ -22,6 +22,8 @@ import { desktopStreaming, noStreaming, type Streaming } from './streaming'
 import { desktopShareAudio, noShareAudio, type ShareAudio } from './share_audio'
 import { androidScreen, noPhoneScreen, type PhoneScreen } from './mobile_screen'
 import { desktopDocs, mobileDocs, webDocs, type DocsViewer } from './docs_viewer'
+import type { Solver } from './solver'
+import { webSolver } from './web_solver'
 
 export type { BlobStore, BlobWriter } from './blobs'
 export type { DeviceStore } from './device_store'
@@ -33,6 +35,7 @@ export type { Streaming } from './streaming'
 export type { ShareAudio } from './share_audio'
 export type { PhoneScreen } from './mobile_screen'
 export type { DocsViewer } from './docs_viewer'
+export type { SolveOptions, Solver } from './solver'
 export { mobileBrowser, pausesHidden } from './background'
 export { deviceTime, setTime, time } from './time'
 export {
@@ -176,6 +179,16 @@ export const docsViewer = () => viewer
 
 export const setDocsViewer = (next: DocsViewer) => {
   viewer = next
+}
+
+// The device's proof-of-work solver, made on first use: its workers start with the first check.
+let puzzleSolver: Solver | undefined
+
+export const solver = (): Solver => (puzzleSolver ??= webSolver())
+
+export const setSolver = (next?: Solver) => {
+  if (puzzleSolver !== next) puzzleSolver?.close()
+  puzzleSolver = next
 }
 
 // A short tick under the finger, where the device has one (Android); nothing elsewhere.
