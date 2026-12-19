@@ -1,8 +1,11 @@
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { plugin } from 'bun'
 import { setDeviceKeys, setDeviceStore } from '../../platform'
 import { shellDeviceKeys } from '../../platform/device_keys'
+import { ready as cryptoReady } from '../../crypto/load'
+import { setRulesBase } from '../../perms_load'
 import { fileDeviceStore } from './device_store'
 import { BunSqlite } from './sqlite'
 
@@ -40,4 +43,13 @@ export const installRuntime = async (opts: { dataDir: string }) => {
   const secrets = fileDeviceStore(join(opts.dataDir, 'device.json'))
   setDeviceStore(secrets)
   setDeviceKeys(vault => shellDeviceKeys(vault, secrets, false))
+  // A direct bridge store user can seal a room before the long-running bridge bootstrap.
+  // Keep the runtime invariant that crypto roles are available before sealed storage is used.
+  const bundled = new URL('./wasm', import.meta.url)
+  setRulesBase(
+    existsSync(fileURLToPath(bundled))
+      ? bundled.href
+      : new URL('../../../../public/wasm', import.meta.url).href
+  )
+  await cryptoReady()
 }

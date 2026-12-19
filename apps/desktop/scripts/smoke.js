@@ -11,7 +11,7 @@
     location.href = ok ? 'smoke://pass/' : `smoke://fail/${encodeURIComponent(why)}`
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms))
-  const wait = async (what, test, ms = 20000) => {
+  const wait = async (what, test, ms = 45000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) {
       const got = test()
       if (got) return got
@@ -87,6 +87,23 @@
   }
 
   const run = async () => {
+    // Wait for the shell chrome before running the media probe. The probe may trigger a
+    // first-start WebKit codec scan, so doing it first made the title-bar assertion race
+    // the page bootstrap after a guest reload.
+    const info = window.__RCHAT_DESKTOP__
+    if (!info) throw new Error('no desktop info')
+    const titleBar = await wait('visible desktop title bar', () => {
+      const bar = document.querySelector('[data-tauri-drag-region]')
+      return (
+        document.documentElement.dataset.chrome === info.os &&
+        bar?.getBoundingClientRect().height > 0 &&
+        bar
+      )
+    })
+    if (info.os !== 'macos') {
+      await wait('window buttons', () => titleBar.querySelector('button[aria-label="Close"]'))
+      await wait('application menu', () => titleBar.querySelector('button[aria-label="App menu"]'))
+    }
     await webRtcCheck()
     if (!sessionStorage.getItem(PHASE)) {
       await confirmLink()
@@ -115,21 +132,6 @@
       location.reload()
       return
     }
-    const info = window.__RCHAT_DESKTOP__
-    if (!info) throw new Error('no desktop info')
-    const titleBar = await wait('visible desktop title bar', () => {
-      const bar = document.querySelector('[data-tauri-drag-region]')
-      return (
-        document.documentElement.dataset.chrome === info.os &&
-        bar?.getBoundingClientRect().height > 0 &&
-        bar
-      )
-    })
-    if (info.os !== 'macos') {
-      await wait('window buttons', () => titleBar.querySelector('button[aria-label="Close"]'))
-      await wait('application menu', () => titleBar.querySelector('button[aria-label="App menu"]'))
-    }
-
     const settings = await wait('chat settings button', settingsButton)
 
     const prefs = await invoke('desktop_settings')

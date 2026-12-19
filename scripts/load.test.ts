@@ -50,6 +50,7 @@ describe('load harness files', () => {
         'replica.ts',
         'run.ts',
         'seed.sql',
+        'trust.ts',
         'upgrade.ts',
       ].sort()
     )

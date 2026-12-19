@@ -749,7 +749,9 @@ const peer = (app: P2pApp, room: string): Channels => {
               banner: roomBanner(v) ?? null,
               nameColor: v.colors.name,
               peer: true,
-              stored: v.store.on || sealAll,
+              // Older cached room views may predate the local storage marker. Treat
+              // those views as unsealed until the current room state arrives.
+              stored: !!v.store?.on || sealAll,
               line: `${v.online} of ${v.joined} online`,
               canInvite: viewCan(v, P.Invite),
               canSet: v.me === 'join',

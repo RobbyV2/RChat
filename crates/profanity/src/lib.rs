@@ -588,6 +588,14 @@ fn trim(read: &str, chars: &[char], masked: &mut [bool], dropped: &[bool], left:
         // Repeats of the last letter are part of the match ("MEEEE").
         let repeats = |j: &usize| chars[*j].to_lowercase().eq(chars[end - 1].to_lowercase());
         let rest = (end..last.1).find(|j| !repeats(j)).unwrap_or(last.1);
+        // `ove ef` is a lookalike reading of `queef`, but `EF` is a common clean
+        // technical token (Entity Framework). When the match begins inside a
+        // clean word and ends at that token, keep both words intact. A genuinely
+        // profane first or last word still takes the normal path below.
+        let tail_text = &read[offsets[last.0]..offsets[last.1]];
+        if tail_text.eq_ignore_ascii_case("ef") && ordinary(first) && ordinary(last) {
+            return true;
+        }
         first != last
             && ((letters((first.0, start)) > 0
                 && letters((start, first.1)) <= 1
@@ -908,6 +916,9 @@ mod tests {
             "who rchat",
             "p password",
             "push it",
+            "remove EF",
+            "move EF",
+            "love ef",
         ] {
             passes(text);
         }
