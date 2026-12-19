@@ -106,7 +106,7 @@ export const dialogLayout = ({
   const asked = size ?? (compact ? 'sm' : 'md')
   const bare = chrome === 'bare'
   const z = raised || compact ? 'z-top' : 'z-page'
-  const base = `fixed inset-x-0 top-app ${z} flex h-app items-center justify-center bg-scrim/60`
+  const base = `fixed inset-x-0 top-app ${z} flex h-app items-center justify-center overflow-hidden overscroll-contain bg-scrim/60`
   const veil = (at: string) =>
     blur ? { blur: `pointer-events-none fixed inset-x-0 top-app ${z} h-app ${at}` } : {}
   const skin = bare

@@ -52,12 +52,12 @@ export function useServerKeys(rail: ServerRailKeys | null) {
   useKeyAction('serverDown', move(1))
 }
 
-// The key that opens the list of keyboard shortcuts in the settings.
+// The key that opens the keyboard shortcut settings.
 export function useShortcutsKey() {
   const account = useAccount()
   useKeyAction('shortcuts', () => {
     closePanels()
-    account.store.getState().openDialog({ kind: 'settings', section: 'information' })
+    account.store.getState().openDialog({ kind: 'settings', focus: 'shortcuts' })
   })
 }
 

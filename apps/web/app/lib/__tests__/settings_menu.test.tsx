@@ -134,11 +134,7 @@ describe('where each request to open settings lands', () => {
     ['P2P storage settings', { kind: 'settings', section: 'p2p', focus: 'p2p_limits' }, 'p2p'],
     ['Settings: Sync config', { kind: 'settings', section: 'sync' }, 'sync'],
     ['Settings: Command palette', { kind: 'settings', section: 'palette' }, 'palette'],
-    [
-      'a keyboard shortcut in the palette',
-      { kind: 'settings', section: 'information' },
-      'information',
-    ],
+    ['a keyboard shortcut in the palette', { kind: 'settings', focus: 'shortcuts' }, 'general'],
   ]
   for (const [who, dialog, want] of CALLERS)
     test(`${who} opens ${want}`, () => {
@@ -291,6 +287,14 @@ describe('the settings dialog', () => {
     expect(current(html)).toEqual(['profile'])
     expect(signedIn({ kind: 'settings', section: 'privacy' })).toContain('data-screen="section"')
     expect(signedIn({ kind: 'settings', focus: 'bio' })).toContain('data-screen="section"')
+  })
+
+  test('keyboard shortcuts are a General row and are absent from About and help', () => {
+    const general = signedIn({ kind: 'settings', focus: 'shortcuts' })
+    expect(general).toContain('id="row-user_shortcuts"')
+    const information = signedIn({ kind: 'settings', section: 'information' })
+    expect(information).not.toContain('id="row-user_info_shortcuts"')
+    expect(information).not.toContain('Keyboard shortcuts')
   })
 
   test('the open section lists its parts in the nav', () => {

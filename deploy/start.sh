@@ -1,11 +1,11 @@
 #!/bin/sh
 set -e
 
-if [ "${1:-}" = heroku ]; then
+if [ "${RCHAT_SINGLE_PORT:-}" = 1 ] || [ "${RCHAT_SINGLE_PORT:-}" = true ] || [ "${RCHAT_SINGLE_PORT:-}" = on ] || [ "${RCHAT_SINGLE_PORT:-}" = yes ] || [ "${1:-}" = single-port ]; then
     case "${DATABASE_URL:-}" in
         postgres://* | postgresql://*) ;;
         *)
-            echo "Attach Heroku Postgres as DATABASE_URL. Files on the dyno are temporary." >&2
+            echo "A single-port deployment requires a PostgreSQL DATABASE_URL." >&2
             exit 1
             ;;
     esac
@@ -19,8 +19,8 @@ if [ "${1:-}" = heroku ]; then
 
     export SERVER_PORT="$PORT" HOST=0.0.0.0 FRONTEND_HOST=127.0.0.1
     if [ "$SERVER_PORT" = 3001 ]; then export PORT=3002; else export PORT=3001; fi
-    if [ -z "${PUBLIC_URL:-}" ] && [ -n "${HEROKU_APP_DEFAULT_DOMAIN_NAME:-}" ]; then
-        export PUBLIC_URL="https://$HEROKU_APP_DEFAULT_DOMAIN_NAME"
+    if [ -z "${PUBLIC_URL:-}" ] && [ -n "${RCHAT_PLATFORM_DOMAIN:-}" ]; then
+        export PUBLIC_URL="https://$RCHAT_PLATFORM_DOMAIN"
     fi
     export AUTH_REGISTRATION="${AUTH_REGISTRATION:-closed}"
     export PGSSLMODE="${PGSSLMODE:-require}"

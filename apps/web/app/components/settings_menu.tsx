@@ -1121,6 +1121,7 @@ function GeneralSection() {
           <VoiceInputSetting />
         </PageRow>
       </section>
+      <KeyboardShortcutsSection />
       <ConnectionSection />
       {relays && (
         <PageRow id="user_relays">
@@ -1288,6 +1289,30 @@ function ShortcutList() {
   )
 }
 
+function KeyboardShortcutsSection() {
+  return (
+    <PageRow id="user_shortcuts">
+      <section>
+        <PageHeading>Keyboard shortcuts</PageHeading>
+        <SettingNotes gap="lg">
+          <div className="text-sm text-on-surface-variant">
+            <Stack gap="lg">
+              <p>
+                Select text in the message box or the edit box for the formatting toolbar, or use
+                the keys below. Spoilers are written as ||text|| and stay hidden until clicked,
+                unless Show spoilers is set to Always.
+              </p>
+              <KeyActionList />
+              <p className={sectionCls}>Other keys</p>
+              <ShortcutList />
+            </Stack>
+          </div>
+        </SettingNotes>
+      </section>
+    </PageRow>
+  )
+}
+
 function InformationSection() {
   const uploadMib = useStore(s => Math.round(limitsOf(s.instance).upload_bytes / 1048576))
   return (
@@ -1362,16 +1387,6 @@ function InformationSection() {
           need to be enabled by the site and the server. Guests stay out of the online member list.
           Their server list is saved in their browser.
         </p>
-      </Info>
-      <Info id="user_info_shortcuts" title="Keyboard shortcuts">
-        <p>
-          Select text in the message box or the edit box for the formatting toolbar, or use the keys
-          below. Spoilers are written as ||text|| and stay hidden until clicked, unless Show
-          spoilers is set to Always.
-        </p>
-        <KeyActionList />
-        <p className={sectionCls}>Other keys</p>
-        <ShortcutList />
       </Info>
       <Info id="user_info_moderation" title="Moderation">
         <ModerationText />
@@ -1478,7 +1493,10 @@ function Menu() {
   )
   const pickFor = () => (asked || focus ? sectionFor(asked, focus, shown) : null)
   const [picked, setPicked] = useState<SettingsSection | null>(pickFor)
-  const [row, setRow] = useState<string | null>(null)
+  // Shortcut links open the General section directly at the row that contains their controls.
+  // Other focus targets own their scrolling inside the section that renders them.
+  const focusRow = focus === 'shortcuts' ? 'user_shortcuts' : null
+  const [row, setRow] = useState<string | null>(focusRow)
   const sso = useStore(s => s.activeDialog?.kind === 'settings' && s.activeDialog.sso)
   const askKey = sso || `${asked}|${focus}`
   const [seenAsk, setSeenAsk] = useState(askKey)
@@ -1486,7 +1504,7 @@ function Menu() {
     setSeenAsk(askKey)
     if (asked || focus) {
       setPicked(pickFor())
-      setRow(null)
+      setRow(focus === 'shortcuts' ? 'user_shortcuts' : null)
     }
   }
   const section = picked !== null && shown.includes(picked) ? picked : shown[0]

@@ -290,6 +290,8 @@ test('the section header and close button sit above the content, which scrolls a
   expect(header.split(' ')).toContain('border-b')
   const after = html.slice(html.indexOf('<h1'))
   expect(after).toContain('aria-label="Close grouped"')
+  const scroll = /data-settings-scroll="content" class="([^"]*)"/.exec(after)?.[1] ?? ''
+  expect(scroll.split(' ')).toContain('overscroll-contain')
   const content =
     /overflow-y-auto[^"]*"><div class="[^"]*"><div class="([^"]*)"><div><div data-section-body="one"[^>]*><p>One body/.exec(
       after

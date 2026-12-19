@@ -7,7 +7,7 @@ import { join } from 'node:path'
 const start = join(import.meta.dir, '..', 'deploy', 'start.sh')
 const postgres = 'postgres://user:private@database/chat'
 
-function launch(env: Record<string, string>, args = ['heroku']) {
+function launch(env: Record<string, string>, args = ['single-port']) {
   const cwd = mkdtempSync(join(tmpdir(), 'chat-dyno-'))
   try {
     writeFileSync(
@@ -35,10 +35,10 @@ printf '%s\\n' "$SERVER_PORT" "$PORT" "$HOST" "$HOSTNAME" "$AUTH_REGISTRATION" "
   }
 }
 
-describe('Heroku web dyno', () => {
+describe('single-port platform deployment', () => {
   test('only the server binds the assigned port, including the usual frontend port', () => {
     for (const port of ['42009', '3001']) {
-      const run = launch({ PORT: port, HEROKU_APP_DEFAULT_DOMAIN_NAME: 'chat-123.herokuapp.com' })
+      const run = launch({ PORT: port, RCHAT_PLATFORM_DOMAIN: 'chat.example.org' })
       expect(run.status).toBe(0)
       expect(run.stdout.split('\n')).toEqual([
         port,
@@ -47,7 +47,7 @@ describe('Heroku web dyno', () => {
         '127.0.0.1',
         'closed',
         'require',
-        'https://chat-123.herokuapp.com',
+        'https://chat.example.org',
         '',
       ])
     }
@@ -58,7 +58,7 @@ describe('Heroku web dyno', () => {
       AUTH_REGISTRATION: 'open',
       PGSSLMODE: 'verify-full',
       PUBLIC_URL: 'https://chat.example.org',
-      HEROKU_APP_DEFAULT_DOMAIN_NAME: 'chat-123.herokuapp.com',
+      RCHAT_PLATFORM_DOMAIN: 'chat.example.org',
     })
     expect(run.stdout).toEndWith('open\nverify-full\nhttps://chat.example.org\n')
   })

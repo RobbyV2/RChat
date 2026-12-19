@@ -36,7 +36,7 @@ function movedSession(item: { origin: string; username: string }) {
 const MoveDialog = lazy(() => import('./move/move_dialog').then(m => ({ default: m.MoveDialog })))
 type Mode = 'login' | 'register'
 const inputBase = signInFieldLook
-const inputCls = `${inputBase} edge-outline focus:edge-primary`
+const inputCls = `${inputBase} edge-outline focus-visible:edge-primary`
 export function SignInStep({
   owner = null,
   missing = false,

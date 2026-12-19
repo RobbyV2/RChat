@@ -380,21 +380,16 @@ test('the padding, margins and gaps the controls set are steps of the spacing sc
 describe('edges', () => {
   const css = readFileSync(fileURLToPath(new URL('../../globals.css', import.meta.url)), 'utf8')
 
-  test('an edge is a 1px border with a smooth fraction of a pixel of its color outside it', () => {
+  test('an edge is one stable 1px border', () => {
     const rule = /@utility edge-\* \{([^}]*)\}/.exec(css)?.[1] ?? ''
     expect(rule).toContain('border-width: 1px;')
     expect(rule).toContain('border-color: --value(--color-*);')
-    expect(rule).toContain('--tw-ring-shadow: 0 0 0 var(--edge-soft) --value(--color-*);')
-    expect(rule).toContain('var(--tw-shadow, 0 0 #0000)')
-    expect(/:root \{\s*--edge-soft: 0\.5px;\s*\}/.test(css)).toBe(true)
-    expect(
-      /@media \(min-resolution: 2dppx\) \{\s*:root \{\s*--edge-soft: 0\.25px;\s*\}\s*\}/.test(css)
-    ).toBe(true)
+    expect(rule).not.toContain('--tw-ring-shadow')
   })
 
   test('outlined chips and fields draw their outline as an edge', () => {
     has(chipLook(false), 'edge-outline')
-    has(fieldLook, 'app-field', 'edge-outline', 'focus:edge-primary')
+    has(fieldLook, 'app-field', 'edge-outline', 'focus-visible:edge-primary')
     expect(classes(fieldLook)).not.toContain('bg-transparent')
     has(fieldEdge(true), 'edge-error')
     expect(classes(fieldLook)).not.toContain('border')

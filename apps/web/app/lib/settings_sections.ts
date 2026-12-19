@@ -26,7 +26,7 @@ export type SettingsSection =
 // What a caller may ask for: a section, or `settings`, which stands for General.
 export type SettingsAsk = SettingsSection | 'settings'
 
-export type SettingsFocus = 'bio' | 'display_name' | 'p2p_limits'
+export type SettingsFocus = 'bio' | 'display_name' | 'p2p_limits' | 'shortcuts'
 
 export const SECTION_LABELS: Record<SettingsSection, string> = {
   profile: 'Profile',
@@ -265,6 +265,12 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'noise suppression',
         'rnnoise',
       ],
+    },
+    {
+      id: 'user_shortcuts',
+      label: 'Keyboard shortcuts',
+      line: 'Change navigation, app and voice shortcuts on this device.',
+      keywords: ['keys', 'keybinds', 'keyboard', 'shortcuts', 'hotkeys', 'bindings'],
     },
     {
       id: 'user_relays',
@@ -509,11 +515,6 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     },
     { id: 'user_info_voice', label: 'Voice and video', keywords: ['calls', 'webrtc'] },
     { id: 'user_info_servers', label: 'Servers and identity', keywords: ['guests', 'invites'] },
-    {
-      id: 'user_info_shortcuts',
-      label: 'Keyboard shortcuts',
-      keywords: ['keys', 'formatting'],
-    },
     { id: 'user_info_moderation', label: 'Moderation', keywords: ['profanity', 'rate limits'] },
   ],
 }
@@ -535,6 +536,7 @@ const FOCUS_SECTION: Record<SettingsFocus, SettingsSection> = {
   bio: 'profile',
   display_name: 'profile',
   p2p_limits: 'p2p',
+  shortcuts: 'general',
 }
 
 export const sectionFor = (

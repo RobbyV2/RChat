@@ -42,7 +42,7 @@ Settings → Command palette chooses what the palette's search index keeps. Load
 
 ## Keyboard shortcuts
 
-Settings → Information → Keyboard shortcuts lists every key. Navigation, account, app and voice bindings can be changed there: **Add a key** captures the next key pressed, × removes a binding, and **Reset** restores defaults. Each key binds to one action, and keys used by fixed shortcuts are refused. Bindings are stored on this device. Menus and the command palette show each action's key.
+Settings → General → Keyboard shortcuts lists every key. Navigation, account, app and voice bindings can be changed there: **Add a key** captures the next key pressed, × removes a binding, and **Reset** restores defaults. Each key binds to one action, and keys used by fixed shortcuts are refused. Bindings are stored on this device. Menus and the command palette show each action's key.
 
 | Keys                          | Action                                                                                     |
 | ----------------------------- | ------------------------------------------------------------------------------------------ |
@@ -68,7 +68,7 @@ Settings → Information → Keyboard shortcuts lists every key. Navigation, acc
 | Shift+Click on the trash icon | Delete without confirming                                                                  |
 | Alt+Click on a message        | Mark unread from the clicked message                                                       |
 
-On Apple devices, ⌘ takes the place of Ctrl. Settings → About and help → Keyboard shortcuts lists them all, with the formatting keys of the message box.
+On Apple devices, ⌘ takes the place of Ctrl. Settings → General → Keyboard shortcuts lists them all, with the formatting keys of the message box.
 
 ### Messages by keyboard
 

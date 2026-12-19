@@ -381,8 +381,7 @@ export const helpItems = (guest = false, acct = client.shown()): PaletteItem[] =
             hint: bindLabel(first),
             group: 'help' as const,
             icon: Keyboard,
-            run: () =>
-              acct.store.getState().openDialog({ kind: 'settings', section: 'information' }),
+            run: () => acct.store.getState().openDialog({ kind: 'settings', focus: 'shortcuts' }),
           },
         ]
       : []
@@ -394,7 +393,7 @@ export const helpItems = (guest = false, acct = client.shown()): PaletteItem[] =
     hint: shortcutLabel(sc.keys),
     group: 'help' as const,
     icon: Keyboard,
-    run: () => acct.store.getState().openDialog({ kind: 'settings', section: 'information' }),
+    run: () => acct.store.getState().openDialog({ kind: 'settings', focus: 'shortcuts' }),
   })),
 ]
 

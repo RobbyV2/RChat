@@ -156,7 +156,9 @@ export function RelaySection() {
     saveRelays({ ...prefs, allowed: prefs.allowed.filter(h => h !== host) })
   return (
     <section>
-      <p className={sectionCls}>Your relays</p>
+      <Inset pad="md" inset="sides">
+        <p className={sectionCls}>Your relays</p>
+      </Inset>
       <SettingNotes gap="md">
         <p className="text-xs text-on-surface-variant">
           Add your own STUN or TURN servers. P2P files and P2P calls use them along with the ones

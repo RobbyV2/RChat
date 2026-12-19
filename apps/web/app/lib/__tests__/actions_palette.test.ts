@@ -28,6 +28,7 @@ import type { RChatState } from '../store_types'
 import { Perm } from '../types'
 import { drain, me, member, msg, paged, role, serverDetail, user } from './fixtures'
 import { Secret } from '../secret'
+import { loadPerms } from './helpers/perms'
 
 const real = Object.fromEntries(
   Object.entries(useStore.getState()).filter(([, v]) => typeof v === 'function')
@@ -35,7 +36,10 @@ const real = Object.fromEntries(
 const realSharing = sharing()
 const realSearch = api.search
 
-beforeAll(registerAppActions)
+beforeAll(async () => {
+  await loadPerms()
+  registerAppActions()
+})
 
 // The pinned rows describe one session with no saved switch targets.
 let previousBook: Book
@@ -538,7 +542,7 @@ const LOOKS = [
   ['settings_privacy', 'Settings: Privacy', 'settings', 'ShieldOff', '', '', ''],
   ['settings_sync', 'Settings: Sync config', 'settings', 'Copy', '', '', ''],
   ['settings_palette', 'Settings: Command palette', 'settings', 'Command', '', '', ''],
-  ['settings_information', 'Settings: About and help', 'settings', 'Keyboard', '', '', ''],
+  ['settings_information', 'Settings: About and help', 'settings', 'Info', '', '', ''],
   ['apps.preview', 'App previews', 'commands', '', '', '', ''],
   ['server_copy_link', 'Copy Server Link', 'commands', 'Link', '', '', ''],
   ['scheduled_open', 'Scheduled messages', 'navigation', 'CalendarClock', '', '', ''],
@@ -632,12 +636,12 @@ const KEYWORDS: Record<string, string[]> = {
   settings_settings: ['preferences'],
   settings_profile: ['account', 'avatar', 'password', 'instance'],
   settings_sessions: ['devices', 'sign out', 'logged in', 'IP address'],
-  settings_general: ['preferences'],
+  settings_general: ['shortcuts', 'keybinds', 'keyboard', 'voice', 'video', 'connection'],
   settings_notifications: ['preferences'],
   settings_privacy: ['preferences'],
   settings_sync: ['preferences'],
   settings_palette: ['preferences'],
-  settings_information: ['keyboard shortcuts', 'help'],
+  settings_information: ['help', 'documentation'],
 }
 const ORDER: Record<string, string> = {
   channelState: [

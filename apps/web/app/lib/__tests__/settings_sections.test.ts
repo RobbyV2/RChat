@@ -94,6 +94,11 @@ describe('sectionFor', () => {
     expect(sectionFor('settings', 'p2p_limits', all)).toBe('p2p')
   })
 
+  test('keyboard shortcut focus opens the General section', () => {
+    expect(sectionFor(undefined, 'shortcuts', all)).toBe('general')
+    expect(sectionFor('information', 'shortcuts', all)).toBe('general')
+  })
+
   test('the P2P limits field without P2P falls back to the first entry', () => {
     expect(sectionFor(undefined, 'p2p_limits', settingsSections(P2P_OFF))).toBe('profile')
   })

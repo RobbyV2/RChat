@@ -26,16 +26,9 @@ fn deployment() -> Value {
         "website": "https://github.com/RobbyV2/RChat",
         "repository": "https://github.com/RobbyV2/RChat",
         "logo": "https://raw.githubusercontent.com/RobbyV2/RChat/main/assets/rchat_r.png",
-        "keywords": ["chat", "webrtc", "rust", "postgresql", "self-hosted", "dokku"],
+        "keywords": ["chat", "webrtc", "rust", "postgresql", "self-hosted", "container"],
         "stack": "container",
-        "formation": { "web": { "quantity": 1, "size": "basic" } },
-        "addons": [{ "plan": "heroku-postgresql:essential-0" }],
         "success_url": "/docs/",
-        "scripts": {
-            "dokku": {
-                "predeploy": "/app/server db migrate"
-            }
-        },
         "healthchecks": {
             "web": [
                 {
@@ -82,6 +75,11 @@ fn deployment() -> Value {
             "PGSSLMODE": {
                 "description": "TLS mode for PostgreSQL connections (prefer uses TLS when available; set require for managed Postgres).",
                 "value": "prefer",
+                "required": false
+            },
+            "RCHAT_SINGLE_PORT": {
+                "description": "Use the platform-provided PORT as the public server port when the platform exposes one port.",
+                "value": "true",
                 "required": false
             }
         }

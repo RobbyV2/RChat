@@ -69,7 +69,7 @@ Every instance serves the docs at http://localhost:3000/docs/ (`/docs`), built b
 
 ## Deployment
 
-- PaaS (`app.json`): [app.json](app.json) configures Dokku (zero-downtime `/api/ready` and `/api/health` checks plus `predeploy` migrations), [Heroku](https://www.heroku.com/deploy?template=https://github.com/RobbyV2/RChat) ([setup guide](docs/src/content/docs/run/heroku.md)), and other `app.json`-compatible platforms.
+- PaaS (`app.json`): [app.json](app.json) describes the container, health checks and settings for `app.json`-compatible platforms. The same image works on other platforms that run Docker containers.
 - From source: `just src prod` builds and serves RChat on http://localhost:3000 (`SERVER_PORT`). For an opt-in PGO-optimized server binary, run `just src build-api-pgo` (`scripts/pgo-server.sh`).
 - Docker: `docker run -p 3000:3000 -v rchat-data:/data ghcr.io/robbyv2/rchat:latest` serves RChat on http://localhost:3000 (`weekly` for the newest weekly build).
 - Multi-replica with nginx, Postgres and Valkey: `docker compose -f deploy/compose.scale.yml up -d` serves RChat on http://localhost:8080; see the top of `deploy/compose.scale.yml` for required variables.

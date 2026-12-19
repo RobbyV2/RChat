@@ -6,7 +6,7 @@ import {
   Copy,
   Eye,
   EyeOff,
-  Keyboard,
+  Info,
   MonitorCog,
   MonitorSmartphone,
   Moon,
@@ -56,10 +56,11 @@ export const shownSections = (s: RChatState, acct: AccountSession, identity?: P2
 
 const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
   profile: ['account', 'avatar', 'password', 'instance'],
+  general: ['shortcuts', 'keybinds', 'keyboard', 'voice', 'video', 'connection'],
   p2p: ['peer-to-peer', 'contacts'],
   sessions: ['devices', 'sign out', 'logged in', 'IP address'],
   desktop: ['updates', 'start on login', 'tray', 'Streamer mode programs', 'AppImage'],
-  information: ['keyboard shortcuts', 'help'],
+  information: ['help', 'documentation'],
 }
 
 const section = (id: SettingsSection, title: string, icon: LucideIcon): Action => ({
@@ -316,5 +317,5 @@ export const settingsActions: Action[] = [
   section('p2p', 'Settings: P2P', Waypoints),
   section('sync', 'Settings: Sync config', Copy),
   section('palette', 'Settings: Command palette', Command),
-  section('information', 'Settings: About and help', Keyboard),
+  section('information', 'Settings: About and help', Info),
 ]

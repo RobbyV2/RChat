@@ -61,7 +61,7 @@ import { type Said } from '../lib/names'
 export const fieldCls = fieldLook
 // A small field or select beside others on a toolbar line (a search filter).
 export const smallFieldCls =
-  'app-field rounded-lg edge-outline px-2 py-1 text-base outline-none focus:edge-primary md:text-xs'
+  'app-field rounded-lg edge-outline px-2 py-1 text-base outline-none focus-visible:edge-primary md:text-xs'
 // The square a color is picked from.
 export const colorSwatchCls =
   'h-9 w-9 shrink-0 cursor-pointer rounded-lg edge-outline bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-60'
@@ -397,7 +397,7 @@ export function Overlay({
     <div
       {...rest}
       ref={ref}
-      className={`pointer-events-none fixed inset-x-0 top-app h-app *:pointer-events-auto ${OVERLAY_Z[layer]}`}
+      className={`pointer-events-none fixed inset-x-0 top-app h-app overflow-hidden overscroll-contain *:pointer-events-auto ${OVERLAY_Z[layer]}`}
     >
       <LayerMark />
       {backdrop !== 'none' && (

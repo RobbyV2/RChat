@@ -1121,29 +1121,12 @@ body {
   }
 }
 
-/* An outlined edge (`edge-outline`, `edge-outline-variant`, `focus:edge-primary`): a 1px border
-   with a fraction of a pixel more of its color outside it. Browsers round a border down to whole
-   device pixels, so at 125% and 150% it reads thin and its curves step; the shadow is drawn smooth
-   at any scale, so the edge reads a hair heavier and round. It takes no room and composes with
-   elevation shadows; a focus ring takes its place while it shows. */
-:root {
-  --edge-soft: 0.5px;
-}
-
-@media (min-resolution: 2dppx) {
-  :root {
-    --edge-soft: 0.25px;
-  }
-}
-
+/* An outlined edge is one border shared by fields, cards and controls. Keep its width stable so
+   focus and hover states do not make settings rows jump or look heavier than their neighbours. */
 @utility edge-* {
   border-style: var(--tw-border-style, solid);
   border-width: 1px;
   border-color: --value(--color-*);
-  --tw-ring-shadow: 0 0 0 var(--edge-soft) --value(--color-*);
-  box-shadow:
-    var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
-    var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
 }
 
 /* The left bar of a link preview: the color its card sets in `--embed-accent`, else primary. */

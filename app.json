@@ -1,9 +1,4 @@
 {
-  "addons": [
-    {
-      "plan": "heroku-postgresql:essential-0"
-    }
-  ],
   "description": "Self-hosted chat with channels, direct messages, voice and peer-to-peer rooms. Sign-up starts closed.",
   "env": {
     "AUTH_REGISTRATION": {
@@ -30,12 +25,11 @@
     "PUBLIC_URL": {
       "description": "Your public HTTPS address (for example https://chat.example.org). Leave blank if your platform assigns the address, then set it after deployment.",
       "required": false
-    }
-  },
-  "formation": {
-    "web": {
-      "quantity": 1,
-      "size": "basic"
+    },
+    "RCHAT_SINGLE_PORT": {
+      "description": "Use the platform-provided PORT as the public server port when the platform exposes one port.",
+      "required": false,
+      "value": "true"
     }
   },
   "healthchecks": {
@@ -59,15 +53,10 @@
       }
     ]
   },
-  "keywords": ["chat", "webrtc", "rust", "postgresql", "self-hosted", "dokku"],
+  "keywords": ["chat", "webrtc", "rust", "postgresql", "self-hosted", "container"],
   "logo": "https://raw.githubusercontent.com/RobbyV2/RChat/main/assets/rchat_r.png",
   "name": "RChat",
   "repository": "https://github.com/RobbyV2/RChat",
-  "scripts": {
-    "dokku": {
-      "predeploy": "/app/server db migrate"
-    }
-  },
   "stack": "container",
   "success_url": "/docs/",
   "website": "https://github.com/RobbyV2/RChat"

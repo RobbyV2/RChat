@@ -72,7 +72,7 @@ export function PageRow({
       id={rowAnchor(id)}
       data-setting-row
       tabIndex={-1}
-      className={`scroll-mt-4 rounded-xl data-[flash]:bg-secondary-container/50 focus-visible:outline-2 focus-visible:outline-primary ${className}`}
+      className={`min-w-0 scroll-mt-4 rounded-xl data-[flash]:bg-secondary-container/50 focus-visible:outline-2 focus-visible:outline-primary ${className}`}
     >
       {children}
     </div>
@@ -544,7 +544,11 @@ export function SettingsPage({
               {header}
             </Inset>
           )}
-          <div hidden={inNav && resultsOpen} className="min-h-0 flex-1 overflow-y-auto">
+          <div
+            hidden={inNav && resultsOpen}
+            data-settings-scroll="nav"
+            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+          >
             <Inset pad="md" inset="bar" safe>
               <Stack gap="md">
                 {summary && <div className="md:hidden">{summary}</div>}
@@ -703,7 +707,8 @@ export function SettingsPage({
           <div
             ref={content}
             hidden={!inNav && resultsOpen}
-            className="min-h-0 flex-1 overflow-y-auto"
+            data-settings-scroll="content"
+            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
           >
             <Inset pad="lg" safe>
               <Stack gap="lg" place="mx-auto w-full max-w-3xl">

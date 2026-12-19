@@ -253,7 +253,7 @@ const BUTTON_SIZE: Record<ButtonSize, string> = {
 export const fieldShapeLook =
   'app-field vt-field min-w-0 flex-1 rounded-xl px-3 py-2 text-base outline-none md:text-sm'
 export const fieldEdge = (wrong: boolean) =>
-  wrong ? 'edge-error' : 'edge-outline focus:edge-primary'
+  wrong ? 'edge-error' : 'edge-outline focus-visible:edge-primary'
 export const fieldLook = `${fieldShapeLook} ${fieldEdge(false)}`
 // The small field or select of a toolbar line (a search filter).
 export const fieldSmallShapeLook =
@@ -515,7 +515,7 @@ export const pillLook = (tone: BadgeTone) =>
 
 // A field of the API console: its border color says whether its value is valid.
 export const consoleFieldLook =
-  'w-full min-w-0 rounded-lg bg-transparent px-3 py-1.5 text-base outline-none placeholder:text-on-surface-variant/70 focus:edge-primary md:text-sm'
+  'w-full min-w-0 rounded-lg bg-transparent px-3 py-1.5 text-base outline-none placeholder:text-on-surface-variant/70 focus-visible:edge-primary md:text-sm'
 
 // The pill under a forwarded message that says where it came from.
 export const sourcePillLook =
