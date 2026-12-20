@@ -5937,11 +5937,11 @@ async fn the_proof_of_work_controls_are_added_to_an_old_database() {
         "pow_controls",
         &crate::api::trust::settings::KEYS,
         &[
-            "0", "both", "1", "0", "", "1048576", "4194304", "33554432", "16", "3600", "3000",
+            "1", "both", "1", "0", "", "1048576", "4194304", "33554432", "16", "3600", "3000",
             "43200", "30000", "900", "10", "", "", "0", "0", "7", "0",
         ],
         &[
-            ("FEATURE_POW", "on", "1"),
+            ("FEATURE_POW", "off", "0"),
             ("POW_WHO", "Guests", "guests"),
             ("POW_SIGNIN", "off", "0"),
             ("FEATURE_POW_PAGES", "on", "1"),
@@ -5999,7 +5999,9 @@ async fn an_upgrade_seeds_the_proof_of_work_rows_once_and_changes_nothing_else()
     use crate::api::trust::settings::KEYS;
     on_each_database("pow_seed", |url| async move {
         before_controls(&url, &KEYS).await;
-        let db = open(Some(&url)).await.expect("old");
+        // Inspect the old rows without seeding any controls before the first start.
+        let db = super::open(Some(&url)).await.expect("old");
+        assert_eq!(stored(&db, "pow").await, None);
         let before = outside_controls(&db, &KEYS).await;
         assert!(
             before
@@ -6012,6 +6014,9 @@ async fn an_upgrade_seeds_the_proof_of_work_rows_once_and_changes_nothing_else()
         for round in 0..2 {
             let db = open_with(Some(&url), &env_opts(&[])).await.expect("start");
             assert_eq!(outside_controls(&db, &KEYS).await, before, "start {round}");
+            assert_eq!(stored(&db, "pow").await.as_deref(), Some("1"));
+            assert_eq!(stored(&db, "pow_who").await.as_deref(), Some("both"));
+            assert_eq!(stored(&db, "pow_signin").await.as_deref(), Some("1"));
             for key in KEYS {
                 let default = crate::api::controls::Control::find(key)
                     .expect("control")
@@ -6032,6 +6037,14 @@ async fn an_upgrade_seeds_the_proof_of_work_rows_once_and_changes_nothing_else()
             );
             close(&db).await;
         }
+        let db = super::open(Some(&url)).await.expect("admin");
+        page_sets(&db, "pow", "0").await;
+        close(&db).await;
+        let db = open_with(Some(&url), &env_opts(&[]))
+            .await
+            .expect("restart");
+        assert_eq!(stored(&db, "pow").await.as_deref(), Some("0"));
+        close(&db).await;
     })
     .await;
 }

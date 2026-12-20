@@ -967,7 +967,7 @@ pub(crate) mod tests {
             .route("/", get(|| async { "web app" }))
             .fallback(|uri: Uri| async move { (StatusCode::NOT_FOUND, format!("no page {uri}")) });
         let running = start(
-            config(&path, 0, &[]),
+            config(&path, 0, &[("FEATURE_POW", "off")]),
             RunOptions {
                 frontend: Some(Frontend::Service(web)),
             },
@@ -1213,26 +1213,19 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn accounts_show_once_someone_registers() {
         let _one = ONE.lock().await;
+        use crate::api::trust::testing::{Served, sign_up};
         let path = crate::db::temp_db_path("run_accounts");
-        let running = start(config(&path, 0, &[]), RunOptions::default())
+        let work = [("POW_WORK_SIGNIN", "1024"), ("POW_WORK", "1024")];
+        let running = start(config(&path, 0, &work), RunOptions::default())
             .await
             .expect("start");
         assert!(!running.has_accounts().await.expect("none yet"));
-        let res = reqwest::Client::new()
-            .post(format!("http://{}/api/auth/register", running.addr))
-            .header("content-type", "application/json")
-            .body(
-                serde_json::json!({
-                    "username": "Alice",
-                    "password": "a long enough password",
-                    "avatar_kind": "identicon",
-                })
-                .to_string(),
-            )
-            .send()
-            .await
-            .expect("register");
-        assert_eq!(res.status(), StatusCode::OK);
+        let served = Served::at(running.addr);
+        assert_eq!(
+            fetch(running.addr, "/api/me").await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        sign_up(&served, "127.0.0.1", "Alice").await;
         assert!(running.has_accounts().await.expect("one"));
         running.shutdown().await;
     }
@@ -1244,36 +1237,24 @@ pub(crate) mod tests {
         const OFF: &str = "P2P is turned off on this instance";
         let _one = ONE.lock().await;
         let path = crate::db::temp_db_path("run_peerjs_switch");
-        let on = [("PEERJS_BUILTIN", "on")];
+        use crate::api::trust::testing::{Served, Who, general, send, sign_up};
+        let on = [
+            ("PEERJS_BUILTIN", "on"),
+            ("POW_WORK_SIGNIN", "1024"),
+            ("POW_WORK", "1024"),
+        ];
         let running = start(config(&path, 0, &on), RunOptions::default())
             .await
             .expect("start");
         let addr = running.addr;
-        let http = reqwest::Client::new();
-        let registered = http
-            .post(format!("http://{addr}/api/auth/register"))
-            .header("content-type", "application/json")
-            .body(r#"{"username":"Root","password":"a long enough password","avatar_kind":"identicon"}"#)
-            .send()
-            .await
-            .expect("register");
-        assert_eq!(registered.status(), StatusCode::OK);
-        let account: serde_json::Value =
-            serde_json::from_str(&registered.text().await.expect("body")).expect("json");
-        let token = account["token"].as_str().expect("token").to_string();
-        let switch = |body: &'static str| {
-            let (http, token) = (http.clone(), token.clone());
-            async move {
-                let res = http
-                    .patch(format!("http://{addr}/api/admin/settings"))
-                    .header("authorization", format!("Bearer {token}"))
-                    .header("content-type", "application/json")
-                    .body(body)
-                    .send()
-                    .await
-                    .expect("patch");
-                assert_eq!(res.status(), StatusCode::OK, "{body}");
-            }
+        let served = Served::at(addr);
+        let account = sign_up(&served, "127.0.0.1", "Root").await;
+        let user = Who::account("127.0.0.1", &account);
+        let paid = user.with(&general(&served, &user).await);
+        let switch = async |body: &'static str| {
+            let patch = serde_json::from_str(body).expect("settings patch");
+            let res = send(&served, &paid, "PATCH", "/admin/settings", Some(patch)).await;
+            assert_eq!(res.status, 200, "{body}: {}", res.body);
         };
         let dial = |id: &'static str| async move {
             let url = format!("ws://{addr}/peerjs/peerjs?key=peerjs&id={id}&token=t");
@@ -1327,16 +1308,17 @@ pub(crate) mod tests {
             (StatusCode::NOT_FOUND, OFF.to_string()),
             "off from the start"
         );
-        let http = reqwest::Client::new();
-        let res = http
-            .patch(format!("http://{addr}/api/admin/settings"))
-            .header("authorization", format!("Bearer {token}"))
-            .header("content-type", "application/json")
-            .body(r#"{"p2p":true}"#)
-            .send()
-            .await
-            .expect("patch");
-        assert_eq!(res.status(), StatusCode::OK);
+        let served = Served::at(addr);
+        let paid = user.with(&general(&served, &user).await);
+        let res = send(
+            &served,
+            &paid,
+            "PATCH",
+            "/admin/settings",
+            Some(serde_json::json!({"p2p": true})),
+        )
+        .await;
+        assert_eq!(res.status, 200, "{}", res.body);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         while fetch(addr, "/peerjs").await.0 != StatusCode::OK {
             assert!(tokio::time::Instant::now() < deadline, "on again");

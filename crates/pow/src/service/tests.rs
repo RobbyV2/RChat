@@ -6,6 +6,13 @@ const B: &str = "EBESExQVFhcYGRobHB0eHw";
 const FIRST: &str = "h:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const OTHER: &str = "h:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
 
+fn disabled() -> Settings {
+    Settings {
+        enabled: false,
+        ..Settings::default()
+    }
+}
+
 fn active() -> Settings {
     Settings {
         enabled: true,
@@ -109,7 +116,7 @@ fn paid(decision: Decision) -> Payment {
 
 #[test]
 fn the_gate_and_endpoints_are_independent_of_public_startup() {
-    let mut t = Trust::new(Settings::default(), Keys::first(T).unwrap()).unwrap();
+    let mut t = Trust::new(disabled(), Keys::first(T).unwrap()).unwrap();
     let req = guest(A);
     assert!(matches!(
         t.gate(&req, None, Action::Read, 0, T),
@@ -421,7 +428,7 @@ fn realtime_bills_each_period_even_when_renewed_early() {
 #[test]
 fn viewing_bursts_deplete_even_on_unmetered_sockets() {
     let mut t = service();
-    t.configure(Settings::default()).unwrap();
+    t.configure(disabled()).unwrap();
     let mut socket = t.connect(&guest(A), None, T).unwrap();
     let ms = T * 1000;
     for _ in 0..10 {

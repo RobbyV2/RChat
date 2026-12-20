@@ -3108,7 +3108,7 @@
         "env": "FEATURE_POW",
         "name": "FEATURE_POW",
         "set": false,
-        "value": "off"
+        "value": "on"
       },
       {
         "note": "# Admin page: who solves, both, guests, accounts or none. none with POW_SIGNIN off lets apps that can't solve keep working."
@@ -6917,7 +6917,7 @@
       "scope": "start"
     },
     {
-      "default": "off",
+      "default": "on",
       "env": "FEATURE_POW",
       "key": "pow",
       "kind": "switch",

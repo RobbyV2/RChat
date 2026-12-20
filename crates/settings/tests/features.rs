@@ -212,7 +212,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("reminders", "FEATURE_REMINDERS", true),
             ("fun_effects", "FEATURE_FUN_EFFECTS", true),
             ("device_move", "FEATURE_DEVICE_MOVE", true),
-            ("pow", "FEATURE_POW", false),
+            ("pow", "FEATURE_POW", true),
             ("pow_pages", "FEATURE_POW_PAGES", false),
         ]
     );

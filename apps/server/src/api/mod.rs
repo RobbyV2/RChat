@@ -1899,7 +1899,7 @@ pub struct Settings {
     #[serde(default = "yes")]
     pub two_factor: bool,
     /// Connecting applications to this account.
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub oauth_provider: bool,
     /// Who may register applications. The list of allowed people stays private.
     #[serde(default)]
@@ -2012,7 +2012,7 @@ pub struct Settings {
     #[serde(default = "yes")]
     pub device_move: bool,
     /// Whether the API asks for a proof-of-work trust token.
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub pow: bool,
     /// Who needs a trust token for the API while `pow` is on: `both` (accounts and people
     /// without one), `guests`, `accounts` or `none`.
@@ -4320,6 +4320,18 @@ pub(crate) mod test_util {
 
     /// `temp_state` on a database started with the env `pairs`.
     pub(crate) async fn temp_state_env(tag: &str, pairs: &[(&str, &str)]) -> (AppState, PathBuf) {
+        let env = [("FEATURE_POW", "off")]
+            .into_iter()
+            .chain(pairs.iter().copied())
+            .collect::<Vec<_>>();
+        temp_state_config(tag, &env).await
+    }
+
+    /// Starts with just the supplied configuration, including the registry's proof defaults.
+    pub(crate) async fn temp_state_config(
+        tag: &str,
+        pairs: &[(&str, &str)],
+    ) -> (AppState, PathBuf) {
         let path = crate::db::temp_db_path(tag);
         let opts = crate::db::DbOptions {
             ring: Some(crate::db::test_ring()),
@@ -4524,7 +4536,9 @@ pub(crate) mod test_util {
             let opts = crate::db::DbOptions {
                 limits: limits.clone(),
                 ring: Some(crate::db::keyed_ring_with(scan)),
-                controls: Some(Default::default()),
+                controls: Some(
+                    super::controls::ControlSeeds::of(&[("FEATURE_POW", "off")]).expect("controls"),
+                ),
                 ..Default::default()
             };
             async move { crate::db::open_with(Some(&url), &opts).await }

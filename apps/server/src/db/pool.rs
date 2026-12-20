@@ -291,7 +291,7 @@ pub async fn open(database_url: Option<&str>) -> anyhow::Result<Db> {
     open_with(database_url, &DbOptions::default()).await
 }
 
-/// Opens the database the way a server with no control in its env starts. With
+/// Opens a test database with request puzzles off. With
 /// `TEST_SEALED` set in the environment of the test run, every such database holds a root key
 /// and requires encrypted storage, so a whole suite runs on sealed messages.
 #[cfg(test)]
@@ -352,7 +352,7 @@ async fn open_ringed(database_url: Option<&str>, ring: Arc<Ring>) -> anyhow::Res
     };
     let opts = DbOptions {
         limits,
-        controls: Some(ControlSeeds::default()),
+        controls: Some(ControlSeeds::of(&[("FEATURE_POW", "off")])?),
         ring: Some(ring),
         ..DbOptions::default()
     };

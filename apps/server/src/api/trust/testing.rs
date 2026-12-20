@@ -15,12 +15,25 @@ pub const AT: i64 = 1_800_000_000;
 
 pub struct Served {
     pub addr: SocketAddr,
-    task: tokio::task::JoinHandle<()>,
+    prefix: &'static str,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Served {
+    pub fn at(addr: SocketAddr) -> Self {
+        Self {
+            addr,
+            prefix: "/api/v1",
+            task: None,
+        }
+    }
 }
 
 impl Drop for Served {
     fn drop(&mut self) {
-        self.task.abort();
+        if let Some(task) = &self.task {
+            task.abort();
+        }
     }
 }
 
@@ -41,7 +54,11 @@ pub async fn serve(state: &AppState) -> Served {
         )
         .await;
     });
-    Served { addr, task }
+    Served {
+        addr,
+        prefix: "",
+        task: Some(task),
+    }
 }
 
 /// Who sends a request: the address, and the headers a client of that kind sends.
@@ -117,7 +134,7 @@ pub async fn send(
     let mut req = reqwest::Client::new()
         .request(
             method.parse().expect("method"),
-            format!("http://{}{path}", served.addr),
+            format!("http://{}{}{path}", served.addr, served.prefix),
         )
         .header("user-agent", who.agent);
     if !who.from.is_empty() {

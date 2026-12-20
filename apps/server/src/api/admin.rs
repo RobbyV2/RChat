@@ -4246,7 +4246,7 @@ mod tests {
 
     #[tokio::test]
     async fn feature_switches_change_live_and_settings_changed_carries_them() {
-        let (state, path) = temp_state("feature_switches").await;
+        let (state, path) = crate::api::test_util::temp_state_config("feature_switches", &[]).await;
         let mut rx = state.hub.subscribe();
         let root = || Authed(crate::api::test_util::mem_user("root", true));
         let patch = |body: serde_json::Value| -> SettingsPatch {
@@ -5451,7 +5451,8 @@ mod tests {
     #[tokio::test]
     async fn only_a_site_admin_turns_other_instances_off_and_clients_hear_it() {
         const KEY: &str = rchat_settings::items::FEATURE_CLIENT_OTHER_INSTANCES.key();
-        let (state, path) = temp_state("other_instances_switch").await;
+        let (state, path) =
+            crate::api::test_util::temp_state_config("other_instances_switch", &[]).await;
         let mut rx = state.hub.subscribe();
         let root = || Authed(crate::api::test_util::mem_user("root", true));
         let patch = |on: bool| -> Json<SettingsPatch> {

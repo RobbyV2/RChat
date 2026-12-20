@@ -99,6 +99,7 @@ async fn start(name: &str, people: usize, streams: usize) -> Server {
         .env("SERVER_PORT", port.to_string())
         .env("SFU_ENABLED", "true")
         .env("FEATURE_SFU", "on")
+        .env("FEATURE_POW", "off")
         .env("SFU_PUBLIC_IP", "127.0.0.1")
         .env("SFU_PORT", free_udp().to_string())
         .env("SFU_MAX_PARTICIPANTS", people.max(2).to_string())
