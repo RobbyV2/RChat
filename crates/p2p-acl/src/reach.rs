@@ -301,8 +301,8 @@ impl Ix {
         let end = (i + 31) >> 5;
         let whole = base.min(bits.len());
         bits[..whole].fill(u32::MAX);
-        for w in base..end {
-            bits[w] |= self.anc_words[self.anc_at[i] + w - base];
+        for (w, word) in bits.iter_mut().enumerate().take(end).skip(base) {
+            *word |= self.anc_words[self.anc_at[i] + w - base];
         }
     }
     /// Whether B(i) holds an index set in `bits`.

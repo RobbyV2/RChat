@@ -1846,8 +1846,8 @@ impl FastEval {
                     j = find(&mut nxt, j + 1);
                 }
             }
-            for j in 0..m {
-                if (ch.rk[j] as i64) < best[j] {
+            for (j, &rank) in best.iter().enumerate() {
+                if (ch.rk[j] as i64) < rank {
                     cut_by.insert(ch.c[j]);
                 }
             }
