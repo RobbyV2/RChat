@@ -844,6 +844,23 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         Some(url) => builder.proxy_url(url),
         None => builder,
     };
+    #[cfg(windows)]
+    let builder = {
+        let policy = app.state::<rchat_forwarder::Forwarder>().policy();
+        if let Some(port) = app
+            .state::<network::Page>()
+            .url()
+            .and_then(|u| u.port())
+            .and_then(std::num::NonZeroU16::new)
+        {
+            // Wry replaces the default arguments when any custom flags are set.
+            let mut flags = policy.windows_launch_flags(port);
+            flags.extend(["--dns-prefetch-disable".into(), "--disable-quic".into()]);
+            builder.additional_browser_args(&flags.join(" "))
+        } else {
+            builder
+        }
+    };
     #[cfg(feature = "smoke")]
     let builder = match smoke::script() {
         Some(js) => builder.initialization_script(js),

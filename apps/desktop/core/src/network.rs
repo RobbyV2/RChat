@@ -1,4 +1,9 @@
 //! The network settings in the shell's private data directory.
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::webview_peer;
+
 use rchat_route::{Held, MAX_FILE, Stored, parse_settings, settings_bytes};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
