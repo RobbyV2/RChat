@@ -60,7 +60,8 @@ import { messageServer, myPerms } from '../store'
 import { isNotice } from '../system_messages'
 import { messageStampToken } from '../timestamps'
 import { Perm, hasPerm, type Message } from '../types'
-import { isWebhookMessage, webhookIdOf } from '../webhooks'
+import { automationIdOf, isWebhookMessage, webhookIdOf } from '../webhooks'
+import { editAutomation } from '../place/automations'
 import { messageFlags } from '../place/rows'
 import { publishIn } from '../place/following'
 import { openReport } from '../place/moderation'
@@ -149,6 +150,7 @@ const hostedAt = (ctx: ActionCtx): MessageAt | null => {
   const sealedNow = sealed ? pollAtTime(sealed, nowSec(ctx)) : undefined
   const text = (m.e2ee ? sealedTextOf(s, m) : m.content) ?? ''
   const report = reportPlace(ctx, m)
+  const automation = !m.forward && !m.follow && automationIdOf(m.author.username)
   const guest =
     signedIn(s) &&
     isGuestName(m.author.username) &&
@@ -165,6 +167,8 @@ const hostedAt = (ctx: ActionCtx): MessageAt | null => {
     published: m.published_at != null,
     reply: () => store().startReply(list, m),
     edit: () => store().startEdit(list, m),
+    editAutomation:
+      server && automation ? editAutomation(HostedServer.open(acct, server), automation) : null,
     setPreviewsHidden: hidden => void store().setPreviewsHidden(m.id, hidden),
     openOriginal:
       pill?.kind === 'open' || (pill?.kind === 'dm' && pill.open)
@@ -294,6 +298,10 @@ const sharedRows: Action[] = [
       order: 100,
     },
     at => (at.row.canEdit || !!at.row.canEditAlt) && at.edit
+  ),
+  rowAction(
+    { id: 'message_edit_automation', title: 'Edit automation', icon: Pencil, order: 102 },
+    at => at.editAutomation
   ),
   rowAction(
     {

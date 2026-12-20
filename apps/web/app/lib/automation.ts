@@ -72,6 +72,7 @@ export interface AutomationModule {
   automation_onboarding_rules_due(config: string, facts: string): number | undefined
   automation_check_save(body: string, place: string): string
   automation_check_needs(body: string, place: string): string
+  automation_channel_refs(body: string): string
   automation_map_roles(body: string, roles: string): string | undefined
   automation_component_press(input: string): string
   automation_command_args(input: string): string
@@ -577,6 +578,9 @@ export const needsProblems = (body: unknown, place: AutomationPlace): Problem[] 
     arr(problem),
     UNREAD
   )
+
+export const automationChannelRefs = (body: unknown): string[] =>
+  jsonOr(rules().automation_channel_refs(JSON.stringify(body)), ids, [])
 
 // An automation with the roles it names as `roles` maps them (a room upgrade's carried roles):
 // a list drops a role that isn't mapped, and null when it names one on its own that isn't, or a

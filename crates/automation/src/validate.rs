@@ -172,9 +172,18 @@ fn id_ok(id: &str, max: usize) -> bool {
 #[derive(Default)]
 pub(crate) struct Check {
     out: Vec<Problem>,
+    channels: Option<BTreeSet<Id>>,
 }
 
 impl Check {
+    fn channel(&mut self, path: &str, id: &Id, known: bool) {
+        if let Some(ids) = &mut self.channels {
+            ids.insert(id.clone());
+        } else if !known {
+            self.add(path, Reason::UnknownChannel);
+        }
+    }
+
     pub(crate) fn add(&mut self, path: &str, reason: Reason) {
         self.out.push(Problem {
             path: path.to_string(),
@@ -1802,20 +1811,21 @@ impl Refs {
     fn scope(&self, check: &mut Check, path: &str, scope: &Scope) {
         let only = matches!(scope, Scope::Only(_));
         for (i, r) in scope.refs().iter().enumerate() {
-            let known = match r {
-                Ref::Channel(id) => self.channel(id) && (!only || self.sees(id)),
-                Ref::Category(id) => self.categories.contains(id),
-            };
-            if !known {
-                check.add(&format!("{path}.{i}"), Reason::UnknownChannel);
+            let at = format!("{path}.{i}");
+            match r {
+                Ref::Channel(id) => {
+                    check.channel(&at, id, self.channel(id) && (!only || self.sees(id)))
+                }
+                Ref::Category(id) if !self.categories.contains(id) => {
+                    check.add(&at, Reason::UnknownChannel);
+                }
+                Ref::Category(_) => {}
             }
         }
     }
 
     fn text(&self, check: &mut Check, path: &str, id: &Id) {
-        if !self.text_channels.contains(id) || !self.sees(id) {
-            check.add(path, Reason::UnknownChannel);
-        }
+        check.channel(path, id, self.text_channels.contains(id) && self.sees(id));
     }
 
     fn place(&self, check: &mut Check, path: &str, place: &Place) {
@@ -1878,7 +1888,21 @@ impl Refs {
 /// (panels, buttons and menus, command choices, and roles given when a member's own act sets it
 /// off, `Trigger::fired`) must also pass the self-service rule with their current bits.
 pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
-    let mut check = Check::default();
+    walk_refs(a, refs, Check::default()).done()
+}
+
+/// The channels explicitly named in a trigger, condition, action, component or kit.
+pub fn channel_refs(a: &Automation) -> BTreeSet<Id> {
+    let check = Check {
+        channels: Some(BTreeSet::new()),
+        ..Check::default()
+    };
+    walk_refs(a, &Refs::default(), check)
+        .channels
+        .unwrap_or_default()
+}
+
+fn walk_refs(a: &Automation, refs: &Refs, mut check: Check) -> Check {
     if let Some(channels) = a.trigger.scope() {
         refs.scope(&mut check, "trigger.channels", channels);
     }
@@ -1966,9 +1990,7 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
                     ActionKind::RenameChannel { .. } => refs.channel(channel),
                     _ => refs.text_channels.contains(channel),
                 };
-                if !known || !refs.sees(channel) {
-                    check.add(&field("channel"), Reason::UnknownChannel);
-                }
+                check.channel(&field("channel"), channel, known && refs.sees(channel));
             }
             ActionKind::LockChannel { channel, .. }
             | ActionKind::UnlockChannel { channel }
@@ -2013,16 +2035,18 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
             category,
             ..
         }) => {
-            if !refs.voice_channels.contains(hub_channel) || !refs.sees(hub_channel) {
-                check.add("kit.hub_channel", Reason::UnknownChannel);
-            }
+            check.channel(
+                "kit.hub_channel",
+                hub_channel,
+                refs.voice_channels.contains(hub_channel) && refs.sees(hub_channel),
+            );
             if !refs.categories.contains(category) {
                 check.add("kit.category", Reason::UnknownChannel);
             }
         }
         None => {}
     }
-    check.done()
+    check
 }
 
 /// The content matchers of one guard condition, as the server-wide set takes them.
@@ -5577,6 +5601,7 @@ mod tests {
                 .collect();
             assert_eq!(out, [(path.to_string(), Reason::UnknownChannel)], "{a:?}");
             assert_eq!(check_refs(a, &seen(&[7, 8])), [], "{path}");
+            assert!(channel_refs(a).contains(&Id::Num(8)), "{path}");
         }
         let rooms = with_kit(
             Trigger::VoiceJoined {
@@ -5598,6 +5623,7 @@ mod tests {
             .collect();
         assert_eq!(out, ["trigger.channels.0", "kit.hub_channel"]);
         assert_eq!(check_refs(&rooms, &seen(&[9])), []);
+        assert_eq!(channel_refs(&rooms), BTreeSet::from([Id::Num(9)]));
         for scope in [
             Scope::Except(vec![Ref::Channel(Id::Num(8))]),
             Scope::Only(vec![Ref::Category(Id::Num(10))]),
@@ -5613,6 +5639,12 @@ mod tests {
                 vec![notify()],
             );
             assert_eq!(check_refs(&a, &seen(&[7])), []);
+            let ids = if matches!(a.trigger.scope(), Some(Scope::Except(_))) {
+                BTreeSet::from([Id::Num(8)])
+            } else {
+                BTreeSet::new()
+            };
+            assert_eq!(channel_refs(&a), ids);
         }
         assert_eq!(
             check_refs(&cases[0].0, &Refs::default())[0].reason,

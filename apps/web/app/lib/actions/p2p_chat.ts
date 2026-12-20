@@ -49,6 +49,7 @@ import { maskOutsideCode } from '../profanity'
 import type { Message } from '../types'
 import type { Action, ActionCtx, ArgChoice } from './types'
 import type { MessageAt } from './message_row'
+import { editAutomation } from '../place/automations'
 import { markedLabelsOf } from './ctx'
 import { identityActions } from './identity'
 import { unnamed, notAName, p2pName } from '../names'
@@ -332,6 +333,10 @@ export const peerChat = identityActions(identity => {
       published: p.publishedAt !== undefined,
       reply: () => app.p2pDm.startReply(chat.draftKey, p.id),
       edit: () => app.p2pDm.startEdit(chat.draftKey, p.id),
+      editAutomation:
+        source?.ch && p.autoId && !p.fwd && !m.follow
+          ? editAutomation(P2pRoom.open(app, source.room), p.autoId)
+          : null,
       setPreviewsHidden: hidden => void app.p2pDm.setPreviewsHidden(p.id, hidden),
       openOriginal:
         origin && (origin.pill.kind === 'open' || (origin.pill.kind === 'dm' && origin.pill.open))

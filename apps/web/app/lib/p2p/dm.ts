@@ -174,6 +174,7 @@ export interface P2pMessage extends PeerEmbeds {
   } | null
   // P2P servers: the automation a runner posted it for, when this device believes it.
   auto?: string
+  autoId?: string
   everyone?: boolean
   // Authorized top-level groups, including the signed string ids of encrypted-room roles.
   group_mentions?: PeerGroupMention[]

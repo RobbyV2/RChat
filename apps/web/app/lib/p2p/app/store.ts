@@ -50,7 +50,7 @@ export type P2pDialog =
   | { kind: 'server_new'; tab?: 'create' | 'join'; code?: string }
   // `ch`: the channel the invite lands in.
   | { kind: 'server_invite'; room: string; ch?: string }
-  | { kind: 'server_settings'; room: string; tab?: ServerTab }
+  | { kind: 'server_settings'; room: string; tab?: ServerTab; automation?: string }
   | { kind: 'server_profile'; room: string }
   // "Run automations on this device" of a server, and the question before this device first runs
   // automations saved by `authors` there.
@@ -67,6 +67,7 @@ export type P2pDialog =
   | { kind: 'recover' }
 
 export type ServerTab =
+  | 'automations'
   | 'onboarding'
   | 'overview'
   | 'roles'

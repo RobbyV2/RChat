@@ -562,6 +562,26 @@ test('a webhook author: no person rows, its webhook id instead of a user id', ()
   }
 })
 
+test('the menu opens the automation that posted here for a manager', async () => {
+  state({ perms: Perm.ManageAutomations })
+  useStore.setState(s => ({
+    settings: { ...s.settings, automations: true },
+    messages: { ...s.messages, c1: [...s.messages.c1, autoPost] },
+  }))
+  const calls = recorder()
+  expect(labels(at(autoPost))).toContain('Edit automation')
+  row(at(autoPost), 'Edit automation')?.action?.()
+  await drain()
+  expect(calls.find(c => c[0] === 'openDialog')).toEqual([
+    'openDialog',
+    { kind: 'server_settings', server: 's', section: 'automations', automation: '4' },
+  ])
+  expect(labels(at(hook))).not.toContain('Edit automation')
+  expect(labels(at(by(91, '@auto:x')))).not.toContain('Edit automation')
+  useStore.setState(s => ({ settings: { ...s.settings, automations: false } }))
+  expect(labels(at(autoPost))).not.toContain('Edit automation')
+})
+
 test("an automation's post: no person rows and no webhook id", () => {
   state()
   expect(labels(at(autoPost))).toEqual([
@@ -1584,7 +1604,8 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
     'inbox_sender',
     'inbox_star',
   ])
-  expect(added.length).toBe(40)
+  expect(added).toContain('message_edit_automation')
+  expect(added.length).toBe(41)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 
@@ -1669,6 +1690,7 @@ test('a P2P message menu is the hosted one, apart from the rows only P2P has', (
   const shared = onPeer.filter(a => a.targets?.includes('message')).map(a => a.id)
   for (const id of [
     'message_edit',
+    'message_edit_automation',
     'message_reply',
     'message_thread',
     'message_pin',

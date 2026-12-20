@@ -83,6 +83,7 @@ export async function autoRows(
         ...systemRow(rec, row.savedBy),
         id: `${rec.id}:${row.auto}`,
         body: row.text,
+        autoId: row.auto,
         system: { kind: 'automation', ik: row.savedBy, auto: row.name },
       })
     }
@@ -112,6 +113,6 @@ export async function withRunnerPosts(
     .filter(m => !hidden.has(m.id))
     .map(m => {
       const auto = named.get(m.id)
-      return auto === undefined ? m : { ...m, auto }
+      return auto === undefined ? m : { ...m, ...auto }
     })
 }

@@ -5,6 +5,7 @@ import {
   AUTOMATION_MODULE,
   type AutomationModule,
   applyWant,
+  automationChannelRefs,
   type AutoEvent,
   checkSave,
   collapseSlots,
@@ -457,6 +458,9 @@ for (const [name, build] of builds)
       expect('ok' in checkSave(numbered, { ...hosted, ownerBits: Number(Perm.AssignRoles) })).toBe(
         true
       )
+      expect(automationChannelRefs(doc)).toEqual(['c1'])
+      expect(automationChannelRefs(numbered)).toEqual(['1'])
+      expect(automationChannelRefs('nothing')).toEqual([])
       expect(mapAutomationRoles(doc, { r1: 'R1' })?.actions).toMatchObject([
         { aid: 'a', type: 'add_role', role: 'R1' },
         { aid: 'b', type: 'send_message', channel: { channel: 'c1' }, text: 'Hi' },

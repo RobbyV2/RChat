@@ -786,6 +786,20 @@ pub fn automation_check_needs(body: &str, place: &str) -> String {
     write(&validate::check_needs(&a, place.refs().owner_bits))
 }
 
+/// Unique channel ids as the settings page addresses them on either kind of server.
+#[wasm_bindgen]
+pub fn automation_channel_refs(body: &str) -> String {
+    let Some(a) = read::<Automation>(body) else {
+        return "[]".into();
+    };
+    write(
+        &validate::channel_refs(&a)
+            .iter()
+            .map(Id::to_string)
+            .collect::<Vec<_>>(),
+    )
+}
+
 /// An automation with the roles it names as `roles` maps them (`Automation::map_roles`), or no
 /// value when it can't be carried or read.
 #[wasm_bindgen]

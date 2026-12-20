@@ -106,6 +106,7 @@ describe('runner posts on the net', () => {
       const shown = await replies(m, room, ch)
       expect(shown.length).toBe(1)
       expect(shown[0].auto).toBe('Greeter')
+      expect(shown[0].autoId).toBe(saved.ok.id)
       expect(shown[0].body).toContain('Cora')
     }
     const first = (await replies(c, room, ch))[0]
@@ -141,6 +142,7 @@ describe('runner posts on the net', () => {
     expect(shown.map(x => x.body).sort()).toEqual([first.body, 'Thanks from me'].sort())
     expect(shown.find(x => x.body === first.body)?.auto).toBe('Greeter')
     expect(shown.find(x => x.body === 'Thanks from me')?.auto).toBeUndefined()
+    expect(shown.find(x => x.body === 'Thanks from me')?.autoId).toBeUndefined()
   }, 120_000)
 })
 
@@ -208,6 +210,7 @@ describe('welcome messages every reader shows', () => {
     const shown = await rows(a)
     expect(shown.length).toBe(1)
     expect(shown[0].system).toMatchObject({ ik: b.node.ik, auto: 'Welcome' })
+    expect(shown[0].autoId).toBe(saved.ok.id)
     const wj = '\u2060'
     expect(shown[0].body).toBe(`Welcome ${wj}Dan${wj}, member ${wj}4${wj}`)
     await a.servers.roles.revokeRole(room, b.node.ik, mods)
