@@ -978,7 +978,19 @@ async fn lookups_answer_unrelated_and_missing_subjects_alike() {
         let answer = walk
             .call(report, reports_path, &zed, zed.texts[0], Who::Alice, *fill)
             .await;
-        assert_eq!(answer.status, 404, "{fill:?}: {answer:?}");
+        if matches!(
+            fill,
+            Fill::Report {
+                to: ReportKind::Server,
+                kind: TargetKind::Application
+            }
+        ) {
+            // The recipient is invalid for every application, before any lookup.
+            assert_eq!(answer.status, 400, "{fill:?}: {answer:?}");
+            assert!(answer.body.contains(crate::api::reports::INSTANCE_ONLY));
+        } else {
+            assert_eq!(answer.status, 404, "{fill:?}: {answer:?}");
+        }
     }
 
     // The control half: once alice is in hush, the card and the search show zed's markers, so
