@@ -1,4 +1,5 @@
 use super::access::switches::{On, Switches};
+use crate::api::SettingsExt as _;
 use rchat_settings::features::P2pFeature;
 use std::net::IpAddr;
 

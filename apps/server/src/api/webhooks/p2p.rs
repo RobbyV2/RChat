@@ -2,6 +2,7 @@
 //! wait; a device of that account signs each post into the room and acknowledges it. The room
 //! itself never learns the URL or the token.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, Request, State};
 use axum::http::{StatusCode, header};

@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 
 use rchat_perms::eval::{self, Channel, Mode, Ow, Who};

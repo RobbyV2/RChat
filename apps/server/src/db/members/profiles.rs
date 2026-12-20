@@ -91,7 +91,7 @@ pub(crate) const COLUMNS: &str =
 pub(crate) fn look_row(r: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<MemberLook> {
     let avatar_kind = r
         .try_get::<Option<String>, _>(at + 2)?
-        .map(|k| AvatarKind::parse(&k))
+        .map(|k| crate::db::avatar_kind(&k))
         .transpose()?;
     Ok(MemberLook {
         name: r.try_get(at)?,

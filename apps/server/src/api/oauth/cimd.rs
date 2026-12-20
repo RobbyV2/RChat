@@ -3,6 +3,7 @@ use super::{
     client::{Fields, Problem},
     requests::{Private, private},
 };
+use crate::api::SettingsExt as _;
 use crate::{
     api::{
         ApiError, ApiErrorBody, Settings,

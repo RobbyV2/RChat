@@ -4,6 +4,7 @@
 //! lists it. A closed ticket loses its opener's rule, is renamed `closed-...` and locked, and is
 //! deleted after the kit's `close_after_days` unless it is reopened first.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use rchat_automation::model::{Automation, Kit};
@@ -11,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::api::access::perms::Restrict;
 use crate::api::access::{Proof, ResolvedChannel, not_found, resolve_channel, resolve_server};
 use crate::api::audit::{self, Actor};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, ok};
@@ -184,7 +184,7 @@ async fn apply(state: &AppState, caller: &TicketCaller, op: Op) -> Result<(), Ap
         .await?
         .ok_or_else(not_found)?;
     let old_name: String = row.try_get(0)?;
-    let before = Restrict::read(&row, 1)?;
+    let before = crate::api::access::perms::read_restrict(&row, 1)?;
     let at = state.clock.unix();
     let opener = caller.ticket.opener.clone();
     let listed =

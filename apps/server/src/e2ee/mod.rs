@@ -1,6 +1,7 @@
 //! The instance's side of end-to-end encryption: its site switches and the delivery service's
 //! keys.
 
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 

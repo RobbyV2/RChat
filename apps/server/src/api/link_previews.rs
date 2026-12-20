@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;

@@ -1,8 +1,7 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
 use sqlx::Row;
-use utoipa::ToSchema;
 
 use crate::api::access::{
     Proof, Reading, ServerAccess, granted_servers, joining::Joined, not_found, perms::Perm,
@@ -19,60 +18,7 @@ use crate::api::{
 use crate::db::{Db, User, is_sqlite};
 use crate::state::AppState;
 
-/// Who may see an account's profile, least open first: `friends` (only an account's own
-/// choice), `shared` (people who share a server, a direct conversation the account wrote in or
-/// a friendship with it), `public_servers` (also everyone, for an account in a server anyone
-/// can read) and `everyone`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Level {
-    Friends,
-    Shared,
-    PublicServers,
-    Everyone,
-}
-
-impl Level {
-    pub const KEY: &str = rchat_settings::items::PROFILE_VISIBILITY.key();
-    pub const ENV: &str = rchat_settings::items::PROFILE_VISIBILITY.env();
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Level::Friends => "friends",
-            Level::Shared => "shared",
-            Level::PublicServers => "public_servers",
-            Level::Everyone => "everyone",
-        }
-    }
-
-    /// The instance level `value` names.
-    pub fn parse(value: &str) -> Option<Level> {
-        match value {
-            "everyone" => Some(Level::Everyone),
-            "public_servers" => Some(Level::PublicServers),
-            "shared" => Some(Level::Shared),
-            _ => None,
-        }
-    }
-}
-
-crate::stored::text_enum! {
-    /// What accounts may choose for themselves (`profile_choices`): `any` of the three choices,
-    /// only a `narrower` one than the instance's level (a wider one acts as no choice), or nothing
-    /// (`site`: every account follows the instance's level, and stored choices are kept).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "snake_case")]
-    pub enum ProfileChoices {
-        Any = "any",
-        Narrower = "narrower",
-        Site = "site",
-    }
-}
-
-impl ProfileChoices {
-    pub const KEY: &str = rchat_settings::items::PROFILE_CHOICES.key();
-    pub const ENV: &str = rchat_settings::items::PROFILE_CHOICES.env();
-}
+pub use rchat_wire::{Level, ProfileChoices};
 
 /// The relationship that lets a caller see an account. It stays in the server: no answer says
 /// which one was found.

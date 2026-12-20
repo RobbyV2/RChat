@@ -1,4 +1,5 @@
 use super::config::GroupMap;
+use crate::api::SettingsExt as _;
 use crate::{
     api::{
         ApiError,

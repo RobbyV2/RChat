@@ -1,6 +1,8 @@
 //! The site admin's proof-of-work controls: the settings, ending every trust token, and the
 //! last hour's counts. Every route answers the uniform 404 to anyone else.
 
+use crate::api::PublicSettingsExt as _;
+use crate::api::SettingsExt as _;
 use std::collections::{BTreeMap, HashMap};
 
 use axum::Json;

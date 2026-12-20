@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::net::{IpAddr, Ipv4Addr};
 
 use axum::extract::ws::WebSocketUpgrade;

@@ -1,3 +1,4 @@
+use crate::api::PublicSettingsExt as _;
 use rchat_pow::service::Keys;
 
 use super::{Turn, load, rotate_due, turn};

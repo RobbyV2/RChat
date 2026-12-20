@@ -2,12 +2,10 @@
 //! post them, and members attach them to their own messages. A message stores them in its parts
 //! (`Parts::embeds`), so they are sealed with its text where its place is stored encrypted.
 
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
+use crate::api::SettingsExt as _;
+#[cfg(test)]
+use serde::Deserialize;
 use url::Url;
-use utoipa::ToSchema;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -35,89 +33,7 @@ pub const URL_MAX: usize = 2048;
 /// The last second of the year 9999.
 pub const TIMESTAMP_MAX: i64 = 253_402_300_799;
 
-/// A field of a rich embed.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct EmbedField {
-    /// At most 256 characters, not blank.
-    pub name: String,
-    /// At most 1024 characters, not blank.
-    pub value: String,
-    /// Shown next to other inline fields. Defaults to `false`.
-    #[serde(default)]
-    pub inline: bool,
-}
-
-/// The footer of a rich embed.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct EmbedFooter {
-    /// At most 2048 characters, not blank.
-    pub text: String,
-}
-
-/// The line above a rich embed's title.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct EmbedAuthor {
-    /// At most 256 characters, not blank.
-    pub name: String,
-    /// An `http(s)` link for the name, at most 2048 characters.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-}
-
-/// A rich embed: a card with an author line, a title (linked when `url` is set), text, fields, a
-/// footer and a time. Webhooks post them, and members attach them to their messages. All text
-/// counts toward 6000 characters per message, and passes the profanity filter like message text
-/// in server channels. Nothing in it is fetched: it names no images.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct RichEmbed {
-    /// At most 256 characters.
-    #[serde(default)]
-    pub title: Option<String>,
-    /// At most 4096 characters. Rendered like message text (markdown, so `[text](https://...)`
-    /// links).
-    #[serde(default)]
-    pub description: Option<String>,
-    /// An `http(s)` link for the title, at most 2048 characters.
-    #[serde(default)]
-    pub url: Option<String>,
-    /// Accent color as an integer `0xRRGGBB` (0 to 16777215).
-    #[serde(default)]
-    pub color: Option<i64>,
-    /// At most 25.
-    #[serde(default)]
-    pub fields: Vec<EmbedField>,
-    /// Small text at the bottom.
-    #[serde(default)]
-    pub footer: Option<EmbedFooter>,
-    /// The line above the title.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub author: Option<EmbedAuthor>,
-    /// A time shown next to the footer, in Unix seconds from 0 to 253402300799. An RFC 3339 date
-    /// (`2026-11-27T10:00:00Z`) is also taken, and stored as seconds.
-    #[serde(
-        default,
-        deserialize_with = "seconds",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[schema(value_type = Option<i64>, example = 1795773600)]
-    pub timestamp: Option<i64>,
-}
-
-fn seconds<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Stamp {
-        Seconds(i64),
-        Date(String),
-    }
-    match Option::<Stamp>::deserialize(d)? {
-        None => Ok(None),
-        Some(Stamp::Seconds(s)) => Ok(Some(s)),
-        Some(Stamp::Date(text)) => OffsetDateTime::parse(&text, &Rfc3339)
-            .map(|t| Some(t.unix_timestamp()))
-            .map_err(|_| D::Error::custom("timestamp must be Unix seconds or an RFC 3339 date")),
-    }
-}
+pub use rchat_wire::{EmbedAuthor, EmbedField, EmbedFooter, RichEmbed};
 
 /// Rich embeds as a message's parts store them; nothing when unreadable.
 pub fn parse_embeds(stored: Option<&str>) -> Vec<RichEmbed> {

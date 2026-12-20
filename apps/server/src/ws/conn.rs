@@ -1,5 +1,6 @@
 mod grant;
 
+use crate::api::SettingsExt as _;
 use std::collections::{HashMap, HashSet};
 
 use axum::Extension;

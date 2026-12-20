@@ -1,4 +1,6 @@
 use super::access::switches::{On, Switches};
+use crate::api::SettingsExt as _;
+use crate::api::guest_switch::GuestSwitch as _;
 use axum::Json;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header, request::Parts};

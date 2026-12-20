@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};

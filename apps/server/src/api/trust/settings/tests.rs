@@ -1,3 +1,5 @@
+use crate::api::PublicSettingsExt as _;
+use crate::api::SettingsExt as _;
 use rchat_pow::service::{Rates, Who};
 use rchat_settings::{Kind, Scope};
 

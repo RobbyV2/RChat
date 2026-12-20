@@ -1,5 +1,6 @@
 //! Presses on the buttons and menus of automation posts.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;

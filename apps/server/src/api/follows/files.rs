@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 
 use rchat_settings::features::{self as fs, AssetUploads};

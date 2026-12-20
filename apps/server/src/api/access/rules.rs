@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use sqlx::Row;
 
 use rchat_perms::eval::Who;
@@ -200,7 +201,7 @@ pub(super) async fn channel_base(db: &Db, channel_id: i64) -> sqlx::Result<(Rest
         .await?
     {
         Some(r) => Ok((
-            Restrict::read(&r, 0)?,
+            crate::api::access::perms::read_restrict(&r, 0)?,
             r.try_get::<String, _>(2)? == "voice",
             everyone_mask(r.try_get(3)?),
         )),

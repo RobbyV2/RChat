@@ -4,11 +4,9 @@ use std::collections::HashMap;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde::{Deserialize, Serialize};
 use sqlx::Row;
-use utoipa::ToSchema;
 
-use crate::api::{ApiError, MediaRef, Message, placeholders};
+use crate::api::{ApiError, Message, placeholders};
 use crate::db::Db;
 
 /// The text an encrypted message stores in `content`, for apps that can't open it.
@@ -26,56 +24,7 @@ pub fn update_to_post() -> ApiError {
     ApiError::invalid(UPDATE_TO_POST, "e2ee")
 }
 
-/// What an end-to-end encrypted message carries for apps that open it.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct MessageE2ee {
-    /// The encryption group it was sent in, 32 lowercase hex characters.
-    #[schema(example = "6f1c0e3a9b2d4f5a8c7e1d0b3a2f4e5d")]
-    pub group: String,
-    /// The group epoch it was sealed under.
-    pub epoch: i64,
-    /// The sender's leaf in the group at that epoch.
-    pub sender_leaf: i64,
-    /// The sending device, 32 lowercase hex characters.
-    pub device: String,
-    /// Seconds until it disappears, from the timer set; 0 when it does not.
-    pub timer: i64,
-    /// The envelope, base64url without padding.
-    pub env: String,
-    /// The franking commitment in lowercase hexadecimal. Senders use HMAC-SHA512.
-    pub frank: String,
-    /// Unix seconds when the server deletes it; `null` without a timer.
-    pub expires_at: Option<i64>,
-    /// The encrypted file, whose key and name are inside the envelope; `null` without one.
-    #[serde(default)]
-    pub media: Option<MediaRef>,
-}
-
-/// An encrypted edit, reaction, vote or poll close of an encrypted message.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct Annotation {
-    /// Annotation id, increasing over time.
-    pub id: i64,
-    /// `edit`, `react`, `vote` or `poll_close`.
-    #[schema(example = "react")]
-    pub kind: String,
-    /// Username of the account that wrote it.
-    pub author: String,
-    /// The writing device, 32 lowercase hex characters.
-    pub device: String,
-    /// The encryption group it was sealed in.
-    pub group: String,
-    /// The group epoch it was sealed under.
-    pub epoch: i64,
-    /// The writer's leaf in the group at that epoch.
-    pub sender_leaf: i64,
-    /// The envelope, base64url without padding.
-    pub env: String,
-    /// The franking commitment in lowercase hexadecimal. Senders use HMAC-SHA512.
-    pub frank: String,
-    /// Unix seconds when it was written.
-    pub created_at: i64,
-}
+pub use rchat_wire::{Annotation, MessageE2ee};
 
 /// Fills `e2ee` of the messages whose row is marked encrypted (`encrypted`, in the same
 /// order) from their stored bodies, and moves their file into it: `media` stays `null` for

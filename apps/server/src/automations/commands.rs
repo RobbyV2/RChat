@@ -2,6 +2,7 @@
 //! which happens at once and answers what came of it to the member alone: what its `notify`
 //! actions said and where its post went.
 
+use crate::api::SettingsExt as _;
 use std::collections::{BTreeMap, HashMap};
 
 use rchat_automation::command::{self, ArgProblem};

@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -90,7 +91,7 @@ mod tests {
         Form, OPTIONS_MAX, REASONS, ReportForms, StoredAnswer, get_forms, validate_answers,
     };
     use crate::api::test_util::{done, mem_user, temp_state};
-    use crate::api::{ApiError, Authed, Settings};
+    use crate::api::{ApiError, Authed, Settings, SettingsExt as _};
 
     fn defaults() -> Value {
         serde_json::to_value(ReportForms::defaults()).expect("json")

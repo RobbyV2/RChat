@@ -1,3 +1,4 @@
+use crate::api::PublicSettingsExt as _;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -659,6 +660,7 @@ impl ConfigRecords {
 
 #[cfg(test)]
 mod tests {
+    use crate::api::SettingsExt as _;
     use std::collections::HashMap;
 
     use super::{Control, ControlSeeds, Kind, PINNED_ENV};

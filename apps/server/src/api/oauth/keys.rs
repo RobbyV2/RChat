@@ -6,6 +6,7 @@ mod signing;
 #[cfg(test)]
 mod tests;
 
+use crate::api::SettingsExt as _;
 use crate::{
     api::{
         ApiError, ApiErrorBody, OkResp, Settings,

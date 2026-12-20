@@ -3,6 +3,7 @@
 //! after the password. Wrong codes count per account and network under the account's row lock,
 //! so copies racing each other never pass the caps.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;

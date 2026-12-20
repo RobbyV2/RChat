@@ -1,6 +1,8 @@
 mod moderators;
 mod settings;
 
+use crate::api::PublicSettingsExt as _;
+use crate::api::SettingsExt as _;
 use std::collections::{HashMap, HashSet};
 
 use crate::api::access::joining::Joined;
@@ -1390,11 +1392,11 @@ fn channel_row(r: &sqlx::any::AnyRow) -> Result<Channel, ApiError> {
     let Restrict {
         view: restrict_view,
         send: restrict_send,
-    } = Restrict::read(r, 4)?;
+    } = crate::api::access::perms::read_restrict(r, 4)?;
     Ok(Channel {
         id: r.try_get(0)?,
         name: r.try_get(1)?,
-        kind: ChannelKind::parse(&r.try_get::<String, _>(2)?)?,
+        kind: crate::db::channel_kind(&r.try_get::<String, _>(2)?)?,
         slowmode_seconds: r.try_get(3)?,
         disappear_seconds: r.try_get::<Option<i64>, _>(17)?.filter(|t| *t > 0),
         user_limit: r.try_get(12)?,
@@ -5118,7 +5120,7 @@ pub(crate) async fn patch_channel(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(crate::api::access::not_found)?;
-    let before = Restrict::read(&old, 3)?;
+    let before = crate::api::access::perms::read_restrict(&old, 3)?;
     let (was_name, was_topic, was_slow): (String, Option<String>, i64) =
         (old.try_get(0)?, old.try_get(1)?, old.try_get(2)?);
     let was_private = old.try_get::<i64, _>(5)? != 0;
@@ -5416,7 +5418,7 @@ pub(crate) async fn restore_channel(
         return Ok(Restored::Gone);
     };
     let (name, slow): (String, i64) = (old.try_get(0)?, old.try_get(1)?);
-    let before = Restrict::read(&old, 2)?;
+    let before = crate::api::access::perms::read_restrict(&old, 2)?;
     let private = old.try_get::<i64, _>(4)? != 0;
     let changes = match put {
         Restore::Lock { to, .. } => Details::new().change("restrict_send", before.send, *to),
@@ -6615,7 +6617,11 @@ async fn channel_limits(
         let voice = r.try_get::<String, _>(10)? == "voice";
         channels
             .entry(r.try_get(0)?)
-            .or_insert((Vec::new(), Restrict::read(r, 8)?, voice))
+            .or_insert((
+                Vec::new(),
+                crate::api::access::perms::read_restrict(r, 8)?,
+                voice,
+            ))
             .0
             .push(perm_row(r, 1)?);
     }
@@ -6689,7 +6695,7 @@ pub(crate) async fn role_narrows(db: &Db, server: &str, id: i64) -> sqlx::Result
             .entry(r.try_get(0)?)
             .or_insert((
                 Vec::new(),
-                Restrict::read(r, 8)?,
+                crate::api::access::perms::read_restrict(r, 8)?,
                 everyone_mask(r.try_get(10)?),
             ))
             .0

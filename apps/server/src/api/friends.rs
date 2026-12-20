@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -17,7 +18,7 @@ use crate::api::{
     encode_cursor, ok,
 };
 use crate::db::friends as stored;
-use crate::db::{AvatarKind, Db, User, get_user};
+use crate::db::{Db, User, get_user};
 use crate::limits::bucket::{Keyed, Policy};
 use crate::limits::shared::Rate;
 use crate::state::AppState;
@@ -73,81 +74,7 @@ static PAIR_PACE: LazyLock<Keyed> = LazyLock::new(|| {
     )
 });
 
-crate::stored::text_enum! {
-    /// Who may open a DM with you or write in one.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum DmPolicy {
-        /// Anyone who has not been blocked.
-        #[default]
-        Everyone = "everyone",
-        /// Only your friends.
-        Friends = "friends",
-    }
-}
-
-crate::stored::text_enum! {
-    /// Who may send you a friend request.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum RequestPolicy {
-        /// Anyone who has not been blocked.
-        #[default]
-        Everyone = "everyone",
-        /// People who are a member of a server you are a member of.
-        Servers = "servers",
-        /// Nobody.
-        Nobody = "nobody",
-    }
-}
-
-crate::stored::text_enum! {
-    /// Who can see your profile (your description, banner color and when you joined) and find you
-    /// by name. The instance's `profile_choices` decides which choices apply.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum ProfilePolicy {
-        /// Whoever the instance's `profile_visibility` allows.
-        #[default]
-        Default = "default",
-        /// People who share a server, a direct conversation you wrote in or a friendship with you.
-        Shared = "shared",
-        /// Only your friends, and people whose friend request to you is pending.
-        Friends = "friends",
-        /// Everyone.
-        Everyone = "everyone",
-    }
-}
-
-impl ProfilePolicy {
-    /// The stored form: `None` for the instance's level.
-    fn stored(self) -> Option<&'static str> {
-        match self {
-            ProfilePolicy::Default => None,
-            ProfilePolicy::Shared | ProfilePolicy::Friends | ProfilePolicy::Everyone => {
-                Some(self.as_str())
-            }
-        }
-    }
-
-    fn parse(stored: Option<&str>) -> ProfilePolicy {
-        stored
-            .and_then(ProfilePolicy::from_text)
-            .unwrap_or_default()
-    }
-}
-
-/// Your privacy settings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct Privacy {
-    /// Who can DM you.
-    pub dms: DmPolicy,
-    /// Who can send you friend requests.
-    pub friend_requests: RequestPolicy,
-    /// Who can see your profile and find you by name.
-    #[serde(default)]
-    pub profile: ProfilePolicy,
-}
+pub use rchat_wire::{DmPolicy, Friend, FriendRequest, Privacy, ProfilePolicy, RequestPolicy};
 
 /// Privacy settings to change; missing fields stay as they are.
 #[derive(Deserialize, ToSchema)]
@@ -160,28 +87,6 @@ pub struct PrivacyPatch {
     /// `everyone`.
     #[schema(value_type = Option<ProfilePolicy>)]
     profile: Option<String>,
-}
-
-/// One of your friends.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct Friend {
-    /// The friend.
-    pub user: UserRef,
-    /// When you became friends, Unix seconds.
-    pub since: i64,
-    /// Whether they have the site open (never for users who appear offline).
-    pub online: bool,
-}
-
-/// A pending friend request.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct FriendRequest {
-    /// The other user: the sender of an incoming request, the recipient of an outgoing one.
-    pub user: UserRef,
-    /// When the request was sent, Unix seconds.
-    pub created_at: i64,
-    /// `true` when the request was sent to you.
-    pub incoming: bool,
 }
 
 /// How you and another user are connected.
@@ -332,7 +237,7 @@ async fn shown_online(state: &AppState, user: &str) -> Result<bool, ApiError> {
 
 async fn friend_of(state: &AppState, user: &User, since: i64) -> Result<Friend, ApiError> {
     Ok(Friend {
-        user: UserRef::from_user(user),
+        user: UserRef::from(user),
         since,
         online: shown_online(state, &user.username).await?,
     })
@@ -416,7 +321,7 @@ async fn ping(
             server: None,
             message_id: 0,
             thread_root_id: None,
-            actor: UserRef::from_user(actor),
+            actor: UserRef::from(actor),
             emoji: None,
             excerpt: String::new(),
             created_at: t,
@@ -721,7 +626,7 @@ pub(crate) async fn send_request(
     let outcome = |status| {
         Ok(Json(RequestOutcome {
             status,
-            user: UserRef::from_user(&other),
+            user: UserRef::from(&other),
         }))
     };
     if are_friends(&state.db, &user.username, &other.username).await? {
@@ -773,7 +678,7 @@ pub(crate) async fn send_request(
         state.hub.broadcast(WsEvent::FriendRequestAdded {
             username: to.username.clone(),
             request: FriendRequest {
-                user: UserRef::from_user(about),
+                user: UserRef::from(about),
                 created_at: t,
                 incoming,
             },
@@ -911,10 +816,10 @@ fn user_at(r: &sqlx::any::AnyRow) -> Result<UserRef, ApiError> {
     Ok(UserRef {
         username: r.try_get(0)?,
         display_name: r.try_get(1)?,
-        avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(2)?)?,
+        avatar_kind: crate::db::avatar_kind(&r.try_get::<String, _>(2)?)?,
         avatar_color: r.try_get(3)?,
         avatar_image: r.try_get("avatar_image")?,
-        reply_preference: crate::db::ReplyPreference::of_row(r)?,
+        reply_preference: crate::db::reply_preference(r)?,
     })
 }
 

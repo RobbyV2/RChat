@@ -2,6 +2,7 @@
 //! right to send there, without slow mode or the per-account message rate, which the
 //! automation's own buckets stand in for.
 
+use crate::api::SettingsExt as _;
 use crate::api::access::{Proof, resolve_channel};
 use crate::api::messages::{PostSource, Quoted, SendReq, insert_message, partial_quote, replied};
 use crate::api::pings::{

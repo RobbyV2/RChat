@@ -1,3 +1,4 @@
+use crate::api::guest_switch::GuestSwitch as _;
 use std::net::SocketAddr;
 use std::time::Duration;
 

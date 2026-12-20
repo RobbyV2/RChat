@@ -1,6 +1,7 @@
 //! The site-admin counts and the filters they link to use the same expression, before
 //! pagination. The read-only views must never start a grace period on a person's behalf.
 
+use crate::api::SettingsExt as _;
 use std::collections::BTreeMap;
 
 use axum::Json;

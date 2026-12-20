@@ -1,6 +1,7 @@
 pub(crate) mod protection_counts;
 pub(crate) mod protections;
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -191,7 +192,7 @@ pub(crate) async fn get_account(
     });
     let (sessions, servers) = crate::db::accounts::footprint(db, &target.username).await?;
     Ok(Json(AdminUser {
-        user: UserRef::from_user(&target),
+        user: UserRef::from(&target),
         created_at: target.created_at,
         sign_in: target.password_kind.clone(),
         temporary,
@@ -373,7 +374,7 @@ pub(crate) async fn create_account(
     announce_account(&state, &created, joined).await;
     let servers = add_to_servers(&state, admin.staff(), &key, servers).await;
     Ok(Json(CreatedAccount {
-        user: UserRef::from_user(&created),
+        user: UserRef::from(&created),
         temp_password: crate::secret::Handed::new(temp_password),
         expires_at,
         servers,

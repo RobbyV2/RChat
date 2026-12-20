@@ -13,6 +13,7 @@ pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};

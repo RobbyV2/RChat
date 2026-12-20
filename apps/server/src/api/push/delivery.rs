@@ -6,6 +6,7 @@ use super::{
     subscriptions::{self, Attachment},
     vapid,
 };
+use crate::api::SettingsExt as _;
 use crate::{
     api::{self, ApiError, Message, access, blocks, pings},
     db::{self, Db},

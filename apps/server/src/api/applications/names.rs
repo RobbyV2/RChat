@@ -1,6 +1,7 @@
 //! Application names share the site's look-alike rules. Reserve every reading in
 //! the same transaction as the application so two simultaneous creates cannot race.
 use super::*;
+use crate::api::SettingsExt as _;
 use crate::api::names::{STAFF_NAME, hidden_char, name_keys};
 use crate::api::{ProfanityTarget, policy::Policy};
 

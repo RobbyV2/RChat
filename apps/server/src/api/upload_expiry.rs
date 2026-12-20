@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
@@ -515,6 +516,7 @@ fn audit_value(choice: UploadExpiry) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::{ExpiryMode, UploadExpiry};
+    use crate::api::SettingsExt as _;
 
     const fn custom(s: i64) -> UploadExpiry {
         UploadExpiry {

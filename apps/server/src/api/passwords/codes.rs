@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::SettingsExt as _;
 use crate::api::access::switches::On;
 use crate::api::admin::SiteAdmin;
 use crate::api::{ProfanityTarget, Settings, check_profanity};

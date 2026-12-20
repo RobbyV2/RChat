@@ -1,4 +1,5 @@
 mod cleanup;
+use crate::api::SettingsExt as _;
 pub(crate) use cleanup::sweep;
 pub(in crate::api) use cleanup::{EndedFollow, changed_channels, end_source};
 mod delivery;
@@ -44,22 +45,7 @@ use crate::db::Db;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
-/// The source carried by a message delivered from a followed channel.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct MessageFollow {
-    /// Subscription id, absent after removal.
-    pub follow_id: Option<i64>,
-    /// Original message id, absent after deletion or withdrawal.
-    pub source_id: Option<i64>,
-    /// Source server display name at delivery.
-    pub server: String,
-    /// Source channel name at delivery.
-    pub channel: String,
-    /// When the original was published, in Unix seconds.
-    pub published_at: i64,
-}
-
-pub use subscriptions::FollowCounts;
+pub use rchat_wire::MessageFollow;
 
 /// A message published for this channel's followers.
 #[derive(Deserialize, Serialize, ToSchema)]

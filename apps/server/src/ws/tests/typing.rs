@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::SettingsExt as _;
 use crate::ws::filter::wants;
 use crate::ws::typing::Typer;
 

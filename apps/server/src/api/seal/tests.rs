@@ -1,3 +1,4 @@
+use crate::api::PublicSettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;

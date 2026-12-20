@@ -1,6 +1,7 @@
 //! OIDC Discovery and RFC 8414 describe the same pinned provider. The instance
 //! signing keys stay separate from the keys that sign OpenID tokens.
 use super::client;
+use crate::api::SettingsExt as _;
 use crate::{
     api::{ApiError, ApiErrorBody},
     state::AppState,

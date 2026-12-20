@@ -1,5 +1,6 @@
 //! Encrypted spaces of DMs: the space and the group a DM's encrypted messages go to.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;

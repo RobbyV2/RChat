@@ -1,3 +1,5 @@
+use crate::api::PublicSettingsExt as _;
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -25,7 +27,7 @@ use crate::api::{
     STRICT_FILE_NAMES, ServerSummaryLite, UserRef, brand, check_profanity, decode_cursor,
     encode_cursor, ok, reports, upload_expiry,
 };
-use crate::db::{AvatarKind, Db, User, get_user, purge_messages, recount_members, user_row};
+use crate::db::{Db, User, get_user, purge_messages, recount_members, user_row};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -1896,10 +1898,10 @@ pub(crate) async fn list_users(
         let user = UserRef {
             username,
             display_name,
-            avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(2)?)?,
+            avatar_kind: crate::db::avatar_kind(&r.try_get::<String, _>(2)?)?,
             avatar_color: r.try_get(3)?,
             avatar_image: r.try_get("avatar_image")?,
-            reply_preference: crate::db::ReplyPreference::of_row(r)?,
+            reply_preference: crate::db::reply_preference(r)?,
         };
         users.push(protection_counts::listed(r, user, &rules, t)?);
     }

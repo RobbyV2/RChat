@@ -1,5 +1,6 @@
 mod jobs;
 
+use crate::api::SettingsExt as _;
 pub(crate) use jobs::Jobs;
 
 use std::future::Future;

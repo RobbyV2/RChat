@@ -8,9 +8,10 @@ use super::frank_tests::{say, send};
 use super::request_tests::switch;
 use super::send_tests::{FRANK, envelope, pair, post};
 use super::tests::refused;
+use crate::api::Authed;
 use crate::api::messages::{ForwardPlain, PlainTarget, forward_plain};
 use crate::api::test_util::{done, mem_user};
-use crate::api::{Authed, MediaKind};
+use crate::db::MediaKind;
 use crate::state::AppState;
 
 async fn upload(state: &AppState, id: &str, who: &str, sealed: bool) {

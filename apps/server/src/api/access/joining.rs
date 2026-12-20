@@ -2,6 +2,7 @@
 //! stored value is `members.gate`; `Joined` is how it applies now, and everything that asks
 //! what a member may do or see takes one.
 
+use crate::api::SettingsExt as _;
 use rchat_automation::onboarding::{Gate, Onboarding, PendingView, effective_gate};
 use rchat_perms::{Mask, masks};
 use sqlx::Row;

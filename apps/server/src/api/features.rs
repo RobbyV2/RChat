@@ -1,6 +1,4 @@
 use rchat_settings::features::{self as fs, FeatureSwitch};
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
 /// The site-wide feature switches, each with its item in the registry: a `Settings` field of
 /// the same name and a control (`controls::Control`) with its env name.
@@ -107,40 +105,7 @@ impl Feature {
     }
 }
 
-/// Who may create an account with a password: anyone (`open`), nobody because accounts come
-/// from single sign-on (`sso`), or nobody (`closed`).
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, clap::ValueEnum,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum Registration {
-    #[default]
-    Open,
-    Sso,
-    Closed,
-}
-
-impl Registration {
-    pub const KEY: &str = "registration";
-    pub const ENV: &str = "AUTH_REGISTRATION";
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Registration::Open => "open",
-            Registration::Sso => "sso",
-            Registration::Closed => "closed",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Registration> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "open" => Some(Registration::Open),
-            "sso" => Some(Registration::Sso),
-            "closed" => Some(Registration::Closed),
-            _ => None,
-        }
-    }
-}
+pub use rchat_wire::Registration;
 
 #[cfg(test)]
 mod tests {

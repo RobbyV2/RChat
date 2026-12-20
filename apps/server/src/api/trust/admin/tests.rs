@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use serde_json::json;
 
 use crate::api::test_util::{done, temp_state};

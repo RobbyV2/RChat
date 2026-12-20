@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -164,7 +165,7 @@ pub async fn current_refs(db: &Db, ids: &[i64]) -> HashMap<String, UserRef> {
                 let kind = r
                     .try_get::<String, _>(2)
                     .ok()
-                    .and_then(|k| AvatarKind::parse(&k).ok())
+                    .and_then(|k| crate::db::avatar_kind(&k).ok())
                     .unwrap_or(AvatarKind::Identicon);
                 let color: Option<String> = r.try_get(3).ok().flatten();
                 let avatar = stored_avatar(kind, color.as_deref());
@@ -178,15 +179,7 @@ pub async fn current_refs(db: &Db, ids: &[i64]) -> HashMap<String, UserRef> {
     out
 }
 
-/// The webhook part of a message.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct MessageWebhook {
-    /// Id of the webhook that posted it (it may have been deleted since).
-    pub id: i64,
-    /// Rich embeds it posted, in order.
-    #[serde(default)]
-    pub embeds: Vec<RichEmbed>,
-}
+pub use rchat_wire::MessageWebhook;
 
 /// What `insert_message` stores for a webhook message.
 pub struct HookPost {
@@ -336,7 +329,7 @@ fn hook_row(r: &sqlx::any::AnyRow) -> sqlx::Result<Hook> {
         server: r.try_get(1)?,
         channel_id: r.try_get(2)?,
         name: r.try_get(3)?,
-        avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(4)?)?,
+        avatar_kind: crate::db::avatar_kind(&r.try_get::<String, _>(4)?)?,
         avatar_color: r.try_get(5)?,
         creator: r.try_get(6)?,
         creator_mentions: r.try_get::<i64, _>(7)? != 0,

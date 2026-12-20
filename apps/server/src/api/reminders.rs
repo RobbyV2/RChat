@@ -3,6 +3,7 @@
 //! to the message, while the account can still read it. Encrypted messages are reminded on the
 //! account's own devices.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};

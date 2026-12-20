@@ -1,5 +1,6 @@
 //! Server commands for the palette: the commands of a server a member may run, and a run of one.
 
+use crate::api::SettingsExt as _;
 use std::collections::BTreeMap;
 
 use axum::Json;

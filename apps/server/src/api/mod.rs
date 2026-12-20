@@ -139,9 +139,7 @@ use crate::api::features::{Feature, Registration};
 use crate::api::policy::{Builtin, DmCreation, PowWho, ServerCreation, ServerJoining, TempChange};
 pub use crate::api::separators::{CategoryStyle, SeparatorStyle};
 use crate::config::Roles;
-use crate::db::{
-    AvatarKind, ChannelKind, Db, MediaKind, ReplyPreference, User, get_user, pool_key,
-};
+use crate::db::{AvatarKind, Db, User, get_user, pool_key};
 use crate::limits::http;
 use crate::server::client_ip::ClientIp;
 use crate::state::AppState;
@@ -168,38 +166,15 @@ pub(crate) fn allowed<T>(res: Result<T, ApiError>) -> Result<Option<T>, ApiError
     }
 }
 
-/// A user as shown next to messages and in lists. A deleted account still appears, as its
-/// username on a grey color avatar.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct UserRef {
-    /// Lowercase username, the user's unique key.
-    #[schema(example = "alice")]
-    pub username: String,
-    /// The name shown for the user: the username as registered until they change it.
-    #[schema(example = "Alice")]
-    pub display_name: String,
-    /// How the avatar is drawn.
-    pub avatar_kind: AvatarKind,
-    /// Avatar color as lowercase `#rrggbb` when `avatar_kind` is `color`. For identicons it is
-    /// the chosen background color, or `null` for the default background.
-    #[schema(example = "#4caf50")]
-    pub avatar_color: Option<String>,
-    /// The id of the user's uploaded profile picture, served at
-    /// `GET /api/v1/avatars/{id}/{size}`; `null` without one. The avatar of `avatar_kind` is
-    /// what shows until the picture has loaded, and when it is not shown.
-    #[serde(default)]
-    #[schema(example = "0123456789abcdef0123456789abcdef")]
-    pub avatar_image: Option<String>,
-    /// How the user asks to be answered: `mention` to be pinged by replies to their messages,
-    /// `no_mention` to be answered without a ping. Absent without a preference. A reply still
-    /// pings or not as its sender chose (`mention_reply`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = ReplyPreference, required = false)]
-    pub reply_preference: Option<ReplyPreference>,
-}
+pub use rchat_wire::{
+    CallLog, Channel, ChannelLayout, Embed, FilePlaceholder, ForwardRef, JoinPause, JoinedVia,
+    LayoutCategory, MediaRef, Member, Message, PreviewKind, PreviewVideo, ProfanitySwitch,
+    ProfanityTargets, PublicSettings, ReplyRef, Role, Separator, ServerSummaryLite, Settings,
+    UserRef,
+};
 
-impl UserRef {
-    pub fn from_user(user: &User) -> UserRef {
+impl From<&User> for UserRef {
+    fn from(user: &User) -> UserRef {
         UserRef {
             username: user.username.clone(),
             display_name: user.display_name.clone(),
@@ -234,7 +209,7 @@ pub fn missing_user(username: &str) -> UserRef {
 
 pub async fn user_ref(db: &Db, username: &str) -> UserRef {
     match get_user(db, username).await {
-        Ok(Some(user)) => UserRef::from_user(&user),
+        Ok(Some(user)) => UserRef::from(&user),
         _ => missing_user(username),
     }
 }
@@ -250,10 +225,10 @@ fn row_user_ref(r: &sqlx::any::AnyRow) -> sqlx::Result<UserRef> {
     Ok(UserRef {
         username: r.try_get(0)?,
         display_name: r.try_get(1)?,
-        avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(2)?)?,
+        avatar_kind: crate::db::avatar_kind(&r.try_get::<String, _>(2)?)?,
         avatar_color: r.try_get(3)?,
         avatar_image: r.try_get(4)?,
-        reply_preference: ReplyPreference::of_row(r)?,
+        reply_preference: crate::db::reply_preference(r)?,
     })
 }
 
@@ -457,198 +432,16 @@ pub struct ServerSummary {
     pub shows_everyone: bool,
 }
 
-/// Public facts about a server, without membership details.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct ServerSummaryLite {
-    /// Lowercase server name, the server's unique key used in URLs.
-    #[schema(example = "rustaceans")]
-    pub name: String,
-    /// The name in its original casing.
-    #[schema(example = "Rustaceans")]
-    pub display_name: String,
-    /// Username of the creator; `null` for the built-in `rchat` server, for a server a site
-    /// admin made for someone, and once the creator's account is deleted.
-    pub creator: Option<String>,
-    /// Whether joining (or viewing as a non-member) needs the server password.
-    pub has_password: bool,
-    /// Background of the server-name header above the channel list as `#rrggbb`; `null`
-    /// uses the theme color.
-    #[serde(default)]
-    pub banner_color: Option<String>,
-    /// Color of the server name in that header as `#rrggbb`; `null` uses the theme color.
-    #[serde(default)]
-    pub name_color: Option<String>,
-    /// "Anyone can read this server": `true` lets people who aren't members read it by its
-    /// name, `false` never does, `null` follows the instance (readable while the server has no
-    /// password and `server_joining` is `everyone`). Nobody reads it while the instance's
-    /// `public_reading` is off.
-    #[serde(default)]
-    pub public_read: Option<bool>,
-    /// "Guests can use voice": `false` keeps people without an account out of the server's
-    /// voice channels. Accounts are not affected.
-    #[serde(default)]
-    pub guest_voice: bool,
-    /// Server opt-in for guest text messages.
-    #[serde(default)]
-    pub guest_chat: bool,
-    /// "Members can be seen by people outside this server": `true` (the default) lets people
-    /// who can open the server without being a member see its member list and its members'
-    /// profiles and find them by name through it; `false` shows them only to members (and the
-    /// member list to instance staff), and people outside the server get none of its `join`
-    /// and `leave` messages. A member whose own choice is `everyone` still shows their profile
-    /// and is found by name, but not as a member of this server.
-    #[serde(default = "yes")]
-    pub members_visible: bool,
-    /// "Allow members to view the member list" off: only members with Manage server, Manage
-    /// roles or Kick and ban (and instance staff) see who is in the server, their presence and
-    /// mention suggestions. While `false`, View members (34359738368) decides, per channel.
-    #[serde(default)]
-    pub hide_members: bool,
-    /// How people join: `name` (anyone who knows its name), `invite` (with an invite link, or
-    /// a password the managers made), `password` (its name and its password) or `closed`
-    /// (nobody new). `has_password` is `true` for every mode but `name`.
-    #[serde(default)]
-    pub join_mode: join_modes::JoinMode,
-    /// Whether server search lists it for people who aren't members, while anyone can read it
-    /// by its name. Only servers people join by name (`name` and `password`) are ever listed.
-    #[serde(default = "yes")]
-    pub listed: bool,
-    /// What members may set in their server profile: `all`, `no_names` or `off`.
-    #[serde(default)]
-    pub profiles_mode: profiles::ProfilesMode,
-    /// What the server is about: plain text, at most 300 characters; `null` without one.
-    #[serde(default)]
-    pub description: Option<String>,
-    /// How its icon is drawn: `letter` (the first letter of its name, the default) or
-    /// `identicon` (a pattern made from its key), on its `banner_color` when it has one.
-    #[serde(default)]
-    pub icon_kind: server_about::IconKind,
-    /// The id of the server's uploaded picture, served at `GET /api/v1/avatars/{id}/{size}`;
-    /// `null` without one. The icon of `icon_kind` shows until it has loaded and where pictures
-    /// are not shown. Set with `PUT /api/v1/servers/{name}/icon`.
-    #[serde(default)]
-    pub icon_image: Option<String>,
-    /// The server's explicit feature choices: features its managers turned on or off here
-    /// (`PATCH /api/v1/servers/{name}/features`), with `server_profiles` and the guest opt-ins
-    /// read from their own settings. A feature not listed follows its default. Older servers
-    /// send none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub features: Vec<access::switches::FeatureChoice>,
-    /// Whether new messages of the server are stored encrypted with a key this site keeps
-    /// (this is not end-to-end encryption), and whether the site requires it. Set with
-    /// `PATCH /api/v1/servers/{name}`. Older servers send nothing, which reads as off.
-    pub seal: seal::SealView,
-    /// Invites are paused: nobody new joins by themselves, by any way in, until `until`.
-    /// Absent while they aren't.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = JoinPause, required = false)]
-    pub joins_paused: Option<JoinPause>,
-    /// Moderators need two-factor authentication in this hosted server.
-    #[serde(default)]
-    pub mod_totp: bool,
+pub(crate) fn join_pause(at: Option<i64>, until: Option<i64>, t: i64) -> Option<JoinPause> {
+    rchat_place::invites::paused(at, until, t).then_some(JoinPause { until })
 }
 
-/// A pause of a server's invites.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct JoinPause {
-    /// When it ends, Unix seconds; `null` until a manager resumes invites.
-    #[schema(required)]
-    pub until: Option<i64>,
-}
-
-impl JoinPause {
-    fn active(at: Option<i64>, until: Option<i64>, t: i64) -> Option<Self> {
-        rchat_place::invites::paused(at, until, t).then_some(Self { until })
-    }
-
-    fn refusal(&self) -> ApiError {
-        ApiError::locked_by(
-            "This server isn't accepting new members right now",
-            "paused",
-            self.until,
-        )
-    }
-}
-
-/// A channel in a server.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct Channel {
-    /// Channel id, unique across the instance.
-    pub id: i64,
-    /// Channel name, unique within the server, at most 100 characters.
-    #[schema(example = "general")]
-    pub name: String,
-    /// Text or voice.
-    pub kind: ChannelKind,
-    /// Minimum seconds between two messages from the same member, 0 (off) to 21600; members
-    /// with Bypass slow mode in the channel (Manage channels passes it) are exempt.
-    pub slowmode_seconds: i64,
-    /// Seconds until new messages in this channel disappear. The shortest active
-    /// channel or sender role timer wins. Omitted when off.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = i64, required = false)]
-    pub disappear_seconds: Option<i64>,
-    /// People allowed in this voice channel. Zero leaves the site room limit in effect.
-    #[serde(default)]
-    pub user_limit: i64,
-    /// Whether members, guests and chat widgets may post new messages in this channel.
-    #[serde(default = "yes")]
-    pub member_posts: bool,
-    /// Whether people can publish this text channel's messages to its followers.
-    #[serde(default)]
-    pub announcement: bool,
-    /// Whether new top-level member and webhook posts publish automatically.
-    #[serde(default)]
-    pub auto_publish: bool,
-    /// Local maximum of followed channels. An omitted maximum inherits the site limit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = i64, minimum = 0)]
-    pub follows_max: Option<i64>,
-    /// Subscription counts visible to managers of the destination channel.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = follows::FollowCounts, required = false)]
-    pub follows: Option<follows::FollowCounts>,
-    /// Current subscriptions of this announcement channel, visible to its channel managers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = i64, required = false)]
-    pub followers: Option<i64>,
-    /// Only the roles and members a rule allows View channels, and people who manage channels,
-    /// can see it.
-    #[serde(default)]
-    pub restrict_view: bool,
-    /// Only the roles and members a rule allows to send, and people who manage channels, can
-    /// send in it.
-    #[serde(default)]
-    pub restrict_send: bool,
-    /// Shared sensitive-content label. Defaults to false.
-    #[serde(default)]
-    pub sensitive: bool,
-    /// New messages in this channel may contain text only.
-    #[serde(default)]
-    pub text_only: bool,
-    /// Features this channel explicitly turned on or off. Missing choices follow server and site settings.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub features: Vec<crate::api::access::switches::FeatureChoice>,
-    /// The permission bits the caller holds in this channel (the bits of `ChannelPerm.allow`).
-    /// Only in `ServerDetail.channels`; events leave it out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub my_perms: Option<i64>,
-    /// Channel topic: plain text, links are shown as links. At most 1024 characters, no
-    /// control characters other than newlines; `null` when the channel has none.
-    #[serde(default)]
-    pub topic: Option<String>,
-    /// Id of the category the channel is listed under; `null` lists it above all categories.
-    #[serde(default)]
-    pub category_id: Option<i64>,
-    /// Sort key within its category (or among channels without one): ascending, then by `id`.
-    /// Counted over the channels the caller can see, so it has no gaps.
-    #[serde(default)]
-    pub position: i64,
-    /// The channel's permission rules copy its category's: changes to the category's rules
-    /// reach it too (see `PUT /api/v1/categories/{id}/perms`). Editing one of its own rules, or
-    /// moving it to another category, ends that.
-    #[serde(default)]
-    pub perm_sync: bool,
+fn pause_refusal(pause: &JoinPause) -> ApiError {
+    ApiError::locked_by(
+        "This server isn't accepting new members right now",
+        "paused",
+        pause.until,
+    )
 }
 
 /// A channel category: a named, collapsible group of text and voice channels.
@@ -665,114 +458,6 @@ pub struct Category {
     /// How its header is drawn.
     #[serde(default)]
     pub style: CategoryStyle,
-}
-
-/// A category in a channel layout, with its channels.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct LayoutCategory {
-    /// Category id.
-    pub id: i64,
-    /// Category name.
-    pub name: String,
-    /// How its header is drawn.
-    #[serde(default)]
-    pub style: CategoryStyle,
-    /// Ids of the category's channels, top first.
-    pub channels: Vec<i64>,
-}
-
-/// A decorative separator in a channel list: a line with an optional label between channels.
-/// It is not a channel: it has no messages, voice or permissions of its own.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct Separator {
-    /// Separator id, unique across the instance.
-    pub id: i64,
-    /// Text on the line, exactly as written: at most 100 characters, empty for a bare line.
-    #[schema(example = "updates")]
-    pub label: String,
-    /// How the line is drawn.
-    #[serde(default)]
-    #[schema(required = true)]
-    pub style: SeparatorStyle,
-    /// Id of the category it is listed in; `null` lists it among the channels without one.
-    #[serde(default)]
-    pub category_id: Option<i64>,
-    /// How many channels of its list are above it, counting the channels the caller can see.
-    /// Separators with the same `after` keep the order they have in their list.
-    #[serde(default)]
-    #[schema(required = true)]
-    pub after: i64,
-}
-
-/// The order of a server's channel list: channels without a category first, then each
-/// category with its channels.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct ChannelLayout {
-    /// Layout version. For people who manage channels, every change through the layout,
-    /// category or separator endpoints, and creating or deleting a channel, raises it; send it
-    /// back when reordering. Everyone else gets a value that changes only when the part of the
-    /// layout they can see changes.
-    pub version: i64,
-    /// Ids of channels without a category, top first.
-    pub uncategorized: Vec<i64>,
-    /// Categories, top first.
-    pub categories: Vec<LayoutCategory>,
-    /// Separators in list order: those without a category first, then those of each category
-    /// in category order. Separators of categories left out are left out too.
-    #[serde(default)]
-    pub separators: Vec<Separator>,
-}
-
-/// A server role.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct Role {
-    /// This role grants permissions only to members with two-factor authentication.
-    #[serde(default)]
-    pub requires_totp: bool,
-    /// Role id, unique across the instance.
-    pub id: i64,
-    /// Role name, at most 100 characters.
-    #[schema(example = "Moderator")]
-    pub name: String,
-    /// Name color as `#rrggbb`.
-    #[schema(example = "#e91e63")]
-    pub color: String,
-    /// Permission bits of the role: 1 Manage channels, 2 Manage messages (delete messages of
-    /// others and close their polls), 4 Kick, 8 Delete server, 16 Manage admins,
-    /// 32 Mention everyone and roles (`@everyone`, `@here` and every role), 64 View audit log,
-    /// 128 Timeout members, 256 Manage webhooks, 512 Manage reports (see and act on reports in the
-    /// server), 1024 Move members (can join a full voice channel), 4096 Manage server settings,
-    /// 8192 Manage invites, 16384 Manage roles, 32768 Assign roles, 65536 Reset server profiles
-    /// (clear and lock the server profile of another member), 536870912 Pin messages,
-    /// 1073741824 Bypass slow mode, 8589934592 Ban members.
-    /// A role can also hold the bits everyone can hold (see
-    /// `PATCH /api/v1/servers/{name}/everyone`).
-    #[schema(example = 6)]
-    pub perms: i64,
-    /// Anyone who can send in a channel may mention the role with `@name`. Otherwise only members
-    /// with the Mention everyone permission can.
-    pub mentionable: bool,
-    /// Place in the server's role order: a higher position ranks higher, and between two roles
-    /// at one position the one with the lower id. A member ranks by the highest role they hold.
-    pub position: i64,
-    /// Place in the order roles show in (the display order): a role shows at its display
-    /// position, or at its `position` when this is `null`, and roles at one place show in role
-    /// order. A member's name takes the color of the first role they hold in display order that
-    /// has `color_names`, and the icon of the first one with an icon.
-    pub display_position: Option<i64>,
-    /// Members whose first role in display order with `hoist` is this one show in a group of
-    /// their own in the member list. Only the first 10 such roles in display order form groups.
-    pub hoist: bool,
-    /// One emoji shown after the names of its members (for example U+1F6E1 U+FE0F, shield), or
-    /// `null`.
-    pub icon: Option<String>,
-    /// The role colors the names of its members.
-    pub color_names: bool,
-    /// Seconds until new messages by members of this role disappear. The shortest active
-    /// channel or sender role timer wins. Omitted when off.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = i64, required = false)]
-    pub disappear_seconds: Option<i64>,
 }
 
 /// Roles the caller can't edit, delete or assign because of who holds them or of the channel
@@ -838,58 +523,6 @@ pub struct ChannelPerm {
     /// How a `u:` rule combines with the member's roles. A `u:` rule stored with the three
     /// flags alone is `merge`.
     pub mode: PermMode,
-}
-
-/// A server member: the user's `UserRef` fields plus their standing in the server.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct Member {
-    /// The user, flattened into this object.
-    #[serde(flatten)]
-    pub user: UserRef,
-    /// Whether the member is a server admin.
-    pub is_admin: bool,
-    /// Whether the member created the server.
-    pub is_creator: bool,
-    /// Whether the member is online right now: signed in with at least one open connection,
-    /// whatever server or page they have open. Members who chose to appear offline are always
-    /// `false`.
-    pub online: bool,
-    /// Admin permission bits (see `Role.perms`). For an admin, 0 means every permission and
-    /// any other value is the granted subset; always 0 for non-admins, whose permissions come
-    /// from their roles.
-    pub perms: i64,
-    /// Ids of the server roles assigned to the member.
-    pub role_ids: Vec<i64>,
-    /// The extra password the member joined with. Only in `GET /api/v1/servers/{name}/members`
-    /// and `GET /api/v1/servers/{name}/members/search` for callers with the Manage invites
-    /// permission, and only for members who joined with an extra password that is still
-    /// listed; absent otherwise. It disappears once the password
-    /// row is purged, 30 days after the password was revoked, expired or used up.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub joined_via: Option<JoinedVia>,
-    /// Who made the invite link the member joined with (their username). Only for callers with
-    /// the Manage invites permission, in the same lists as `joined_via`; it stays after the
-    /// link is purged.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub invited_by: Option<String>,
-    /// The member's running timeout. Only in `GET /api/v1/servers/{name}/members` and `GET
-    /// /api/v1/servers/{name}/members/search` for callers with the Timeout members permission;
-    /// absent otherwise and when none is running.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout: Option<timeouts::MemberTimeout>,
-    /// The name and avatar the member set for this server; absent when they use the account's,
-    /// and while server profiles are off.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<profiles::MemberLook>,
-}
-
-/// The extra server password a member joined with.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct JoinedVia {
-    /// Id of the password.
-    pub id: i64,
-    /// Its label; `null` when it has none.
-    pub label: Option<String>,
 }
 
 /// A server with its channels and roles.
@@ -1057,469 +690,40 @@ pub struct DmSummary {
     pub seal: seal::SealView,
 }
 
-/// A file attached to a message, stored on the server or shared peer to peer.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct MediaRef {
-    /// 32 hex characters. For `server` media, download it from `/api/v1/media/{id}`; for `p2p`
-    /// it is the id the hoster's browser shares the file under.
-    #[schema(example = "9f86d081884c7d659a2feaa0c55ad015")]
-    pub id: String,
-    /// Original file name.
-    #[schema(example = "photo.png")]
-    pub filename: String,
-    /// Where the bytes live.
-    pub kind: MediaKind,
-    /// Username of the user sharing a `p2p` file; `null` for `server` media.
-    pub hoster: Option<String>,
-    /// Unix seconds when the file goes away (`null`: kept until removed). For `server` media
-    /// this follows the server's upload expiry (24 hours after upload by default; DMs always
-    /// use the default). For `p2p` media it is the sender's chosen expiry. Both are
-    /// capped by the carrying message's own deadline.
-    pub expires_at: Option<i64>,
-    /// Size in bytes; `null` when a `server` file is no longer stored.
-    pub size: Option<i64>,
-    /// MIME type, known for `p2p` media; `null` for `server` media. Declared by the sender and
-    /// not verified: clients decide how to show a file from its bytes.
-    pub mime: Option<String>,
-    /// SHA-256 of a `p2p` file (64 lowercase hex characters), computed by the sender when
-    /// attaching it, so recipients can check what the hoster serves. `null` for `server` media
-    /// and for files sent by clients that predate it (unverified).
-    #[serde(default)]
-    pub sha256: Option<String>,
-    /// The attachment is gone: it expired, or its author or a moderator removed it.
-    pub removed: bool,
-    /// The attachment was removed on purpose rather than expiring.
-    pub removed_by_author: bool,
-    /// Clients blur the attachment until it is clicked.
-    pub spoiler: bool,
-    /// A description of the image for people who can't see it, at most 1000 characters.
-    /// Absent without one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alt: Option<String>,
-    /// What shows while an image loads: its size and ThumbHash. Left out for other files,
-    /// files of older uploads and P2P files (whose message carries its own).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placeholder: Option<FilePlaceholder>,
-}
-
-/// The size and the ThumbHash of an image, for the placeholder shown while it loads.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct FilePlaceholder {
-    /// Pixels across.
-    pub width: u32,
-    /// Pixels down.
-    pub height: u32,
-    /// The ThumbHash, base64url without padding, at most 64 characters.
-    pub thumbhash: String,
-}
-
-impl MediaRef {
-    pub fn server(
-        id: String,
-        filename: String,
-        size: i64,
-        spoiler: bool,
-        expires_at: Option<i64>,
-    ) -> MediaRef {
-        MediaRef {
-            id,
-            filename,
-            kind: MediaKind::Server,
-            hoster: None,
-            expires_at,
-            size: Some(size),
-            mime: None,
-            sha256: None,
-            removed: false,
-            removed_by_author: false,
-            spoiler,
-            alt: None,
-            placeholder: None,
-        }
-    }
-}
-
-/// A link preview built from a page's OpenGraph, Twitter card or `<title>` metadata. Up to 3
-/// per message, fetched after the message is sent when link previews are on.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct Embed {
-    /// Position of the link among the message's previewed links, from 0.
-    pub ord: i64,
-    /// The linked URL.
-    #[schema(example = "https://example.com/post")]
-    pub url: String,
-    /// Site name, at most 200 characters, or `null` if the page has none.
-    pub site_name: Option<String>,
-    /// Page title, at most 300 characters, or `null`.
-    pub title: Option<String>,
-    /// Page description, at most 600 characters, or `null`.
-    pub description: Option<String>,
-    /// Path on this instance that serves the preview image
-    /// (`/api/messages/{id}/embeds/{ord}/image?v=...`), or `null` when there is none or it was
-    /// removed. The instance fetches the image itself; the page's image host is never named.
-    pub image_url: Option<String>,
-    /// Dimensions and ThumbHash of the cached preview image, when one is available.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placeholder: Option<FilePlaceholder>,
-    /// The preview image was removed; the text part stays.
-    pub banner_removed: bool,
-    /// The page's accent color as `#rrggbb` (lowercase), from its `theme-color` meta tag (the
-    /// first one without a `media` condition, else the first with one) or its
-    /// `msapplication-TileColor`; `null` when it has none. Clients pick a color of their own
-    /// for a known site, and keep the bar readable on their theme.
-    #[serde(default)]
-    #[schema(example = "#ff0000")]
-    pub color: Option<String>,
-    /// Set when the link leads straight to a picture: `image`, or `gif` for a GIF. Its file is
-    /// `image_url` through the preview proxy, and clients show it in place of a card (a message
-    /// that is only the link shows only the picture). `null` for a page.
-    #[serde(default)]
-    pub media_kind: Option<PreviewKind>,
-    /// A proxied video to play inline. Older readers can still show the original link.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub video: Option<PreviewVideo>,
-}
-
-/// A preview video fetched by the instance, behind the message's normal read permission.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct PreviewVideo {
-    /// The message's local preview-media path.
-    pub url: String,
-    /// A muted loop from a GIF provider. Other videos have ordinary playback controls.
-    pub looping: bool,
-}
-
-impl PreviewVideo {
-    pub(super) fn looping(stored: Option<&str>) -> Option<bool> {
-        match stored? {
-            "video" => Some(false),
-            "gif_video" => Some(true),
-            _ => None,
-        }
-    }
-
-    pub(super) fn take(stored: Option<&str>, source: &mut Option<String>) -> Option<Self> {
-        let looping = Self::looping(stored)?;
-        Some(Self {
-            url: source.take()?,
-            looping,
-        })
-    }
-}
-
-/// What a link preview shows when its link leads straight to a picture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum PreviewKind {
-    Image,
-    Gif,
-}
-
-impl PreviewKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PreviewKind::Image => "image",
-            PreviewKind::Gif => "gif",
-        }
-    }
-
-    pub fn parse(stored: Option<&str>) -> Option<PreviewKind> {
-        match stored? {
-            "image" => Some(PreviewKind::Image),
-            "gif" => Some(PreviewKind::Gif),
-            _ => None,
-        }
-    }
-}
-
-/// What happened to a direct-message call.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct CallLog {
-    /// Username of the caller.
-    pub from: String,
-    /// Unix seconds when the call was answered; `null` if it was not (yet).
-    pub answered_at: Option<i64>,
-    /// Unix seconds when the call ended; `null` while it is still ringing or in progress.
-    pub ended_at: Option<i64>,
-    /// `completed`, `declined` or `missed` once ended; `null` before that.
-    #[schema(example = "completed")]
-    pub outcome: Option<String>,
-    /// `true` for a direct (P2P) call, `false` through the server; `null` for calls logged
-    /// before this was recorded.
-    #[serde(default)]
-    pub p2p: Option<bool>,
-    /// `true` when the call started with video; `null` for calls logged before this was
-    /// recorded.
-    #[serde(default)]
-    pub video: Option<bool>,
-}
-
-/// The message a reply quotes, as shown above the reply.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct ReplyRef {
-    /// Id of the quoted message.
-    pub id: i64,
-    /// Who wrote it; `null` when `deleted`.
-    pub author: Option<UserRef>,
-    /// First line of its text as plain text (formatting removed), at most 200 characters; empty
-    /// when it has only an attachment or is `deleted`. Spoilers are wrapped in `||` (always
-    /// closed, also when cut off), and a literal pipe or backslash has a backslash before it, so
-    /// `||` only ever marks a spoiler.
-    #[schema(example = "See you at 8")]
-    pub content: String,
-    /// It has an attachment.
-    pub has_media: bool,
-    /// The quoted message was deleted or cannot be shown to you (sent before you joined and you
-    /// cannot read the channel's history). Only `id` and `mention` are set then.
-    pub deleted: bool,
-    /// The reply pinged the quoted message's author (`mention_reply`).
-    pub mention: bool,
-    /// Only `id` and `mention` are set: WebSocket events never carry the quoted message.
-    /// Clients fill it from a loaded copy of the original or by reading the reply through the
-    /// message list (`around` = the reply's id).
-    #[serde(default)]
-    pub partial: bool,
-    /// The quoted message is itself a forward (shown with a small "Forwarded" marker).
-    #[serde(default)]
-    pub forwarded: bool,
-    /// For a quoted forward, its original as `Message.forward` describes it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub forward: Option<ForwardRef>,
-}
-
-/// A message in a channel, a direct-message conversation or a thread.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct Message {
-    /// Message id, unique across the instance and increasing over time.
-    pub id: i64,
-    /// The channel it was sent in; `null` for direct messages.
-    pub channel_id: Option<i64>,
-    /// The direct-message conversation it was sent in; `null` for channel messages.
-    pub dm_id: Option<i64>,
-    /// For a thread reply, the id of the message the thread hangs off; `null` otherwise.
-    pub thread_root_id: Option<i64>,
-    /// Who sent it.
-    pub author: UserRef,
-    /// Text, at most `limits.message_chars` characters (by default 4000,
-    /// `MESSAGE_MAX_CHARS`); may be empty when there is an attachment, and is empty
-    /// for call logs.
-    pub content: String,
-    /// Unix seconds when it was sent.
-    pub created_at: i64,
-    /// Number of thread replies to this message.
-    pub reply_count: i64,
-    /// The attachment, or `null`.
-    pub media: Option<MediaRef>,
-    /// Link previews; empty until they are fetched, then delivered by the `embeds_resolved`
-    /// WebSocket event and included in later reads.
-    pub embeds: Vec<Embed>,
-    /// Suppress generated link cards for this message.
-    #[serde(default)]
-    pub no_previews: bool,
-    /// The author or a moderator hid the generated link previews. The author can show them again.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub embeds_hidden: bool,
-    /// `user` for a normal message, `poll` for a poll (`poll`; `content` is the question),
-    /// `call` for a direct-message call log, `pin` when someone pinned a message
-    /// (`pin_message_id`; empty `content`), or `join` / `leave` when the author joined or left
-    /// the server (empty `content`; leaving includes kicks and bans).
-    #[schema(example = "user")]
-    pub kind: String,
-    /// Call details when `kind` is `call`; `null` otherwise.
-    pub call: Option<CallLog>,
-    /// Emoji reactions in the order they were first added, with `me` for the caller. Filled in
-    /// message lists; empty in WebSocket events (clients apply `reaction_added` and
-    /// `reaction_removed`).
-    #[serde(default)]
-    pub reactions: Vec<reactions::Reaction>,
-    /// For an inline reply, the message it quotes; `null` otherwise and in search results.
-    #[serde(default)]
-    pub reply_to: Option<ReplyRef>,
-    /// Unix seconds of the last edit; `null` if the message was never edited.
-    #[serde(default)]
-    pub edited_at: Option<i64>,
-    /// For a forwarded message, where its content came from; `null` otherwise. The content,
-    /// attachment and link previews above are a copy made when it was forwarded.
-    #[serde(default)]
-    pub forward: Option<ForwardRef>,
-    /// When this message was published to the channel's followers, in Unix seconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = i64, required = false)]
-    pub published_at: Option<i64>,
-    /// The announcement could not be published automatically due to the delivery limits.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub publish_missed: bool,
-    /// The source of a message delivered from a followed channel.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = follows::MessageFollow, required = false)]
-    pub follow: Option<follows::MessageFollow>,
-    /// Unix seconds when the message was pinned; `null` if it is not pinned.
-    #[serde(default)]
-    pub pinned_at: Option<i64>,
-    /// For a `pin` message (someone pinned a message), the id of the pinned message; `null`
-    /// once that message is deleted, when it was sent before you could read the channel's
-    /// history, and for other kinds.
-    #[serde(default)]
-    pub pin_message_id: Option<i64>,
-    /// `@everyone`, `@here` and role mentions that pinged when the message was sent (the author
-    /// had the Mention everyone permission, or the role allows anyone to mention it). Only
-    /// top-level channel messages have them; edits never change them. Empty otherwise.
-    #[serde(default)]
-    pub group_mentions: Vec<pings::GroupMention>,
-    /// For a `poll` message, the poll as you see it (counts only when you may see them; your
-    /// own vote only in message lists and `GET /api/v1/polls/{id}`). For a forwarded poll, a frozen
-    /// `snapshot` that takes no votes. `null` otherwise.
-    #[serde(default)]
-    pub poll: Option<polls::Poll>,
-    /// For a message posted through an incoming webhook, the webhook and its rich embeds;
-    /// `null` otherwise. `author` then carries the name and avatar the webhook posted with (its
-    /// `username` is `@webhook:<id>`, which no account can have). Clients show a WEBHOOK badge.
-    #[serde(default)]
-    pub webhook: Option<webhooks::MessageWebhook>,
-    /// Rich embeds (cards, see `RichEmbed`) the author attached, in order; empty when there are
-    /// none. A webhook message carries the same in `webhook.embeds`.
-    #[serde(default)]
-    pub rich_embeds: Vec<rich_embeds::RichEmbed>,
-    /// The stored message can't be opened: its encryption key is missing or the stored record
-    /// is damaged. `content` is empty then. Left out otherwise.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unreadable: bool,
-    /// For an end-to-end encrypted message, what apps that open it need. `content` then holds
-    /// a line for apps that can't, and `media` is `null`: the encrypted file is `e2ee.media`.
-    /// Left out for other messages.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = crate::e2ee::content::MessageE2ee, required = false)]
-    pub e2ee: Option<crate::e2ee::content::MessageE2ee>,
-    /// The encrypted edits, reactions and votes of an encrypted message: the newest edit and
-    /// up to 200 others, oldest first. Left out when there are none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schema(required = false)]
-    pub annotations: Vec<crate::e2ee::content::Annotation>,
-    /// There are more `annotations` than listed. Left out otherwise.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[schema(required = false)]
-    pub annotations_more: bool,
-    /// Unix seconds when the post stops being readable. The shortest channel or
-    /// sender role timer at acceptance wins. Replies end no later than the thread
-    /// root. Edits never extend a deadline. Omitted for messages without a deadline.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(required = false)]
-    pub expires_at: Option<i64>,
-    /// The buttons and menus of an automation's message, row by row, each as the automation
-    /// defines it (`type` `button` or `select`, with its `cid`); left out when it has none. A
-    /// press is `POST /api/v1/messages/{id}/components/{cid}`; `link` and `jump` buttons are
-    /// followed by the app.
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        deserialize_with = "read_components"
-    )]
-    #[schema(required = false, value_type = Vec<Vec<Object>>)]
-    pub components: Vec<Vec<rchat_automation::model::Component>>,
-}
-
-/// The components of a message from another copy, leaving out those this build can't read.
-fn read_components<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<rchat_automation::model::Components, D::Error> {
-    let rows = Vec::<Vec<serde_json::Value>>::deserialize(d)?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            row.into_iter()
-                .filter_map(|c| serde_json::from_value(c).ok())
-                .collect::<Vec<_>>()
-        })
-        .filter(|row| !row.is_empty())
-        .collect())
-}
-
-/// The original of a forwarded message. The copy never changes when the original is edited or
-/// deleted.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct ForwardRef {
-    /// Who wrote the original; `null` once that account is deleted or banned (shown as a
-    /// deleted user). The copy itself stays.
-    pub author: Option<UserRef>,
-    /// Unix seconds when the original was sent.
-    pub created_at: i64,
-    /// Id of the forwarded message. `GET /api/v1/messages/{id}/location` tells where it is, if you
-    /// can read it.
-    pub source_id: i64,
-    /// Where it came from, as a label: `Direct message`, `#channel - Server` when forwarded
-    /// inside the same server, or the server's display name when that server had no password
-    /// or when its sender chose to show it. `null` otherwise (a password-protected server's name
-    /// never leaves it unless its sender chose to show it). Kept for older clients; use
-    /// `origin_dm`, `origin_channel`, `origin_server` and `origin_server_channel`. Fixed at
-    /// forward time: later renames or password changes do not update it.
-    #[schema(example = "#general - Rustaceans")]
-    pub origin: Option<String>,
-    /// Whether it came from a direct message.
-    #[serde(default)]
-    pub origin_dm: bool,
-    /// Name of the channel it came from, without `#`, when forwarded inside the same server
-    /// and everyone there may see that channel; `null` otherwise.
-    #[serde(default)]
-    #[schema(example = "general")]
-    pub origin_channel: Option<String>,
-    /// Stable ID when the origin channel is public within the destination server.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origin_channel_id: Option<i64>,
-    /// The channel named by `origin_channel_id` carries the shared sensitive-content label.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub origin_sensitive: bool,
-    /// Display name of the server it came from, when forwarded inside the same server, when
-    /// that server had no password or when its sender chose to show it; `null` otherwise.
-    #[serde(default)]
-    #[schema(example = "Rustaceans")]
-    pub origin_server: Option<String>,
-    /// Name of the channel in `origin_server` it came from, for a copy from another server whose
-    /// sender chose to show where it is from, when everyone in that server may see the channel;
-    /// `null` otherwise. Copies inside one server use `origin_channel`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origin_server_channel: Option<String>,
-    /// File name of an attachment of the original that was not forwarded: a peer-to-peer
-    /// attachment, or a file that already travels in 50 messages.
-    #[schema(example = "notes.pdf")]
-    pub dropped: Option<String>,
-}
-
-impl ForwardRef {
-    /// Builds the reference from the stored `fwd_origin`.
-    pub(crate) fn new(
-        author: Option<UserRef>,
-        created_at: i64,
-        source_id: i64,
-        stored_origin: Option<&str>,
-        dropped: Option<String>,
-    ) -> Self {
-        let origin = stored_origin.map(Origin::parse);
-        let label = origin.as_ref().map(Origin::label);
-        let origin_channel_id = match &origin {
-            Some(Origin::Channel { id, .. }) => *id,
-            _ => None,
-        };
-        let (origin_dm, origin_channel, origin_server, origin_server_channel) = match origin {
-            Some(Origin::Dm) => (true, None, None, None),
-            Some(Origin::Server { server, channel }) => (false, None, Some(server), channel),
-            Some(Origin::Channel {
-                channel, server, ..
-            }) => (false, Some(channel), Some(server), None),
-            None => (false, None, None, None),
-        };
-        ForwardRef {
-            author,
-            created_at,
-            source_id,
-            origin: label,
-            origin_dm,
-            origin_channel_id,
-            origin_sensitive: false,
-            origin_channel,
-            origin_server,
-            origin_server_channel,
-            dropped,
-        }
+/// Builds the reference from the stored `fwd_origin`.
+pub(crate) fn forward_ref(
+    author: Option<UserRef>,
+    created_at: i64,
+    source_id: i64,
+    stored_origin: Option<&str>,
+    dropped: Option<String>,
+) -> ForwardRef {
+    let origin = stored_origin.map(Origin::parse);
+    let label = origin.as_ref().map(Origin::label);
+    let origin_channel_id = match &origin {
+        Some(Origin::Channel { id, .. }) => *id,
+        _ => None,
+    };
+    let (origin_dm, origin_channel, origin_server, origin_server_channel) = match origin {
+        Some(Origin::Dm) => (true, None, None, None),
+        Some(Origin::Server { server, channel }) => (false, None, Some(server), channel),
+        Some(Origin::Channel {
+            channel, server, ..
+        }) => (false, Some(channel), Some(server), None),
+        None => (false, None, None, None),
+    };
+    ForwardRef {
+        author,
+        created_at,
+        source_id,
+        origin: label,
+        origin_dm,
+        origin_channel_id,
+        origin_sensitive: false,
+        origin_channel,
+        origin_server,
+        origin_server_channel,
+        dropped,
     }
 }
 
@@ -1639,72 +843,6 @@ impl ProfanityTarget {
     }
 }
 
-/// A stored profanity setting: one per target, plus `Links`, which only modifies `Messages`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProfanitySwitch {
-    Messages,
-    Links,
-    Usernames,
-    ServerNames,
-    ChannelNames,
-    RoleNames,
-    FileNames,
-    Bios,
-    ChannelTopics,
-    CategoryNames,
-}
-
-impl ProfanitySwitch {
-    pub const ALL: [ProfanitySwitch; 10] = [
-        ProfanitySwitch::Messages,
-        ProfanitySwitch::Links,
-        ProfanitySwitch::Usernames,
-        ProfanitySwitch::ServerNames,
-        ProfanitySwitch::ChannelNames,
-        ProfanitySwitch::RoleNames,
-        ProfanitySwitch::FileNames,
-        ProfanitySwitch::Bios,
-        ProfanitySwitch::ChannelTopics,
-        ProfanitySwitch::CategoryNames,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            ProfanitySwitch::Messages => "messages",
-            ProfanitySwitch::Links => "links",
-            ProfanitySwitch::Usernames => "usernames",
-            ProfanitySwitch::ServerNames => "server_names",
-            ProfanitySwitch::ChannelNames => "channel_names",
-            ProfanitySwitch::RoleNames => "role_names",
-            ProfanitySwitch::FileNames => "file_names",
-            ProfanitySwitch::Bios => "bios",
-            ProfanitySwitch::ChannelTopics => "channel_topics",
-            ProfanitySwitch::CategoryNames => "category_names",
-        }
-    }
-
-    pub fn key(self) -> &'static str {
-        match self {
-            ProfanitySwitch::Messages => "profanity_messages",
-            ProfanitySwitch::Links => "profanity_links",
-            ProfanitySwitch::Usernames => "profanity_usernames",
-            ProfanitySwitch::ServerNames => "profanity_server_names",
-            ProfanitySwitch::ChannelNames => "profanity_channel_names",
-            ProfanitySwitch::RoleNames => "profanity_role_names",
-            ProfanitySwitch::FileNames => "profanity_file_names",
-            ProfanitySwitch::Bios => "profanity_bios",
-            ProfanitySwitch::ChannelTopics => "profanity_channel_topics",
-            ProfanitySwitch::CategoryNames => "profanity_category_names",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<ProfanitySwitch> {
-        ProfanitySwitch::ALL
-            .into_iter()
-            .find(|t| t.name().eq_ignore_ascii_case(name))
-    }
-}
-
 /// The `settings` row of `Settings::profanity_strict_file_names`.
 pub(crate) const STRICT_FILE_NAMES: &str = rchat_settings::items::PROFANITY_STRICT_FILE_NAMES.key();
 
@@ -1720,523 +858,17 @@ pub(crate) fn warn_display_names() {
     });
 }
 
-/// Where the profanity filter applies when `profanity_filter` is on. `links` covers the
-/// domain part of URLs inside messages: off skips `scheme://host` and still reads the
-/// path and the prose.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct ProfanityTargets {
-    /// Message text in server channels and threads (not direct messages).
-    pub messages: bool,
-    /// The domain part of URLs inside messages.
-    pub links: bool,
-    /// Usernames at registration.
-    pub usernames: bool,
-    /// Server names.
-    pub server_names: bool,
-    /// Channel names.
-    pub channel_names: bool,
-    /// Role names.
-    pub role_names: bool,
-    /// File names of attachments in server channels and threads.
-    pub file_names: bool,
-    /// Profile descriptions.
-    #[serde(default = "target_default")]
-    pub bios: bool,
-    /// Channel topics.
-    #[serde(default = "target_default")]
-    pub channel_topics: bool,
-    /// Channel category names.
-    #[serde(default = "target_default")]
-    pub category_names: bool,
-}
-
-fn target_default() -> bool {
-    true
-}
-
-impl Default for ProfanityTargets {
-    fn default() -> ProfanityTargets {
-        ProfanityTargets::ALL
-    }
-}
-
-impl ProfanityTargets {
-    pub const ALL: ProfanityTargets = ProfanityTargets {
-        messages: true,
-        links: true,
-        usernames: true,
-        server_names: true,
-        channel_names: true,
-        role_names: true,
-        file_names: true,
-        bios: true,
-        channel_topics: true,
-        category_names: true,
-    };
-
-    pub fn from_fn(mut on: impl FnMut(ProfanitySwitch) -> bool) -> ProfanityTargets {
-        ProfanityTargets {
-            messages: on(ProfanitySwitch::Messages),
-            links: on(ProfanitySwitch::Links),
-            usernames: on(ProfanitySwitch::Usernames),
-            server_names: on(ProfanitySwitch::ServerNames),
-            channel_names: on(ProfanitySwitch::ChannelNames),
-            role_names: on(ProfanitySwitch::RoleNames),
-            file_names: on(ProfanitySwitch::FileNames),
-            bios: on(ProfanitySwitch::Bios),
-            channel_topics: on(ProfanitySwitch::ChannelTopics),
-            category_names: on(ProfanitySwitch::CategoryNames),
-        }
-    }
-
-    pub fn get(&self, switch: ProfanitySwitch) -> bool {
-        let ProfanityTargets {
-            messages,
-            links,
-            usernames,
-            server_names,
-            channel_names,
-            role_names,
-            file_names,
-            bios,
-            channel_topics,
-            category_names,
-        } = *self;
-        match switch {
-            ProfanitySwitch::Messages => messages,
-            ProfanitySwitch::Links => links,
-            ProfanitySwitch::Usernames => usernames,
-            ProfanitySwitch::ServerNames => server_names,
-            ProfanitySwitch::ChannelNames => channel_names,
-            ProfanitySwitch::RoleNames => role_names,
-            ProfanitySwitch::FileNames => file_names,
-            ProfanitySwitch::Bios => bios,
-            ProfanitySwitch::ChannelTopics => channel_topics,
-            ProfanitySwitch::CategoryNames => category_names,
-        }
-    }
-}
-
-/// Instance-wide feature switches. Changes reach clients through the `settings_changed`
-/// WebSocket event. A switched-off feature's endpoints answer 404, except that uploads, P2P
-/// attachments, outgoing webhooks and new scheduled messages answer 403, guests get 401 while
-/// guest access is off, and `client_other_instances` gates no endpoint. What `server_creation`, `server_joining` (under
-/// `nobody`), `server_search`, `dm_creation` and `friend_requests` refuse carries `reason` with
-/// kind `off_site` and the setting's key as `control`; an account that `server_creation: some`
-/// leaves out gets `off_account`.
-#[derive(Clone, Copy, Serialize, Deserialize, ToSchema)]
-pub struct Settings {
-    /// Master switch of the profanity filter. Off by default (`PROFANITY_FILTER`).
-    /// When on, content matching a target in `profanity_targets` is rejected with 400
-    /// `Content blocked by profanity filter`.
-    pub profanity_filter: bool,
-    /// Which texts the filter checks while `profanity_filter` is on.
-    #[serde(default)]
-    pub profanity_targets: ProfanityTargets,
-    /// While the filter checks `file_names`: file names, and file names in the paths of links in
-    /// any checked text, are also read whole, like message text. Off by default
-    /// (`PROFANITY_STRICT_FILE_NAMES`): a known extension is read apart from the name before it.
-    #[serde(default)]
-    pub profanity_strict_file_names: bool,
-    /// Link previews: the server fetches page metadata for links in messages.
-    pub asset_previews: bool,
-    /// File uploads through `POST /api/v1/media`.
-    pub asset_uploads: bool,
-    /// Peer-to-peer attachments: files hosted by the sender's browser, without a size limit.
-    /// With this and `asset_uploads` off the instance is text only: messages carrying any
-    /// attachment are rejected and existing ones are no longer offered.
-    #[serde(default = "yes")]
-    pub p2p_attachments: bool,
-    /// Guest access: reading servers without an account.
-    pub guests_enabled: bool,
-    /// Outgoing webhooks: servers may have the instance POST signed event payloads to URLs
-    /// their managers choose. Off by default (`OUTGOING_WEBHOOKS`); while off, nothing
-    /// is queued or sent and outgoing webhooks cannot be created.
-    #[serde(default)]
-    pub outgoing_webhooks: bool,
-    /// Whether signed-in people may opt into background notifications on their own devices.
-    #[serde(default = "yes")]
-    pub push: bool,
-    /// Whether the site permits a registered device to receive signed, content-free wake requests from accepted peers.
-    #[serde(default = "yes")]
-    pub push_peer_wakes: bool,
-    /// Reports to a server's moderators.
-    #[serde(default = "yes")]
-    pub server_reports: bool,
-    /// Reports to the instance.
-    #[serde(default = "yes")]
-    pub instance_reports: bool,
-    /// Embeddable widgets.
-    #[serde(default = "yes")]
-    pub widgets: bool,
-    /// Sending from widgets, and Quick join.
-    #[serde(default = "yes")]
-    pub widget_chat: bool,
-    /// Server managers may choose a custom code for their server link.
-    #[serde(default = "yes")]
-    pub vanity_links: bool,
-    /// Site permission for servers to opt in to guest chat.
-    #[serde(default)]
-    pub guest_chat_enabled: bool,
-    /// Site permission for servers to opt in to guest voice.
-    #[serde(default)]
-    pub guest_voice_enabled: bool,
-    /// Read-only widget links.
-    #[serde(default = "yes")]
-    pub widget_read_links: bool,
-    /// Widgets for P2P servers through the instance's bridge. Off by default.
-    #[serde(default)]
-    pub widget_bridge: bool,
-    /// End-to-end encryption. Off by default.
-    #[serde(default)]
-    pub e2ee: bool,
-    /// The compliance archive in new encrypted spaces. Off by default.
-    #[serde(default)]
-    pub e2ee_compliance: bool,
-    /// Setting and resetting backup phrases.
-    #[serde(default = "yes")]
-    pub backup_phrase: bool,
-    /// Setting up authenticator codes.
-    #[serde(default = "yes")]
-    pub two_factor: bool,
-    /// Connecting applications to this account.
-    #[serde(default = "yes")]
-    pub oauth_provider: bool,
-    /// Approved applications can ask for permission to manage this site.
-    #[serde(default)]
-    pub application_admin_scope: bool,
-    /// Allow local accounts to adopt client metadata from HTTPS addresses.
-    #[serde(default)]
-    pub application_metadata_documents: bool,
-    /// Who may register applications. The list of allowed people stays private.
-    #[serde(default)]
-    pub application_registration: ServerCreation,
-    /// Who can approve sign-in to RChat from another device.
-    #[serde(default)]
-    pub device_sign_in: policy::DeviceSignIn,
-    /// Creating and using personal tokens.
-    #[serde(default = "yes")]
-    pub personal_tokens: bool,
-    /// Allow personal tokens without an expiry.
-    #[serde(default = "yes")]
-    pub personal_tokens_never_expire: bool,
-    /// Uploads of P2P backups (`PUT /api/v1/me/p2p_backup/{ik}`). Off: uploads answer 404; stored
-    /// backups can still be read and deleted.
-    #[serde(default = "yes")]
-    pub p2p_backup: bool,
-    /// P2P servers in server search (`PUT /api/v1/p2p/listings/{room}`). Off by default.
-    #[serde(default)]
-    pub p2p_listings: bool,
-    /// Changing display names.
-    #[serde(default = "yes")]
-    pub display_names: bool,
-    /// The tour for new accounts.
-    #[serde(default = "yes")]
-    pub onboarding: bool,
-    /// Password sign-in. Off: no new passwords (see `registration`); existing passwords still
-    /// sign in.
-    #[serde(default = "yes")]
-    pub password_login: bool,
-    /// Calls through the instance's media server when it runs (`sfu` in `GET /api/v1/instance`).
-    /// Off by default.
-    #[serde(default)]
-    pub sfu: bool,
-    /// Peer-to-peer servers and conversations in the app this instance serves. Off: the app
-    /// hides them, and `POST /api/v1/identity/p2p_binding` and P2P backup uploads answer 404.
-    /// Data on devices and stored backups are kept.
-    #[serde(default = "yes")]
-    pub p2p: bool,
-    /// Adding other instances in the web app this instance serves. Only that app reads it:
-    /// the desktop and mobile apps and other web apps ignore it, and it gates no endpoint.
-    #[serde(default = "yes")]
-    pub client_other_instances: bool,
-    /// Server profiles: a name, avatar, banner color and description a member sets for one
-    /// server. While off, the `/api/v1/servers/{name}/profile` endpoints answer 404 and no
-    /// response carries a server profile; stored profiles are kept.
-    #[serde(default = "yes")]
-    pub server_profiles: bool,
-    /// The documentation site at `/docs`. While off, every `/docs` page answers 404 with a
-    /// page that says so.
-    #[serde(default = "yes")]
-    pub docs: bool,
-    /// Scheduled messages: people may have this site send a message for them at a time they
-    /// pick (`POST /api/v1/me/scheduled`). Off: no new ones (403 with reason `off_site`); those
-    /// already scheduled still send, and can be edited, sent now or deleted.
-    #[serde(default = "yes")]
-    pub scheduled_messages: bool,
-    /// Whether the docs this instance serves, and the docs the apps carry, may run requests as
-    /// the accounts the app holds on this instance. Only the docs read it; it gates no endpoint.
-    #[serde(default = "yes")]
-    pub interactive_docs: bool,
-    /// Member lists: who is in a server, their presence and mention suggestions. While off,
-    /// nobody but instance staff gets a server's member list; existing servers and members stay.
-    #[serde(default = "yes")]
-    pub member_lists: bool,
-    /// Whether accounts may upload a profile picture (`PUT /api/v1/me/avatar`) and pictures
-    /// are served. Off: uploads answer 403 with reason `off_site`, `GET /api/v1/avatars/...`
-    /// answers 404, and clients draw the built-in avatars. A picture can still be removed.
-    #[serde(default = "yes")]
-    pub profile_pictures: bool,
-    /// Whether an animated upload keeps its animation (under `profile_pictures`). Off: an
-    /// upload keeps only its first frame, `GET /api/v1/avatars/{id}/{size}/animated` answers
-    /// 404, and clients draw the stills.
-    #[serde(default = "yes")]
-    pub animated_profile_pictures: bool,
-    /// The GIF picker: searches (`GET /api/v1/gifs/search`) and their files go through this
-    /// server. Off by default; it also needs `GIF_API_KEY` (without it searches answer 404 with
-    /// reason `off_site`).
-    #[serde(default)]
-    pub gifs: bool,
-    /// Whether members and webhooks may post custom embed cards. Existing cards stay readable.
-    #[serde(default = "yes")]
-    pub custom_embeds: bool,
-    /// Whether people may start threads or post thread replies. Existing threads stay readable.
-    #[serde(default = "yes")]
-    pub threads: bool,
-    /// Whether threads are writable in direct messages while threads are enabled on the site.
-    #[serde(default = "yes")]
-    pub dm_threads: bool,
-    /// Quote another message when replying.
-    #[serde(default = "yes")]
-    pub replies: bool,
-    /// Copy messages to another channel or direct message.
-    #[serde(default = "yes")]
-    pub forwarding: bool,
-    /// Whether people can publish announcement messages and follow channels between servers.
-    #[serde(default = "yes")]
-    pub following: bool,
-    /// Whether servers can ask people who join to agree to rules, answer questions or wait.
-    #[serde(default = "yes")]
-    pub server_onboarding: bool,
-    /// Whether servers' automations run.
-    #[serde(default = "yes")]
-    pub automations: bool,
-    /// Whether people can set reminders this site holds for them.
-    #[serde(default = "yes")]
-    pub reminders: bool,
-    /// Whether the app plays its fun effects: seasonal rain, confetti and easter eggs.
-    #[serde(default = "yes")]
-    pub fun_effects: bool,
-    /// Whether people can move to another device through this site. Off: `POST
-    /// /api/v1/move/slots` and the move relay answer 404.
-    #[serde(default = "yes")]
-    pub device_move: bool,
-    /// Whether the API asks for a proof-of-work trust token.
-    #[serde(default = "yes")]
-    pub pow: bool,
-    /// Who needs a trust token for the API while `pow` is on: `both` (accounts and people
-    /// without one), `guests`, `accounts` or `none`.
-    #[serde(default)]
-    pub pow_who: PowWho,
-    /// Whether sign-in, sign-up and recovery need a sign-in trust token while `pow` is on.
-    #[serde(default = "yes")]
-    pub pow_signin: bool,
-    /// Whether browsers solve the puzzle before the site's pages load.
-    #[serde(default)]
-    pub pow_pages: bool,
-    /// Add emoji reactions to messages.
-    #[serde(default = "yes")]
-    pub reactions: bool,
-    /// Pin messages to a channel or direct message.
-    #[serde(default = "yes")]
-    pub pins: bool,
-    /// Create polls and vote in them.
-    #[serde(default = "yes")]
-    pub polls: bool,
-    /// Notify a channel with @everyone or @here.
-    #[serde(default = "yes")]
-    pub mention_everyone: bool,
-    /// Edit the text of a sent message.
-    #[serde(default = "yes")]
-    pub edits: bool,
-    /// Show who is typing.
-    #[serde(default = "yes")]
-    pub typing: bool,
-    /// Share a camera in calls and voice channels.
-    #[serde(default = "yes")]
-    pub video: bool,
-    /// Share a screen and its audio in calls and voice channels.
-    #[serde(default = "yes")]
-    pub screen_share: bool,
-    /// Find messages by their text, author, channel or date.
-    #[serde(default = "yes")]
-    pub message_search: bool,
-    /// Who may create an account with a password: `open`, `sso` (only through single
-    /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
-    /// `password_login` is on.
-    #[serde(default)]
-    pub registration: Registration,
-    /// Longest upload expiry a server may choose, in days: 1 to 365, or 0 for no cap (servers
-    /// may then also keep files until they are removed). Longer choices are shortened to it.
-    /// 0 by default (`UPLOAD_EXPIRY_MAX_DAYS`).
-    #[serde(default)]
-    pub upload_expiry_max_days: i64,
-    /// Most live follows into each channel. Zero sets no site-wide limit.
-    #[serde(default = "default_follows_per_channel")]
-    pub follows_per_channel: i64,
-    /// Most messages a channel with followers can publish each minute. Zero sets no limit.
-    #[serde(default = "default_follow_publishes_per_minute")]
-    pub follow_publishes_per_minute: i64,
-    /// How many sources one server can follow. Zero sets no limit.
-    #[serde(default = "default_follows_per_server")]
-    pub follows_per_server: i64,
-    /// How many channels may follow one announcement channel. Zero sets no limit.
-    #[serde(default = "default_followers_per_channel")]
-    pub followers_per_channel: i64,
-    /// How many copies and edits arrive in one channel each minute. Zero sets no limit.
-    #[serde(default = "default_follow_deliveries_per_minute")]
-    pub follow_deliveries_per_minute: i64,
-    /// How many announcement deliveries may wait across this site. Zero sets no limit.
-    #[serde(default = "default_follow_queue_max")]
-    pub follow_queue_max: i64,
-    /// Who may create servers: `everyone`, `nobody` or `some` (listed accounts and role
-    /// holders; the list is not public). `POST /api/v1/servers` answers 404 to everyone else.
-    /// Existing servers are not affected.
-    #[serde(default)]
-    pub server_creation: ServerCreation,
-    /// How people get into servers by themselves: `everyone`, `invites` (only with a server
-    /// password or a ticket: without one, every name gets the answers of a password-protected
-    /// server) or `nobody` (joining and guest access requests answer 404). Members stay.
-    /// Reading follows it: under `invites` and `nobody` a server without a password is closed
-    /// to everyone who is not a member, like a password-protected one, and server search
-    /// leaves it out. Under `nobody` a request without a password is not asked for one: it
-    /// gets the 404 of a wrong password.
-    #[serde(default)]
-    pub server_joining: ServerJoining,
-    /// Server search. Off: `GET /api/v1/server_search` answers 404.
-    #[serde(default = "yes")]
-    pub server_search: bool,
-    /// Who may start a direct conversation: `everyone`, `friends` (only with a friend) or
-    /// `nobody`. `POST /api/v1/dms` answers 404 for a conversation it would have to create;
-    /// conversations that exist, and the self DM, keep working.
-    #[serde(default)]
-    pub dm_creation: DmCreation,
-    /// New friend requests. Off: `POST /api/v1/friends/requests` answers 404, except that it
-    /// still accepts a request the other user sent. Pending requests can be accepted or
-    /// denied, and friends stay.
-    #[serde(default = "yes")]
-    pub friend_requests: bool,
-    /// Whether servers can be read by people who aren't members: a server is readable by its
-    /// name when its own `public_read` is `true`, or `null` while the server has no password
-    /// and `server_joining` is `everyone`. Off: no server is, whatever its option says, and
-    /// `PATCH /api/v1/servers/{name}` refuses `public_read: true` with reason `off_site`.
-    #[serde(default = "yes")]
-    pub public_reading: bool,
-    /// Whether the instance still has its built-in server `rchat`: `kept`, or `removed` once
-    /// the instance deleted it. While it is kept, its key and URL stay `rchat`, it takes no
-    /// password, and only its display name changes on a rename.
-    #[serde(default)]
-    pub builtin_server: Builtin,
-    /// Voice channels and DM calls that run through the instance. Off: joining a voice channel
-    /// and starting or accepting a call are refused with a WebSocket `error` frame whose
-    /// `reason` is `off_site` with control `calls`, and running calls end. Voice channels stay.
-    /// P2P calls follow `p2p` instead.
-    #[serde(default = "yes")]
-    pub calls: bool,
-    /// Incoming webhooks. Off: creating one, resetting its token and every request to a
-    /// webhook URL (`/api/v1/webhooks/{id}/{token}`) answer 404 `Not found` with reason
-    /// `off_site` and control `incoming_webhooks`. Existing webhooks stay, are still listed,
-    /// and work again when it is back on.
-    #[serde(default = "yes")]
-    pub incoming_webhooks: bool,
-    /// Who may see an account's profile (its description, banner color and creation time):
-    /// `everyone`, `public_servers` (everyone, for an account in a server anyone can read;
-    /// others as `shared`) or `shared` (people who share a server, a direct conversation the
-    /// account wrote in or a friendship with it). `shared` by default (`PROFILE_VISIBILITY`).
-    /// Never `friends`, which only an account chooses for itself (`profile` in
-    /// `GET /api/v1/me/privacy`).
-    #[serde(default = "everyone")]
-    pub profile_visibility: Level,
-    /// What an account's own `profile` choice does: `any` (it applies, wider or narrower than
-    /// `profile_visibility`), `narrower` (only a narrower one applies; a wider one acts as no
-    /// choice) or `site` (every account follows `profile_visibility`; choices are kept). `any` by
-    /// default (`PROFILE_CHOICES`).
-    #[serde(default = "narrower")]
-    pub profile_choices: ProfileChoices,
-    /// What an account that signed in with a temporary password must do: `required` (its
-    /// sessions can only change the password, read the account and sign out; everything else
-    /// answers 403 `Change your password first`) or `encouraged` (it works as usual until the
-    /// temporary password expires, then as under `required`). `required` by default
-    /// (`TEMP_PASSWORD_CHANGE`).
-    #[serde(default)]
-    pub password_change: TempChange,
-    /// Addresses saved for account sessions. Full addresses, a network prefix, or none.
-    #[serde(default)]
-    pub session_addresses: sessions::AddressPolicy,
-    /// How many hours a new temporary password signs in for: 1 to 720, or 0 for no expiry. 72
-    /// by default (`TEMP_PASSWORD_HOURS`). A temporary password keeps the expiry it was issued
-    /// with.
-    #[serde(default = "three_days")]
-    pub temp_password_hours: i64,
-    /// Days a device can skip the authenticator code after a sign-in that remembered it: 0 to
-    /// 90, 0 for never. 30 by default (`TWO_FACTOR_REMEMBER_DAYS`).
-    #[serde(default = "thirty")]
-    pub two_factor_remember_days: i64,
-    /// Who must use authenticator codes (`PROTECTION_TOTP`): `off`, `admins` (the people who run this site) or
-    /// `everyone`. Off by default.
-    #[serde(default)]
-    pub protection_totp: policy::ProtectionScope,
-    /// Hours an account has to set up authenticator codes once they are required, 0 to 720. 72
-    /// by default.
-    #[serde(default = "three_days")]
-    pub protection_totp_grace_hours: i64,
-    /// Who must save a backup phrase (`PROTECTION_BACKUP_PHRASE`): `off`, `admins` or
-    /// `everyone`. Off by default.
-    #[serde(default)]
-    pub protection_backup_phrase: policy::ProtectionScope,
-    /// Hours an account has to save a backup phrase once one is required, 0 to 720. 72 by
-    /// default.
-    #[serde(default = "three_days")]
-    pub protection_backup_phrase_grace_hours: i64,
-}
-
 /// The control of `Settings::two_factor_remember_days`.
 pub const REMEMBER_DAYS: &str = rchat_settings::items::TWO_FACTOR_REMEMBER_DAYS.key();
 
-fn thirty() -> i64 {
-    30
+pub(crate) trait PublicSettingsExt {
+    async fn cached(db: &Db) -> PublicSettings;
+    async fn load(db: &Db) -> PublicSettings;
 }
 
-/// The public settings as `GET /api/v1/settings` and the `settings_changed` WebSocket event
-/// send them: every switch of `Settings`, plus the lists that are public.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct PublicSettings {
-    #[serde(flatten)]
-    pub settings: Settings,
-    /// Keys of the servers a guest starts in: the instance's default servers that people who
-    /// aren't members can read right now, in the instance's order. A default server that only
-    /// members read is never listed. Older servers send no list.
-    #[serde(default)]
-    pub guest_servers: Vec<String>,
-    /// The site requires encrypted storage: every server and DM stores new messages encrypted,
-    /// and the app encrypts what it stores of P2P rooms and DMs on this device. Older servers
-    /// send nothing, which reads as off.
-    #[serde(default)]
-    pub encryption_required: bool,
-    /// Whether encrypted storage can be turned on here: `ready`; `first_need` (no key yet, the
-    /// first switch makes one); `keys` (`This site needs an encryption key first`); or
-    /// `updating` (`Not available while this site updates`).
-    #[serde(default)]
-    pub encryption_ready: String,
-    /// The public key of the compliance service, with its suite id, base64url without padding,
-    /// which it registers when it starts; null while none runs. `e2ee_compliance` can only be
-    /// turned on while it is set. Older servers send nothing.
-    #[serde(default)]
-    #[schema(required = false)]
-    pub e2ee_compliance_key: Option<String>,
-}
-
-impl std::ops::Deref for PublicSettings {
-    type Target = Settings;
-
-    fn deref(&self) -> &Settings {
-        &self.settings
-    }
-}
-
-impl PublicSettings {
+impl PublicSettingsExt for PublicSettings {
     /// The settings and public lists as last read, at most 5 seconds old.
-    pub async fn cached(db: &Db) -> PublicSettings {
+    async fn cached(db: &Db) -> PublicSettings {
         let settings = Settings::cached(db).await;
         PublicSettings {
             settings,
@@ -2248,7 +880,7 @@ impl PublicSettings {
     }
 
     /// Reads the settings and the lists again.
-    pub async fn load(db: &Db) -> PublicSettings {
+    async fn load(db: &Db) -> PublicSettings {
         let settings = Settings::load(db).await;
         PublicSettings {
             settings,
@@ -2260,156 +892,30 @@ impl PublicSettings {
     }
 }
 
-pub(crate) fn default_follows_per_server() -> i64 {
-    rchat_settings::items::FOLLOWS_PER_SERVER.default()
-}
-
-pub(crate) fn default_followers_per_channel() -> i64 {
-    rchat_settings::items::FOLLOWERS_PER_CHANNEL.default()
-}
-
-pub(crate) fn default_follow_deliveries_per_minute() -> i64 {
-    rchat_settings::items::FOLLOW_DELIVERIES_PER_MINUTE.default()
-}
-
-pub(crate) fn default_follow_queue_max() -> i64 {
-    rchat_settings::items::FOLLOW_QUEUE_MAX.default()
-}
-
-fn default_follow_publishes_per_minute() -> i64 {
-    rchat_settings::items::FOLLOW_PUBLISHES_PER_MINUTE.default()
-}
-
-pub(crate) fn default_follows_per_channel() -> i64 {
-    rchat_settings::items::FOLLOWS_PER_CHANNEL.default()
-}
-
-pub(crate) fn yes() -> bool {
-    true
-}
-
-/// What an instance from before `profile_visibility` does.
-fn everyone() -> Level {
-    Level::Everyone
-}
-
-/// What an instance from before `profile_choices` does.
-fn narrower() -> ProfileChoices {
-    ProfileChoices::Narrower
-}
-
-/// How long a temporary password of an instance from before `temp_password_hours` lasts.
-fn three_days() -> i64 {
-    72
-}
+pub(crate) use rchat_wire::{
+    default_follow_deliveries_per_minute, default_follow_publishes_per_minute,
+    default_follow_queue_max, default_followers_per_channel, default_follows_per_channel,
+    default_follows_per_server, yes,
+};
 
 pub(crate) const SETTINGS_TTL: Duration = Duration::from_secs(5);
 
 static SETTINGS_CACHE: LazyLock<Mutex<HashMap<String, (Instant, Settings)>>> =
     LazyLock::new(Default::default);
 
-impl Settings {
-    pub const DENY: Settings = Settings {
-        profanity_filter: true,
-        profanity_targets: ProfanityTargets::ALL,
-        profanity_strict_file_names: true,
-        asset_previews: false,
-        asset_uploads: false,
-        p2p_attachments: false,
-        guests_enabled: false,
-        outgoing_webhooks: false,
-        push: false,
-        push_peer_wakes: false,
-        server_reports: false,
-        instance_reports: false,
-        widgets: false,
-        widget_chat: false,
-        vanity_links: false,
-        guest_chat_enabled: false,
-        guest_voice_enabled: false,
-        widget_read_links: false,
-        widget_bridge: false,
-        e2ee: false,
-        e2ee_compliance: false,
-        backup_phrase: false,
-        two_factor: false,
-        oauth_provider: false,
-        application_admin_scope: false,
-        application_metadata_documents: false,
-        application_registration: ServerCreation::Nobody,
-        device_sign_in: policy::DeviceSignIn::Off,
-        personal_tokens: false,
-        personal_tokens_never_expire: false,
-        p2p_backup: false,
-        p2p_listings: false,
-        display_names: false,
-        onboarding: false,
-        password_login: false,
-        sfu: false,
-        p2p: false,
-        client_other_instances: false,
-        server_profiles: false,
-        docs: false,
-        scheduled_messages: false,
-        interactive_docs: false,
-        member_lists: false,
-        profile_pictures: false,
-        animated_profile_pictures: false,
-        gifs: false,
-        custom_embeds: false,
-        threads: false,
-        dm_threads: false,
-        replies: false,
-        forwarding: false,
-        following: false,
-        server_onboarding: false,
-        automations: false,
-        reminders: false,
-        fun_effects: false,
-        device_move: false,
-        pow: false,
-        pow_who: PowWho::Both,
-        pow_signin: true,
-        pow_pages: false,
-        reactions: false,
-        pins: false,
-        polls: false,
-        mention_everyone: false,
-        edits: false,
-        typing: false,
-        video: false,
-        screen_share: false,
-        message_search: false,
-        registration: Registration::Closed,
-        upload_expiry_max_days: 1,
-        follows_per_channel: rchat_settings::items::FOLLOWS_PER_CHANNEL.default(),
-        follow_publishes_per_minute: rchat_settings::items::FOLLOW_PUBLISHES_PER_MINUTE.default(),
-        follows_per_server: rchat_settings::items::FOLLOWS_PER_SERVER.default(),
-        followers_per_channel: rchat_settings::items::FOLLOWERS_PER_CHANNEL.default(),
-        follow_deliveries_per_minute: rchat_settings::items::FOLLOW_DELIVERIES_PER_MINUTE.default(),
-        follow_queue_max: rchat_settings::items::FOLLOW_QUEUE_MAX.default(),
-        server_creation: ServerCreation::Nobody,
-        server_joining: ServerJoining::Nobody,
-        server_search: false,
-        dm_creation: DmCreation::Nobody,
-        friend_requests: false,
-        public_reading: false,
-        builtin_server: Builtin::Kept,
-        calls: false,
-        incoming_webhooks: false,
-        profile_visibility: Level::Shared,
-        profile_choices: ProfileChoices::Narrower,
-        password_change: TempChange::Required,
-        session_addresses: sessions::AddressPolicy::Off,
-        temp_password_hours: 1,
-        two_factor_remember_days: 0,
-        protection_totp: policy::ProtectionScope::Off,
-        protection_totp_grace_hours: 0,
-        protection_backup_phrase: policy::ProtectionScope::Off,
-        protection_backup_phrase_grace_hours: 0,
-    };
+pub(crate) trait SettingsExt {
+    async fn load(db: &Db) -> Settings;
+    async fn cached(db: &Db) -> Settings;
+    fn on(&self, feature: Feature) -> bool;
+    fn forget(db: &Db);
+    fn keep(db: &Db, settings: Settings);
+    fn follow(state: &AppState) -> tokio::task::JoinHandle<()>;
+    fn blocks(&self, target: ProfanityTarget, text: &str) -> bool;
+    fn check_profanity(&self, target: ProfanityTarget, text: &str) -> Result<(), ApiError>;
+}
 
-    pub async fn load(db: &Db) -> Settings {
+impl SettingsExt for Settings {
+    async fn load(db: &Db) -> Settings {
         let rows = match crate::db::instance::controls(db).await {
             Ok(rows) => rows,
             Err(e) => {
@@ -2607,7 +1113,7 @@ impl Settings {
         settings
     }
 
-    pub async fn cached(db: &Db) -> Settings {
+    async fn cached(db: &Db) -> Settings {
         let hit = SETTINGS_CACHE.lock().ok().and_then(|cache| {
             cache
                 .get(&pool_key(db))
@@ -2620,105 +1126,12 @@ impl Settings {
         }
     }
 
-    /// Neither uploads nor P2P attachments: messages are text and emoji only.
-    pub fn text_only(&self) -> bool {
-        !self.asset_uploads && !self.p2p_attachments
-    }
-
     /// Whether the feature switch is on.
-    pub fn on(&self, feature: Feature) -> bool {
+    fn on(&self, feature: Feature) -> bool {
         self.feature_on(feature.switch()).unwrap_or(false)
     }
 
-    /// The site switch of the registry's feature `f`, by its key; none for a feature without one.
-    pub fn feature_on(&self, f: &rchat_settings::features::FeatureSwitch) -> Option<bool> {
-        let key = f.site?.key();
-        macro_rules! switch_fields {
-            ($($field:ident),+ $(,)?) => {
-                $(if key == stringify!($field) {
-                    return Some(self.$field);
-                })+
-            };
-        }
-        switch_fields![
-            asset_previews,
-            asset_uploads,
-            p2p_attachments,
-            guests_enabled,
-            outgoing_webhooks,
-            push,
-            push_peer_wakes,
-            server_reports,
-            instance_reports,
-            widgets,
-            widget_chat,
-            vanity_links,
-            guest_chat_enabled,
-            guest_voice_enabled,
-            widget_read_links,
-            widget_bridge,
-            e2ee,
-            e2ee_compliance,
-            backup_phrase,
-            two_factor,
-            oauth_provider,
-            application_admin_scope,
-            application_metadata_documents,
-            personal_tokens,
-            personal_tokens_never_expire,
-            p2p_backup,
-            p2p_listings,
-            display_names,
-            onboarding,
-            password_login,
-            sfu,
-            p2p,
-            client_other_instances,
-            server_profiles,
-            docs,
-            scheduled_messages,
-            interactive_docs,
-            member_lists,
-            profile_pictures,
-            animated_profile_pictures,
-            gifs,
-            custom_embeds,
-            threads,
-            dm_threads,
-            replies,
-            forwarding,
-            following,
-            server_onboarding,
-            automations,
-            reminders,
-            fun_effects,
-            device_move,
-            pow,
-            pow_pages,
-            reactions,
-            pins,
-            polls,
-            mention_everyone,
-            edits,
-            typing,
-            video,
-            screen_share,
-            message_search,
-            server_search,
-            friend_requests,
-            public_reading,
-            calls,
-            incoming_webhooks,
-        ];
-        None
-    }
-
-    /// New accounts with a password: registration is open and password sign-in is on.
-    pub fn password_signup(&self) -> bool {
-        self.password_login && self.registration == Registration::Open
-    }
-
-    pub fn forget(db: &Db) {
+    fn forget(db: &Db) {
         if let Ok(mut cache) = SETTINGS_CACHE.lock() {
             cache.remove(&pool_key(db));
         }
@@ -2726,7 +1139,7 @@ impl Settings {
 
     /// Takes the settings a `settings_changed` event carries as the current ones, so what
     /// acts on the event doesn't read the values from before it.
-    pub fn keep(db: &Db, settings: Settings) {
+    fn keep(db: &Db, settings: Settings) {
         if let Ok(mut cache) = SETTINGS_CACHE.lock() {
             cache.insert(pool_key(db), (Instant::now(), settings));
         }
@@ -2735,7 +1148,7 @@ impl Settings {
     /// Keeps this process's cached settings and lists current: reloads them whenever
     /// `settings_changed` arrives, from this process or from another one over the bus, ends the
     /// calls a switch no longer allows, and takes out of voice who can no longer open a server.
-    pub fn follow(state: &AppState) -> tokio::task::JoinHandle<()> {
+    fn follow(state: &AppState) -> tokio::task::JoinHandle<()> {
         let mut changes = state.hub.settings_changes();
         let state = state.clone();
         tokio::spawn(async move {
@@ -2751,6 +1164,39 @@ impl Settings {
                 crate::ws::evict_closed_voice(&state).await;
             }
         })
+    }
+    fn blocks(&self, target: ProfanityTarget, text: &str) -> bool {
+        let targets = self.profanity_targets;
+        let strict = self.profanity_strict_file_names && targets.file_names;
+        let read = |links: bool| match strict {
+            true => is_profane_strict(text, links),
+            false => is_profane(text, links),
+        };
+        let profane = || match target {
+            ProfanityTarget::Messages => read(targets.links),
+            ProfanityTarget::FileNames => match strict {
+                true => is_profane_file_name_strict(text),
+                false => is_profane_file_name(text),
+            },
+            ProfanityTarget::Usernames
+            | ProfanityTarget::ServerNames
+            | ProfanityTarget::ChannelNames
+            | ProfanityTarget::RoleNames
+            | ProfanityTarget::Bios
+            | ProfanityTarget::ChannelTopics
+            | ProfanityTarget::CategoryNames => read(true),
+        };
+        self.profanity_filter && targets.get(target.switch()) && off_worker(profane)
+    }
+
+    fn check_profanity(&self, target: ProfanityTarget, text: &str) -> Result<(), ApiError> {
+        match self.blocks(target, text) {
+            true => Err(ApiError::invalid(
+                "Content blocked by profanity filter",
+                target.field(),
+            )),
+            false => Ok(()),
+        }
     }
 }
 
@@ -2811,42 +1257,6 @@ pub fn check_len(text: &str, max: usize, what: &str) -> Result<(), ApiError> {
 }
 
 pub use rchat_place::colors::valid as valid_color;
-
-impl Settings {
-    pub fn blocks(&self, target: ProfanityTarget, text: &str) -> bool {
-        let targets = self.profanity_targets;
-        let strict = self.profanity_strict_file_names && targets.file_names;
-        let read = |links: bool| match strict {
-            true => is_profane_strict(text, links),
-            false => is_profane(text, links),
-        };
-        let profane = || match target {
-            ProfanityTarget::Messages => read(targets.links),
-            ProfanityTarget::FileNames => match strict {
-                true => is_profane_file_name_strict(text),
-                false => is_profane_file_name(text),
-            },
-            ProfanityTarget::Usernames
-            | ProfanityTarget::ServerNames
-            | ProfanityTarget::ChannelNames
-            | ProfanityTarget::RoleNames
-            | ProfanityTarget::Bios
-            | ProfanityTarget::ChannelTopics
-            | ProfanityTarget::CategoryNames => read(true),
-        };
-        self.profanity_filter && targets.get(target.switch()) && off_worker(profane)
-    }
-
-    pub fn check_profanity(&self, target: ProfanityTarget, text: &str) -> Result<(), ApiError> {
-        match self.blocks(target, text) {
-            true => Err(ApiError::invalid(
-                "Content blocked by profanity filter",
-                target.field(),
-            )),
-            false => Ok(()),
-        }
-    }
-}
 
 // Runs a check that can take a while (the profanity matcher on a long text) off the async worker
 // of the server's runtime, so the other requests on that worker keep going.
@@ -4338,6 +2748,8 @@ pub(crate) mod test_util {
     pub(crate) mod identity;
     use std::path::PathBuf;
 
+    use super::SettingsExt;
+
     use crate::db::{AvatarKind, Db, User, now, open_started};
     use crate::instance::{Instance, InstanceConfig};
     use crate::state::AppState;
@@ -5804,7 +4216,7 @@ mod tests {
             channel: "general".to_string(),
             server: "Rust \u{b7} Club".to_string(),
         };
-        let fwd = ForwardRef::new(None, 1, 2, Some(&channel.stored()), None);
+        let fwd = crate::api::forward_ref(None, 1, 2, Some(&channel.stored()), None);
         assert_eq!(
             (
                 fwd.origin.as_deref(),
@@ -5819,19 +4231,19 @@ mod tests {
                 Some("Rust \u{b7} Club")
             )
         );
-        let dm = ForwardRef::new(None, 1, 2, Some(&Origin::Dm.stored()), None);
+        let dm = crate::api::forward_ref(None, 1, 2, Some(&Origin::Dm.stored()), None);
         assert_eq!(
             (dm.origin.as_deref(), dm.origin_dm, dm.origin_server),
             (Some("Direct message"), true, None)
         );
-        let none = ForwardRef::new(None, 1, 2, None, None);
+        let none = crate::api::forward_ref(None, 1, 2, None, None);
         assert_eq!((none.origin, none.origin_dm), (None, false));
         let named = Origin::Server {
             server: "Vault".to_string(),
             channel: Some("lobby".to_string()),
         };
         assert_eq!(Origin::parse(&named.stored()), named);
-        let fwd = ForwardRef::new(None, 1, 2, Some(&named.stored()), None);
+        let fwd = crate::api::forward_ref(None, 1, 2, Some(&named.stored()), None);
         assert_eq!(
             (
                 fwd.origin.as_deref(),
@@ -5850,8 +4262,14 @@ mod tests {
             }
         );
         assert_eq!(bare.stored(), r#"{"kind":"server","server":"Vault"}"#);
-        let json = serde_json::to_value(ForwardRef::new(None, 1, 2, Some(&bare.stored()), None))
-            .expect("json");
+        let json = serde_json::to_value(crate::api::forward_ref(
+            None,
+            1,
+            2,
+            Some(&bare.stored()),
+            None,
+        ))
+        .expect("json");
         assert!(json.get("origin_server_channel").is_none(), "{json}");
         for (old, origin) in [
             ("Direct message", Origin::Dm),

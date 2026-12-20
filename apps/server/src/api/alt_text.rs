@@ -1,5 +1,6 @@
 //! Descriptions of attached images, for people who can't see them.
 
+use crate::api::SettingsExt as _;
 use crate::api::auth::clean_multiline;
 use crate::api::{ApiError, ProfanityTarget, Settings};
 

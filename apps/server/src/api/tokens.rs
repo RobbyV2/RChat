@@ -1,5 +1,6 @@
 //! Session-only management of the account's personal bearer tokens. The grant
 //! owns the settings and the credential row holds only the keyed digest.
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};

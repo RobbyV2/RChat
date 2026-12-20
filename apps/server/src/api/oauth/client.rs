@@ -1,5 +1,6 @@
 //! Client identification, credentials and limits shared by the provider endpoints.
 //! A valid credential always gets checked, even after repeated failed attempts.
+use crate::api::SettingsExt as _;
 use crate::{
     api::{
         ApiError, Settings, access::not_found, applications::settings::ApplicationSettings, budget,

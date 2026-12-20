@@ -1,6 +1,7 @@
 //! Schedule slots: each scheduled automation that runs keeps one queued `schedule` job, due at
 //! its next slot. A slot's job queues the next one when it is done.
 
+use crate::api::SettingsExt as _;
 use std::collections::HashSet;
 use std::time::Duration;
 

@@ -1,4 +1,5 @@
 //! The authenticated page gives the browser a short-lived code. Only the API issues a session.
+use crate::api::SettingsExt as _;
 use axum::{
     Json,
     extract::{Query, Request, State},

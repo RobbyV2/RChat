@@ -6,6 +6,7 @@ use super::{
     client::{self, Fields, Problem},
     id_token, keys, principal,
 };
+use crate::api::SettingsExt as _;
 use crate::{
     api::{ApiError, ApiErrorBody, Settings, access::not_found, avatars, brand},
     limits::{bucket::Policy, shared::Rate},

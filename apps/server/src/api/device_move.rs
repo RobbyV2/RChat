@@ -1,6 +1,7 @@
 //! Moving to another device: the rendezvous and relay the two devices pair over. What crosses
 //! the relay is sealed between the two devices; the site sees sizes and timing only.
 
+use crate::api::SettingsExt as _;
 use std::net::{IpAddr, Ipv4Addr};
 
 use axum::extract::ws::WebSocketUpgrade;

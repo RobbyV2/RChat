@@ -3,6 +3,7 @@
 //! exist, and carries nothing of them. The routes come from
 //! `openapi::tests::registered_routes`, so a new route is walked on its first run.
 
+use crate::api::SettingsExt as _;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;

@@ -15,7 +15,7 @@ pub mod calls;
 mod conn;
 mod doc;
 mod drain;
-mod event;
+use rchat_wire::event;
 mod filter;
 mod guests;
 mod p2p;

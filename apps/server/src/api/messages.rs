@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use tokio::time::Instant;
 
@@ -498,7 +499,7 @@ fn row_message(
             Some(MediaRef {
                 id,
                 filename: filename.unwrap_or_default(),
-                kind: MediaKind::parse(&r.try_get::<String, _>(12)?)?,
+                kind: crate::db::media_kind(&r.try_get::<String, _>(12)?)?,
                 hoster: r.try_get(13)?,
                 expires_at: r
                     .try_get::<Option<i64>, _>(14)?
@@ -584,7 +585,7 @@ fn row_message(
             r.try_get::<Option<i64>, _>(25)?,
             r.try_get::<Option<i64>, _>(26)?,
         ) {
-            (author, Some(created_at), Some(source_id)) => Some(ForwardRef::new(
+            (author, Some(created_at), Some(source_id)) => Some(crate::api::forward_ref(
                 author.map(|a| user_from(refs, &a)),
                 created_at,
                 source_id,
@@ -973,7 +974,7 @@ async fn attach_quotes(
                     r.try_get::<Option<i64>, _>(11)?.filter(|_| !temporary),
                     r.try_get::<Option<i64>, _>(7)?,
                 ) {
-                    (Some(at), Some(source)) => Some(ForwardRef::new(
+                    (Some(at), Some(source)) => Some(crate::api::forward_ref(
                         r.try_get::<Option<String>, _>(12)?
                             .map(|a| user_from(&refs, &a)),
                         at,
@@ -1982,7 +1983,7 @@ pub(in crate::api) async fn insert_message(
         channel_id,
         dm_id,
         thread_root_id,
-        author: UserRef::from_user(user),
+        author: UserRef::from(user),
         content,
         created_at: t,
         reply_count: 0,
@@ -2276,7 +2277,7 @@ async fn forwarded(
     let (media, dropped) = match (
         row.try_get::<Option<String>, _>(2)?,
         row.try_get::<i64, _>(4)?,
-        MediaKind::parse(&row.try_get::<String, _>(6)?)?,
+        crate::db::media_kind(&row.try_get::<String, _>(6)?)?,
     ) {
         (Some(_), 0, MediaKind::Server) if !uploads => (None, Some(filename)),
         (Some(media_id), 0, MediaKind::Server) => {
@@ -2529,7 +2530,7 @@ async fn insert_forward(
         channel_id,
         dm_id,
         thread_root_id,
-        author: UserRef::from_user(user),
+        author: UserRef::from(user),
         content,
         created_at: t,
         reply_count: 0,
@@ -2542,7 +2543,7 @@ async fn insert_forward(
         reactions: Vec::new(),
         reply_to: None,
         edited_at: None,
-        forward: Some(ForwardRef::new(
+        forward: Some(crate::api::forward_ref(
             author.as_ref().map(|a| user_from(&refs, a)),
             created_at,
             source_id,
@@ -3226,7 +3227,7 @@ pub(super) async fn location_of(
         row.try_get::<Option<i64>, _>(2)?,
         row.try_get::<Option<i64>, _>(3)?,
     ) {
-        (Some(created_at), Some(source_id)) => Some(ForwardRef::new(
+        (Some(created_at), Some(source_id)) => Some(crate::api::forward_ref(
             original.map(|a| user_from(&refs, &a)),
             created_at,
             source_id,

@@ -48,25 +48,7 @@ pub enum FeedbackKind {
     Moderation,
 }
 
-/// Where the person can go next.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct FeedbackJump {
-    /// The channel to open.
-    pub channel_id: i64,
-    /// The message to show there, if one.
-    pub message_id: Option<i64>,
-}
-
-/// A part of `text` (UTF-16 code units) that came from what the person typed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct FeedbackSpan {
-    /// Where it starts.
-    pub start: u32,
-    /// Where it ends, exclusive.
-    pub end: u32,
-    /// The argument it came from.
-    pub arg: String,
-}
+pub use rchat_wire::{FeedbackJump, FeedbackSpan};
 
 /// What a press came to, for the person who pressed alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

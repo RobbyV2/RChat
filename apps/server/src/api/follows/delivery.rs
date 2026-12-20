@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 

@@ -3,15 +3,10 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{CallKind, CallPhase};
+use super::*;
 use crate::bounded::Bounded;
 
-use crate::api::access::{ReactionLine, ViewRules};
-use crate::api::pings::{Ping, ThreadPings};
-use crate::api::{
-    Channel, ChannelLayout, Embed, Member, Message, PublicSettings, Role, ServerSummaryLite,
-    UserRef,
-};
+pub const ROOM_VOICE_MAX: usize = 128;
 
 thread_local! {
     static BUS_WIRE: Cell<bool> = const { Cell::new(false) };
@@ -57,14 +52,16 @@ pub fn to_bus_json<T: Serialize>(value: &T) -> serde_json::Result<String> {
 /// What a `message_updated` carries: the whole message (DMs, call logs), or for an edit in a
 /// server channel only which message changed, so viewers without read history of it learn
 /// nothing; clients holding it re-read it through the gated REST list.
-#[derive(Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(untagged)]
 pub enum Updated {
     Stub(EditStub),
     Full { message: Box<Message> },
 }
 
-#[derive(Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct EditStub {
     pub id: i64,
     pub thread_root_id: Option<i64>,
@@ -103,7 +100,8 @@ impl Updated {
 
 /// What a user in a voice room says about their own mic and sound, and whether their camera
 /// is on (`camera`) or they share their screen (`screen`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct SeatAudio {
     pub username: String,
     pub muted: bool,
@@ -114,11 +112,12 @@ pub struct SeatAudio {
     pub screen: bool,
 }
 
-pub use rchat_wire::RefusedRequest;
+pub use crate::RefusedRequest;
 
 /// Where the message an event is about lives: a channel of a server, or a DM with its two
 /// people.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct At {
     pub server: Option<String>,
     pub channel_id: Option<i64>,
@@ -126,7 +125,8 @@ pub struct At {
     pub dm_users: Option<Vec<String>>,
 }
 
-#[derive(Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {
     Message {
@@ -142,7 +142,7 @@ pub enum WsEvent {
         #[serde(flatten)]
         update: Updated,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         dm_users: Vec<String>,
     },
     MessageDeleted {
@@ -153,7 +153,7 @@ pub enum WsEvent {
         /// A `join` or `leave` message, which outsiders of a server that keeps its members to
         /// itself never see. An absent flag leaves the message kind unknown.
         #[serde(default, skip_serializing_if = "absent_or_client")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         notice: Option<bool>,
     },
     /// Messages of one channel, thread (`thread_root_id`) or DM deleted together by a bulk
@@ -165,11 +165,11 @@ pub enum WsEvent {
         thread_root_id: Option<i64>,
         ids: Vec<i64>,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         created: Vec<i64>,
         /// All membership notice ids in the batch. An absent list leaves their kinds unknown.
         #[serde(default, skip_serializing_if = "absent_or_client")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         notices: Option<Vec<i64>>,
     },
     MediaRemoved {
@@ -197,7 +197,7 @@ pub enum WsEvent {
         #[serde(flatten)]
         at: At,
         message_id: i64,
-        annotation: Box<crate::e2ee::content::Annotation>,
+        annotation: Box<Annotation>,
     },
     /// The encrypted annotation `id` of message `message_id` was taken back.
     E2eeAnnotationRemoved {
@@ -211,7 +211,7 @@ pub enum WsEvent {
         at: At,
         message_id: i64,
         #[serde(default, skip_serializing_if = "absent_or_client")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         line: Option<ReactionLine>,
         thread_root_id: Option<i64>,
         emoji: String,
@@ -223,7 +223,7 @@ pub enum WsEvent {
         at: At,
         message_id: i64,
         #[serde(default, skip_serializing_if = "absent_or_client")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         line: Option<ReactionLine>,
         thread_root_id: Option<i64>,
         emoji: String,
@@ -236,13 +236,13 @@ pub enum WsEvent {
         message_id: i64,
         thread_root_id: Option<i64>,
         created_at: i64,
-        poll: Box<crate::api::polls::Poll>,
+        poll: Box<Poll>,
     },
     /// The receiving channel's subscriptions changed. Only its webhook managers see the counts.
     FollowsChanged {
         server: String,
         channel_id: i64,
-        counts: crate::api::follows::FollowCounts,
+        counts: FollowCounts,
     },
     /// The subscription count of an announcement channel changed, visible to channel managers.
     FollowersChanged {
@@ -256,7 +256,7 @@ pub enum WsEvent {
         id: i64,
         published_at: i64,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         created_at: i64,
     },
     MessageUnpublished {
@@ -264,7 +264,7 @@ pub enum WsEvent {
         channel_id: i64,
         id: i64,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         created_at: i64,
     },
     MessagePinned {
@@ -295,7 +295,7 @@ pub enum WsEvent {
         server: String,
         channel_id: i64,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         rules: Option<ViewRules>,
     },
     ServerCreated {
@@ -327,8 +327,8 @@ pub enum WsEvent {
     MembersPurged {
         server: String,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
-        usernames: Bounded<String, { crate::ws::PURGE_CHUNK }>,
+        #[cfg_attr(feature = "schema", schema(ignore))]
+        usernames: Bounded<String, { PURGE_CHUNK }>,
     },
     AdminChanged {
         server: String,
@@ -380,28 +380,28 @@ pub enum WsEvent {
     },
     LayoutChanged {
         server: String,
-        #[schema(value_type = ChannelLayout)]
+        #[cfg_attr(feature = "schema", schema(value_type = ChannelLayout))]
         layout: Arc<ChannelLayout>,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         created: Option<i64>,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         deleted: Option<ViewRules>,
         /// The layout before a move or a category change: a connection that doesn't manage
         /// channels and sees no difference gets nothing.
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         before: Option<ChannelLayout>,
         /// The layout produced by this edit when `layout` carries a more recent snapshot.
         #[serde(default, skip_serializing_if = "absent_or_client")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         after: Option<Arc<ChannelLayout>>,
     },
     UserUpdated {
         user: UserRef,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         scope: UserScope,
     },
     UserRegistered {
@@ -418,7 +418,7 @@ pub enum WsEvent {
         appear_offline: bool,
         // `users.presence_seq` of this value: the newest one wins.
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         seq: i64,
     },
     /// `username` chose how `server` shows them while they are connected: `default` (as their
@@ -460,7 +460,7 @@ pub enum WsEvent {
         pings_until: i64,
         /// Highest unseen direct-mention ping id outside threads, or 0 when there is none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[schema(value_type = i64)]
+        #[cfg_attr(feature = "schema", schema(value_type = i64))]
         mention_until: Option<i64>,
         thread_pings: Vec<ThreadPings>,
     },
@@ -470,7 +470,7 @@ pub enum WsEvent {
     VoiceState {
         server: String,
         channel_id: i64,
-        #[schema(value_type = Vec<String>)]
+        #[cfg_attr(feature = "schema", schema(value_type = Vec<String>))]
         users: Bounded<String, { rchat_settings::items::VOICE_ROOM_MAX.max() as usize }>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         audio: Option<Vec<SeatAudio>>,
@@ -515,10 +515,10 @@ pub enum WsEvent {
     MemberProfile {
         server: String,
         username: String,
-        profile: Option<crate::api::profiles::MemberLook>,
+        profile: Option<MemberLook>,
         bio: bool,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         view_only: bool,
     },
     /// The reports of `server` changed, or without one the reports to the instance: ask for the
@@ -547,10 +547,10 @@ pub enum WsEvent {
     ReportsChanged {
         server: Option<String>,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         about: Option<String>,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         channel: Option<(i64, bool)>,
     },
     CallState {
@@ -579,14 +579,14 @@ pub enum WsEvent {
     P2pAvailability {
         hoster: String,
         peer_id: Option<String>,
-        #[schema(value_type = Vec<String>)]
-        ids: Bounded<String, { crate::ws::P2P_IDS_CAP }>,
+        #[cfg_attr(feature = "schema", schema(value_type = Vec<String>))]
+        ids: Bounded<String, { P2P_IDS_CAP }>,
         online: bool,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         scope_servers: Vec<String>,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         scope_users: Vec<String>,
     },
     RtcSignal {
@@ -594,7 +594,7 @@ pub enum WsEvent {
         from: String,
         channel_id: Option<i64>,
         dm_id: Option<i64>,
-        #[schema(value_type = Object)]
+        #[cfg_attr(feature = "schema", schema(value_type = Object))]
         payload: serde_json::Value,
     },
     VoiceEnded {
@@ -607,7 +607,7 @@ pub enum WsEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request: Option<RefusedRequest>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        reason: Option<Box<crate::api::Reason>>,
+        reason: Option<Box<crate::Reason>>,
     },
     /// The name a guest connection has in voice rooms, sent to it first.
     GuestName {
@@ -621,7 +621,7 @@ pub enum WsEvent {
     DmUpdated {
         dm_id: i64,
         dm_users: Vec<String>,
-        seal: crate::api::seal::SealView,
+        seal: SealView,
     },
     /// `username` closed the DM; to that user's connections only.
     DmClosed {
@@ -643,7 +643,7 @@ pub enum WsEvent {
     /// `username` blocked a user; to that user's connections only.
     UserBlocked {
         username: String,
-        blocked: crate::api::blocks::BlockedUser,
+        blocked: BlockedUser,
     },
     /// `username` unblocked `blocked`; to that user's connections only.
     UserUnblocked {
@@ -669,7 +669,7 @@ pub enum WsEvent {
     RoomContent {
         publication: String,
         channel: String,
-        message: Option<Box<crate::api::rooms::RoomMessage>>,
+        message: Option<Box<RoomMessage>>,
     },
     /// What visitors see of the published P2P server `publication` changed, or it is no longer
     /// readable; to the connections that follow the publication.
@@ -684,11 +684,8 @@ pub enum WsEvent {
         to: String,
         publication: String,
         channel: String,
-        #[schema(value_type = Vec<crate::api::bridge::voice::RoomVoiceUser>)]
-        users: Bounded<
-            crate::api::bridge::voice::RoomVoiceUser,
-            { crate::api::bridge::voice::ROOM_VOICE_MAX },
-        >,
+        #[cfg_attr(feature = "schema", schema(value_type = Vec<RoomVoiceUser>))]
+        users: Bounded<RoomVoiceUser, { ROOM_VOICE_MAX }>,
         hushed: bool,
         ended: Option<String>,
     },
@@ -700,31 +697,31 @@ pub enum WsEvent {
         from: String,
         publication: String,
         channel: String,
-        #[schema(value_type = Object)]
+        #[cfg_attr(feature = "schema", schema(value_type = Object))]
         payload: serde_json::Value,
     },
     /// Progress of `username`'s bulk delete job; to their own connections only.
     BulkDeleteProgress {
         username: String,
-        job: crate::api::bulk_delete::BulkJob,
+        job: BulkJob,
     },
     /// A reply only `username` sees, from an automation of a server; to their own connections
     /// only.
     Notice {
         username: String,
-        notice: Box<crate::api::notices::Notice>,
+        notice: Box<Notice>,
     },
     /// Someone signed in to `username`'s account with the backup phrase or a recovery code; to
     /// that account's connections only. The text is in the security notice.
     SecurityNotice {
         username: String,
-        kind: crate::api::two_factor::notices::Alert,
+        kind: Alert,
     },
     /// `username`'s scheduled message was scheduled, edited, held by slow mode or failed; to
     /// their own connections only. Its `place` is always null.
     ScheduledUpdated {
         username: String,
-        scheduled: Box<crate::api::scheduled::ScheduledMessage>,
+        scheduled: Box<ScheduledMessage>,
     },
     /// `username`'s scheduled message `id` is gone: deleted, or sent as `sent_message_id`; to
     /// their own connections only.
@@ -744,20 +741,20 @@ pub enum WsEvent {
     MemberGate {
         server: String,
         username: String,
-        state: crate::api::onboarding::members::GateState,
+        state: GateState,
         missing: Vec<String>,
     },
     /// Progress of a job over stored messages `username` started; to their own connections
     /// only.
     SealJobProgress {
         username: String,
-        job: crate::api::seal::SealJob,
+        job: SealJob,
     },
     /// A friend request between `username` and `request.user` was sent or arrived; to
     /// `username`'s connections only.
     FriendRequestAdded {
         username: String,
-        request: crate::api::friends::FriendRequest,
+        request: FriendRequest,
     },
     /// The friend request between `username` and `other` is gone (accepted, denied or
     /// cancelled); to `username`'s connections only.
@@ -768,7 +765,7 @@ pub enum WsEvent {
     /// `friend.user` is now a friend of `username`; to `username`'s connections only.
     FriendAdded {
         username: String,
-        friend: crate::api::friends::Friend,
+        friend: Friend,
     },
     /// `friend` is no longer a friend of `username`; to `username`'s connections only.
     FriendRemoved {
@@ -810,7 +807,7 @@ pub enum WsEvent {
     /// `username` changed their privacy settings; to that user's connections only.
     PrivacyChanged {
         username: String,
-        privacy: crate::api::friends::Privacy,
+        privacy: Privacy,
     },
     /// Internal, never delivered: `username` became visible on the site (`online`), or stopped
     /// being visible (after the offline grace, or at once when they appear offline). The hub's
@@ -828,7 +825,7 @@ pub enum WsEvent {
     },
     /// The instance's brand changed: its names, texts, links, suggested instances or images.
     BrandChanged {
-        brand: crate::api::brand::Brand,
+        brand: Brand,
     },
     TokensRevoked {
         username: String,
@@ -841,7 +838,7 @@ pub enum WsEvent {
         device_id: String,
         state: String,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         peers: Vec<String>,
     },
     /// The encryption identity key of `username` was set or replaced; `identity_seq` counts
@@ -850,7 +847,7 @@ pub enum WsEvent {
         username: String,
         identity_seq: i64,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         peers: Vec<String>,
     },
     /// Handshake `id` of encryption group `group` was logged at `epoch`: a `proposal` or a
@@ -865,7 +862,7 @@ pub enum WsEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         data: Option<String>,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         users: Vec<String>,
     },
     /// A Welcome `id` to encryption group `group` at `epoch` waits for the device `device_id`.
@@ -876,7 +873,7 @@ pub enum WsEvent {
         epoch: i64,
         device_id: String,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         username: String,
     },
     /// The device `device_id` is asked to commit the proposals `refs` of encryption group
@@ -891,7 +888,7 @@ pub enum WsEvent {
         deadline: i64,
         device_id: String,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         username: String,
     },
     /// The device `device_id` is asked to set up the reserved encryption group `group` of
@@ -905,7 +902,7 @@ pub enum WsEvent {
         deadline: i64,
         device_id: String,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         username: String,
     },
     /// The pending encryption device `device_id` was approved by another device, whose bundle
@@ -913,7 +910,7 @@ pub enum WsEvent {
     E2eeApproval {
         device_id: String,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         username: String,
     },
     /// A verification step from `from`'s device `device` to the account it was sent to, for
@@ -925,10 +922,10 @@ pub enum WsEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to_device: Option<String>,
         txn: String,
-        #[schema(value_type = Object)]
+        #[cfg_attr(feature = "schema", schema(value_type = Object))]
         payload: serde_json::Value,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         username: String,
     },
     /// A signed call frame from `from`'s device `device` in the call of `scope` (`d:<dm id>`),
@@ -937,10 +934,10 @@ pub enum WsEvent {
         scope: String,
         from: String,
         device: String,
-        #[schema(value_type = Object)]
+        #[cfg_attr(feature = "schema", schema(value_type = Object))]
         payload: serde_json::Value,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         to: Vec<String>,
     },
     /// The encryption device `device_id` holds `count` usable KeyPackages, under half its
@@ -949,16 +946,16 @@ pub enum WsEvent {
         device_id: String,
         count: i64,
         #[serde(default, skip_serializing_if = "routing_only")]
-        #[schema(ignore)]
+        #[cfg_attr(feature = "schema", schema(ignore))]
         username: String,
     },
     /// Answer to `p2p_hosting`, to that connection only: which of the `checked` ids are still
     /// live P2P attachments of the sender, so its app stops serving removed ones.
     P2pHosted {
-        #[schema(value_type = Vec<String>)]
-        live: Bounded<String, { crate::ws::P2P_IDS_CAP }>,
-        #[schema(value_type = Vec<String>)]
-        checked: Bounded<String, { crate::ws::P2P_IDS_CAP }>,
+        #[cfg_attr(feature = "schema", schema(value_type = Vec<String>))]
+        live: Bounded<String, { P2P_IDS_CAP }>,
+        #[cfg_attr(feature = "schema", schema(value_type = Vec<String>))]
+        checked: Bounded<String, { P2P_IDS_CAP }>,
         /// Hex key the hoster checks download tokens with, valid for `peer_id`.
         key: String,
         peer_id: String,
@@ -1034,13 +1031,15 @@ impl WsEvent {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct CallPeer {
     pub user: String,
     pub peer_id: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct CallRelays {
     pub user: String,
     pub hosts: Vec<String>,

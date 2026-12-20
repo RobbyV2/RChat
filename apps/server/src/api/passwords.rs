@@ -1,5 +1,6 @@
 pub(crate) mod codes;
 
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 

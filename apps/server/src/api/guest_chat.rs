@@ -1,3 +1,5 @@
+use crate::api::SettingsExt as _;
+use crate::api::guest_switch::GuestSwitch as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;

@@ -1,6 +1,7 @@
 //! Device verification and end-to-end encrypted calls over the realtime connection: the server
 //! relays signed frames it can't read, keeps what a joiner of a call needs, and paces both.
 
+use crate::api::SettingsExt as _;
 use std::sync::LazyLock;
 use std::time::Duration;
 

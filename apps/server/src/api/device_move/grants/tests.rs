@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use axum::http::StatusCode;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rchat_crypto::pairing::{Join, Offer, Paired, redeem_message};

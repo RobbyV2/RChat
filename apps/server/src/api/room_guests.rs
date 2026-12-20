@@ -2,6 +2,8 @@
 //! as for its own servers; the bridge decides the channel and posts the text in the P2P server
 //! under its own identity, naming the guest by id.
 
+use crate::api::SettingsExt as _;
+use crate::api::guest_switch::GuestSwitch as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;

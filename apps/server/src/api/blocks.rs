@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
@@ -17,7 +17,7 @@ use crate::api::{
     encode_cursor, ok,
 };
 use crate::db::blocks as store;
-use crate::db::{AvatarKind, Db, User, get_user};
+use crate::db::{Db, User, get_user};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -42,14 +42,7 @@ pub struct BlockReq {
     username: String,
 }
 
-/// A user you blocked.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct BlockedUser {
-    /// The blocked user.
-    pub user: UserRef,
-    /// When you blocked them, Unix seconds.
-    pub blocked_at: i64,
-}
+pub use rchat_wire::BlockedUser;
 
 /// Paging and search for the blocked users list.
 #[derive(Deserialize, IntoParams)]
@@ -236,12 +229,12 @@ pub(crate) async fn block_user(
     if !added {
         friends::end_events(&state, &user.username, &other.username, ended).await?;
         return Ok(Json(BlockedUser {
-            user: UserRef::from_user(&other),
+            user: UserRef::from(&other),
             blocked_at: stored.try_get(0)?,
         }));
     }
     let blocked = BlockedUser {
-        user: UserRef::from_user(&other),
+        user: UserRef::from(&other),
         blocked_at: at,
     };
     state.hub.broadcast(WsEvent::UserBlocked {
@@ -315,10 +308,10 @@ pub(crate) async fn block_page(
             user: UserRef {
                 username: r.try_get(0)?,
                 display_name: r.try_get(1)?,
-                avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(2)?)?,
+                avatar_kind: crate::db::avatar_kind(&r.try_get::<String, _>(2)?)?,
                 avatar_color: r.try_get(3)?,
                 avatar_image: r.try_get("avatar_image")?,
-                reply_preference: crate::db::ReplyPreference::of_row(r)?,
+                reply_preference: crate::db::reply_preference(r)?,
             },
             blocked_at: r.try_get(4)?,
         });

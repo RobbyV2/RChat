@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use crate::api::auth::{NewAccount, add_account, hash_password, shaped_display_name, username_key};
 use crate::api::policy::Policy;
 use crate::api::temp_passwords::{self, Issued, Issuer};

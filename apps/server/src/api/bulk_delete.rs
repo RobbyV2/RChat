@@ -103,41 +103,7 @@ pub struct BulkDeleteReq {
     dry_run: bool,
 }
 
-crate::stored::text_enum! {
-    /// Where a bulk delete job is: `running`, `done`, `cancelled` (by you) or `failed` (the scope
-    /// went away or an error stopped it).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "snake_case")]
-    pub enum JobStatus {
-        Running = "running",
-        Done = "done",
-        Cancelled = "cancelled",
-        Failed = "failed",
-    }
-}
-
-/// A background deletion of every message in a scope (`all: true`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct BulkJob {
-    /// Job id, for cancelling.
-    pub id: i64,
-    /// The scope, as in the request.
-    pub scope: String,
-    /// Where the job is.
-    pub status: JobStatus,
-    /// Messages deleted so far.
-    pub deleted: i64,
-    /// Messages looked at but not deleted (gone meanwhile, or no longer allowed).
-    pub skipped: i64,
-    /// How many messages it expected to delete when it started.
-    pub estimate: i64,
-    /// When it started.
-    pub created_at: i64,
-    /// When it ended; `null` while running.
-    pub finished_at: Option<i64>,
-    /// Why a `failed` job stopped.
-    pub error: Option<String>,
-}
+pub use rchat_wire::{BulkJob, JobStatus};
 
 /// The outcome of a bulk delete. With `ids`: `deleted` messages (their ids in `ids`), `others`
 /// that belong to other people and need Manage messages in the channel, and `missing` ones

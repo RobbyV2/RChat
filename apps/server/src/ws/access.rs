@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};

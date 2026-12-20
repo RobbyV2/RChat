@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 
 use axum::Json;

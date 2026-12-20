@@ -2,48 +2,21 @@ use std::net::IpAddr;
 
 use axum::extract::Request;
 use axum::http::{HeaderMap, header};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::AnyConnection;
-use utoipa::ToSchema;
 
 use crate::db::secret_key;
 use crate::identity::random_id;
 
-/// Site policy controlling the network addresses retained for account sessions.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum AddressPolicy {
-    #[default]
-    Full,
-    Truncated,
-    Off,
-}
+pub use rchat_wire::AddressPolicy;
 
-impl AddressPolicy {
-    pub(crate) fn parse(value: &str) -> Self {
-        match value {
-            "full" => Self::Full,
-            "truncated" => Self::Truncated,
-            _ => Self::Off,
-        }
-    }
-
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::Truncated => "truncated",
-            Self::Off => "off",
-        }
-    }
-
-    pub(crate) async fn for_write(conn: &mut AnyConnection) -> sqlx::Result<Self> {
-        let sql = match conn.backend_name() {
-            "PostgreSQL" => "SELECT value FROM settings WHERE key = 'session_addresses' FOR SHARE",
-            _ => "SELECT value FROM settings WHERE key = 'session_addresses'",
-        };
-        let value: Option<String> = sqlx::query_scalar(sql).fetch_optional(conn).await?;
-        Ok(Self::parse(value.as_deref().unwrap_or("off")))
-    }
+pub(crate) async fn policy_for_write(conn: &mut AnyConnection) -> sqlx::Result<AddressPolicy> {
+    let sql = match conn.backend_name() {
+        "PostgreSQL" => "SELECT value FROM settings WHERE key = 'session_addresses' FOR SHARE",
+        _ => "SELECT value FROM settings WHERE key = 'session_addresses'",
+    };
+    let value: Option<String> = sqlx::query_scalar(sql).fetch_optional(conn).await?;
+    Ok(AddressPolicy::parse(value.as_deref().unwrap_or("off")))
 }
 
 // Personal addresses stay inside session storage and the signed-in account's response.
@@ -211,7 +184,7 @@ pub(crate) async fn record_use(
         return Ok(());
     };
     let mut tx = crate::db::begin_write(&state.db).await?;
-    let (exact, network) = address.store(AddressPolicy::for_write(&mut tx).await?);
+    let (exact, network) = address.store(policy_for_write(&mut tx).await?);
     if network.is_some() {
         sqlx::query("UPDATE tokens SET last_address=$1, last_network=$2, address_at=$3, last_used_at=CASE WHEN last_used_at < $3 THEN $3 ELSE last_used_at END WHERE token=$4 AND (address_at IS NULL OR address_at <= $5)")
             .bind(exact).bind(network).bind(t).bind(secret_key(bearer)).bind(t.saturating_sub(600)).execute(&mut *tx).await?;
@@ -304,7 +277,7 @@ pub(crate) async fn record_grant_use(
         return Ok(());
     }
     let mut tx = crate::db::begin_write(&state.db).await?;
-    let mode = AddressPolicy::for_write(&mut tx).await?;
+    let mode = policy_for_write(&mut tx).await?;
     let (exact, network) = RequestClient::address(mode)
         .map(|address| address.store(mode))
         .unwrap_or_default();
@@ -314,7 +287,7 @@ pub(crate) async fn record_grant_use(
 }
 
 pub(crate) async fn apply_address_policy(conn: &mut AnyConnection) -> sqlx::Result<()> {
-    let (sessions, grants) = match AddressPolicy::for_write(conn).await? {
+    let (sessions, grants) = match policy_for_write(conn).await? {
         AddressPolicy::Full => return Ok(()),
         AddressPolicy::Truncated => (
             "UPDATE tokens SET first_address = NULL, last_address = NULL WHERE first_address IS NOT NULL OR last_address IS NOT NULL",
@@ -448,7 +421,7 @@ pub(crate) async fn issue_with(
         },
         SignIn::Sso { provider, sid, .. } => ("sso", Some(provider), sid),
     };
-    let mode = AddressPolicy::for_write(conn).await?;
+    let mode = policy_for_write(conn).await?;
     let address = RequestClient::address(mode);
     let (exact, network) = address.map(|ip| ip.store(mode)).unwrap_or_default();
     sqlx::query(

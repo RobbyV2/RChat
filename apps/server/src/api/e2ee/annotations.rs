@@ -1,5 +1,6 @@
 //! Encrypted edits, reactions, votes and poll closes of encrypted messages.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};

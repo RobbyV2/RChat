@@ -2,6 +2,7 @@
 //! who was shown that id reads it. An id is random and never reused, so a picture's address
 //! never changes what it serves.
 
+use crate::api::SettingsExt as _;
 use std::sync::{Arc, LazyLock};
 
 use axum::Json;

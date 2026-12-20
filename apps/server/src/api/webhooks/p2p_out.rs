@@ -2,6 +2,7 @@
 //! secret; a device of that account hands over the room's events, and the instance delivers
 //! them like a server's. The room itself never learns the URL or the secret.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;

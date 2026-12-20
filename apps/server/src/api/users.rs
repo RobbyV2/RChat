@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, header};
@@ -299,7 +301,7 @@ async fn card_of(
     };
     match profile.is_some() || member.is_some() {
         true => Ok(UserCard {
-            user: UserRef::from_user(user),
+            user: UserRef::from(user),
             profile,
             member,
         }),

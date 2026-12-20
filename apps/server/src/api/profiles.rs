@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 
 use axum::Json;
@@ -27,89 +28,7 @@ use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_settings::features::ServerProfiles;
 
-/// What members of a server may set in their server profile.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ProfilesMode {
-    /// Name, avatar, banner color and description.
-    #[default]
-    All,
-    /// Everything but the name.
-    NoNames,
-    /// Nothing: stored server profiles are kept and not shown.
-    Off,
-}
-
-impl ProfilesMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ProfilesMode::All => "all",
-            ProfilesMode::NoNames => "no_names",
-            ProfilesMode::Off => "off",
-        }
-    }
-
-    pub fn parse(raw: &str) -> ProfilesMode {
-        match raw {
-            "no_names" => ProfilesMode::NoNames,
-            "off" => ProfilesMode::Off,
-            _ => ProfilesMode::All,
-        }
-    }
-}
-
-/// The part of a server profile shown wherever the member is listed: each field is `null` when
-/// the member uses the account's value.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct MemberLook {
-    /// The name shown for the member in this server.
-    #[schema(example = "Ali")]
-    pub name: Option<String>,
-    /// How the avatar is drawn in this server; `null` uses the whole account avatar.
-    pub avatar_kind: Option<AvatarKind>,
-    /// Lowercase `#rrggbb` color of a `color` avatar or background of an `identicon`. Only set
-    /// together with `avatar_kind`.
-    #[schema(example = "#4caf50")]
-    pub avatar_color: Option<String>,
-    /// The id of the profile picture uploaded for this server (see `UserRef.avatar_image`);
-    /// `null` without one. It shows over the avatar of this look, or over the account's when
-    /// `avatar_kind` is `null`. A look with an `avatar_kind` and no picture shows no picture.
-    #[serde(default)]
-    pub avatar_image: Option<String>,
-}
-
-impl MemberLook {
-    fn shown(self) -> Option<MemberLook> {
-        match (&self.name, self.avatar_kind, &self.avatar_image) {
-            (None, None, None) => None,
-            (_, _, _) => Some(self),
-        }
-    }
-
-    /// `user` as this look shows it.
-    pub fn over(&self, user: &UserRef) -> UserRef {
-        let (avatar_kind, avatar_color) = match self.avatar_kind {
-            Some(kind) => (kind, self.avatar_color.clone()),
-            None => (user.avatar_kind, user.avatar_color.clone()),
-        };
-        let avatar_image = match (self.avatar_kind, &self.avatar_image) {
-            (_, Some(image)) => Some(image.clone()),
-            (Some(_), None) => None,
-            (None, None) => user.avatar_image.clone(),
-        };
-        UserRef {
-            username: user.username.clone(),
-            display_name: self
-                .name
-                .clone()
-                .unwrap_or_else(|| user.display_name.clone()),
-            avatar_kind,
-            avatar_color,
-            avatar_image,
-            reply_preference: user.reply_preference,
-        }
-    }
-}
+pub use rchat_wire::{MemberLook, ProfilesMode};
 
 /// The caller's profile in one server.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -416,7 +335,7 @@ fn answer(
         banner_color,
         locked_until,
     } = profile;
-    let account = UserRef::from_user(user);
+    let account = UserRef::from(user);
     let effective = match shown.look(look.clone()) {
         Some(look) => look.over(&account),
         None => account,
@@ -1465,7 +1384,7 @@ mod tests {
             .await
             .unwrap_or_else(|e| panic!("read: {}", e.1));
         assert_eq!(mine.mode, ProfilesMode::Off);
-        assert_eq!(mine.effective, UserRef::from_user(&mem_user("bob", false)));
+        assert_eq!(mine.effective, UserRef::from(&mem_user("bob", false)));
         assert_eq!(mine.effective_bio, None);
         assert!(
             listed(&state, Some("carol"))
@@ -2339,7 +2258,7 @@ mod tests {
 
         let account = UserRef {
             avatar_image: Some("account".to_string()),
-            ..UserRef::from_user(&mem_user("bob", false))
+            ..UserRef::from(&mem_user("bob", false))
         };
         let kind = MemberLook {
             avatar_kind: Some(AvatarKind::Color),

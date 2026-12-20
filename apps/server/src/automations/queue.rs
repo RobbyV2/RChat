@@ -1,6 +1,7 @@
 //! The job queue. Workers claim due jobs with a token of their own on the database's clock,
 //! hold them for `LEASE` seconds, and delete a finished job only while they still hold it.
 
+use crate::api::SettingsExt as _;
 use std::sync::Arc;
 use std::time::Duration;
 
