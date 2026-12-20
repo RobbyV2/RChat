@@ -284,6 +284,82 @@ async function community(api: string, s: Seeded) {
     return bob?.role_ids.includes(fans.id) ? true : undefined
   })
   expect(!!given, 'the press on the role panel gave no role')
+
+  const notes = '/servers/upgrade/members/bob/notes'
+  const note = await call<{ id: number }>(api, notes, s.alice, { note: 'upgrade note' })
+  const staff = await call<{ id: number; note: string }[]>(api, notes, s.alice)
+  expect(
+    staff.some(row => row.id === note.id && row.note === 'upgrade note'),
+    'missing staff note'
+  )
+  expect((await send(api, notes, carol)).status === 403, 'a regular member could read staff notes')
+  await call(api, `${notes}/${note.id}`, s.alice, undefined, 'DELETE')
+  expect(!(await call<unknown[]>(api, notes, s.alice)).length, 'deleted note still listed')
+
+  const levels = await call<{ id: number }>(api, '/servers/upgrade/automations', s.alice, {
+    body: {
+      name: 'Upgrade levels',
+      trigger: { type: 'message_sent', channels: 'all' },
+      actions: [{ aid: 'add', type: 'counter_add', name: 'xp', amount: { fixed: 15 } }],
+    },
+  })
+  expect(!!levels.id, 'levels automation was not saved')
+  await call(api, `/channels/${s.channel}/messages`, s.bob, { content: 'earned XP' })
+  const board = '/servers/upgrade/leaderboard'
+  type Standings = { entries: { username: string; value: number }[] }
+  const earned = await poll(async () =>
+    (await call<Standings>(api, board, carol)).entries.find(row => row.username === 'bob')
+  )
+  expect(earned?.value === 15, 'missing experience after upgrading')
+  await call(api, board + '/hidden', s.bob, { hidden: true }, 'PUT')
+  expect(
+    !(await call<Standings>(api, board, carol)).entries.some(row => row.username === 'bob'),
+    'a hidden counter appeared on the leaderboard'
+  )
+
+  // A member from each side of the upgrade enters. Both rounds must use the upgraded tables.
+  const giveaway = await call<{ id: number }>(api, '/servers/upgrade/automations', s.alice, {
+    body: {
+      name: 'Upgrade draw',
+      trigger: { type: 'component', panel: 'giveaway' },
+      actions: [{ aid: 'draw', type: 'post_giveaway' }],
+      kit: {
+        kit: 'giveaway',
+        prize: 'upgrade prize',
+        winners: 1,
+        ends_at: Math.floor(Date.now() / 1000) + 3600,
+        channel: s.channel,
+      },
+    },
+  })
+  await call(api, `/servers/upgrade/automations/${giveaway.id}/post`, s.alice, {})
+  const post = await poll(async () =>
+    (await call<Msg[]>(api, `/channels/${s.channel}/messages`, s.bob)).find(m =>
+      m.content.includes('upgrade prize')
+    )
+  )
+  if (!post) throw new Error('the giveaway was not posted')
+  const path = `/messages/${post.id}`
+  for (const token of [s.bob, carol])
+    await call(api, path + '/components/giveaway_enter', token, { values: [] })
+  type Draw = { count: number; closed: boolean; round: number; seed: string; winners: string[] }
+  const draw = async (round: number) => {
+    await call(api, path + '/giveaway/' + (round === 1 ? 'end' : 'reroll'), s.alice, {})
+    const result = await poll(async () => {
+      const current = await call<Draw>(api, path + '/giveaway', carol)
+      return current.round === round ? current : undefined
+    })
+    if (!result) throw new Error(`missing draw ${round}`)
+    expect(result.closed && result.count === 2, 'draw lost entrants')
+    expect(/^[a-f0-9]{64}$/.test(result.seed), 'draw omitted its seed')
+    expect(
+      result.winners.length === 1 && ['bob', 'carol'].includes(result.winners[0]),
+      'draw selected an invalid winner'
+    )
+    return result.winners[0]
+  }
+  const winner = await draw(1)
+  expect((await draw(2)) !== winner, 'reroll selected the first winner again')
 }
 
 async function runCheck(db: 'sqlite' | 'postgres', target: string, statements: string[]) {
