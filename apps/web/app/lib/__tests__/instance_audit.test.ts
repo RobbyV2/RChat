@@ -41,6 +41,20 @@ test('a change in the admin panel names the admin, and only the admin is a name'
   expect(names(entry())).toEqual(['root'])
 })
 
+test('application reviews distinguish a refusal from withdrawing permission', () => {
+  const line = (answer: string, enabled: boolean) =>
+    text(
+      entry({ action: 'application.may_ask_admin', target: 'client', detail: { answer, enabled } })
+    )
+  expect(line('approved', true)).toBe('root allowed client to request site administration')
+  expect(line('declined', false)).toBe(
+    'root denied client permission to request site administration'
+  )
+  expect(line('withdrawn', false)).toBe(
+    'root withdrew permission for client to request site administration'
+  )
+})
+
 test('no actor without the config mark is a deleted account, on every action', () => {
   expect(text(entry({ actor: null }))).toBe('Deleted user changed p2p from on to off')
   const unmarked = config({ detail: { key: 'registration', from: 'closed', to: 'sso' } })

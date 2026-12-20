@@ -212,15 +212,14 @@ const requiredLine = (e: InstanceAuditEntry): AuditPart[] => {
 
 // Actions with a line of their own: what follows the actor.
 const LINES: Record<string, (e: InstanceAuditEntry) => AuditPart[]> = {
-  'application.may_ask_admin': e => [
-    { text: detailOf(e).enabled ? ' allowed ' : ' stopped ' },
-    { text: e.target ?? 'an application' },
-    {
-      text: detailOf(e).enabled
-        ? ' to request site administration'
-        : ' from requesting site administration',
-    },
-  ],
+  'application.may_ask_admin': e => {
+    const { enabled, answer } = detailOf(e)
+    const app = e.target ?? 'an application'
+    if (answer === 'declined')
+      return [{ text: ` denied ${app} permission to request site administration` }]
+    if (enabled === true) return [{ text: ` allowed ${app} to request site administration` }]
+    return [{ text: ` withdrew permission for ${app} to request site administration` }]
+  },
   'settings.change': settingLine,
   'settings.config': settingLine,
   'server.create': serverLine,
