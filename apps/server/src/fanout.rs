@@ -1112,7 +1112,7 @@ mod tests {
         router.deliver(WsEvent::RolesChanged { server: s("club") });
         router.deliver(WsEvent::MemberJoined {
             server: s("club"),
-            member: crate::api::Member {
+            member: Box::new(crate::api::Member {
                 user: crate::api::UserRef {
                     username: s("alice"),
                     display_name: s("alice"),
@@ -1130,7 +1130,7 @@ mod tests {
                 invited_by: None,
                 timeout: None,
                 profile: None,
-            },
+            }),
         });
         router.deliver(roles("club"));
         assert_eq!(drain(&mut alice), vec![2, 3]);

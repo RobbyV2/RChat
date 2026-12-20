@@ -177,7 +177,7 @@ fn renamed(old: &str, new: &str) -> WsEvent {
 fn joined(server: &str, username: &str) -> WsEvent {
     WsEvent::MemberJoined {
         server: s(server),
-        member: Member {
+        member: Box::new(Member {
             user: UserRef {
                 username: s(username),
                 ..message().author
@@ -191,7 +191,7 @@ fn joined(server: &str, username: &str) -> WsEvent {
             invited_by: None,
             timeout: None,
             profile: None,
-        },
+        }),
     }
 }
 

@@ -948,7 +948,7 @@ pub(crate) async fn announce_account(state: &AppState, user: &User, joined: Join
     for (server, notice) in joined {
         state.hub.broadcast(WsEvent::MemberJoined {
             server: server.clone(),
-            member: Member {
+            member: Box::new(Member {
                 user: UserRef::from_user(user),
                 is_admin: false,
                 is_creator: false,
@@ -959,7 +959,7 @@ pub(crate) async fn announce_account(state: &AppState, user: &User, joined: Join
                 invited_by: None,
                 timeout: None,
                 profile: None,
-            },
+            }),
         });
         announce_system(state, &server, notice).await;
     }

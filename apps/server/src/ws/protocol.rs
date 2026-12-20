@@ -23,11 +23,11 @@ pub(super) enum Refused {
 }
 
 impl Refused {
-    pub(super) fn into_parts(self) -> (String, Option<Reason>) {
+    pub(super) fn into_parts(self) -> (String, Option<Box<Reason>>) {
         match self {
             Self::NoSharedVoice => Self::state("No shared voice session").into_parts(),
             Self::AfterJoin(refusal) => refusal.into_parts(),
-            Self::Error { message, reason } => (message, reason.map(|r| *r)),
+            Self::Error { message, reason } => (message, reason),
         }
     }
 

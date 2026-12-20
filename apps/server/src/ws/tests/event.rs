@@ -42,7 +42,7 @@ fn routing_fields_stay_off_the_client_wire() {
     assert_eq!(serde_json::to_string(&back).unwrap(), client);
     let member = WsEvent::MemberJoined {
         server: "rchat".to_string(),
-        member: Member {
+        member: Box::new(Member {
             user: message().author,
             is_admin: false,
             is_creator: false,
@@ -53,7 +53,7 @@ fn routing_fields_stay_off_the_client_wire() {
             invited_by: None,
             timeout: None,
             profile: None,
-        },
+        }),
     };
     let back: WsEvent = serde_json::from_str(&to_bus_json(&member).unwrap()).unwrap();
     assert_eq!(

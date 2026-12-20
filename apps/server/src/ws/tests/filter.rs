@@ -238,7 +238,7 @@ fn self_grants_are_recognized() {
     let author = message().author;
     let joined = WsEvent::MemberJoined {
         server: "vault".to_string(),
-        member: Member {
+        member: Box::new(Member {
             user: author,
             is_admin: false,
             is_creator: false,
@@ -249,7 +249,7 @@ fn self_grants_are_recognized() {
             invited_by: None,
             timeout: None,
             profile: None,
-        },
+        }),
     };
     assert_eq!(self_grant(&joined, Some("alice")), Some("vault"));
     assert_eq!(self_grant(&joined, Some("bob")), None);
