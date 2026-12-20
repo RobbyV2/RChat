@@ -40,6 +40,7 @@ describe('load harness files', () => {
       [
         'README.md',
         'client.ts',
+        'automations.ts',
         'count.ts',
         'crypto',
         'e2ee',
