@@ -13,6 +13,7 @@ import { Covered } from './covered'
 import { longPress } from './context_menu'
 import { Row, Stack, Surface } from './layout'
 import { Loaded, More, useAccountPages } from './loaded'
+import { SecurityGroup } from './settings/security/group'
 import { PeerSessionDevices } from './p2p/session_devices'
 import { ReAuthPrompt } from './backup_phrase/reauth_prompt'
 import { EncryptionSection } from './e2ee/e2ee_settings'
@@ -242,15 +243,16 @@ export function SessionsSection() {
   const peers = useStore(s => s.settings.p2p)
   const username = useStore(s => s.me?.username)
   return (
-    <Stack as="section" gap="lg">
-      <h3 className="text-sm font-medium">Signed-in devices</h3>
-      {info?.features?.sessions ? (
-        <HostedSessions key={username} />
-      ) : (
-        <p className="text-sm text-on-surface-variant">
-          This site does not provide a session list.
-        </p>
-      )}
+    <Stack gap="xl">
+      <SecurityGroup title="Signed-in devices">
+        {info?.features?.sessions ? (
+          <HostedSessions key={username} />
+        ) : (
+          <p className="text-sm text-on-surface-variant">
+            This site does not provide a session list.
+          </p>
+        )}
+      </SecurityGroup>
       {peers && <PeerSessionDevices />}
       <EncryptionSection />
     </Stack>

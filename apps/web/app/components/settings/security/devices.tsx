@@ -1,5 +1,6 @@
 'use client'
 
+import { SecurityGroup } from './group'
 import { useState } from 'react'
 import { openActionMenu } from '../../../lib/actions/menu'
 import type { TrustedDevice } from '../../../lib/api/gen'
@@ -54,8 +55,7 @@ export function RememberedDevices() {
     }
   }
   return (
-    <Stack gap="sm">
-      <h3 className="font-medium">Devices that skip the code</h3>
+    <SecurityGroup title="Devices that skip the code">
       <Loaded load={load} what="remembered devices">
         {devices =>
           !devices.length ? (
@@ -134,6 +134,6 @@ export function RememberedDevices() {
           )
         }
       </Loaded>
-    </Stack>
+    </SecurityGroup>
   )
 }
