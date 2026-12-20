@@ -201,6 +201,7 @@ settings! {
     OIDC_ID_AUTO_CREATE: Switch = switch(true).provider();
     OIDC_ID_SYNC_PROFILE: Switch = switch(true).provider();
     OIDC_ID_END_SESSION: Switch = switch(false).provider();
+    OIDC_ID_TWO_FACTOR: Choice = choice(&["rchat", "amr", "provider"], "rchat").provider();
     OIDC_ID_TOKEN_AUTH: Choice = choice(&["basic", "post"], "basic").provider();
     SCIM_TOKEN: Secret = secret();
     SCIM_DELETE: Choice = choice(&["deactivate", "delete"], "deactivate");
@@ -247,6 +248,10 @@ settings! {
     FEATURE_BACKUP_PHRASE: Switch = switch(true).live("backup_phrase");
     FEATURE_TWO_FACTOR: Switch = switch(true).live("two_factor");
     TWO_FACTOR_REMEMBER_DAYS: Number<i64> = number(30, 0, 90).live("two_factor_remember_days");
+    PROTECTION_TOTP: Choice = choice(&["off", "admins", "everyone"], "off").live("protection_totp");
+    PROTECTION_TOTP_GRACE_HOURS: Number<i64> = number(72, 0, 720).live("protection_totp_grace_hours");
+    PROTECTION_BACKUP_PHRASE: Choice = choice(&["off", "admins", "everyone"], "off").live("protection_backup_phrase");
+    PROTECTION_BACKUP_PHRASE_GRACE_HOURS: Number<i64> = number(72, 0, 720).live("protection_backup_phrase_grace_hours");
     FEATURE_P2P: Switch = switch(true).live("p2p");
     FEATURE_P2P_LISTINGS: Switch = switch(false).live("p2p_listings");
     P2P_LISTINGS_PER_ACCOUNT: Number<i64> = number(10, 1, 100);

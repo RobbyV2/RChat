@@ -20,12 +20,15 @@ pub enum Alert {
     PhraseSignIn,
     /// A sign-in with a recovery code.
     RecoveryCodeSignIn,
+    /// A site admin reset the authenticator.
+    AdminTwoFactorReset,
 }
 
 /// Something to tell the account about its security.
 pub(crate) enum Security {
     CodesOn,
     CodesOff,
+    AdminTwoFactorReset,
     NewRecoveryCodes,
     /// A recovery code confirmed a change; `left` unused.
     RecoveryCodeUsed {
@@ -51,6 +54,7 @@ impl Security {
             Security::CodesOn => {
                 "Two-factor was turned on. Keep your recovery codes somewhere safe.".to_string()
             }
+            Security::AdminTwoFactorReset => "A site admin reset your two-factor.".to_string(),
             Security::CodesOff => "Two-factor was turned off.".to_string(),
             Security::NewRecoveryCodes => {
                 "New recovery codes were made. The old ones stopped working.".to_string()
@@ -76,6 +80,7 @@ impl Security {
 
     fn alert(&self) -> Option<Alert> {
         match self {
+            Security::AdminTwoFactorReset => Some(Alert::AdminTwoFactorReset),
             Security::PhraseSignIn => Some(Alert::PhraseSignIn),
             Security::RecoveryCodeSignIn { left: _ } => Some(Alert::RecoveryCodeSignIn),
             Security::CodesOn

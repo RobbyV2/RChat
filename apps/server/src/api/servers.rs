@@ -1,3 +1,4 @@
+mod moderators;
 mod settings;
 
 use std::collections::{HashMap, HashSet};
@@ -188,6 +189,8 @@ pub enum PasswordMembers {
 /// unchanged.
 #[derive(Deserialize, ToSchema)]
 pub struct ServerPatch {
+    /// Require two-factor for moderator tools. Enabling needs the editor's own codes.
+    mod_totp: Option<bool>,
     /// The server card shown to members, and the blocks to also show on invite links.
     /// Requires membership and Manage server. Omit to keep the current card.
     #[serde(default)]
@@ -401,6 +404,9 @@ pub struct PermsReq {
 /// Request body for creating a role.
 #[derive(Deserialize, ToSchema)]
 pub struct RoleReq {
+    /// Only give permissions from this role to members with two-factor.
+    #[serde(default)]
+    requires_totp: bool,
     /// Role name: trimmed, not blank, at most 100 characters and profanity-filtered. Names do
     /// not have to be unique.
     #[schema(example = "Moderators")]
@@ -423,6 +429,8 @@ pub struct RoleReq {
 /// unchanged.
 #[derive(Deserialize, ToSchema)]
 pub struct RolePatch {
+    /// Require two-factor for this role. Enabling needs the editor's own codes.
+    requires_totp: Option<bool>,
     /// Bits covered by a permissions update. Defaults to 1023. Bits outside the mask are kept,
     /// and set bits within 1023 are also added. Include delegated permissions in the mask to change them.
     mask: Option<i64>,
@@ -1288,11 +1296,12 @@ pub(crate) async fn build_member(
 }
 
 /// The `roles` columns `role_of` reads, in its order, of a row aliased `r`.
-pub(crate) const ROLE_COLUMNS: &str = "r.id, r.name, r.color, r.perms, r.mentionable, r.position, r.display_position, r.hoist, r.icon, r.color_names, r.disappear_seconds";
+pub(crate) const ROLE_COLUMNS: &str = "r.id, r.name, r.color, r.perms, r.mentionable, r.position, r.display_position, r.hoist, r.icon, r.color_names, r.disappear_seconds, r.requires_totp";
 
 /// A role from a row that starts with `ROLE_COLUMNS`.
 pub(crate) fn role_of(r: &sqlx::any::AnyRow) -> Result<Role, ApiError> {
     Ok(Role {
+        requires_totp: r.try_get::<i64, _>(11)? != 0,
         id: r.try_get(0)?,
         name: r.try_get(1)?,
         color: r.try_get(2)?,
@@ -1432,6 +1441,7 @@ async fn server_detail(
         features,
         seal,
         joins_paused,
+        mod_totp,
     } = access.lite().clone();
     let rows = sqlx::query(
         "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish, disappear_seconds FROM channels WHERE server = $1 ORDER BY position, id",
@@ -1492,13 +1502,15 @@ async fn server_detail(
     let choice = crate::api::upload_expiry::stored(db, &name).await?;
     let settings = crate::api::Settings::cached(db).await;
     let everyone = access.everyone(db).await?;
-    let my_perms = eval::server_bits(&access.standing(db).await?.who, everyone, &HOSTED);
+    let standing = access.standing(db).await?;
+    let my_perms = eval::server_bits(&standing.who, everyone, &HOSTED);
     super::follows::fill_channels(db, &settings, &name, access.perms(db).await?, &mut channels)
         .await?;
     let (roles_version, roles_order_confirmed) = role_order_state(db, &name).await?;
     Ok(ServerDetail {
         preview: super::server_preview::MemberPreview::detail(db, access, &rights).await?,
         joins_paused,
+        mod_totp,
         seal,
         name: name.clone(),
         display_name,
@@ -1531,6 +1543,7 @@ async fn server_detail(
         roles_order_confirmed,
         everyone_perms: everyone as i64,
         my_perms: my_perms as i64,
+        moderation_masked: standing.moderation_masked() as i64,
         role_limits: role_limits(db, access).await?,
         member_count,
         created_at,
@@ -2641,6 +2654,7 @@ async fn found_server(
             features: Vec::new(),
             seal: crate::api::seal::server_view(&state.db, 0, 0).await,
             joins_paused: None,
+            mod_totp: false,
         },
     });
     Ok((key, link.map(|link| link.info())))
@@ -2681,6 +2695,46 @@ pub(crate) async fn found_for(
         server: server_detail(&state.db, &state.hub, &access, state.clock.unix()).await?,
         invite,
     }))
+}
+
+/// List moderators who have no authenticator
+///
+/// Requires Manage admins. Returns only the usernames of current moderators
+/// in this hosted server who have no account authenticator. Provider proofs are
+/// session-specific and never disclosed. General rate-limit bucket.
+#[utoipa::path(
+    get,
+    path = "/api/v1/servers/{name}/moderators_without_two_factor",
+    tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    responses(
+        (status = 200, description = "Moderator usernames, in name order", body = [String]),
+        (status = 401, description = "Not signed in", body = ApiErrorBody),
+        (status = 403, description = "Manage admins is required", body = ApiErrorBody),
+        (status = 404, description = "Server not found", body = ApiErrorBody),
+        (status = 429, description = "Too many requests", body = ApiErrorBody)
+    ),
+    security(("bearer" = []))
+)]
+pub(crate) async fn moderators_without_two_factor(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+) -> Result<Json<Vec<String>>, ApiError> {
+    let access = role_guard::<grants::ManageAdmins>(&state, &name, &user).await?;
+    let moderators = sqlx::query_scalar(
+        "SELECT m.username FROM members m JOIN users u ON u.username=m.username
+         WHERE m.server=$1 AND u.totp_at IS NULL AND u.password_hash <> '!purging'
+         AND ((m.is_admin<>0 AND (m.perms=0 OR (m.perms & $2)<>0))
+         OR (m.is_admin=0 AND EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+             WHERE ur.server=m.server AND ur.username=m.username AND (r.perms & $2)<>0)))
+         ORDER BY m.username",
+    )
+    .bind(access.name())
+    .bind(crate::api::access::perms::MOD_PERMS as i64)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(moderators))
 }
 
 /// Get a server
@@ -3956,6 +4010,7 @@ pub(crate) async fn update_server(
 ) -> Result<Json<ServerUpdated>, ApiError> {
     let key = name.to_lowercase();
     let ServerPatch {
+        mod_totp,
         preview,
         name,
         password,
@@ -3983,6 +4038,31 @@ pub(crate) async fn update_server(
         guard_rchat(&state.db, &key).await?;
     }
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
+    if mod_totp == Some(false)
+        && access.lite().creator.as_deref() == Some(&user.username)
+        && preview.is_none()
+        && name.is_none()
+        && password.is_none()
+        && protected.is_none()
+        && members == PasswordMembers::Keep
+        && !keep_guests
+        && banner_color.is_none()
+        && name_color.is_none()
+        && public_read.is_none()
+        && guest_voice.is_none()
+        && guest_voice_opt_in.is_none()
+        && guest_chat_opt_in.is_none()
+        && members_visible.is_none()
+        && hide_members.is_none()
+        && join.is_none()
+        && list.is_none()
+        && profiles_mode.is_none()
+        && description.is_none()
+        && icon_kind.is_none()
+        && seal.is_none()
+    {
+        return moderators::turn_off_server(&state, &access, &user).await;
+    }
     let may_manage_server = access.grant::<grants::ManageServer>(&state.db).await?;
     let preview = match preview {
         Some(change) => Some(change.prepare(&state.db, &may_manage_server).await?),
@@ -4157,6 +4237,9 @@ pub(crate) async fn update_server(
         rename_live(&mut edit, &new_key, &display, password_hash.as_ref()).await?;
     }
     let tx = edit.conn();
+    if let Some(on) = mod_totp {
+        moderators::server_rule(tx, &new_key, &user, &actor, on).await?;
+    }
     if new_key != key {
         crate::api::policy::move_creator_roles(tx, &key, Some(&new_key)).await?;
         crate::api::policy::move_default_server(tx, &key, Some(&new_key)).await?;
@@ -4267,7 +4350,7 @@ pub(crate) async fn update_server(
         },
     });
     crate::ws::announce_purge(&state.hub, &server.name, &removed);
-    if password_hash.is_some() || public_read.is_some() || closing {
+    if password_hash.is_some() || public_read.is_some() || closing || mod_totp.is_some() {
         voice_rules_changed(&state, &server.name, None).await;
     }
     if guest_voice == Some(false) {
@@ -6877,6 +6960,10 @@ pub(crate) async fn create_role(
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
     crate::db::lock_server(&mut tx, &key).await?;
+    access.role_authority_in(&mut tx, Perm::ManageRoles).await?;
+    if req.requires_totp {
+        moderators::check_codes(&mut tx, &user, "requires_totp").await?;
+    }
     let most = state.limits.server_roles_max;
     sqlx::query("UPDATE roles SET position = position + 1 WHERE server = $1")
         .bind(&key)
@@ -6891,7 +6978,7 @@ pub(crate) async fn create_role(
     let display_position = shown.then_some(1i64);
     bump_roles_version(&mut tx, &key).await?;
     let id: i64 = sqlx::query(
-        "INSERT INTO roles(server, name, color, perms, mentionable, position, display_position) SELECT $1, $2, $3, $4, $5, 1, $7 WHERE (SELECT COUNT(*) FROM roles WHERE server = $1) < $6 RETURNING id",
+        "INSERT INTO roles(server, name, color, perms, mentionable, position, display_position, requires_totp) SELECT $1, $2, $3, $4, $5, 1, $7, $8 WHERE (SELECT COUNT(*) FROM roles WHERE server = $1) < $6 RETURNING id",
     )
     .bind(&key)
     .bind(&role_name)
@@ -6900,6 +6987,7 @@ pub(crate) async fn create_role(
     .bind(i64::from(req.mentionable))
     .bind(most)
     .bind(display_position)
+    .bind(i64::from(req.requires_totp))
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| {
@@ -6923,9 +7011,13 @@ pub(crate) async fn create_role(
             ),
     )
     .await?;
+    if req.requires_totp {
+        moderators::record_role(&mut tx, &key, &actor, id, &role_name, true).await?;
+    }
     tx.commit().await?;
     state.hub.broadcast(WsEvent::RolesChanged { server: key });
     Ok(Json(Role {
+        requires_totp: req.requires_totp,
         id,
         name: role_name,
         color: req.color,
@@ -6977,11 +7069,26 @@ pub(crate) async fn update_role(
     Path((name, id)): Path<(String, i64)>,
     Json(req): Json<RolePatch>,
 ) -> Result<Json<Role>, ApiError> {
-    let access = role_guard::<grants::ManageRoles>(&state, &name, &user).await?;
+    let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
+    if req.requires_totp == Some(false)
+        && access.lite().creator.as_deref() == Some(&user.username)
+        && req.name.is_none()
+        && req.color.is_none()
+        && req.perms.is_none()
+        && req.mentionable.is_none()
+        && req.icon.is_none()
+        && req.hoist.is_none()
+        && req.color_names.is_none()
+        && req.disappear_seconds.is_none()
+    {
+        return moderators::turn_off_role(&state, &access, &user, id).await;
+    }
+    access.grant::<grants::ManageRoles>(&state.db).await?;
     let key = access.name().to_string();
     let current = require_role(&state.db, &key, id).await?;
     require_role_change(&state.db, &access, id, current).await?;
     let RolePatch {
+        requires_totp,
         mask,
         name,
         color,
@@ -7050,7 +7157,7 @@ pub(crate) async fn update_role(
     let (role, was_name, was_color, was_mentionable) =
         lock_role_version(&mut tx, access.key(), id, current, Some(was_on)).await?;
     let looks =
-        sqlx::query("SELECT icon, hoist, color_names, disappear_seconds FROM roles WHERE id = $1")
+        sqlx::query("SELECT icon, hoist, color_names, disappear_seconds, requires_totp FROM roles WHERE id = $1")
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
@@ -7067,6 +7174,23 @@ pub(crate) async fn update_role(
     let adds = perms.unwrap_or(current);
     let actor =
         actor.staff_if(check_locked_role_edit(&mut tx, &access, id, current, adds, also).await?);
+    let was_required = looks.try_get::<i64, _>(4)? != 0;
+    let requirement = requires_totp.filter(|v| *v != was_required);
+    if let Some(required) = requirement {
+        if required {
+            moderators::check_codes(&mut tx, &user, "requires_totp").await?;
+        }
+        roles::set_flag(&mut tx, &role, roles::Flag::RequiresTotp, required).await?;
+        moderators::record_role(
+            &mut tx,
+            &key,
+            &actor,
+            id,
+            role_name.as_deref().unwrap_or(&was_name),
+            required,
+        )
+        .await?;
+    }
     if let Some(bits) = perms {
         roles::set_perms(&mut tx, &role, bits).await?;
     }
@@ -7139,7 +7263,7 @@ pub(crate) async fn update_role(
     }
     tx.commit().await?;
     let role = role_by_id(&state.db, id).await?;
-    match perms.is_some_and(|bits| bits != was_perms) {
+    match requirement.is_some() || perms.is_some_and(|bits| bits != was_perms) {
         true => {
             state.hub.broadcast(WsEvent::RolesChanged {
                 server: key.clone(),
@@ -9528,6 +9652,7 @@ mod tests {
                 Authed(mem_user("alice", false)),
                 Path("cap".to_string()),
                 Json(RoleReq {
+                    requires_totp: false,
                     name: name.to_string(),
                     color: "#ffffff".to_string(),
                     perms: 0,
@@ -9770,6 +9895,7 @@ mod tests {
                         Authed(mem_user("alice", false)),
                         Path("cap".to_string()),
                         Json(RoleReq {
+                            requires_totp: false,
                             name: format!("r{n}"),
                             color: "#ffffff".to_string(),
                             perms: 0,
@@ -9823,6 +9949,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path(server.to_string()),
             Json(ServerPatch {
+                mod_totp: None,
                 preview: None,
                 seal: Default::default(),
                 name: Some(name.to_string()),
@@ -10006,6 +10133,7 @@ mod tests {
                     Authed(mem_user("alice", false)),
                     Path("lim".to_string()),
                     Json(RoleReq {
+                        requires_totp: false,
                         name,
                         color: "#ffffff".to_string(),
                         perms: 0,
@@ -10022,6 +10150,7 @@ mod tests {
             alice(),
             Path(("lim".to_string(), made.id)),
             Json(RolePatch {
+                requires_totp: None,
                 mask: Some(ALL_PERMS),
                 name: Some("r".repeat(101)),
                 color: None,
@@ -11973,6 +12102,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("club".to_string()),
             Json(ServerPatch {
+                mod_totp: None,
                 preview: None,
                 seal: Default::default(),
                 name: None,
@@ -12437,6 +12567,7 @@ mod tests {
             Authed(actor),
             Path(server.to_string()),
             Json(ServerPatch {
+                mod_totp: None,
                 preview: None,
                 seal: Default::default(),
                 name: name.map(str::to_string),
@@ -13431,6 +13562,7 @@ mod tests {
             detail: None,
             rule_message: None,
             second_factor: None,
+            setup: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }
@@ -14668,6 +14800,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("cap".to_string()),
             Json(RoleReq {
+                requires_totp: false,
                 name: "extra".to_string(),
                 color: "#ffffff".to_string(),
                 perms: 0,
@@ -15201,6 +15334,7 @@ mod tests {
                     Authed(mem_user("bob", false)),
                     Path("club".to_string()),
                     Json(RoleReq {
+                        requires_totp: false,
                         name: "made".to_string(),
                         color: "#123456".to_string(),
                         perms,
@@ -15227,6 +15361,7 @@ mod tests {
                     Authed(mem_user("bob", false)),
                     Path(("club".to_string(), made)),
                     Json(RolePatch {
+                        requires_totp: None,
                         mask: Some(ALL_PERMS),
                         name,
                         color: None,
@@ -15529,6 +15664,7 @@ mod tests {
                 Authed(actor),
                 Path(("club".to_string(), role)),
                 Json(RolePatch {
+                    requires_totp: None,
                     mask: Some(ALL_PERMS),
                     name: name.map(str::to_string),
                     color: None,
@@ -15861,6 +15997,7 @@ mod tests {
                     Authed(mem_user("alice", false)),
                     Path(("club".to_string(), id)),
                     Json(RolePatch {
+                        requires_totp: None,
                         mask: Some(ALL_PERMS),
                         name: Some(name),
                         color: Some(color),
@@ -17087,6 +17224,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("club".to_string()),
             Json(ServerPatch {
+                mod_totp: None,
                 seal: Default::default(),
                 name: None,
                 password: None,
@@ -17166,6 +17304,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("den".to_string()),
             Json(ServerPatch {
+                mod_totp: None,
                 preview: None,
                 seal: Default::default(),
                 name: None,
@@ -18018,6 +18157,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("club".to_string()),
             Json(RoleReq {
+                requires_totp: false,
                 name: name.to_string(),
                 color: "#123456".to_string(),
                 perms: 0,

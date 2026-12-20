@@ -3,12 +3,12 @@ use sqlx::Row;
 use rchat_perms::eval::Who;
 use rchat_perms::{Mask, masks};
 
+use super::ViewRules;
 use super::joining::{Joined, waiting_room};
 use super::perms::{
     ALL_PERMS, ChannelAccess, Perm, PermRow, Restrict, Standing, VISITOR_CAPS, channel_mask,
-    everyone_mask, member_who, perm_bits, perm_columns, perm_row,
+    everyone_mask, member_who, perm_columns, perm_row,
 };
-use super::{ViewRules, member_role};
 use crate::db::{Db, GRANT_TOUCH_SECS, User, get_user, now, queue_grant_touches, secret_key};
 
 /// How the gate of `username` in `server` applies now; someone who is not a member is in.
@@ -41,7 +41,17 @@ pub(super) async fn effective_perms(db: &Db, server: &str, user: &User) -> sqlx:
     }
     match user.staff().is_some() {
         true => Ok(ALL_PERMS),
-        false => member_perms(db, server, &user.username).await,
+        false => {
+            let mut conn = db.acquire().await?;
+            Ok(member_standing_in(
+                &mut conn,
+                server,
+                &user.username,
+                user.sso_two_factor.is_some(),
+            )
+            .await?
+            .map_or(0, |(s, _)| s.management()))
+        }
     }
 }
 
@@ -57,22 +67,51 @@ pub(super) async fn member_perms_in(
     server: &str,
     username: &str,
 ) -> sqlx::Result<Option<i64>> {
-    let Some((is_admin, perms)) = member_role(&mut *conn, server, username).await? else {
+    Ok(member_standing_in(conn, server, username, false)
+        .await?
+        .map(|(s, _)| s.management()))
+}
+
+/// Load codes, server policy and role grants from the same snapshot. Only the actor's
+/// authenticated request carries provider proof. Background jobs have none.
+pub(super) async fn member_standing_in(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+    provider: bool,
+) -> sqlx::Result<Option<(Standing, i64)>> {
+    let rows = sqlx::query(
+        "SELECT m.is_admin, m.perms, m.gate, s.mod_totp, u.totp_at, r.id, r.perms, r.requires_totp
+         FROM members m JOIN servers s ON s.name = m.server LEFT JOIN users u ON u.username = m.username
+         LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username
+         LEFT JOIN roles r ON r.id = ur.role_id AND r.server = m.server
+         WHERE m.server = $1 AND m.username = $2",
+    )
+    .bind(server)
+    .bind(username)
+    .fetch_all(conn)
+    .await?;
+    let Some(first) = rows.first() else {
         return Ok(None);
     };
-    if is_admin {
-        return Ok(Some(perm_bits(true, perms, 0)));
-    }
-    let rows = sqlx::query("SELECT r.perms FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username = $2")
-        .bind(server)
-        .bind(username)
-        .fetch_all(conn)
-        .await?;
-    let mut acc = 0i64;
+    let met = provider || first.try_get::<Option<i64>, _>(4)?.is_some();
+    let mut roles = Vec::new();
     for r in &rows {
-        acc |= r.try_get::<i64, _>(0)?;
+        if let Some(id) = r.try_get::<Option<i64>, _>(5)? {
+            roles.push((id, r.try_get(6)?, r.try_get::<i64, _>(7)? != 0));
+        }
     }
-    Ok(Some(perm_bits(false, perms, acc)))
+    Ok(Some((
+        Standing::member(
+            username,
+            first.try_get::<i64, _>(0)? != 0,
+            first.try_get(1)?,
+            &roles,
+            first.try_get::<i64, _>(3)? != 0,
+            met,
+        ),
+        first.try_get(2)?,
+    )))
 }
 
 pub(super) async fn manages_channels(db: &Db, server: &str, user: &User) -> sqlx::Result<bool> {
@@ -168,19 +207,16 @@ pub(super) async fn standing_in(
         );
     };
     let staff = || Standing::of(Who::Staff, vec![format!("u:{}", user.username)]);
-    let rows = sqlx::query("SELECT m.is_admin, m.perms, ur.role_id, r.perms, m.gate FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.server = $1 AND m.username = $2")
-        .bind(server)
-        .bind(&user.username)
-        .fetch_all(&mut *conn)
-        .await?;
-    let Some(first) = rows.first() else {
+    let Some((standing, gate)) =
+        member_standing_in(conn, server, &user.username, user.sso_two_factor.is_some()).await?
+    else {
         return Ok(match user.staff().is_some() {
             true => staff(),
             false => Standing::visitor(Some(&user.username), caps)
                 .within(waiting_room(&mut *conn, server, settings).await?),
         });
     };
-    if Joined::applied(first.try_get(4)?, settings).waits() {
+    if Joined::applied(gate, settings).waits() {
         return Ok(Standing::waiting(
             waiting_room(&mut *conn, server, settings).await?,
         ));
@@ -188,19 +224,7 @@ pub(super) async fn standing_in(
     if user.staff().is_some() {
         return Ok(staff());
     }
-    let (is_admin, perms): (bool, i64) = (first.try_get::<i64, _>(0)? != 0, first.try_get(1)?);
-    let mut subjects = vec![format!("u:{}", user.username)];
-    let mut roles = 0i64;
-    for r in &rows {
-        if let (Some(id), Some(bits)) = (
-            r.try_get::<Option<i64>, _>(2)?,
-            r.try_get::<Option<i64>, _>(3)?,
-        ) {
-            subjects.push(format!("r:{id}"));
-            roles |= bits;
-        }
-    }
-    Ok(Standing::of(member_who(is_admin, perms, roles), subjects))
+    Ok(standing)
 }
 
 /// Where the maker of an invite link stands in `server`: a member, and whether they may make
@@ -212,22 +236,13 @@ pub(super) async fn maker_state(
     username: &str,
 ) -> Result<rchat_place::invites::MakerState, crate::api::ApiError> {
     use rchat_place::invites::MakerState;
-    let rows = sqlx::query("SELECT m.is_admin, m.perms, r.perms, m.gate FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.server = $1 AND m.username = $2")
-        .bind(server)
-        .bind(username)
-        .fetch_all(db)
-        .await?;
-    let Some(first) = rows.first() else {
+    let member = member_standing_in(&mut *db.acquire().await?, server, username, false).await?;
+    let Some((standing, gate)) = member else {
         return Ok(MakerState::Gone);
     };
-    let gate = Joined::applied(first.try_get(3)?, &crate::api::Settings::cached(db).await);
-    let (is_admin, perms): (bool, i64) = (first.try_get::<i64, _>(0)? != 0, first.try_get(1)?);
-    let mut roles = 0i64;
-    for r in &rows {
-        roles |= r.try_get::<Option<i64>, _>(2)?.unwrap_or(0);
-    }
+    let gate = Joined::applied(gate, &crate::api::Settings::cached(db).await);
     let everyone = server_everyone(db, server).await?;
-    let who = member_who(is_admin, perms, roles);
+    let who = standing.who;
     let mut bits = rchat_perms::eval::server_bits(&who, everyone, &rchat_perms::rules::HOSTED);
     if gate.waits() {
         bits = 0;
@@ -346,7 +361,7 @@ pub(super) async fn channel_access(
 
 /// A member row as the batch evaluators read it: admin, admin permissions, join, and how their
 /// gate applies now.
-type Seat = (bool, i64, i64, Joined);
+type Seat = (bool, i64, i64, Joined, bool, bool);
 
 /// The live members of `server` among `usernames`.
 async fn seats(
@@ -355,7 +370,7 @@ async fn seats(
     usernames: &[String],
 ) -> sqlx::Result<std::collections::HashMap<String, Seat>> {
     let sql = format!(
-        "SELECT m.username, m.is_admin, m.perms, m.joined_at, m.gate FROM members m JOIN users u ON u.username = m.username WHERE m.server = $1 AND u.password_hash <> '!purging' AND m.username IN ({})",
+        "SELECT m.username, m.is_admin, m.perms, m.joined_at, m.gate, s.mod_totp, u.totp_at FROM members m JOIN servers s ON s.name = m.server JOIN users u ON u.username = m.username WHERE m.server = $1 AND u.password_hash <> '!purging' AND m.username IN ({})",
         crate::api::placeholders(2, usernames.len())
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
@@ -368,7 +383,17 @@ async fn seats(
         let (name, is_admin, perms, joined_at): (String, i64, i64, i64) =
             (r.try_get(0)?, r.try_get(1)?, r.try_get(2)?, r.try_get(3)?);
         let gate = Joined::applied(r.try_get(4)?, &settings);
-        members.insert(name, (is_admin != 0, perms, joined_at, gate));
+        members.insert(
+            name,
+            (
+                is_admin != 0,
+                perms,
+                joined_at,
+                gate,
+                r.try_get::<i64, _>(5)? != 0,
+                r.try_get::<Option<i64>, _>(6)?.is_some(),
+            ),
+        );
     }
     Ok(members)
 }
@@ -382,36 +407,37 @@ async fn standings(
 ) -> sqlx::Result<std::collections::HashMap<String, Standing>> {
     let names: Vec<&String> = members.keys().collect();
     let sql = format!(
-        "SELECT ur.username, ur.role_id, r.perms FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username IN ({})",
+        "SELECT ur.username, ur.role_id, r.perms, r.requires_totp FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username IN ({})",
         crate::api::placeholders(2, names.len())
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
     for name in &names {
         query = query.bind(name.as_str());
     }
-    let mut roles: std::collections::HashMap<String, (Vec<String>, i64)> =
+    let mut roles: std::collections::HashMap<String, Vec<(i64, i64, bool)>> =
         std::collections::HashMap::new();
     for r in query.fetch_all(db).await? {
         let (name, role, perms): (String, i64, i64) = (r.try_get(0)?, r.try_get(1)?, r.try_get(2)?);
-        let entry = roles.entry(name).or_default();
-        entry.0.push(format!("r:{role}"));
-        entry.1 |= perms;
+        roles
+            .entry(name)
+            .or_default()
+            .push((role, perms, r.try_get::<i64, _>(3)? != 0));
     }
-    let room = match members.values().any(|(_, _, _, gate)| gate.waits()) {
+    let room = match members.values().any(|(_, _, _, gate, _, _)| gate.waits()) {
         true => waiting_room(db, server, &crate::api::Settings::cached(db).await).await?,
         false => None,
     };
     Ok(members
         .iter()
-        .map(|(name, (is_admin, perms, _, gate))| {
-            let (role_subjects, role_perms) = roles.remove(name).unwrap_or_default();
+        .map(|(name, (is_admin, perms, _, gate, mod_totp, met))| {
+            let held = roles.remove(name).unwrap_or_default();
             if gate.waits() {
                 return (name.clone(), Standing::waiting(room.clone()));
             }
-            let mut subjects = vec![format!("u:{name}")];
-            subjects.extend(role_subjects);
-            let who = member_who(*is_admin, *perms, role_perms);
-            (name.clone(), Standing::of(who, subjects))
+            (
+                name.clone(),
+                Standing::member(name, *is_admin, *perms, &held, *mod_totp, *met),
+            )
         })
         .collect())
 }
@@ -441,14 +467,14 @@ pub(super) async fn channel_viewers(
     if overrides.is_empty()
         && restrict == Restrict::default()
         && everyone & (masks::VIEW | masks::HISTORY) == masks::VIEW | masks::HISTORY
-        && !members.values().any(|(_, _, _, gate)| gate.waits())
+        && !members.values().any(|(_, _, _, gate, _, _)| gate.waits())
     {
         return Ok(listed.cloned().collect());
     }
     let standings = standings(db, server, &members).await?;
     Ok(listed
         .filter(|name| {
-            let (_, _, joined_at, _) = members[*name];
+            let (_, _, joined_at, _, _, _) = members[*name];
             let access = ChannelAccess::of(channel_mask(
                 &overrides,
                 &standings[*name],

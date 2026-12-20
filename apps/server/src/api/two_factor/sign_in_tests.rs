@@ -129,6 +129,7 @@ async fn a_right_password_asks_for_the_code_and_a_right_code_signs_in() {
             (status, text.as_str()),
             (StatusCode::UNAUTHORIZED, crate::api::reauth::CODE_NEEDED)
         );
+        assert_eq!(asked.username.as_deref(), Some("alice"));
         assert_eq!(asked.methods, ["totp", "recovery_code"]);
         assert_eq!((asked.tries_left, asked.expires_at), (5, T + 3 + 300));
         assert!(asked.pending.starts_with("rcs_"));
@@ -348,6 +349,7 @@ async fn a_recovery_with_codes_on_applies_its_password_after_a_code() {
 #[test]
 fn the_code_step_answer_carries_the_step_and_the_mark_the_proof_of_work_score_reads() {
     let made = SecondFactorStep {
+        username: None,
         pending: "rcs_x".to_string(),
         methods: vec!["totp".to_string()],
         expires_at: 9,

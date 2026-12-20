@@ -5744,7 +5744,8 @@ async fn scope_for(
             let viewer = crate::api::access::overwrite_sql::SqlViewer::of(
                 "$1",
                 &crate::api::Settings::cached(db).await,
-            );
+            )
+            .with_provider(u.sso_two_factor.is_some());
             place.push(format!(
                 "({bypass}{})",
                 overwrite_sql(masks::VIEW, Some(&viewer))

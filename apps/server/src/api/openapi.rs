@@ -250,6 +250,7 @@ impl Modify for Bearer {
         super::recovery::set_phrase,
         super::two_factor::status,
         super::two_factor::sign_in::finish,
+        super::two_factor::requirements::status,
         super::two_factor::devices::list,
         super::two_factor::devices::forget_every,
         super::two_factor::devices::forget_one,
@@ -369,6 +370,7 @@ impl Modify for Bearer {
         super::servers::list_my_servers,
         super::servers::create_server,
         super::servers::get_server,
+        super::servers::moderators_without_two_factor,
         super::servers::server_available,
         super::servers::get_invite,
         super::servers::invite_metadata,
@@ -784,6 +786,9 @@ pub struct ApiDoc;
         super::admin::user_servers,
         super::admin::delete_message,
         super::admin_users::reset_password,
+        super::admin_users::protection_counts::counts,
+        super::admin_users::protections::more_time,
+        super::admin_users::protections::reset_two_factor,
         super::admin_users::sign_out,
         super::admin_users::get_account,
         super::admin_users::create_account,
@@ -1544,6 +1549,7 @@ pub(crate) mod tests {
     fn me_serializes_is_site_admin() {
         let me = Me {
             has_password: true,
+            two_factor: false,
             username: "alice".to_string(),
             display_name: "Alice".to_string(),
             avatar_kind: AvatarKind::Identicon,
@@ -1564,6 +1570,7 @@ pub(crate) mod tests {
             can_create_servers: true,
             password_temporary: None,
             delete_at: None,
+            protections: Default::default(),
         };
         let value = serde_json::to_value(me).expect("me");
         assert_eq!(value["is_site_admin"], Value::Bool(true));

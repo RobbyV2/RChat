@@ -762,6 +762,8 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Signing out also ends the provider session. Register PUBLIC_URL/login as the post-logout URI.",
         ),
         shown(&OIDC_ID_END_SESSION.setting, "false"),
+        n("# Use RChat codes, accept ID token MFA claims (amr), or trust every sign-in (provider)."),
+        shown(&OIDC_ID_TWO_FACTOR.setting, "rchat"),
         n("# How the client secret is sent: basic or post."),
         shown(&OIDC_ID_TOKEN_AUTH.setting, "basic"),
     ],
@@ -968,6 +970,18 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: days a device can skip the authenticator code after one sign-in with it, 0 to 90. 0 means never.",
         ),
         shown(&TWO_FACTOR_REMEMBER_DAYS.setting, "30"),
+        n(
+            "# Admin page: who must use authenticator codes, off, admins or everyone. Needs FEATURE_TWO_FACTOR on.",
+        ),
+        shown(&PROTECTION_TOTP.setting, "off"),
+        n("# Admin page: hours to set them up before the account is limited, 0 to 720."),
+        shown(&PROTECTION_TOTP_GRACE_HOURS.setting, "72"),
+        n(
+            "# Admin page: who must save a backup phrase, off, admins or everyone. Needs FEATURE_BACKUP_PHRASE on.",
+        ),
+        shown(&PROTECTION_BACKUP_PHRASE.setting, "off"),
+        n("# Admin page: hours to save one before the account is limited, 0 to 720."),
+        shown(&PROTECTION_BACKUP_PHRASE_GRACE_HOURS.setting, "72"),
     ],
     &[
         n("# P2P"),

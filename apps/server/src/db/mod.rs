@@ -210,6 +210,11 @@ pub struct User {
     pub suspended_at: Option<i64>,
     /// When authenticator codes were turned on; `None` while they are off.
     pub totp_at: Option<i64>,
+    /// Present only when a session lookup proves that the sign-in provider supplied MFA.
+    pub(crate) sso_two_factor: Option<rchat_identity::signin::SsoMode>,
+    /// Local code evidence for an SSO sign-in, including provider sessions with no code.
+    /// Absent for password, recovery, and device-move sessions and for plain account reads.
+    pub(crate) sso_local_otp: Option<bool>,
     /// How the account asks to be answered; `None` without a preference.
     pub reply_preference: Option<ReplyPreference>,
     /// The temporary password the account still signs in with. Read with a session
@@ -251,6 +256,8 @@ impl User {
             recovery_set_at: None,
             suspended_at: None,
             totp_at: None,
+            sso_two_factor: None,
+            sso_local_otp: None,
             reply_preference: None,
             temp: None,
         }
@@ -348,6 +355,20 @@ impl User {
             recovery_set_at: row.try_get("recovery_set_at")?,
             suspended_at: row.try_get("suspended_at")?,
             totp_at: row.try_get("totp_at")?,
+            sso_local_otp: match row.try_get::<Option<String>, _>("sso_amr") {
+                Err(sqlx::Error::ColumnNotFound(_)) => None,
+                value => value?.map(|amr| amr.split(',').any(|method| method == "otp")),
+            },
+            sso_two_factor: match row
+                .try_get::<Option<String>, _>("sso_two_factor")
+                .ok()
+                .flatten()
+                .as_deref()
+            {
+                Some("amr") => Some(rchat_identity::signin::SsoMode::Amr),
+                Some("provider") => Some(rchat_identity::signin::SsoMode::Provider),
+                _ => None,
+            },
             reply_preference: match ReplyPreference::of_row(row) {
                 Err(sqlx::Error::ColumnNotFound(_)) => None,
                 read => read?,

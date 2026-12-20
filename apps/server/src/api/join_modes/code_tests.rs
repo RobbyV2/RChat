@@ -344,6 +344,7 @@ async fn dead_and_unknown_codes_get_the_same_answer() {
                 detail: None,
                 rule_message: None,
                 second_factor: None,
+                setup: None,
             })
         )
     );
@@ -607,6 +608,7 @@ async fn server_links_follow_the_join_mode() {
                 detail: None,
                 rule_message: None,
                 second_factor: None,
+                setup: None,
             })
         )
     );

@@ -827,6 +827,7 @@ mod tests {
             detail: _,
             rule_message: _,
             second_factor: _,
+            setup: _,
         } = *reason.expect("a reason");
         assert_eq!(
             (kind, control, field),
@@ -1081,6 +1082,7 @@ mod tests {
             detail: _,
             rule_message: _,
             second_factor: _,
+            setup: _,
         } = *reason.expect("a reason");
         assert_eq!(
             (kind, control, retry_after, named.as_deref()),

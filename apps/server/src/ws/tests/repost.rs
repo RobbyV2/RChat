@@ -322,6 +322,7 @@ async fn reposted_role_events_read_the_roles_as_they_are() {
         .try_get(0)
         .unwrap();
     let stale = crate::api::Role {
+        requires_totp: false,
         id,
         name: s("then"),
         color: s("#000000"),

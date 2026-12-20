@@ -1100,7 +1100,7 @@ pub(crate) fn public_read(row: &AnyRow, idx: usize) -> sqlx::Result<Option<bool>
 }
 
 /// The `servers` columns that `lite_row` reads, in its order.
-pub(crate) const LITE_COLUMNS: &str = "name, display_name, creator, password_hash, banner_color, name_color, public_read, guest_voice_opt_in, members_visible, guest_chat_opt_in, join_mode, listed, profiles_mode, description, icon_kind, seal, seal_forced, hide_members, icon_image, joins_paused_at, joins_paused_until";
+pub(crate) const LITE_COLUMNS: &str = "name, display_name, creator, password_hash, banner_color, name_color, public_read, guest_voice_opt_in, members_visible, guest_chat_opt_in, join_mode, listed, profiles_mode, description, icon_kind, seal, seal_forced, hide_members, icon_image, joins_paused_at, joins_paused_until, mod_totp";
 
 #[derive(Clone, PartialEq)]
 pub(super) struct ServerFields {
@@ -1212,6 +1212,7 @@ async fn lite_with_features(
         seal: crate::api::seal::server_view(db, row.try_get(at + 15)?, row.try_get(at + 16)?).await,
         hide_members,
         icon_image: row.try_get(at + 18)?,
+        mod_totp: row.try_get::<i64, _>(at + 21)? != 0,
         joins_paused: crate::api::JoinPause::active(
             row.try_get(at + 19)?,
             row.try_get(at + 20)?,
@@ -1840,7 +1841,11 @@ impl ServerAccess {
     }
 
     pub async fn member_perms(&self, db: &Db, username: &str) -> Result<i64, ApiError> {
-        Ok(member_perms(db, self.name(), username).await?)
+        let mut conn = db.acquire().await?;
+        Ok(self
+            .member_perms_in(&mut conn, username)
+            .await?
+            .unwrap_or(0))
     }
 
     pub async fn member_perms_in(
@@ -1848,7 +1853,14 @@ impl ServerAccess {
         conn: &mut AnyConnection,
         username: &str,
     ) -> Result<Option<i64>, ApiError> {
-        Ok(rules::member_perms_in(conn, self.name(), username).await?)
+        let provider = self
+            .viewer()
+            .is_some_and(|u| u.username == username && u.sso_two_factor.is_some());
+        Ok(
+            rules::member_standing_in(conn, self.name(), username, provider)
+                .await?
+                .map(|(s, _)| s.management()),
+        )
     }
 
     pub async fn role_authority_in(
@@ -1867,16 +1879,27 @@ impl ServerAccess {
         {
             return Err(timed_out_error());
         }
-        let own = self
-            .member_perms_in(conn, &user.username)
-            .await?
-            .unwrap_or(0);
+        let member = rules::member_standing_in(
+            conn,
+            self.name(),
+            &user.username,
+            user.sso_two_factor.is_some(),
+        )
+        .await?;
+        let own = member.as_ref().map_or(0, |(s, _)| s.management());
         let mine = if user.staff().is_some() {
             perms::ALL_PERMS
         } else {
             own
         };
         if mine & perm as i64 == 0 {
+            if let Some(control) = member.and_then(|(s, _)| s.blocked_by(perm)) {
+                return Err(ApiError::off_server(
+                    StatusCode::FORBIDDEN,
+                    "Missing permission",
+                    control,
+                ));
+            }
             return Err(ApiError::perm("Missing permission", perm.name()));
         }
         Ok((mine, own))
@@ -1903,8 +1926,22 @@ impl ServerAccess {
         match (self.perms(db).await?, self.view_perms(db).await?) {
             (p, _) if p & bit != 0 => Ok(()),
             (_, v) if v & bit != 0 => Err(timed_out_error()),
-            _ => Err(ApiError::perm("Missing permission", perm.name())),
+            _ => Err(self.missing_permission(db, &[perm]).await?),
         }
+    }
+
+    pub(crate) async fn missing_permission(
+        &self,
+        db: &Db,
+        perms: &[Perm],
+    ) -> Result<ApiError, ApiError> {
+        let standing = self.standing(db).await?;
+        Ok(match perms.iter().find_map(|p| standing.blocked_by(*p)) {
+            Some(control) => {
+                ApiError::off_server(StatusCode::FORBIDDEN, "Missing permission", control)
+            }
+            None => ApiError::perm("Missing permission", perms[0].name()),
+        })
     }
 
     pub async fn manages_channels(&self, db: &Db) -> Result<bool, ApiError> {
@@ -2101,7 +2138,8 @@ impl ServerAccess {
                 let (name, at) = (next, next + 1);
                 let viewer = format!("${name}");
                 let viewer =
-                    overwrite_sql::SqlViewer::member(&viewer, self.joined, self.room.as_ref());
+                    overwrite_sql::SqlViewer::member(&viewer, self.joined, self.room.as_ref())
+                        .with_provider(user.sso_two_factor.is_some());
                 TextReading {
                     sql: format!(
                         "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, COALESCE((SELECT mm.joined_at FROM members mm WHERE mm.server = $1 AND mm.username = ${name}), ${at}) AS since FROM channels c WHERE c.server = $1 AND c.kind = 'text' AND {room} AND {}",
@@ -2539,7 +2577,7 @@ async fn configured_channel(
     rights: ChannelAccess,
 ) -> Result<ResolvedChannel, ApiError> {
     let r = sqlx::query(
-        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, c.text_only, c.user_limit, c.member_posts, c.announce FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
+        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, s.mod_totp, c.text_only, c.user_limit, c.member_posts, c.announce FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
     )
     .bind(id)
     .fetch_optional(db)
@@ -2560,11 +2598,11 @@ async fn configured_channel(
         kind: ChannelKind::parse(&r.try_get::<String, _>(0)?)?,
         name: r.try_get(1)?,
         slowmode: r.try_get(2)?,
-        user_limit: r.try_get(26)?,
-        member_posts: r.try_get::<i64, _>(27)? != 0,
-        announcement: r.try_get::<i64, _>(28)? != 0,
+        user_limit: r.try_get(27)?,
+        member_posts: r.try_get::<i64, _>(28)? != 0,
+        announcement: r.try_get::<i64, _>(29)? != 0,
         sensitive: r.try_get::<i64, _>(3)? != 0,
-        text_only: r.try_get::<i64, _>(25)? != 0,
+        text_only: r.try_get::<i64, _>(26)? != 0,
         rights,
     })
 }
@@ -4733,9 +4771,14 @@ impl ReportScope {
 /// permissions or a role), by name. Being a site admin adds none.
 pub(crate) async fn report_servers(db: &Db, user: &User) -> sqlx::Result<Vec<String>> {
     let bit = Perm::ManageReports as i64;
-    let rows = sqlx::query("SELECT server FROM members WHERE username = $1 AND is_admin <> 0 AND (perms = 0 OR (perms & $2) <> 0) UNION SELECT ur.server FROM user_roles ur JOIN roles r ON r.id = ur.role_id JOIN members m ON m.server = ur.server AND m.username = ur.username WHERE ur.username = $1 AND m.is_admin = 0 AND (r.perms & $2) <> 0 ORDER BY 1")
+    let rows = sqlx::query("SELECT m.server FROM members m JOIN servers s ON s.name=m.server LEFT JOIN users u ON u.username=m.username
+        WHERE m.username=$1 AND (s.mod_totp=0 OR u.totp_at IS NOT NULL OR $3=1)
+        AND ((m.is_admin<>0 AND (m.perms=0 OR (m.perms & $2)<>0)) OR
+        (m.is_admin=0 AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+        WHERE ur.username=m.username AND ur.server=m.server AND (r.perms & $2)<>0 AND (r.requires_totp=0 OR u.totp_at IS NOT NULL OR $3=1)))) ORDER BY 1")
         .bind(&user.username)
         .bind(bit)
+        .bind(i64::from(user.sso_two_factor.is_some()))
         .fetch_all(db)
         .await?;
     rows.iter().map(|r| r.try_get(0)).collect()

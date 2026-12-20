@@ -1502,13 +1502,17 @@ async fn run_one(state: &AppState, claimed: Claimed, t: i64) -> sqlx::Result<boo
     let mut user = user;
     user.temp = crate::db::temp_password(&state.db, &username).await?;
     let outcome = match (row.to(), user.suspended_at, row.request()) {
-        (Some(_), None, _)
-            if crate::api::restricted(&state.db, &user, state.clock.unix()).await =>
-        {
-            Err(crate::api::change_first())
+        (Some(to), None, request) => {
+            match crate::api::two_factor::requirements::check(&state.db, &user, state.clock.unix())
+                .await
+            {
+                Err(error) => Err(error),
+                Ok(()) => match request {
+                    None => Err(unreadable()),
+                    Some(req) => send_to(state, &user, to, req, Some(&claim)).await,
+                },
+            }
         }
-        (Some(_), None, None) => Err(unreadable()),
-        (Some(to), None, Some(req)) => send_to(state, &user, to, req, Some(&claim)).await,
         (_, _, _) => Err(not_found()),
     };
     let result = settle_of(&outcome, due_at, attempts, t);

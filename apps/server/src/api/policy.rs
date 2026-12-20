@@ -88,6 +88,26 @@ impl DmCreation {
 }
 
 crate::stored::text_enum! {
+    /// Who must have a protection: `off` (nobody), `admins` (the people who run this site) or `everyone`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum ProtectionScope {
+        #[default]
+        Off = "off",
+        Admins = "admins",
+        Everyone = "everyone",
+    }
+}
+
+impl ProtectionScope {
+    pub const TOTP: &str = rchat_settings::items::PROTECTION_TOTP.key();
+    pub const PHRASE: &str = rchat_settings::items::PROTECTION_BACKUP_PHRASE.key();
+    pub const TOTP_GRACE: &str = rchat_settings::items::PROTECTION_TOTP_GRACE_HOURS.key();
+    pub const PHRASE_GRACE: &str =
+        rchat_settings::items::PROTECTION_BACKUP_PHRASE_GRACE_HOURS.key();
+}
+
+crate::stored::text_enum! {
     /// What an account that signed in with a temporary password must do: `required` (its sessions
     /// can only change the password, read the account and sign out) or `encouraged` (it works as
     /// usual until the temporary password expires, then as under `required`).

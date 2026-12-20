@@ -131,6 +131,7 @@ impl FakeIdp {
             client_id: client_id.clone(),
             client_secret: Some(Secret::new(random_id())),
             token_auth: TokenAuth::Basic,
+            two_factor: rchat_identity::signin::SsoMode::Rchat,
             scopes: vec!["openid".into(), "profile".into()],
             username_claim: "preferred_username".into(),
             display_claim: "name".into(),

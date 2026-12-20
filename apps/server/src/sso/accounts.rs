@@ -8,6 +8,7 @@ use crate::ws::WsEvent;
 use crate::api::{Settings, UserRef, auth, features::Registration, names, policy::Policy};
 use crate::db::{AvatarKind, Db, NO_PASSWORD_HASH, User, secret_key};
 use axum::http::StatusCode;
+use rchat_identity::signin::{Proof, Sso, SsoMode, sso_trusted};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -112,30 +113,60 @@ fn suspended() -> ApiError {
     ApiError::locked_by("This account is suspended", "suspension", None)
 }
 
+/// A managed account relies on its provider only while its password is disabled and
+/// that exact issuer is configured to enforce MFA on every sign-in.
+pub(crate) async fn managed_factor(
+    conn: &mut sqlx::AnyConnection,
+    config: &super::config::SsoConfig,
+    username: &str,
+) -> Result<Option<String>, ApiError> {
+    if !config
+        .providers
+        .iter()
+        .any(|p| p.two_factor == SsoMode::Provider)
+    {
+        return Ok(None);
+    }
+    let links: Vec<(String,String)> = sqlx::query_as(
+        "SELECT l.provider, l.issuer FROM sso_links l JOIN users u ON u.username=l.username WHERE l.username=$1 AND u.password_hash=$2 ORDER BY l.provider",
+    ).bind(username).bind(NO_PASSWORD_HASH).fetch_all(conn).await?;
+    Ok(links.into_iter().find_map(|(id, issuer)| {
+        config
+            .providers
+            .iter()
+            .find(|p| p.id == id && p.issuer == issuer && p.two_factor == SsoMode::Provider)
+            .map(|p| p.name.clone())
+    }))
+}
+
+#[cfg(test)]
 pub async fn sign_in(
     state: &AppState,
     id: &Identity,
     picked: Option<&str>,
 ) -> Result<SignIn, ApiError> {
-    login(state, id, picked, None).await
+    login(state, id, picked, None, None).await
 }
 
-pub async fn confirm_sign_in(
+/// Called after consuming a one-use exchange code and checking its verifier.
+pub(crate) async fn exchange(
     state: &AppState,
     app: &AppCode,
-    username: &str,
+    picked: Option<&str>,
+    confirm_as: Option<&str>,
 ) -> Result<SignIn, ApiError> {
-    login(state, &app.identity, None, Some((username, app))).await
+    login(state, &app.identity, picked, Some(app), confirm_as).await
 }
 
 async fn login(
     state: &AppState,
     id: &Identity,
     picked: Option<&str>,
-    confirmation: Option<(&str, &AppCode)>,
+    app: Option<&AppCode>,
+    confirm_as: Option<&str>,
 ) -> Result<SignIn, ApiError> {
     for _ in 0..2 {
-        if let Some(result) = sign_in_once(state, id, picked, confirmation).await? {
+        if let Some(result) = sign_in_once(state, id, picked, app, confirm_as).await? {
             return Ok(result);
         }
     }
@@ -162,7 +193,8 @@ async fn sign_in_once(
     state: &AppState,
     id: &Identity,
     picked: Option<&str>,
-    confirmation: Option<(&str, &AppCode)>,
+    app: Option<&AppCode>,
+    confirm_as: Option<&str>,
 ) -> Result<Option<SignIn>, ApiError> {
     let config = &state.sso.config;
     let provider = config
@@ -179,7 +211,7 @@ async fn sign_in_once(
     let sealer = crate::crypt::secrets::Sealer::of(&state.db).await?;
     let mut tx = crate::db::begin_write(&state.db).await?;
     let mut linked = linked_username(&mut tx, id).await?;
-    if let Some((username, _)) = confirmation
+    if let Some(username) = confirm_as
         && linked.as_deref() != Some(username)
     {
         return Err(ApiError::conflict(
@@ -279,6 +311,23 @@ async fn sign_in_once(
     let row = sqlx::query("UPDATE users SET suspended_at = suspended_at WHERE username=$1 AND suspended_at IS NULL AND password_hash <> '!purging' RETURNING *")
         .bind(&username).fetch_optional(&mut *tx).await?.ok_or_else(suspended)?;
     let mut user = User::from_row(&row)?;
+    let evidence = Sso {
+        mode: provider.two_factor,
+        amr: app.map(|app| app.amr.clone()).unwrap_or_default(),
+    };
+    // Lock first, so enabling codes and issuing a session cannot race. No link,
+    // profile, groups, or bearer changes are committed while waiting for a code.
+    if user.totp_at.is_some() && !sso_trusted(Some(&evidence)) {
+        let app = app.ok_or_else(flow::expired)?;
+        let login =
+            crate::api::two_factor::provider::Login::new(&mut tx, &user, app, already_linked, t)
+                .await?;
+        let reply =
+            crate::api::two_factor::sign_in::after_provider(&sealer, &mut tx, &user, login, t)
+                .await?;
+        tx.commit().await?;
+        return Err(reply);
+    }
     let changed = if !already_linked {
         sqlx::query(
             "INSERT INTO sso_links(issuer, subject, provider, username, linked_at, last_login_at)
@@ -299,7 +348,7 @@ async fn sign_in_once(
         .bind(id.subject.as_str())
         .bind(t)
         .bind(&username)
-        .bind(confirmation.map(|_| id.provider.as_str()))
+        .bind(confirm_as.map(|_| id.provider.as_str()))
         .execute(&mut *tx)
         .await?
     };
@@ -307,104 +356,153 @@ async fn sign_in_once(
         tx.rollback().await?;
         return Ok(None);
     }
-    let mut renamed = false;
-    if joined.is_none()
-        && let Some(name) = display
-        && name != user.display_name
-    {
-        let taken = if name.to_lowercase() == username {
-            names::three_looks(&username, &name)
-                || names::capitals_pass_for_another(&mut *tx, &name, &username).await?
-        } else {
-            names::passes_for_another(&mut *tx, &name, &username).await?
-        };
-        if !taken {
-            auth::update_display_name(&mut tx, &username, &name).await?;
-            user.display_name = name;
-            renamed = true;
-        }
-    }
-    // The active user row and its verified link are locked until this bearer
-    // commits. A subsequent purge removes the link and bearer together.
-    super::groups::set_claim_groups(
-        &mut tx,
-        &config.group_map,
-        &username,
-        &id.provider,
-        &id.groups,
-    )
-    .await?;
-    crate::api::account_deletion::cancel_in(&mut tx, &username).await?;
-    let token = auth::new_token();
-    crate::api::sessions::issue(
-        &mut tx,
-        &token,
-        &username,
-        t,
-        crate::api::sessions::SignIn::Sso {
-            provider: &id.provider,
-            sid: id.sid.as_ref().map(OidcKey::as_str),
-        },
-    )
-    .await?;
-    let confirmation = if let Some((_, app)) = confirmation {
-        let session_deadline = [
-            state.limits.session_max_age_secs,
-            state.limits.session_idle_secs,
-        ]
-        .into_iter()
-        .filter(|limit| *limit > 0)
-        .map(|limit| t.saturating_add(limit))
-        .min()
-        .unwrap_or(i64::MAX);
-        Some(
-            flow::issue_confirmation(
-                &mut tx,
-                &sealer,
-                app,
-                &username,
-                &token,
-                session_deadline,
-                t,
-            )
-            .await?,
-        )
-    } else {
-        None
+    let session = ProviderSession {
+        id,
+        confirmation: app.filter(|app| app.confirm),
+        evidence,
+        second: None,
     };
+    let (token, confirmation, renamed) = session
+        .issue(
+            state,
+            &mut tx,
+            &sealer,
+            &mut user,
+            display.filter(|_| joined.is_none()),
+            t,
+        )
+        .await?;
     tx.commit().await?;
     let created = joined.is_some();
-    if let Some(joined) = joined {
-        auth::announce_account(state, &user, joined).await;
-    } else if renamed {
-        state.hub.broadcast(WsEvent::UserUpdated {
-            user: UserRef::from_user(&user),
-            scope: crate::api::access::user_scope(&state.read(), &username).await,
-        });
-    }
-    crate::api::sessions::changed(state, &username);
-    super::audit::note(
-        &state.db,
-        &username,
-        "sso.sign_in",
-        None,
-        serde_json::json!({"provider":id.provider,"created":created}),
-    )
-    .await;
-    if let Err(error) = super::groups::reconcile(state, &username).await {
-        sqlx::query("DELETE FROM tokens WHERE token=$1 AND username=$2")
-            .bind(secret_key(&token))
-            .bind(&username)
-            .execute(&state.db)
-            .await?;
-        return Err(error);
-    }
+    after_login(state, &user, &token, &id.provider, joined, renamed).await?;
     Ok(Some(SignIn::Session {
         user,
         created,
         confirmation,
         token,
     }))
+}
+
+pub(crate) struct ProviderSession<'a> {
+    pub id: &'a Identity,
+    pub confirmation: Option<&'a AppCode>,
+    pub evidence: Sso,
+    pub second: Option<Proof>,
+}
+
+impl ProviderSession<'_> {
+    // The account and its link stay locked through the token, profile and group writes.
+    pub(crate) async fn issue(
+        self,
+        state: &AppState,
+        tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+        sealer: &crate::crypt::secrets::Sealer,
+        user: &mut User,
+        display: Option<String>,
+        t: i64,
+    ) -> Result<(String, Option<Confirmation>, bool), ApiError> {
+        let username = &user.username;
+        let mut renamed = false;
+        if let Some(name) = display
+            && name != user.display_name
+        {
+            let taken = if name.to_lowercase() == *username {
+                names::three_looks(username, &name)
+                    || names::capitals_pass_for_another(&mut **tx, &name, username).await?
+            } else {
+                names::passes_for_another(&mut **tx, &name, username).await?
+            };
+            if !taken {
+                auth::update_display_name(tx, username, &name).await?;
+                user.display_name = name;
+                renamed = true;
+            }
+        }
+        super::groups::set_claim_groups(
+            tx,
+            &state.sso.config.group_map,
+            username,
+            &self.id.provider,
+            &self.id.groups,
+        )
+        .await?;
+        crate::api::account_deletion::cancel_in(tx, username).await?;
+        let token = auth::new_token();
+        user.sso_two_factor = sso_trusted(Some(&self.evidence)).then_some(self.evidence.mode);
+        user.sso_local_otp = user.sso_two_factor.is_none().then_some(matches!(
+            self.second,
+            Some(Proof::Totp | Proof::RecoveryCode)
+        ));
+        crate::api::sessions::issue(
+            tx,
+            &token,
+            username,
+            t,
+            crate::api::sessions::SignIn::Sso {
+                provider: &self.id.provider,
+                sid: self.id.sid.as_ref().map(OidcKey::as_str),
+                evidence: self.evidence,
+                second: self.second,
+            },
+        )
+        .await?;
+        let confirmation = if let Some(app) = self.confirmation {
+            let session_deadline = [
+                state.limits.session_max_age_secs,
+                state.limits.session_idle_secs,
+            ]
+            .into_iter()
+            .filter(|limit| *limit > 0)
+            .map(|limit| t.saturating_add(limit))
+            .min()
+            .unwrap_or(i64::MAX);
+            Some(
+                flow::issue_confirmation(tx, sealer, app, username, &token, session_deadline, t)
+                    .await?,
+            )
+        } else {
+            None
+        };
+        Ok((token, confirmation, renamed))
+    }
+}
+
+pub(crate) async fn after_login(
+    state: &AppState,
+    user: &User,
+    token: &str,
+    provider: &str,
+    joined: Option<auth::Joined>,
+    renamed: bool,
+) -> Result<(), ApiError> {
+    let username = &user.username;
+    let created = joined.is_some();
+    if let Some(joined) = joined {
+        auth::announce_account(state, user, joined).await;
+    } else if renamed {
+        state.hub.broadcast(WsEvent::UserUpdated {
+            user: UserRef::from_user(user),
+            scope: crate::api::access::user_scope(&state.read(), username).await,
+        });
+    }
+    crate::api::sessions::changed(state, username);
+    super::audit::note(
+        &state.db,
+        username,
+        "sso.sign_in",
+        None,
+        serde_json::json!({"provider":provider,"created":created}),
+    )
+    .await;
+    if let Err(error) = super::groups::reconcile(state, username).await {
+        sqlx::query("DELETE FROM tokens WHERE token=$1 AND username=$2")
+            .bind(secret_key(token))
+            .bind(username)
+            .execute(&state.db)
+            .await?;
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Attach the verified identity while the ticket's originating session is still valid.
@@ -547,6 +645,14 @@ pub async fn unlink(state: &AppState, user: &User, provider: &str) -> Result<(),
         .bind(provider)
         .execute(&mut *tx)
         .await?;
+    // Invalidate pending provider sign-ins even if the same account is linked
+    // again within the resolution of linked_at. Keep unrelated password steps.
+    sqlx::query(
+        "DELETE FROM auth_pending WHERE uid=$1 AND kind='second_factor' AND lookup LIKE 'oidc/%'",
+    )
+    .bind(user.uid)
+    .execute(&mut *tx)
+    .await?;
     crate::api::instance_audit::record_in(
         &mut tx,
         &user.username,

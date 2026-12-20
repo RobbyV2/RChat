@@ -2092,6 +2092,73 @@
         ]
       }
     },
+    "/api/v1/admin/protections": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Read protection counts",
+        "description": "The number of required accounts meeting, setting up or overdue for each protection.\nCounts may be up to a minute old. The usable-admin check always runs on the primary.\nStrict rate-limit bucket.",
+        "operationId": "admin_protections",
+        "responses": {
+          "200": {
+            "description": "Protection counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProtections"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/publications": {
       "get": {
         "tags": [
@@ -3795,6 +3862,18 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "protection",
+            "in": "query",
+            "description": "For the list of accounts: a required key and its state, such as `totp:overdue`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -4418,7 +4497,7 @@
           "Admin"
         ],
         "summary": "List accounts",
-        "description": "Accounts by username, as pages of `limit` (default and max 50). `q` filters by username or\ndisplay name; `filter` keeps the accounts with a temporary password. Page with `cursor` from\nthe `X-Next-Cursor` response header. General rate-limit bucket.",
+        "description": "Accounts by username, as pages of `limit` (default and max 50). `q` filters by username or\ndisplay name. Use `filter` for temporary passwords or `protection` for a required key and its\nstate (`met`, `grace`, `overdue`). Page with `cursor` from\nthe `X-Next-Cursor` response header. General rate-limit bucket.",
         "operationId": "admin_list_users",
         "parameters": [
           {
@@ -4482,6 +4561,18 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "protection",
+            "in": "query",
+            "description": "For the list of accounts: a required key and its state, such as `totp:overdue`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -4500,14 +4591,14 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/UserRef"
+                    "$ref": "#/components/schemas/AdminListedAccount"
                   }
                 }
               }
             }
           },
           "400": {
-            "description": "An invalid cursor, an unknown `filter`, or a value of the wrong type (plain-text framework error)",
+            "description": "An invalid cursor, an unknown `filter` or `protection`, or a value of the wrong type (plain-text framework error)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4833,6 +4924,113 @@
         ]
       }
     },
+    "/api/v1/admin/users/{username}/protections/more_time": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Give more time to set up a protection",
+        "description": "Extends the deadline of a required protection the account has yet to set up. A temporary\npassword keeps its own expiry. Strict rate-limit bucket.",
+        "operationId": "admin_more_time",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Username, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoreTime"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Deadline extended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid proof, protection or deadline; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or confirmation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a site administrator or no such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users/{username}/recovery": {
       "delete": {
         "tags": [
@@ -5002,6 +5200,18 @@
             "name": "filter",
             "in": "query",
             "description": "For the list of accounts: `temporary` (the password is a temporary one) or `expired`\n(a temporary one that has expired).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "protection",
+            "in": "query",
+            "description": "For the list of accounts: a required key and its state, such as `totp:overdue`.",
             "required": false,
             "schema": {
               "type": [
@@ -5364,6 +5574,113 @@
           },
           "404": {
             "description": "`Not found`: the caller is not a site administrator, or no account by that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{username}/two_factor/reset": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Reset an account's two-factor",
+        "description": "Removes the authenticator, recovery codes and remembered devices, ends the account's\nsessions and restarts any required setup period. Tells the account through a security notice.\nRequires the acting administrator's confirmation, including two proofs when they have codes.\nStrict rate-limit bucket.",
+        "operationId": "admin_reset_two_factor",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Username, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminResetTwoFactor"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Two-factor reset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid proof, own account or last usable site admin; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or confirmation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a site administrator or no such account",
             "content": {
               "application/json": {
                 "schema": {
@@ -5894,6 +6211,16 @@
               }
             }
           },
+          "401": {
+            "description": "A local second factor is required. Send the challenge to /auth/second_factor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Account or registration policy denied sign-in"
           },
@@ -5955,6 +6282,16 @@
           },
           "400": {
             "description": "Invalid, expired or incompatible exchange; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A local second factor is required. Send the challenge to /auth/second_factor.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6515,7 +6852,7 @@
           "Auth"
         ],
         "summary": "Finish signing in with a second proof",
-        "description": "Finishes a sign-in that answered 401 with `second_factor`: give exactly one of `code` (from\nthe authenticator app), `recovery_code`, or `phrase` (only after the password, when the step\nlists it). A right proof answers like `POST /api/v1/auth/login` with a new session. Five wrong\nproofs end the step. Wrong codes also count per account: 10 an hour and 20 a UTC day from one\nnetwork, 30 a day in all; past a cap codes are refused (423) until it ends, and the backup\nphrase still works. Strict and general rate-limit buckets.",
+        "description": "Finishes a sign-in that answered 401 with `second_factor`: give exactly one of `code` (from\nthe authenticator app), `recovery_code`, or `phrase` (after the password or provider, when the step\nlists it). A right proof answers like `POST /api/v1/auth/login` with a new session. Five wrong\nproofs end the step. Wrong codes also count per account: 10 an hour and 20 a UTC day from one\nnetwork, 30 a day in all; past a cap codes are refused (423) until it ends, and the backup\nphrase still works. Strict and general rate-limit buckets.",
         "operationId": "finish",
         "parameters": [
           {
@@ -20365,6 +20702,63 @@
           },
           "503": {
             "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/protections": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Get your required protections",
+        "description": "What the site requires of the account: each key with its state (`met`, `grace` with its\ndeadline, or `overdue`), whether the account can only finish setting up now, and the key to\nset up next. A key required for the first time starts its grace now. Requires a bearer token.\nGeneral rate-limit bucket.",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "The account's required protections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The token could not be checked (the database is unavailable). The session is not ended; retry later. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
             "content": {
               "application/json": {
                 "schema": {
@@ -39617,6 +40011,97 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/moderators_without_two_factor": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "List moderators who have no authenticator",
+        "description": "Requires Manage admins. Returns only the usernames of current moderators\nin this hosted server who have no account authenticator. Provider proofs are\nsession-specific and never disclosed. General rate-limit bucket.",
+        "operationId": "moderators_without_two_factor",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Moderator usernames, in name order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Manage admins is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Server not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/onboarding": {
       "get": {
         "tags": [
@@ -50647,6 +51132,17 @@
               "null"
             ],
             "description": "Display name of the sign-in provider."
+          },
+          "two_factor": {
+            "type": "boolean",
+            "description": "The session proved two distinct kinds of credentials to this instance."
+          },
+          "two_factor_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the provider trusted for the second factor, if any."
           }
         }
       },
@@ -50718,9 +51214,29 @@
             "format": "int64",
             "description": "Unix seconds."
           },
+          "devices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of unexpired remembered devices."
+          },
           "phrase": {
             "type": "boolean",
             "description": "Whether the account has a backup phrase."
+          },
+          "phrase_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the backup phrase was set, in Unix seconds."
+          },
+          "protections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequiredProtection"
+            },
+            "description": "Required protections and their state."
           },
           "servers": {
             "type": "integer",
@@ -50746,6 +51262,18 @@
                 "type": "null"
               }
             ]
+          },
+          "two_factor": {
+            "type": "string",
+            "description": "How the second factor is met."
+          },
+          "two_factor_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When authenticator codes were enabled, in Unix seconds."
           },
           "user": {
             "$ref": "#/components/schemas/UserRef",
@@ -50926,6 +51454,39 @@
         ],
         "description": "The encryption state of the instance. It never holds key material."
       },
+      "AdminListedAccount": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "Public account details."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "phrase": {
+                "type": "boolean",
+                "description": "Whether the account has a backup phrase."
+              },
+              "protections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RequiredProtection"
+                },
+                "description": "Required protections and their state."
+              },
+              "temporary": {
+                "type": "boolean",
+                "description": "Whether the account has a temporary password."
+              },
+              "two_factor": {
+                "type": "string",
+                "description": "How the second factor is met."
+              }
+            }
+          }
+        ],
+        "description": "An account in the site administrator's list."
+      },
       "AdminOverview": {
         "type": "object",
         "description": "Counts of the instance and the state of its relay.",
@@ -50954,6 +51515,27 @@
             "type": "integer",
             "format": "int64",
             "description": "Accounts on the instance."
+          }
+        }
+      },
+      "AdminProtections": {
+        "type": "object",
+        "description": "Counts shown in site administration.",
+        "required": [
+          "keys",
+          "no_usable_admin"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProtectionCounts"
+            },
+            "description": "Required protections, in setup order."
+          },
+          "no_usable_admin": {
+            "type": "boolean",
+            "description": "No site administrator can sign in and already meets all requirements."
           }
         }
       },
@@ -50999,6 +51581,19 @@
           "voice": {
             "type": "boolean",
             "description": "Whether the room lets guests join voice channels."
+          }
+        }
+      },
+      "AdminResetTwoFactor": {
+        "type": "object",
+        "description": "Confirmation for resetting an account's two-factor.",
+        "required": [
+          "reauth"
+        ],
+        "properties": {
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "Proofs from the acting administrator. Phrase purpose `admin_two_factor`, context the\nlowercase username of the account to reset."
           }
         }
       },
@@ -51066,7 +51661,8 @@
         "description": "What a security alert to the account's connections is about.",
         "enum": [
           "phrase_sign_in",
-          "recovery_code_sign_in"
+          "recovery_code_sign_in",
+          "admin_two_factor_reset"
         ]
       },
       "AllowedMentions": {
@@ -51335,6 +51931,16 @@
                 "type": "null"
               }
             ]
+          },
+          "setup": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "For a restricted account, the protections to set up first."
           }
         }
       },
@@ -51630,12 +52236,30 @@
           "user"
         ],
         "properties": {
+          "confirmation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirmation",
+                "description": "One-use Settings proof for a provider sign-in that explicitly requested confirmation."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "device": {
             "type": [
               "string",
               "null"
             ],
             "description": "For a sign-in with authenticator codes that asked to `remember` this device: the secret\nto send as `device` at the next sign-ins, to skip the code next to the password. Keep it\nwith the account. Shown once."
+          },
+          "end_session": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only present after a provider challenge. Whether the provider supports configured sign-out."
           },
           "token": {
             "type": "string",
@@ -59703,6 +60327,10 @@
               }
             ]
           },
+          "protections": {
+            "$ref": "#/components/schemas/ProtectionSummary",
+            "description": "The site's required protections the account hasn't met, and whether it can only finish\nsetting up now (see `GET /api/v1/me/protections`)."
+          },
           "reply_preference": {
             "$ref": "#/components/schemas/ReplyPreference",
             "description": "How the user asks to be answered (see `UserRef.reply_preference`); absent without a\npreference."
@@ -59724,6 +60352,10 @@
           "servers_more": {
             "type": "boolean",
             "description": "Whether more joined servers follow; fetch them from `GET /api/v1/me/servers`."
+          },
+          "two_factor": {
+            "type": "boolean",
+            "description": "Whether this account has authenticator codes enabled, even when new enrolments are off."
           },
           "username": {
             "type": "string",
@@ -60888,6 +61520,30 @@
           "read_link",
           "voice"
         ]
+      },
+      "MoreTime": {
+        "type": "object",
+        "description": "A new deadline for setting up a required protection.",
+        "required": [
+          "key",
+          "until",
+          "reauth"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`totp` or `backup_phrase`."
+          },
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "Proofs from the acting administrator. Phrase purpose `admin_more_time`, context\n`<lowercase username>:<key>:<until>`."
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The later deadline, at most 30 days from now, in Unix seconds."
+          }
+        }
       },
       "MoveClaim": {
         "type": "object",
@@ -64904,6 +65560,106 @@
           "off"
         ]
       },
+      "ProtectionCounts": {
+        "type": "object",
+        "description": "One built protection and the accounts it currently applies to.",
+        "required": [
+          "key",
+          "scope",
+          "grace_hours",
+          "met",
+          "grace",
+          "overdue"
+        ],
+        "properties": {
+          "grace": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts with time left to set it up."
+          },
+          "grace_hours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Setup period in hours. A temporary password has its own expiry."
+          },
+          "key": {
+            "type": "string",
+            "description": "`new_password`, `totp` or `backup_phrase`."
+          },
+          "met": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts that meet the requirement."
+          },
+          "overdue": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts limited to setup."
+          },
+          "scope": {
+            "type": "string",
+            "description": "`temporary` (temporary passwords), `off`, `admins` or `everyone`."
+          }
+        }
+      },
+      "ProtectionScope": {
+        "type": "string",
+        "description": "Who must have a protection: `off` (nobody), `admins` (the people who run this site) or `everyone`.",
+        "enum": [
+          "off",
+          "admins",
+          "everyone"
+        ]
+      },
+      "ProtectionStatus": {
+        "type": "object",
+        "description": "What the site requires of the account.",
+        "required": [
+          "required",
+          "restricted"
+        ],
+        "properties": {
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key to set up next; null when every one is met."
+          },
+          "required": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequiredProtection"
+            },
+            "description": "Each required key, in the order to set them up."
+          },
+          "restricted": {
+            "type": "boolean",
+            "description": "Whether the account can only finish setting up now."
+          }
+        }
+      },
+      "ProtectionSummary": {
+        "type": "object",
+        "description": "The account's unmet required protections, for `GET /api/v1/me`.",
+        "required": [
+          "unmet",
+          "restricted"
+        ],
+        "properties": {
+          "restricted": {
+            "type": "boolean",
+            "description": "Whether the account can only finish setting up now."
+          },
+          "unmet": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnmetProtection"
+            },
+            "description": "The keys not met yet, in the order to set them up."
+          }
+        }
+      },
       "ProviderInfo": {
         "type": "object",
         "description": "An identity provider offered on the sign-in screen.",
@@ -65277,7 +66033,7 @@
       },
       "ReAuthBody": {
         "type": "object",
-        "description": "How you confirm a sensitive change. Give exactly one field.",
+        "description": "How you confirm a sensitive change. With an authenticator enabled, combine two different kinds of proof.",
         "properties": {
           "code": {
             "type": [
@@ -66647,6 +67403,42 @@
           }
         }
       },
+      "RequiredProtection": {
+        "type": "object",
+        "description": "One key the site requires of the account, and where the account stands with it.",
+        "required": [
+          "key",
+          "label",
+          "how",
+          "state"
+        ],
+        "properties": {
+          "deadline": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the grace ends (unix seconds); null when met, overdue or without an end."
+          },
+          "how": {
+            "type": "string",
+            "description": "How to set it up. The account holder can do this themselves."
+          },
+          "key": {
+            "type": "string",
+            "description": "`new_password`, `totp` or `backup_phrase`."
+          },
+          "label": {
+            "type": "string",
+            "description": "What it is, in words."
+          },
+          "state": {
+            "type": "string",
+            "description": "`met`, `grace` (set it up by `deadline`) or `overdue` (only setting up works now)."
+          }
+        }
+      },
       "RequiredView": {
         "type": "object",
         "description": "Whether the site requires encryption, and where that is set.",
@@ -66997,6 +67789,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Place in the server's role order: a higher position ranks higher, and between two roles\nat one position the one with the lower id. A member ranks by the highest role they hold."
+          },
+          "requires_totp": {
+            "type": "boolean",
+            "description": "This role grants permissions only to members with two-factor authentication."
           }
         }
       },
@@ -67227,6 +68023,13 @@
             ],
             "format": "int64",
             "description": "New permission bitmask (see `RoleReq.perms`). Bits no role can hold are dropped."
+          },
+          "requires_totp": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Require two-factor for this role. Enabling needs the editor's own codes."
           }
         }
       },
@@ -67258,6 +68061,10 @@
             "format": "int64",
             "description": "Permissions listed in `Role.perms`, including those everyone can hold. The server drops\nunsupported bits. Members gain the role's permissions. Admins use their own administration\npermissions and gain the bits everyone can hold from their roles.",
             "example": 6
+          },
+          "requires_totp": {
+            "type": "boolean",
+            "description": "Only give permissions from this role to members with two-factor."
           }
         }
       },
@@ -68568,6 +69375,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Tries left before the step ends."
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local account name after the first proof, including when the spelling used to sign in differs."
           }
         }
       },
@@ -69226,6 +70040,15 @@
             "type": "boolean",
             "description": "\"Members can be seen by people outside this server\" (see `ServerSummaryLite`). Set with\n`PATCH /api/v1/servers/{name}`."
           },
+          "mod_totp": {
+            "type": "boolean",
+            "description": "Moderators need two-factor authentication in this hosted server."
+          },
+          "moderation_masked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Permissions withheld from this viewer pending two-factor setup. Never shown for others."
+          },
           "my_perms": {
             "type": "integer",
             "format": "int64",
@@ -69776,6 +70599,13 @@
             ],
             "description": "\"Members can be seen by people outside this server\": `false` shows the member list,\nmembers' profiles and their membership only to other members (and the member list to\ninstance staff), and finds members by name through the server only for other members\n(a member whose own choice is `everyone` still shows their profile and is found by\nname, but not as a member), and leaves the server's `join` and `leave` messages out of\nwhat people outside it read; `true` (the default) also for people who open the server\nwithout being a member. Omit to leave it unchanged."
           },
+          "mod_totp": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Require two-factor for moderator tools. Enabling needs the editor's own codes."
+          },
           "name": {
             "type": [
               "string",
@@ -70170,6 +71000,10 @@
             "type": "boolean",
             "description": "\"Members can be seen by people outside this server\": `true` (the default) lets people\nwho can open the server without being a member see its member list and its members'\nprofiles and find them by name through it; `false` shows them only to members (and the\nmember list to instance staff), and people outside the server get none of its `join`\nand `leave` messages. A member whose own choice is `everyone` still shows their profile\nand is found by name, but not as a member of this server."
           },
+          "mod_totp": {
+            "type": "boolean",
+            "description": "Moderators need two-factor authentication in this hosted server."
+          },
           "name": {
             "type": "string",
             "description": "Lowercase server name, the server's unique key used in URLs.",
@@ -70277,6 +71111,13 @@
           "id": {
             "type": "string",
             "description": "Identifier to acknowledge when dismissing this notice."
+          },
+          "two_factor_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the provider trusted for the second factor, if any."
           }
         }
       },
@@ -70557,6 +71398,24 @@
           "profile_visibility": {
             "$ref": "#/components/schemas/Level",
             "description": "Who may see an account's profile (its description, banner color and creation time):\n`everyone`, `public_servers` (everyone, for an account in a server anyone can read;\nothers as `shared`) or `shared` (people who share a server, a direct conversation the\naccount wrote in or a friendship with it). `shared` by default (`PROFILE_VISIBILITY`).\nNever `friends`, which only an account chooses for itself (`profile` in\n`GET /api/v1/me/privacy`)."
+          },
+          "protection_backup_phrase": {
+            "$ref": "#/components/schemas/ProtectionScope",
+            "description": "Who must save a backup phrase (`PROTECTION_BACKUP_PHRASE`): `off`, `admins` or\n`everyone`. Off by default."
+          },
+          "protection_backup_phrase_grace_hours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Hours an account has to save a backup phrase once one is required, 0 to 720. 72 by\ndefault."
+          },
+          "protection_totp": {
+            "$ref": "#/components/schemas/ProtectionScope",
+            "description": "Who must use authenticator codes (`PROTECTION_TOTP`): `off`, `admins` (the people who run this site) or\n`everyone`. Off by default."
+          },
+          "protection_totp_grace_hours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Hours an account has to set up authenticator codes once they are required, 0 to 720. 72\nby default."
           },
           "public_reading": {
             "type": "boolean",
@@ -71145,6 +72004,44 @@
                 "type": "null"
               }
             ]
+          },
+          "protection_backup_phrase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProtectionScope",
+                "description": "Who must save a backup phrase: `off`, `admins` or `everyone`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protection_backup_phrase_grace_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Hours to save a backup phrase once required, 0 to 720."
+          },
+          "protection_totp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProtectionScope",
+                "description": "Who must use authenticator codes: `off`, `admins` or `everyone`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protection_totp_grace_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Hours to set up authenticator codes once required, 0 to 720."
           },
           "public_reading": {
             "type": [
@@ -72873,6 +73770,13 @@
             ],
             "format": "int64",
             "description": "When they were turned on (unix seconds); null while off."
+          },
+          "two_factor_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Managed accounts without local codes may rely on a provider that always verifies MFA."
           }
         }
       },
@@ -72886,6 +73790,27 @@
           "reauth": {
             "$ref": "#/components/schemas/ReAuthBody",
             "description": "The account password, a fresh code from a linked provider, or a backup phrase proof\n(purpose `unlink_idp`, the provider ID as context)."
+          }
+        }
+      },
+      "UnmetProtection": {
+        "type": "object",
+        "description": "An unmet key, for `GET /api/v1/me`.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "deadline": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the grace ends (unix seconds); null when overdue or without an end."
+          },
+          "key": {
+            "type": "string",
+            "description": "`new_password`, `totp` or `backup_phrase`."
           }
         }
       },
@@ -76487,6 +77412,35 @@
                 "type": "string",
                 "enum": [
                   "sessions_changed"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Where the account stands with the site's required protections changed: whether it can only\nfinish setting up, and the key to set up next; to that account's connections only.",
+            "required": [
+              "username",
+              "restricted",
+              "type"
+            ],
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "restricted": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "protections_changed"
                 ]
               },
               "username": {

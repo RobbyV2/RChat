@@ -74,6 +74,8 @@ pub fn bit_name(bits: Mask) -> &'static str {
 }
 
 pub const ALL_PERMS: i64 = masks::MGMT as i64;
+/// Server two-factor never removes @everyone mentions or a member's base rights.
+pub const MOD_PERMS: Mask = masks::MGMT & !(Perm::MentionEveryone as Mask);
 /// Every permission before `PinMessages` and `BypassSlowmode` existed.
 pub const PRE_SPLIT_PERMS: i64 = 127999;
 pub const PRE_DELEGATION_PERMS: i64 = 1023;
@@ -241,6 +243,11 @@ pub fn everyone_mask(stored: Option<i64>) -> Mask {
 pub struct Standing {
     pub who: Who,
     pub subjects: Vec<String>,
+    /// An inactive role cannot lift restrictions but its denies still apply.
+    inactive: Vec<String>,
+    strip_moderation: bool,
+    by_role: Mask,
+    by_server: Mask,
     /// The waiting room a member who waits, or a visitor, is limited to.
     pub(in crate::api::access) only: Option<Room>,
 }
@@ -251,8 +258,61 @@ impl Standing {
         Standing {
             who,
             subjects,
+            inactive: Vec::new(),
+            strip_moderation: false,
+            by_role: 0,
+            by_server: 0,
             only: None,
         }
+    }
+
+    /// Evaluate a hosted membership once, before server and channel checks diverge.
+    /// A stored admin mask of zero means all permissions, so never feed a stripped
+    /// admin mask back to the evaluator as a new admin.
+    pub(super) fn member(
+        username: &str,
+        admin: bool,
+        perms: i64,
+        roles: &[(i64, i64, bool)],
+        mod_totp: bool,
+        met: bool,
+    ) -> Self {
+        let mut out = Self::of(member_who(admin, perms, 0), vec![format!("u:{username}")]);
+        let (mut all, mut active) = (0, 0);
+        for &(id, bits, requires_totp) in roles {
+            all |= bits;
+            if requires_totp && !met {
+                out.inactive.push(format!("r:{id}"));
+            } else {
+                out.subjects.push(format!("r:{id}"));
+                active |= bits;
+            }
+        }
+        out.who = member_who(admin, perms, active);
+        let before = eval::server_bits(&out.who, 0, &HOSTED);
+        out.by_role = perm_bits(admin, perms, all) as Mask & !before;
+        out.strip_moderation = mod_totp && !met;
+        if out.strip_moderation {
+            out.by_server = before & MOD_PERMS;
+            out.who = Who::Member {
+                roles: before & !MOD_PERMS,
+            };
+        }
+        out
+    }
+
+    pub fn moderation_masked(&self) -> Mask {
+        self.by_server | self.by_role
+    }
+
+    pub(super) fn blocked_by(&self, perm: Perm) -> Option<&'static str> {
+        let bit = perm as Mask;
+        (self.moderation_masked() & bit != 0)
+            .then(|| rchat_identity::protections::mask_reason(self.by_role & bit != 0).control)
+    }
+
+    pub(super) fn management(&self) -> i64 {
+        (eval::server_bits(&self.who, 0, &HOSTED) & masks::MGMT) as i64
     }
 
     /// Someone who is not a member: a guest, or the account `user`.
@@ -270,12 +330,14 @@ impl Standing {
     /// shows people who are not members, or only its waiting room.
     pub(in crate::api::access) fn waiting(room: Option<Room>) -> Standing {
         Standing {
-            who: Who::Visitor {
-                signed_in: false,
-                caps: masks::READ_LINK,
-            },
-            subjects: Vec::new(),
             only: room,
+            ..Standing::of(
+                Who::Visitor {
+                    signed_in: false,
+                    caps: masks::READ_LINK,
+                },
+                Vec::new(),
+            )
         }
     }
 
@@ -474,6 +536,12 @@ fn channel_of<'a>(
             (true, _) => everyone = Some(row.evaluated().0),
             (false, true) if subject.starts_with("u:") => member = Some(row.evaluated()),
             (false, true) => roles.push(row.evaluated().0),
+            (false, false) if standing.inactive.iter().any(|s| s == subject) => {
+                roles.push(Ow {
+                    allow: 0,
+                    deny: row.evaluated().0.deny,
+                });
+            }
             (false, false) => {}
         }
     }
@@ -519,7 +587,13 @@ fn rules_mask<'a>(
         roles: &roles,
         member,
     };
-    eval::channel_mask(&standing.who, everyone, &channel, timed_out, true, &HOSTED)
+    let mask = eval::channel_mask(&standing.who, everyone, &channel, timed_out, true, &HOSTED);
+    // Neither a direct member overwrite nor a role allow can re-grant those rights.
+    if standing.strip_moderation {
+        mask & !MOD_PERMS
+    } else {
+        mask
+    }
 }
 
 /// Whether taking `rule` away from a member can widen their access: it denies something the
@@ -584,6 +658,68 @@ pub(crate) fn allow_lists(
 mod tests {
     use super::*;
     use rchat_perms::registry;
+
+    #[test]
+    fn moderator_two_factor_masks_the_full_registry_including_channel_overwrites() {
+        let mention = Perm::MentionEveryone as i64;
+        let kick = Perm::Kick as i64;
+        let ban = Perm::BanMembers as i64;
+        let roles = [(1, kick | mention, false), (2, ban | kick, true)];
+        for met in [true, false] {
+            for server_rule in [true, false] {
+                for (admin, mask, before) in [
+                    (true, 0, ALL_PERMS),
+                    (true, ban, ban),
+                    (false, 0, kick | ban | mention),
+                ] {
+                    let s = Standing::member("a", admin, mask, &roles, server_rule, met);
+                    let expected = if server_rule && !met {
+                        before & mention
+                    } else if !admin && !met {
+                        before & !ban
+                    } else {
+                        before
+                    };
+                    assert_eq!(s.management(), expected);
+                    assert_eq!(s.moderation_masked(), (before & !expected) as Mask);
+                    let row = PermRow {
+                        allow: held::PIN as i64,
+                        ..flag_row("u:a", 7)
+                    };
+                    let channel = channel_mask(
+                        [&row],
+                        &s,
+                        None,
+                        eval::DEFAULT_EVERYONE,
+                        Restrict::default(),
+                        false,
+                        false,
+                    );
+                    assert_eq!(channel & held::PIN != 0, !server_rule || met);
+                    assert_eq!(
+                        channel & (masks::VIEW | masks::SEND),
+                        masks::VIEW | masks::SEND
+                    );
+                }
+            }
+        }
+        let blocked = Standing::member("a", false, 0, &roles, false, false);
+        let role = PermRow {
+            allow: held::PIN as i64,
+            deny: held::REACT as i64,
+            ..flag_row("r:2", 7)
+        };
+        let channel = channel_mask(
+            [&role],
+            &blocked,
+            None,
+            eval::DEFAULT_EVERYONE,
+            Restrict::default(),
+            false,
+            false,
+        );
+        assert_eq!(channel & (held::PIN | held::REACT), 0);
+    }
 
     #[test]
     fn permissions_follow_the_shared_registry() {

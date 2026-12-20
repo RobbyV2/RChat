@@ -10,6 +10,7 @@ use sqlx::Row;
 use crate::api::access::subjects::{Level, ProfileChoices};
 use crate::api::access::{ReportMode, not_found, report_scope, staff_message};
 use crate::api::account_deletion;
+use crate::api::admin_users::protection_counts::{self, AdminListedAccount};
 use crate::api::controls::{ConfigRecords, Control, ROWS_SQL};
 use crate::api::features::{Feature, Registration};
 use crate::api::policy::{
@@ -79,6 +80,8 @@ pub struct AdminQuery {
     /// For the list of accounts: `temporary` (the password is a temporary one) or `expired`
     /// (a temporary one that has expired).
     filter: Option<String>,
+    /// For the list of accounts: a required key and its state, such as `totp:overdue`.
+    protection: Option<String>,
 }
 
 struct AdminPage {
@@ -96,6 +99,7 @@ impl AdminQuery {
             q,
             cursor,
             filter: _,
+            protection: _,
         } = self;
         let after = match cursor.as_deref().filter(|c| !c.trim().is_empty()) {
             Some(raw) => Some(decode_cursor(raw, 1)?.remove(0)),
@@ -115,6 +119,7 @@ async fn name_page(
     sql: &str,
     first: &str,
     page: &AdminPage,
+    extra: &[&str],
 ) -> Result<(Vec<sqlx::any::AnyRow>, Option<String>), ApiError> {
     let AdminPage {
         offset,
@@ -122,28 +127,24 @@ async fn name_page(
         q: _,
         after,
     } = page;
-    let mut rows = match after {
-        Some(after) => {
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "{sql} AND {first} > $2 ORDER BY {first} LIMIT $3"
-            )))
-            .bind(first_bind(page))
-            .bind(after)
-            .bind(limit + 1)
-            .fetch_all(db)
-            .await?
-        }
-        None => {
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "{sql} ORDER BY {first} LIMIT $2 OFFSET $3"
-            )))
-            .bind(first_bind(page))
-            .bind(limit + 1)
-            .bind(offset)
-            .fetch_all(db)
-            .await?
-        }
+    let mut query = match after {
+        Some(after) => sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{sql} AND {first} > $2 ORDER BY {first} LIMIT $3"
+        )))
+        .bind(first_bind(page))
+        .bind(after)
+        .bind(limit + 1),
+        None => sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{sql} ORDER BY {first} LIMIT $2 OFFSET $3"
+        )))
+        .bind(first_bind(page))
+        .bind(limit + 1)
+        .bind(offset),
     };
+    for value in extra {
+        query = query.bind(*value);
+    }
+    let mut rows = query.fetch_all(db).await?;
     let more = rows.len() as i64 > *limit;
     rows.truncate(*limit as usize);
     let next = match (more, rows.last()) {
@@ -256,6 +257,70 @@ impl ProfanityTargetsPatch {
             ProfanitySwitch::ChannelTopics => channel_topics,
             ProfanitySwitch::CategoryNames => category_names,
         }
+    }
+}
+
+/// An overdue site admin can repair the requirements only if there is no admin who
+/// can already use the site. Other admin endpoints use the regular account extractor.
+pub(crate) struct RepairAdmin {
+    pub(crate) user: User,
+    limited: Option<ApiError>,
+}
+
+impl axum::extract::FromRequestParts<AppState> for RepairAdmin {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &AppState,
+    ) -> Result<Self, ApiError> {
+        use super::two_factor::requirements::{access, admin_facts, controls, refusal};
+        let super::SetupUser(user) = super::SetupUser::from_request_parts(parts, state).await?;
+        let evaluation = access(&state.db, &user, state.clock.unix())
+            .await
+            .map_err(super::auth_unavailable)?;
+        let limited = refusal(&evaluation);
+        if let Some(error) = limited {
+            if user.staff().is_none() {
+                return Err(error);
+            }
+            let settings = super::Settings::cached(&state.db).await;
+            let rules = controls(&settings);
+            let mut conn = state.db.acquire().await?;
+            let admins = admin_facts(&mut conn, settings.password_login, &state.sso.config).await?;
+            if admins
+                .iter()
+                .any(|a| rchat_identity::protections::usable_admin(&rules, a, &[]))
+            {
+                return Err(error);
+            }
+            return Ok(Self {
+                user,
+                limited: Some(error),
+            });
+        }
+        Ok(Self {
+            user,
+            limited: None,
+        })
+    }
+}
+
+pub(crate) async fn repair_config(
+    state: State<AppState>,
+    admin: RepairAdmin,
+) -> Result<Json<ConfigView>, ApiError> {
+    get_config(state, Authed(admin.user)).await
+}
+
+pub(crate) async fn repair_settings(
+    State(state): State<AppState>,
+    admin: RepairAdmin,
+    Json(req): Json<SettingsPatch>,
+) -> Result<Json<PublicSettings>, ApiError> {
+    match admin.limited {
+        None => patch_settings(State(state), Authed(admin.user), Json(req)).await,
+        Some(error) => apply_settings(state, admin.user, req, Some(error)).await,
     }
 }
 
@@ -511,6 +576,14 @@ pub struct SettingsPatch {
     /// Days a device can skip the authenticator code: 0 to 90, 0 for never. 30 by default
     /// (`TWO_FACTOR_REMEMBER_DAYS`).
     two_factor_remember_days: Option<i64>,
+    /// Who must use authenticator codes: `off`, `admins` or `everyone`.
+    protection_totp: Option<super::policy::ProtectionScope>,
+    /// Hours to set up authenticator codes once required, 0 to 720.
+    protection_totp_grace_hours: Option<i64>,
+    /// Who must save a backup phrase: `off`, `admins` or `everyone`.
+    protection_backup_phrase: Option<super::policy::ProtectionScope>,
+    /// Hours to save a backup phrase once required, 0 to 720.
+    protection_backup_phrase_grace_hours: Option<i64>,
     /// The name of this instance.
     instance_name: Option<String>,
     /// The name the app shows for itself.
@@ -595,6 +668,15 @@ pub(crate) async fn patch_settings(
     State(state): State<AppState>,
     Authed(user): Authed,
     Json(req): Json<SettingsPatch>,
+) -> Result<Json<PublicSettings>, ApiError> {
+    apply_settings(state, user, req, None).await
+}
+
+async fn apply_settings(
+    state: AppState,
+    user: User,
+    req: SettingsPatch,
+    limited: Option<ApiError>,
 ) -> Result<Json<PublicSettings>, ApiError> {
     let user = SiteAdmin::of(user)?.into_user();
     let SettingsPatch {
@@ -695,6 +777,10 @@ pub(crate) async fn patch_settings(
         session_addresses,
         temp_password_hours,
         two_factor_remember_days,
+        protection_totp,
+        protection_totp_grace_hours,
+        protection_backup_phrase,
+        protection_backup_phrase_grace_hours,
         instance_name,
         app_name,
         app_short_name,
@@ -748,6 +834,16 @@ pub(crate) async fn patch_settings(
                 two_factor_remember_days,
                 &st::TWO_FACTOR_REMEMBER_DAYS,
                 super::REMEMBER_DAYS,
+            ),
+            (
+                protection_totp_grace_hours,
+                &st::PROTECTION_TOTP_GRACE_HOURS,
+                super::policy::ProtectionScope::TOTP_GRACE,
+            ),
+            (
+                protection_backup_phrase_grace_hours,
+                &st::PROTECTION_BACKUP_PHRASE_GRACE_HOURS,
+                super::policy::ProtectionScope::PHRASE_GRACE,
             ),
             (
                 follows_per_server,
@@ -1005,8 +1101,35 @@ pub(crate) async fn patch_settings(
         .chain(password_change.map(|c| (TempChange::KEY, c.as_str().to_string())))
         .chain(temp_password_hours.map(|h| (TEMP_PASSWORD_HOURS, h.to_string())))
         .chain(two_factor_remember_days.map(|d| (super::REMEMBER_DAYS, d.to_string())))
+        .chain(
+            protection_totp.map(|s| (super::policy::ProtectionScope::TOTP, s.as_str().to_string())),
+        )
+        .chain(
+            protection_totp_grace_hours
+                .map(|h| (super::policy::ProtectionScope::TOTP_GRACE, h.to_string())),
+        )
+        .chain(protection_backup_phrase.map(|s| {
+            (
+                super::policy::ProtectionScope::PHRASE,
+                s.as_str().to_string(),
+            )
+        }))
+        .chain(
+            protection_backup_phrase_grace_hours
+                .map(|h| (super::policy::ProtectionScope::PHRASE_GRACE, h.to_string())),
+        )
         .chain(branded)
         .collect();
+    let limited = match limited {
+        Some(error) => {
+            let keys: Vec<_> = pairs.iter().map(|(key, _)| *key).collect();
+            if keys.is_empty() || !rchat_identity::protections::only_protection_keys(&keys) {
+                return Err(error);
+            }
+            Some(error)
+        }
+        None => None,
+    };
     let records = ConfigRecords::load(&state.db).await?;
     let touched: Vec<&Control> = Control::all()
         .iter()
@@ -1020,7 +1143,24 @@ pub(crate) async fn patch_settings(
     }
     crate::e2ee::before_switch(&state.db, e2ee, e2ee_compliance).await?;
     let mut tx = state.db.begin().await?;
+    crate::api::two_factor::requirements::hold_site_admins(&mut tx).await?;
     let before = control_rows(&mut tx).await?;
+    if let Some(error) = limited {
+        // Recheck under the same lock as the write in case another admin recovered.
+        use super::two_factor::requirements::{admin_facts, controls_of_rows};
+        let rules = controls_of_rows(&before);
+        let password_login = before
+            .get(rchat_settings::items::AUTH_PASSWORD_LOGIN.key())
+            .is_none_or(|v| v != "0");
+        let admins = admin_facts(&mut tx, password_login, &state.sso.config).await?;
+        if !admins.iter().any(|a| a.account.uid == user.uid)
+            || admins
+                .iter()
+                .any(|a| rchat_identity::protections::usable_admin(&rules, a, &[]))
+        {
+            return Err(error);
+        }
+    }
     let mut after = before.clone();
     for (key, value) in pairs {
         sqlx::query(
@@ -1031,6 +1171,20 @@ pub(crate) async fn patch_settings(
         .execute(&mut *tx)
         .await?;
         after.insert(key.to_string(), value);
+    }
+    {
+        use crate::api::two_factor::requirements::{check_change, controls_of_rows};
+        let password_login = after
+            .get(rchat_settings::items::AUTH_PASSWORD_LOGIN.key())
+            .is_none_or(|v| v != "0");
+        check_change(
+            &mut tx,
+            &controls_of_rows(&before),
+            &controls_of_rows(&after),
+            password_login,
+            &state.sso.config,
+        )
+        .await?;
     }
     let t = state.clock.unix();
     let mut rebranded = false;
@@ -1547,44 +1701,38 @@ pub(crate) async fn overview(
 /// List accounts
 ///
 /// Accounts by username, as pages of `limit` (default and max 50). `q` filters by username or
-/// display name; `filter` keeps the accounts with a temporary password. Page with `cursor` from
+/// display name. Use `filter` for temporary passwords or `protection` for a required key and its
+/// state (`met`, `grace`, `overdue`). Page with `cursor` from
 /// the `X-Next-Cursor` response header. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/admin/users", tag = "Admin", operation_id = "admin_list_users", params(AdminQuery), responses((status = 200, description = "A page of accounts", body = Vec<UserRef>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "An invalid cursor, an unknown `filter`, or a value of the wrong type (plain-text framework error)", body = crate::api::ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody), (status = 404, description = "`Not found`: the caller is not a site administrator", body = crate::api::ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/admin/users", tag = "Admin", operation_id = "admin_list_users", params(AdminQuery), responses((status = 200, description = "A page of accounts", body = Vec<AdminListedAccount>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "An invalid cursor, an unknown `filter` or `protection`, or a value of the wrong type (plain-text framework error)", body = crate::api::ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody), (status = 404, description = "`Not found`: the caller is not a site administrator", body = crate::api::ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn list_users(
     State(state): State<AppState>,
     Authed(user): Authed,
     Query(query): Query<AdminQuery>,
-) -> Result<Paged<UserRef>, ApiError> {
+) -> Result<Paged<AdminListedAccount>, ApiError> {
     SiteAdmin::of(user)?;
     let page = query.page()?;
     let q = page.q.clone();
     let fuzzy = is_fuzzy(&q);
-    let marked = match query.filter.as_deref().map(str::trim) {
-        None | Some("") => String::new(),
-        Some("temporary") => {
-            " AND EXISTS(SELECT 1 FROM temp_passwords tp WHERE tp.username = users.username)"
-                .to_string()
-        }
-        Some("expired") => format!(
-            " AND EXISTS(SELECT 1 FROM temp_passwords tp WHERE tp.username = users.username AND tp.expires_at IS NOT NULL AND tp.expires_at <= {})",
-            state.clock.unix()
-        ),
+    let t = state.clock.unix();
+    let rules =
+        super::two_factor::requirements::controls(&super::Settings::cached(&state.db).await);
+    let (mut sql, bindings) =
+        protection_counts::list_sql(&rules, &state.sso.config, t, query.protection.as_deref())?;
+    match query.filter.as_deref().map(str::trim) {
+        None | Some("") => {}
+        Some("temporary") => sql.push_str(" AND tp.username IS NOT NULL"),
+        Some("expired") => sql.push_str(&format!(" AND tp.expires_at <= {t}")),
         Some(_) => {
             return Err(ApiError::invalid(
                 "filter: expected temporary or expired",
                 "filter",
             ));
         }
-    };
-    let (rows, next) = state.replica(async |db| name_page(
-        db,
-        &format!(
-            "SELECT username, display_name, avatar_kind, avatar_color, avatar_image, reply_preference FROM users WHERE (lower(username) LIKE $1 ESCAPE '\\' OR lower(display_name) LIKE $1 ESCAPE '\\') AND password_hash <> '!purging'{marked}"
-        ),
-        "username",
-        &page,
-    )
-    .await).await?;
+    }
+    let (rows, next) = state
+        .replica(async |db| name_page(db, &sql, "users.username", &page, &bindings).await)
+        .await?;
     let mut users = Vec::with_capacity(rows.len());
     for r in &rows {
         let username: String = r.try_get(0)?;
@@ -1592,14 +1740,15 @@ pub(crate) async fn list_users(
         if !name_hit(&q, fuzzy, &username, &display_name) {
             continue;
         }
-        users.push(UserRef {
+        let user = UserRef {
             username,
             display_name,
             avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(2)?)?,
             avatar_color: r.try_get(3)?,
             avatar_image: r.try_get("avatar_image")?,
             reply_preference: crate::db::ReplyPreference::of_row(r)?,
-        });
+        };
+        users.push(protection_counts::listed(r, user, &rules, t)?);
     }
     Ok(Paged(users, next))
 }
@@ -1624,6 +1773,7 @@ pub(crate) async fn list_servers(
         &format!("SELECT {} FROM servers WHERE (lower(name) LIKE $1 ESCAPE '\\' OR lower(display_name) LIKE $1 ESCAPE '\\') AND COALESCE(password_hash, '') <> '!purging'", crate::api::access::LITE_COLUMNS),
         "name",
         &page,
+        &[],
     )
     .await).await?;
     let mut servers = Vec::with_capacity(rows.len());
@@ -2436,6 +2586,7 @@ async fn drop_user_rows(
         "DELETE FROM auth_pending WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM second_factor_failures WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM trusted_devices WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "DELETE FROM protection_grace WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM users WHERE username = $1",
     ] {
         sqlx::query(sql).bind(key).execute(&mut **tx).await?;
@@ -2844,6 +2995,7 @@ mod tests {
                 detail: _,
                 rule_message: _,
                 second_factor: _,
+                setup: _,
             } = *reason.expect("a reason");
             assert_eq!(
                 (kind, control, retry_after, field.as_deref()),
@@ -3646,11 +3798,12 @@ mod tests {
                 q: None,
                 cursor: None,
                 filter: None,
+                protection: None,
             }),
         )
         .await
         .expect("users");
-        assert!(users.iter().all(|u| u.username != "bob"));
+        assert!(users.iter().all(|u| u.user.username != "bob"));
         let after = overview(State(state.clone()), Authed(alice.clone()))
             .await
             .expect("overview")
@@ -5303,6 +5456,7 @@ mod tests {
             q: Some(q.to_string()),
             cursor,
             filter: None,
+            protection: None,
         };
         let mut seen = Vec::new();
         let mut cursor = None;
@@ -5311,7 +5465,7 @@ mod tests {
                 list_users(State(state.clone()), root(), Query(query("user", cursor)))
                     .await
                     .expect("users");
-            seen.extend(users.into_iter().map(|u| u.username));
+            seen.extend(users.into_iter().map(|u| u.user.username));
             match next {
                 Some(next) => cursor = Some(next),
                 None => break,
@@ -5440,6 +5594,8 @@ mod tests {
                 recovery_set_at: _,
                 suspended_at: _,
                 totp_at,
+                sso_two_factor: _,
+                sso_local_otp: _,
                 reply_preference,
                 temp: _,
             } = u.clone();

@@ -604,6 +604,7 @@ mod tests {
             detail: None,
             rule_message: None,
             second_factor: None,
+            setup: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }
@@ -903,6 +904,7 @@ mod tests {
                 detail: None,
                 rule_message: None,
                 second_factor: None,
+                setup: None,
             }),
         ));
         for target in ["bob", "nobody"] {
@@ -1608,6 +1610,7 @@ mod tests {
                 detail: None,
                 rule_message: None,
                 second_factor: None,
+                setup: None,
             }),
         );
         for (who, ask) in &callers[1..] {

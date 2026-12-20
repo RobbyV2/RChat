@@ -40,6 +40,7 @@ pub const PHRASE_PURPOSE: &str = "second_factor";
 #[serde(deny_unknown_fields)]
 enum First {
     Password,
+    Provider(Box<super::provider::Login>),
     /// A recovery with the backup phrase, holding the new password to apply.
     Phrase {
         hash: String,
@@ -208,10 +209,11 @@ async fn hold(
 }
 
 fn methods(first: &First, user: &User, locked: bool) -> Vec<String> {
-    let phrase = matches!(first, First::Password) && user.recovery_pub.is_some();
+    let phrase =
+        matches!(first, First::Password | First::Provider(_)) && user.recovery_pub.is_some();
     let codes: &[&str] = match (first, locked) {
         (_, true) => &[],
-        (First::Password, false) => &["totp", "recovery_code"],
+        (First::Password | First::Provider(_), false) => &["totp", "recovery_code"],
         (First::Phrase { .. }, false) => &["totp"],
     };
     codes
@@ -222,6 +224,7 @@ fn methods(first: &First, user: &User, locked: bool) -> Vec<String> {
 }
 
 fn step_answer(
+    username: &str,
     status: StatusCode,
     text: &str,
     locked: Option<u64>,
@@ -234,6 +237,7 @@ fn step_answer(
         text,
         locked,
         SecondFactorStep {
+            username: Some(username.to_owned()),
             pending: made.handle.clone(),
             methods,
             expires_at: made.expires_at,
@@ -288,6 +292,35 @@ async fn make(
     Ok((made, first))
 }
 
+/// The provider's exchange code was consumed. Only this new one-use handle can continue.
+pub(crate) async fn after_provider(
+    sealer: &Sealer,
+    conn: &mut sqlx::AnyConnection,
+    user: &User,
+    login: super::provider::Login,
+    t: i64,
+) -> Result<ApiError, ApiError> {
+    let (mut made, first) =
+        make(sealer, conn, user, First::Provider(Box::new(login)), 0, t).await?;
+    let First::Provider(login) = &first else {
+        return Err(pending::expired());
+    };
+    login.bind(conn, &mut made).await?;
+    Ok(ApiError::second_factor(
+        StatusCode::UNAUTHORIZED,
+        CODE_NEEDED,
+        None,
+        SecondFactorStep {
+            username: Some(user.username.clone()),
+            pending: made.handle,
+            methods: methods(&first, user, false),
+            expires_at: made.expires_at,
+            tries_left: pending::TRIES,
+            wrong: false,
+        },
+    ))
+}
+
 /// How a sign-in with the right password goes on.
 pub(crate) struct Way {
     /// A code given with the password.
@@ -314,6 +347,7 @@ pub(crate) async fn after_password(
     let code = code.map(as_code).transpose()?;
     let pepper = Zeroizing::new(db::pepper(&state.db).await?);
     let sealer = sealer(state).await?;
+    let days = remember_days(state, remember).await;
     let mut tx = state.db.begin().await?;
     let Some(user) = hold(&mut tx, user.uid, &user.password_hash).await? else {
         return Err(crate::api::auth::invalid_credentials());
@@ -331,6 +365,7 @@ pub(crate) async fn after_password(
         tx.commit().await?;
         let wait = retry_after(limit, counts.net, t).unsigned_abs();
         return Err(step_answer(
+            &user.username,
             StatusCode::LOCKED,
             LOCKED,
             Some(wait),
@@ -343,6 +378,7 @@ pub(crate) async fn after_password(
         let (made, first) = make(&sealer, &mut tx, &user, First::Password, 0, t).await?;
         tx.commit().await?;
         return Err(step_answer(
+            &user.username,
             StatusCode::UNAUTHORIZED,
             CODE_NEEDED,
             None,
@@ -356,7 +392,7 @@ pub(crate) async fn after_password(
     match check_code_on(state, &mut tx, user.uid, &code, t).await? {
         Checked::Accepted => {
             used_recovery(&mut tx, &user, second, t, &mut told).await?;
-            let device = remembered_now(state, &mut tx, &user, remember, t, &mut told).await?;
+            let device = remembered_now(&mut tx, &user, days, t, &mut told).await?;
             tx.commit().await?;
             send(state, told);
             let method = SignIn::TwoFactor {
@@ -369,6 +405,7 @@ pub(crate) async fn after_password(
             let (made, first) = make(&sealer, &mut tx, &user, First::Password, 0, t).await?;
             tx.commit().await?;
             Err(step_answer(
+                &user.username,
                 StatusCode::UNAUTHORIZED,
                 USED_TEXT,
                 None,
@@ -385,6 +422,7 @@ pub(crate) async fn after_password(
             tx.commit().await?;
             send(state, told);
             Err(step_answer(
+                &user.username,
                 StatusCode::UNAUTHORIZED,
                 WRONG_CODE,
                 None,
@@ -419,6 +457,7 @@ pub(crate) async fn after_phrase(
     .await;
     match made {
         Ok((made, first)) => step_answer(
+            &user.username,
             StatusCode::UNAUTHORIZED,
             CODE_NEEDED,
             None,
@@ -459,19 +498,27 @@ async fn used_recovery(
     Ok(())
 }
 
+// Read settings before taking the write connection. A cache miss inside the
+// transaction could need the very connection that is held here.
+async fn remember_days(state: &AppState, remember: bool) -> i64 {
+    if remember {
+        crate::api::Settings::cached(&state.db)
+            .await
+            .two_factor_remember_days
+    } else {
+        0
+    }
+}
+
 /// A new remembered device of `uid` when the sign-in asked for one and the site allows it.
 async fn remembered_now(
-    state: &AppState,
     conn: &mut sqlx::AnyConnection,
     user: &User,
-    remember: bool,
+    days: i64,
     t: i64,
     told: &mut Vec<Written>,
 ) -> Result<Option<String>, ApiError> {
-    let days = crate::api::Settings::cached(&state.db)
-        .await
-        .two_factor_remember_days;
-    if !remember || days == 0 {
+    if days == 0 {
         return Ok(None);
     }
     let secret = super::devices::remember(conn, user.uid, days, t).await?;
@@ -489,6 +536,8 @@ async fn signed_in(
     let token = issue_token_with(state, &user, t, method).await?;
     let me = me_payload(&state.db, &user, t).await?;
     Ok(Json(AuthResp {
+        end_session: None,
+        confirmation: None,
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
@@ -517,7 +566,7 @@ pub(crate) async fn finish_at(
         (None, None, Some(phrase)) => Given::Phrase(phrase),
         _ => return Err(ApiError::invalid(ONE_PROOF, "code")),
     };
-    let uid = {
+    let (uid, lookup) = {
         let mut conn = state.db.acquire().await?;
         pending::owner(&mut conn, Kind::SecondFactor, &handle, t).await?
     };
@@ -529,7 +578,17 @@ pub(crate) async fn finish_at(
     }
     let pepper = Zeroizing::new(db::pepper(&state.db).await?);
     let ring = db::ring(&state.db);
+    let days = remember_days(state, remember).await;
+    let provider_sealer = if lookup.is_some() {
+        Some(sealer(state).await?)
+    } else {
+        None
+    };
     let mut tx = state.db.begin().await?;
+    // Match the provider exchange lock order before applying a possible profile update.
+    if provider_sealer.is_some() {
+        db::lock_new_usernames(&mut tx).await?;
+    }
     let Some(user) = hold(&mut tx, uid, &account.password_hash).await? else {
         return Err(pending::expired());
     };
@@ -545,9 +604,9 @@ pub(crate) async fn finish_at(
     };
     match given {
         Given::Phrase(PhraseProof { nonce, sig }) => {
-            let First::Password = first else {
+            if matches!(first, First::Phrase { .. }) || user.recovery_pub.is_none() {
                 return Err(pending::expired());
-            };
+            }
             let key = user.recovery_pub.clone().unwrap_or_default();
             let fresh =
                 crate::api::reauth::take_nonce_on(&mut tx, &user.username, &nonce, t).await?;
@@ -564,16 +623,31 @@ pub(crate) async fn finish_at(
                 let left = taken.keep(&mut tx).await?;
                 tx.commit().await?;
                 return Err(step_answer(
+                    &user.username,
                     StatusCode::UNAUTHORIZED,
                     Login::WrongPhrase.text(),
                     None,
                     &made,
-                    methods(&First::Password, &user, false),
+                    methods(&first, &user, false),
                     left,
                 ));
             }
             let mut told = vec![write(&mut tx, &user.username, Security::PhraseSignIn).await?];
-            let device = remembered_now(state, &mut tx, &user, remember, t, &mut told).await?;
+            if let First::Provider(login) = first {
+                let result = login
+                    .finish(
+                        state,
+                        tx,
+                        user,
+                        provider_sealer.as_ref().ok_or_else(pending::expired)?,
+                        Proof::Phrase,
+                        t,
+                    )
+                    .await?;
+                send(state, told);
+                return Ok(result);
+            }
+            let device = remembered_now(&mut tx, &user, days, t, &mut told).await?;
             tx.commit().await?;
             send(state, told);
             let method = SignIn::TwoFactor {
@@ -595,6 +669,7 @@ pub(crate) async fn finish_at(
                 taken.restore(&mut tx).await?;
                 tx.commit().await?;
                 return Err(step_answer(
+                    &user.username,
                     StatusCode::LOCKED,
                     LOCKED,
                     Some(retry_after(limit, counts.net, t).unsigned_abs()),
@@ -609,10 +684,22 @@ pub(crate) async fn finish_at(
                 Checked::Accepted => {
                     used_recovery(&mut tx, &user, second, t, &mut told).await?;
                     match first {
+                        First::Provider(login) => {
+                            let result = login
+                                .finish(
+                                    state,
+                                    tx,
+                                    user,
+                                    provider_sealer.as_ref().ok_or_else(pending::expired)?,
+                                    second,
+                                    t,
+                                )
+                                .await?;
+                            send(state, told);
+                            Ok(result)
+                        }
                         First::Password => {
-                            let device =
-                                remembered_now(state, &mut tx, &user, remember, t, &mut told)
-                                    .await?;
+                            let device = remembered_now(&mut tx, &user, days, t, &mut told).await?;
                             tx.commit().await?;
                             send(state, told);
                             let method = SignIn::TwoFactor {
@@ -643,6 +730,7 @@ pub(crate) async fn finish_at(
                     taken.restore(&mut tx).await?;
                     tx.commit().await?;
                     Err(step_answer(
+                        &user.username,
                         StatusCode::UNAUTHORIZED,
                         USED_TEXT,
                         None,
@@ -659,6 +747,7 @@ pub(crate) async fn finish_at(
                     tx.commit().await?;
                     send(state, told);
                     Err(step_answer(
+                        &user.username,
                         StatusCode::UNAUTHORIZED,
                         WRONG_CODE,
                         None,
@@ -680,7 +769,7 @@ enum Given {
 /// Finish signing in with a second proof
 ///
 /// Finishes a sign-in that answered 401 with `second_factor`: give exactly one of `code` (from
-/// the authenticator app), `recovery_code`, or `phrase` (only after the password, when the step
+/// the authenticator app), `recovery_code`, or `phrase` (after the password or provider, when the step
 /// lists it). A right proof answers like `POST /api/v1/auth/login` with a new session. Five wrong
 /// proofs end the step. Wrong codes also count per account: 10 an hour and 20 a UTC day from one
 /// network, 30 a day in all; past a cap codes are refused (423) until it ends, and the backup

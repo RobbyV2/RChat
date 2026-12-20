@@ -318,12 +318,14 @@ pub(crate) enum SignIn<'a> {
     Sso {
         provider: &'a str,
         sid: Option<&'a str>,
+        evidence: rchat_identity::signin::Sso,
+        second: Option<rchat_identity::signin::Proof>,
     },
 }
 
 impl SignIn<'_> {
     /// What the sign-in proved, as the session's `amr`: RFC 8176 values, sorted and comma
-    /// separated. A move to another device and a provider proved nothing to this site itself.
+    /// separated. An untrusted provider contributes no second-factor claims.
     fn amr(&self) -> String {
         use rchat_identity::signin::{Proof, amr_of};
         let two;
@@ -336,9 +338,16 @@ impl SignIn<'_> {
             SignIn::BackupPhrase => &[Proof::Phrase],
             SignIn::DeviceMove(_) => &[Proof::Device],
             SignIn::Sso {
-                provider: _,
-                sid: _,
-            } => &[Proof::Sso],
+                evidence, second, ..
+            } => {
+                let proofs = if let Some(second) = second {
+                    two = [Proof::Sso, *second];
+                    &two[..]
+                } else {
+                    &[Proof::Sso]
+                };
+                return amr_of(proofs, Some(evidence)).join(",");
+            }
         };
         amr_of(proofs, None).join(",")
     }
@@ -369,6 +378,25 @@ pub(crate) async fn issue_with(
     method: SignIn<'_>,
 ) -> sqlx::Result<()> {
     let amr = method.amr();
+    // Record the trust decision at exchange time. Changing the provider's policy cannot
+    // promote an older session, or make a locally verified code look provider-issued.
+    let trusted = match &method {
+        SignIn::Sso {
+            evidence,
+            second: None,
+            ..
+        } if rchat_identity::signin::sso_trusted(Some(evidence)) => {
+            use rchat_identity::signin::{ACR_2_PROVIDER, Proof, acr_for};
+            Some(
+                if acr_for(&[Proof::Sso], Some(evidence)) == ACR_2_PROVIDER {
+                    "provider"
+                } else {
+                    "amr"
+                },
+            )
+        }
+        _ => None,
+    };
     let (method, provider, sid) = match method {
         SignIn::Password => ("password", None, None),
         SignIn::BackupPhrase => ("backup_phrase", None, None),
@@ -380,7 +408,7 @@ pub(crate) async fn issue_with(
             Some((provider, sid)) => ("device_move", Some(provider), sid),
             None => ("device_move", None, None),
         },
-        SignIn::Sso { provider, sid } => ("sso", Some(provider), sid),
+        SignIn::Sso { provider, sid, .. } => ("sso", Some(provider), sid),
     };
     let mode = AddressPolicy::for_write(conn).await?;
     let address = RequestClient::address(mode);
@@ -395,8 +423,8 @@ pub(crate) async fn issue_with(
     .bind(username)
     .execute(&mut *conn)
     .await?;
-    sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, sso_provider, sso_sid, session_id, client_label, sign_in_method, first_address, first_network, last_address, last_network, address_at, amr, auth_time) VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8,$9,$10,$9,$10,$11,$12,$3)")
+    sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, sso_provider, sso_sid, session_id, client_label, sign_in_method, first_address, first_network, last_address, last_network, address_at, amr, auth_time, sso_two_factor) VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8,$9,$10,$9,$10,$11,$12,$3,$13)")
         .bind(secret_key(bearer)).bind(username).bind(t).bind(provider).bind(sid).bind(id).bind(label).bind(method)
-        .bind(exact).bind(network).bind(address.map(|_| t)).bind(amr).execute(conn).await?;
+        .bind(exact).bind(network).bind(address.map(|_| t)).bind(amr).bind(trusted).execute(conn).await?;
     Ok(())
 }

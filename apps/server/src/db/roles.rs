@@ -33,6 +33,7 @@ pub(crate) enum Text {
 #[derive(Clone, Copy)]
 pub(crate) enum Flag {
     Mentionable,
+    RequiresTotp,
     Hoist,
     ColorNames,
 }
@@ -130,6 +131,7 @@ pub(crate) async fn set_flag(
     on: bool,
 ) -> sqlx::Result<()> {
     let sql = match column {
+        Flag::RequiresTotp => "UPDATE roles SET requires_totp = $1 WHERE id = $2",
         Flag::Mentionable => "UPDATE roles SET mentionable = $1 WHERE id = $2",
         Flag::Hoist => "UPDATE roles SET hoist = $1 WHERE id = $2",
         Flag::ColorNames => "UPDATE roles SET color_names = $1 WHERE id = $2",

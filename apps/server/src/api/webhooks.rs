@@ -490,7 +490,9 @@ pub(super) async fn check_manager(db: &Db, access: &ServerAccess) -> Result<(), 
     match (access.perms(db).await?, access.view_perms(db).await?) {
         (p, _) if p & MANAGE_BITS != 0 => Ok(()),
         (_, v) if v & MANAGE_BITS != 0 => Err(timed_out_error()),
-        (_, _) => Err(ApiError::perm("Missing permission", "ManageWebhooks")),
+        (_, _) => Err(access
+            .missing_permission(db, &[Perm::ManageWebhooks, Perm::ManageChannels])
+            .await?),
     }
 }
 
@@ -501,7 +503,7 @@ pub(super) async fn manager_actor(
     access: &ServerAccess,
     user: &User,
 ) -> Result<Actor, ApiError> {
-    let plain = plain_member_perms(db, access.name(), &user.username).await?;
+    let plain = access.member_perms(db, &user.username).await?;
     Ok(access.channel_actor(user.staff().is_some() && plain & MANAGE_BITS == 0))
 }
 
@@ -518,7 +520,7 @@ async fn takeover(
     if owner == Some(user.username.as_str()) {
         return Ok(None);
     }
-    let plain = plain_member_perms(db, access.name(), &user.username).await?;
+    let plain = access.member_perms(db, &user.username).await?;
     match access.is_member() && plain & MANAGE_BITS != 0 {
         true => Ok(Some(plain)),
         false => Err(ApiError::perm("Missing permission", "ManageWebhooks")),
@@ -683,7 +685,7 @@ pub(crate) async fn create_webhook(
     } = req;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    let plain = plain_member_perms(db, access.name(), &user.username).await?;
+    let plain = access.member_perms(db, &user.username).await?;
     if !access.is_member() || plain & MANAGE_BITS == 0 {
         return Err(ApiError::perm("Missing permission", "ManageWebhooks"));
     }
@@ -2186,7 +2188,7 @@ pub(crate) async fn create_outgoing(
     let db = &state.db;
     let switches = Switches::site(&Settings::cached(db).await);
     let _sending = sending_on(&switches)?;
-    let plain = plain_member_perms(db, access.name(), &user.username).await?;
+    let plain = access.member_perms(db, &user.username).await?;
     if !access.is_member() || plain & MANAGE_BITS == 0 {
         return Err(ApiError::perm("Missing permission", "ManageWebhooks"));
     }
@@ -5005,6 +5007,7 @@ mod tests {
                     detail: None,
                     rule_message: None,
                     second_factor: None,
+                    setup: None,
                 }),
             )
         };

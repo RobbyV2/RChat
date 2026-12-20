@@ -537,6 +537,9 @@ pub struct ServerSummaryLite {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = JoinPause, required = false)]
     pub joins_paused: Option<JoinPause>,
+    /// Moderators need two-factor authentication in this hosted server.
+    #[serde(default)]
+    pub mod_totp: bool,
 }
 
 /// A pause of a server's invites.
@@ -717,6 +720,9 @@ pub struct ChannelLayout {
 /// A server role.
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct Role {
+    /// This role grants permissions only to members with two-factor authentication.
+    #[serde(default)]
+    pub requires_totp: bool,
     /// Role id, unique across the instance.
     pub id: i64,
     /// Role name, at most 100 characters.
@@ -883,6 +889,9 @@ pub struct JoinedVia {
 /// A server with its channels and roles.
 #[derive(Clone, Serialize, ToSchema)]
 pub struct ServerDetail {
+    /// Permissions withheld from this viewer pending two-factor setup. Never shown for others.
+    #[serde(default)]
+    pub moderation_masked: i64,
     /// The server's preview for this member, if configured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = server_preview::MemberPreview, required = false)]
@@ -891,6 +900,9 @@ pub struct ServerDetail {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = JoinPause, required = false)]
     pub joins_paused: Option<JoinPause>,
+    /// Moderators need two-factor authentication in this hosted server.
+    #[serde(default)]
+    pub mod_totp: bool,
     /// Lowercase server name, the server's unique key used in URLs.
     #[schema(example = "rustaceans")]
     pub name: String,
@@ -2133,6 +2145,22 @@ pub struct Settings {
     /// 90, 0 for never. 30 by default (`TWO_FACTOR_REMEMBER_DAYS`).
     #[serde(default = "thirty")]
     pub two_factor_remember_days: i64,
+    /// Who must use authenticator codes (`PROTECTION_TOTP`): `off`, `admins` (the people who run this site) or
+    /// `everyone`. Off by default.
+    #[serde(default)]
+    pub protection_totp: policy::ProtectionScope,
+    /// Hours an account has to set up authenticator codes once they are required, 0 to 720. 72
+    /// by default.
+    #[serde(default = "three_days")]
+    pub protection_totp_grace_hours: i64,
+    /// Who must save a backup phrase (`PROTECTION_BACKUP_PHRASE`): `off`, `admins` or
+    /// `everyone`. Off by default.
+    #[serde(default)]
+    pub protection_backup_phrase: policy::ProtectionScope,
+    /// Hours an account has to save a backup phrase once one is required, 0 to 720. 72 by
+    /// default.
+    #[serde(default = "three_days")]
+    pub protection_backup_phrase_grace_hours: i64,
 }
 
 /// The control of `Settings::two_factor_remember_days`.
@@ -2341,6 +2369,10 @@ impl Settings {
         session_addresses: sessions::AddressPolicy::Off,
         temp_password_hours: 1,
         two_factor_remember_days: 0,
+        protection_totp: policy::ProtectionScope::Off,
+        protection_totp_grace_hours: 0,
+        protection_backup_phrase: policy::ProtectionScope::Off,
+        protection_backup_phrase_grace_hours: 0,
     };
 
     pub async fn load(db: &Db) -> Settings {
@@ -2503,6 +2535,24 @@ impl Settings {
             two_factor_remember_days: controls::number(
                 REMEMBER_DAYS,
                 value(REMEMBER_DAYS).as_deref(),
+            )
+            .unwrap_or(0),
+            protection_totp: policy::ProtectionScope::from_text(&stored(
+                policy::ProtectionScope::TOTP,
+            ))
+            .unwrap_or_default(),
+            protection_totp_grace_hours: controls::number(
+                policy::ProtectionScope::TOTP_GRACE,
+                value(policy::ProtectionScope::TOTP_GRACE).as_deref(),
+            )
+            .unwrap_or(0),
+            protection_backup_phrase: policy::ProtectionScope::from_text(&stored(
+                policy::ProtectionScope::PHRASE,
+            ))
+            .unwrap_or_default(),
+            protection_backup_phrase_grace_hours: controls::number(
+                policy::ProtectionScope::PHRASE_GRACE,
+                value(policy::ProtectionScope::PHRASE_GRACE).as_deref(),
             )
             .unwrap_or(0),
         };
@@ -2807,7 +2857,7 @@ async fn session_row(
     crate::db::count_session_lookup(db);
     let (born_after, used_after) = limits.session_cutoffs(now);
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, (SELECT COUNT(*) FROM sso_links l WHERE l.username = u.username) AS sso_links, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE {key} = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
+        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.sso_two_factor, CASE WHEN t.sso_provider IS NOT NULL AND COALESCE(t.sign_in_method,'sso')='sso' AND t.sso_two_factor IS NULL THEN t.amr END AS sso_amr, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, (SELECT COUNT(*) FROM sso_links l WHERE l.username = u.username) AS sso_links, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE {key} = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
     )))
     .bind(value)
     .bind(born_after)
@@ -2822,7 +2872,7 @@ pub(crate) async fn user_for_handle(
     handle: &str,
 ) -> Result<Option<User>, ApiError> {
     let row = session_row(
-        &state.read(),
+        &state.db,
         &state.limits,
         state.clock.unix(),
         "t.session_id",
@@ -2837,22 +2887,8 @@ pub(crate) async fn user_for_handle(
     else {
         return Ok(None);
     };
-    match restricted(&state.read(), &user, state.clock.unix()).await {
-        true => Err(change_first()),
-        false => Ok(Some(user)),
-    }
-}
-
-/// The answer to every request, outside `RESTRICTED_MAY`, of a session that must change its
-/// temporary password first.
-pub const CHANGE_FIRST: &str = "Change your password first";
-
-pub(crate) fn change_first() -> ApiError {
-    ApiError::off_account(
-        StatusCode::FORBIDDEN,
-        CHANGE_FIRST,
-        &rchat_settings::items::TEMP_PASSWORD_CHANGE,
-    )
+    two_factor::requirements::check(&state.db, &user, state.clock.unix()).await?;
+    Ok(Some(user))
 }
 
 /// Whether the sessions of `user` may only change the password, read the account and sign
@@ -2884,12 +2920,11 @@ pub(crate) async fn session_for_token(
     state: &AppState,
     token: &str,
 ) -> Result<Option<(User, i64)>, ApiError> {
-    match any_session(state, token).await? {
-        Some(caller) if restricted(&state.read(), &caller.user, state.clock.unix()).await => {
-            Err(change_first())
-        }
-        session => Ok(session.map(|caller| (caller.user, caller.session_created_at))),
-    }
+    let Some(caller) = any_session(state, token).await? else {
+        return Ok(None);
+    };
+    two_factor::requirements::check_session(state, &caller.user, caller.stored()).await?;
+    Ok(Some((caller.user, caller.session_created_at)))
 }
 
 /// Who the bearer token of a request names.
@@ -2922,11 +2957,9 @@ pub(crate) async fn resolve_caller(
     }
 }
 
-/// `session_for_token` without the refusal of a session that must change its temporary
-/// password. Only the request extractors call it, and they refuse such a session everywhere
-/// outside `RESTRICTED_MAY`.
+/// Resolve a session before the extractor decides whether it needs unrestricted access.
 async fn any_session(state: &AppState, token: &str) -> Result<Option<ResolvedCaller>, ApiError> {
-    let row = token_row(&state.read(), &state.limits, state.clock.unix(), token)
+    let row = token_row(&state.db, &state.limits, state.clock.unix(), token)
         .await
         .map_err(auth_unavailable)?;
     if let Some(row) = &row {
@@ -2952,25 +2985,6 @@ async fn any_session(state: &AppState, token: &str) -> Result<Option<ResolvedCal
     .map_err(auth_unavailable)
 }
 
-/// What a session that must change its temporary password may still ask for, as a method and
-/// a path under `/api/v1`: its own account, the password change and signing out. Endpoints
-/// that take no session (the settings, the instance document, the word sets) are open to it
-/// like to anyone.
-pub(crate) const RESTRICTED_MAY: [(&str, &str); 3] = [
-    ("GET", "/me"),
-    ("POST", "/me/password"),
-    ("POST", "/auth/logout"),
-];
-
-/// Whether `parts` is a request of `RESTRICTED_MAY`. The path is the one the API router
-/// matched, without the prefix it is mounted under.
-fn restricted_may(parts: &Parts) -> bool {
-    let path = parts.uri.path();
-    RESTRICTED_MAY
-        .iter()
-        .any(|(method, allowed)| parts.method.as_str() == *method && path == *allowed)
-}
-
 /// The token of an `Authorization: Bearer <token>` header.
 pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
@@ -2986,25 +3000,45 @@ pub(crate) fn unauthorized() -> ApiError {
 /// Marks that a request uses its session, unless it says it runs in the background.
 pub(crate) const BACKGROUND: &str = "x-background";
 
-async fn bearer_user(parts: &Parts, state: &AppState) -> Result<Option<User>, ApiError> {
+/// Use the same session resolution for setup and regular requests, including a lookup
+/// already made by the proof-of-work gate.
+async fn bearer_caller(
+    parts: &Parts,
+    state: &AppState,
+) -> Result<Option<ResolvedCaller>, ApiError> {
     let Some(token) = bearer_token(&parts.headers) else {
         return Ok(None);
     };
-    let user = match parts.extensions.get::<trust::gate::Resolved>() {
+    let caller = match parts.extensions.get::<trust::gate::Resolved>() {
         Some(resolved) => resolved.0.clone(),
         None => any_session(state, token).await?,
-    }
-    .map(|caller| caller.user);
-    if let Some(user) = &user
-        && !restricted_may(parts)
-        && restricted(&state.read(), user, state.clock.unix()).await
-    {
-        return Err(change_first());
-    }
-    if user.is_some() && !parts.headers.contains_key(BACKGROUND) {
+    };
+    if caller.is_some() && !parts.headers.contains_key(BACKGROUND) {
         crate::db::queue_token_touch(&state.db, &crate::db::secret_key(token));
     }
-    Ok(user)
+    Ok(caller)
+}
+
+async fn bearer_user(parts: &Parts, state: &AppState) -> Result<Option<User>, ApiError> {
+    let Some(caller) = bearer_caller(parts, state).await? else {
+        return Ok(None);
+    };
+    two_factor::requirements::check_session(state, &caller.user, caller.stored()).await?;
+    Ok(Some(caller.user))
+}
+
+/// Only for reading the account, changing a password and signing out.
+pub(crate) struct SetupUser(pub User);
+
+impl FromRequestParts<AppState> for SetupUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let caller = bearer_caller(parts, state)
+            .await?
+            .ok_or_else(unauthorized)?;
+        Ok(Self(caller.user))
+    }
 }
 
 async fn require_token(State(state): State<AppState>, req: Request, next: Next) -> Response {
@@ -3153,6 +3187,18 @@ pub fn routes(
             .route("/servers", post(servers::create_server))
             .route("/admin/servers", post(admin::create_server_for))
             .route("/admin/users", post(admin_users::create_account))
+            .route(
+                "/admin/protections",
+                get(admin_users::protection_counts::counts),
+            )
+            .route(
+                "/admin/users/{username}/two_factor/reset",
+                post(admin_users::protections::reset_two_factor),
+            )
+            .route(
+                "/admin/users/{username}/protections/more_time",
+                post(admin_users::protections::more_time),
+            )
             .route("/admin/brand/{kind}", put(brand::put_asset))
             .route(
                 "/admin/users/{username}/temp_password",
@@ -3411,6 +3457,7 @@ fn api_routes(
         .route("/me/sso/ticket", delete(oidc::unlink_ticket_provider))
         .route("/me/recovery", get(recovery::status))
         .route("/me/two_factor", get(two_factor::status))
+        .route("/me/protections", get(two_factor::requirements::status))
         .route(
             "/me/trusted_devices",
             get(two_factor::devices::list).delete(two_factor::devices::forget_every),
@@ -3537,6 +3584,10 @@ fn api_routes(
         .route(
             "/servers/{name}",
             get(servers::get_server).delete(servers::delete_server),
+        )
+        .route(
+            "/servers/{name}/moderators_without_two_factor",
+            get(servers::moderators_without_two_factor),
         )
         .route("/servers/{name}/members", get(servers::list_members))
         .route(
@@ -3962,7 +4013,7 @@ fn api_routes(
         .route("/instance", get(instance::instance))
         .route("/identity/assertion", post(instance::assertion))
         .route("/p2p/ice", get(instance::ice))
-        .route("/admin/settings", patch(admin::patch_settings))
+        .route("/admin/settings", patch(admin::repair_settings))
         .route(
             "/servers/{name}/upload_expiry",
             get(upload_expiry::get_upload_expiry).put(upload_expiry::set_upload_expiry),
@@ -4001,7 +4052,7 @@ fn api_routes(
             "/admin/report_forms",
             get(admin::get_report_forms).put(admin::put_report_forms),
         )
-        .route("/admin/config", get(admin::get_config))
+        .route("/admin/config", get(admin::repair_config))
         .route("/admin/encryption", get(encryption::admin_status))
         .route("/admin/encryption/required", put(seal::put_required))
         .route("/admin/encryption/copies", put(seal::put_copies))
@@ -4061,6 +4112,9 @@ fn api_routes(
         .merge(invite_routes)
         .merge(openapi::routes(swagger_ui).route_layer(from_fn_with_state(state, require_token)))
 }
+
+#[cfg(test)]
+pub const CHANGE_FIRST: &str = "Change your password first";
 
 #[cfg(test)]
 mod audit_reason_tests;
@@ -4173,7 +4227,7 @@ pub(crate) mod test_util {
 
     /// How many session lookups the state's reads made so far.
     pub(crate) fn session_lookups(state: &AppState) -> u64 {
-        crate::db::session_lookups(&state.read())
+        crate::db::session_lookups(&state.db)
     }
 
     /// Closes the state's database early. The test's thread owns the file (`temp_db_path`).
@@ -4378,6 +4432,8 @@ pub(crate) mod test_util {
         User {
             uid: 0,
             totp_at: None,
+            sso_two_factor: None,
+            sso_local_otp: None,
             username: username.to_string(),
             display_name: username.to_string(),
             password_hash: String::new(),
@@ -5319,7 +5375,8 @@ mod tests {
             .await
             .expect("starved pool");
         let held = starved.acquire().await.expect("the only connection");
-        let stalled = state.clone().with_reader(starved.clone());
+        let mut stalled = state.clone();
+        stalled.db = starved.clone();
         for token in ["tok-bob", "tok-nobody"] {
             let ApiError(code, msg, _) = user_for_token(&stalled, token)
                 .await

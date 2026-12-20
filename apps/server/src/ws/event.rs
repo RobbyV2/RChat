@@ -787,6 +787,13 @@ pub enum WsEvent {
     SessionsChanged {
         username: String,
     },
+    /// Where the account stands with the site's required protections changed: whether it can only
+    /// finish setting up, and the key to set up next; to that account's connections only.
+    ProtectionsChanged {
+        username: String,
+        restricted: bool,
+        next: Option<String>,
+    },
     /// The account turned authenticator codes on or off; to that account's connections only.
     TwoFactorChanged {
         username: String,

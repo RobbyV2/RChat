@@ -58,6 +58,7 @@ pub(crate) struct Taken {
     uid: i64,
     created_at: i64,
     record: Vec<u8>,
+    lookup: Option<String>,
 }
 
 /// The answer for a step that is unknown, used up, ended or another account's: one body for all.
@@ -129,10 +130,10 @@ pub(crate) async fn owner(
     kind: Kind,
     handle: &str,
     now: i64,
-) -> Result<i64, ApiError> {
+) -> Result<(i64, Option<String>), ApiError> {
     let id = stored_id(handle)?;
-    sqlx::query_scalar(
-        "SELECT uid FROM auth_pending WHERE id = $1 AND kind = $2 AND expires_at > $3 AND uid IS NOT NULL",
+    sqlx::query_as(
+        "SELECT uid,lookup FROM auth_pending WHERE id = $1 AND kind = $2 AND expires_at > $3 AND uid IS NOT NULL",
     )
     .bind(id)
     .bind(kind.name())
@@ -152,8 +153,8 @@ pub(crate) async fn take(
     now: i64,
 ) -> Result<Taken, ApiError> {
     let id = stored_id(handle)?;
-    let (record, tries, created_at, expires_at): (Vec<u8>, i64, i64, i64) = sqlx::query_as(
-        "DELETE FROM auth_pending WHERE id = $1 AND uid = $2 AND kind = $3 AND expires_at > $4 AND tries < $5 RETURNING data_sealed, tries, created_at, expires_at",
+    let (record, tries, created_at, expires_at, lookup): (Vec<u8>, i64, i64, i64, Option<String>) = sqlx::query_as(
+        "DELETE FROM auth_pending WHERE id = $1 AND uid = $2 AND kind = $3 AND expires_at > $4 AND tries < $5 RETURNING data_sealed, tries, created_at, expires_at, lookup",
     )
     .bind(&id)
     .bind(uid)
@@ -187,60 +188,32 @@ pub(crate) async fn take(
         uid,
         created_at,
         record,
+        lookup,
     })
 }
 
 impl Taken {
     /// Puts the step back with one more try used, unless that was its last: the tries left.
-    pub(crate) async fn keep(self, conn: &mut AnyConnection) -> Result<i64, ApiError> {
-        let Taken {
-            data: _,
-            tries,
-            expires_at,
-            kind,
-            id,
-            uid,
-            created_at,
-            record,
-        } = self;
-        let tries = tries + 1;
-        if tries < TRIES {
-            sqlx::query("INSERT INTO auth_pending(id, kind, uid, data_sealed, tries, created_at, expires_at) VALUES($1, $2, $3, $4, $5, $6, $7)")
-                .bind(id)
-                .bind(kind.name())
-                .bind(uid)
-                .bind(record)
-                .bind(tries)
-                .bind(created_at)
-                .bind(expires_at)
-                .execute(&mut *conn)
-                .await?;
+    pub(crate) async fn keep(mut self, conn: &mut AnyConnection) -> Result<i64, ApiError> {
+        self.tries += 1;
+        let left = TRIES - self.tries;
+        if left > 0 {
+            self.restore(conn).await?;
         }
-        Ok(TRIES - tries)
+        Ok(left)
     }
-}
 
-impl Taken {
-    /// Puts the step back as it was, its tries unchanged.
+    /// Puts the step back as it was, preserving any provider logout binding.
     pub(crate) async fn restore(self, conn: &mut AnyConnection) -> Result<(), ApiError> {
-        let Taken {
-            data: _,
-            tries,
-            expires_at,
-            kind,
-            id,
-            uid,
-            created_at,
-            record,
-        } = self;
-        sqlx::query("INSERT INTO auth_pending(id, kind, uid, data_sealed, tries, created_at, expires_at) VALUES($1, $2, $3, $4, $5, $6, $7)")
-            .bind(id)
-            .bind(kind.name())
-            .bind(uid)
-            .bind(record)
-            .bind(tries)
-            .bind(created_at)
-            .bind(expires_at)
+        sqlx::query("INSERT INTO auth_pending(id, kind, uid, data_sealed, tries, created_at, expires_at, lookup) VALUES($1, $2, $3, $4, $5, $6, $7, $8)")
+            .bind(self.id)
+            .bind(self.kind.name())
+            .bind(self.uid)
+            .bind(self.record)
+            .bind(self.tries)
+            .bind(self.created_at)
+            .bind(self.expires_at)
+            .bind(self.lookup)
             .execute(&mut *conn)
             .await?;
         Ok(())

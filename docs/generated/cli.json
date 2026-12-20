@@ -85,6 +85,58 @@
           "commands": [],
           "name": "reset-password",
           "usage": "server user reset-password <NAME>"
+        },
+        {
+          "about": "Show the protections required for this account and any deadlines",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            }
+          ],
+          "commands": [],
+          "name": "protections",
+          "usage": "server user protections <NAME>"
+        },
+        {
+          "about": "Clear authenticator codes, recovery codes and remembered devices",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            },
+            {
+              "help": "Also remove the backup phrase and its encrypted key backup header",
+              "id": "all",
+              "long": "all",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            },
+            {
+              "help": "Leave existing sessions signed in",
+              "id": "keep_sessions",
+              "long": "keep-sessions",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            }
+          ],
+          "commands": [],
+          "name": "clear-protections",
+          "usage": "server user clear-protections [OPTIONS] <NAME>"
         }
       ],
       "name": "user",

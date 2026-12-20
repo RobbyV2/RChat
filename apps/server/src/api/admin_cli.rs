@@ -26,6 +26,18 @@ pub enum UserCommand {
         /// The username.
         name: String,
     },
+    /// Show the protections required for this account and any deadlines.
+    Protections { name: String },
+    /// Clear authenticator codes, recovery codes and remembered devices.
+    ClearProtections {
+        name: String,
+        /// Also remove the backup phrase and its encrypted key backup header.
+        #[arg(long)]
+        all: bool,
+        /// Leave existing sessions signed in.
+        #[arg(long)]
+        keep_sessions: bool,
+    },
 }
 
 /// Runs `command` against the database of `config` and answers what to print. The schema is
@@ -34,15 +46,21 @@ pub enum UserCommand {
 pub async fn run(config: &AppConfig, command: UserCommand) -> anyhow::Result<String> {
     crate::api::auth::configure(&config.limits);
     with_db(config, Keys::Load, async |db| {
-        act(db, &config.limits, command)
+        act(db, &config.limits, &config.sso, command)
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))
     })
     .await
 }
 
-async fn act(db: &Db, limits: &Limits, command: UserCommand) -> Result<String, ApiError> {
-    let hours = Settings::load(db).await.temp_password_hours;
+async fn act(
+    db: &Db,
+    limits: &Limits,
+    sso: &crate::sso::config::SsoConfig,
+    command: UserCommand,
+) -> Result<String, ApiError> {
+    let settings = Settings::load(db).await;
+    let hours = settings.temp_password_hours;
     match command {
         UserCommand::Create { name, display_name } => {
             let Created {
@@ -58,6 +76,31 @@ async fn act(db: &Db, limits: &Limits, command: UserCommand) -> Result<String, A
                 "Created the account {username}.{role}\n{}",
                 printed(&issued, hours)
             ))
+        }
+        UserCommand::Protections { name } => {
+            super::admin_users::protections::show_at_console(
+                db,
+                sso,
+                &settings,
+                &name.to_lowercase(),
+                now(),
+            )
+            .await
+        }
+        UserCommand::ClearProtections {
+            name,
+            all,
+            keep_sessions,
+        } => {
+            super::admin_users::protections::clear_at_console(
+                db,
+                &settings,
+                &name.to_lowercase(),
+                all,
+                keep_sessions,
+                now(),
+            )
+            .await
         }
         UserCommand::ResetPassword { name } => {
             let issued = reset_password(db, &name).await?;
@@ -153,13 +196,18 @@ const RESET_WINDOW: i64 = 300;
 /// The most accounts one pass of `announce_resets` tells.
 const RESET_BATCH: i64 = 500;
 
-/// Tells the connections of the accounts whose password the command line reset in the last
+/// Tells the connections of accounts whose password or protections the console reset in the last
 /// few minutes that their sessions ended (`TokensRevoked`), so a server that was running during
 /// the reset closes their sockets. Returns how many accounts it told.
 pub async fn announce_resets(state: &AppState) -> sqlx::Result<usize> {
     use sqlx::Row;
+    // The bus prompts a token check. Sessions retained with --keep-sessions pass it.
     let rows = sqlx::query(
-        "SELECT username FROM temp_passwords WHERE issued_by IS NULL AND issued_at >= $1 ORDER BY issued_at DESC LIMIT $2",
+        "SELECT username FROM (
+            SELECT username, issued_at FROM temp_passwords WHERE issued_by IS NULL AND issued_at >= $1
+            UNION ALL SELECT target, at FROM instance_audit WHERE actor IS NULL
+            AND action = 'user.clear_protections' AND target IS NOT NULL AND at >= $1
+        ) changes GROUP BY username ORDER BY MAX(issued_at) DESC, username LIMIT $2",
     )
     .bind(state.clock.unix() - RESET_WINDOW)
     .bind(RESET_BATCH)

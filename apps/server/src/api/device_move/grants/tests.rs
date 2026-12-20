@@ -152,6 +152,11 @@ async fn a_moved_session_keeps_the_provider_session_of_its_issuer() {
             "ana",
             AT,
             sessions::SignIn::Sso {
+                evidence: rchat_identity::signin::Sso {
+                    mode: rchat_identity::signin::SsoMode::Rchat,
+                    amr: vec![],
+                },
+                second: None,
                 provider: "corp",
                 sid: Some("sid-1"),
             },

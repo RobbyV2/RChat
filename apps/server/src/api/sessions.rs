@@ -1,3 +1,4 @@
+use crate::api::reauth::SetupSession;
 use crate::db::session_records as records;
 pub use records::AddressPolicy;
 pub(crate) use records::{
@@ -45,6 +46,13 @@ pub struct AccountSession {
     client: String,
     /// Credential type used to sign in.
     method: SessionMethod,
+    /// The session proved two distinct kinds of credentials to this instance.
+    #[schema(required = false)]
+    two_factor: bool,
+    /// Name of the provider trusted for the second factor, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    two_factor_by: Option<String>,
     /// Display name of the sign-in provider.
     provider: Option<String>,
     /// Sign-in time in Unix seconds.
@@ -64,6 +72,10 @@ pub struct AccountSession {
 /// A new sign-in on this account that the requesting session can review.
 #[derive(Serialize, ToSchema)]
 pub struct SessionNotice {
+    /// Name of the provider trusted for the second factor, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    two_factor_by: Option<String>,
     /// Identifier to acknowledge when dismissing this notice.
     id: String,
     /// Client family and platform of the new session.
@@ -120,6 +132,13 @@ pub struct DismissSessionNotice {
     id: String,
 }
 
+fn provider_name(state: &AppState, id: String) -> String {
+    state
+        .sso
+        .provider(&id)
+        .map_or(id, |p| p.config.name.clone())
+}
+
 struct Owner<'a> {
     account: &'a str,
     stored_key: String,
@@ -167,6 +186,9 @@ impl<'a> Owner<'a> {
             (Some(id), Some(client), Some(created_at)) => Some(SessionNotice {
                 id,
                 client,
+                two_factor_by: row
+                    .try_get::<Option<String>, _>("notice_provider")?
+                    .map(|id| provider_name(state, id)),
                 created_at,
             }),
             _ => None,
@@ -219,7 +241,7 @@ fn cursor(raw: Option<&str>) -> Result<Option<(i64, String)>, ApiError> {
 #[utoipa::path(get, path="/api/v1/me/sessions", tag="Account", params(SessionQuery), responses((status=200, description="Private account sessions and the requesting session's notice",body=SessionPage),(status=400,description="Invalid cursor",body=super::ApiErrorBody),(status=401,description="Sign in to view your sessions",body=super::ApiErrorBody)), security(("bearer"=[])))]
 pub(crate) async fn account_sessions(
     State(state): State<AppState>,
-    AuthedSession(session): AuthedSession,
+    SetupSession(session): SetupSession,
     Query(query): Query<SessionQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let after = cursor(query.cursor.as_deref())?;
@@ -270,12 +292,14 @@ pub(crate) async fn account_sessions(
                 .try_get::<Option<String>, _>("client_label")?
                 .unwrap_or_else(|| "Unknown client".into()),
             method,
-            provider: provider.map(|id| {
-                state
-                    .sso
-                    .provider(&id)
-                    .map_or(id, |p| p.config.name.clone())
-            }),
+            two_factor: row
+                .try_get::<Option<String>, _>("amr")?
+                .is_some_and(|amr| amr.split(',').any(|method| method == "mfa")),
+            two_factor_by: row
+                .try_get::<Option<String>, _>("sso_two_factor")?
+                .and(provider.clone())
+                .map(|id| provider_name(&state, id)),
+            provider: provider.map(|id| provider_name(&state, id)),
             created_at: row.try_get("created_at")?,
             last_active_at: row.try_get("activity")?,
             first_address,
@@ -342,7 +366,7 @@ pub(crate) async fn dismiss_session_notice(
 #[utoipa::path(delete,path="/api/v1/me/sessions/{id}",tag="Account",params(("id"=String,Path,description="Public session handle")),request_body=RevokeSession,responses((status=200,body=OkResp,description="Session signed out"),(status=401,body=super::ApiErrorBody,description="Sign in or confirm this change"),(status=404,body=super::ApiErrorBody,description="Unknown session")),security(("bearer"=[])))]
 pub(crate) async fn revoke_session(
     State(state): State<AppState>,
-    AuthedSession(session): AuthedSession,
+    SetupSession(session): SetupSession,
     Path(id): Path<String>,
     body: Option<Json<RevokeSession>>,
 ) -> Result<Json<OkResp>, ApiError> {
@@ -381,7 +405,7 @@ pub(crate) async fn revoke_session(
 #[utoipa::path(post,path="/api/v1/me/sessions/sign_out_others",tag="Account",request_body=SignOutOthers,responses((status=200,body=OkResp,description="Other sessions signed out"),(status=401,body=super::ApiErrorBody,description="Sign in or confirm this change")),security(("bearer"=[])))]
 pub(crate) async fn sign_out_others(
     State(state): State<AppState>,
-    AuthedSession(session): AuthedSession,
+    SetupSession(session): SetupSession,
     Json(req): Json<SignOutOthers>,
 ) -> Result<Json<OkResp>, ApiError> {
     reauth::check(

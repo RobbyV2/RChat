@@ -236,6 +236,78 @@ pub const ROWS: &[Row] = &[
         View::Number { unit: "days" },
     ),
     row(
+        &PROTECTION_TOTP.setting,
+        under("Accounts", "two_factor"),
+        "Who must use authenticator codes",
+        "Accounts set them up within the time below, then can only finish setting up.",
+        &["2fa", "require", "mfa", "protection"],
+        View::Choice {
+            options: &[
+                Opt {
+                    value: "off",
+                    label: "Nobody",
+                    line: None,
+                },
+                Opt {
+                    value: "admins",
+                    label: "Site admins",
+                    line: None,
+                },
+                Opt {
+                    value: "everyone",
+                    label: "Everyone",
+                    line: None,
+                },
+            ],
+            list: false,
+            note: None,
+        },
+    ),
+    row(
+        &PROTECTION_TOTP_GRACE_HOURS.setting,
+        under("Accounts", "two_factor"),
+        "Time to set up authenticator codes",
+        "Hours before the account is limited, 0 to 720.",
+        &["2fa", "grace", "deadline"],
+        View::Number { unit: "hours" },
+    ),
+    row(
+        &PROTECTION_BACKUP_PHRASE.setting,
+        under("Accounts", "backup_phrase"),
+        "Who must save a backup phrase",
+        "Accounts save one within the time below, then can only finish setting up.",
+        &["recovery", "require", "protection"],
+        View::Choice {
+            options: &[
+                Opt {
+                    value: "off",
+                    label: "Nobody",
+                    line: None,
+                },
+                Opt {
+                    value: "admins",
+                    label: "Site admins",
+                    line: None,
+                },
+                Opt {
+                    value: "everyone",
+                    label: "Everyone",
+                    line: None,
+                },
+            ],
+            list: false,
+            note: None,
+        },
+    ),
+    row(
+        &PROTECTION_BACKUP_PHRASE_GRACE_HOURS.setting,
+        under("Accounts", "backup_phrase"),
+        "Time to save a backup phrase",
+        "Hours before the account is limited, 0 to 720.",
+        &["recovery", "grace", "deadline"],
+        View::Number { unit: "hours" },
+    ),
+    row(
         &SERVER_CREATION.setting,
         features("Servers"),
         "Who can create servers",

@@ -411,6 +411,11 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
         }
         | WsEvent::SessionsChanged { username }
         | WsEvent::TwoFactorChanged { username, on: _ }
+        | WsEvent::ProtectionsChanged {
+            username,
+            restricted: _,
+            next: _,
+        }
         | WsEvent::TokensRevoked { username }
         | WsEvent::E2eeKeypackagesLow {
             device_id: _,
@@ -1163,6 +1168,7 @@ mod tests {
                 icon_kind: Default::default(),
                 icon_image: None,
                 joins_paused: None,
+                mod_totp: false,
                 features: Vec::new(),
             },
         });
@@ -1227,6 +1233,7 @@ mod tests {
                 icon_kind: Default::default(),
                 icon_image: None,
                 joins_paused: None,
+                mod_totp: false,
                 features: Vec::new(),
             },
         });

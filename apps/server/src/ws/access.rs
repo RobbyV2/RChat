@@ -22,14 +22,16 @@ use crate::api::access::{
     ws_channel_seen, ws_closed_servers, ws_grant_deadline, ws_is_member, ws_member_servers,
     ws_presence_rules, ws_server_password_hash, ws_thread_start, ws_view_under,
 };
-use crate::api::policy::{ServerJoining, TempChange};
-use crate::api::{Settings, restricted, socket_session};
+use crate::api::policy::ServerJoining;
+use crate::api::two_factor::requirements;
+use crate::api::{Settings, socket_session};
 use crate::db::{Db, User, now, setting_on};
 use crate::fanout::Topic;
 use crate::hub::{Epoch, Hub, PRESENCE_SERVERS_MAX, Scope};
 use crate::limits::Limits;
 use crate::limits::bucket::{Policy, Single};
 use crate::state::AppState;
+use rchat_identity::protections::{Controls, Reason, State as ProtectionState};
 use rchat_place::presence::{Choice, Showing, showing, shown};
 
 struct Gate {
@@ -418,16 +420,16 @@ pub(super) struct Access {
     /// How the instance opens servers to people who aren't members (its joining rule and
     /// whether it allows public reading), as this connection last saw it.
     pub(super) reading: Option<(ServerJoining, bool)>,
-    /// What the instance asks of accounts with a temporary password, as this connection last
-    /// saw it.
-    pub(super) password_change: Option<TempChange>,
-    pub(super) password_expires: Option<i64>,
+    /// Compare the current requirements to the last ones the socket checked. The first
+    /// setup deadline wakes the connection even when it is otherwise idle.
+    pub(super) protections: Option<Controls>,
+    pub(super) setup_deadline: Option<i64>,
     /// When the session's age or idle limit ends it unless it was used since
     /// (`Limits::session_ends`), as the last check saw it.
     pub(super) session_ends: Option<i64>,
     /// The wall clock the session checks read (`AppState::clock`).
     pub(super) clock: crate::clock::Clock,
-    pub(super) restricted: bool,
+    pub(super) restricted: Option<Reason>,
     /// The app announced `e2ee1`: it gets the `e2ee_*` events.
     pub(super) e2ee: bool,
     /// Verification and call frames this connection relayed in the current minute.
@@ -483,11 +485,11 @@ impl Access {
             retry: Retry::new(),
             topics_dirty: false,
             reading: None,
-            password_change: None,
-            password_expires: None,
+            protections: None,
+            setup_deadline: None,
             session_ends: None,
             clock: crate::clock::Clock::system(),
-            restricted: false,
+            restricted: None,
             e2ee: false,
             e2ee_pace: Default::default(),
         }
@@ -506,16 +508,14 @@ impl Access {
         if self.user.is_none() && !settings.guests_enabled {
             return false;
         }
-        let before = self.password_change.replace(settings.password_change);
-        if before == Some(TempChange::Encouraged)
-            && settings.password_change == TempChange::Required
-            && self.token.is_some()
-        {
+        let controls = requirements::controls(settings);
+        if self.protections.as_ref() != Some(&controls) && self.token.is_some() {
             Settings::keep(&state.db, *settings);
-            if !self.check_token(&state.read(), &state.limits).await {
+            if !self.check_token(&state.db, &state.limits).await {
                 return false;
             }
         }
+        self.protections = Some(controls);
         let lists = Some(settings.member_lists);
         self.roster_dirty |= std::mem::replace(&mut self.member_lists, lists) != lists;
         let reading = Some((settings.server_joining, settings.public_reading));
@@ -1122,16 +1122,16 @@ impl Access {
         };
         match socket_account(db, limits, &self.clock, token).await? {
             SocketAccount::Open {
-                password_expires,
+                setup_deadline,
                 session_ends,
                 ..
             } => {
-                self.password_expires = password_expires;
+                self.setup_deadline = setup_deadline;
                 self.session_ends = session_ends;
                 Ok(true)
             }
-            SocketAccount::Restricted => {
-                self.restricted = true;
+            SocketAccount::Restricted(why) => {
+                self.restricted = Some(why);
                 Ok(false)
             }
             SocketAccount::Missing => Ok(false),
@@ -1211,10 +1211,10 @@ pub(super) enum SocketAccount {
         username: String,
         is_site_admin: bool,
         since: i64,
-        password_expires: Option<i64>,
+        setup_deadline: Option<i64>,
         session_ends: Option<i64>,
     },
-    Restricted,
+    Restricted(Reason),
     Missing,
 }
 
@@ -1233,15 +1233,23 @@ pub(super) async fn socket_account(
         sqlx::Row::try_get(&row, "session_used_at")?,
     );
     let user = User::from_row(&row)?;
-    if restricted(db, &user, clock.unix()).await {
-        Ok(SocketAccount::Restricted)
+    let evaluation = requirements::access(db, &user, clock.unix()).await?;
+    if let Some(why) = evaluation.reason {
+        Ok(SocketAccount::Restricted(why))
     } else {
         let is_site_admin = user.staff().is_some();
         Ok(SocketAccount::Open {
             username: user.username,
             is_site_admin,
             since: user.created_at,
-            password_expires: user.temp.and_then(|temp| temp.expires_at),
+            setup_deadline: evaluation
+                .states
+                .iter()
+                .filter_map(|step| match step.state {
+                    ProtectionState::Grace { deadline } => deadline,
+                    ProtectionState::Met | ProtectionState::Overdue => None,
+                })
+                .min(),
             session_ends,
         })
     }
@@ -1253,7 +1261,7 @@ pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::
     // stale value, and only a newer one replaces what the presence replica holds.
     if access.user.is_some()
         && access.token.is_some()
-        && !access.token_live(db, &state.limits).await?
+        && !access.token_live(&state.db, &state.limits).await?
     {
         return Ok(false);
     }

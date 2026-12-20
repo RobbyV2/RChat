@@ -259,6 +259,7 @@ async fn the_commands_print_the_password_once_with_its_lifetime() {
     let out = act(
         &state.db,
         &limits,
+        &Default::default(),
         UserCommand::Create {
             name: "Olive".to_string(),
             display_name: None,
@@ -286,6 +287,7 @@ async fn the_commands_print_the_password_once_with_its_lifetime() {
     let out = act(
         &state.db,
         &limits,
+        &Default::default(),
         UserCommand::Create {
             name: "dana".to_string(),
             display_name: Some("Dana".to_string()),
@@ -297,6 +299,7 @@ async fn the_commands_print_the_password_once_with_its_lifetime() {
     let out = act(
         &state.db,
         &limits,
+        &Default::default(),
         UserCommand::ResetPassword {
             name: "DANA".to_string(),
         },
@@ -390,4 +393,144 @@ async fn the_tool_leaves_the_settings_and_their_config_records_alone() {
         1
     );
     crate::db::close(&db).await;
+}
+
+#[tokio::test]
+async fn clear_protections_cli() {
+    for (state, temp) in each_db("console_protections").await {
+        let db = &state.db;
+        let limits = Limits::default();
+        let olive = create_user(db, &limits, "Olive", None).await.unwrap();
+        create_user(db, &limits, "dana", None).await.unwrap();
+        for (key, value) in [
+            ("identity_ready", "1"),
+            ("protection_totp", "everyone"),
+            ("protection_backup_phrase", "admins"),
+        ] {
+            sqlx::query("INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+                .bind(key).bind(value).execute(db).await.unwrap();
+        }
+        for statement in [
+            "UPDATE users SET totp_at=1,recovery_pub='backup-key',recovery_set_at=1",
+            "UPDATE temp_passwords SET issued_at=1",
+            "INSERT INTO tokens(token,username,created_at) SELECT username,username,1 FROM users",
+            "INSERT INTO account_factors(uid,kind,created_at) SELECT uid,'totp',1 FROM users",
+            "INSERT INTO recovery_codes(uid,key,created_at) SELECT uid,'one-use',1 FROM users",
+            "INSERT INTO second_factor_failures(uid,grp,hour_start,hour,day,day_count) SELECT uid,'*',1,2,1,2 FROM users",
+            "INSERT INTO trusted_devices(id,uid,key,label,created_at,expires_at) SELECT username,uid,username,'phone',1,2 FROM users",
+            "INSERT INTO protection_grace(uid,key,required_since,grace_until) SELECT uid,'totp',1,3 FROM users",
+        ] {
+            sqlx::query(statement).execute(db).await.unwrap();
+        }
+        for kind in ["totp_enrol", "second_factor"] {
+            sqlx::query("INSERT INTO auth_pending(id, uid, kind, data_sealed, created_at, expires_at) SELECT username || $1, uid, $1, $2, 1, 10 FROM users")
+                .bind(kind).bind(vec![1_u8]).execute(db).await.unwrap();
+        }
+        let clear = |all, keep_sessions| UserCommand::ClearProtections {
+            name: "OLIVE".to_string(),
+            all,
+            keep_sessions,
+        };
+        let mut rx = state.hub.subscribe();
+        let output = act(db, &limits, &Default::default(), clear(false, false))
+            .await
+            .unwrap();
+        assert!(output.contains("Signed out 1 session"));
+        assert_eq!(announce_resets(&state).await.unwrap(), 1);
+        assert!(
+            matches!(rx.try_recv(), Ok(WsEvent::TokensRevoked { username }) if username == "olive")
+        );
+        let after = get_user(db, "olive").await.unwrap().unwrap();
+        assert_eq!(after.recovery_pub.as_deref(), Some("backup-key"));
+        assert!(temp_password(db, "olive").await.unwrap().is_some());
+        for table in [
+            "account_factors",
+            "recovery_codes",
+            "second_factor_failures",
+            "trusted_devices",
+        ] {
+            assert_eq!(count(db, &format!(
+                "SELECT COUNT(*) FROM {table} f JOIN users u ON f.uid=u.uid WHERE u.username='olive'"
+            )).await, 0);
+            assert_eq!(count(db, &format!("SELECT COUNT(*) FROM {table}")).await, 1);
+        }
+        assert_eq!(
+            count(db, "SELECT COUNT(*) FROM tokens WHERE username='dana'").await,
+            1
+        );
+        assert_eq!(count(db, "SELECT COUNT(*) FROM auth_pending WHERE uid = (SELECT uid FROM users WHERE username = 'olive')").await, 0);
+        assert_eq!(count(db, "SELECT COUNT(*) FROM auth_pending").await, 2);
+        let detail: String = sqlx::query_scalar(
+            "SELECT detail FROM instance_audit WHERE actor IS NULL AND action='user.clear_protections' AND target='olive'",
+        ).fetch_one(db).await.unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&detail).unwrap(),
+            json!({"keys":["totp"],"by":"cli","via":"console","keep_sessions":false})
+        );
+        let info = act(
+            db,
+            &limits,
+            &Default::default(),
+            UserCommand::Protections {
+                name: "olive".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(info.contains("new_password is overdue"));
+        assert!(info.contains("totp is grace"));
+        assert!(info.contains("backup_phrase is met"));
+        for secret in [
+            "backup-key",
+            "one-use",
+            "phone",
+            olive.issued.temp_password.expose().as_str(),
+        ] {
+            assert!(!info.contains(secret) && !output.contains(secret) && !detail.contains(secret));
+        }
+        sqlx::query("INSERT INTO tokens(token,username,created_at) VALUES('second','olive',1)")
+            .execute(db)
+            .await
+            .unwrap();
+        let output = act(db, &limits, &Default::default(), clear(true, true))
+            .await
+            .unwrap();
+        assert!(output.contains("Existing sessions were kept"));
+        assert_eq!(
+            count(db, "SELECT COUNT(*) FROM tokens WHERE username='olive'").await,
+            1
+        );
+        assert!(
+            get_user(db, "olive")
+                .await
+                .unwrap()
+                .unwrap()
+                .recovery_pub
+                .is_none()
+        );
+        assert!(temp_password(db, "olive").await.unwrap().is_some());
+        assert_eq!(
+            count(
+                db,
+                "SELECT COUNT(*) FROM protection_grace g JOIN users u ON u.uid=g.uid
+            WHERE u.username='olive' AND g.key IN ('totp','backup_phrase') AND g.required_since>1
+              AND g.grace_until IS NULL"
+            )
+            .await,
+            2
+        );
+        assert!(
+            act(
+                db,
+                &limits,
+                &Default::default(),
+                UserCommand::Protections {
+                    name: "nobody".into()
+                }
+            )
+            .await
+            .is_err()
+        );
+        temp.done(state).await;
+    }
 }
