@@ -98,6 +98,8 @@ impl ClientBuilder {
             http,
             gateway,
             authorization: RwLock::new(authorization),
+            ended: tokio::sync::watch::Sender::new(false),
+            managed: false,
             data: self.data,
             clock: self.clock,
             offsets: Mutex::default(),
@@ -121,6 +123,8 @@ struct Instance {
     http: reqwest::Client,
     gateway: reqwest::Client,
     authorization: RwLock<Option<HeaderValue>>,
+    ended: tokio::sync::watch::Sender<bool>,
+    managed: bool,
     data: Option<PathBuf>,
     clock: Clock,
     offsets: Mutex<Vec<i64>>,
@@ -148,6 +152,44 @@ impl Client {
 
     pub fn origin(&self) -> &str {
         self.0.origin.as_str()
+    }
+
+    pub(crate) fn signed(&self, token: &Secret<String>) -> Result<Self> {
+        let offsets = self
+            .0
+            .offsets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        Ok(Self(Arc::new(Instance {
+            origin: self.0.origin.clone(),
+            http: self.0.http.clone(),
+            gateway: self.0.gateway.clone(),
+            trust: self.0.trust.new_session(),
+            authorization: RwLock::new(Some(bearer(token)?)),
+            ended: tokio::sync::watch::Sender::new(false),
+            managed: true,
+            clock: self.0.clock.clone(),
+            data: self.0.data.clone(),
+            offsets: Mutex::new(offsets),
+        })))
+    }
+
+    pub(crate) fn managed(&self) -> bool {
+        self.0.managed && !*self.0.ended.borrow()
+    }
+
+    pub(crate) fn end(&self) {
+        self.0.ended.send_replace(true);
+        self.0
+            .authorization
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
+
+    pub(crate) async fn ended(&self) {
+        let _ = self.0.ended.subscribe().wait_for(|ended| *ended).await;
     }
 
     pub(crate) fn trust(&self) -> &Trust {
@@ -241,6 +283,9 @@ impl Client {
         headers: reqwest::header::HeaderMap,
         body: Payload,
     ) -> Result<reqwest::Request> {
+        if *self.0.ended.borrow() {
+            return Err(Error::Credential);
+        }
         if parts.is_empty() {
             return Err(Error::Path);
         }

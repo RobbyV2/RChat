@@ -123,8 +123,10 @@ impl Client {
             trust: None,
             refused: false,
         };
+        let owner = self.clone();
         tokio::spawn(async move {
             tokio::select! {
+                _ = owner.ended() => {}
                 _ = tx.closed() => {}
                 _ = worker.run() => {}
             }

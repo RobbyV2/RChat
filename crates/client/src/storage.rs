@@ -7,7 +7,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rchat_crypto::{hash::sha256, random};
 use tempfile::NamedTempFile;
 
-pub(crate) struct Storage(PathBuf);
+pub(crate) struct Storage(pub(crate) PathBuf);
 
 impl Storage {
     pub fn open(parent: &Path, origin: &str) -> io::Result<Self> {

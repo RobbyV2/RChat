@@ -59,6 +59,14 @@ impl Trust {
         }
     }
 
+    pub fn new_session(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            general: Mutex::default(),
+            signin: Mutex::default(),
+        }
+    }
+
     pub fn id(&self) -> HeaderValue {
         self.id.clone()
     }
