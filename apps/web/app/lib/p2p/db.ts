@@ -341,6 +341,10 @@ export interface ReportRecord {
   room: string
   // The reporter.
   from: string
+  // Verified automation document and its name at filing. This device still counts
+  // the runner in `from` for delivery limits.
+  auto?: string
+  automation?: string
   at: number
   form: string
   reason: string

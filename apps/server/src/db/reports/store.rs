@@ -26,7 +26,7 @@ const FORGET_BATCH: i64 = 200;
 pub(crate) struct NewReport<'a> {
     pub dest: Destination<'a>,
     pub placed: &'a Placed,
-    pub reporter: &'a str,
+    pub reporter: Reporter<'a>,
     pub form: &'a str,
     pub form_label: &'a str,
     pub form_rev: i64,
@@ -34,6 +34,17 @@ pub(crate) struct NewReport<'a> {
     pub reason_label: Option<&'a str>,
     pub note: Option<&'a str>,
     pub answers: &'a [StoredAnswer],
+}
+
+/// The actor shown on a report. Automation reports deliberately have no account
+/// reporter. Their identity is kept in the report history instead.
+#[derive(Clone, Copy)]
+pub(crate) enum Reporter<'a> {
+    User(&'a str),
+    Automation {
+        by: &'a crate::automations::exec::Acts,
+        effect: Option<&'a str>,
+    },
 }
 
 /// Whether the reports of `reporter` to `kind` (for `server`, in that server) are muted.
@@ -63,7 +74,7 @@ async fn muted(
 }
 
 /// Stores `report` at `t` and answers its id, or `None` when the reporter is muted or past a
-/// cap of `caps`. One transaction: it writes the reporter's pace row first, so the reports an
+/// cap of `caps`, or a previous run already filed the report. One transaction: it writes the reporter's pace row first, so the reports an
 /// account sends at once, also through other copies of the server, are counted one after the
 /// other.
 pub(crate) async fn insert(
@@ -88,16 +99,31 @@ pub(crate) async fn insert(
     let kind = dest.kind();
     let server = placed.server.as_ref().map(|(name, _)| name.as_str());
     let mut tx = db.begin().await?;
-    sqlx::query("INSERT INTO report_pace(reporter, kind, last_at) VALUES($1, $2, $3) ON CONFLICT(reporter, kind) DO UPDATE SET last_at = excluded.last_at")
-        .bind(reporter)
-        .bind(kind.as_str())
-        .bind(t)
-        .execute(&mut *tx)
-        .await?;
-    if muted(&mut tx, kind, server, reporter).await?
-        || !allowed(&mut tx, reporter, kind, class, caps, t).await?
-    {
-        return Ok(None);
+    let reporter_name = match reporter {
+        Reporter::User(name) => Some(name),
+        Reporter::Automation { effect, .. } => {
+            if let Some(key) = effect
+                && crate::automations::queue::effect(&mut tx, key, t)
+                    .await?
+                    .is_none()
+            {
+                return Ok(None);
+            }
+            None
+        }
+    };
+    if let Some(name) = reporter_name {
+        sqlx::query("INSERT INTO report_pace(reporter, kind, last_at) VALUES($1, $2, $3) ON CONFLICT(reporter, kind) DO UPDATE SET last_at = excluded.last_at")
+            .bind(name)
+            .bind(kind.as_str())
+            .bind(t)
+            .execute(&mut *tx)
+            .await?;
+        if muted(&mut tx, kind, server, name).await?
+            || !allowed(&mut tx, name, kind, class, caps, t).await?
+        {
+            return Ok(None);
+        }
     }
     let snapshot = serde_json::to_string(&placed.snapshot).map_err(ApiError::internal)?;
     let answers = serde_json::to_string(answers).map_err(ApiError::internal)?;
@@ -125,7 +151,7 @@ pub(crate) async fn insert(
         .bind(placed.dm_id)
         .bind(placed.role.as_ref().map(|(id, _)| *id))
         .bind(placed.role.as_ref().map(|(_, name)| name.as_str()))
-        .bind(reporter)
+        .bind(reporter_name)
         .bind(form)
         .bind(form_label)
         .bind(form_rev)
@@ -146,10 +172,25 @@ pub(crate) async fn insert(
         text::store_record(&mut tx, id, kept.seal(sealer, id)).await?;
     }
     event(&mut tx, id, None, "created", json!({}), t).await?;
-    if let (Some(server), "server") = (server, kind.as_str()) {
+    if let Reporter::Automation { by, .. } = reporter {
+        noted(
+            &mut tx,
+            sealer.as_ref(),
+            id,
+            None,
+            "automation",
+            json!({ "id": by.id(), "name": by.name() }),
+            t,
+        )
+        .await?;
+    }
+    if let (Some(server), ReportKind::Server) = (server, kind) {
         let ev = crate::automations::produce::Event::new("report_filed", id.to_string())
-            .about(reporter)
             .with(|e| e.reason = Some(reason.to_string()));
+        let ev = match reporter_name {
+            Some(name) => ev.about(name),
+            None => ev,
+        };
         crate::automations::produce::later(&mut tx, server, &ev).await?;
     }
     tx.commit().await?;

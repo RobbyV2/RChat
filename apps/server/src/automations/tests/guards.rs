@@ -773,3 +773,113 @@ async fn a_guard_blocks_only_where_its_owner_manages_messages() {
         w.done().await;
     }
 }
+
+#[tokio::test]
+async fn blocked_text_is_only_kept_in_a_server_report_when_the_rule_requests_it() {
+    for w in worlds("guard_reports").await {
+        let mut body = crate::automations::words_guard(&["soda"], "No ads", json!([]));
+        body["actions"][0]["report"] = json!(true);
+        let automation = guard(&w, body).await;
+        exec(
+            w.db(),
+            "UPDATE settings SET value = '0' WHERE key = 'member_lists'",
+        )
+        .await;
+        Settings::forget(w.db());
+        assert!(!Settings::cached(w.db()).await.member_lists);
+        let attempt = "Buy this soda today";
+        assert_eq!(
+            refusal(try_send(&w, "carol", attempt).await),
+            blocked("No ads")
+        );
+        assert_eq!(stored(&w, "carol").await, 0);
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT COUNT(*) FROM automation_jobs WHERE payload LIKE '%soda%'"
+            )
+            .await,
+            0
+        );
+        let id = int(w.db(), "SELECT id FROM reports WHERE kind = 'server' AND server = 'club' AND reporter IS NULL AND message_id IS NULL AND target_user = 'carol'").await;
+        let Json(detail) =
+            crate::api::reports::get_report(State(w.state.clone()), as_user("alice"), Path(id))
+                .await
+                .expect("owner sees report");
+        assert_eq!(detail.report.automation.as_deref(), Some("Words"));
+        assert_eq!(detail.report.excerpt, attempt);
+        assert_eq!(detail.report.channel_id, Some(w.general));
+        assert!(detail.report.reporter.is_none());
+        assert!(detail.snapshot.message.is_none());
+        assert_eq!(detail.snapshot.blocked.as_deref(), Some(attempt));
+        let line = detail
+            .events
+            .iter()
+            .find(|e| e.kind == "automation")
+            .expect("attribution");
+        assert!(line.actor.is_none());
+        assert_eq!(line.detail, json!({"id": automation, "name": "Words"}));
+        assert!(
+            crate::api::reports::get_report(State(w.state.clone()), as_user("carol"), Path(id))
+                .await
+                .is_err()
+        );
+        exec(
+            w.db(),
+            "UPDATE settings SET value = '0' WHERE key = 'server_reports'",
+        )
+        .await;
+        Settings::forget(w.db());
+        assert_eq!(
+            refusal(try_send(&w, "bob", attempt).await),
+            blocked("No ads")
+        );
+        assert_eq!(int(w.db(), "SELECT COUNT(*) FROM reports").await, 1);
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_report_action_files_as_the_automation_once_on_the_triggering_message() {
+    for w in worlds("auto_reports").await {
+        let body = poster(
+            &w,
+            json!([{"aid":"flag","type":"report","reason":"spam","note":"Check {server}"}]),
+        );
+        let automation = save(&w, Some("alice"), body).await;
+        let message = send(&w, "carol", w.general, "unwanted").await;
+        queue::run_due(&w.state).await.expect("run");
+        let (outcome, detail) = last_run(&w, automation).await;
+        assert_eq!(outcome, "ok", "{detail}");
+        assert_eq!(detail["done"], json!(["flag"]));
+        let id = int(
+            w.db(),
+            &format!("SELECT id FROM reports WHERE message_id = {message} AND reporter IS NULL"),
+        )
+        .await;
+        let Json(detail) =
+            crate::api::reports::get_report(State(w.state.clone()), as_user("alice"), Path(id))
+                .await
+                .expect("message report");
+        assert_eq!(detail.report.reason, "spam");
+        assert_eq!(detail.report.automation.as_deref(), Some("Greeter"));
+        assert_eq!(
+            detail.note.as_deref().map(|s| s.replace('\u{2060}', "")),
+            Some("Check Club".into())
+        );
+        assert_eq!(
+            detail.snapshot.message.expect("message").content,
+            "unwanted"
+        );
+        assert_eq!(int(w.db(), "SELECT COUNT(*) FROM report_pace").await, 0);
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT COUNT(*) FROM automation_effects WHERE key LIKE '%:flag'"
+            )
+            .await,
+            1
+        );
+        w.done().await;
+    }
+}

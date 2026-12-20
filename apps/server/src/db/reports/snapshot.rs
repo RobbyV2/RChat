@@ -151,6 +151,12 @@ pub struct SnapServer {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct Snapshot {
+    /// Name of the automation that filed the report, as it was then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automation: Option<String>,
+    /// The attempted text of a message a rule blocked before storage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
     /// The reported message.
     pub message: Option<SnapMessage>,
     /// Up to 10 messages before it from the same channel, thread or direct conversation,

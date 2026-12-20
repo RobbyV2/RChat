@@ -77923,7 +77923,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UserRef",
-                "description": "Who did it; `null` for `created` and for deleted accounts."
+                "description": "The actor. Null for `created`, `automation` and deleted accounts."
               },
               {
                 "type": "null"
@@ -77937,11 +77937,11 @@
           },
           "detail": {
             "type": "object",
-            "description": "`status`: `{status, action?}`. `assign`: `{assignee}`. `note`: `{text}`. `escalate`:\n`{note?, to}` on the report and `{note?, from}` on its copy."
+            "description": "`status`: `{status, action?}`. `assign`: `{assignee}`. `note`: `{text}`. `escalate`:\n`{note?, to}` on the report and `{note?, from}` on its copy. An `automation` line keeps `{id, name}`."
           },
           "kind": {
             "type": "string",
-            "description": "`created`, `status`, `assign`, `note` or `escalate`."
+            "description": "`created`, `automation`, `status`, `assign`, `note` or `escalate`."
           }
         }
       },
@@ -78123,6 +78123,13 @@
               }
             ]
           },
+          "automation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the automation that filed the report, as it was then."
+          },
           "channel": {
             "type": [
               "string",
@@ -78183,7 +78190,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UserRef",
-                "description": "Who sent it; `null` once the account is deleted."
+                "description": "Who sent it. Null for a deleted account or a report from an automation."
               },
               {
                 "type": "null"
@@ -83744,6 +83751,22 @@
         "type": "object",
         "description": "What a report keeps of its target, taken when it was sent.",
         "properties": {
+          "automation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the automation that filed the report, as it was then.",
+            "default": null
+          },
+          "blocked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The attempted text of a message a rule blocked before storage.",
+            "default": null
+          },
           "channel": {
             "type": [
               "string",

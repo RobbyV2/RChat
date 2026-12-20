@@ -357,14 +357,15 @@ const peer = (app: P2pApp, room: string): Reports => {
         return {
           id: r.id,
           at: r.at,
-          from: r.from,
+          from: r.auto ? null : r.from,
+          automation: r.automation,
           about: r.about.kind,
           target,
           excerpt: excerptOf(r.ev?.c),
           reason: reasonLabel(reasonsOf(formFor(p2pForms(), r.about.kind)), r.reason),
           note: r.note,
           status: r.status,
-          fromName: p2pName(app.memberName(room, r.from)),
+          fromName: r.auto ? null : p2pName(app.memberName(room, r.from)),
           targetName: target ? p2pName(app.memberName(room, target)) : null,
           messageId: r.about.kind === 'message' ? r.about.id : null,
         }

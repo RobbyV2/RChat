@@ -284,7 +284,7 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
             ))
             .await
         }
-        ActionKind::Report { .. } => Ok(Acted::Skipped(Skip::NotBuilt)),
+        ActionKind::Report { reason, note } => Box::pin(report(run, aid, reason, note)).await,
         ActionKind::Block { .. }
         | ActionKind::DeleteMessage
         | ActionKind::Timeout { .. }
@@ -308,6 +308,48 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         | ActionKind::WebhookOut { .. }
         | ActionKind::CreateRoom
         | ActionKind::PostGiveaway => Ok(Acted::Skipped(Skip::NotBuilt)),
+    }
+}
+
+async fn report(run: &Run<'_>, aid: &str, reason: &str, note: &str) -> Result<Acted, ApiError> {
+    use crate::api::reports::{self, Automated, Trigger};
+    let Some(ev) = run.ev else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    // Encrypted content has no plaintext the automation can vouch for. A guard's
+    // queued action must also never include the old text of a refused edit.
+    let target = if run.phase != super::Phase::Queued
+        && ev.message.is_some()
+        && !ev.content.as_ref().is_some_and(|c| c.encrypted)
+    {
+        let Some(message) = message_of(run).await? else {
+            return Ok(Acted::Skipped(Skip::Gone));
+        };
+        Trigger::Message(message.id)
+    } else if let Some(member) = &ev.member {
+        Trigger::Member {
+            name: &member.name,
+            blocked: None,
+        }
+    } else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let channel = num(&ev.channel);
+    let vars = vars_of(run, channel.unwrap_or(0), false).await?;
+    let rendered = template::render(note, &vars);
+    let request = Automated {
+        by: &run.acts,
+        server: run.server,
+        channel,
+        target,
+        effect: Some(&key_of(run, aid)),
+        reason,
+        note: &rendered,
+    };
+    match reports::automated(run.state, request).await {
+        Ok(true) => Ok(Acted::Done),
+        Ok(false) => Ok(Acted::Skipped(Skip::Already)),
+        Err(error) => refused(error),
     }
 }
 

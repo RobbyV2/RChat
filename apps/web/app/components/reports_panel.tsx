@@ -187,7 +187,10 @@ export function ReportSummary({
   report: r,
 }: {
   about: string
-  report: Pick<ShownReport, 'targetName' | 'reason' | 'excerpt' | 'note' | 'fromName'>
+  report: Pick<
+    ShownReport,
+    'targetName' | 'reason' | 'excerpt' | 'note' | 'fromName' | 'automation'
+  >
 }) {
   return (
     <>
@@ -198,6 +201,11 @@ export function ReportSummary({
       </Row>
       {r.excerpt && <p className="text-sm break-words text-on-surface">{r.excerpt}</p>}
       {r.note && <p className="text-sm break-words text-on-surface-variant">{r.note}</p>}
+      {r.automation && (
+        <span className="text-xs text-on-surface-variant">
+          Reported by Automation {r.automation}
+        </span>
+      )}
       {r.fromName && (
         <span className="text-xs text-on-surface-variant">
           From <Name of={r.fromName} look="text-xs" />

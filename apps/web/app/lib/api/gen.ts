@@ -3668,6 +3668,7 @@ export interface ReportPatch {
 export interface ReportRow {
   action: ModAction | null
   assignee: UserRef | null
+  automation: string | null
   channel: string | null
   channel_id: number | null
   created_at: number
@@ -4738,6 +4739,8 @@ export interface SnapUser {
 }
 
 export interface Snapshot {
+  automation: string | null
+  blocked: string | null
   channel: string | null
   context?: SnapMessage[]
   message: SnapMessage | null
@@ -7021,7 +7024,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ReportGroup: ref((): Schema<ReportGroup> => obj({ count: int(), key: str(), label: orNull(str()), open: int(), user: orNull(ref(() => decode.UserRef)) }) as Schema<ReportGroup>),
   ReportKind: ref((): Schema<ReportKind> => choice('server', 'instance') as Schema<ReportKind>),
   ReportPatch: ref((): Schema<ReportPatch> => obj({ action: opt(nullable(ref(() => decode.ModAction))), assignee: opt(nullable(str())), owner: opt(nullable(str())), status: opt(nullable(ref(() => decode.Status))) }) as Schema<ReportPatch>),
-  ReportRow: ref((): Schema<ReportRow> => obj({ action: orNull(ref(() => decode.ModAction)), assignee: orNull(ref(() => decode.UserRef)), channel: orNull(str()), channel_id: orNull(int()), created_at: int(), escalated: bool, excerpt: str(), form: str(), form_label: str(), id: int(), kind: ref(() => decode.ReportKind), reason: str(), reason_label: orNull(str()), reporter: orNull(ref(() => decode.UserRef)), role: orNull(str()), server: orNull(str()), server_name: orNull(str()), status: ref(() => decode.Status), target: orNull(ref(() => decode.UserRef)), target_key: str(), target_kind: str(), updated_at: int(), webhook: orNull(str()) }) as Schema<ReportRow>),
+  ReportRow: ref((): Schema<ReportRow> => obj({ action: orNull(ref(() => decode.ModAction)), assignee: orNull(ref(() => decode.UserRef)), automation: orNull(str()), channel: orNull(str()), channel_id: orNull(int()), created_at: int(), escalated: bool, excerpt: str(), form: str(), form_label: str(), id: int(), kind: ref(() => decode.ReportKind), reason: str(), reason_label: orNull(str()), reporter: orNull(ref(() => decode.UserRef)), role: orNull(str()), server: orNull(str()), server_name: orNull(str()), status: ref(() => decode.Status), target: orNull(ref(() => decode.UserRef)), target_key: str(), target_kind: str(), updated_at: int(), webhook: orNull(str()) }) as Schema<ReportRow>),
   RepromptReq: ref((): Schema<RepromptReq> => obj({ hold: opt(bool) }) as Schema<RepromptReq>),
   RequestOutcome: ref((): Schema<RequestOutcome> => obj({ status: ref(() => decode.RequestStatus), user: ref(() => decode.UserRef) }) as Schema<RequestOutcome>),
   RequestPolicy: ref((): Schema<RequestPolicy> => choice('everyone', 'servers', 'nobody') as Schema<RequestPolicy>),
@@ -7135,7 +7138,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SnapMessage: ref((): Schema<SnapMessage> => obj({ author: orNull(ref(() => decode.SnapUser)), content: str(), created_at: int(), edited_at: orNull(int()), file: orNull(ref(() => decode.SnapFile)), franked: orNull(ref(() => decode.Franked)), id: int(), kind: str(), thread_root_id: orNull(int()), webhook: orNull(str()) }) as Schema<SnapMessage>),
   SnapServer: ref((): Schema<SnapServer> => obj({ creator: orNull(str()), description: orNull(str()), display_name: str(), has_password: opt(bool), member_count: int(), name: str(), public_read: orNull(bool) }) as Schema<SnapServer>),
   SnapUser: ref((): Schema<SnapUser> => obj({ deleted: opt(bool), display_name: orNull(str()), username: orNull(str()) }) as Schema<SnapUser>),
-  Snapshot: ref((): Schema<Snapshot> => obj({ channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
+  Snapshot: ref((): Schema<Snapshot> => obj({ automation: orNull(str()), blocked: orNull(str()), channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
   SnoozeReq: ref((): Schema<SnoozeReq> => obj({ due_at: int() }) as Schema<SnoozeReq>),
   SolutionBody: ref((): Schema<SolutionBody> => obj({ challenge: str(), elapsed_ms: opt(nullable(int())), nonces: str() }) as Schema<SolutionBody>),
   SolveEstimate: ref((): Schema<SolveEstimate> => obj({ laptop_ms: int(), phone_ms: int(), slow_phone_ms: int() }) as Schema<SolveEstimate>),

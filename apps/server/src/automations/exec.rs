@@ -259,7 +259,7 @@ pub struct Owner {
 }
 
 /// The decision that an automation acts now, as itself for its owner: its owner may run it.
-/// Only `automation` makes one; audit entries name it (`audit::Actor::automation`).
+/// The executor and inline guards make these. Audit entries name it (`audit::Actor::automation`).
 pub struct Acts {
     id: i64,
     name: String,
@@ -267,6 +267,16 @@ pub struct Acts {
 }
 
 impl Acts {
+    /// For an inline guard whose owner has already passed the channel and moderation gates.
+    pub(super) fn blocking(entry: &Entry) -> Option<Self> {
+        let (body, _) = entry.live()?;
+        Some(Self {
+            id: entry.id,
+            name: body.name.clone(),
+            owner: entry.owner.clone()?,
+        })
+    }
+
     pub fn id(&self) -> i64 {
         self.id
     }
