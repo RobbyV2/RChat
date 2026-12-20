@@ -808,7 +808,10 @@ export const endpoints = (c: ApiClient) => ({
       timeoutMs: 3000,
     }),
   me: (background = false) =>
-    c.call(ops.me, { headers: background ? BACKGROUND : {} }).then(localMe),
+    c.call(ops.me, { headers: background ? BACKGROUND : {} }).then(account => {
+      if (!('servers' in account)) throw new Refused(unavailable('answer', UNREADABLE))
+      return localMe(account)
+    }),
   myServers: (cursor: string | null, limit: number) =>
     c
       .call(ops.list_my_servers, { query: { limit, cursor } })

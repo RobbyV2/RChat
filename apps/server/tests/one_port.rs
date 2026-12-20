@@ -582,10 +582,12 @@ async fn rust_client_signs_in_keeps_one_session_and_signs_out() {
     assert_eq!(signed.user.username, username);
     signed.client.save_session().await.unwrap();
     let restored = build().restore_session().await.unwrap().unwrap();
-    assert_eq!(
-        restored.api().me().send().await.unwrap().value.username,
-        username
-    );
+    let rchat_client::api::AccountView::Me(account) =
+        restored.api().me().send().await.unwrap().value
+    else {
+        panic!("expected Me")
+    };
+    assert_eq!(account.username, username);
     let other = guest
         .sign_in(username, Secret::new(password.to_owned()), no_second)
         .await
@@ -650,4 +652,99 @@ async fn rust_client_sends_a_burst_through_a_one_message_bucket() {
         assert!(ids.insert(message.id));
     }
     assert!(first.elapsed() >= Duration::from_secs(1));
+}
+
+#[tokio::test]
+async fn rust_client_keeps_personal_tokens_separate_and_signs_in_with_a_second_factor() {
+    use rchat_client::{Client, Error, SecondFactor, Secret};
+    use rchat_identity::totp;
+    use serde_json::json;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let server = start(
+        "client-factors",
+        &[
+            ("FEATURE_POW", "off"),
+            ("FEATURE_ONBOARDING", "off"),
+            ("AUTH_REGISTRATION", "open"),
+        ],
+    );
+    let origin = format!("http://127.0.0.1:{}", open(&server).listeners[0]);
+    let root = server.dir.join("data");
+    let guest = Client::builder(&origin).data_dir(&root).build().unwrap();
+    let username = "alexis";
+    let password = "client-test-example";
+    let body = serde_json::from_value(json!({
+        "username": username, "password": password, "avatar_kind":"identicon"
+    }))
+    .unwrap();
+    let session = guest
+        .api()
+        .register(&body)
+        .send()
+        .await
+        .unwrap()
+        .value
+        .token;
+    let owner = Client::builder(&origin)
+        .token(Secret::new(session))
+        .build()
+        .unwrap();
+    let reauth = json!({"password":password});
+    let issue = serde_json::from_value(json!({"name":"Reader", "reauth":reauth})).unwrap();
+    let token = owner.api().create_token(&issue).send().await.unwrap().value;
+    let reader = Client::builder(&origin)
+        .data_dir(&root)
+        .token(Secret::new(token.secret))
+        .build()
+        .unwrap();
+    let rchat_client::api::AccountView::GrantProfile(account) =
+        reader.api().me().send().await.unwrap().value
+    else {
+        panic!("expected GrantProfile")
+    };
+    assert_eq!(account.username, username);
+    assert!(matches!(
+        reader.save_session().await,
+        Err(Error::Credential)
+    ));
+    assert!(guest.restore_session().await.unwrap().is_none());
+
+    let begin = serde_json::from_value(json!({"reauth":reauth})).unwrap();
+    let setup = owner
+        .api()
+        .two_factor_begin(&begin)
+        .send()
+        .await
+        .unwrap()
+        .value;
+    let secret = totp::Secret::from_base32(&setup.key.replace(' ', "")).unwrap();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let code = totp::totp(secret.bytes(), now, totp::DIGITS, totp::Algo::Sha1).unwrap();
+    let confirm = serde_json::from_value(json!({"enrolment":setup.enrolment,"code":code})).unwrap();
+    let mut codes = owner
+        .api()
+        .two_factor_confirm(&confirm)
+        .send()
+        .await
+        .unwrap()
+        .value
+        .recovery_codes;
+    let recovery = codes.pop().unwrap();
+    let signed = guest
+        .sign_in(
+            username,
+            Secret::new(password.to_owned()),
+            |methods| async move {
+                assert!(!methods.is_empty());
+                Some(SecondFactor::RecoveryCode(Secret::new(recovery)))
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(signed.user.username, username);
+    signed.client.sign_out().await.unwrap();
 }

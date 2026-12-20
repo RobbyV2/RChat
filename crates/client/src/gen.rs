@@ -185,6 +185,13 @@ pub struct AccountSession {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum AccountView {
+    Me(Box<Me>),
+    GrantProfile(Box<GrantProfile>),
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct AddOptionReq {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
     pub emoji: Option<Option<String>>,
@@ -2282,6 +2289,24 @@ pub struct GrantActivity {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
+pub struct GrantProfile {
+    pub appear_offline: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
+    pub avatar_color: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
+    pub avatar_image: Option<Option<String>>,
+    pub avatar_kind: AvatarKind,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
+    pub banner_color: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
+    pub bio: Option<Option<String>>,
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::call::present")]
+    pub reply_preference: Option<Option<ReplyPreference>>,
+    pub username: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct GrantReadCount {
     pub count: i64,
     pub day: i64,
@@ -2968,8 +2993,8 @@ pub struct LocatedServer {
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum LocationResult {
-    Variant1(Box<MessagePlace>),
-    Variant2(Box<MessageLocation>),
+    MessagePlace(Box<MessagePlace>),
+    MessageLocation(Box<MessageLocation>),
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -8830,7 +8855,7 @@ impl<'a> Api<'a> {
     pub fn link_preview_image(&self, query: &LinkPreviewImageParams) -> Call<'a, Vec<u8>, false> {
         Call::new(self.0, &OPS[221], vec!["link_previews".to_owned(), "image".to_owned()], crate::call::parameters(query), Ok(Payload::Empty), Ok)
     }
-    pub fn me(&self) -> Call<'a, Me, false> {
+    pub fn me(&self) -> Call<'a, AccountView, false> {
         Call::new(self.0, &OPS[222], vec!["me".to_owned()], Ok(Vec::new()), Ok(Payload::Empty), crate::call::json)
     }
     pub fn patch_me(&self, body: &MePatch) -> Call<'a, MeUpdated, false> {

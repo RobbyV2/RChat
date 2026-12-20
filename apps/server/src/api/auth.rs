@@ -7,7 +7,6 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
@@ -1210,32 +1209,64 @@ pub(crate) async fn login_at(
     }))
 }
 
+/// The profile visible with a personal or application token.
+#[derive(Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrantProfile {
+    /// Lowercase account name.
+    username: String,
+    /// Name chosen for display.
+    display_name: String,
+    /// Generated avatar style.
+    avatar_kind: AvatarKind,
+    /// Avatar background color when set.
+    avatar_color: Option<String>,
+    /// Uploaded profile picture id when present.
+    avatar_image: Option<String>,
+    /// Profile banner color when set.
+    banner_color: Option<String>,
+    /// Profile description.
+    bio: Option<String>,
+    /// Whether the account hides its online status.
+    appear_offline: bool,
+    /// Whether a reply should mention this account.
+    reply_preference: Option<crate::db::ReplyPreference>,
+}
+
+/// A session includes joined servers and DMs. Delegated tokens receive only the profile.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum AccountView {
+    Session(Box<Me>),
+    Profile(GrantProfile),
+}
+
 /// Get the signed-in account
 ///
 /// Returns the signed-in user's account and preferences together with the first page (50) of
-/// their joined servers and of their DMs. Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/me", tag = "Account", responses((status = 200, description = "The signed-in user's profile with the first page (50) of joined servers and of DMs; `servers_more`/`dms_more` say whether `/api/v1/me/servers` and `/api/v1/dms` have more, and `servers_cursor`/`dms_cursor` are the `cursor` values for their next pages (null when there are no more)", body = Me), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
+/// their joined servers and of their DMs. Personal and application tokens receive only the profile fields.
+/// Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/me", tag = "Account", responses((status = 200, description = "The signed-in user's profile with the first page (50) of joined servers and of DMs; `servers_more`/`dms_more` say whether `/api/v1/me/servers` and `/api/v1/dms` have more, and `servers_cursor`/`dms_cursor` are the `cursor` values for their next pages (null when there are no more)", body = AccountView), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn me(
     State(state): State<AppState>,
     crate::api::SetupUser(user): crate::api::SetupUser,
-) -> Result<Response, ApiError> {
+) -> Result<Json<AccountView>, ApiError> {
     if user.principal.grant().is_some() {
-        // Allowlist the profile fields. New session-only data never becomes a
-        // token claim just because it was added to Me.
-        return Ok(Json(serde_json::json!({
-            "username": user.username,
-            "display_name": user.display_name,
-            "avatar_kind": user.avatar_kind,
-            "avatar_color": user.avatar_color,
-            "avatar_image": user.avatar_image,
-            "banner_color": user.banner_color,
-            "bio": crate::crypt::copies::bio_of(&state.db, &user).await?,
-            "appear_offline": user.appear_offline,
-            "reply_preference": user.reply_preference,
-        }))
-        .into_response());
+        let bio = crate::crypt::copies::bio_of(&state.db, &user).await?;
+        return Ok(Json(AccountView::Profile(GrantProfile {
+            username: user.username,
+            display_name: user.display_name,
+            avatar_kind: user.avatar_kind,
+            avatar_color: user.avatar_color,
+            avatar_image: user.avatar_image,
+            banner_color: user.banner_color,
+            bio,
+            appear_offline: user.appear_offline,
+            reply_preference: user.reply_preference,
+        })));
     }
-    Ok(Json(me_payload(&state.db, &user, state.clock.unix()).await?).into_response())
+    let account = me_payload(&state.db, &user, state.clock.unix()).await?;
+    Ok(Json(AccountView::Session(Box::new(account))))
 }
 
 /// Change the password

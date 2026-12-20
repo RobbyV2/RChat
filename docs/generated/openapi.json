@@ -16805,7 +16805,7 @@
           "Account"
         ],
         "summary": "Get the signed-in account",
-        "description": "Returns the signed-in user's account and preferences together with the first page (50) of\ntheir joined servers and of their DMs. Requires a bearer token. General rate-limit bucket.",
+        "description": "Returns the signed-in user's account and preferences together with the first page (50) of\ntheir joined servers and of their DMs. Personal and application tokens receive only the profile fields.\nRequires a bearer token. General rate-limit bucket.",
         "operationId": "me",
         "responses": {
           "200": {
@@ -16813,7 +16813,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Me"
+                  "$ref": "#/components/schemas/AccountView"
                 }
               }
             }
@@ -37455,7 +37455,7 @@
           "Servers"
         ],
         "summary": "Create an automation",
-        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Giveaways, staff safety,\nvoice rooms, feeds and outgoing webhooks are refused. Counters use the server's bounded\ncounter quota. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Giveaways, staff safety,\nvoice rooms and feeds are refused. A webhook action sends trigger metadata to an enabled\noutgoing webhook of this server. Counters use the server's bounded\ncounter quota. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
         "operationId": "create_automation",
         "parameters": [
           {
@@ -57279,6 +57279,17 @@
           }
         }
       },
+      "AccountView": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Me"
+          },
+          {
+            "$ref": "#/components/schemas/GrantProfile"
+          }
+        ],
+        "description": "A session includes joined servers and DMs. Delegated tokens receive only the profile."
+      },
       "AddOptionReq": {
         "type": "object",
         "description": "A new option for a poll that allows adding them.",
@@ -64245,6 +64256,74 @@
           }
         }
       },
+      "GrantProfile": {
+        "type": "object",
+        "description": "The profile visible with a personal or application token.",
+        "required": [
+          "username",
+          "display_name",
+          "avatar_kind",
+          "appear_offline"
+        ],
+        "properties": {
+          "appear_offline": {
+            "type": "boolean",
+            "description": "Whether the account hides its online status."
+          },
+          "avatar_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Avatar background color when set."
+          },
+          "avatar_image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Uploaded profile picture id when present."
+          },
+          "avatar_kind": {
+            "$ref": "#/components/schemas/AvatarKind",
+            "description": "Generated avatar style."
+          },
+          "banner_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Profile banner color when set."
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Profile description."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Name chosen for display."
+          },
+          "reply_preference": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReplyPreference",
+                "description": "Whether a reply should mention this account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "type": "string",
+            "description": "Lowercase account name."
+          }
+        },
+        "additionalProperties": false
+      },
       "GrantReadCount": {
         "type": "object",
         "description": "A day's reads with one permission.",
@@ -68608,7 +68687,7 @@
             "items": {
               "type": "string"
             },
-            "description": "At least one of `message.created`, `message.updated`, `message.deleted`,\n`member.joined`, `member.left`, `reaction.added`, `reaction.removed`, `poll.ended`."
+            "description": "At least one of `message.created`, `message.updated`, `message.deleted`,\n`member.joined`, `member.left`, `reaction.added`, `reaction.removed`, `poll.ended`,\n`automation.action`."
           },
           "name": {
             "type": "string",

@@ -70,6 +70,8 @@ export interface AccountSession {
   two_factor_by: string | null
 }
 
+export type AccountView = Me | GrantProfile & { can_create_servers?: never; delete_at?: never; dms?: never; dms_cursor?: never; dms_more?: never; has_password?: never; is_site_admin?: never; password_kind?: never; password_temporary?: never; protections?: never; servers?: never; servers_cursor?: never; servers_more?: never; two_factor?: never }
+
 export interface AddOptionReq {
   emoji?: string | null
   text: string
@@ -1801,6 +1803,18 @@ export interface GrantActivity {
   reads: GrantReadCount[]
   write_counts: GrantWriteCount[]
   writes: GrantWrite[]
+}
+
+export type GrantProfile = {
+  appear_offline: boolean
+  avatar_color: string | null
+  avatar_image: string | null
+  avatar_kind: AvatarKind
+  banner_color: string | null
+  bio: string | null
+  display_name: string
+  reply_preference: ReplyPreference | null
+  username: string
 }
 
 export interface GrantReadCount {
@@ -6100,6 +6114,7 @@ export interface Decoded {
   AccountPassword: AccountPassword
   AccountRecord: AccountRecord
   AccountSession: AccountSession
+  AccountView: AccountView
   AddOptionReq: AddOptionReq
   AddToServerReq: AddToServerReq
   AddressPolicy: AddressPolicy
@@ -6335,6 +6350,7 @@ export interface Decoded {
   Gif: Gif
   GifPage: GifPage
   GrantActivity: GrantActivity
+  GrantProfile: GrantProfile
   GrantReadCount: GrantReadCount
   GrantWrite: GrantWrite
   GrantWriteCount: GrantWriteCount
@@ -6855,6 +6871,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AccountPassword: ref((): Schema<AccountPassword> => obj({ password: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<AccountPassword>),
   AccountRecord: ref((): Schema<AccountRecord> => obj({ approved_only: bool, at: int(), sig: str() }) as Schema<AccountRecord>),
   AccountSession: ref((): Schema<AccountSession> => obj({ client: str(), created_at: int(), current: bool, first_address: orNull(str()), first_location: orNull(str()), id: str(), last_active_at: int(), last_address: orNull(str()), last_location: orNull(str()), method: ref(() => decode.SessionMethod), provider: orNull(str()), two_factor: opt(bool), two_factor_by: orNull(str()) }) as Schema<AccountSession>),
+  AccountView: ref((): Schema<AccountView> => union(ref(() => decode.Me), ref(() => decode.GrantProfile)) as Schema<AccountView>),
   AddOptionReq: ref((): Schema<AddOptionReq> => obj({ emoji: opt(nullable(str())), text: str() }) as Schema<AddOptionReq>),
   AddToServerReq: ref((): Schema<AddToServerReq> => obj({ roles: opt(arr(int())), server: str() }) as Schema<AddToServerReq>),
   AddressPolicy: ref((): Schema<AddressPolicy> => choice('full', 'truncated', 'off') as Schema<AddressPolicy>),
@@ -7114,6 +7131,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Gif: ref((): Schema<Gif> => obj({ height: int(), id: str(), preview: str(), title: str(), url: str(), width: int() }) as Schema<Gif>),
   GifPage: ref((): Schema<GifPage> => obj({ items: arr(ref(() => decode.Gif)), next: orNull(str()) }) as Schema<GifPage>),
   GrantActivity: ref((): Schema<GrantActivity> => obj({ before: orNull(int()), counts_only: bool, next_offset: orNull(int()), reads: arr(ref(() => decode.GrantReadCount)), write_counts: arr(ref(() => decode.GrantWriteCount)), writes: arr(ref(() => decode.GrantWrite)) }) as Schema<GrantActivity>),
+  GrantProfile: ref((): Schema<GrantProfile> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), display_name: str(), reply_preference: orNull(ref(() => decode.ReplyPreference)), username: str() }) as Schema<GrantProfile>),
   GrantReadCount: ref((): Schema<GrantReadCount> => obj({ count: int(), day: int(), scope: str() }) as Schema<GrantReadCount>),
   GrantWrite: ref((): Schema<GrantWrite> => obj({ action: str(), at: int(), id: int(), place: orNull(str()), target: orNull(str()) }) as Schema<GrantWrite>),
   GrantWriteCount: ref((): Schema<GrantWriteCount> => obj({ action: str(), count: int(), day: int(), place: str() }) as Schema<GrantWriteCount>),
@@ -8090,7 +8108,7 @@ export const ops = {
   mark_read_batch: op<never, never, ReadBatchReq, OkResp, false>({ method: 'POST', path: '/read/batch', ok: ref(() => decode.OkResp), paged: false }),
   mark_seen: op<never, never, SeenReq, OkResp, false>({ method: 'POST', path: '/friends/seen', ok: ref(() => decode.OkResp), paged: false }),
   mark_unread: op<never, never, UnreadReq, ReadState, false>({ method: 'POST', path: '/read/unread', ok: ref(() => decode.ReadState), paged: false }),
-  me: op<never, never, never, Me, false>({ method: 'GET', path: '/me', ok: ref(() => decode.Me), paged: false }),
+  me: op<never, never, never, AccountView, false>({ method: 'GET', path: '/me', ok: ref(() => decode.AccountView), paged: false }),
   media_cookie: op<never, never, never, MediaCookie, false>({ method: 'POST', path: '/me/media_cookie', ok: ref(() => decode.MediaCookie), paged: false }),
   member_counters: op<{ name: string; username: string }, never, never, MemberCounter[], false>({ method: 'GET', path: '/servers/{name}/members/{username}/counters', ok: arr(ref(() => decode.MemberCounter)), paged: false }),
   mentions: op<{ name: string }, { q?: string | null; channel_id?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/servers/{name}/mentions', ok: arr(ref(() => decode.UserRef)), paged: false }),
