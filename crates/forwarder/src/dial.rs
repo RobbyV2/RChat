@@ -75,10 +75,10 @@ impl Dialer {
         }
     }
 
-    async fn password(&self, id: &str) -> Result<SecretString, Error> {
+    async fn password(&self, hop: &Hop) -> Result<SecretString, Error> {
         let store = self.secrets.clone();
-        let id = id.to_owned();
-        spawn_blocking(move || store.read(&id))
+        let hop = hop.clone();
+        spawn_blocking(move || store.read(&hop))
             .await
             .ok()
             .flatten()
@@ -192,9 +192,9 @@ impl Dialer {
             let Hop::External {
                 protocol,
                 host,
-                id,
                 user,
                 port,
+                ..
             } = hop
             else {
                 return Err(Error::Refused);
@@ -211,7 +211,7 @@ impl Dialer {
                         stream = self.tls(host, stream).await?;
                     }
                     let auth = match user {
-                        Some(name) => Some((name, self.password(id).await?)),
+                        Some(name) => Some((name, self.password(hop).await?)),
                         None => None,
                     };
                     connect_http(stream, next, auth).await?
@@ -253,7 +253,7 @@ impl Dialer {
                         other => other,
                     };
                     let connected = if let Some(name) = user {
-                        let pass = self.password(id).await?;
+                        let pass = self.password(hop).await?;
                         Socks5Stream::connect_with_password_and_socket(
                             stream,
                             next,
@@ -267,7 +267,7 @@ impl Dialer {
                     connected.map_err(socks_error)?.into_inner()
                 }
                 Protocol::Shadowsocks { method } => {
-                    let key = self.password(id).await?;
+                    let key = self.password(hop).await?;
                     if key.expose_secret().is_empty() {
                         return Err(Error::Auth);
                     }
@@ -407,7 +407,7 @@ mod tests {
     struct NoSecrets;
 
     impl Secrets for NoSecrets {
-        fn read(&self, _: &str) -> Option<SecretString> {
+        fn read(&self, _: &rchat_route::Hop) -> Option<SecretString> {
             None
         }
     }

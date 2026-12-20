@@ -148,6 +148,12 @@ impl Stored {
         self.0.as_ref().err().copied()
     }
 
+    pub fn chain(&self) -> &[Hop] {
+        self.0
+            .as_ref()
+            .map_or(&[], |settings| settings.chain.as_slice())
+    }
+
     pub fn paused(&self) -> bool {
         self.0.as_ref().is_ok_and(|s| s.paused)
     }
