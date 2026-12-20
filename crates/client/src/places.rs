@@ -272,6 +272,35 @@ impl Place {
         self.details.kind
     }
 
+    /// Send text to this DM only after the device has joined its encryption group.
+    #[cfg(feature = "e2ee")]
+    pub async fn send_encrypted(
+        &self,
+        device: &crate::encryption::Device,
+        content: &str,
+    ) -> Result<Message> {
+        if self.kind() != PlaceKind::Dm {
+            return Err(Error::Path);
+        }
+        let channel = self.channels().into_iter().next().ok_or(Error::Decode)?;
+        let sealed = device.seal(&self.client, channel.number, content).await?;
+        let body = api::SendReq {
+            e2ee: Some(Some(sealed)),
+            ..Channel::body(String::new(), None)
+        };
+        let sent = self
+            .client
+            .api()
+            .send_dm_message(channel.number, &body)
+            .send()
+            .await?
+            .value;
+        if sent.e2ee.is_none() {
+            return Err(Error::Encrypted);
+        }
+        channel.message(sent, None)
+    }
+
     pub fn channels(&self) -> Vec<Channel> {
         #[cfg(feature = "p2p")]
         if let Some(peer) = &self.peer {
@@ -418,8 +447,19 @@ impl Channel {
     ) -> Result<Message> {
         let client = &self.place.client;
         client.validate(content).await?;
-        let body = api::SendReq {
-            content: content.to_owned(),
+        let body = Self::body(content.to_owned(), reply);
+        let api = client.api();
+        let call = match thread {
+            Some(root) => api.send_thread_message(root, &body),
+            None if self.place.kind() == PlaceKind::Dm => api.send_dm_message(self.number, &body),
+            None => api.send_channel_message(self.number, &body),
+        };
+        self.message(call.send().await?.value, None)
+    }
+
+    fn body(content: String, reply: Option<i64>) -> api::SendReq {
+        api::SendReq {
+            content,
             reply_to: reply.map(Some),
             e2ee: None,
             embeds: None,
@@ -434,14 +474,7 @@ impl Channel {
             p2p: None,
             poll: None,
             show_source: None,
-        };
-        let api = client.api();
-        let call = match thread {
-            Some(root) => api.send_thread_message(root, &body),
-            None if self.place.kind() == PlaceKind::Dm => api.send_dm_message(self.number, &body),
-            None => api.send_channel_message(self.number, &body),
-        };
-        self.message(call.send().await?.value, None)
+        }
     }
 
     /// Up to 50 messages before the given id or the latest 50 if omitted.
@@ -505,6 +538,17 @@ impl Message {
     pub fn author(&self) -> &Author {
         &self.author
     }
+    /// Verify the sending device and decrypt the message without changing the wire payload.
+    #[cfg(feature = "e2ee")]
+    pub async fn decrypt(&self, device: &crate::encryption::Device) -> Result<String> {
+        device
+            .open(
+                &self.channel.place.client,
+                self.raw().ok_or(Error::Encrypted)?,
+            )
+            .await
+    }
+
     pub fn content(&self) -> &str {
         match &self.source {
             Source::Hosted(raw) => &raw.content,
@@ -549,10 +593,12 @@ impl Message {
         if self.delivery != Some(false) {
             return false;
         }
-        let raw = match &self.source {
-            Source::Hosted(raw) => raw,
-            #[cfg(feature = "p2p")]
-            Source::Peer(post) => return post.local && post.raw["c"]["fwd"].is_null(),
+        #[cfg(feature = "p2p")]
+        if let Source::Peer(post) = &self.source {
+            return post.local && post.raw["c"]["fwd"].is_null();
+        }
+        let Some(raw) = self.raw() else {
+            return false;
         };
         raw.kind == "user"
             && raw.forward.is_none()

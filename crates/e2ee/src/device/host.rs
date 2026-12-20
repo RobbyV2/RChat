@@ -62,14 +62,20 @@ impl StoreName {
 }
 
 /// One part of a key: text, or a whole number.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(untagged)]
 pub enum Part {
     Num(u64),
     Text(String),
 }
 
 /// A record's key: a name or id, or the parts of a compound key.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(untagged)]
 pub enum Key {
     Text(String),
     Parts(Vec<Part>),
@@ -78,6 +84,43 @@ pub enum Key {
 impl Key {
     pub fn text(t: impl Into<String>) -> Key {
         Key::Text(t.into())
+    }
+}
+
+pub fn key_of(store: StoreName, v: &serde_json::Value) -> Result<Key, Local> {
+    let text = |f: &str| v[f].as_str().map(|s| Part::Text(s.to_owned()));
+    let num = |f: &str| v[f].as_u64().map(Part::Num);
+    let parts = match store {
+        StoreName::Groups => {
+            return text("gid")
+                .map(|p| match p {
+                    Part::Text(t) => Key::Text(t),
+                    Part::Num(_) => unreachable!(),
+                })
+                .ok_or_else(|| Local::new("no gid"));
+        }
+        StoreName::Trust => {
+            return v["username"]
+                .as_str()
+                .map(Key::text)
+                .ok_or_else(|| Local::new("no username"));
+        }
+        StoreName::Exports => vec![text("gid"), num("epoch")],
+        StoreName::Windows => vec![text("gid"), num("epoch"), num("timer")],
+        StoreName::Meta => return Err(Local::new("the meta store takes keys")),
+    };
+    parts
+        .into_iter()
+        .collect::<Option<Vec<Part>>>()
+        .map(Key::Parts)
+        .ok_or_else(|| Local::new("no key"))
+}
+
+pub fn starts(key: &Key, prefix: Option<&[Part]>) -> bool {
+    match (key, prefix) {
+        (_, None) => true,
+        (Key::Parts(parts), Some(p)) => parts.starts_with(p),
+        (Key::Text(_), Some(_)) => false,
     }
 }
 

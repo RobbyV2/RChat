@@ -23,12 +23,30 @@ use socket::{Incoming, Socket};
 
 #[derive(Clone, Default)]
 pub struct Subscriptions {
+    #[cfg(feature = "e2ee")]
+    encryption: bool,
     viewing: Option<String>,
     servers: BTreeSet<String>,
     channels: BTreeMap<i64, (String, i64)>,
 }
 
 impl Subscriptions {
+    #[cfg(feature = "e2ee")]
+    pub(crate) fn device() -> Self {
+        Self {
+            encryption: true,
+            ..Self::default()
+        }
+    }
+
+    fn capabilities(&self) -> Vec<String> {
+        #[cfg(feature = "e2ee")]
+        if self.encryption {
+            return vec!["e2ee1".into()];
+        }
+        Vec::new()
+    }
+
     pub fn viewing(mut self, server: impl Into<String>) -> Self {
         self.viewing = Some(server.into());
         self
@@ -253,7 +271,7 @@ impl Worker {
             &mut socket,
             ClientMsg::Auth {
                 token: token.as_ref().map(|s| s.expose().clone()),
-                caps: vec![],
+                caps: self.active.capabilities(),
                 trust: self.trust.as_ref().map(|t| t.expose().clone()),
             },
         )

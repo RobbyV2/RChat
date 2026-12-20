@@ -20,7 +20,7 @@ use super::api::{self, Device, Directory, RotationRecord};
 use super::core::certified;
 use super::host::{
     Answer, Host, Key, Local, Net, NetError, Part, Reauth, Sealed, Sealing, Store, StoreName,
-    Vault, Write,
+    Vault, Write, key_of, starts,
 };
 use crate::codec;
 
@@ -46,43 +46,6 @@ pub struct Mem {
     /// The vault's keys (its AES-GCM key and its HMAC key), as the browser keeps them beside
     /// the records.
     pub keys: RefCell<Option<([u8; 32], [u8; 32])>>,
-}
-
-fn key_of(store: StoreName, v: &Value) -> Result<Key, Local> {
-    let text = |f: &str| v[f].as_str().map(|s| Part::Text(s.to_owned()));
-    let num = |f: &str| v[f].as_u64().map(Part::Num);
-    let parts = match store {
-        StoreName::Groups => {
-            return text("gid")
-                .map(|p| match p {
-                    Part::Text(t) => Key::Text(t),
-                    Part::Num(_) => unreachable!(),
-                })
-                .ok_or_else(|| Local::new("no gid"));
-        }
-        StoreName::Trust => {
-            return v["username"]
-                .as_str()
-                .map(Key::text)
-                .ok_or_else(|| Local::new("no username"));
-        }
-        StoreName::Exports => vec![text("gid"), num("epoch")],
-        StoreName::Windows => vec![text("gid"), num("epoch"), num("timer")],
-        StoreName::Meta => return Err(Local::new("the meta store takes keys")),
-    };
-    parts
-        .into_iter()
-        .collect::<Option<Vec<Part>>>()
-        .map(Key::Parts)
-        .ok_or_else(|| Local::new("no key"))
-}
-
-fn starts(key: &Key, prefix: Option<&[Part]>) -> bool {
-    match (key, prefix) {
-        (_, None) => true,
-        (Key::Parts(parts), Some(p)) => parts.starts_with(p),
-        (Key::Text(_), Some(_)) => false,
-    }
 }
 
 impl Mem {
