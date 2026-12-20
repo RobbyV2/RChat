@@ -29,9 +29,13 @@ pub(crate) async fn openid_configuration(
     headers: HeaderMap,
 ) -> Result<Document, ApiError> {
     let issuer = client::issuer(&state, &headers).await?;
-    let admin = crate::api::Settings::cached(&state.db)
-        .await
-        .application_admin_scope;
+    let settings = crate::api::Settings::cached(&state.db).await;
+    let admin = settings.application_admin_scope;
+    let metadata = settings.application_metadata_documents;
+    let mut authentication = vec!["client_secret_basic", "client_secret_post", "none"];
+    if metadata {
+        authentication.push("private_key_jwt");
+    }
     let supported: Vec<_> = scopes::all_scopes()
         .into_iter()
         .filter(|s| !matches!(*s, "encrypted.read" | "encrypted.send") && (*s != "admin" || admin))
@@ -43,8 +47,8 @@ pub(crate) async fn openid_configuration(
         "token_endpoint":format!("{issuer}/oauth/token"),
         "introspection_endpoint":format!("{issuer}/oauth/introspect"),
         "revocation_endpoint":format!("{issuer}/oauth/revoke"),
-        "introspection_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","none"],
-        "revocation_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","none"],
+        "introspection_endpoint_auth_methods_supported":authentication,
+        "revocation_endpoint_auth_methods_supported":authentication,
         "device_authorization_endpoint":format!("{issuer}/oauth/device_authorization"),
         "userinfo_endpoint":format!("{issuer}/oauth/userinfo"),
         "jwks_uri":format!("{issuer}/oauth/jwks"),
@@ -54,7 +58,7 @@ pub(crate) async fn openid_configuration(
         "grant_types_supported":["authorization_code","refresh_token",super::device::GRANT_TYPE],
         "subject_types_supported":["pairwise"],
         "id_token_signing_alg_values_supported":["RS256","ES256"],
-        "token_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","none"],
+        "token_endpoint_auth_methods_supported":authentication,
         "code_challenge_methods_supported":["S256"],
         "claims_supported":["sub","iss","aud","exp","iat","auth_time","nonce","acr","amr","azp","sid","at_hash","preferred_username","name","picture","updated_at","rchat_instance","groups","rchat_servers"],
         "acr_values_supported":signin::ACR_VALUES_SUPPORTED,
@@ -68,7 +72,7 @@ pub(crate) async fn openid_configuration(
         "backchannel_logout_supported":false,
         "backchannel_logout_session_supported":false,
         "frontchannel_logout_supported":false,
-        "client_id_metadata_document_supported":false,
+        "client_id_metadata_document_supported":metadata,
         "ui_locales_supported":["en"],
         "service_documentation":format!("{issuer}/api/docs"),
     });

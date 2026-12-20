@@ -79,6 +79,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         two_factor: _,
         oauth_provider,
         application_admin_scope: _,
+        application_metadata_documents: _,
         application_registration: _,
         device_sign_in: _,
         personal_tokens: _,

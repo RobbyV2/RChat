@@ -104,6 +104,11 @@ pub(super) async fn confirm(
     let mut tx = transaction(state, session).await?;
     let row = acquire(&mut tx, id, session.user.uid).await?;
     owner(&row)?;
+    if row.try_get::<String, _>("source")? == "cimd" {
+        return Err(super::conflict(
+            "Applications using a metadata document do not use shared secrets",
+        ));
+    }
     if row.try_get::<String, _>("client_type")? != "confidential" {
         return Err(ApiError::conflict(
             StatusCode::CONFLICT,

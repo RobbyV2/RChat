@@ -41,6 +41,7 @@ site_features! {
     TwoFactor => TWO_FACTOR,
     OAuthProvider => OAUTH_PROVIDER,
     ApplicationAdminScope => APPLICATION_ADMIN_SCOPE,
+    ApplicationMetadataDocuments => APPLICATION_METADATA_DOCUMENTS,
     PersonalTokens => PERSONAL_TOKENS,
     PersonalTokensNeverExpire => PERSONAL_TOKENS_NEVER_EXPIRE,
     P2pBackup => P2P_BACKUP,

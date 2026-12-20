@@ -112,7 +112,8 @@ pub(crate) async fn resolve(
            AND (g.kind <> 'application' OR (
                 COALESCE((SELECT value FROM settings WHERE key='oauth_provider'), '1')='1'
                 AND EXISTS(SELECT 1 FROM applications a WHERE a.id=g.app_id AND a.kind='oauth'
-                           AND a.deleted_at IS NULL AND a.paused_at IS NULL)))
+                           AND a.deleted_at IS NULL AND a.paused_at IS NULL
+                           AND (a.source<>'cimd' OR EXISTS (SELECT 1 FROM settings WHERE key='application_metadata_documents' AND value='1')))))
            AND (g.kind <> 'personal' OR COALESCE((SELECT value FROM settings WHERE key='personal_tokens'), '1')='1')
            AND t.revoked_at IS NULL AND g.revoked_at IS NULL
            AND (t.expires_at IS NULL OR t.expires_at > $4)

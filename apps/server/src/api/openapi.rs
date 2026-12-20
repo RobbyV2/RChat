@@ -260,6 +260,8 @@ impl Modify for Bearer {
         super::two_factor::status,
         super::applications::list_applications,
         super::applications::register_application,
+        super::oauth::cimd::preview_metadata,
+        super::oauth::cimd::adopt_metadata,
         super::applications::get_application,
         super::applications::changes::edit_application,
         super::applications::changes::delete_application,

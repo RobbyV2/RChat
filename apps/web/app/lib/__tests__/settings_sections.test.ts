@@ -17,6 +17,8 @@ describe('settingsSections', () => {
     expect(settingsSections({ ...SIGNED_IN, applications: true })).toContain('applications')
     expect(settingsSections({ ...GUEST, applications: true })).not.toContain('applications')
     expect(settingsSections(SIGNED_IN)).not.toContain('applications')
+    expect(settingsSections({ ...SIGNED_IN, developer: true })).toContain('developer')
+    expect(settingsSections({ ...GUEST, developer: true })).not.toContain('developer')
     expect(SECTION_GROUPS.applications).toBe('Your account')
   })
   test('a signed-in account with P2P lists every entry, Profile first', () => {

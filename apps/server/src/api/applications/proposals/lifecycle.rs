@@ -8,12 +8,13 @@ pub(crate) async fn sweep(state: &AppState) -> Result<(), ApiError> {
     let mut after = String::new();
     loop {
         let ids:Vec<String>=sqlx::query_scalar("SELECT a.id FROM applications a WHERE a.id>$1 AND a.kind='oauth' AND a.deleted_at IS NULL AND (
-            a.orphaned_at IS NOT NULL OR a.paused_by='orphan'
+            (a.source='cimd' AND a.created_at<=$4 AND NOT EXISTS(SELECT 1 FROM grants g WHERE g.app_id=a.id AND (g.revoked_at IS NULL OR g.revoked_at>$4)))
+            OR a.orphaned_at IS NOT NULL OR a.paused_by='orphan'
             OR NOT EXISTS(SELECT 1 FROM application_members m WHERE m.app_id=a.id AND m.role='owner' AND m.state='active')
             OR EXISTS(SELECT 1 FROM application_members m WHERE m.app_id=a.id AND ((m.state='inactive' AND m.inactive_since<=$2) OR (m.state='invited' AND m.expires_at<=$3)))
             OR EXISTS(SELECT 1 FROM application_proposals p WHERE p.app_id=a.id AND p.status='open'))
             ORDER BY a.id LIMIT 100")
-            .bind(&after).bind(now-owners::LAPSE_SECS).bind(now).fetch_all(&state.db).await?;
+            .bind(&after).bind(now-owners::LAPSE_SECS).bind(now).bind(now-rchat_identity::cimd::UNADOPTED_DAYS*86400).fetch_all(&state.db).await?;
         let Some(last) = ids.last() else { break };
         after.clone_from(last);
         for id in ids {
@@ -53,7 +54,22 @@ async fn tick(state: &AppState, id: &str, now: i64) -> Result<(), ApiError> {
     let app = Application::new(&people);
     let orphaned_at = row.try_get("orphaned_at")?;
     let paused_by: Option<String> = row.try_get("paused_by")?;
-    let state_of_app = app.orphan_state(orphaned_at, now);
+    let cutoff = now - rchat_identity::cimd::UNADOPTED_DAYS * 86400;
+    let unused = row.try_get::<String, _>("source")? == "cimd"
+        && row.try_get::<i64, _>("created_at")? <= cutoff
+        && sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM grants WHERE app_id=$1 AND (revoked_at IS NULL OR revoked_at>$2)",
+        )
+        .bind(id)
+        .bind(cutoff)
+        .fetch_one(&mut *tx)
+        .await?
+            == 0;
+    let state_of_app = if unused {
+        Orphan::Delete
+    } else {
+        app.orphan_state(orphaned_at, now)
+    };
     match state_of_app {
         Orphan::Managed if orphaned_at.is_some() || paused_by.as_deref() == Some("orphan") => {
             sqlx::query("UPDATE applications SET orphaned_at=NULL,paused_by=CASE WHEN paused_by='orphan' THEN NULL ELSE paused_by END,

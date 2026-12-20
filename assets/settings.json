@@ -221,6 +221,26 @@
       "channel": "no",
       "dms": false,
       "group": "Accounts",
+      "key": "application_metadata_documents",
+      "keywords": ["oauth", "metadata", "registration"],
+      "label": "Application metadata documents",
+      "line": "Let people register an application from the description published on its website.",
+      "off": "Applications registered this way cannot sign people in.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "oauth_provider",
+      "server": "no",
+      "site": "APP_METADATA_DOCUMENTS",
+      "subject": {
+        "one": "Application metadata"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
       "key": "personal_tokens",
       "keywords": ["api", "access token"],
       "label": "Personal tokens",
@@ -4213,6 +4233,15 @@
         "value": "off"
       },
       {
+        "note": "# Admin page: allow people to adopt applications from public HTTPS metadata documents, on or off."
+      },
+      {
+        "env": "APP_METADATA_DOCUMENTS",
+        "name": "APP_METADATA_DOCUMENTS",
+        "set": false,
+        "value": "off"
+      },
+      {
         "note": "# Admin page: let people sign in to RChat on another device with a typed code, on, not_admins or off."
       },
       {
@@ -8120,6 +8149,15 @@
       "default": "off",
       "env": "APP_ADMIN_SCOPE",
       "key": "application_admin_scope",
+      "kind": "switch",
+      "public": true,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": "off",
+      "env": "APP_METADATA_DOCUMENTS",
+      "key": "application_metadata_documents",
       "kind": "switch",
       "public": true,
       "scope": "live",

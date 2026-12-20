@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { ApplicationCard, WebhookPick } from '../../lib/api/gen'
 import { apiBaseOf, ask, ops } from '../../lib/asks'
 import { useAccount, useStore } from '../../lib/client/react'
+import { serviceHost } from '../../lib/identity/metadata'
 import { toggle } from '../../lib/identity/consent'
 import type { PermissionChoice } from '../../lib/identity/device'
 import { personCalled, serverName } from '../../lib/names'
@@ -91,6 +92,7 @@ function WebhookChoice({
 
 export function ApplicationIdentity({ application: app }: { application: ApplicationCard }) {
   const account = useAccount()
+  const host = serviceHost(app.id)
   return (
     <Surface tone="low" radius="lg" pad="md" gap="xs">
       <Row gap="sm" wrap>
@@ -111,9 +113,20 @@ export function ApplicationIdentity({ application: app }: { application: Applica
             <ServerIcon seed={app.id} name={app.name} kind="identicon" color={app.icon_color} />
           )}
         </Covered>
-        <strong className="break-words">
-          <Masked text={app.name} />
-        </strong>
+        {host ? (
+          <Stack gap="xs">
+            <strong className="break-all text-lg">
+              <Masked text={host} />
+            </strong>
+            <span className="break-words text-sm">
+              <Masked text={app.name} />
+            </span>
+          </Stack>
+        ) : (
+          <strong className="break-words">
+            <Masked text={app.name} />
+          </strong>
+        )}
         <span className="text-sm">
           {app.verified ? 'Verified by this site' : 'Unverified application'}
         </span>

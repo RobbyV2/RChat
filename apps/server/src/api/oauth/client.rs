@@ -41,7 +41,7 @@ pub(super) async fn issuer(state: &AppState, _headers: &HeaderMap) -> Result<Str
 }
 
 /// An OAuth failure. Descriptions are fixed text and never include request values.
-#[derive(Clone, Copy, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Serialize, ToSchema)]
 #[schema(as = OAuthProblem)]
 pub struct Problem {
     /// Standard OAuth error code.
@@ -195,13 +195,15 @@ pub(super) struct Client {
     pub disabled: Vec<String>,
     pub may_ask_admin: bool,
     pub admin_scope: bool,
+    pub metadata: bool,
 }
 
 impl Client {
     pub async fn find(conn: &mut AnyConnection, id: &str) -> Result<Option<Self>, ApiError> {
         let Some(row) = sqlx::query(
             "SELECT a.*, COALESCE((SELECT value FROM settings WHERE key='application_admin_scope'),'0') AS admin_scope
-             FROM applications a WHERE a.id=$1 AND a.kind='oauth' AND a.deleted_at IS NULL",
+             FROM applications a WHERE a.id=$1 AND a.kind='oauth' AND a.deleted_at IS NULL
+              AND (a.source<>'cimd' OR EXISTS (SELECT 1 FROM settings WHERE key='application_metadata_documents' AND value='1'))",
         )
         .bind(id)
         .fetch_optional(conn)
@@ -212,6 +214,7 @@ impl Client {
         Ok(Some(Self {
             id: id.to_owned(),
             settings: ApplicationSettings::from_row(&row)?,
+            metadata: row.try_get::<String, _>("source")? == "cimd",
             paused: row.try_get::<Option<i64>, _>("paused_at")?.is_some(),
             rev: row.try_get("rev")?,
             identity_rev: row.try_get("identity_rev")?,
@@ -318,11 +321,7 @@ pub(super) async fn authenticate(
         Some(_) => return Err(Problem::client()),
         None => (fields.value("client_id"), fields.get("client_secret")),
     };
-    if id.is_empty()
-        || id.len() > 128
-        || fields.get("client_assertion").is_some()
-        || fields.get("client_assertion_type").is_some()
-    {
+    if id.is_empty() || id.len() > rchat_identity::cimd::CLIENT_ID_MAX_LEN {
         return Err(Problem::client());
     }
     let addr = address(state, peer, headers);
@@ -332,11 +331,19 @@ pub(super) async fn authenticate(
         .ok_or_else(Problem::client)?;
     let key = format!("{id}:{}", budget::group(addr));
     let confidential = client.settings.client_type == "confidential";
-    let valid=match (confidential,secret){
+    let assertion =
+        fields.get("client_assertion").is_some() || fields.get("client_assertion_type").is_some();
+    let valid = if client.metadata && confidential {
+        secret.is_none() && super::cimd::assertion(state, &mut conn, id, fields).await?
+    } else if assertion {
+        false
+    } else {
+        match (confidential,secret){
         (true,Some(secret))=>sqlx::query("UPDATE application_secrets SET last_used_at=$1 WHERE app_id=$2 AND key=$3 AND revoked_at IS NULL")
             .bind(state.clock.unix()).bind(id).bind(db::secret_key(secret)).execute(&mut *conn).await?.rows_affected()==1,
         (false,None)=>true,
         _=>false,
+    }
     };
     drop(conn);
     if !valid {

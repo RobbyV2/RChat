@@ -98,6 +98,19 @@ impl ApplicationEdit {
 
     /// Validate both when the change is proposed and when it is applied.
     pub(super) fn edited(&self, row: &AnyRow) -> Result<ApplicationSettings, ApiError> {
+        if row.try_get::<String, _>("source")? == "cimd"
+            && matches!(
+                self,
+                Self::AddRedirect { .. }
+                    | Self::SignIn { .. }
+                    | Self::LoginUri { .. }
+                    | Self::Logout { .. }
+            )
+        {
+            return Err(conflict(
+                "These sign-in details come from the service's published description",
+            ));
+        }
         let mut app = ApplicationSettings::from_row(row)?;
         match self {
             Self::Description { description } => app.description.clone_from(description),
@@ -376,6 +389,10 @@ pub(super) async fn delete(conn: &mut AnyConnection, id: &str, now: i64) -> Resu
             .execute(&mut *conn)
             .await?;
     }
+    sqlx::query("DELETE FROM cimd_documents WHERE url=$1 AND adopted_by IS NOT NULL")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("DELETE FROM application_icons WHERE app_id=$1")
         .bind(id)
         .execute(&mut *conn)

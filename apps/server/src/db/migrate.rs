@@ -513,7 +513,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 140: network quotas on pending OAuth device sign-ins.
 /// 141: durable gathered automation cards.
 /// 142: application join budgets and webhook ownership.
-pub const SCHEMA_VERSION: i64 = 142;
+/// 143: cached client metadata, adopted keys and used client assertions.
+pub const SCHEMA_VERSION: i64 = 143;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

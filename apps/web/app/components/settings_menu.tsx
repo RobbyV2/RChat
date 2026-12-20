@@ -28,6 +28,7 @@ import { errorText } from '../lib/slices/ctx'
 import { ProtectionBanner } from './protection_banner'
 import { SecondProof } from './settings/security/code_field'
 import { ModeratorReminders } from './server_safety'
+import { ServiceDescription } from './settings/developer/metadata'
 import { ConnectedApps } from './settings/connected_apps'
 import { PersonalTokens } from './settings/security/tokens'
 import { FactorSettings } from './settings/security/two_factor'
@@ -54,6 +55,7 @@ import {
   Info as InfoIcon,
   Network,
   Blocks,
+  CodeXml,
   Pencil,
   RefreshCw,
   ShieldCheck,
@@ -1488,6 +1490,7 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   profile: UserRound,
   security: ShieldCheck,
   applications: Blocks,
+  developer: CodeXml,
   privacy: ShieldCheck,
   general: SlidersHorizontal,
   display: Monitor,
@@ -1571,6 +1574,12 @@ function SectionBody({ section }: { section: SettingsSection }) {
       return <DesktopSection />
     case 'security':
       return <SecuritySection />
+    case 'developer':
+      return (
+        <PageRow id="user_developer">
+          <ServiceDescription />
+        </PageRow>
+      )
     case 'applications':
       return (
         <PageRow id="user_applications">
@@ -1637,7 +1646,13 @@ function Menu() {
   const kept = useStore(s => !s.settings.p2p && account.identities.offlineData().length > 0)
   const desktop = desktopInfo() !== null && inShell()
   const applications = useStore(s => s.settings.oauth_provider !== undefined)
-  const shown = settingsSections({ signedIn, p2p: p2pOn || kept, desktop, applications })
+  const developer = useStore(
+    s =>
+      s.settings.oauth_provider === true &&
+      s.settings.application_metadata_documents === true &&
+      s.settings.application_registration !== 'nobody'
+  )
+  const shown = settingsSections({ signedIn, p2p: p2pOn || kept, desktop, applications, developer })
   const asked = useStore(s =>
     s.activeDialog?.kind === 'settings' ? (s.activeDialog.section ?? null) : null
   )

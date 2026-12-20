@@ -341,6 +341,15 @@ features! {
         parent:Some(&OAUTH_PROVIDER),
         ..site(&st::APP_ADMIN_SCOPE, "Accounts")
     };
+    ApplicationMetadataDocuments APPLICATION_METADATA_DOCUMENTS = FeatureSwitch {
+        label: "Application metadata documents",
+        subject: Subject::One("Application metadata"),
+        line: "Let people register an application from the description published on its website.",
+        off_line: Some("Applications registered this way cannot sign people in."),
+        keywords: &["oauth", "metadata", "registration"],
+        parent: Some(&OAUTH_PROVIDER),
+        ..site(&st::APP_METADATA_DOCUMENTS, "Accounts")
+    };
     PersonalTokens PERSONAL_TOKENS = FeatureSwitch {
         label: "Personal tokens",
         subject: Subject::Many("Personal tokens"),
