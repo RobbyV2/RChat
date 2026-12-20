@@ -146,6 +146,12 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("onboarding", "FEATURE_ONBOARDING", true),
             ("backup_phrase", "FEATURE_BACKUP_PHRASE", true),
             ("two_factor", "FEATURE_TWO_FACTOR", true),
+            ("personal_tokens", "FEATURE_PERSONAL_TOKENS", true),
+            (
+                "personal_tokens_never_expire",
+                "PERSONAL_TOKENS_NEVER_EXPIRE",
+                true
+            ),
             ("public_reading", "PUBLIC_READING", true),
             ("server_search", "SERVER_SEARCH", true),
             ("friend_requests", "FEATURE_FRIEND_REQUESTS", true),

@@ -427,6 +427,18 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         }
         Ok(Ok(Decision::Paid(payment))) => payment,
     };
+    if let Some(grant) = caller
+        .as_ref()
+        .and_then(|c| c.user.principal.grant())
+        .filter(|g| g.application.is_none())
+    {
+        let status = payment.status();
+        let expires_at = i64::try_from(status.expires_at).unwrap_or(i64::MAX);
+        if let Err(error) = sqlx::query("UPDATE grants SET trust_used=$1,trust_until=$2 WHERE id=$3 AND (trust_until IS NULL OR trust_until<$2 OR (trust_until=$2 AND trust_used<$1))")
+            .bind(i64::from(status.used())).bind(expires_at).bind(grant.id).execute(&state.db).await {
+            tracing::warn!("Could not record personal token proof-of-work usage: {error}");
+        }
+    }
     let (remaining, renew, lvl) = (
         payment.status().remaining,
         payment.renew(),

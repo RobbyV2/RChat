@@ -291,17 +291,42 @@ pub(crate) async fn assign_handles(
     Ok(())
 }
 
+/// A grant has no session record. Keep the same frequency and address policy,
+/// and record its last use even when address retention is off.
+pub(crate) async fn record_grant_use(
+    state: &crate::state::AppState,
+    id: i64,
+    last: Option<i64>,
+) -> sqlx::Result<()> {
+    let now = state.clock.unix();
+    let due = now.saturating_sub(600);
+    if last.is_some_and(|at| at > due) {
+        return Ok(());
+    }
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    let mode = AddressPolicy::for_write(&mut tx).await?;
+    let (exact, network) = RequestClient::address(mode)
+        .map(|address| address.store(mode))
+        .unwrap_or_default();
+    sqlx::query("UPDATE grants SET last_address=$1,last_network=$2,address_at=$3,last_used_at=$4 WHERE id=$5 AND (last_used_at IS NULL OR last_used_at<=$6)")
+        .bind(exact).bind(&network).bind(network.as_ref().map(|_|now)).bind(now).bind(id).bind(due).execute(&mut *tx).await?;
+    tx.commit().await
+}
+
 pub(crate) async fn apply_address_policy(conn: &mut AnyConnection) -> sqlx::Result<()> {
-    let sql = match AddressPolicy::for_write(conn).await? {
+    let (sessions, grants) = match AddressPolicy::for_write(conn).await? {
         AddressPolicy::Full => return Ok(()),
-        AddressPolicy::Truncated => {
-            "UPDATE tokens SET first_address = NULL, last_address = NULL WHERE first_address IS NOT NULL OR last_address IS NOT NULL"
-        }
-        AddressPolicy::Off => {
-            "UPDATE tokens SET first_address = NULL, first_network = NULL, last_address = NULL, last_network = NULL, address_at = NULL WHERE first_network IS NOT NULL OR last_network IS NOT NULL OR first_address IS NOT NULL OR last_address IS NOT NULL OR address_at IS NOT NULL"
-        }
+        AddressPolicy::Truncated => (
+            "UPDATE tokens SET first_address = NULL, last_address = NULL WHERE first_address IS NOT NULL OR last_address IS NOT NULL",
+            "UPDATE grants SET last_address = NULL WHERE last_address IS NOT NULL",
+        ),
+        AddressPolicy::Off => (
+            "UPDATE tokens SET first_address = NULL, first_network = NULL, last_address = NULL, last_network = NULL, address_at = NULL WHERE first_network IS NOT NULL OR last_network IS NOT NULL OR first_address IS NOT NULL OR last_address IS NOT NULL OR address_at IS NOT NULL",
+            "UPDATE grants SET last_address = NULL, last_network = NULL, address_at = NULL WHERE last_address IS NOT NULL OR last_network IS NOT NULL OR address_at IS NOT NULL",
+        ),
     };
-    sqlx::query(sql).execute(conn).await?;
+    sqlx::query(sessions).execute(&mut *conn).await?;
+    sqlx::query(grants).execute(conn).await?;
     Ok(())
 }
 

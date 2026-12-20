@@ -227,6 +227,8 @@ pub const ROWS: &[Row] = &[
     feature(&features::ONBOARDING),
     feature(&features::BACKUP_PHRASE),
     feature(&features::TWO_FACTOR),
+    feature(&features::PERSONAL_TOKENS),
+    feature(&features::PERSONAL_TOKENS_NEVER_EXPIRE),
     row(
         &TWO_FACTOR_REMEMBER_DAYS.setting,
         under("Accounts", "two_factor"),

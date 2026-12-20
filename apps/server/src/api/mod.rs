@@ -97,6 +97,7 @@ pub mod text;
 pub mod threads;
 pub mod tickets;
 pub mod timeouts;
+pub(crate) mod tokens;
 pub mod trust;
 pub mod two_factor;
 pub mod upload_expiry;
@@ -1894,6 +1895,12 @@ pub struct Settings {
     /// Setting up authenticator codes.
     #[serde(default = "yes")]
     pub two_factor: bool,
+    /// Creating and using personal tokens.
+    #[serde(default = "yes")]
+    pub personal_tokens: bool,
+    /// Allow personal tokens without an expiry.
+    #[serde(default = "yes")]
+    pub personal_tokens_never_expire: bool,
     /// Uploads of P2P backups (`PUT /api/v1/me/p2p_backup/{ik}`). Off: uploads answer 404; stored
     /// backups can still be read and deleted.
     #[serde(default = "yes")]
@@ -2307,6 +2314,8 @@ impl Settings {
         e2ee_compliance: false,
         backup_phrase: false,
         two_factor: false,
+        personal_tokens: false,
+        personal_tokens_never_expire: false,
         p2p_backup: false,
         p2p_listings: false,
         display_names: false,
@@ -2432,6 +2441,8 @@ impl Settings {
             e2ee_compliance: feature(Feature::E2eeCompliance),
             backup_phrase: feature(Feature::BackupPhrase),
             two_factor: feature(Feature::TwoFactor),
+            personal_tokens: feature(Feature::PersonalTokens),
+            personal_tokens_never_expire: feature(Feature::PersonalTokensNeverExpire),
             p2p_backup: feature(Feature::P2pBackup),
             p2p_listings: feature(Feature::P2pListings),
             display_names: feature(Feature::DisplayNames),
@@ -2617,6 +2628,8 @@ impl Settings {
             e2ee_compliance,
             backup_phrase,
             two_factor,
+            personal_tokens,
+            personal_tokens_never_expire,
             p2p_backup,
             p2p_listings,
             display_names,
@@ -3452,6 +3465,17 @@ fn api_routes(
             delete(device_move::grants::revoke_grant),
         )
         .route("/me/sessions", get(sessions::account_sessions))
+        .route(
+            "/me/tokens",
+            get(tokens::list_tokens)
+                .post(tokens::create_token)
+                .delete(tokens::revoke_tokens),
+        )
+        .route(
+            "/me/tokens/{id}",
+            patch(tokens::patch_token).delete(tokens::revoke_token),
+        )
+        .route("/me/tokens/{id}/rotate", post(tokens::rotate_token))
         .route("/me/media_cookie", post(media_cookie::media_cookie))
         .route("/me/sessions/{id}", delete(sessions::revoke_session))
         .route(

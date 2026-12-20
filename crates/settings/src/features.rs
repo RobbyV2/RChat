@@ -324,6 +324,21 @@ features! {
         keywords: &["two-factor", "2fa", "totp", "mfa"],
         ..site(&st::FEATURE_TWO_FACTOR, "Accounts")
     };
+    PersonalTokens PERSONAL_TOKENS = FeatureSwitch {
+        label: "Personal tokens",
+        subject: Subject::Many("Personal tokens"),
+        line: "Let people make scoped tokens for scripts and other clients.",
+        off_line: Some("Existing tokens stop working. People can still remove them."),
+        keywords: &["api", "access token"],
+        ..site(&st::FEATURE_PERSONAL_TOKENS, "Accounts")
+    };
+    PersonalTokensNeverExpire PERSONAL_TOKENS_NEVER_EXPIRE = FeatureSwitch {
+        label: "Tokens without an expiry",
+        subject: Subject::Many("Tokens without an expiry"),
+        line: "Let people make personal tokens that never expire.",
+        parent: Some(&PERSONAL_TOKENS),
+        ..site(&st::PERSONAL_TOKENS_NEVER_EXPIRE, "Accounts")
+    };
     PublicReading PUBLIC_READING = FeatureSwitch {
         label: "Public reading",
         subject: Subject::One("Public reading"),

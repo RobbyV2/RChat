@@ -247,6 +247,9 @@ settings! {
     FEATURE_ONBOARDING: Switch = switch(true).live("onboarding");
     FEATURE_BACKUP_PHRASE: Switch = switch(true).live("backup_phrase").security();
     FEATURE_TWO_FACTOR: Switch = switch(true).live("two_factor").security();
+    FEATURE_PERSONAL_TOKENS: Switch = switch(true).live("personal_tokens").security();
+    PERSONAL_TOKENS_NEVER_EXPIRE: Switch = switch(true).live("personal_tokens_never_expire").security();
+    PERSONAL_TOKENS_PER_ACCOUNT: Number<i64> = number(20, 1, 100);
     TWO_FACTOR_REMEMBER_DAYS: Number<i64> = number(30, 0, 90).live("two_factor_remember_days").security();
     PROTECTION_TOTP: Choice = choice(&["off", "admins", "everyone"], "off").live("protection_totp").security();
     PROTECTION_TOTP_GRACE_HOURS: Number<i64> = number(72, 0, 720).live("protection_totp_grace_hours").security();

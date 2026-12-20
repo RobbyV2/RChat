@@ -254,6 +254,7 @@ operations! {
     ];
     NEVER => [
         account_sessions, session_notice, dismiss_session_notice, sign_out_others, revoke_session,
+        list_tokens, create_token, patch_token, rotate_token, revoke_token, revoke_tokens,
         sso_list, ticket, unlink_ticket_provider, unlink, list, forget_every, forget_one,
         two_factor_status, two_factor_off, two_factor_recovery_codes, two_factor_confirm,
         two_factor_begin,

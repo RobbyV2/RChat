@@ -762,7 +762,9 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Signing out also ends the provider session. Register PUBLIC_URL/login as the post-logout URI.",
         ),
         shown(&OIDC_ID_END_SESSION.setting, "false"),
-        n("# Use RChat codes, accept ID token MFA claims (amr), or trust every sign-in (provider)."),
+        n(
+            "# Use RChat codes, accept ID token MFA claims (amr), or trust every sign-in (provider).",
+        ),
         shown(&OIDC_ID_TWO_FACTOR.setting, "rchat"),
         n("# How the client secret is sent: basic or post."),
         shown(&OIDC_ID_TOKEN_AUTH.setting, "basic"),
@@ -966,6 +968,12 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: setting up authenticator codes, on or off. Off stops new set-ups; codes already on are still asked.",
         ),
         shown(&FEATURE_TWO_FACTOR.setting, "on"),
+        n("# Admin page: personal tokens for scripts and API clients, on or off."),
+        shown(&FEATURE_PERSONAL_TOKENS.setting, "on"),
+        n("# Admin page: allow personal tokens without an expiry, on or off."),
+        shown(&PERSONAL_TOKENS_NEVER_EXPIRE.setting, "on"),
+        n("# Maximum active personal tokens per account, 1 to 100."),
+        shown(&PERSONAL_TOKENS_PER_ACCOUNT.setting, "20"),
         n(
             "# Admin page: days a device can skip the authenticator code after one sign-in with it, 0 to 90. 0 means never.",
         ),

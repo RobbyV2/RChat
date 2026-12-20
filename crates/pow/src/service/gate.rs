@@ -193,6 +193,11 @@ pub struct Status {
 }
 
 impl Status {
+    /// Units spent from this verified trust token's budget.
+    pub fn used(&self) -> u32 {
+        self.budget.saturating_sub(self.remaining)
+    }
+
     /// Only a token verified for this caller can name a shared meter.
     pub fn meter_id(&self) -> &Id {
         &self.id

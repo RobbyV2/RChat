@@ -25363,6 +25363,558 @@
         }
       }
     },
+    "/api/v1/me/tokens": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List personal tokens",
+        "description": "Shows the active tokens owned by this account. Credentials are never listed.\nA session can still inspect and revoke tokens while the feature is off.",
+        "operationId": "list_tokens",
+        "responses": {
+          "200": {
+            "description": "Active personal tokens, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonalToken"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A signed-in session is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Create a personal token",
+        "description": "Use the read or write preset or choose permissions. Save the returned secret now.\nThe account receives a security notice. Confirmation is required.",
+        "operationId": "create_token",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "New personal token and its one-time secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings or the account reached its token limit; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in or confirm again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Personal tokens or the selected expiry are disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Revoke all personal tokens",
+        "description": "This leaves signed-in sessions and application grants unchanged.",
+        "operationId": "revoke_tokens",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All personal tokens revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A signed-in session is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/me/tokens/{id}": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Revoke a personal token",
+        "description": "The credential immediately stops working.",
+        "operationId": "revoke_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Token management handle",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A signed-in session is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such token of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "patch": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Edit a personal token",
+        "description": "Change a name, permissions or server selection. Confirmation is required.\nThe same credential uses the updated permissions immediately.",
+        "operationId": "patch_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Token management handle",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated token settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or name; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in or confirm again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Personal tokens are disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such active token of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/me/tokens/{id}/rotate": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Rotate a personal token",
+        "description": "Immediately replace the credential. The name, permissions, server selection and expiry stay the same.",
+        "operationId": "rotate_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Token management handle",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replacement credential shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in or confirm again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Personal tokens are disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such active token of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/me/trusted_devices": {
       "get": {
         "tags": [
@@ -59657,6 +60209,73 @@
         ],
         "description": "Request body for creating a server."
       },
+      "CreateToken": {
+        "type": "object",
+        "description": "Make a token with the listed permissions or a preset.",
+        "required": [
+          "name",
+          "reauth"
+        ],
+        "properties": {
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Expire after 1, 7, 30, 90 or 365 days. Defaults to 30."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Expire at this future Unix timestamp instead of specifying days."
+          },
+          "level": {
+            "$ref": "#/components/schemas/TokenLevel",
+            "description": "Read by default."
+          },
+          "name": {
+            "type": "string",
+            "description": "Short name for this token, up to 80 characters."
+          },
+          "never": {
+            "type": "boolean",
+            "description": "Make a token without an expiry, if enabled."
+          },
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "Confirm the change. A phrase signs `personal_token` with an empty context."
+          },
+          "register_apps": {
+            "type": "boolean",
+            "description": "Allow this token to register applications. Off by default."
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Custom list of permissions. Defaults to the preset for the level."
+          },
+          "servers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Server names to allow. Omit for all servers, send an empty list for none."
+          }
+        },
+        "additionalProperties": false
+      },
       "Created": {
         "type": "object",
         "description": "The new report.",
@@ -63707,6 +64326,24 @@
           "temp_password": {
             "type": "string",
             "description": "The temporary password."
+          }
+        }
+      },
+      "IssuedToken": {
+        "type": "object",
+        "description": "Creation and rotation return the credential once.",
+        "required": [
+          "token",
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "Bearer credential beginning with `rcp_`. Save it now."
+          },
+          "token": {
+            "$ref": "#/components/schemas/PersonalToken",
+            "description": "Token settings."
           }
         }
       },
@@ -68292,6 +68929,69 @@
           "revoked"
         ]
       },
+      "PatchToken": {
+        "type": "object",
+        "description": "Change a personal token without replacing its credential.",
+        "required": [
+          "reauth"
+        ],
+        "properties": {
+          "all_servers": {
+            "type": "boolean",
+            "description": "Remove the server restriction."
+          },
+          "level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TokenLevel",
+                "description": "Replacement method ceiling. Leaves the permissions unchanged unless supplied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement name."
+          },
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "Confirm the change with purpose `personal_token`."
+          },
+          "register_apps": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Allow or disallow dynamic client registration."
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replacement permissions."
+          },
+          "servers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replacement server selection. An empty list means none."
+          }
+        },
+        "additionalProperties": false
+      },
       "PauseAutomations": {
         "type": "object",
         "description": "Whether every automation of the server is paused.",
@@ -68401,6 +69101,105 @@
             "format": "int64",
             "description": "Server administration permissions listed in `Role.perms`. The server drops unsupported\nbits and the permissions everyone can hold. For an admin, 0 grants every administration\npermission.",
             "example": 1024
+          }
+        }
+      },
+      "PersonalToken": {
+        "type": "object",
+        "description": "Token settings visible only in the account's own signed-in sessions.",
+        "required": [
+          "id",
+          "name",
+          "level",
+          "scopes",
+          "register_apps",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Creation time, Unix seconds."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Expiration time in Unix seconds, null if it never expires."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stable management handle, independent of the credential."
+          },
+          "last_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Address or network under the current session privacy policy."
+          },
+          "last_location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approximate location derived from the latest address the site retained."
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Latest use in Unix seconds, recorded at most every ten minutes."
+          },
+          "level": {
+            "$ref": "#/components/schemas/TokenLevel",
+            "description": "Method ceiling."
+          },
+          "name": {
+            "type": "string",
+            "description": "Label chosen by the owner."
+          },
+          "register_apps": {
+            "type": "boolean",
+            "description": "Allow dynamic client registration."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Effective permissions in the application permission catalog."
+          },
+          "servers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Selected server names. Null means all, an empty list means none."
+          },
+          "trust_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When that budget expires, Unix seconds."
+          },
+          "trust_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Units spent from the latest active proof-of-work budget."
           }
         }
       },
@@ -72940,6 +73739,19 @@
           }
         }
       },
+      "RotateToken": {
+        "type": "object",
+        "description": "Confirm replacing a credential.",
+        "required": [
+          "reauth"
+        ],
+        "properties": {
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "Confirm the change with purpose `personal_token`."
+          }
+        }
+      },
       "Rotation": {
         "type": "object",
         "description": "The rotation that runs, as kept in `settings`.",
@@ -75874,6 +76686,14 @@
             "type": "boolean",
             "description": "Password sign-in. Off: no new passwords (see `registration`); existing passwords still\nsign in."
           },
+          "personal_tokens": {
+            "type": "boolean",
+            "description": "Creating and using personal tokens."
+          },
+          "personal_tokens_never_expire": {
+            "type": "boolean",
+            "description": "Allow personal tokens without an expiry."
+          },
           "pins": {
             "type": "boolean",
             "description": "Pin messages to a channel or direct message."
@@ -76452,6 +77272,20 @@
               "null"
             ],
             "description": "Password sign-in. Off: no new passwords (see `registration`); existing passwords still sign\nin."
+          },
+          "personal_tokens": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Creating and using personal tokens."
+          },
+          "personal_tokens_never_expire": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Allow personal tokens without an expiry."
           },
           "pins": {
             "type": [
@@ -77956,6 +78790,14 @@
             "example": "t1.1.eyJ2IjoxfQ.GEhvC5Yc2YNzTBA-0S5uGQ"
           }
         }
+      },
+      "TokenLevel": {
+        "type": "string",
+        "description": "Method ceiling and preset for a new personal token.",
+        "enum": [
+          "read",
+          "write"
+        ]
       },
       "TokenNeeds": {
         "type": "object",

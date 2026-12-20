@@ -93,11 +93,12 @@ pub(crate) async fn resolve(
     let stored = secret_key(token);
     let row = sqlx::query(
         "SELECT u.*, t.created_at AS token_created, t.scopes AS token_scopes,
-                g.id AS grant_id, g.app_id, g.scopes AS grant_scopes, g.servers, g.level,
+                g.id AS grant_id, g.app_id, g.last_used_at AS grant_used_at, g.scopes AS grant_scopes, g.servers, g.level,
                 g.register_apps, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at
          FROM grant_tokens t JOIN grants g ON g.id=t.grant_id JOIN users u ON u.uid=g.uid
          LEFT JOIN temp_passwords tp ON tp.username=u.username
          WHERE t.key=$1 AND g.kind=$2 AND t.kind=$3
+           AND (g.kind <> 'personal' OR COALESCE((SELECT value FROM settings WHERE key='personal_tokens'), '1')='1')
            AND t.revoked_at IS NULL AND g.revoked_at IS NULL
            AND (t.expires_at IS NULL OR t.expires_at > $4)
            AND (g.expires_at IS NULL OR g.expires_at > $4)
@@ -145,8 +146,13 @@ pub(crate) async fn resolve(
     // Evaluate the owner's real requirements before removing staff powers. A
     // site admin's plain-member token must still meet the site-admin policy.
     two_factor::requirements::check(&state.db, &user, now).await?;
+    let id = row.try_get("grant_id").map_err(auth_unavailable)?;
+    let last = row.try_get("grant_used_at").map_err(auth_unavailable)?;
+    crate::db::session_records::record_grant_use(state, id, last)
+        .await
+        .map_err(auth_unavailable)?;
     user.principal = Principal::Grant(Arc::new(Grant {
-        id: row.try_get("grant_id").map_err(auth_unavailable)?,
+        id,
         application,
         scopes,
         servers,

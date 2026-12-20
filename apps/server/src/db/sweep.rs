@@ -142,6 +142,12 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
     .await?;
     delete_batched(
         db,
+        "DELETE FROM grants WHERE id IN (SELECT id FROM grants WHERE kind='personal' AND (expires_at <= $1 OR revoked_at <= $1) LIMIT $2)",
+        t,
+    )
+    .await?;
+    delete_batched(
+        db,
         "DELETE FROM trusted_devices WHERE id IN (SELECT id FROM trusted_devices WHERE expires_at <= $1 LIMIT $2)",
         t,
     )
