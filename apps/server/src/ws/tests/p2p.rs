@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
+use rchat_wire::RelaySet;
 use tokio::time::Instant;
 
 use super::*;
@@ -8,7 +9,7 @@ use crate::db::{MediaKind, now};
 use crate::ws::access::Access;
 use crate::ws::filter::{on_event, track};
 use crate::ws::p2p::{
-    NOT_AVAILABLE, RelaySet, Who, hosting_ids, hosting_relays, p2p_offline, p2p_release, p2p_scope,
+    NOT_AVAILABLE, Who, hosting_ids, hosting_relays, p2p_offline, p2p_release, p2p_scope,
     p2p_visible,
 };
 use crate::ws::protocol::ClientMsg;

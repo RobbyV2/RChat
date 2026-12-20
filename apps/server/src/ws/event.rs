@@ -114,13 +114,7 @@ pub struct SeatAudio {
     pub screen: bool,
 }
 
-#[derive(Clone, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum RefusedRequest {
-    Call { attempt_id: u64 },
-    VoiceJoin { channel_id: i64 },
-    Other,
-}
+pub use rchat_wire::RefusedRequest;
 
 /// Where the message an event is about lives: a channel of a server, or a DM with its two
 /// people.

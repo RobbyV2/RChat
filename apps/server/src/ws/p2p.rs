@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde::Deserialize;
+use rchat_wire::RelaySet;
 use sqlx::Row;
 use tokio::time::Instant;
 
@@ -23,13 +23,6 @@ use crate::state::AppState;
 
 // What a tab hosts: its peer id, the file ids, and the relay hosts declared per file id.
 pub(super) type Hosting = (String, Vec<String>, BTreeMap<String, Vec<String>>);
-
-// Relay hosts declared once for several hosted files.
-#[derive(Deserialize, utoipa::ToSchema)]
-pub(super) struct RelaySet {
-    pub(super) hosts: Vec<String>,
-    pub(super) ids: Vec<String>,
-}
 
 pub(super) async fn announce_hosting(
     state: &AppState,

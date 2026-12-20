@@ -1,6 +1,6 @@
 pub mod api;
 pub mod automations;
-pub mod bounded;
+pub use rchat_wire::bounded;
 pub mod bus;
 pub mod clock;
 pub mod config;
