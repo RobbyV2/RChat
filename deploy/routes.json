@@ -102,6 +102,21 @@
     "role": "api"
   },
   {
+    "path": "/.well-known/openid-configuration",
+    "match": "Exact",
+    "role": "api"
+  },
+  {
+    "path": "/.well-known/oauth-authorization-server",
+    "match": "Exact",
+    "role": "api"
+  },
+  {
+    "path": "/oauth",
+    "match": "Prefix",
+    "role": "api"
+  },
+  {
     "path": "/peerjs",
     "match": "Prefix",
     "role": "peerjs",

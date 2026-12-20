@@ -208,6 +208,11 @@ describe('one public address', () => {
     ['/api/v1/ws', 'gateway'],
     ['/api/media/abc', 'media'],
     ['/api/instance', 'api'],
+    ['/oauth/authorize', 'api'],
+    ['/oauth/token', 'api'],
+    ['/oauth/jwks', 'api'],
+    ['/.well-known/openid-configuration', 'api'],
+    ['/.well-known/oauth-authorization-server', 'api'],
     ['/scim/v2/Users', 'api'],
     ['/peerjs', 'peerjs'],
     ['/peerjs/peerjs', 'peerjs'],
@@ -217,8 +222,12 @@ describe('one public address', () => {
     ['/login/', 'web'],
   ]
 
-  test('the server answers two well-known paths', () => {
-    expect(wellKnown.sort()).toEqual(['/.well-known/jwks.json', '/.well-known/rchat'])
+  test('the API role handles every discovery document', () => {
+    expect(wellKnown).toEqual(
+      expect.arrayContaining(['/.well-known/jwks.json', '/.well-known/rchat'])
+    )
+    for (const path of wellKnown)
+      expect(table).toContainEqual({ path, match: 'Exact', role: 'api' })
   })
 
   test('the single-container example publishes one port', () => {
