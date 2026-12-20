@@ -56,6 +56,7 @@ export const onlyYouSlice = (d: OnlyYouDeps) => {
       begin(acct, () => ({ kind: 'notice', notice: ev.notice }))?.('info')
     patch(o => takeNotices(o, [ev.notice]))
     if (ev.notice.kind === 'reminder') get().showToast(`Reminder: ${ev.notice.text}`)
+    if (ev.notice.kind === 'scheduled') get().showToast(ev.notice.text)
     return true
   }
 

@@ -2718,7 +2718,7 @@ export interface Notice {
   text: string
 }
 
-export type NoticeKind = 'automation' | 'reminder' | 'security'
+export type NoticeKind = 'automation' | 'reminder' | 'scheduled' | 'security'
 
 export interface NoticePage {
   next: number | null
@@ -7027,7 +7027,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: int(), name: str() }) as Schema<NewWebhook>),
   NoteBody: ref((): Schema<NoteBody> => obj({ text: str() }) as Schema<NoteBody>),
   Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.NoticeKind), seen: bool, server: orNull(str()), spans: orNull(arr(ref(() => decode.FeedbackSpan))), text: str() }) as Schema<Notice>),
-  NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder', 'security') as Schema<NoticeKind>),
+  NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder', 'scheduled', 'security') as Schema<NoticeKind>),
   NoticePage: ref((): Schema<NoticePage> => obj({ next: orNull(int()), notices: arr(ref(() => decode.Notice)) }) as Schema<NoticePage>),
   NoticeResponse: ref((): Schema<NoticeResponse> => obj({ notice: orNull(ref(() => decode.SessionNotice)) }) as Schema<NoticeResponse>),
   NoticesSeenReq: ref((): Schema<NoticesSeenReq> => obj({ ids: arr(int()) }) as Schema<NoticesSeenReq>),

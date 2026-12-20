@@ -30,6 +30,8 @@ pub enum NoticeKind {
     Automation,
     /// A reminder you set came due.
     Reminder,
+    /// A scheduled message could not be sent.
+    Scheduled,
     /// Something happened to the account's own security: a sign-in with the backup phrase or a
     /// recovery code, codes turned on or off, new recovery codes, wrong codes after the right
     /// password, a new remembered device. Never dropped for newer notices.
@@ -41,6 +43,7 @@ impl NoticeKind {
         match self {
             NoticeKind::Automation => "automation",
             NoticeKind::Reminder => "reminder",
+            NoticeKind::Scheduled => "scheduled",
             NoticeKind::Security => "security",
         }
     }
@@ -49,6 +52,7 @@ impl NoticeKind {
         match s {
             "automation" => Some(NoticeKind::Automation),
             "reminder" => Some(NoticeKind::Reminder),
+            "scheduled" => Some(NoticeKind::Scheduled),
             "security" => Some(NoticeKind::Security),
             _ => None,
         }

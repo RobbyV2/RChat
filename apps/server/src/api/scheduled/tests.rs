@@ -254,9 +254,14 @@ async fn thread_switches_keep_history_and_apply_when_a_scheduled_reply_sends() {
         );
     }
     run_due_at(&state, t + 61).await.expect("dispatch");
+    let failed_count = drafts.len() as i64;
     for draft in drafts {
         assert_eq!(status_of(db, draft.id).await.0, "failed");
     }
+    assert_eq!(
+        num(db, "SELECT COUNT(*) FROM notices WHERE username = 'alice' AND kind = 'scheduled' AND text LIKE 'Scheduled message failed:%'").await,
+        failed_count
+    );
     assert_eq!(status_of(db, plain.id).await.0, "sent");
     exec(db, "UPDATE settings SET value='1' WHERE key='dm_threads'").await;
     Settings::forget(db);
@@ -1752,6 +1757,9 @@ async fn a_server_failure_waits_out_each_backoff_step_then_fails() {
         .await
         .expect("claim")
         .expect("due");
+    const NOTICES: &str =
+        "SELECT COUNT(*) FROM notices WHERE username = 'alice' AND kind = 'scheduled'";
+    assert_eq!(num(db, NOTICES).await, 0);
     let result = settle_of(&failed, claimed.due_at, claimed.attempts, at);
     assert_eq!(result, Settle::Fail(SERVER_FAILED.to_string()));
     settle(&state, &claimed.claim, "alice", result, at)
@@ -1761,6 +1769,16 @@ async fn a_server_failure_waits_out_each_backoff_step_then_fails() {
         status_of(db, row.id).await,
         ("failed".to_string(), Some(SERVER_FAILED.to_string()), None)
     );
+    settle(
+        &state,
+        &claimed.claim,
+        "alice",
+        Settle::Fail(SERVER_FAILED.to_string()),
+        at,
+    )
+    .await
+    .expect("a repeated settlement is harmless");
+    assert_eq!(num(db, NOTICES).await, 1);
     crate::api::test_util::done(state, path).await;
 }
 

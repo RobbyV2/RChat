@@ -1440,7 +1440,7 @@ async fn settle(
     t: i64,
 ) -> sqlx::Result<()> {
     let db = &state.db;
-    let (sql, next, error) = match settle {
+    let (sql, next, error, failed) = match settle {
         Settle::Sent(message_id) => {
             removed(state, username, claim.id, Some(message_id));
             return Ok(());
@@ -1449,6 +1449,7 @@ async fn settle(
             "UPDATE scheduled_messages SET status = 'waiting', next_at = $1, attempts = 0, error = $2, claim = NULL, updated_at = $3 WHERE id = $4 AND claim = $5 AND status = 'sending'",
             next,
             WAITING_SLOW.to_string(),
+            false,
         ),
         Settle::Retry(next) => {
             sqlx::query("UPDATE scheduled_messages SET status = 'waiting', next_at = $1, claim = NULL, updated_at = $2 WHERE id = $3 AND claim = $4 AND status = 'sending'")
@@ -1464,20 +1465,45 @@ async fn settle(
             "UPDATE scheduled_messages SET status = 'failed', next_at = $1, error = $2, claim = NULL, updated_at = $3, finished_at = $3 WHERE id = $4 AND claim = $5 AND status = 'sending'",
             t,
             error,
+            true,
         ),
     };
+    let mut tx = db.begin().await?;
     let n = sqlx::query(sql)
         .bind(next)
         .bind(&error)
         .bind(t)
         .bind(claim.id)
         .bind(&claim.token)
-        .execute(db)
+        .execute(&mut *tx)
         .await?
         .rows_affected();
-    if n > 0 {
-        announce(state, claim.id).await?;
+    if n == 0 {
+        return tx.rollback().await;
     }
+    let notice = if failed {
+        Some(
+            crate::api::notices::insert(
+                &mut tx,
+                &crate::api::notices::NewNotice {
+                    username,
+                    server: None,
+                    channel_id: None,
+                    kind: crate::api::notices::NoticeKind::Scheduled,
+                    text: &format!("Scheduled message failed: {error}"),
+                    jump: None,
+                },
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    tx.commit().await?;
+    if let Some(notice) = notice {
+        crate::api::notices::announce(state, username, notice);
+    }
+    announce(state, claim.id).await?;
     Ok(())
 }
 
