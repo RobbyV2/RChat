@@ -7,6 +7,8 @@ import { MemberSearchSection } from './member_search_section'
 import { personName } from '../lib/names'
 import { Name } from './name'
 import { ViewActorTag } from './view_actor'
+import { canRemoveRequirement } from '../lib/selectors'
+import { ServerSafety } from './server_safety'
 import { ServerStorage } from './server_storage'
 import { useAccount } from '../lib/client/react'
 
@@ -476,7 +478,8 @@ function Settings({ server, section }: { server: string; section: ServerSettings
     void loadMembers(server)
   }, [server, loadMembers])
   const more = useCallback(() => void loadMembers(server), [server, loadMembers])
-  if (!detail || !me || perms === 0n) return null
+  const recover = useStore(s => canRemoveRequirement(s, server))
+  if (!detail || !me || (perms === 0n && !recover)) return null
   const loaded = cache?.list ?? []
   const admins = adminList.list
   const others = (found.active ? found.list : loaded).filter(m => !canAdmin || !m.is_admin)
@@ -524,6 +527,7 @@ function Settings({ server, section }: { server: string; section: ServerSettings
   )
 
   const body: Partial<Record<ServerSettingsSection, () => ReactNode>> = {
+    safety: () => <ServerSafety detail={detail} />,
     overview: () => (
       <>
         <OverviewSection place={HostedServer.open(acct, server)} />

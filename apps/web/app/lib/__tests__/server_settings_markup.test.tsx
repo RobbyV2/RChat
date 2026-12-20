@@ -37,7 +37,13 @@ const open = (perms: bigint | 'owner', name = 'garden', section?: ServerSettings
         },
       ],
     }),
-    servers: { [name]: serverDetail(name, { channels: [textChannel(1)], everyone_perms: 0n }) },
+    servers: {
+      [name]: serverDetail(name, {
+        channels: [textChannel(1)],
+        everyone_perms: 0n,
+        mod_totp: false,
+      }),
+    },
     members:
       perms === 'owner'
         ? {}
@@ -75,6 +81,25 @@ describe('hosted server settings', () => {
       })
     )
     expect(entries(open('owner'))).toContain('delete')
+  })
+
+  test('Safety needs the editor’s own codes and remains reachable for a masked creator', () => {
+    const noCodes = open(Perm.ManageServer, 'garden', 'safety')
+    expect(noCodes).toContain('Require two-factor for moderators')
+    expect(noCodes).toContain('Turn on two-factor for your own account first.')
+    expect(noCodes).not.toContain('moderators without two-factor')
+    initial.servers.garden = {
+      ...initial.servers.garden,
+      creator: 'alice',
+      mod_totp: true,
+      moderation_masked: Perm.ManageServer,
+    }
+    const recovery = renderToStaticMarkup(<ServerSettings />)
+    expect(entries(recovery)).toEqual(['safety'])
+    expect(recovery).toContain('aria-checked="true"')
+    expect(recovery).not.toContain('Turn on two-factor for your own account first.')
+    initial.servers.garden = { ...initial.servers.garden, creator: 'bob' }
+    expect(renderToStaticMarkup(<ServerSettings />)).toBe('')
   })
 
   test('a member who manages only invites sees Invites and Access', () => {

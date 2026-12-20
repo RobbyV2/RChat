@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { ApiClient, ApiError, RETRY_AFTER_MS, UNREADABLE, type Pace } from '../api'
 import { Secret } from '../secret'
 import { ops } from '../api/gen'
+import { me } from './fixtures'
 
 interface Sent {
   url: string
@@ -235,6 +236,28 @@ describe('credentials', () => {
     })
     expect(sent[0].url).toBe('https://chat.example/api/auth/oidc/exchange')
     expect(sent[0].init.method).toBe('POST')
+    expect(header(sent[0], 'Authorization')).toBeUndefined()
+    expect(sent[0].init.credentials).toBe('omit')
+    expect(sent[0].init.redirect).toBe('error')
+    expect(sent[0].init.cache).toBe('no-store')
+  })
+
+  test('a provider challenge sends only the second proof and preserves a saved-account confirmation', async () => {
+    const c = client()
+    c.setToken(Secret.of('existing-session'))
+    const confirmation = { provider: 'okta', code: 'one-use', expires_at: 456 }
+    const factor = { username: 'alice', pending: 'rcs_pending', code: '123456' }
+    const sent = serve(
+      Response.json({ token: 'new-session', user: me('alice'), end_session: true, confirmation })
+    )
+    const result = await c.ssoExchange({ factor, confirm_as: 'alice' })
+    expect(result.kind).toBe('session')
+    expect(result.confirmation).toEqual(confirmation)
+    expect(result.end_session).toBe(true)
+    expect(result.token).toBe('new-session')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].url).toBe('https://chat.example/api/auth/second_factor')
+    expect(JSON.parse(String(sent[0].init.body))).toEqual(factor)
     expect(header(sent[0], 'Authorization')).toBeUndefined()
     expect(sent[0].init.credentials).toBe('omit')
     expect(sent[0].init.redirect).toBe('error')

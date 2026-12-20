@@ -2,7 +2,14 @@ import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import jsQR from 'jsqr'
 import { normalize, qrPayload } from '../backup_phrase'
-import { qrMatrix, qrSvg, sheetAction, sheetHtml } from '../backup_qr'
+import {
+  authenticatorQr,
+  recoverySheet,
+  qrMatrix,
+  qrSvg,
+  sheetAction,
+  sheetHtml,
+} from '../backup_qr'
 import { PhraseExport, PhraseQr } from '../../components/backup_phrase/phrase_qr'
 
 const W =
@@ -119,4 +126,30 @@ describe('backup phrase QR', () => {
     ).toBe(true)
     expect(html).not.toContain('abandon')
   })
+})
+
+test('the authenticator QR encodes the exact local setup URI and keeps its quiet border', () => {
+  const uri =
+    'otpauth://totp/Chat%20%28test.local%29:alice?secret=ABCDEFGHIJKLMNOP&issuer=Chat%20%28test.local%29&algorithm=SHA1&digits=6&period=30'
+  const { size, path } = authenticatorQr(uri)
+  const scale = 5
+  const side = size * scale
+  const pixels = new Uint8ClampedArray(side * side * 4).fill(255)
+  for (const [, x, y] of path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) {
+    expect(Math.min(+x, +y, size - +x - 1, size - +y - 1)).toBeGreaterThanOrEqual(4)
+    for (let row = 0; row < scale; row++)
+      for (let col = 0; col < scale; col++) {
+        const pos = ((+y * scale + row) * side + +x * scale + col) * 4
+        pixels.fill(0, pos, pos + 3)
+      }
+  }
+  expect(jsQR(pixels, side, side)?.data).toBe(uri)
+})
+
+test('recovery sheets escape both the instance label and each code', () => {
+  const html = recoverySheet('host<script>', ['a&b', '</code><img src=x>'])
+  expect(html).not.toContain('<script>')
+  expect(html).not.toContain('<img')
+  expect(html).toContain('host&lt;script&gt;')
+  expect(html).toContain('a&amp;b')
 })

@@ -43,6 +43,7 @@ export interface RoleEntry {
   movable: boolean
   // Whether anyone may mention it, where the place has that switch, and why it can't change.
   mentionable: boolean | null
+  requiresTotp?: boolean
   disappearSeconds: number
   mentionBlock: string | null
   // How many members hold it, where the place counts them.
@@ -87,6 +88,7 @@ export interface Roles {
   restyle: (key: string, patch: { icon?: string | null; hoist?: boolean; tint?: boolean }) => void
   setTimer: SaveTimer
   setMentionable: (key: string, on: boolean) => void
+  setRequiresTotp?: (key: string, on: boolean) => void
   remove: (key: string) => void
   create: (name: string, color: string) => Promise<unknown>
   // Moves a movable role to `index` among the movable ones.
@@ -224,6 +226,7 @@ export const hostedRoles = (
             movable: movableIds.includes(r.id),
             disappearSeconds: r.disappear_seconds ?? 0,
             mentionable: !!r.mentionable,
+            requiresTotp: r.requires_totp,
             mentionBlock:
               locked ??
               (!r.mentionable && limit !== undefined && !hasPerm(limit, Perm.MentionEveryone)
@@ -301,6 +304,7 @@ export const hostedRoles = (
       }),
     setTimer: setRoleTimer(get, hostedTimer(account, server, 'role', done)),
     setMentionable: (key, on) => update(key, { mentionable: on }),
+    setRequiresTotp: (key, on) => update(key, { requires_totp: on }),
     remove: key => {
       const r = role(key)
       if (r) deleteHostedRole(account, server, r, done)

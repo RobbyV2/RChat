@@ -417,6 +417,29 @@ const peerRequest = ({ target, identity }: ActionCtx) => {
 
 const onRequest = { scope: 'member', targets: ['member', 'p2p_contact'] } as const
 
+const maskedFor = (ctx: ActionCtx, bit: bigint) => {
+  const seat = seatOf(ctx)
+  if (!seat || seat.self || seat.left || seat.siteAdmin) return false
+  const detail = ctx.s.servers[seat.server]
+  const masked = detail?.moderation_masked ?? 0n
+  return (
+    (masked & bit) !== 0n &&
+    canModerate(
+      seat.perms | masked,
+      false,
+      memberPerms(seat.row, detail?.roles ?? []),
+      orderWith(ctx.s, seat.server, seat.user.username)
+    )
+  )
+}
+const unavailableUntilSetup = (bit: bigint) => ({
+  disabled: (ctx: ActionCtx) => maskedFor(ctx, bit),
+  subtitle: (ctx: ActionCtx) =>
+    maskedFor(ctx, bit)
+      ? 'Your moderator tools here are off until you set up two-factor.'
+      : undefined,
+})
+
 const onModerated = { scope: 'member', targets: ['member', 'message', 'p2p_member'] } as const
 
 export const memberActions: Action[] = [
@@ -474,12 +497,25 @@ export const memberActions: Action[] = [
     run: ctx => memberAt(ctx)?.profile?.(),
   },
   {
+    id: 'member_moderator_setup',
+    title: 'Set up two-factor',
+    scope: 'member',
+    targets: ['member', 'message'],
+    order: 399,
+    available: ctx => maskedFor(ctx, Perm.Kick | Perm.BanMembers | Perm.TimeoutMembers),
+    run: ctx =>
+      ctx.acct.store
+        .getState()
+        .openDialog({ kind: 'settings', section: 'security', focus: 'totp_on' }),
+  },
+  {
     id: 'member_kick',
     title: 'Kick',
     danger: true,
     ...onModerated,
     order: 400,
-    available: ctx => !!memberAt(ctx)?.kick,
+    ...unavailableUntilSetup(Perm.Kick),
+    available: ctx => !!memberAt(ctx)?.kick || maskedFor(ctx, Perm.Kick),
     run: ctx => {
       const at = memberAt(ctx)
       if (at?.kick) askKick(at.place, at.who)
@@ -541,7 +577,8 @@ export const memberActions: Action[] = [
     danger: true,
     ...onModerated,
     order: 410,
-    available: ctx => !!memberAt(ctx)?.ban,
+    ...unavailableUntilSetup(Perm.BanMembers),
+    available: ctx => !!memberAt(ctx)?.ban || maskedFor(ctx, Perm.BanMembers),
     run: ctx => {
       const at = memberAt(ctx)
       if (at?.ban) openBan(at.place, at.who)
@@ -555,7 +592,8 @@ export const memberActions: Action[] = [
     dangerFor: ctx => !memberAt(ctx)?.timeout?.on,
     ...onModerated,
     order: 420,
-    available: ctx => !!memberAt(ctx)?.timeout,
+    ...unavailableUntilSetup(Perm.TimeoutMembers),
+    available: ctx => !!memberAt(ctx)?.timeout || maskedFor(ctx, Perm.TimeoutMembers),
     menuRun: timeOut,
     run: timeOut,
   },

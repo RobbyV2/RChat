@@ -1,6 +1,6 @@
 import type { AccountSession } from '../client/session'
 import type { P2pApp } from '../p2p/app/runtime'
-import { serverAdminPerms } from '../selectors'
+import { canRemoveRequirement, serverAdminPerms } from '../selectors'
 import {
   ROOM_SECTIONS,
   ROOM_SECTION_TEXT,
@@ -36,14 +36,24 @@ const hosted = (account: AccountSession, server: string): PlaceSettings => {
         return [
           s.servers[server] !== undefined && s.me !== null,
           serverAdminPerms(s, server),
+          s.servers[server]?.mod_totp !== undefined,
+          canRemoveRequirement(s, server),
           s.settings.server_profiles !== false,
           s.settings.server_onboarding !== false,
           s.settings.automations !== false,
         ] as const
       },
-      ([here, perms, profiles, onboarding, automations]) => {
-        if (!here || perms === 0n) return null
-        const viewer = { perms, builtin: server === 'rchat', profiles, onboarding, automations }
+      ([here, perms, supportsTwoFactor, recover, profiles, onboarding, automations]) => {
+        if (!here || (perms === 0n && !recover)) return null
+        const viewer = {
+          perms,
+          supportsTwoFactor,
+          canRemoveRequirement: recover,
+          builtin: server === 'rchat',
+          profiles,
+          onboarding,
+          automations,
+        }
         return serverSettingsSections(viewer).map((id): SettingsSection => ({
           id,
           label: SERVER_SECTION_LABELS[id],

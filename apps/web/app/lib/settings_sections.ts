@@ -12,7 +12,7 @@ const SLOT_WORDS = SLOTS.map(s => s.label.toLowerCase())
 
 export type SettingsSection =
   | 'profile'
-  | 'sessions'
+  | 'security'
   | 'general'
   | 'display'
   | 'notifications'
@@ -24,13 +24,22 @@ export type SettingsSection =
   | 'information'
 
 // What a caller may ask for: a section, or `settings`, which stands for General.
-export type SettingsAsk = SettingsSection | 'settings'
+export type SettingsAsk = SettingsSection | 'settings' | 'sessions'
 
-export type SettingsFocus = 'bio' | 'display_name' | 'p2p_limits' | 'shortcuts'
+export type SettingsFocus =
+  | 'bio'
+  | 'display_name'
+  | 'p2p_limits'
+  | 'shortcuts'
+  | 'totp_on'
+  | 'totp_off'
+  | 'recovery_codes'
+  | 'forget_devices'
+  | 'backup_phrase'
 
 export const SECTION_LABELS: Record<SettingsSection, string> = {
   profile: 'Profile',
-  sessions: 'Sessions',
+  security: 'Security',
   general: 'General',
   display: 'Display',
   notifications: 'Notifications',
@@ -45,7 +54,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
 // The heading each entry sits under in the nav.
 export const SECTION_GROUPS: Record<SettingsSection, string> = {
   profile: 'Your account',
-  sessions: 'Your account',
+  security: 'Your account',
   privacy: 'Your account',
   general: 'App settings',
   display: 'App settings',
@@ -68,7 +77,7 @@ export const settingsSections = ({
   desktop?: boolean
 }): SettingsSection[] => [
   'profile',
-  ...(signedIn ? (['sessions', 'privacy'] as const) : []),
+  ...(signedIn ? (['security', 'privacy'] as const) : []),
   'general',
   'display',
   'notifications',
@@ -105,7 +114,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       id: 'user_sign_in',
       label: 'Sign-in',
       line: 'Password, sign-in methods and logging out.',
-      keywords: ['password', 'log out', 'sign out', 'backup phrase', 'sign-in methods'],
+      keywords: ['password', 'log out', 'sign out', 'sign-in methods'],
       guest: {
         label: 'Exit guest mode',
         line: 'Leave guest mode on this device.',
@@ -125,7 +134,19 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['about', 'version', 'instance id'],
     },
   ],
-  sessions: [
+  security: [
+    {
+      id: 'user_two_factor',
+      label: 'Two-factor authentication',
+      line: 'Authenticator app and recovery codes.',
+      keywords: ['2fa', 'totp', 'setup key', 'QR code', 'two-step'],
+    },
+    {
+      id: 'user_devices',
+      label: 'Devices that skip the code',
+      keywords: ['remembered devices', 'forget', 'trusted'],
+    },
+    { id: 'user_phrase', label: 'Backup phrase', keywords: ['recovery', 'words'] },
     {
       id: 'user_sessions',
       label: 'Signed-in devices',
@@ -534,10 +555,25 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
 // The rows of a section that show for this account on this device, for search and the nav.
 export const settingsRows = (
   section: SettingsSection,
-  { signedIn, desktop }: { signedIn: boolean; desktop: boolean }
+  {
+    signedIn,
+    desktop,
+    security,
+  }: {
+    signedIn: boolean
+    desktop: boolean
+    security?: { on: boolean; enrol: boolean; phrase: boolean }
+  }
 ): SearchRow[] =>
   (section === 'desktop' && !desktop ? [] : ROWS[section])
     .filter(r => signedIn || !r.account)
+    .filter(r => {
+      if (!security) return true
+      if (r.id === 'user_two_factor') return security.enrol || security.on
+      if (r.id === 'user_devices') return security.on
+      if (r.id === 'user_phrase') return security.phrase
+      return true
+    })
     .map(({ account: _account, guest, ...row }) => ({
       section,
       ...row,
@@ -549,6 +585,11 @@ const FOCUS_SECTION: Record<SettingsFocus, SettingsSection> = {
   display_name: 'profile',
   p2p_limits: 'p2p',
   shortcuts: 'general',
+  totp_on: 'security',
+  totp_off: 'security',
+  recovery_codes: 'security',
+  forget_devices: 'security',
+  backup_phrase: 'security',
 }
 
 export const sectionFor = (
@@ -556,6 +597,12 @@ export const sectionFor = (
   focus: SettingsFocus | null | undefined,
   shown: readonly SettingsSection[]
 ): SettingsSection => {
-  const want = focus ? FOCUS_SECTION[focus] : ask === 'settings' ? 'general' : ask
+  const want = focus
+    ? FOCUS_SECTION[focus]
+    : ask === 'settings'
+      ? 'general'
+      : ask === 'sessions'
+        ? 'security'
+        : ask
   return want && shown.includes(want) ? want : (shown[0] ?? 'profile')
 }

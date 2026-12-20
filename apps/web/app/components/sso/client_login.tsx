@@ -1,4 +1,6 @@
 'use client'
+import { SecondFactorStep, providerChallenge, type PendingSignIn } from '../second_factor_step'
+import type { SecondFactorReq } from '../../lib/api/gen'
 import { Button } from '../controls'
 import { Stack } from '../layout'
 import { useEffect, useRef, useState } from 'react'
@@ -30,6 +32,7 @@ export function ClientLogin({
     [reason, setReason] = useState<'invalid' | 'taken' | null>(null),
     [name, setName] = useState('')
   const [restart, setRestart] = useState('')
+  const [challenge, setChallenge] = useState<PendingSignIn | null>(null)
   const flow = useRef<{ controller: AbortController; mark: object } | null>(null)
   const temporary = useRef<AccountSession | null>(null)
   function releaseTemporary() {
@@ -46,7 +49,7 @@ export function ClientLogin({
     },
     [account, username]
   )
-  async function submit(provider?: string) {
+  async function submit(provider?: string, factor?: SecondFactorReq, active = () => true) {
     if (busy) return
     if (provider) {
       flow.current?.controller.abort()
@@ -60,6 +63,7 @@ export function ClientLogin({
       mark,
     } = flow.current
     const valid = () =>
+      active() &&
       !signal.aborted &&
       account.lifetime.sessionMark() === mark &&
       allowsAccountOrigin(account.conn.origin) &&
@@ -86,7 +90,9 @@ export function ClientLogin({
       const result = await target.store
         .getState()
         .ssoExchange(
-          { ...proof.current, ...(!provider ? { username: username ?? name.trim() } : {}) },
+          factor
+            ? { factor }
+            : { ...proof.current, ...(!provider ? { username: username ?? name.trim() } : {}) },
           valid
         )
       if (!valid()) return
@@ -118,6 +124,13 @@ export function ClientLogin({
       if (signedIn) onSuccess(signedIn)
     } catch (e) {
       if (!valid()) return
+      if (factor) throw e
+      const step = providerChallenge(temporary.current ?? account, e, username)
+      if (step) {
+        setReason(null)
+        setChallenge(step)
+        return
+      }
       const message = e instanceof Error ? e.message : errorText('failed')
       const retry = !!reason && statusOf(e) === 400 && !/expired/i.test(message)
       if (!retry) {
@@ -130,6 +143,20 @@ export function ClientLogin({
       if (!signal.aborted) setBusy(false)
     }
   }
+  if (challenge && challenge.target === (temporary.current ?? account))
+    return (
+      <SecondFactorStep
+        pending={challenge}
+        finish={(body, current) => submit(undefined, body, current)}
+        back={message => {
+          flow.current?.controller.abort()
+          setChallenge(null)
+          setError(message ?? '')
+          proof.current = null
+          releaseTemporary()
+        }}
+      />
+    )
   if (reason)
     return (
       <Stack

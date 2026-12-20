@@ -4,6 +4,12 @@ import { Stack, Surface } from '../components/layout'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { acceptRecentConfirmation, confirmationLoginGuard } from '../lib/provider_confirmation'
+import {
+  SecondFactorStep,
+  providerChallenge,
+  type PendingSignIn,
+} from '../components/second_factor_step'
+import type { SecondFactorReq } from '../lib/api/gen'
 import { ClientConsent } from '../components/sso/client_consent'
 import { authBrowser } from '../lib/platform'
 import {
@@ -49,6 +55,7 @@ export default function SsoPage() {
 function LocalReturn() {
   const router = useRouter(),
     [error, setError] = useState(''),
+    [challenge, setChallenge] = useState<PendingSignIn | null>(null),
     [picker, setPicker] = useState<Extract<ExchangeResponse, { kind: 'pick_username' }> | null>(
       null
     ),
@@ -68,14 +75,16 @@ function LocalReturn() {
       account.store.dispose()
   }
   const mounted = useRef(false)
-  async function exchange(username?: string) {
+  const challengeVersion = useRef<ReturnType<typeof client.shownVersion> | null>(null)
+  async function exchange(username?: string, factor?: SecondFactorReq, active = () => true) {
     const p = pending.current
     if (!p) return
     const { intent: i, account, code } = p
     const { origin, provider, username: savedName, back, confirm, at } = i
     const retryTarget = { origin, provider, username: savedName, back, confirm, at }
-    const shownVersion = client.shownVersion()
+    const shownVersion = factor ? challengeVersion.current : client.shownVersion()
     const valid = () =>
+      active() &&
       (!i.confirm || client.shownVersion() === shownVersion) &&
       mounted.current &&
       readIntent()?.verifier === i.verifier &&
@@ -85,9 +94,7 @@ function LocalReturn() {
     try {
       const result = await account.store.getState().ssoExchange(
         {
-          code,
-          verifier: i.verifier,
-          username,
+          ...(factor ? { factor } : { code, verifier: i.verifier, username }),
           ...(i.confirm && i.username ? { confirm_as: i.username } : {}),
         },
         valid
@@ -130,6 +137,14 @@ function LocalReturn() {
       }
     } catch (e) {
       if (!mounted.current) return
+      if (factor) throw e
+      const step = valid() && providerChallenge(account, e, i.username)
+      if (step) {
+        challengeVersion.current = shownVersion
+        setPicker(null)
+        setChallenge(step)
+        return
+      }
       const message = e instanceof Error ? e.message : errorText('failed')
       const mismatch =
         i.confirm && statusOf(e) === 403 && message === 'Account does not match linked sign-in'
@@ -228,7 +243,21 @@ function LocalReturn() {
   return (
     <Surface tone="plain" radius="none" pad="xl">
       <Stack as="main" gap="lg" place="mx-auto w-full max-w-md">
-        {picker ? (
+        {challenge ? (
+          <SecondFactorStep
+            pending={challenge}
+            finish={(body, current) => exchange(undefined, body, current)}
+            back={message => {
+              const i = pending.current?.intent
+              if (i) clearIntent(i)
+              pending.current = null
+              setChallenge(null)
+              releaseTemporary()
+              if (message) setError(message)
+              else router.replace('/login/')
+            }}
+          />
+        ) : picker ? (
           <Stack as="form" gap="md" onSubmit={submit}>
             <h1>Pick a username</h1>
             <p>

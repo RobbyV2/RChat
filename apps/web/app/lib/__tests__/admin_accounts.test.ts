@@ -90,6 +90,8 @@ const account = (over: Partial<AdminAccount> = {}): AdminAccount => ({
   sign_in: 'text',
   temporary: null,
   phrase: false,
+  phrase_at: null,
+  two_factor_at: null,
   sessions: 0,
   servers: 1,
   ...over,

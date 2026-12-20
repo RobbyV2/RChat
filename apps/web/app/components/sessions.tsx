@@ -89,7 +89,14 @@ function SessionRow({
         {session.current && <span className="text-xs text-primary">This device</span>}
       </Row>
       <Stack gap="2xs" look="text-xs text-on-surface-variant">
-        <p>{signInMethod(session)}</p>
+        <p>
+          {signInMethod(session)}
+          {session.two_factor_by ? (
+            <> · Two-factor by {session.two_factor_by}</>
+          ) : (
+            session.two_factor && ' · Two-factor verified'
+          )}
+        </p>
         <p>
           Signed in <SessionTime seconds={session.created_at} />
           {address(session.first_address, session.first_location)}

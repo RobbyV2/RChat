@@ -5,7 +5,8 @@ import { ask, sendTo } from '../asks'
 // channel, the DM and the server.
 
 import { hostedSwitches, hostedViewSwitches } from '../place/features'
-import { messageServer } from '../selectors'
+import { serverBanner } from '../identity/protections'
+import { canRemoveRequirement, messageServer } from '../selectors'
 import { openTimeout } from '../place/moderation'
 import { HostedServer, P2pDm, P2pRoom } from '../place/place'
 import { composer, type CreatePollTarget } from '../place/composer'
@@ -30,6 +31,7 @@ import {
   Pin,
   Search,
   Settings,
+  ShieldCheck,
   SquareCheck,
   Timer,
   TimerOff,
@@ -78,7 +80,15 @@ import { editsRoomProfile } from '../server_profile_editor'
 import type { Action, ActionCtx, ArgChoice, ArgStep, Scope, Target } from './types'
 import { labelsOf, markedLabelsOf } from './ctx'
 import { time } from '../platform/time'
-import { unnamed, labelWith, personCalled, type Label, type Said, notAName } from '../names'
+import {
+  unnamed,
+  labelWith,
+  serverName,
+  personCalled,
+  type Label,
+  type Said,
+  notAName,
+} from '../names'
 
 const ownServerOf = ({ s, server }: ActionCtx) =>
   server !== null &&
@@ -605,6 +615,57 @@ export const placeActions: Action[] = [
     menu: { targets: ['server', 'p2p_server'], noun: () => 'Server' },
   }),
   {
+    id: 'server_moderator_setup',
+    title: 'Set up two-factor',
+    scope: 'server',
+    group: 'settings',
+    icon: ShieldCheck,
+    targets: ['server'],
+    order: 209,
+    wrap: true,
+    subtitle: ctx => {
+      const server = hostedTile(ctx)
+      const detail = server && ctx.s.servers[server]
+      return serverBanner(detail ? labelsOf(ctx)(serverName(detail)) : 'This server')
+    },
+    available: ctx => {
+      const server = hostedTile(ctx)
+      return (
+        signedIn(ctx.s) &&
+        server !== null &&
+        (ctx.s.servers[server]?.moderation_masked ?? 0n) !== 0n
+      )
+    },
+    run: ctx =>
+      ctx.acct.store
+        .getState()
+        .openDialog({ kind: 'settings', section: 'security', focus: 'totp_on' }),
+  },
+  {
+    id: 'server.mod_totp',
+    title: 'Require two-factor for moderators',
+    scope: 'server',
+    group: 'settings',
+    icon: ShieldCheck,
+    targets: ['server'],
+    menu: false,
+    available: ctx => {
+      const server = hostedTile(ctx)
+      return (
+        signedIn(ctx.s) &&
+        server !== null &&
+        ctx.s.servers[server]?.mod_totp !== undefined &&
+        (hasPerm(serverAdminPerms(ctx.s, server), Perm.ManageServer) ||
+          canRemoveRequirement(ctx.s, server))
+      )
+    },
+    run: ctx => {
+      const server = hostedTile(ctx)
+      if (server)
+        ctx.acct.store.getState().openDialog({ kind: 'server_settings', server, section: 'safety' })
+    },
+  },
+  {
     id: 'server_settings',
     title: 'Server settings',
     label: ({ via }) => unnamed(via === 'menu' ? 'Server Settings' : 'Server settings'),
@@ -616,7 +677,11 @@ export const placeActions: Action[] = [
     available: ctx => {
       if (ctx.target.kind === 'p2p_server') return peerTile(ctx)?.v.me === 'join'
       const server = hostedTile(ctx)
-      return signedIn(ctx.s) && server !== null && serverAdminPerms(ctx.s, server) !== 0n
+      return (
+        signedIn(ctx.s) &&
+        server !== null &&
+        (serverAdminPerms(ctx.s, server) !== 0n || canRemoveRequirement(ctx.s, server))
+      )
     },
     run: ctx => {
       const t = ctx.target.kind === 'p2p_server' ? peerTile(ctx) : null

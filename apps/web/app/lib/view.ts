@@ -63,6 +63,7 @@ export const ADMIN_SECTIONS = [
   'features',
   'branding',
   'users',
+  'security',
   'servers',
   'audit',
   'reports',

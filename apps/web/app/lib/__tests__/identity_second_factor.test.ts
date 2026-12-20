@@ -1,3 +1,5 @@
+import { ApiError } from '../api'
+import { signInFailure } from '../identity/sign_in'
 import { describe, expect, test } from 'bun:test'
 import {
   START,
@@ -214,4 +216,39 @@ describe('what the step sends', () => {
     expect(requestBody(switchMode(codeStep, 'phrase'), 'alice', 'x', {})).toBeNull()
     expect(requestBody(START, 'alice', '123456', {})).toBeNull()
   })
+})
+
+test('the HTTP adapter accepts a typed challenge and keeps its verified account on retry', () => {
+  const answer = {
+    ...asked,
+    second_factor: { ...asked.second_factor, username: 'alice', tries_left: 5 },
+  }
+  const started = signInFailure(START, new ApiError(asked.error, 401, answer))
+  expect(started.step).toBe('code')
+  if (started.step !== 'code') throw Error('missing challenge')
+  expect(started.username).toBe('alice')
+  const retried = signInFailure(
+    started,
+    new ApiError('Wrong code', 401, {
+      ...answer,
+      error: 'Wrong code',
+      second_factor: { ...answer.second_factor, username: 'bob', tries_left: 4 },
+    })
+  )
+  if (retried.step !== 'code') throw Error('missing retry')
+  expect(retried.username).toBe('alice')
+  expect(retried.error).toContain('4 tries left')
+  expect(
+    signInFailure(
+      retried,
+      new ApiError('Expired', 400, {
+        error: 'Expired',
+        reason: { kind: 'invalid', field: 'pending' },
+      })
+    ).step
+  ).toBe('password')
+  expect(
+    signInFailure(START, new ApiError('No', 401, { error: 'No', second_factor: { pending: 42 } }))
+      .step
+  ).toBe('password')
 })

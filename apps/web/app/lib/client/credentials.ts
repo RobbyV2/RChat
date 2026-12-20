@@ -19,6 +19,31 @@ export const readToken = (key: string): Secret | null => Secret.from(readLocal(k
 export const writeToken = (key: string, token: Secret | null) =>
   writeLocal(key, token ? token.reveal(TO_STORE) : null)
 
+// This credential survives logout. It belongs to exactly one account on one origin,
+// including the scheme and port, even if that instance stops being the default.
+const deviceKey = (origin: string, username: string) =>
+  'rchat_device:' + JSON.stringify([origin, username.toLowerCase()])
+
+export function rememberedDevice(conn: Pick<InstanceConnection, 'origin'>, username: string) {
+  const key = deviceKey(conn.origin, username)
+  const saved = readToken(key)
+  return {
+    forLogin: () => saved,
+    save: (value: string) => writeToken(key, Secret.of(value)),
+    forget: () => {
+      if (saved?.same(readToken(key))) writeToken(key, null)
+    },
+  }
+}
+
+export function forgetRemovedDevices(before: Book, after: Book) {
+  for (const { origin, accounts } of before.instances) {
+    const kept = after.instances.find(i => i.origin === origin)?.accounts
+    for (const { username } of accounts)
+      if (!kept?.some(a => a.username === username)) writeToken(deviceKey(origin, username), null)
+  }
+}
+
 const GRANTS = record(str())
 
 // The saved guest grants by server; an unreadable value holds none.

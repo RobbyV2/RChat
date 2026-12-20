@@ -4,6 +4,7 @@ import { NameInput } from '../name'
 
 import { useId, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
+import { securityControl } from '../../lib/admin/security'
 import { controlOf, saveWarning, shownValue } from '../../lib/admin_config'
 import {
   ADMIN_GROUPS,
@@ -445,6 +446,22 @@ function RowControl({ row }: { row: AdminRow }) {
   }
 }
 
+// A feature and the controls that belong to it share the same source annotations in both sections.
+export function ControlRows({ row, repair = false }: { row: AdminRow; repair?: boolean }) {
+  return (
+    <>
+      {[row, ...rowsUnder(row.key)]
+        .filter(r => !repair || r.key.startsWith('protection_'))
+        .map(r => (
+          <PageRow key={r.key} id={r.key}>
+            <RowControl row={r} />
+            <SourceNote row={r} />
+          </PageRow>
+        ))}
+    </>
+  )
+}
+
 // Every switch and choice of the instance, in groups.
 export function FeaturesSection() {
   return (
@@ -452,21 +469,16 @@ export function FeaturesSection() {
       <ConfigTrouble />
       <PageGroups
         groups={ADMIN_GROUPS.map(group => {
-          const rows = groupRows(group)
+          const rows = groupRows(group).filter(row => !securityControl(row))
           return (
             rows.length > 0 && {
               label: group,
               body: (
                 <>
                   {group === 'P2P' && <P2pAll />}
-                  {rows.flatMap(row =>
-                    [row, ...rowsUnder(row.key)].map(r => (
-                      <PageRow key={r.key} id={r.key}>
-                        <RowControl row={r} />
-                        <SourceNote row={r} />
-                      </PageRow>
-                    ))
-                  )}
+                  {rows.map(row => (
+                    <ControlRows key={row.key} row={row} />
+                  ))}
                 </>
               ),
             }

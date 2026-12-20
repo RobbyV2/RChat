@@ -15,6 +15,7 @@ import {
   type ConfigFilter,
 } from '../../lib/admin_config'
 import { databaseRows } from '../../lib/database_rows'
+import { securityControl } from '../../lib/admin/security'
 import { adminRow } from '../../lib/admin_rows'
 import { useStore } from '../../lib/store'
 import type { AdminConfig, ConfigControl } from '../../lib/types'
@@ -40,7 +41,8 @@ function Control({ control }: { control: ConfigControl }) {
   const options = row?.kind === 'choice' ? row.options : []
   const source = sourceOf(control)
   const names = NAMES.has(control.key)
-  const where = row?.kind === 'link' ? 'servers' : 'features'
+  const where =
+    row?.kind === 'link' ? 'servers' : row && securityControl(row) ? 'security' : 'features'
   return (
     <PageRow id={`config-${control.key}`} className="bg-surface-container">
       <Surface tone="plain" pad="md">
@@ -81,7 +83,11 @@ function Control({ control }: { control: ConfigControl }) {
             )}
             {row && (
               <Button onClick={() => openAdmin(where, null, control.key)}>
-                {where === 'servers' ? 'Show in Servers' : 'Show in Features'}
+                {where === 'servers'
+                  ? 'Show in Servers'
+                  : where === 'security'
+                    ? 'Show in Security'
+                    : 'Show in Features'}
               </Button>
             )}
           </Row>

@@ -48,6 +48,32 @@ export const adminActions: Action[] = [
     run: ({ acct }) => acct.store.getState().openAdmin(),
   },
   {
+    id: 'admin.security',
+    title: 'Open security settings of the site',
+    scope: 'admin',
+    icon: Shield,
+    available: ({ s }) => signedIn(s) && s.me?.is_site_admin === true,
+    run: ({ acct }) => acct.store.getState().openAdmin('security'),
+  },
+  {
+    id: 'admin.reset_two_factor',
+    title: 'Reset two-factor',
+    scope: 'admin',
+    icon: KeyRound,
+    danger: true,
+    targets: ['member'],
+    order: 488,
+    available: ctx => {
+      const account = other(ctx)
+      return !!account && 'two_factor' in account && account.two_factor === 'on'
+    },
+    run: ctx => {
+      const account = other(ctx)
+      if (account)
+        ctx.acct.store.getState().openAdmin('users', account.username, 'reset_two_factor')
+    },
+  },
+  {
     id: 'admin_ban_site_wide',
     title: 'Ban site-wide',
     scope: 'admin',

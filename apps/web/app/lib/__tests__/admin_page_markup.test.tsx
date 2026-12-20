@@ -7,6 +7,7 @@ import AdminRoot from '../../components/admin/admin_page'
 import { AdminHost } from '../../components/admin/admin_host'
 import { AccountRows } from '../../components/admin/users'
 import { ServerRail } from '../../components/server_rail'
+import { securityControl } from '../admin/security'
 import { ADMIN_ROWS } from '../admin_rows'
 import { paletteCtx } from '../actions/ctx'
 import { registerAppActions } from '../actions/index'
@@ -54,6 +55,7 @@ test('the page lists every section and shows the open one', () => {
     'Overview',
     'Features',
     'Users',
+    'Security',
     'Servers',
     'Audit log',
     'Reports',
@@ -72,9 +74,14 @@ test('every section renders', () => {
   for (const section of ADMIN_SECTIONS) expect(page(place(section)).length).toBeGreaterThan(500)
 })
 
-test('the Features section has an anchor for every row, sign-up first', () => {
+test('the Features and Security sections have one anchor for each control', () => {
   const html = page(place('features'))
-  for (const row of ADMIN_ROWS) expect(html).toContain(`id="${rowAnchor(row.key)}"`)
+  const security = page(place('security'))
+  for (const row of ADMIN_ROWS) {
+    const anchor = `id="${rowAnchor(row.key)}"`
+    expect(securityControl(row) ? security : html).toContain(anchor)
+    expect(securityControl(row) ? html : security).not.toContain(anchor)
+  }
   expect(html.indexOf('id="row-registration"')).toBeLessThan(
     html.indexOf('id="row-password_login"')
   )
@@ -159,6 +166,8 @@ test('someone who is not the site admin gets nothing, and the page module is not
 })
 
 test('only the site admin has the palette command that opens the page', () => {
+  const security = () =>
+    paletteCommands(paletteCtx(useStore.getState())).some(r => r.id === 'admin.security')
   const open = actionById('open_site_admin')
   expect(open?.scope).toBe('admin')
   const listed = () =>
@@ -170,6 +179,7 @@ test('only the site admin has the palette command that opens the page', () => {
   ]) {
     useStore.setState(who)
     expect(listed()).toBe(false)
+    expect(security()).toBe(false)
   }
   useStore.setState({
     token: Secret.of('tok'),
@@ -177,4 +187,5 @@ test('only the site admin has the palette command that opens the page', () => {
     guest: false,
   })
   expect(listed()).toBe(true)
+  expect(security()).toBe(true)
 })

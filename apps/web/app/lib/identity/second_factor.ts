@@ -8,6 +8,7 @@ export type Step =
   | { step: 'password'; error: string | null }
   | {
       step: 'code'
+      username?: string
       pending: string
       methods: Method[]
       mode: Method | null
@@ -59,8 +60,10 @@ export const next = (state: Step, status: number, b: Answer): Step => {
     const methods = METHODS.filter(m => listed.includes(m))
     const open = locked ? methods.filter(m => m === 'phrase') : methods
     const mode = here?.mode && open.includes(here.mode) ? here.mode : (open[0] ?? null)
+    const username = here?.username ?? b.second_factor?.username
     return {
       step: 'code',
+      ...(username ? { username } : {}),
       pending: b.second_factor?.pending ?? here?.pending ?? '',
       methods,
       mode,

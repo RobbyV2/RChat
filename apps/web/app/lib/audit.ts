@@ -494,6 +494,25 @@ export function sentence(entry: AuditEntry): Part[] {
       return [...actor, t(' unlocked the server profile of '), ...user]
     case 'role.create':
       return [...actor, t(` created ${roleText(entry)}`)]
+    case 'role.requires_totp':
+      return [
+        ...actor,
+        t(
+          changesOf(entry)[0]?.after
+            ? ' required two-factor for '
+            : ' removed the two-factor requirement for '
+        ),
+        t(roleText(entry)),
+      ]
+    case 'server.mod_totp':
+      return [
+        ...actor,
+        t(
+          changesOf(entry)[0]?.after
+            ? ' required two-factor for moderators'
+            : ' removed the two-factor requirement for moderators'
+        ),
+      ]
     case 'role.update': {
       const list = changesOf(entry)
       const rename = list.length === 1 && list[0].field === 'name' ? list[0] : null

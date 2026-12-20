@@ -1,4 +1,5 @@
 import type { AccountSession } from '../client/session'
+import { hasAuthenticator } from '../identity/protections'
 import { stepRole } from '../hierarchy'
 import { ROLE_DOWN_TEXT } from '../p2p/flows'
 import type { P2pApp } from '../p2p/app/runtime'
@@ -208,6 +209,32 @@ export const roleActions: Action[] = [
     ...onRole,
     order: 140,
     ...step(r => r.ranked),
+  },
+  {
+    id: 'role.requires_totp',
+    title: 'Needs two-factor',
+    scope: 'server',
+    targets: ['role'],
+    order: 150,
+    available: ({ target }) =>
+      target.kind === 'role' &&
+      target.role.requires_totp !== undefined &&
+      target.movable.includes(target.role.id),
+    checked: ({ target }) => target.kind === 'role' && target.role.requires_totp === true,
+    disabled: ({ target, s }) =>
+      target.kind === 'role' && !target.role.requires_totp && !hasAuthenticator(s.me),
+    subtitle: ({ target, s }) =>
+      target.kind === 'role' && !target.role.requires_totp && !hasAuthenticator(s.me)
+        ? 'Turn on two-factor for your own account first.'
+        : undefined,
+    run: ({ target, acct }) => {
+      if (target.kind !== 'role') return
+      const after = acct.lifetime.inSession(() => target.after?.())
+      return acct.store
+        .getState()
+        .updateRole(target.server, target.role.id, { requires_totp: !target.role.requires_totp })
+        .then(after)
+    },
   },
   {
     id: 'role_delete',

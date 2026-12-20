@@ -3,11 +3,12 @@ import { me, memoryStorage as storage } from './fixtures'
 import { endpointsFrom, InstanceConnection } from '../instances'
 import {
   confirmCredential,
+  rememberedDevice,
   forgetCredential,
   accountUpdate,
   storedCredential,
 } from '../client/credentials'
-import { addInstance, parseBook } from '../client/book'
+import { addInstance, parseBook, removeAccount, removeInstance } from '../client/book'
 import { createBookStore } from '../client/book_store'
 import { createInstanceRegistry } from '../client/instance_registry'
 import { Secret } from '../secret'
@@ -239,4 +240,38 @@ test('client-only home requires a credential scoped to the selected remote or a 
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow)
     else Reflect.deleteProperty(globalThis, 'window')
   }
+})
+
+test('remembered devices stay with one account and exact origin, including across sign-out', () => {
+  const first = connection()
+  const other = connection('http://alpha.example')
+  rememberedDevice(first, 'Alice').save('first')
+  const old = rememberedDevice(first, 'alice')
+  expect(plain(old.forLogin())).toBe('first')
+  expect(rememberedDevice(first, 'bob').forLogin()).toBeNull()
+  expect(rememberedDevice(other, 'alice').forLogin()).toBeNull()
+  rememberedDevice(other, 'alice').save('other')
+  rememberedDevice(first, 'alice').save('replacement')
+  old.forget()
+  const token = Secret.of('session')
+  confirmCredential(first, me('alice'), token, false)
+  forgetCredential(first, 'alice', token)
+  expect(plain(rememberedDevice(first, 'alice').forLogin())).toBe('replacement')
+  rememberedDevice(first, 'alice').forget()
+  expect(rememberedDevice(first, 'alice').forLogin()).toBeNull()
+  expect(plain(rememberedDevice(other, 'alice').forLogin())).toBe('other')
+})
+
+test('removing a saved account or an instance clears just its remembered devices', async () => {
+  const conn = connection()
+  const { updateBook } = createBookStore()
+  for (const owner of ['alice', 'bob']) {
+    await updateBook(accountUpdate(conn, me(owner)))
+    rememberedDevice(conn, owner).save('device-' + owner)
+  }
+  await updateBook(b => removeAccount(b, origin, 'alice'))
+  expect(rememberedDevice(conn, 'alice').forLogin()).toBeNull()
+  expect(plain(rememberedDevice(conn, 'bob').forLogin())).toBe('device-bob')
+  await updateBook(b => removeInstance(b, origin))
+  expect(rememberedDevice(conn, 'bob').forLogin()).toBeNull()
 })

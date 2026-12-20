@@ -8,6 +8,7 @@ import {
   Palette,
   ScrollText,
   Server,
+  ShieldCheck,
   SlidersHorizontal,
   ToggleRight,
   TriangleAlert,
@@ -31,6 +32,7 @@ import { FeaturesSection } from './features'
 import { OverviewSection, OverviewSummary } from './overview'
 import { ReportPage, ReportsSection } from './reports'
 import { ServerPage, ServersSection } from './servers'
+import { SecuritySection } from './security'
 import { UserPage, UsersSection } from './users'
 
 const SECTIONS: Record<AdminSection, { label: string; icon: LucideIcon }> = {
@@ -38,6 +40,7 @@ const SECTIONS: Record<AdminSection, { label: string; icon: LucideIcon }> = {
   features: { label: 'Features', icon: ToggleRight },
   branding: { label: 'Branding', icon: Palette },
   users: { label: 'Users', icon: Users },
+  security: { label: 'Security', icon: ShieldCheck },
   servers: { label: 'Servers', icon: Server },
   audit: { label: 'Audit log', icon: ScrollText },
   reports: { label: 'Reports', icon: Flag },
@@ -62,6 +65,7 @@ function Page() {
       features: () => <FeaturesSection />,
       branding: () => <BrandingSection />,
       users: () => (item === null ? <UsersSection /> : <UserPage key={item} username={item} />),
+      security: () => <SecuritySection />,
       servers: () => (item === null ? <ServersSection /> : <ServerPage key={item} name={item} />),
       audit: () => <AuditSection />,
       reports: () => (item === null ? <ReportsSection /> : <ReportPage key={item} id={item} />),
@@ -78,102 +82,104 @@ function Page() {
       id,
       ...SECTIONS[id],
       rows:
-        id === 'features'
-          ? [
-              ...featureSearchRows().filter(r => r.section === 'features'),
-              {
-                section: 'features',
-                group: 'P2P',
-                id: 'p2p_all',
-                label: 'Turn off all P2P',
-                line: 'Peer-to-peer, P2P attachments and P2P backups in one change.',
-              },
-            ]
-          : id === 'branding'
+        id === 'security'
+          ? featureSearchRows().filter(r => r.section === 'security')
+          : id === 'features'
             ? [
-                ...BRAND_ROWS.map(r => ({
-                  section: 'branding',
-                  id: r.key,
-                  label: r.label,
-                  line: r.line,
-                  keywords: r.keywords,
-                  env: r.env,
-                })),
+                ...featureSearchRows().filter(r => r.section === 'features'),
                 {
-                  section: 'branding',
-                  id: 'announcements',
-                  label: 'Announcements',
-                  line: 'Publish or schedule an instance announcement.',
-                  keywords: ['banner', 'schedule'],
+                  section: 'features',
+                  group: 'P2P',
+                  id: 'p2p_all',
+                  label: 'Turn off all P2P',
+                  line: 'Peer-to-peer, P2P attachments and P2P backups in one change.',
                 },
-                ...BRAND_IMAGE_ROWS.map(r => ({ section: 'branding', ...r })),
               ]
-            : id === 'servers'
+            : id === 'branding'
               ? [
-                  ...featureSearchRows().filter(r => r.section === 'servers'),
+                  ...BRAND_ROWS.map(r => ({
+                    section: 'branding',
+                    id: r.key,
+                    label: r.label,
+                    line: r.line,
+                    keywords: r.keywords,
+                    env: r.env,
+                  })),
                   {
-                    section: 'servers',
-                    id: 'create_server',
-                    label: 'Create a server',
-                    line: 'Makes a server for an account, with an owner you pick.',
+                    section: 'branding',
+                    id: 'announcements',
+                    label: 'Announcements',
+                    line: 'Publish or schedule an instance announcement.',
+                    keywords: ['banner', 'schedule'],
                   },
-                  {
-                    section: 'servers',
-                    id: 'builtin_server',
-                    label: 'Built-in server',
-                    line: 'Rename or delete the server every instance starts with.',
-                  },
-                  {
-                    section: 'servers',
-                    id: 'published_p2p',
-                    label: 'Published P2P servers',
-                    line: 'P2P servers that members published here through the bridge.',
-                  },
+                  ...BRAND_IMAGE_ROWS.map(r => ({ section: 'branding', ...r })),
                 ]
-              : id === 'config'
+              : id === 'servers'
                 ? [
-                    ...(config?.controls ?? [])
-                      .filter(c => !adminRow(c.key))
-                      .map(c => ({
-                        section: 'config',
-                        group: 'Settings',
-                        id: `config-${c.key}`,
-                        label: controlLabel(c),
-                        env: c.env,
-                      })),
-                    ...(config?.limits ?? []).map(l => ({
-                      section: 'config',
-                      group: 'Limits',
-                      id: `limit-${l.env}`,
-                      label: l.env,
-                      env: l.env,
-                    })),
+                    ...featureSearchRows().filter(r => r.section === 'servers'),
+                    {
+                      section: 'servers',
+                      id: 'create_server',
+                      label: 'Create a server',
+                      line: 'Makes a server for an account, with an owner you pick.',
+                    },
+                    {
+                      section: 'servers',
+                      id: 'builtin_server',
+                      label: 'Built-in server',
+                      line: 'Rename or delete the server every instance starts with.',
+                    },
+                    {
+                      section: 'servers',
+                      id: 'published_p2p',
+                      label: 'Published P2P servers',
+                      line: 'P2P servers that members published here through the bridge.',
+                    },
                   ]
-                : id === 'encryption'
+                : id === 'config'
                   ? [
-                      {
-                        section: 'encryption',
-                        id: 'keys',
-                        label: 'Encryption keys',
-                        line: 'Where the keys come from, their fingerprints and the backup warning.',
-                      },
-                      {
-                        section: 'encryption',
-                        id: 'compliance',
-                        label: COMPLIANCE_TITLE,
-                        line: COMPLIANCE_LINE,
-                      },
+                      ...(config?.controls ?? [])
+                        .filter(c => !adminRow(c.key))
+                        .map(c => ({
+                          section: 'config',
+                          group: 'Settings',
+                          id: `config-${c.key}`,
+                          label: controlLabel(c),
+                          env: c.env,
+                        })),
+                      ...(config?.limits ?? []).map(l => ({
+                        section: 'config',
+                        group: 'Limits',
+                        id: `limit-${l.env}`,
+                        label: l.env,
+                        env: l.env,
+                      })),
                     ]
-                  : id === 'danger'
+                  : id === 'encryption'
                     ? [
                         {
-                          section: 'danger',
-                          id: 'delete_message',
-                          label: 'Delete a message',
-                          line: 'Removes one message for everyone, by its id.',
+                          section: 'encryption',
+                          id: 'keys',
+                          label: 'Encryption keys',
+                          line: 'Where the keys come from, their fingerprints and the backup warning.',
+                        },
+                        {
+                          section: 'encryption',
+                          id: 'compliance',
+                          label: COMPLIANCE_TITLE,
+                          line: COMPLIANCE_LINE,
                         },
                       ]
-                    : undefined,
+                    : id === 'danger'
+                      ? [
+                          {
+                            section: 'danger',
+                            id: 'delete_message',
+                            label: 'Delete a message',
+                            line: 'Removes one message for everyone, by its id.',
+                          },
+                        ]
+                      : undefined,
       render: body[id],
     }))
   }, [item, config])

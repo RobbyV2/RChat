@@ -6,6 +6,13 @@ import { asAccount } from '../../lib/people'
 import { useAccount } from '../../lib/client/react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ACCOUNT_FILTERS, signInLine } from '../../lib/admin_accounts'
+import {
+  factorLabel,
+  protectionFilter,
+  protectionFilters,
+  stateLabel,
+} from '../../lib/admin/security'
+import type { AdminListedAccount } from '../../lib/api/gen'
 import { orMissing } from '../../lib/api_errors'
 import { useStore } from '../../lib/store'
 import type { AccountFilter, AdminAccount, ServerSummaryLite, UserRef } from '../../lib/types'
@@ -13,9 +20,10 @@ import { openActionMenu } from '../../lib/actions/menu'
 import { longPress } from '../context_menu'
 import { UserAvatar } from '../user_avatar'
 import { PageGroups } from '../settings_page'
-import { Button, ListRow } from '../controls'
+import { Button, ListRow, Pill, Select } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Chips } from '../ui'
+import { AccountProtections } from './security'
 import { useAccountChanges } from './account_state'
 import type { Pages } from '../../lib/load'
 import {
@@ -66,22 +74,33 @@ function UserServers({ username }: { username: string }) {
 }
 
 // How the account signs in, its sessions, its phrase and its servers.
-function AccountFacts({ account }: { account: AdminAccount }) {
+export function AccountFacts({ account }: { account: AdminAccount }) {
+  const since = (label: string, at?: number | null) =>
+    at == null ? label : `${label} since ${new Date(at * 1000).toLocaleDateString()}`
   const facts: [string, string][] = [
     ['Created', new Date(account.created_at * 1000).toLocaleDateString()],
     ['Sign-in', signInLine(account, Math.floor(time().now() / 1000))],
     ['Sessions', account.sessions.toLocaleString()],
-    ['Backup phrase', account.phrase ? 'Set' : 'None'],
+    ['Backup phrase', account.phrase ? since('Set', account.phrase_at) : 'None'],
     ['Servers', account.servers.toLocaleString()],
   ]
+  if (account.two_factor !== undefined)
+    facts.push(['Two-factor', since(factorLabel(account.two_factor), account.two_factor_at)])
+  if (account.devices !== undefined)
+    facts.push(['Remembered devices', account.devices.toLocaleString()])
+  if (account.temporary)
+    facts.push([
+      'Temporary password issued',
+      new Date(account.temporary.issued_at * 1000).toLocaleDateString(),
+    ])
   return (
     <Surface tone="base" radius="lg" pad="lg">
-      <Grid as="dl" cols={{ base: 1, sm: 2 }} gap="sm">
+      <Grid as="dl" cols={{ base: 1, sm: 2 }} gap="md">
         {facts.map(([label, value]) => (
-          <Row key={label} gap="sm" wrap align="baseline">
-            <dt className="shrink-0 text-sm text-on-surface-variant">{label}</dt>
+          <Stack key={label} gap="3xs">
+            <dt className="text-xs text-on-surface-variant">{label}</dt>
             <dd className="min-w-0 text-sm break-words">{value}</dd>
-          </Row>
+          </Stack>
         ))}
       </Grid>
     </Surface>
@@ -196,7 +215,12 @@ export function UserPage({ username }: { username: string }) {
             <AccountBody
               user={account.user}
               mine={mine}
-              facts={<AccountFacts account={account} />}
+              facts={
+                <>
+                  <AccountFacts account={account} />
+                  <AccountProtections account={account} mine={mine} />
+                </>
+              }
             />
           ) : (
             <p className="text-sm text-on-surface-variant">No such account.</p>
@@ -208,7 +232,7 @@ export function UserPage({ username }: { username: string }) {
 }
 
 // A page of accounts, each opening its page, and the way to the next one.
-export function AccountRows({ pages }: { pages: Pages<UserRef> }) {
+export function AccountRows({ pages }: { pages: Pages<AdminListedAccount> }) {
   return (
     <Stack gap="2xs">
       {pages.items.map(u => (
@@ -219,7 +243,7 @@ export function AccountRows({ pages }: { pages: Pages<UserRef> }) {
   )
 }
 
-function AccountRow({ user }: { user: UserRef }) {
+function AccountRow({ user }: { user: AdminListedAccount }) {
   const acct = useAccount()
   const openAdmin = useStore(s => s.openAdmin)
   return (
@@ -237,6 +261,27 @@ function AccountRow({ user }: { user: UserRef }) {
         )
       )}
       leading={<UserAvatar person={asAccount(user, 'administration')} size={28} />}
+      wrap
+      description={
+        user.two_factor !== undefined && (
+          <Stack as="span" gap="2xs">
+            <span>
+              Two-factor {factorLabel(user.two_factor).toLowerCase()} · Backup phrase{' '}
+              {user.phrase ? 'set' : 'off'}
+              {user.temporary && ' · Temporary password'}
+            </span>
+            {!!user.protections?.length && (
+              <Row as="span" gap="xs" wrap>
+                {user.protections.map(step => (
+                  <Pill key={step.key} tone={step.state === 'overdue' ? 'danger' : 'outline'}>
+                    {step.label} · {stateLabel(step.state)}
+                  </Pill>
+                ))}
+              </Row>
+            )}
+          </Stack>
+        )
+      }
       label={
         <>
           <Name of={personCalled(user.display_name, user.username)} />{' '}
@@ -262,23 +307,37 @@ const NO_ACCOUNTS: Record<AccountFilter, string> = {
 
 // The accounts of the instance under one filter, a page at a time. A change to an account asks
 // again and keeps the rows on screen meanwhile.
-function Accounts({ q, filter }: { q: string; filter: AccountFilter }) {
+function Accounts({
+  q,
+  filter,
+  protection,
+}: {
+  q: string
+  filter: AccountFilter
+  protection: string
+}) {
   const rev = useAccountChanges(s => s.rev)
   const [load, source] = useAccountPages(
-    cursor => ask.adminUsers(cursor, q, filter),
-    (u: UserRef) => u.username,
-    [q, filter],
+    cursor => ask.adminUsers(cursor, q, filter, protection),
+    (u: AdminListedAccount) => u.username,
+    [q, filter, protection],
     { delayMs: 300 }
   )
   useRefreshWhen(source, rev)
   return (
-    <Loaded load={load} what="the accounts" empty={NO_ACCOUNTS[filter]}>
+    <Loaded
+      load={load}
+      what="the accounts"
+      empty={protection ? 'No account matches these filters.' : NO_ACCOUNTS[filter]}
+    >
       {pages => <AccountRows pages={pages} />}
     </Loaded>
   )
 }
 
 export function UsersSection() {
+  const openAdmin = useStore(s => s.openAdmin)
+  const protection = useStore(s => protectionFilter(s.adminPage?.row))
   const overview = useStore(s => s.adminOverview)
   const loadAdminOverview = useStore(s => s.loadAdminOverview)
   const openDialog = useStore(s => s.openDialog)
@@ -314,7 +373,19 @@ export function UsersSection() {
         />
       </Row>
       <Chips label="Show accounts" value={filter} options={ACCOUNT_FILTERS} onChange={setFilter} />
-      <Accounts q={q} filter={filter} />
+      <Select
+        label="Required protection"
+        value={protection}
+        onChange={event => openAdmin('users', null, event.target.value || null)}
+      >
+        <option value="">All protection states</option>
+        {protectionFilters.map(option => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+      <Accounts q={q} filter={filter} protection={protection} />
     </Stack>
   )
 }

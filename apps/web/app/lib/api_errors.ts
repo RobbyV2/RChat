@@ -116,6 +116,10 @@ export const refusedAgain = (message: string, status: number, data: unknown): Er
   new ApiError(message, status, data)
 
 // The status the server answered with; null for a request that got no answer.
+// Only the sign-in form needs the short-lived challenge. Keep it out of general error views.
+export const secondFactorOf = (error: unknown) =>
+  error instanceof ApiError ? (error.refusal?.second_factor ?? null) : null
+
 export const statusOf = (error: unknown): number | null => refusalOf(error).status
 
 // Whether the answer was that the thing is not there (or not the caller's to see).

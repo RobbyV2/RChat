@@ -600,3 +600,61 @@ for (const sibling of [false, true])
       }
     }
   )
+
+test('a second provider proof still pins the account named in the challenge', async () => {
+  const acct = testAccount('alice', 'https://unpinned-provider.test')
+  acct.credentialTarget = undefined
+  acct.store.setState({ me: null })
+  const revoked: string[] = []
+  acct.api.logout = async token => {
+    if (token) revoked.push(plain(token)!)
+    return { ok: true, end_session_url: null }
+  }
+  acct.api.ssoExchange = async () => ({
+    kind: 'session',
+    user: me('jules'),
+    token: 'other-session',
+    end_session: false,
+    confirmation: null,
+    trust: null,
+  })
+  await assert.rejects(
+    acct.store
+      .getState()
+      .ssoExchange(
+        { factor: { username: 'alice', pending: 'rcs_step', code: '123456' } },
+        () => true
+      ),
+    /saved username/
+  )
+  expect(revoked).toEqual(['other-session'])
+  expect(acct.store.getState().token).toBeNull()
+})
+
+test('provider challenges name a local account only after a verified exchange', async () => {
+  const { ApiError } = await import('../api')
+  const { providerChallenge } = await import('../../components/second_factor_step')
+  const acct = testAccount('alice', 'https://provider-challenge.test')
+  const challenge = (username?: string) => {
+    const error = 'Enter the code from your authenticator app'
+    return new ApiError(error, 401, {
+      error,
+      reason: { kind: 'invalid', field: 'code' },
+      second_factor: {
+        username,
+        pending: 'rcs_login',
+        methods: ['totp', 'recovery_code'],
+        expires_at: 456,
+        tries_left: 5,
+      },
+    })
+  }
+  const step = providerChallenge(acct, challenge('alice'), 'alice')
+  expect(step?.username).toBe('alice')
+  expect(step?.mark).toBe(acct.lifetime.sessionMark())
+  expect(step?.step.mode).toBe('totp')
+  expect(step?.step.methods).toEqual(['totp', 'recovery_code'])
+  expect(step?.shared).toBe(true)
+  expect(providerChallenge(acct, challenge('bob'), 'alice')).toBeNull()
+  expect(providerChallenge(acct, challenge(), 'alice')).toBeNull()
+})
