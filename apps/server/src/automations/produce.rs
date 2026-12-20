@@ -71,6 +71,14 @@ impl Event {
         self
     }
 
+    /// Builds the event emitted when a named counter reaches a threshold.
+    pub fn counter_reached(mut self, name: impl Into<String>, before: i64, value: i64) -> Event {
+        self.ev.counter = Some(name.into());
+        self.ev.counter_before = Some(before);
+        self.ev.counter_value = Some(value);
+        self
+    }
+
     /// The event's key: its kind and its own key.
     pub fn key(&self) -> String {
         format!("{}:{}", self.kind, self.key)

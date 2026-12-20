@@ -38,6 +38,7 @@
       "trigger": {
         "type": "counter_reached",
         "counter": "xp",
+        "levels": true,
         "value": 100
       },
       "actions": [

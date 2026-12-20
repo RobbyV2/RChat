@@ -242,7 +242,7 @@ export async function emitOne(
   const keep = await durableEvents(cx, ready, [res.rec])
   const durable = ready.filter(r => keep.has(r))
   noteStored(cx, room, durable)
-  void runNotices(cx, room, durable).catch(() => {})
+  void runNotices(cx, room, durable, true).catch(() => {})
   if (keep.has(res.rec)) void restoreOn(cx, room, [res.rec]).catch(() => {})
   if (t === 'msg' && typeof sound.c?.ch === 'string') cx.deps.onOwnMessage?.(room, sound.c.ch)
   return id

@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS application_seats(app_id TEXT PRIMARY KEY REFERENCES 
 CREATE INDEX IF NOT EXISTS idx_application_seats_server ON application_seats(server);
 CREATE TABLE IF NOT EXISTS application_endorsements(app_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, requested_by {INT} NOT NULL, requested_at {INT} NOT NULL, by_uid {INT}, seen_identity {INT}, seen_redirects {INT}, accepted_at {INT}, PRIMARY KEY(app_id,server));
 CREATE INDEX IF NOT EXISTS idx_application_endorsements_server ON application_endorsements(server);
-CREATE TABLE IF NOT EXISTS members(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, is_admin {INT} NOT NULL DEFAULT 0, perms {INT} NOT NULL DEFAULT 0, joined_at {INT} NOT NULL, joined_via {INT}, invited_by TEXT, gate {INT} NOT NULL DEFAULT 0, PRIMARY KEY(server, username));
+CREATE TABLE IF NOT EXISTS members(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, is_admin {INT} NOT NULL DEFAULT 0, perms {INT} NOT NULL DEFAULT 0, joined_at {INT} NOT NULL, joined_via {INT}, invited_by TEXT, gate {INT} NOT NULL DEFAULT 0, leaderboard_hidden {INT} NOT NULL DEFAULT 0, PRIMARY KEY(server, username));
 CREATE TABLE IF NOT EXISTS roles(id {ID}, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, name TEXT NOT NULL, color TEXT NOT NULL, perms {INT} NOT NULL DEFAULT 0, mentionable {INT} NOT NULL DEFAULT 0, position {INT} NOT NULL DEFAULT 0, display_position {INT}, hoist {INT} NOT NULL DEFAULT 0, icon TEXT, color_names {INT} NOT NULL DEFAULT 1, disappear_seconds {INT} NOT NULL DEFAULT 0, requires_totp {INT} NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS user_roles(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, role_id {INT} NOT NULL REFERENCES roles(id) ON DELETE CASCADE, PRIMARY KEY(server, username, role_id));
 CREATE TABLE IF NOT EXISTS channel_perms(channel_id {INT} NOT NULL REFERENCES channels(id) ON DELETE CASCADE, subject TEXT NOT NULL, can_view {INT} NOT NULL DEFAULT 1, can_send {INT} NOT NULL DEFAULT 1, can_read_history {INT} NOT NULL DEFAULT 1, restrict_set {INT} NOT NULL DEFAULT 0, allow {INT} NOT NULL DEFAULT 0, deny {INT} NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'override' CHECK(mode IN ('override','merge')), PRIMARY KEY(channel_id, subject));
@@ -223,11 +223,12 @@ CREATE TABLE IF NOT EXISTS automation_cards(id {ID}, automation_id {INT} NOT NUL
 CREATE INDEX IF NOT EXISTS idx_automation_cards_server ON automation_cards(server);
 CREATE INDEX IF NOT EXISTS idx_automation_cards_updated ON automation_cards(updated_at);
 CREATE INDEX IF NOT EXISTS idx_automation_cards_message ON automation_cards(message_id);
-CREATE TABLE IF NOT EXISTS automation_counters(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, name TEXT NOT NULL, target TEXT NOT NULL, value {INT} NOT NULL DEFAULT 0, window_hits TEXT NOT NULL DEFAULT '[]', recent_jobs TEXT NOT NULL DEFAULT '[]', updated_at {INT} NOT NULL, PRIMARY KEY(server, name, target));
-CREATE INDEX IF NOT EXISTS idx_automation_counters_server ON automation_counters(server, name);
 CREATE INDEX IF NOT EXISTS idx_automation_cards_report ON automation_cards(report_id);
 CREATE INDEX IF NOT EXISTS idx_automation_posts_server ON automation_posts(server);
 CREATE INDEX IF NOT EXISTS idx_automation_posts_answers ON automation_posts(answers) WHERE answers IS NOT NULL;
+CREATE TABLE IF NOT EXISTS automation_counters(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, name TEXT NOT NULL, target TEXT NOT NULL, value {INT} NOT NULL DEFAULT 0, window_hits TEXT NOT NULL DEFAULT '[]', recent_jobs TEXT NOT NULL DEFAULT '[]', updated_at {INT} NOT NULL, PRIMARY KEY(server, name, target));
+CREATE INDEX IF NOT EXISTS idx_automation_counters_server ON automation_counters(server, name);
+CREATE INDEX IF NOT EXISTS idx_automation_counters_board ON automation_counters(server, name, value DESC, target);
 CREATE TABLE IF NOT EXISTS notices(id {ID}, username TEXT NOT NULL, server TEXT REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, channel_id {INT}, kind TEXT NOT NULL, text TEXT NOT NULL, jump TEXT, created_at {INT} NOT NULL, seen {INT} NOT NULL DEFAULT 0, spans TEXT, command_key TEXT);
 CREATE INDEX IF NOT EXISTS idx_notices_user ON notices(username, seen, id);
 CREATE INDEX IF NOT EXISTS idx_notices_created ON notices(created_at);

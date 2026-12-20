@@ -252,6 +252,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("media", "height {INT}"),
     ("scheduled_messages", "embeds TEXT"),
     ("members", "gate {INT} NOT NULL DEFAULT 0"),
+    ("members", "leaderboard_hidden {INT} NOT NULL DEFAULT 0"),
     ("servers", "raid_until {INT}"),
     ("messages", "e2ee {INT} NOT NULL DEFAULT 0"),
     ("media", "e2ee {INT} NOT NULL DEFAULT 0"),
@@ -519,7 +520,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 145: per-server automation counters and their bounded rate windows.
 /// 146: application report identifiers.
 /// 147: server seats and application endorsements.
-pub const SCHEMA_VERSION: i64 = 147;
+/// 148: per-member leaderboard visibility.
+pub const SCHEMA_VERSION: i64 = 148;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

@@ -23,7 +23,7 @@ pub struct Preset {
 }
 
 /// The preset files, in gallery order.
-pub static FILES: [(&str, &str); 23] = [
+pub static FILES: [(&str, &str); 26] = [
     ("honeypot", include_str!("../presets/honeypot.json")),
     ("welcome", include_str!("../presets/welcome.json")),
     ("leave", include_str!("../presets/leave.json")),
@@ -61,16 +61,16 @@ pub static FILES: [(&str, &str); 23] = [
     ("role_panel", include_str!("../presets/role_panel.json")),
     ("tickets", include_str!("../presets/tickets.json")),
     ("starboard", include_str!("../presets/starboard.json")),
-    ("sticky", include_str!("../presets/sticky.json")),
-];
-
-/// The presets of features neither a hosted nor a P2P server runs (staff safety, counters,
-/// voice rooms and giveaways). The gallery leaves them out, and a save refuses them.
-pub static HELD: [(&str, &str); 6] = [
-    ("staff_safety", include_str!("../presets/staff_safety.json")),
     ("levels", include_str!("../presets/levels.json")),
     ("strikes", include_str!("../presets/strikes.json")),
     ("thanks", include_str!("../presets/thanks.json")),
+    ("sticky", include_str!("../presets/sticky.json")),
+];
+
+/// The presets of features neither a hosted nor a P2P server runs (staff safety,
+/// voice rooms and giveaways). The gallery leaves them out, and a save refuses them.
+pub static HELD: [(&str, &str); 3] = [
+    ("staff_safety", include_str!("../presets/staff_safety.json")),
     ("rooms", include_str!("../presets/rooms.json")),
     ("giveaway", include_str!("../presets/giveaway.json")),
 ];
@@ -139,6 +139,9 @@ mod tests {
                 "role_panel",
                 "tickets",
                 "starboard",
+                "levels",
+                "strikes",
+                "thanks",
                 "sticky",
             ]
         );
@@ -217,7 +220,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 29);
+        assert_eq!(checked, 34);
     }
 
     #[test]

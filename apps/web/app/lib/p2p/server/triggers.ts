@@ -78,6 +78,7 @@ import { keepRun } from './run_log'
 import { aimedAt, type Aimed, pressOf } from './press_runs'
 import { argsHold, cmdOf, commandEvent, commandsOf, type RoomCommand } from './command_runs'
 import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
+import { countersFor, deriveCounters, hasCounters } from './counter_runs'
 
 // The events of a P2P server as its automations read them, from the records this device admits,
 // and the device's part in running them: each event is observed once by the device's detector
@@ -88,6 +89,7 @@ import { carry, type Carried, managesHere, take, type Taken, type Turn } from '.
 export interface Keyed {
   key: string
   event: AutoEvent
+  counters?: import('../../automation').CounterValues
 }
 
 // What mapping reads besides the records: the room's state, the Member role of its onboarding,
@@ -485,6 +487,7 @@ export const turnOf = (
     ...(facts.message ? { message: facts.message } : {}),
   })
   const change = (s: Summary): ChangeRun => ({
+    memberRole: facts.memberRole,
     tz,
     s,
     author: doc.author,
@@ -585,9 +588,11 @@ export const turnOf = (
                 ? await carryCleanup(cx, room, clean(cx.sumOf(room)), cleaned)
                 : kept
                   ? await carryKit(cx, room, kit(cx.sumOf(room)), kept)
-                  : carry(a.kind) === 'unknown'
-                    ? 'unknown'
-                    : 'not_built'
+                  : carry(a.kind) === 'local'
+                    ? 'done'
+                    : carry(a.kind) === 'unknown'
+                      ? 'unknown'
+                      : 'not_built'
         carried.push({ ...a, carried: how })
       }
       const ran = { automation: doc.doc.id, event: e.key, verdict, carried }
@@ -711,7 +716,7 @@ async function fire(
   }
   for (const doc of docs.autos) {
     const body = doc.doc.body
-    if (rendersLocally(body)) continue
+    if (rendersLocally(body) || actionsOf(body).every(a => carry(a.kind) === 'local')) continue
     const verdict = st.d.fires(room, {
       id: doc.doc.id,
       body,
@@ -719,6 +724,7 @@ async function fire(
       event: e.event,
       draws: draws(),
       local: localTime(typeof body.tz === 'string' ? body.tz : 'UTC', e.event.at),
+      counters: e.counters,
     })
     if (!verdict.fires) continue
     const turn = turnOf(cx, room, doc, e, verdict, facts)
@@ -741,6 +747,39 @@ const running = async (cx: ServerCtx, room: string) => {
   return docs.autos.length ? { st, docs } : null
 }
 
+const projectionOf = (
+  cx: ServerCtx,
+  room: string,
+  docs: Docs,
+  fresh: Keyed[],
+  records: readonly EventRecord[]
+) =>
+  deriveCounters(cx, room, docs, fresh, records, async page =>
+    autoEvents(page, await lookupOf(cx, room, docs, page))
+  )
+
+// Reading a leaderboard requires no runner rights.
+export async function roomCounters(cx: ServerCtx, room: string, docs: Docs) {
+  return (await projectionOf(cx, room, docs, [], [])).values
+}
+
+async function withCounters(
+  cx: ServerCtx,
+  room: string,
+  docs: Docs,
+  look: Lookup,
+  fresh: Keyed[],
+  records: readonly EventRecord[]
+): Promise<Keyed[]> {
+  if (!hasCounters(docs)) return fresh
+  const projection = await projectionOf(cx, room, docs, fresh, records)
+  const changes = projection.changes.map(({ key, event }) => ({
+    key,
+    event: event.member ? { ...event, member: memberFacts(look, event.member.name) } : event,
+  }))
+  return [...fresh, ...changes].map(e => ({ ...e, counters: countersFor(projection, e) }))
+}
+
 // Runs the automations of `room` on events this device just took, when it runs automations
 // there.
 export async function runEvents(
@@ -754,10 +793,12 @@ export async function runEvents(
   const { st, docs } = live
   const look = await lookupOf(cx, room, docs, recs)
   const taken: Promise<Taken[]>[] = []
+  const fresh = await events(look)
+  const batch = await withCounters(cx, room, docs, look, fresh, recs)
   const rateDocs = docs.autos.filter(
     a => isRecord(a.doc.body.trigger) && a.doc.body.trigger.type === 'join_rate'
   )
-  for (const e of await events(look)) {
+  for (const e of batch) {
     st.d.observe(room, e.event)
     taken.push(fire(cx, st, room, docs, e))
     if (e.event.kind !== 'member_joined' || !rateDocs.length) continue
@@ -836,7 +877,12 @@ const notifyActions = (body: Record<string, unknown>) =>
 
 // Shows this device's member what the `notify` actions of the room's automations say on events
 // about them, in the event's channel: each doc is evaluated here alone, and nothing is signed.
-export async function runNotices(cx: ServerCtx, room: string, recs: readonly EventRecord[]) {
+export async function runNotices(
+  cx: ServerCtx,
+  room: string,
+  recs: readonly EventRecord[],
+  own = false
+) {
   const s = cx.sumOf(room)
   if (!recs.length || s.upgraded || s.rules === null) return
   const autos = await docCount(cx, room, 'auto')
@@ -845,10 +891,17 @@ export async function runNotices(cx: ServerCtx, room: string, recs: readonly Eve
   const st = stateOf(cx)
   const docs = await docsOf(cx, st, room, autos)
   const notifying = docs.autos.filter(a => notifyActions(a.doc.body).length > 0)
-  if (!notifying.length) return
+  if (!notifying.length && !hasCounters(docs)) return
   const look = await lookupOf(cx, room, docs, recs)
+  const fresh = await autoEvents(recs, look)
+  const batch = await withCounters(cx, room, docs, look, fresh, recs)
+  if (own && runsHere(cx.deps.automations?.() ?? NO_RUNS, room, managesHere(s, cx.me))) {
+    for (const e of batch) {
+      if (e.event.kind === 'counter_reached') await fire(cx, st, room, docs, e, true)
+    }
+  }
   st.n ??= detectors()
-  for (const e of await autoEvents(recs, look)) {
+  for (const e of batch) {
     const ch = e.event.channel
     // Commands already return their private reply to the requesting device.
     if (e.event.kind === 'command' || e.event.member?.name !== cx.me || !ch) continue
@@ -861,6 +914,7 @@ export async function runNotices(cx: ServerCtx, room: string, recs: readonly Eve
         event: e.event,
         draws: draws(),
         local: localTime(typeof body.tz === 'string' ? body.tz : 'UTC', e.event.at),
+        counters: e.counters,
       })
       if (!verdict.fires) continue
       const vars = varsOf(cx, room, s, e.event, body.tz)

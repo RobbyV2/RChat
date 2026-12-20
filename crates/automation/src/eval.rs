@@ -152,6 +152,13 @@ pub struct Event {
     /// The command's arguments by name, as `command::checked` leaves them.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub args: BTreeMap<String, String>,
+    /// The counter that reached a threshold, for a `counter_reached` event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counter: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counter_value: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counter_before: Option<i64>,
     /// The automations whose actions led to it, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cause: Vec<Id>,
@@ -289,9 +296,26 @@ pub fn triggered(t: &Trigger, ev: &Event) -> bool {
                 && in_scope(channels, ev)
                 && crate::command::checked(args, &ev.args).is_ok()
         }
-        Trigger::CounterReached { .. }
-        | Trigger::StaffActionRate { .. }
-        | Trigger::FeedItem { .. } => false,
+        Trigger::CounterReached {
+            counter,
+            value,
+            every,
+            levels,
+        } => {
+            kind == "counter_reached"
+                && ev.counter.as_deref() == Some(counter.as_str())
+                && ev
+                    .counter_before
+                    .zip(ev.counter_value)
+                    .is_some_and(|(before, after)| {
+                        if *levels {
+                            after >= *value && !crate::levels::crossed(before, after).is_empty()
+                        } else {
+                            crate::counters::crossed(before, after, *value, *every)
+                        }
+                    })
+        }
+        Trigger::StaffActionRate { .. } | Trigger::FeedItem { .. } => false,
     }
 }
 
@@ -360,6 +384,49 @@ pub trait Stores {
     fn local(&self, tz: &str, at: i64) -> Option<(Day, Clock)>;
     /// Whether the instance's profanity list matches the text. Never on P2P content.
     fn profane(&self, text: &str) -> bool;
+    /// The current named counter for the member in this event. Implementations without counters
+    /// return zero, which keeps counters unavailable on older or offline readers.
+    fn counter(&mut self, _name: &str, _member: Option<&str>) -> i64 {
+        0
+    }
+}
+
+/// Adds persisted counter values to an existing detector store without making every detector
+/// implementation carry database state.
+pub struct WithCounters<'a, S: Stores> {
+    pub stores: &'a mut S,
+    pub values: &'a BTreeMap<(String, String), i64>,
+}
+
+impl<S: Stores> Stores for WithCounters<'_, S> {
+    fn sends(&mut self, member: &str, channel: Option<&Id>, at: i64, seconds: u32) -> usize {
+        self.stores.sends(member, channel, at, seconds)
+    }
+    fn copies(&mut self, member: &str, text: &str, at: i64, seconds: u32) -> usize {
+        self.stores.copies(member, text, at, seconds)
+    }
+    fn ready(&mut self, key: &str, at: i64, seconds: u32) -> bool {
+        self.stores.ready(key, at, seconds)
+    }
+    fn ran(&mut self, key: &str, at: i64) {
+        self.stores.ran(key, at)
+    }
+    fn draw(&mut self) -> u8 {
+        self.stores.draw()
+    }
+    fn local(&self, tz: &str, at: i64) -> Option<(Day, Clock)> {
+        self.stores.local(tz, at)
+    }
+    fn profane(&self, text: &str) -> bool {
+        self.stores.profane(text)
+    }
+    fn counter(&mut self, name: &str, member: Option<&str>) -> i64 {
+        let target = member.unwrap_or("*");
+        self.values
+            .get(&(name.to_owned(), target.to_owned()))
+            .copied()
+            .unwrap_or(0)
+    }
 }
 
 /// One condition's result. `Unread` is a condition on what an encrypted message keeps from the
@@ -693,7 +760,10 @@ impl<S: Stores> Eval<'_, S> {
                 let key = cooldown_of(self.id, ev, *per);
                 Met::of(self.stores.ready(&key, ev.at, *seconds))
             }
-            Condition::Counter { .. } => Met::No,
+            Condition::Counter { name, at_least } => {
+                let member = self.member().map(|m| m.name.clone());
+                Met::of(self.stores.counter(name, member.as_deref()) >= *at_least)
+            }
             Condition::Reactions { emoji, at_least } => match self.content() {
                 Ok(c) => Met::of(c.reactions.get(emoji).is_some_and(|n| n >= at_least)),
                 Err(m) => m,

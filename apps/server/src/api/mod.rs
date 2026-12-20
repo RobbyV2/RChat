@@ -2289,6 +2289,18 @@ fn api_routes(
             get(automations::list_automations),
         )
         .route(
+            "/servers/{name}/members/{username}/counters",
+            get(automations::leaderboard::member_counters),
+        )
+        .route(
+            "/servers/{name}/leaderboard",
+            get(automations::leaderboard::get_leaderboard),
+        )
+        .route(
+            "/servers/{name}/leaderboard/hidden",
+            put(automations::leaderboard::set_leaderboard_hidden),
+        )
+        .route(
             "/servers/{name}/automations/{id}/runs",
             get(automations::list_runs),
         )

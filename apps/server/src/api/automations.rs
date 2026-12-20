@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use rchat_automation::model::{Automation, Id};
+use rchat_automation::model::{ActionKind, Automation, Id, Trigger};
 use rchat_automation::validate::{self, Refs, Saving};
 use rchat_perms::Mask;
 use rchat_settings::features::Automations as Switch;
@@ -21,12 +21,75 @@ use crate::automations::changed;
 use crate::db::{Db, User, lock_server};
 use crate::state::AppState;
 
+pub(crate) mod leaderboard;
+
 #[cfg(test)]
 mod tests;
 
 pub(crate) const UNKNOWN: &str = "Unknown automation";
 const CREATOR_ONLY: &str = "Only the server creator can change this";
 const NEEDS: &str = "You don't have every permission this automation uses";
+
+fn counter_names(body: &Automation) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    if let Trigger::CounterReached { counter, .. } = &body.trigger {
+        names.insert(counter.clone());
+    }
+    for condition in validate::flatten(&body.conditions) {
+        if let rchat_automation::model::Condition::Counter { name, .. } = condition {
+            names.insert(name.clone());
+        }
+    }
+    for action in &body.actions {
+        match &action.kind {
+            ActionKind::CounterAdd { name, .. } | ActionKind::CounterSet { name, .. } => {
+                names.insert(name.clone());
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+async fn check_counter_cap(
+    state: &AppState,
+    tx: &mut sqlx::AnyConnection,
+    server: &str,
+    replacing: Option<i64>,
+    body: &Automation,
+) -> Result<(), ApiError> {
+    let mut names = counter_names(body);
+    if names.is_empty() {
+        return Ok(());
+    }
+    let rows = if let Some(id) = replacing {
+        sqlx::query("SELECT body FROM automations WHERE server = $1 AND id <> $2")
+            .bind(server)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?
+    } else {
+        sqlx::query("SELECT body FROM automations WHERE server = $1")
+            .bind(server)
+            .fetch_all(&mut *tx)
+            .await?
+    };
+    for row in rows {
+        let json: String = row.try_get(0)?;
+        if let Ok(existing) = serde_json::from_str::<Automation>(&json) {
+            names.extend(counter_names(&existing));
+        }
+    }
+    let max = state.limits.automation_counters_per_server.max(0) as usize;
+    if names.len() > max {
+        return Err(ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            format!("A server can have at most {max} automation counters"),
+            &rchat_settings::items::AUTOMATION_COUNTERS_PER_SERVER,
+        ));
+    }
+    Ok(())
+}
 
 /// One automation of a server.
 #[derive(Serialize, ToSchema)]
@@ -702,8 +765,9 @@ fn met_name(m: rchat_automation::eval::Met) -> &'static str {
 ///
 /// Saves a new automation. Every channel it names must be one of the server's that you can
 /// view, every role one of its roles other than @everyone, and you must hold every permission
-/// its actions need: you become its owner and it runs with your rights. Counters, giveaways,
-/// staff safety, voice rooms, feeds and outgoing webhooks are refused. A locked automation
+/// its actions need: you become its owner and it runs with your rights. Giveaways, staff safety,
+/// voice rooms, feeds and outgoing webhooks are refused. Counters use the server's bounded
+/// counter quota. A locked automation
 /// (`options.locked`) can be saved only by the server's creator, or with no creator by Delete
 /// server holders. The name goes through the instance's profanity filter. Problems come back
 /// together in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage
@@ -778,6 +842,7 @@ async fn insert(
             &rchat_settings::items::AUTOMATIONS_PER_SERVER,
         ));
     }
+    check_counter_cap(state, &mut tx, server, None, &body).await?;
     let id: i64 = sqlx::query("INSERT INTO automations(server, name, enabled, kit, body, events, guard, owner, status, created_by, created_at, updated_by, updated_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8, 'ok', $8, $9, $8, $9) RETURNING id")
         .bind(server)
         .bind(&body.name)
@@ -917,6 +982,7 @@ async fn write(
                 events,
                 guard,
             } = *checked;
+            check_counter_cap(state, &mut tx, server, Some(id), &body).await?;
             let json = serde_json::to_string(&body).map_err(ApiError::internal)?;
             sqlx::query("UPDATE automations SET name = $3, enabled = $4, kit = $5, body = $6, events = $7, guard = $8, owner = $9, status = 'ok', status_detail = NULL, updated_by = $9, updated_at = $10 WHERE server = $1 AND id = $2")
                 .bind(server)

@@ -6,8 +6,9 @@
 //! bottom of its channel once `every` messages came after its last post and `min_seconds` passed,
 //! at most every `STICKY_EVERY` seconds a channel, and deletes the post before.
 
+use rchat_automation::counters;
 use rchat_automation::eval::Id;
-use rchat_automation::model::Kit;
+use rchat_automation::model::{Action, ActionKind, Amount, Kit};
 use sqlx::Row;
 
 use super::posts::{Into, Parts, num, owner, post, refused};
@@ -21,6 +22,8 @@ use crate::api::seal::{store_parts, stored_parts};
 use crate::api::servers::{NewChannel, add_channel};
 use crate::api::tickets::rule;
 use crate::automations::marks::{self, Record, Restore, Undo};
+use crate::automations::produce;
+use crate::automations::queue;
 use crate::automations::queue::Cause;
 use crate::crypt::body::Opened;
 use crate::db::ChannelKind;
@@ -31,6 +34,75 @@ use rchat_content::follows::Writer;
 pub const STAR_EDIT_EVERY: i64 = 10;
 /// How often a sticky posts again in one channel, in seconds.
 pub const STICKY_EVERY: i64 = 30;
+
+/// Reserve the SQLite writer or lock the Postgres server before reading a counter. The row,
+/// its replay keys and the jobs caused by a crossing are committed together.
+pub(super) async fn act(run: &Run<'_>, action: &Action) -> Result<Acted, ApiError> {
+    let (name, who, set) = match &action.kind {
+        ActionKind::CounterAdd { name, target, .. } => (name, target, None),
+        ActionKind::CounterSet {
+            name,
+            value,
+            target,
+        } => (name, target, Some(*value)),
+        _ => return Ok(Acted::Skipped(Skip::NotBuilt)),
+    };
+    let Some(ev) = run.ev else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let Some(target) = counters::target(who, ev) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let key = queue::effect_key(run.acts.id(), &run.job.id.to_string(), &action.aid);
+    let mut tx = crate::db::begin_write(&run.state.db).await?;
+    crate::db::lock_server(&mut tx, run.server).await?;
+    let row = sqlx::query("SELECT value, window_hits, recent_jobs FROM automation_counters WHERE server = $1 AND name = $2 AND target = $3")
+        .bind(run.server).bind(name).bind(target).fetch_optional(&mut *tx).await?;
+    let (stored, mut hits, mut jobs): (i64, Vec<i64>, Vec<String>) = match row {
+        Some(row) => (
+            row.try_get(0)?,
+            serde_json::from_str(&row.try_get::<String, _>(1)?).unwrap_or_default(),
+            serde_json::from_str(&row.try_get::<String, _>(2)?).unwrap_or_default(),
+        ),
+        None => Default::default(),
+    };
+    if jobs.contains(&key) {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    let before = counters::current(name, stored, &hits, run.at);
+    let next = match action.kind {
+        ActionKind::CounterAdd { amount, .. } => before.saturating_add(match amount {
+            Amount::Fixed(n) => n,
+            Amount::Random { min, max } => rand::random_range(min..=max),
+        }),
+        _ => set.unwrap_or_default(),
+    };
+    let value = counters::change(name, &mut hits, run.at, next, set.is_some());
+    jobs.push(key.clone());
+    jobs.drain(..jobs.len().saturating_sub(counters::RECENT_JOBS));
+    sqlx::query("INSERT INTO automation_counters(server, name, target, value, window_hits, recent_jobs, updated_at) VALUES($1, $2, $3, $4, $5, $6, $7) ON CONFLICT(server, name, target) DO UPDATE SET value = EXCLUDED.value, window_hits = EXCLUDED.window_hits, recent_jobs = EXCLUDED.recent_jobs, updated_at = EXCLUDED.updated_at")
+        .bind(run.server)
+        .bind(name)
+        .bind(target)
+        .bind(value)
+        .bind(serde_json::json!(hits).to_string())
+        .bind(serde_json::json!(jobs).to_string())
+        .bind(run.at)
+        .execute(&mut *tx)
+        .await?;
+    if value > before {
+        let event = produce::Event::new("counter_reached", key)
+            .about(target)
+            .counter_reached(name, before, value)
+            .with(|e| {
+                e.channel = ev.channel.clone();
+                e.category = ev.category.clone();
+            });
+        produce::event(&mut tx, run.state, run.server, &event).await?;
+    }
+    tx.commit().await?;
+    Ok(Acted::Done)
+}
 
 /// The link to message `id` of `channel` in `server`, on the instance's public address when it
 /// has one.

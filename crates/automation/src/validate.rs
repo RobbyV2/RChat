@@ -621,7 +621,15 @@ fn trigger(check: &mut Check, t: &Trigger, caps: &Caps) {
             }
         }
         Trigger::Component { panel } => check.text("trigger.panel", panel, 1, 32),
-        Trigger::CounterReached { counter, every, .. } => {
+        Trigger::CounterReached {
+            counter,
+            every,
+            levels,
+            ..
+        } => {
+            if *levels && (counter != "xp" || every.is_some()) {
+                check.add("trigger.levels", Reason::NotAllowed);
+            }
             if !id_ok(counter, 32) {
                 check.add("trigger.counter", Reason::BadId);
             }
@@ -1511,9 +1519,8 @@ fn p2p(check: &mut Check, a: &Automation, rules: i64) {
 
 fn unrun_trigger(t: &Trigger) -> bool {
     match t {
-        Trigger::CounterReached { .. }
-        | Trigger::StaffActionRate { .. }
-        | Trigger::FeedItem { .. } => true,
+        Trigger::CounterReached { .. } => false,
+        Trigger::StaffActionRate { .. } | Trigger::FeedItem { .. } => true,
         Trigger::MessageSent { .. }
         | Trigger::MessageEdited { .. }
         | Trigger::MessageDeleted { .. }
@@ -1536,51 +1543,10 @@ fn unrun_trigger(t: &Trigger) -> bool {
     }
 }
 
-fn unrun_condition(check: &mut Check, path: &str, c: &Condition) {
-    match c {
-        Condition::Counter { .. } => check.add(path, Reason::NotAllowed),
-        Condition::Any { of } => {
-            for (j, child) in of.iter().enumerate() {
-                unrun_condition(check, &format!("{path}.of.{j}"), child);
-            }
-        }
-        Condition::Not { of } => unrun_condition(check, &format!("{path}.of"), of),
-        Condition::Channel { .. }
-        | Condition::HasRole { .. }
-        | Condition::LacksRole { .. }
-        | Condition::HasPerm { .. }
-        | Condition::IsStaff
-        | Condition::AccountAge { .. }
-        | Condition::MemberTime { .. }
-        | Condition::Pending
-        | Condition::AuthorKind { .. }
-        | Condition::HasAttachment { .. }
-        | Condition::HasPoll
-        | Condition::IsReply
-        | Condition::InThread
-        | Condition::Keywords { .. }
-        | Condition::Regex { .. }
-        | Condition::Links { .. }
-        | Condition::Mentions { .. }
-        | Condition::Caps { .. }
-        | Condition::Emoji { .. }
-        | Condition::Lines { .. }
-        | Condition::Length { .. }
-        | Condition::Rate { .. }
-        | Condition::Duplicates { .. }
-        | Condition::Name { .. }
-        | Condition::TimeWindow { .. }
-        | Condition::Cooldown { .. }
-        | Condition::Reactions { .. }
-        | Condition::Chance { .. } => {}
-    }
-}
-
 fn unrun_action(kind: &ActionKind) -> bool {
     match kind {
-        ActionKind::CounterAdd { .. }
-        | ActionKind::CounterSet { .. }
-        | ActionKind::PostGiveaway
+        ActionKind::CounterAdd { .. } | ActionKind::CounterSet { .. } => false,
+        ActionKind::PostGiveaway
         | ActionKind::Quarantine { .. }
         | ActionKind::CreateRoom
         | ActionKind::WebhookOut { .. } => true,
@@ -1627,14 +1593,11 @@ fn unrun_kit(kit: &Kit) -> bool {
     }
 }
 
-/// What neither a hosted nor a P2P server runs: counters, giveaways, staff safety, voice rooms,
-/// feeds and outgoing webhooks. Each is refused where the automation names it.
+/// What neither a hosted nor a P2P server runs: giveaways, staff safety, voice rooms, feeds and
+/// outgoing webhooks. Each is refused where the automation names it.
 fn not_run(check: &mut Check, a: &Automation) {
     if unrun_trigger(&a.trigger) {
         check.add("trigger", Reason::NotAllowed);
-    }
-    for (i, c) in a.conditions.iter().enumerate() {
-        unrun_condition(check, &format!("conditions.{i}"), c);
     }
     for (i, x) in a.actions.iter().enumerate() {
         if unrun_action(&x.kind) {
@@ -2341,6 +2304,7 @@ mod tests {
                 panel: "games".into(),
             },
             Trigger::CounterReached {
+                levels: false,
                 counter: "strikes".into(),
                 value: 3,
                 every: None,
@@ -3416,6 +3380,7 @@ mod tests {
         );
         assert_eq!(
             with(Trigger::CounterReached {
+                levels: false,
                 counter: "xp".into(),
                 value: 100,
                 every: Some(0)
@@ -5763,6 +5728,7 @@ mod tests {
         let level = |kind: ActionKind| {
             views(&auto(
                 Trigger::CounterReached {
+                    levels: false,
                     counter: "xp".into(),
                     value: 100,
                     every: None,
@@ -6560,7 +6526,7 @@ mod tests {
                 vec![],
                 vec![notify.clone()],
                 None,
-                vec!["trigger"],
+                vec![],
             ),
             (
                 serde_json::json!({"type": "staff_action_rate", "actions": ["member.ban"], "count": 3, "minutes": 5}),
@@ -6589,14 +6555,7 @@ mod tests {
                     serde_json::json!({"aid": "c", "type": "webhook_out", "hook": 1}),
                 ],
                 None,
-                vec![
-                    "conditions.0",
-                    "conditions.1.of.1",
-                    "conditions.2.of",
-                    "actions.0",
-                    "actions.1",
-                    "actions.2",
-                ],
+                vec!["actions.2"],
             ),
             (
                 serde_json::json!({"type": "voice_joined"}),
@@ -6704,16 +6663,17 @@ mod tests {
                 Reason::NotAllowed
             )]
         );
-        let held = serde_json::json!({
+        let counter = serde_json::json!({
             "name": "Thanks",
             "trigger": {"type": "member_admitted"},
             "actions": [{"aid": "a", "type": "counter_add", "name": "rep", "amount": {"fixed": 1}}],
         });
+        let manager = Refs {
+            owner_bits: MANAGE_AUTOMATIONS,
+            ..refs()
+        };
         for at in [hosted, p2p] {
-            assert!(
-                save(held.clone(), at, &refs())
-                    .contains(&("actions.0".to_string(), Reason::NotAllowed))
-            );
+            assert_eq!(save(counter.clone(), at, &manager), []);
         }
     }
 }

@@ -1218,6 +1218,58 @@ async fn messages_and_reactions_fire_each_trigger_once_in_scope() {
 }
 
 #[tokio::test]
+async fn counter_actions_persist_values_and_fire_reached_triggers() {
+    for w in worlds("auto_counters").await {
+        let bump = save(
+            &w,
+            Some("bob"),
+            json!({
+                "name": "Bump",
+                "trigger": {"type": "message_sent", "channels": {"only": [{"channel": w.general}]}},
+                "actions": [{"aid": "c", "type": "counter_add", "name": "xp", "amount": {"fixed": 1}}]
+            }),
+        )
+        .await;
+        let reached = save(
+            &w,
+            Some("bob"),
+            json!({
+                "name": "Reached",
+                "trigger": {"type": "counter_reached", "counter": "xp", "value": 2},
+                "actions": [{"aid": "n", "type": "notify", "text": "reached {count}"}]
+            }),
+        )
+        .await;
+        send(&w, "carol", w.general, "one").await;
+        queue::run_due(&w.state).await.expect("first counter");
+        send(&w, "carol", w.general, "two").await;
+        queue::run_due(&w.state).await.expect("second counter");
+        assert_eq!(
+            int(w.db(), "SELECT value FROM automation_counters WHERE server = 'club' AND name = 'xp' AND target = 'carol'").await,
+            2
+        );
+        assert!(
+            int(
+                w.db(),
+                &format!("SELECT runs FROM automations WHERE id = {reached}")
+            )
+            .await
+                >= 1,
+            "counter_reached did not run"
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                &format!("SELECT runs FROM automations WHERE id = {bump}")
+            )
+            .await,
+            2
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
 async fn a_change_rolled_back_queues_nothing_and_a_guest_fires_nothing() {
     for w in worlds("auto_rollback").await {
         let sent = save(&w, Some("bob"), on(json!({"type": "message_sent"}))).await;

@@ -33,6 +33,7 @@ import type { Summary } from './p2p/acl/summary'
 import {
   type AutoDoc,
   autoPaused,
+  withinCounterLimit,
   type Docs,
   docFits,
   type Held,
@@ -545,6 +546,9 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
     const s = managed()
     const checked = checkSave(body, automationPlaceOf(s, host.me, host.local.display))
     if ('problems' in checked) return checked
+    const others = (await held()).filter(h => h.doc.id !== id).map(h => h.doc.body)
+    if (!withinCounterLimit([...others, checked.ok]))
+      return { problems: [{ path: 'actions', reason: 'too_many' }] }
     const big = await post(s, { id, v: 1, body: checked.ok })
     if (big.length) return { problems: big }
     return { ok: p2pRow(await existing(id)) }
