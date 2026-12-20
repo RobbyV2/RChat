@@ -302,5 +302,6 @@ jobs:
           (cd apps/web && exec node ../../node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$RCHAT_WEB_PORT") &
           web=$!
           trap 'kill "$web" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$RCHAT_WEB_PORT/login/" -o /dev/null
+          # Next can take longer than the default retry window on a cold hosted runner.
+          curl --fail --silent --show-error --retry 60 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$RCHAT_WEB_PORT/login/" -o /dev/null
           bun scripts/identity/encrypted_application.ts
