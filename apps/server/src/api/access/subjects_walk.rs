@@ -463,6 +463,12 @@ impl Walk {
         let res = req.send().await.expect("answer");
         let status = res.status().as_u16();
         let next = res.headers().contains_key("x-next-cursor");
+        let retry_after = res.headers().get("retry-after").map(|v| {
+            v.to_str()
+                .expect("retry seconds")
+                .parse::<u64>()
+                .expect("seconds")
+        });
         let headers: Vec<String> = res
             .headers()
             .iter()
@@ -477,7 +483,7 @@ impl Walk {
         }
         Answer {
             status,
-            body: masked(&body),
+            body: masked(&body, retry_after),
             next,
             checks: checks_run(),
         }
@@ -490,7 +496,7 @@ const FRESH: [&str; 2] = ["nonce", "expires_at"];
 
 /// `body` with the fresh fields that hold a value blanked, so two answers compare by what
 /// they say.
-fn masked(body: &str) -> String {
+fn masked(body: &str, retry_after: Option<u64>) -> String {
     fn blank(value: &mut Value) {
         match value {
             Value::Object(map) => {
@@ -507,6 +513,14 @@ fn masked(body: &str) -> String {
     }
     match serde_json::from_str::<Value>(body) {
         Ok(mut value) => {
+            if value["error"] == crate::api::lookup::TOO_MANY && value["reason"]["kind"] == "rate" {
+                let wait = value["reason"]["retry_after"]
+                    .as_u64()
+                    .expect("lookup wait");
+                assert_eq!(retry_after, Some(wait));
+                assert!((1..=3600).contains(&wait));
+                value["reason"]["retry_after"] = json!("*");
+            }
             blank(&mut value);
             value.to_string()
         }
@@ -516,8 +530,22 @@ fn masked(body: &str) -> String {
 
 #[test]
 fn answers_a_second_apart_compare_alike() {
+    let limited = |wait: u64| {
+        masked(
+            &json!({
+                "error": crate::api::lookup::TOO_MANY,
+                "reason": {"kind": "rate", "retry_after": wait},
+            })
+            .to_string(),
+            Some(wait),
+        )
+    };
+    assert_eq!(limited(3600), limited(3599));
     let challenge = |nonce: &str, ends: Value| {
-        masked(&json!({"username": "zed", "nonce": nonce, "expires_at": ends}).to_string())
+        masked(
+            &json!({"username": "zed", "nonce": nonce, "expires_at": ends}).to_string(),
+            None,
+        )
     };
     assert_eq!(
         challenge("a", json!(1_794_748_097)),
@@ -529,8 +557,8 @@ fn answers_a_second_apart_compare_alike() {
         "an end against none still tells them apart"
     );
     assert_ne!(
-        masked(r#"{"username":"zed"}"#),
-        masked(r#"{"username":"yan"}"#)
+        masked(r#"{"username":"zed"}"#, None),
+        masked(r#"{"username":"yan"}"#, None)
     );
 }
 
