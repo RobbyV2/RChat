@@ -7,4 +7,14 @@ repository = "https://github.com/RobbyV2/RChat"
 description = "The P2P core outside a browser: its storage, its links and its runner"
 
 [dependencies]
+rchat-crypto = { path = "../crypto" }
 rchat-p2p = { path = "../p2p" }
+redb = "5"
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+zeroize = "1"
+
+[dev-dependencies]
+rchat-p2p = { path = "../p2p", features = ["sim"] }
+tokio = { version = "1", features = ["test-util"] }

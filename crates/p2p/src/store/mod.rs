@@ -1,6 +1,7 @@
 //! An identity's records and indexes. The JSON encoding used by the vectors tags binary data
 //! and blob handles. Keep the whole value, including unknown and absent fields, on every read.
 
+mod order;
 mod schema;
 pub use schema::{SCHEMA, Step, upgrades};
 #[cfg(any(test, feature = "sim"))]

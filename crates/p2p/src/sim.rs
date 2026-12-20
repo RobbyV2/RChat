@@ -126,6 +126,7 @@ impl Sim {
             rng: Rc::new(FixedRng::new(name)),
             keys: Rc::new(RefCell::new(BTreeMap::new())),
             store: Rc::new(Memory::default()),
+            rooms: Rc::default(),
         }
     }
 
@@ -220,6 +221,7 @@ pub struct SimHost {
     rng: Rc<FixedRng>,
     keys: Rc<RefCell<BTreeMap<u32, [u8; 32]>>>,
     store: Rc<Memory>,
+    rooms: Rc<RefCell<crate::acl::room_host::Rooms>>,
 }
 
 impl SimHost {
@@ -403,8 +405,16 @@ impl Vault for SimHost {
 }
 
 impl Net for SimHost {}
-impl Eval for SimHost {}
-impl Media for SimHost {}
+impl Eval for SimHost {
+    async fn run(&self, request: serde_json::Value) -> Result<serde_json::Value, Local> {
+        self.rooms.borrow_mut().run(&request).map_err(Local::new)
+    }
+}
+impl Media for SimHost {
+    fn supported(&self) -> bool {
+        false
+    }
+}
 
 impl Host for SimHost {
     type Store = Memory;

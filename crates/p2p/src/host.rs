@@ -137,11 +137,18 @@ pub use crate::store::Store;
 /// The calls the core makes to its instance.
 pub trait Net {}
 
-/// Where access evaluations run, off the core's thread.
-pub trait Eval {}
+/// Where access evaluations run, off the core's thread. A room keeps its state across calls.
+pub trait Eval {
+    fn run(
+        &self,
+        request: serde_json::Value,
+    ) -> impl Future<Output = Result<serde_json::Value, Local>>;
+}
 
 /// Voice and call media. A host without any answers that it has none.
-pub trait Media {}
+pub trait Media {
+    fn supported(&self) -> bool;
+}
 
 /// Everything a core runs on.
 pub trait Host: 'static {
