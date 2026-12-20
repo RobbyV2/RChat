@@ -13,6 +13,8 @@ type Basics = Pick<P2pState, (typeof fields)[number]>
 type Delta<T> = [string, T | null][]
 interface Update {
   stream: string
+  // Older holders send snapshots and unnumbered patches only.
+  rev?: number
   me: string
   full: boolean
   fields: Partial<Basics>
@@ -54,6 +56,7 @@ function changes<T>(next: Record<string, T>, previous?: Record<string, T>, proje
 export function publishViews(store: StoreApi<P2pState>, channel: ChannelLike, me: string) {
   const stream = b64u(randomBytes(12))
   let wanted = false
+  let rev = 0
   const send = (st: P2pState, previous?: P2pState) => {
     if (!st.countsLoaded || st.me !== me || st.reader) return
     if (!previous?.countsLoaded) previous = undefined
@@ -75,6 +78,7 @@ export function publishViews(store: StoreApi<P2pState>, channel: ChannelLike, me
     )
       return
     try {
+      update.rev = ++rev
       channel.postMessage({ view: update })
     } catch {
       // A tab closing or unable to clone a view cannot interrupt the node's own updates.
@@ -86,6 +90,7 @@ export function publishViews(store: StoreApi<P2pState>, channel: ChannelLike, me
   // A tab already following a previous holder asks the new one again.
   channel.postMessage({ viewsAvailable: me })
   return {
+    stream,
     request() {
       wanted = true
       send(store.getState())
@@ -122,6 +127,7 @@ function rowsOk(rows: unknown, full: boolean, server: boolean) {
             Array.isArray(value.members) &&
             isRecord(value.chans)
         : typeof value.peer === 'string' &&
+            (value.readSeq === undefined || Number.isSafeInteger(value.readSeq)) &&
             typeof value.unread === 'number' &&
             typeof value.pings === 'number'
     })
@@ -134,6 +140,8 @@ function viewOf(raw: unknown, me: string): raw is Update {
     raw.me !== me ||
     typeof raw.stream !== 'string' ||
     !raw.stream ||
+    (raw.rev !== undefined &&
+      (typeof raw.rev !== 'number' || !Number.isSafeInteger(raw.rev) || raw.rev < 1)) ||
     !isRecord(raw.fields) ||
     typeof raw.full !== 'boolean'
   )
@@ -160,16 +168,36 @@ function viewOf(raw: unknown, me: string): raw is Update {
 
 // Incoming patches are scoped by identity and by the current holder. Copy
 // named fields only, even if a newer release includes additional state.
-export function readerViews(store: StoreApi<P2pState>, me: string) {
+export function readerViews(store: StoreApi<P2pState>, me: string, channel?: ChannelLike | null) {
   let stream: string | null = null
+  let rev: number | undefined
+  let missing = 0
   const retired = new Set<string>()
   return {
     get live() {
       return stream !== null
     },
+    get pageStream() {
+      return rev === undefined ? null : stream
+    },
     receive(update: unknown) {
       if (!viewOf(update, me) || retired.has(update.stream)) return false
-      if (!update.full && stream !== update.stream) return false
+      if (stream === update.stream && rev !== undefined) {
+        if (update.rev === undefined || update.rev <= rev) return false
+        // Once a gap is known, wait for a fresh snapshot. A delayed partial
+        // update must never replace a newer room or reopen a removed one.
+        if (update.full && update.rev < missing) return false
+        if (!update.full && (missing || update.rev !== rev + 1)) {
+          if (update.rev > missing) {
+            missing = update.rev
+            channel?.postMessage({ ask: 'view', me })
+          }
+          return false
+        }
+      } else if (!update.full && (stream !== update.stream || update.rev !== undefined)) {
+        channel?.postMessage({ ask: 'view', me })
+        return false
+      }
       if (stream && stream !== update.stream) retired.add(stream)
       const st = store.getState()
       const patch: Partial<P2pState> = Object.fromEntries(
@@ -178,6 +206,8 @@ export function readerViews(store: StoreApi<P2pState>, me: string) {
       if (update.rooms) patch.rooms = merge(st.rooms, update.rooms, update.full)
       if (update.servers) patch.servers = merge(st.servers, update.servers, update.full)
       stream = update.stream
+      rev = update.rev
+      missing = 0
       store.setState(patch)
       return true
     },

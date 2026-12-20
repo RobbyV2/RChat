@@ -1,5 +1,6 @@
 import { createStore } from 'zustand'
-import { readerViews } from '../p2p/app/reader'
+import { publishViews, readerViews } from '../p2p/app/reader'
+import { readerPages, serveReaderPage } from '../p2p/app/reader_pages'
 import { initialPeerState } from '../p2p/app/store'
 import { peerStorage } from '../client/keys'
 import type { IdentityOptions } from '../p2p/identity_scope'
@@ -736,6 +737,216 @@ test('a reader drops malformed patches, foreign identities and retired holders',
   expect(views.receive(patch)).toBe(false)
   expect(store.getState().name).toBe('Eve')
 })
+
+test('a missed view patch asks for a snapshot and ignores old, duplicate and out-of-order updates', () => {
+  const holder = createStore(initialPeerState)
+  const follower = createStore(initialPeerState)
+  const sent: unknown[] = []
+  const requests: unknown[] = []
+  const channel: ChannelLike = {
+    onmessage: null,
+    close() {},
+    postMessage: m => requests.push(m),
+  }
+  const views = readerViews(follower, 'me', channel)
+  const publisher = publishViews(
+    holder,
+    {
+      ...channel,
+      postMessage: m => {
+        if (m && typeof m === 'object' && 'view' in m) sent.push(structuredClone(m.view))
+      },
+    },
+    'me'
+  )
+  try {
+    holder.setState({ me: 'me', countsLoaded: {}, name: 'Alice' })
+    publisher.request()
+    expect(views.receive(sent[0])).toBe(true)
+    holder.setState({ name: 'Bob' })
+    holder.setState({ presence: {} })
+    expect(views.receive(sent[2])).toBe(false)
+    expect(views.receive(sent[2])).toBe(false)
+    expect(views.receive(sent[1])).toBe(false)
+    expect(requests).toEqual([{ ask: 'view', me: 'me' }])
+    expect(follower.getState().name).toBe('Alice')
+    publisher.request()
+    expect(views.receive(sent[3])).toBe(true)
+    expect(views.receive(sent[0])).toBe(false)
+    expect(views.receive(sent[2])).toBe(false)
+    expect(follower.getState().name).toBe('Bob')
+    holder.setState({ name: 'Carol' })
+    expect(views.receive(sent[4])).toBe(true)
+    expect(follower.getState().name).toBe('Carol')
+  } finally {
+    publisher.stop()
+  }
+})
+
+test('reader pages ignore other holders, stop on handoff and refuse invalid or unbounded queries', async () => {
+  const sent: unknown[] = []
+  const channel: ChannelLike = { onmessage: null, close() {}, postMessage: m => sent.push(m) }
+  let visible = true
+  const pages = readerPages('me', channel, () => visible)
+  const query = { kind: 'chat' as const, room: 'dm' }
+  expect(pages.read(query)).toBeUndefined()
+  pages.follow('first')
+  const reading = pages.read(query)
+  const req = sent[0] as { id: string }
+  const page = { messages: [], more: false }
+  const reply = { me: 'me', stream: 'first', id: req.id, page }
+  pages.receive({ ...reply, me: 'them' })
+  pages.receive({ ...reply, stream: 'other' })
+  pages.receive({ ...reply, page: { messages: [{}], more: true } })
+  pages.follow('second')
+  pages.receive(reply)
+  expect(await reading).toBeNull()
+  let calls = 0
+  const serve = (request: unknown, current = () => true) =>
+    serveReaderPage(
+      request,
+      'me',
+      'first',
+      channel,
+      async () => {
+        calls++
+        return page
+      },
+      current
+    )
+  await serve({ ...req, query: { ...query, opts: { limit: 1e9 } } })
+  await serve({ ...req, query: { ...query, room: 1 } })
+  await serve({ ...req, query: { ...query, kind: 'thread' } })
+  await serve({ ...req, stream: 'other' })
+  await serve({ ...req, me: 'them' })
+  expect(calls).toBe(0)
+  let live = true
+  const pending = serve(req, () => live)
+  live = false
+  await pending
+  expect(calls).toBe(1)
+  expect(sent).toHaveLength(1)
+  await serve(req)
+  expect(sent[1]).toEqual({ page: reply })
+  const room = { ...query, room: 'server', ch: 'text' }
+  const loading = pages.read(room)
+  visible = false
+  pages.receive({ ...reply, stream: 'second', id: (sent[2] as { id: string }).id })
+  expect(await loading).toBeNull()
+  expect(await pages.read(room)).toBeNull()
+  expect(sent).toHaveLength(3)
+  channel.postMessage = () => {
+    throw new Error('closed')
+  }
+  expect(await pages.read(query)).toBeUndefined()
+})
+
+test('a reader loads its own conversation, pins and channel from the holder without reading its database', async () => {
+  const user = 'mirror-chat'
+  const other = 'mirror-bob'
+  const origin = 'https://identity-mirror-chat.test'
+  const first = testAccount(user, origin)
+  const second = testAccount(user, origin)
+  const bob = testAccount(other, origin)
+  for (const account of [first, second, bob]) account.discovery.done()
+  const hub = new Hub()
+  const locks = new FakeLocks()
+  const buses = new Map<string, () => ChannelLike>()
+  const channel = (name: string) => {
+    if (!buses.has(name)) buses.set(name, bus())
+    return buses.get(name)!()
+  }
+  const tabs = {
+    transport: () => hub.transport(),
+    leaderDeps: () => ({ ...webLeaderDeps(), locks, channel }),
+  }
+  const one = createP2pApp(first, 'main', tabs)
+  const two = createP2pApp(second, 'main', tabs)
+  const sender = createP2pApp(bob, 'main', { transport: tabs.transport, leaderDeps: quiet })
+  const dbs = [one.dbFor(user), sender.dbFor(other)]
+  try {
+    await one.p2pAccount(user)
+    await one.p2p.enable('Alice')
+    await sender.p2pAccount(other)
+    await sender.p2p.enable('Bob')
+    await waitFor(() => one.node?.status === 'online' && sender.node?.status === 'online', 'online')
+    const server = await shareRoom(sender, one)
+    const ch = sender.servers!.views.view(server)!.channels.find(c => c.kind === 'text')!.id
+    await sender.p2pDm.openDm(one.node!.ik)
+    const dm = sender.useP2p.getState().chat!.room
+    const id = await sender.p2pDm.post(dm, 'First message')
+    await waitFor(() => !!one.useP2p.getState().rooms[dm]?.count, 'first message')
+    await two.p2pAccount(user)
+    const view = two.useP2p.getState
+    await waitFor(() => !!view().countsLoaded && !!view().servers[server], 'reader snapshot')
+    expect(two.reader?.pages?.active).toBe(true)
+    const store = two.reader!.store
+    const db = store.db
+    let reads = 0
+    Object.defineProperty(store, 'db', {
+      configurable: true,
+      get() {
+        reads++
+        return db
+      },
+    })
+    try {
+      await two.p2pDm.openDm(sender.node!.ik)
+      expect(view().chat?.messages.map(m => m.body)).toContain('First message')
+      expect(one.useP2p.getState().chat).toBeNull()
+      // A slow read can finish after the page for a newer revision.
+      const data = one.data!
+      const post = data.postMessage
+      let delayed: unknown
+      data.postMessage = m => {
+        if (!delayed && m && typeof m === 'object' && 'page' in m) delayed = structuredClone(m)
+        else post(m)
+      }
+      const loading = two.loadChat(dm, sender.node!.ik, true)
+      await waitFor(() => !!delayed, 'held page')
+      data.postMessage = post
+      await sender.p2pDm.post(dm, 'Fresh page')
+      await waitFor(() => !!view().chat?.messages.some(m => m.body === 'Fresh page'), 'new page')
+      post(delayed)
+      await loading
+      expect(view().chat?.messages.some(m => m.body === 'Fresh page')).toBe(true)
+      await two.p2pDm.openPins()
+      await sender.p2pDm.pin(id, true, true)
+      await sender.p2pDm.post(dm, 'Second message')
+      await waitFor(
+        () => !!view().chat?.messages.some(m => m.body === 'Second message'),
+        'DM patch'
+      )
+      await waitFor(() => !!view().pins?.list?.some(m => m.id === id), 'pins patch')
+      await two.p2pThread.open(id)
+      expect(view().thread?.head?.body).toBe('First message')
+      await sender.p2pDm.post(dm + '#' + id, 'Reply')
+      await waitFor(() => !!view().thread?.messages.some(m => m.body === 'Reply'), 'thread patch')
+      expect(await two.p2pServer.open(server, ch)).toBe(true)
+      await sender.p2pDm.post(server + '/' + ch, 'In the channel')
+      await waitFor(
+        () => !!view().chat?.messages.some(m => m.body === 'In the channel'),
+        'channel patch'
+      )
+      expect(view().chat?.messages.some(m => m.id === id)).toBe(false)
+      expect(reads).toBe(0)
+    } finally {
+      Object.defineProperty(store, 'db', { value: db, configurable: true })
+    }
+    expect(await two.p2p.runHere(user)).toBe(true)
+    await waitFor(() => one.useP2p.getState().reader, 'handed over')
+    expect(two.node).not.toBeNull()
+    await one.p2pDm.openDm(sender.node!.ik)
+    expect(one.useP2p.getState().chat?.messages.some(m => m.body === 'Second message')).toBe(true)
+  } finally {
+    await two.dispose()
+    await one.dispose()
+    await sender.dispose()
+    memoryStorage.removeItem(peerStorage(first.conn, user).scoped(one.p2pKey(user)))
+    memoryStorage.removeItem(peerStorage(bob.conn, other).scoped(sender.p2pKey(other)))
+    await Promise.all(dbs.map(db => removeP2pDb(db)))
+  }
+}, 60_000)
 
 test('reader tabs mirror live profile changes without fetching contacts or changing local drafts', async () => {
   const user = 'mirror-tabs'

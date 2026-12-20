@@ -298,8 +298,13 @@ export function createServersPart(
 
   const loadChannel = async (room: string, ch: string, keep = false) => {
     const sv = state.servers
-    if (!sv) return
     if (!parts.viewing.peerVisible(useP2p.getState(), room, ch)) return
+    if (!sv) {
+      const chat = useP2p.getState().chat
+      if (state.reader?.pages?.active && chat?.room === room && chat.ch === ch)
+        await parts.dms.loadChat(room, '', keep)
+      return
+    }
     const cur = useP2p.getState().chat
     const same = keep && cur?.room === room && cur.ch === ch
     if (same && cur.newer) return parts.dms.refreshWindow(cur)
@@ -321,22 +326,37 @@ export function createServersPart(
   }
 
   // A page of a thread: a server channel's, or a conversation's.
-  const threadPage = (t: P2pThread, opts: { before?: string; limit?: number }) => {
+  const threadPage = async (t: P2pThread, opts: { before?: string; limit?: number }) => {
     const s = parts.dms.dbNow()
     const me = parts.dms.meNow()
     const peer = useP2p.getState().rooms[t.room]?.peer ?? useP2p.getState().chat?.peer
+    const remote = state.reader?.pages?.read({
+      kind: 'thread',
+      room: t.room,
+      ch: t.ch ?? undefined,
+      root: t.root,
+      opts,
+    })
+    if (remote) {
+      const page = await remote
+      if (page !== undefined) return page && { ...page, root: page.root ?? null }
+    }
     if (t.ch) return state.servers ? state.servers.loadThread(t.room, t.root, opts) : null
     return s && me && peer ? loadDmThread(s.db, t.room, t.root, me, peer, opts, state.limits) : null
   }
 
   // The open thread's root and newest replies (`keep`: at least as many as shown).
+  let threadRevision = 0
   const loadThread = async (keep = false) => {
     const t = useP2p.getState().thread
     if (!t) return
+    const current = parts.dms.currentSession()
+    const revision = ++threadRevision
     const page = state.limits.dm.page
     const limit = keep ? Math.max(page, t.messages.length) : page
     try {
       const got = await threadPage(t, { limit })
+      if (!current() || revision !== threadRevision) return
       const now = useP2p.getState().thread
       if (now?.room !== t.room || now.root !== t.root) return
       if (!got) return p2pThread.close()
@@ -345,6 +365,7 @@ export function createServersPart(
       })
     } catch {
       // Storage went away: the thread stops loading.
+      if (!current() || revision !== threadRevision) return
       const now = useP2p.getState().thread
       if (now?.room === t.room && now.root === t.root && now.loading)
         useP2p.setState({ thread: { ...now, loading: false } })
@@ -359,19 +380,25 @@ export function createServersPart(
       const chat = st.chat
       const s = parts.dms.dbNow()
       if (!chat || !s) return
-      const rec = await s.event(root).catch(() => undefined)
-      if (
-        !rec ||
-        rec.room !== chat.room ||
-        rec.type !== 'msg' ||
-        rec.thread ||
-        expired(rec, time().now())
-      )
-        return
-      if (chat.ch && !rec.chan) return
-      if (chat.ch && rec.chan && rec.chan !== chat.ch) {
-        if (!(await p2pServer.openChannel(rec.chan))) return
-        await parts.inbox.channelLoaded(chat.room, rec.chan)
+      let channel = chat.ch ?? null
+      // The holder checks the root and expiry for a row already in the
+      // reader's window. A jump can point into another channel.
+      if (!state.reader?.pages?.active || !chat.messages.some(m => m.id === root)) {
+        const rec = await s.event(root).catch(() => undefined)
+        if (
+          !rec ||
+          rec.room !== chat.room ||
+          rec.type !== 'msg' ||
+          rec.thread ||
+          expired(rec, time().now())
+        )
+          return
+        if (chat.ch && !rec.chan) return
+        if (chat.ch && rec.chan && rec.chan !== chat.ch) {
+          if (!(await p2pServer.openChannel(rec.chan))) return
+          await parts.inbox.channelLoaded(chat.room, rec.chan)
+          channel = rec.chan
+        }
       }
       const same = st.thread?.room === chat.room && st.thread.root === root
       const head = same ? (st.thread?.head ?? null) : (parts.dms.findMessage(root) ?? null)
@@ -380,7 +407,7 @@ export function createServersPart(
         threads: null,
         thread: {
           room: chat.room,
-          ch: chat.ch ? (rec.chan ?? null) : null,
+          ch: channel,
           root,
           head,
           messages: same ? (st.thread?.messages ?? []) : [],
@@ -405,9 +432,7 @@ export function createServersPart(
       const t = useP2p.getState().thread
       if (!t || !t.more || t.loading) return
       useP2p.setState({ thread: { ...t, loading: true } })
-      const page = await Promise.resolve(threadPage(t, { before: t.messages[0]?.sortKey })).catch(
-        () => null
-      )
+      const page = await threadPage(t, { before: t.messages[0]?.sortKey }).catch(() => null)
       const now = useP2p.getState().thread
       if (now?.room !== t.room || now.root !== t.root) return
       useP2p.setState({
