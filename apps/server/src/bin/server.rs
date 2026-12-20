@@ -40,6 +40,24 @@ enum Command {
         #[arg(value_enum)]
         shell: Shell,
     },
+    /// Show settings and their sources. Secret values are redacted.
+    Config {
+        /// Print a JSON array.
+        #[arg(long)]
+        json: bool,
+        #[command(subcommand)]
+        action: Option<rchat_server::config::effective::ConfigCommand>,
+    },
+    /// Read the instance and server audit logs.
+    Audit {
+        #[command(subcommand)]
+        action: admin_cli::audit::AuditCommand,
+    },
+    /// Set sign-up to open, closed or single sign-on only.
+    Signup {
+        #[arg(value_enum)]
+        mode: rchat_server::api::features::Registration,
+    },
     /// Manage accounts in the instance's database. Works while the server runs.
     User {
         #[command(subcommand)]
@@ -113,6 +131,21 @@ async fn command_line() -> anyhow::Result<std::process::ExitCode> {
         Some(Command::Completions { shell }) => {
             std::io::stdout().lock().write_all(&completions(shell))?;
         }
+        Some(Command::Config { json, action }) => {
+            use rchat_server::config::effective::{self, ConfigCommand};
+            let text = match action {
+                Some(ConfigCommand::Explain { name }) => effective::explain(&name)?,
+                None => effective::show(&overrides, json).await?,
+            };
+            println!("{text}");
+        }
+        Some(Command::Audit { action }) => {
+            let out = std::io::BufWriter::new(std::io::stdout().lock());
+            admin_cli::audit::run(&config()?, action, out).await?;
+        }
+        Some(Command::Signup { mode }) => {
+            println!("{}", admin_cli::signup(&config()?, mode).await?)
+        }
         Some(Command::User { action }) => println!("{}", admin_cli::run(&config()?, action).await?),
         Some(Command::Keys { action }) => println!("{}", keys_cli::run(&config()?, action).await?),
         Some(Command::Db { action }) => {
@@ -126,8 +159,7 @@ async fn command_line() -> anyhow::Result<std::process::ExitCode> {
 }
 
 fn load_config(overrides: &CliOverrides) -> anyhow::Result<AppConfig> {
-    rchat_server::env_file::load(".env.local")?;
-    rchat_server::env_file::load(".env")?;
+    rchat_server::env_file::Sources::load()?;
 
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -345,6 +377,45 @@ mod tests {
     }
 
     #[test]
+    fn config_prints_all_settings_or_describes_one() {
+        assert!(parsed(&["config"]).is_ok());
+        assert!(parsed(&["config", "--json"]).is_ok());
+        assert!(parsed(&["config", "explain", "DATABASE_URL"]).is_ok());
+        assert!(parsed(&["config", "explain"]).is_err());
+    }
+
+    #[test]
+    fn audit_export_requires_both_dates() {
+        assert!(
+            parsed(&[
+                "audit",
+                "export",
+                "--since",
+                "2026-01-01",
+                "--until",
+                "2026-01-02",
+                "--server",
+                "chat"
+            ])
+            .is_ok()
+        );
+        assert!(parsed(&["audit", "export", "--since", "2026-01-01"]).is_err());
+        assert!(parsed(&["audit", "export", "--since", "bad", "--until", "2026-01-02"]).is_err());
+    }
+
+    #[test]
+    fn signup_accepts_the_registration_modes() {
+        for mode in ["open", "closed", "sso"] {
+            let Some(Command::Signup { mode: chosen }) = parsed(&["signup", mode]).unwrap().command
+            else {
+                panic!("no signup command");
+            };
+            assert_eq!(chosen.as_str(), mode);
+        }
+        assert!(parsed(&["signup", "off"]).is_err());
+    }
+
+    #[test]
     fn user_commands_take_a_name() {
         let Some(Command::User { action }) =
             parsed(&["user", "create", "Dana"]).expect("create").command
@@ -385,7 +456,13 @@ mod tests {
             }
         );
         assert!(parsed(&["user", "create"]).is_err(), "a name is required");
-        assert!(parsed(&["user", "delete", "dana"]).is_err());
+        for action in ["delete", "unlock", "suspend", "unsuspend"] {
+            assert!(parsed(&["user", action, "dana"]).is_ok());
+            assert!(parsed(&["user", action]).is_err());
+        }
+        assert!(parsed(&["user", "sessions", "revoke", "dana"]).is_ok());
+        assert!(parsed(&["user", "sessions", "dana"]).is_err());
+        assert!(parsed(&["user", "list", "--after", "dana"]).is_ok());
         assert!(parsed(&["user"]).is_err());
     }
 
@@ -425,7 +502,12 @@ mod tests {
         let action = |args: &[&str]| match parsed(args).map(|cli| cli.command) {
             Ok(Some(Command::Keys { action })) => Some(action),
             Ok(Some(
-                Command::Health { .. } | Command::Version { .. } | Command::Completions { .. },
+                Command::Health { .. }
+                | Command::Version { .. }
+                | Command::Completions { .. }
+                | Command::Signup { .. }
+                | Command::Audit { .. }
+                | Command::Config { .. },
             ))
             | Ok(Some(Command::User { action: _ }))
             | Ok(Some(Command::Db { action: _ }))
@@ -528,7 +610,12 @@ mod tests {
         let action = |args: &[&str]| match parsed(args).map(|cli| cli.command) {
             Ok(Some(Command::Db { action })) => Some(action),
             Ok(Some(
-                Command::Health { .. } | Command::Version { .. } | Command::Completions { .. },
+                Command::Health { .. }
+                | Command::Version { .. }
+                | Command::Completions { .. }
+                | Command::Signup { .. }
+                | Command::Audit { .. }
+                | Command::Config { .. },
             ))
             | Ok(Some(Command::User { action: _ }))
             | Ok(Some(Command::Keys { action: _ }))

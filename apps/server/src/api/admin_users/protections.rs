@@ -26,7 +26,7 @@ async fn account(conn: &mut AnyConnection, name: &str) -> Result<User, ApiError>
     Ok(user)
 }
 
-async fn hold(conn: &mut AnyConnection, name: &str) -> Result<User, ApiError> {
+pub(crate) async fn hold(conn: &mut AnyConnection, name: &str) -> Result<User, ApiError> {
     requirements::hold_site_admins(conn).await?;
     // Like two_factor::Held, make the first SQLite statement a write. A suspended account
     // can be recovered by an operator, without changing the suspension.

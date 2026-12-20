@@ -1163,17 +1163,7 @@ async fn apply_settings(
         }
         None => None,
     };
-    let records = ConfigRecords::load(&state.db).await?;
-    let touched: Vec<&Control> = Control::all()
-        .iter()
-        .filter(|c| pairs.iter().any(|(key, _)| c.keys().contains(key)))
-        .collect();
-    if let Some(control) = touched.iter().find(|c| records.pins(c)) {
-        return Err(ApiError::invalid(
-            format!("Set in the server config: {}", control.env),
-            control.key,
-        ));
-    }
+    let edit = SettingsEdit::new(&state.db, pairs).await?;
     crate::e2ee::before_switch(&state.db, e2ee, e2ee_compliance).await?;
     let mut tx = state.db.begin().await?;
     crate::api::two_factor::requirements::hold_site_admins(&mut tx).await?;
@@ -1194,72 +1184,15 @@ async fn apply_settings(
             return Err(error);
         }
     }
-    let mut after = before.clone();
-    for (key, value) in pairs {
-        sqlx::query(
-            "INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        )
-        .bind(key)
-        .bind(&value)
-        .execute(&mut *tx)
-        .await?;
-        after.insert(key.to_string(), value);
-    }
-    {
-        use crate::api::two_factor::requirements::{check_change, controls_of_rows};
-        let password_login = after
-            .get(rchat_settings::items::AUTH_PASSWORD_LOGIN.key())
-            .is_none_or(|v| v != "0");
-        check_change(
+    let rebranded = edit
+        .apply(
             &mut tx,
-            &controls_of_rows(&before),
-            &controls_of_rows(&after),
-            password_login,
+            &before,
+            SettingsEditor::Admin(&user),
             &state.sso.config,
+            state.clock.unix(),
         )
         .await?;
-    }
-    let t = state.clock.unix();
-    let mut rebranded = false;
-    for control in touched {
-        let shown = |rows: &HashMap<String, String>| {
-            control.shown(control.read(rows).as_deref().unwrap_or(control.default))
-        };
-        let (from, to) = (shown(&before), shown(&after));
-        if from != to {
-            let (action, detail) = match brand::KEYS.contains(&control.key) {
-                true => {
-                    rebranded = true;
-                    ("branding.change", serde_json::json!({"key": control.key}))
-                }
-                false => (
-                    "settings.change",
-                    serde_json::json!({"key": control.key, "from": from, "to": to}),
-                ),
-            };
-            crate::api::instance_audit::record_in(
-                &mut tx,
-                &user.username,
-                action,
-                Some(control.key),
-                detail,
-                t,
-            )
-            .await?;
-            let on = control.read(&after).as_deref() == Some("1");
-            if let Some(action) = crate::e2ee::switch_action(control.key, on) {
-                crate::api::instance_audit::record_in(
-                    &mut tx,
-                    &user.username,
-                    action,
-                    None,
-                    serde_json::json!({}),
-                    t,
-                )
-                .await?;
-            }
-        }
-    }
     if session_addresses.is_some() {
         super::sessions::apply_address_policy(&mut tx).await?;
     }
@@ -1290,6 +1223,141 @@ async fn brand_value(state: &AppState, key: &str, text: &str) -> Result<String, 
         .map_err(|expected| ApiError::invalid(format!("{key}: {expected}"), key))?;
     check_profanity(&state.db, ProfanityTarget::ServerNames, &stored).await?;
     Ok(stored)
+}
+
+enum SettingsEditor<'a> {
+    Admin(&'a User),
+    Console,
+}
+
+impl SettingsEditor<'_> {
+    async fn record(
+        &self,
+        conn: &mut sqlx::AnyConnection,
+        action: &str,
+        target: Option<&str>,
+        detail: serde_json::Value,
+        t: i64,
+    ) -> Result<(), ApiError> {
+        match self {
+            Self::Admin(user) => {
+                super::instance_audit::record_in(conn, &user.username, action, target, detail, t)
+                    .await
+            }
+            Self::Console => {
+                Ok(super::instance_audit::record_cli(conn, action, target, detail, t).await?)
+            }
+        }
+    }
+}
+
+struct SettingsEdit<'a> {
+    pairs: Vec<(&'a str, String)>,
+    touched: Vec<&'static Control>,
+}
+
+impl<'a> SettingsEdit<'a> {
+    async fn new(db: &Db, pairs: Vec<(&'a str, String)>) -> Result<Self, ApiError> {
+        let records = ConfigRecords::load(db).await?;
+        let touched: Vec<&Control> = Control::all()
+            .iter()
+            .filter(|c| pairs.iter().any(|(key, _)| c.keys().contains(key)))
+            .collect();
+        if let Some(control) = touched.iter().find(|c| records.pins(c)) {
+            return Err(ApiError::invalid(
+                format!("Set in the server config: {}", control.env),
+                control.key,
+            ));
+        }
+        Ok(Self { pairs, touched })
+    }
+
+    async fn apply(
+        self,
+        conn: &mut sqlx::AnyConnection,
+        before: &HashMap<String, String>,
+        actor: SettingsEditor<'_>,
+        sso: &crate::sso::config::SsoConfig,
+        t: i64,
+    ) -> Result<bool, ApiError> {
+        let mut after = before.clone();
+        let Self { pairs, touched } = self;
+        for (key, value) in pairs {
+            sqlx::query(
+                "INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            )
+            .bind(key)
+            .bind(&value)
+            .execute(&mut *conn)
+            .await?;
+            after.insert(key.to_string(), value);
+        }
+        {
+            use crate::api::two_factor::requirements::{check_change, controls_of_rows};
+            let password_login = after
+                .get(rchat_settings::items::AUTH_PASSWORD_LOGIN.key())
+                .is_none_or(|v| v != "0");
+            check_change(
+                conn,
+                &controls_of_rows(before),
+                &controls_of_rows(&after),
+                password_login,
+                sso,
+            )
+            .await?;
+        }
+        let mut rebranded = false;
+        for control in touched {
+            let shown = |rows: &HashMap<String, String>| {
+                control.shown(control.read(rows).as_deref().unwrap_or(control.default))
+            };
+            let (from, to) = (shown(before), shown(&after));
+            if from != to {
+                let (action, detail) = match brand::KEYS.contains(&control.key) {
+                    true => {
+                        rebranded = true;
+                        ("branding.change", serde_json::json!({"key": control.key}))
+                    }
+                    false => (
+                        "settings.change",
+                        serde_json::json!({"key": control.key, "from": from, "to": to}),
+                    ),
+                };
+                actor
+                    .record(conn, action, Some(control.key), detail, t)
+                    .await?;
+                let on = control.read(&after).as_deref() == Some("1");
+                if let Some(action) = crate::e2ee::switch_action(control.key, on) {
+                    actor
+                        .record(conn, action, None, serde_json::json!({}), t)
+                        .await?;
+                }
+            }
+        }
+        Ok(rebranded)
+    }
+}
+
+pub(super) async fn set_registration(
+    db: &Db,
+    sso: &crate::sso::config::SsoConfig,
+    mode: Registration,
+) -> Result<(), ApiError> {
+    let edit = SettingsEdit::new(db, vec![(Registration::KEY, mode.as_str().to_owned())]).await?;
+    let mut tx = db.begin().await?;
+    super::two_factor::requirements::hold_site_admins(&mut tx).await?;
+    let before = control_rows(&mut tx).await?;
+    edit.apply(
+        &mut tx,
+        &before,
+        SettingsEditor::Console,
+        sso,
+        crate::db::now(),
+    )
+    .await?;
+    tx.commit().await?;
+    PublicSettings::load(db).await;
+    Ok(())
 }
 
 /// The `settings` rows of every control, by key.
@@ -2505,7 +2573,7 @@ async fn begin_own(state: &AppState, key: &str) -> Result<bool, ApiError> {
     }
     let kept = match user_row(&mut *tx, key).await? {
         Some(user) if user.password_hash != PURGING_HASH => {
-            account_deletion::refused(&mut tx, &state.sso, &user).await?
+            account_deletion::refused(&mut tx, &state.sso.config, &user).await?
         }
         Some(_) | None => true,
     };

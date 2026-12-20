@@ -17,6 +17,14 @@ impl std::error::Error for Invalid {}
 /// list cannot be read. Blank values count as unset.
 pub struct Env<'a>(&'a dyn Fn(&str) -> Option<String>);
 
+fn switch_value(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "yes" | "1" => Some(true),
+        "off" | "false" | "no" | "0" => Some(false),
+        _ => None,
+    }
+}
+
 impl<'a> Env<'a> {
     /// `lookup` gives the value of an env name, if set.
     pub fn new(lookup: &'a dyn Fn(&str) -> Option<String>) -> Env<'a> {
@@ -28,6 +36,40 @@ impl<'a> Env<'a> {
         (self.0)(setting.env)
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())
+    }
+
+    /// The source name and printable environment value. A secret file is never opened.
+    pub fn reported(&self, setting: &Setting, id: Option<&str>) -> Option<(String, String)> {
+        let name = match (setting.scope, id) {
+            (Scope::Provider, Some(id)) => provider_env(setting, id),
+            _ => setting.env.to_owned(),
+        };
+        let given = |key: &str| (self.0)(key).filter(|v| !v.trim().is_empty());
+        if setting.kind == Kind::Secret {
+            let file = format!("{name}_FILE");
+            let key = if given(&name).is_some() {
+                name
+            } else {
+                given(&file)?;
+                file
+            };
+            return Some((key, "[redacted]".into()));
+        }
+        let value = given(&name)?;
+        let shown = match setting.kind {
+            Kind::Switch => match switch_value(&value) {
+                Some(true) => "on".to_owned(),
+                Some(false) => "off".to_owned(),
+                None => value,
+            },
+            Kind::Number { .. } => value
+                .trim()
+                .parse::<i64>()
+                .map(|n| n.to_string())
+                .unwrap_or(value),
+            _ => value,
+        };
+        Some((name, shown))
     }
 
     fn ranged<T: TryFrom<i64>>(&self, setting: &Setting) -> Result<Option<T>, Invalid> {
@@ -73,14 +115,12 @@ impl<'a> Env<'a> {
         let Some(raw) = self.raw(&item.setting) else {
             return Ok(item.default());
         };
-        match raw.to_ascii_lowercase().as_str() {
-            "on" | "true" | "yes" | "1" => Ok(true),
-            "off" | "false" | "no" | "0" => Ok(false),
-            _ => Err(Invalid(format!(
+        switch_value(&raw).ok_or_else(|| {
+            Invalid(format!(
                 "{}: expected on or off, got {raw}",
                 item.setting.env
-            ))),
-        }
+            ))
+        })
     }
 
     /// The value of `item` as given, untrimmed, `None` when unset.

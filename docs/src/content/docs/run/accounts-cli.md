@@ -21,6 +21,24 @@ From source, run `cargo run --bin server -- user create <name>`. In Docker, run 
 
 `user reset-password` sets a new temporary password on an account and signs out all sessions. A running server closes the account's open connections within about a minute.
 
+## Sign-up
+
+Use `server signup open`, `server signup closed` or `server signup sso` to change who can create accounts. The command respects `SETTINGS_PINNED` and records changes in the instance audit log. You can still create accounts with `server user create` when sign-up is closed.
+
+## Managing accounts
+
+`server user list` prints up to 50 usernames. Use `server user list --after <name>` with the last username for the next page.
+
+`server user sessions revoke <name>` signs the account out everywhere. `server user suspend <name>` also blocks sign-in until you run `server user unsuspend <name>`. To clear a sign-in or recovery lockout after verifying the account owner, run `server user unlock <name>`.
+
+`server user delete <name>` signs the account out and schedules deletion in 14 days. Signing in again during that time cancels deletion.
+
+## Audit logs
+
+`server audit export --since 2026-01-01 --until 2026-02-01` writes the instance and server audit logs to standard output, one JSON object per line. Add `--server <name>` for just that server. Site administrators stay unnamed.
+
+The range includes the start and excludes the end. Use a UTC date, an RFC 3339 timestamp in whole seconds or Unix seconds.
+
 ## Account recovery
 
 The release archive names the executable `rchat-server`. In the source build and Docker image it is `server`.

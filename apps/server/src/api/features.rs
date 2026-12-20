@@ -107,7 +107,9 @@ impl Feature {
 
 /// Who may create an account with a password: anyone (`open`), nobody because accounts come
 /// from single sign-on (`sso`), or nobody (`closed`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, clap::ValueEnum,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Registration {
     #[default]

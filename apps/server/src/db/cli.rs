@@ -58,35 +58,44 @@ pub async fn run(config: &AppConfig, command: DbCommand) -> anyhow::Result<Strin
     Ok(execute(config, command).await?.0)
 }
 
+pub(crate) async fn snapshot<T>(
+    config: &AppConfig,
+    read: impl AsyncFnOnce(&mut sqlx::AnyConnection, bool) -> anyhow::Result<T>,
+) -> anyhow::Result<Option<T>> {
+    use sqlx::Connection;
+    let Some((mut conn, sqlite)) = super::pool::read_only(config.database_url()).await? else {
+        return Ok(None);
+    };
+    let mut tx = conn.begin().await?;
+    if !sqlite {
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+    }
+    let result = read(&mut tx, sqlite).await;
+    tx.rollback().await?;
+    conn.close().await?;
+    result.map(Some)
+}
+
 async fn inspect(config: &AppConfig, check: bool) -> anyhow::Result<(String, u8)> {
     use super::migrate::plan::Plan;
-    use sqlx::Connection;
-    let url = config.database_url();
-    let (plan, backend, size) = match super::pool::read_only(url).await? {
-        Some((mut conn, sqlite)) => {
-            let mut tx = conn.begin().await?;
-            if !sqlite {
-                sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            let plan = Plan::read(&mut tx, sqlite).await?;
-            let (backend, size) = if sqlite {
-                let file = super::sqlite_file(url)
-                    .ok_or_else(|| anyhow::anyhow!("Expected a SQLite file"))?;
-                ("SQLite connected", i64::try_from(file.metadata()?.len())?)
-            } else {
-                let bytes: i64 = sqlx::query_scalar("SELECT pg_database_size(current_database())")
-                    .fetch_one(&mut *tx)
-                    .await?;
-                ("PostgreSQL connected", bytes)
-            };
-            tx.rollback().await?;
-            conn.close().await?;
-            (plan, backend, size)
-        }
-        None => (Plan::empty_sqlite(), "SQLite file absent", 0),
-    };
+    let (plan, backend, size) = snapshot(config, async |conn, sqlite| {
+        let plan = Plan::read(conn, sqlite).await?;
+        let (backend, size) = if sqlite {
+            let file = super::sqlite_file(config.database_url())
+                .ok_or_else(|| anyhow::anyhow!("Expected a SQLite file"))?;
+            ("SQLite connected", i64::try_from(file.metadata()?.len())?)
+        } else {
+            let bytes: i64 = sqlx::query_scalar("SELECT pg_database_size(current_database())")
+                .fetch_one(&mut *conn)
+                .await?;
+            ("PostgreSQL connected", bytes)
+        };
+        Ok((plan, backend, size))
+    })
+    .await?
+    .unwrap_or_else(|| (Plan::empty_sqlite(), "SQLite file absent", 0));
     let (mut text, pending) = plan.report(backend, size);
     if check {
         plan.compatible()?;
