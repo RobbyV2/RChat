@@ -14,6 +14,7 @@ pub mod server;
 pub mod sim;
 pub mod store;
 pub mod sync;
+pub mod transfer;
 
 pub use rchat_p2p_acl as acl;
 pub use rchat_p2p_proto as proto;

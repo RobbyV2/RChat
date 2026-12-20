@@ -554,7 +554,49 @@ export interface PictureGateCore {
   ): string
 }
 
+export interface MoveFrameCore {
+  size(): number
+  last(): boolean
+  header(): Bytes
+  nonce(): Bytes
+  aad(id: string): Bytes
+  free(): void
+}
+
+export interface MoveFileCore {
+  meta(): string
+  index(): number
+  complete(): boolean
+  append(length: number, hash: Uint8Array): boolean
+  verified(): Bytes | undefined
+  free(): void
+}
+
+export interface MoveDumpCore {
+  chunk(bytes: Uint8Array): string | undefined
+  newer(): boolean
+  finish(): string | undefined
+  free(): void
+}
+
 export interface P2pModule {
+  MoveDump: new (max: number) => MoveDumpCore
+  moveDumpHeader(id: string, at: number): string | undefined
+  moveSectionAad(kdf: string, salt: string): Bytes | undefined
+  validMoveIdentity(ik: Uint8Array, dk: Uint8Array, facts: string): boolean
+  rotateMoveDevice(
+    ik: Uint8Array,
+    next: Uint8Array,
+    history: string,
+    at: number,
+    label: string,
+    kept: number
+  ): string | undefined
+  moveFilesHeader(id: string, salt: string): Bytes | undefined
+  parseMoveHeader(line: Uint8Array): string | undefined
+  moveFrame(index: bigint, body: number, last: boolean): MoveFrameCore | undefined
+  parseMoveFrame(index: bigint, header: Uint8Array): MoveFrameCore | undefined
+  parseMoveFile(body: Uint8Array, max: number): MoveFileCore | undefined
   BulkPipe: new (opener: boolean, nonce: Uint8Array) => BulkPipeCore
   FileBlocks: new (size: number) => FileBlocksCore
   FileMetadata: new (root: string, size: number, limit: number) => FileMetadataCore
