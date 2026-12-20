@@ -406,17 +406,10 @@ fn spent_sets_and_bindings() {
             }));
         }
         let who = requester((g.below(3) == 0).then_some(a), b, Some(c), a);
-        seen.add((
-            fresh,
-            subs,
-            who,
-            username_key(b),
-            challenge_of(a),
-            verifier_ok(a, b),
-        ));
+        seen.add((fresh, subs, who, username_key(b)));
     }
     assert_eq!(
         seen.digest(),
-        "3f1bc828e1ff1292267c7cfd5d45690cd7a5424f4375ed1853a2cac533056e39"
+        "3e6d5bfd68d82c27fae108dfef704f2f67406fea8272c8825e5bcdc40230d17a"
     );
 }

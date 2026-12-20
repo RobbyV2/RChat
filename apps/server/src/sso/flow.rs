@@ -129,23 +129,7 @@ pub fn expired() -> ApiError {
 fn random() -> String {
     URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
 }
-fn digest(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
-}
-pub fn valid_challenge(challenge: &str) -> bool {
-    challenge.len() == 43
-        && URL_SAFE_NO_PAD
-            .decode(challenge)
-            .is_ok_and(|bytes| bytes.len() == 32)
-}
 
-pub fn verifier_ok(verifier: &str, challenge: &str) -> bool {
-    aws_lc_rs::constant_time::verify_slices_are_equal(
-        digest(verifier).as_bytes(),
-        challenge.as_bytes(),
-    )
-    .is_ok()
-}
 pub fn end_session_url(
     provider: &Provider,
     meta: &super::provider::Metadata,
@@ -395,7 +379,10 @@ pub async fn begin(
         ("scope", &cfg.scopes.join(" ")),
         ("state", &value),
         ("nonce", &pending.nonce),
-        ("code_challenge", &digest(&pending.verifier)),
+        (
+            "code_challenge",
+            &rchat_identity::pkce::challenge_of(&pending.verifier),
+        ),
         ("code_challenge_method", "S256"),
     ]);
     if pending.flow.confirm || pending.flow.kind == FlowKind::Reauth {
