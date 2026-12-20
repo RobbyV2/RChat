@@ -50,6 +50,8 @@ pub struct WaitingMember {
     pub application: onb::Application,
     /// Why a moderator held them, when one did and said.
     pub hold_reason: Option<String>,
+    /// Staff safety removed their privileges. Only Restore can release this hold.
+    pub quarantined: bool,
 }
 
 /// The stored gates that wait under `settings`: a hold applies with server onboarding off for
@@ -165,14 +167,13 @@ pub(crate) async fn list_waiting(
         let gate = stored_gate(&mut conn, server, name).await?;
         let kept = kept(db, &mut conn, server, name).await?;
         let f = facts(db, &mut conn, server, name, gate, kept.as_ref(), now).await?;
-        let reason: Option<String> = sqlx::query(
-            "SELECT hold_reason FROM member_onboarding WHERE server = $1 AND username = $2",
+        let (reason, snapshot) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+            "SELECT hold_reason, hold_snapshot FROM member_onboarding WHERE server = $1 AND username = $2",
         )
         .bind(server)
         .bind(name)
         .fetch_optional(&mut *conn)
-        .await?
-        .and_then(|r| r.try_get(0).ok().flatten());
+        .await?.unwrap_or_default();
         let kept = kept.unwrap_or_default();
         let Some(user) = refs.get(name).cloned() else {
             continue;
@@ -188,6 +189,7 @@ pub(crate) async fn list_waiting(
             answers: kept.answers,
             application: kept.application,
             hold_reason: reason,
+            quarantined: snapshot.is_some(),
         });
     }
     let next = match (more, out.last()) {
@@ -270,6 +272,12 @@ pub(crate) async fn admit(
     let mut tx = db.begin().await?;
     lock_server(&mut tx, &server).await?;
     let from = stored_gate(&mut tx, &server, &target).await?;
+    if snapshot(&mut tx, &server, &target).await?.is_some() {
+        return Err(ApiError::perm(
+            "Use Restore to release a quarantine",
+            "ManageAdmins",
+        ));
+    }
     let config = match on {
         true => config_of(&mut tx, &server)
             .await?
@@ -333,6 +341,126 @@ pub(crate) async fn admit(
         announce_gate(&state, &server, &target, &gate);
         announce_count(&state, &server).await;
     }
+    Ok(Json(gate))
+}
+
+pub(crate) async fn snapshot(
+    conn: &mut AnyConnection,
+    server: &str,
+    target: &str,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT hold_snapshot FROM member_onboarding WHERE server = $1 AND username = $2 AND hold_snapshot IS NOT NULL")
+        .bind(server).bind(target).fetch_optional(conn).await
+}
+
+pub(crate) async fn announce_standing(
+    state: &AppState,
+    server: &str,
+    target: &str,
+    is_admin: bool,
+    perms: i64,
+) {
+    state.hub.broadcast(WsEvent::AdminChanged {
+        server: server.to_string(),
+        username: target.to_string(),
+        is_admin,
+        perms,
+    });
+    crate::api::servers::announce_member_roles(state, server, target).await;
+}
+
+/// Restore a quarantined member
+///
+/// Returns the saved admin flag, permissions and surviving roles, and releases the hold in
+/// one step. Requires the creator or Manage admins and permission to grant what is restored.
+/// Also works with onboarding and automations turned off. Audited as `member.restore`.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/waiting/{username}/restore", tag = "Moderation",
+    params(("name" = String, Path, description = "Server name, case-insensitive"),
+           ("username" = String, Path, description = "The member, case-insensitive")),
+    responses((status = 200, description = "Member restored", body = MemberGate),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing permission to restore this member", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, or no quarantined member", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn restore_quarantine(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path((name, username)): Path<(String, String)>,
+) -> Result<Json<MemberGate>, ApiError> {
+    use crate::api::access::{not_found, perms::ALL_PERMS};
+    use crate::api::servers;
+    use rchat_automation::safety::Snapshot;
+
+    let target = username.to_lowercase();
+    let db = &state.db;
+    let access = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
+    let manage = access.grant::<grants::ManageAdmins>(db).await?;
+    let server = manage.server();
+    let now = state.clock.unix();
+    let mut edit = manage.editing(db).await?;
+    let actor = edit.actor().clone();
+    let tx = edit.conn();
+    if target == user.username
+        || !access.member_in(&mut *tx, &target).await?
+        || stored_gate(&mut *tx, server, &target).await? != Gate::Held
+    {
+        return Err(not_found());
+    }
+    let raw = snapshot(&mut *tx, server, &target)
+        .await?
+        .ok_or_else(not_found)?;
+    let saved: Snapshot = serde_json::from_str(&raw).map_err(ApiError::internal)?;
+    // A full admin is stored with zero explicit bits. Check the role definitions as they
+    // stand now, since a role may have changed or been deleted during the hold.
+    let mut grant = if saved.is_admin && saved.perms == 0 {
+        ALL_PERMS
+    } else {
+        saved.perms as i64
+    };
+    let mut roles = Vec::new();
+    for id in saved.roles {
+        if let Some(bits) =
+            sqlx::query_scalar::<_, i64>("SELECT perms FROM roles WHERE server = $1 AND id = $2")
+                .bind(server)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+        {
+            grant |= bits;
+            roles.push(id);
+        }
+    }
+    if access.lite().creator.as_deref() != Some(&user.username) {
+        access.require_grant(db, grant).await?;
+    }
+    sqlx::query("UPDATE members SET is_admin = $3, perms = $4 WHERE server = $1 AND username = $2")
+        .bind(server)
+        .bind(&target)
+        .bind(i64::from(saved.is_admin))
+        .bind(saved.perms as i64)
+        .execute(&mut *tx)
+        .await?;
+    let by = actor.by();
+    for id in roles {
+        servers::grant_role(&mut *tx, server, &target, id, by.as_deref()).await?;
+    }
+    sqlx::query("UPDATE member_onboarding SET hold_kind = NULL, held_by = NULL, held_at = NULL, hold_reason = NULL, hold_snapshot = NULL, approved_by = $3, approved_at = $4 WHERE server = $1 AND username = $2")
+        .bind(server).bind(&target).bind(actor.named()).bind(now).execute(&mut *tx).await?;
+    set_gate(&mut *tx, server, &target, Gate::In, now).await?;
+    audit::record(
+        &mut *tx,
+        Entry::new(server, &actor, Action::MemberRestore).target(Target::user(&target)),
+    )
+    .await?;
+    edit.commit().await?;
+    let gate = MemberGate {
+        state: GateState::In,
+        missing: Vec::new(),
+    };
+    announce_gate(&state, server, &target, &gate);
+    announce_count(&state, server).await;
+    announce_standing(&state, server, &target, saved.is_admin, saved.perms as i64).await;
     Ok(Json(gate))
 }
 

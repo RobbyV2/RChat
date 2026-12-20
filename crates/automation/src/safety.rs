@@ -14,6 +14,17 @@ pub enum StaffAction {
     Other,
 }
 
+/// Accept the names from the preset and the full audit action names.
+pub fn action(name: &str) -> Option<StaffAction> {
+    match name {
+        "ban" | "member.ban" => Some(StaffAction::Ban),
+        "kick" | "member.kick" => Some(StaffAction::Kick),
+        "channel_delete" | "channel.delete" => Some(StaffAction::ChannelDelete),
+        "role_delete" | "role.delete" => Some(StaffAction::RoleDelete),
+        _ => None,
+    }
+}
+
 /// An audit entry as the counter reads it. `actor` is a username, `@auto:<id>` or `staff`;
 /// `target_joined_at` is when a banned or kicked member joined the server.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -26,6 +37,23 @@ pub struct AuditEntry {
 }
 
 pub const NEW_MEMBER_SECS: i64 = 24 * 3600;
+
+/// Capture eligibility before a raid expires or the removed member joins again.
+pub fn eligible(
+    action: StaffAction,
+    at: i64,
+    joined_at: Option<i64>,
+    raid_until: Option<i64>,
+) -> bool {
+    match action {
+        StaffAction::Ban | StaffAction::Kick => {
+            joined_at.is_none_or(|joined| at.saturating_sub(joined) >= NEW_MEMBER_SECS)
+                && raid_until.is_none_or(|until| at > until)
+        }
+        StaffAction::ChannelDelete | StaffAction::RoleDelete => true,
+        StaffAction::Other => false,
+    }
+}
 
 /// The entries the staff-action rate counts for `actor`: never instance staff, never an
 /// automation's, never bans or kicks of members who joined in the last 24 h or inside an open
@@ -43,15 +71,7 @@ pub fn counted<'a>(
                 && !e.actor.starts_with("@auto:")
                 && e.automation_id.is_none()
         })
-        .filter(|e| match e.action {
-            StaffAction::Ban | StaffAction::Kick => {
-                !e.target_joined_at
-                    .is_some_and(|joined| e.at - joined < NEW_MEMBER_SECS)
-                    && !raid_until.is_some_and(|until| e.at <= until)
-            }
-            StaffAction::ChannelDelete | StaffAction::RoleDelete => true,
-            StaffAction::Other => false,
-        })
+        .filter(|e| eligible(e.action, e.at, e.target_joined_at, raid_until))
         .collect()
 }
 
@@ -127,7 +147,7 @@ pub fn may_quarantine(server: &Server, owner: &str, target: &str) -> bool {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Standing {
     pub is_admin: bool,
-    pub perms: u32,
+    pub perms: rchat_perms::Mask,
     pub roles: Vec<i64>,
     pub gate: Gate,
 }
@@ -136,7 +156,7 @@ pub struct Standing {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub is_admin: bool,
-    pub perms: u32,
+    pub perms: rchat_perms::Mask,
     pub roles: Vec<i64>,
 }
 

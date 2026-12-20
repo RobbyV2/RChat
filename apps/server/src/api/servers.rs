@@ -3815,6 +3815,7 @@ pub(crate) async fn announce_join(
 /// A membership `end_membership` removed, with its leave message when one was posted.
 pub(crate) struct Ended {
     pub(crate) notice: Option<i64>,
+    joined_at: i64,
 }
 
 /// Ends `username`'s membership of `server` (leave, kick, ban): drops the member row, their
@@ -3827,15 +3828,13 @@ pub(crate) async fn end_membership(
     how: crate::automations::members::Left<'_>,
     at: i64,
 ) -> sqlx::Result<Option<Ended>> {
-    let announced: bool =
-        sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
+    let member: Option<(i64, i64)> =
+        sqlx::query_as("SELECT gate, joined_at FROM members WHERE server = $1 AND username = $2")
             .bind(server)
             .bind(username)
             .fetch_optional(&mut *conn)
-            .await?
-            .map(|r| r.try_get::<i64, _>(0))
-            .transpose()?
-            .is_none_or(|gate| gate != 1 && gate != 2);
+            .await?;
+    let announced = member.is_none_or(|(gate, _)| gate != 1 && gate != 2);
     match how {
         crate::automations::members::Left::Leave => {
             crate::automations::memory::remember(&mut *conn, server, username, at).await?
@@ -3880,7 +3879,10 @@ pub(crate) async fn end_membership(
         true => post_system(conn, server, username, SystemKind::Leave, at).await?,
         false => None,
     };
-    Ok(Some(Ended { notice }))
+    Ok(Some(Ended {
+        notice,
+        joined_at: member.ok_or(sqlx::Error::RowNotFound)?.1,
+    }))
 }
 
 /// Revokes the live invite links `username` made in `server` and ends the guest grants they
@@ -3952,7 +3954,7 @@ pub(crate) async fn leave_server(
     tx.commit().await?;
     match ended {
         None => Err(ApiError::invalid("Not a member", "username")),
-        Some(Ended { notice }) => {
+        Some(Ended { notice, .. }) => {
             announce_system(&state, &key, notice).await;
             state.hub.broadcast(WsEvent::MemberLeft {
                 server: key.clone(),
@@ -5611,8 +5613,8 @@ pub(crate) async fn kick_in(
         at,
     )
     .await?;
-    if ended.is_some() {
-        record_kick(conn, kick).await?;
+    if let Some(removed) = &ended {
+        record_kick(conn, kick, Some(removed.joined_at)).await?;
     }
     Ok(ended)
 }
@@ -5621,10 +5623,12 @@ pub(crate) async fn kick_in(
 pub(crate) async fn record_kick(
     conn: &mut AnyConnection,
     kick: &grants::Acting<grants::Kick>,
+    joined_at: Option<i64>,
 ) -> sqlx::Result<()> {
     audit::record(
         &mut *conn,
         Entry::new(kick.server(), kick.actor(), audit::Action::MemberKick)
+            .removed(joined_at)
             .target(Target::user(kick.target())),
     )
     .await
@@ -5632,7 +5636,7 @@ pub(crate) async fn record_kick(
 
 /// The leave message and `member_kicked` of a kick `kick_in` made.
 pub(crate) async fn kicked(state: &AppState, kick: &grants::Acting<grants::Kick>, ended: Ended) {
-    let Ended { notice } = ended;
+    let Ended { notice, .. } = ended;
     announce_system(state, kick.server(), notice).await;
     announce_kick(&state.hub, kick.server(), kick.target(), false);
 }
@@ -5813,6 +5817,7 @@ pub(crate) async fn ban_in(
         audit::record(
             &mut *conn,
             Entry::new(key, actor, audit::Action::MemberBan)
+                .removed(ended.as_ref().map(|removed| removed.joined_at))
                 .target(Target::user(target))
                 .details(
                     Details::new()
@@ -5844,7 +5849,7 @@ pub(crate) async fn banned_out(
             server: key.to_string(),
             username: target.to_string(),
         }),
-        Some(Ended { notice }) => {
+        Some(Ended { notice, .. }) => {
             announce_system(state, key, notice).await;
             announce_kick(&state.hub, key, target, true);
         }

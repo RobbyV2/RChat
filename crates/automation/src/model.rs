@@ -100,6 +100,11 @@ fn without_preset(c: Condition) -> Condition {
 }
 
 impl Automation {
+    /// Safety rules are always creator-owned, independently of their optional lock.
+    pub fn safety(&self) -> bool {
+        matches!(self.trigger, Trigger::StaffActionRate { .. })
+    }
+
     /// The automation as a P2P server reads it: the instance's profanity preset never runs on
     /// P2P content, so a doc that names it is read without it.
     pub fn without_preset(self) -> Automation {
@@ -893,6 +898,7 @@ pub enum Component {
 pub enum ModerationAction {
     Unban,
     LetIn,
+    Restore,
     DeleteMessage,
     Timeout,
 }

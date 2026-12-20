@@ -440,6 +440,7 @@ describe('the waiting list of a hosted server', () => {
         answers: {},
         application: {},
         hold_reason: null,
+        quarantined: username === 'gail',
       }) as unknown as WaitingMember
     const calls: string[] = []
     const api = {
@@ -452,6 +453,7 @@ describe('the waiting list of a hosted server', () => {
         calls.push(`all ${before}`)
         return { count: 1 }
       },
+      restore: async (_: string, who: string) => calls.push(`restore ${who}`),
       sendToWaitingRoom: async (_: string, who: string, why?: string) =>
         calls.push(`hold ${who} ${why}`),
     }
@@ -460,16 +462,26 @@ describe('the waiting list of a hosted server', () => {
       {
         id: 'frank',
         name: 'frank',
+        quarantined: false,
         state: 'pending',
         joinedAt: 5000,
         missing: ['approval'],
         answers: {},
       },
-      { id: 'gail', name: 'gail', state: 'held', joinedAt: 5000, missing: ['held'], answers: {} },
+      {
+        id: 'gail',
+        name: 'gail',
+        state: 'held',
+        quarantined: true,
+        joinedAt: 5000,
+        missing: ['held'],
+        answers: {},
+      },
     ])
     await list.letIn('frank', true)
     await list.hold('gail', 'Spam')
+    await list.restore?.('gail')
     expect(await list.letInAll(6000)).toBe(1)
-    expect(calls).toEqual(['in frank true', 'hold gail Spam', 'all 6'])
+    expect(calls).toEqual(['in frank true', 'hold gail Spam', 'restore gail', 'all 6'])
   })
 })

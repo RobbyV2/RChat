@@ -409,9 +409,20 @@ pub(super) async fn card_post(
         || num(&ev.channel).map_or_else(|| "server".to_string(), |id| format!("#{id}")),
         |member| member.name.clone(),
     );
-    let components = alert
-        .map(|_| rchat_automation::card::moderation_components(ev))
-        .unwrap_or_default();
+    let components = if alert.is_none()
+        || (run.automation.safety()
+            && crate::api::onboarding::waiting::snapshot(
+                &mut *run.state.db.acquire().await?,
+                run.server,
+                &target,
+            )
+            .await?
+            .is_none())
+    {
+        Vec::new()
+    } else {
+        rchat_automation::card::moderation_components(ev)
+    };
     let slot = super::super::cards::reserve(
         run.state,
         &run.acts,

@@ -706,6 +706,7 @@ export interface WaitingMember {
   // The name shown for them.
   name: string
   state: 'pending' | 'held'
+  quarantined?: boolean
   joinedAt: number | null
   missing: string[]
   answers: Record<string, string[]>
@@ -714,6 +715,7 @@ export interface WaitingMember {
 export interface WaitingList {
   list(): Promise<WaitingMember[]>
   letIn(id: string, anyway: boolean): Promise<void>
+  restore?(id: string): Promise<void>
   // Exclusive join time in milliseconds on both sides.
   letInAll(before: number): Promise<number>
   hold(id: string, reason?: string): Promise<void>
@@ -725,6 +727,7 @@ export interface HostedWaitingApi {
     cursor?: string
   ): Promise<{ items: ApiWaiting[]; next: string | null }>
   letIn(name: string, username: string, anyway: boolean): Promise<unknown>
+  restore(name: string, username: string): Promise<unknown>
   letInAll(name: string, before: number): Promise<{ count: number }>
   sendToWaitingRoom(name: string, username: string, reason?: string): Promise<unknown>
 }
@@ -742,6 +745,7 @@ export const hostedWaiting = (api: HostedWaitingApi, server: string): WaitingLis
           id: w.user.username,
           name: w.user.display_name,
           state: w.state === 'held' ? 'held' : 'pending',
+          quarantined: w.quarantined,
           joinedAt: w.joined_at * 1000,
           missing: kindsOf(w.missing),
           answers: w.answers,
@@ -751,6 +755,9 @@ export const hostedWaiting = (api: HostedWaitingApi, server: string): WaitingLis
     return out
   },
   letInAll: async before => (await api.letInAll(server, Math.floor(before / 1000))).count,
+  restore: async id => {
+    await api.restore(server, id)
+  },
   letIn: async (id, anyway) => {
     await api.letIn(server, id, anyway)
   },

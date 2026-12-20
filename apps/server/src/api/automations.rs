@@ -178,8 +178,26 @@ struct Stored {
 }
 
 impl Stored {
-    fn locked(&self) -> bool {
-        self.row.body.options.locked
+    fn creator_only(&self) -> bool {
+        self.row.body.options.locked || self.row.body.safety()
+    }
+
+    // Permissions and guard timing were checked before taking the server lock.
+    // Bind those decisions to the body they covered, even for same-second edits.
+    async fn unchanged(
+        &self,
+        conn: &mut sqlx::AnyConnection,
+        on: &On<'_, Switch>,
+        server: &str,
+    ) -> Result<(), ApiError> {
+        let now = one_of(conn, on, server, self.row.id).await?.row;
+        if now.body != self.row.body || now.owner != self.row.owner {
+            return Err(ApiError::conflict(
+                StatusCode::CONFLICT,
+                "The automation changed. Reload it and try again.",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -787,9 +805,10 @@ fn met_name(m: rchat_automation::eval::Met) -> &'static str {
 ///
 /// Saves a new automation. Every channel it names must be one of the server's that you can
 /// view, every role one of its roles other than @everyone, and you must hold every permission
-/// its actions need: you become its owner and it runs with your rights. Giveaways, staff safety,
-/// voice rooms and feeds are refused. A webhook action sends trigger metadata to an enabled
-/// outgoing webhook of this server. Counters use the server's bounded
+/// its actions need: you become its owner and it runs with your rights. Giveaways, voice rooms
+/// and feeds are refused. A staff action rate rule can only be managed by the server creator
+/// or, when there is none, members with Delete server. A webhook action sends trigger metadata to an enabled
+/// outgoing webhook subscribed to `automation.action` on this server. Counters use the server's bounded
 /// counter quota. A locked automation
 /// (`options.locked`) can be saved only by the server's creator, or with no creator by Delete
 /// server holders. The name goes through the instance's profanity filter. Problems come back
@@ -827,7 +846,7 @@ async fn create(
     let switches = access.switches(&Settings::cached(db).await);
     let on = switches.on::<Switch>()?;
     let manage = access.grant::<grants::ManageAutomations>(db).await?;
-    let creator = creator_if(db, &access, &user, &[body.options.locked]).await?;
+    let creator = creator_if(db, &access, &user, &[body.options.locked, body.safety()]).await?;
     let checked = check(&state, &access, &user, body).await?;
     crate::automations::guard::check_save(&state, manage.server(), None, &checked.body).await?;
     let saved = insert(&state, &on, &manage, creator.as_ref(), checked).await?;
@@ -918,6 +937,7 @@ async fn insert(
               (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
               (status = 403, description = "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
               (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 409, description = "The automation changed during this request", body = ApiErrorBody),
               (status = 422, description = "Malformed request body", content_type = "text/plain", body = String),
               (status = 429, description = "Too many requests", body = ApiErrorBody)),
     security(("bearer" = [])))]
@@ -953,8 +973,13 @@ async fn update(
         AutomationChange {
             body: Some(body), ..
         } => {
-            let creator =
-                creator_if(db, &access, &user, &[was.locked(), body.options.locked]).await?;
+            let creator = creator_if(
+                db,
+                &access,
+                &user,
+                &[was.creator_only(), body.options.locked, body.safety()],
+            )
+            .await?;
             let checked = check(&state, &access, &user, body).await?;
             crate::automations::guard::check_save(&state, manage.server(), Some(id), &checked.body)
                 .await?;
@@ -964,7 +989,7 @@ async fn update(
             body: None,
             enabled: Some(enabled),
         } => {
-            let creator = creator_if(db, &access, &user, &[was.locked()]).await?;
+            let creator = creator_if(db, &access, &user, &[was.creator_only()]).await?;
             let covers = covers(db, &access, &user, &was.row.body).await?;
             let on = Automation {
                 enabled,
@@ -997,7 +1022,8 @@ async fn write(
     let id = was.row.id;
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, server).await?;
-    let before = one_of(&mut *tx, on, server, id).await?.row.body;
+    was.unchanged(&mut tx, on, server).await?;
+    let before = was.row.body;
     let after = match change {
         Change::Body(checked) => {
             let Checked {
@@ -1070,6 +1096,7 @@ async fn write(
               (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
               (status = 403, description = "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
               (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 409, description = "The automation changed during this request", body = ApiErrorBody),
               (status = 429, description = "Too many requests", body = ApiErrorBody)),
     security(("bearer" = [])))]
 pub(crate) async fn delete_automation(
@@ -1092,14 +1119,15 @@ async fn delete(
     let on = switches.on::<Switch>()?;
     let manage = access.grant::<grants::ManageAutomations>(db).await?;
     let was = one_of(db, &on, manage.server(), id).await?;
-    let creator = creator_if(db, &access, &user, &[was.locked()]).await?;
+    let creator = creator_if(db, &access, &user, &[was.creator_only()]).await?;
     let covers = covers(db, &access, &user, &was.row.body).await?;
-    remove(&state, &manage, creator.as_ref(), &covers, was).await?;
+    remove(&state, &on, &manage, creator.as_ref(), &covers, was).await?;
     Ok(ok())
 }
 
 async fn remove(
     state: &AppState,
+    on: &On<'_, Switch>,
     manage: &grants::Granted<'_, grants::ManageAutomations>,
     _creator: Option<&Creator>,
     _covers: &Covers,
@@ -1108,6 +1136,7 @@ async fn remove(
     let server = manage.server();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, server).await?;
+    was.unchanged(&mut tx, on, server).await?;
     let gone = sqlx::query("DELETE FROM automations WHERE server = $1 AND id = $2")
         .bind(server)
         .bind(was.row.id)
@@ -1144,6 +1173,7 @@ async fn remove(
               (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
               (status = 403, description = "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
               (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 409, description = "The automation changed during this request", body = ApiErrorBody),
               (status = 429, description = "Too many requests", body = ApiErrorBody)),
     security(("bearer" = [])))]
 pub(crate) async fn take_over_automation(
@@ -1166,7 +1196,7 @@ async fn take_over(
     let on = switches.on::<Switch>()?;
     let manage = access.grant::<grants::ManageAutomations>(db).await?;
     let was = one_of(db, &on, manage.server(), id).await?;
-    let creator = creator_if(db, &access, &user, &[was.locked()]).await?;
+    let creator = creator_if(db, &access, &user, &[was.creator_only()]).await?;
     let covers = covers(db, &access, &user, &was.row.body).await?;
     let saved = own(&state, &on, &manage, creator.as_ref(), &covers, was).await?;
     Ok(Json(saved))
@@ -1188,6 +1218,7 @@ async fn take_over(
               (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
               (status = 403, description = "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
               (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 409, description = "The automation changed during this request", body = ApiErrorBody),
               (status = 429, description = "Too many requests", body = ApiErrorBody)),
     security(("bearer" = [])))]
 pub(crate) async fn post_role_panel(
@@ -1201,9 +1232,17 @@ pub(crate) async fn post_role_panel(
     let on = switches.on::<Switch>()?;
     let manage = access.grant::<grants::ManageAutomations>(db).await?;
     let was = one_of(db, &on, manage.server(), id).await?;
-    let creator = creator_if(db, &access, &user, &[was.locked()]).await?;
+    let creator = creator_if(db, &access, &user, &[was.creator_only()]).await?;
     let covers = covers(db, &access, &user, &was.row.body).await?;
-    Box::pin(queue_panel(&state, &manage, creator.as_ref(), &covers, was)).await?;
+    Box::pin(queue_panel(
+        &state,
+        &on,
+        &manage,
+        creator.as_ref(),
+        &covers,
+        was,
+    ))
+    .await?;
     Ok(ok())
 }
 
@@ -1211,6 +1250,7 @@ pub(crate) async fn post_role_panel(
 /// decisions that the caller manages automations, may change it and holds what it uses allow.
 async fn queue_panel(
     state: &AppState,
+    on: &On<'_, Switch>,
     manage: &grants::Granted<'_, grants::ManageAutomations>,
     _creator: Option<&Creator>,
     _covers: &Covers,
@@ -1234,7 +1274,9 @@ async fn queue_panel(
         ));
     }
     let server = manage.server();
-    let mut conn = state.db.acquire().await?;
+    let mut conn = state.db.begin().await?;
+    lock_server(&mut conn, server).await?;
+    was.unchanged(&mut conn, on, server).await?;
     let now = crate::db::db_now(&mut conn).await?;
     let key = format!("panel:{id}:{}", state.clock.unix_ms());
     let ev = rchat_automation::eval::Event {
@@ -1262,7 +1304,7 @@ async fn queue_panel(
         now,
     )
     .await?;
-    drop(conn);
+    conn.commit().await?;
     crate::automations::press::settle_jobs(state, job.as_slice()).await;
     Ok(())
 }
@@ -1279,6 +1321,7 @@ async fn own(
     let actor = manage.actor();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, server).await?;
+    was.unchanged(&mut tx, on, server).await?;
     sqlx::query("UPDATE automations SET owner = $3, status = 'ok', status_detail = NULL, updated_by = $3, updated_at = $4 WHERE server = $1 AND id = $2")
         .bind(server)
         .bind(was.row.id)

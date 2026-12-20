@@ -397,7 +397,7 @@ operations! {
     MODERATE => [
         pause, list_audit, list_bans, ban_member, unban_member, kick_member, unlock_member_profile,
         reset_member_profile, moderators_without_two_factor, set_timeout, remove_timeout,
-        disconnect_guest, mute_guest, unmute_guest, list_waiting, admit, admit_all, hold,
+        disconnect_guest, mute_guest, unmute_guest, list_waiting, admit, admit_all, hold, restore_quarantine,
     ];
 
     // Anything that copies server messages to another destination has a read requirement too.

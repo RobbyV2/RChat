@@ -4,11 +4,12 @@
   "summary": "Stop a moderator who bans or kicks many members in a short time",
   "offer_locked": true,
   "gated": true,
-  "needs": ["Kick", "Assign roles"],
+  "needs": ["Kick", "Manage admins"],
   "automations": [
     {
       "name": "Staff safety",
       "enabled": false,
+      "options": { "locked": true },
       "trigger": {
         "type": "staff_action_rate",
         "actions": ["ban", "kick"],

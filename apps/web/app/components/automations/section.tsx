@@ -78,6 +78,9 @@ function AutomationLine({
       })
     )
   }
+  const locks = useLive(at.locks)
+  const editable =
+    manages && (locks || (!row.locked && triggerOf(row.body).type !== 'staff_action_rate'))
   const trigger = specOf(TRIGGERS, triggerOf(row.body)).label
   const paused = row.status !== 'ok'
   const ran =
@@ -95,7 +98,7 @@ function AutomationLine({
           row
           checked={row.enabled}
           label="On"
-          disabled={!manages || busy}
+          disabled={!editable || busy}
           onClick={() => act(() => at.source.setEnabled(row.id, !row.enabled))}
         />
         <ListRow
@@ -119,7 +122,7 @@ function AutomationLine({
       {paused && (
         <Row gap="sm" wrap text="xs" ink="error">
           <span>Paused: {row.statusDetail ?? row.status.replaceAll('_', ' ')}</span>
-          {manages && (
+          {editable && (
             <Button busy={busy} onClick={() => act(() => at.source.takeover(row.id))}>
               Take over
             </Button>
@@ -140,18 +143,21 @@ function PresetGallery({
   onBack: () => void
   onPick: (p: Preset) => void
 }) {
+  const canSetUpSafety = useLive(at.locks) && at.side === 'hosted'
   const [all, setAll] = useState<Preset[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     ready().then(
-      () => live && setAll(presets().filter(p => !p.gated)),
+      () =>
+        live &&
+        setAll(presets().filter(p => !p.gated || (p.id === 'staff_safety' && canSetUpSafety))),
       (e: unknown) => live && setError(errorText(e))
     )
     return () => {
       live = false
     }
-  }, [])
+  }, [canSetUpSafety])
   const manages = useLive(at.manages)
   return (
     <Stack gap="md" data-automation-presets>

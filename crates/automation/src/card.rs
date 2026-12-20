@@ -52,6 +52,7 @@ pub fn moderation_components(ev: &Event) -> Components {
     let button = |action, target| {
         let (cid, label, style) = match action {
             ModerationAction::Unban => ("mod-unban", "Unban", ButtonStyle::Primary),
+            ModerationAction::Restore => ("mod-restore", "Restore", ButtonStyle::Primary),
             ModerationAction::LetIn => ("mod-let-in", "Let in", ButtonStyle::Primary),
             ModerationAction::DeleteMessage => {
                 ("mod-delete", "Delete message", ButtonStyle::Danger)
@@ -68,6 +69,15 @@ pub fn moderation_components(ev: &Event) -> Components {
     };
     let mut row = Vec::new();
     match ev.kind.as_str() {
+        "staff_action_rate" => {
+            let Some(member) = &ev.member else {
+                return Vec::new();
+            };
+            row.push(button(
+                ModerationAction::Restore,
+                Id::Str(member.name.clone()),
+            ));
+        }
         "member_joined" | "member_admitted" | "member_left" => {
             let Some(member) = &ev.member else {
                 return Vec::new();

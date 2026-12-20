@@ -10,7 +10,7 @@ export type ButtonPress =
   | { do: 'run' }
   | {
       do: 'moderation'
-      action: 'unban' | 'let_in' | 'delete_message' | 'timeout'
+      action: 'unban' | 'let_in' | 'restore' | 'delete_message' | 'timeout'
       target: number | string
     }
   | { do: 'link'; url: string }
@@ -55,7 +55,7 @@ const button = union(
   obj({
     ...base,
     do: lit('moderation'),
-    action: choice('unban', 'let_in', 'delete_message', 'timeout'),
+    action: choice('unban', 'let_in', 'restore', 'delete_message', 'timeout'),
     target: id,
   }),
   obj({ ...base, do: lit('link'), url: str({ min: 1, max: 2000 }) }),

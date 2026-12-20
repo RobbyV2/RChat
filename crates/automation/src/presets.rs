@@ -23,7 +23,7 @@ pub struct Preset {
 }
 
 /// The preset files, in gallery order.
-pub static FILES: [(&str, &str); 26] = [
+pub static FILES: [(&str, &str); 27] = [
     ("honeypot", include_str!("../presets/honeypot.json")),
     ("welcome", include_str!("../presets/welcome.json")),
     ("leave", include_str!("../presets/leave.json")),
@@ -65,12 +65,12 @@ pub static FILES: [(&str, &str); 26] = [
     ("strikes", include_str!("../presets/strikes.json")),
     ("thanks", include_str!("../presets/thanks.json")),
     ("sticky", include_str!("../presets/sticky.json")),
+    ("staff_safety", include_str!("../presets/staff_safety.json")),
 ];
 
-/// The presets of features neither a hosted nor a P2P server runs (staff safety,
-/// voice rooms and giveaways). The gallery leaves them out, and a save refuses them.
-pub static HELD: [(&str, &str); 3] = [
-    ("staff_safety", include_str!("../presets/staff_safety.json")),
+/// The presets of features neither a hosted nor a P2P server runs (voice rooms
+/// and giveaways). The gallery leaves them out, and a save refuses them.
+pub static HELD: [(&str, &str); 2] = [
     ("rooms", include_str!("../presets/rooms.json")),
     ("giveaway", include_str!("../presets/giveaway.json")),
 ];
@@ -143,6 +143,7 @@ mod tests {
                 "strikes",
                 "thanks",
                 "sticky",
+                "staff_safety",
             ]
         );
         assert_eq!(FILES.len(), ids.len());
@@ -151,7 +152,7 @@ mod tests {
             .filter(|p| p.gated)
             .map(|p| p.id.as_str())
             .collect();
-        assert!(gated.is_empty(), "{gated:?}");
+        assert_eq!(gated, ["staff_safety"]);
     }
 
     #[test]
@@ -230,7 +231,7 @@ mod tests {
             .filter(|p| p.offer_locked)
             .map(|p| p.id.as_str())
             .collect();
-        assert_eq!(locked, ["honeypot", "raid_protection"]);
+        assert_eq!(locked, ["honeypot", "raid_protection", "staff_safety"]);
     }
 
     #[test]
