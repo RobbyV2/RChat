@@ -353,7 +353,42 @@ export interface ServerSeals {
   free(): void
 }
 
+export interface CallAdmission {
+  ring(peer: string, now: number, max: number): boolean
+  unknown(session: number, id: string, now: number, max: number, remember: number): boolean
+  free(): void
+}
+
+export interface DirectCall {
+  active(): boolean
+  bound(): boolean
+  matches(peer: string, dk: string): boolean
+  view(): string
+  pending(now: number): string
+  log(outcome: string, now: number): string
+  incoming(id: string, peer: string): string
+  control(id: string, peer: string, dk: string, op: string): string
+  rtc(id: string, peer: string, dk: string, frame: import('./signal').RtcFrame, max: number): string
+  activate(now: number): import('./signal').RtcFrame[]
+  free(): void
+}
+
+export interface VoiceCapacity {
+  refresh(limit: number, present: string): void
+  has(ik: string): boolean
+  over(): boolean
+  limit(): number
+  free(): void
+}
+
+export interface VoiceBudget {
+  receive(now: number, rate: number, burst: number): boolean
+  send(now: number, max: number): boolean
+  free(): void
+}
+
 export interface VoiceSeats {
+  starts(room: string, ch: string, now: number): string
   apply(
     room: string,
     ik: string,
@@ -641,8 +676,25 @@ export interface P2pModule {
   serverAdmissionBatch(): number
   serverHeld(rows: string): string
   serverAcceptsAnswers(raw: string, questions: number, choices: number): boolean
+  CallAdmission: new () => CallAdmission
+  DirectCall: new (
+    id: string,
+    room: string,
+    peer: string,
+    video: boolean,
+    start: number,
+    source?: string
+  ) => DirectCall
+  recoverCall(id: string, video: boolean, since: number | undefined, now: number): string
   signVoice(sk: Uint8Array, ik: string, frame: string): string
   verifyVoice(ik: string, frame: string): string
+  VoiceCapacity: new (
+    limit: number,
+    me: string,
+    joined: number,
+    incumbents: string
+  ) => VoiceCapacity
+  VoiceBudget: new () => VoiceBudget
   VoiceSeats: new (ttl: number) => VoiceSeats
   ServerGuests: new (ttl: number) => ServerGuests
   ServerNotices: new () => ServerNotices

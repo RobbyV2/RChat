@@ -166,6 +166,11 @@ impl Roster {
         self.live(room, now).filter(move |(_, s)| s.frame.ch == ch)
     }
 
+    pub fn starts(&self, room: &str, ch: &str, now: f64) -> Vec<(&str, f64)> {
+        self.entries(room, ch, now)
+            .map(|(ik, s)| (ik, s.joined))
+            .collect()
+    }
     fn ordered<'a>(mut states: Vec<(&'a str, &Seat)>) -> Vec<&'a str> {
         states.sort_unstable_by(|(a, x), (b, y)| x.since.total_cmp(&y.since).then(a.cmp(b)));
         states.into_iter().map(|(ik, _)| ik).collect()
@@ -232,6 +237,89 @@ impl Roster {
     }
 }
 
+/// Everyone saw the occupants of a channel before joining it. A lower limit
+/// protects existing participants. Contenders for the last seats converge by
+/// signed start, then by identity, regardless of announcement delivery order.
+pub struct Capacity {
+    pub limit: usize,
+    incumbents: Map<String, f64>,
+    seated: Map<String, f64>,
+}
+
+impl Capacity {
+    pub fn new(limit: usize, me: String, joined: f64, incumbents: Vec<(String, f64)>) -> Self {
+        let incumbents: Map<_, _> = incumbents.into_iter().collect();
+        let mut seated = incumbents.clone();
+        seated.insert(me, joined);
+        Self {
+            limit,
+            incumbents,
+            seated,
+        }
+    }
+
+    pub fn refresh(&mut self, limit: usize, present: Vec<(String, f64, bool)>) {
+        if limit > 0 && (self.limit == 0 || limit < self.limit) {
+            self.incumbents = std::mem::take(&mut self.seated);
+        }
+        self.limit = limit;
+        self.seated.clear();
+        let mut contenders = vec![];
+        for (ik, joined, bypass) in present {
+            if limit == 0 || self.incumbents.get(&ik) == Some(&joined) {
+                self.seated.insert(ik, joined);
+            } else {
+                contenders.push((ik, joined, bypass));
+            }
+        }
+        contenders.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        for (ik, joined, bypass) in contenders {
+            if self.seated.len() < limit || bypass {
+                self.seated.insert(ik, joined);
+            }
+        }
+    }
+
+    pub fn has(&self, ik: &str) -> bool {
+        self.seated.contains_key(ik)
+    }
+    pub fn over(&self) -> bool {
+        self.limit > 0 && self.seated.len() > self.limit
+    }
+}
+
+/// The incoming token bucket and outgoing relay allowance of one voice link.
+#[derive(Default)]
+pub struct Budget {
+    bucket: Option<(f64, f64)>,
+    sent: Option<(f64, usize)>,
+}
+
+impl Budget {
+    pub fn receive(&mut self, now: f64, rate: f64, burst: f64) -> bool {
+        let (at, tokens) = self.bucket.get_or_insert((now, burst));
+        *tokens = (*tokens + (now - *at) * rate / 1000.).min(burst);
+        *at = now;
+        if *tokens < 1. {
+            return false;
+        }
+        *tokens -= 1.;
+        true
+    }
+    pub fn send(&mut self, now: f64, max: usize) -> bool {
+        let sec = (now / 1000.).floor();
+        let (at, n) = self.sent.get_or_insert((sec, 0));
+        if sec != *at {
+            *at = sec;
+            *n = 0;
+        }
+        if *n >= max {
+            return false;
+        }
+        *n += 1;
+        true
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,5 +391,44 @@ mod tests {
         r.forget("r", None, false);
         assert!(r.rooms_of("b").is_empty());
         assert!(r.high.is_empty());
+    }
+
+    #[test]
+    fn seats_converge_and_keep_incumbents_across_a_smaller_limit() {
+        let members = || {
+            vec![
+                ("b".into(), 2., false),
+                ("a".into(), 2., false),
+                ("old".into(), 3., false),
+            ]
+        };
+        let mut c = Capacity::new(2, "b".into(), 2., vec![("old".into(), 3.)]);
+        c.refresh(2, members());
+        assert!(c.has("old") && c.has("a") && !c.has("b"));
+        let mut reversed = members();
+        reversed.reverse();
+        c.refresh(1, reversed);
+        assert!(c.has("old") && c.has("a") && !c.has("b") && c.over());
+        c.refresh(
+            1,
+            vec![
+                ("old".into(), 3., false),
+                ("a".into(), 4., false),
+                ("b".into(), 4., true),
+            ],
+        );
+        assert!(c.has("old") && !c.has("a") && c.has("b"));
+        c.refresh(0, members());
+        assert!(c.has("old") && c.has("a") && c.has("b") && !c.over());
+    }
+    #[test]
+    fn receive_credit_is_fractional_and_forwarding_is_per_second() {
+        let mut b = Budget::default();
+        assert!(b.receive(0., 2., 1.));
+        assert!(!b.receive(499., 2., 1.));
+        assert!(b.receive(500., 2., 1.));
+        assert!(b.send(501., 1));
+        assert!(!b.send(999., 1));
+        assert!(b.send(1000., 1));
     }
 }

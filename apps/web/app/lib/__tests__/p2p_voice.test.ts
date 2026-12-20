@@ -725,6 +725,20 @@ describe('voice participant sets', () => {
     expect(passed().length).toBe(2)
   })
 
+  test('forgetting a room cancels its queued voice announcements', async () => {
+    const net = new Net()
+    const [source, relay, listener] = ['S', 'R', 'L'].map(n => net.add(n))
+    net.line([source, relay, listener])
+    const session = relay.sessions.get(source.dk)!
+    const sent = relay.sessions.get(listener.dk)!.sent
+    const now = net.clock.now()
+    await session.deliver(signedBy(source, { n: now, ch: CH }))
+    await session.deliver(signedBy(source, { n: now + 1, ch: CH2 }))
+    relay.voice.forget(ROOM)
+    await net.step(1_000, 1_000)
+    expect(sent.filter(m => m.t === 'gvoice' && m.ik === source.ik).map(m => m.ch)).toEqual([CH])
+  })
+
   test('the throttle never passes an older state last: on, off, on within a gap ends on', async () => {
     const net = new Net()
     const [f, r, l] = ['F', 'R', 'L'].map(n => net.add(n))

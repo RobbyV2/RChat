@@ -4,7 +4,7 @@ import type { MediaSelection } from '../negotiation'
 import type { RtcTarget, Signaler } from '../rtc'
 import type { RtcPayload } from '../types'
 import { b64u, bytesOf, randomBytes } from './canonical'
-import { answer, core, type VoiceSeats } from './core_load'
+import { answer, core, type VoiceBudget, type VoiceCapacity, type VoiceSeats } from './core_load'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import type { Cert } from './keys'
@@ -231,6 +231,10 @@ export class VoiceRoster {
     return answer(this.seats.state(room, ik, now))
   }
 
+  starts(room: string, ch: string, now: number): [string, number][] {
+    return answer(this.seats.starts(room, ch, now))
+  }
+
   inChannel(room: string, ch: string, now: number) {
     return answer<[string, VoiceState][]>(this.seats.entries(room, ch, now)).values()
   }
@@ -387,9 +391,7 @@ interface Mine {
   since: number
   // Our own start stamp, and the already occupied seats first seen at entry or a limit decrease.
   joined: number
-  limit: number
-  incumbents: Map<string, number>
-  seated: Map<string, number>
+  capacity: VoiceCapacity
   crowded: boolean
   timer: unknown
   // What our last frame to everyone said about our audio, when a frame for a change of it last
@@ -424,8 +426,7 @@ export class Voice implements Signaler {
   private lost = new Map<string, unknown>()
   // Members whose passed-on state we ignore until then (they didn't confirm it).
   private refuted = new Map<string, number>()
-  private rate = new WeakMap<Session, { tokens: number; at: number }>()
-  private out = new WeakMap<Session, { sec: number; n: number }>()
+  private budgets = new WeakMap<Session, VoiceBudget>()
   // What we last passed on about each member (and the latest waiting for the gap), and when we
   // last told a newcomer whom we know.
   private relayed = new Map<string, Relayed>()
@@ -626,30 +627,18 @@ export class Voice implements Signaler {
     if (f && s.state === 'ready') void s.send(f as unknown as Message).catch(() => {})
   }
 
-  // Frames a session sends us, within its bucket; the rest is dropped.
-  private allow(s: Session) {
-    const now = this.deps.clock.now()
-    const { inPerSec, inBurst } = this.limits
-    const b = this.rate.get(s) ?? { tokens: inBurst, at: now }
-    b.tokens = Math.min(inBurst, b.tokens + ((now - b.at) * inPerSec) / 1000)
-    b.at = now
-    this.rate.set(s, b)
-    if (b.tokens < 1) return false
-    b.tokens -= 1
-    return true
+  private budget(s: Session) {
+    let b = this.budgets.get(s)
+    if (!b) this.budgets.set(s, (b = new (core().VoiceBudget)()))
+    return b
   }
 
-  // Frames we pass on over a link, within its budget a second.
+  private allow(s: Session) {
+    return this.budget(s).receive(this.deps.clock.now(), this.limits.inPerSec, this.limits.inBurst)
+  }
+
   private allowOut(s: Session) {
-    const sec = Math.floor(this.deps.clock.now() / 1000)
-    let o = this.out.get(s)
-    if (!o || o.sec !== sec) {
-      o = { sec, n: 0 }
-      this.out.set(s, o)
-    }
-    if (o.n >= this.limits.linkPerSec) return false
-    o.n += 1
-    return true
+    return this.budget(s).send(this.deps.clock.now(), this.limits.linkPerSec)
   }
 
   // ----- Actions -----
@@ -673,7 +662,7 @@ export class Voice implements Signaler {
       n: this.next(),
       video: (on && m.video) || undefined,
       relays: on && m.plan.declared.length ? m.plan.declared : undefined,
-      seat: on && m.limit > 0 ? { joined: m.joined } : undefined,
+      seat: on && m.capacity.limit() > 0 ? { joined: m.joined } : undefined,
       vid:
         on && (m.camera || m.screen)
           ? { c: m.camera || undefined, s: m.screen || undefined }
@@ -734,8 +723,8 @@ export class Voice implements Signaler {
   private present(room: string, ch: string) {
     const now = this.deps.clock.now()
     const found = new Map<string, number>()
-    for (const [ik, state] of this.roster.inChannel(room, ch, now)) {
-      if (ik !== this.deps.me() && this.deps.member(room, ik)) found.set(ik, state.joined)
+    for (const [ik, joined] of this.roster.starts(room, ch, now)) {
+      if (ik !== this.deps.me() && this.deps.member(room, ik)) found.set(ik, joined)
     }
     return found
   }
@@ -749,26 +738,16 @@ export class Voice implements Signaler {
     )
   }
 
-  // Everyone saw their incumbents before they joined. Unseen contenders for the last seats
-  // are ordered by their signed start and identity once their fresh announcements arrive.
-  private seats(m: Mine) {
+  private refreshSeats(m: Mine) {
     const limit = this.userLimit(m.room, m.ch)
-    if (limit && (!m.limit || limit < m.limit)) m.incumbents = m.seated
-    m.limit = limit
-    const me = this.deps.me()
-    const all = this.present(m.room, m.ch)
-    all.set(me, m.joined)
-    if (!limit) return all
-    const known = new Map<string, number>()
-    const contenders: [string, number][] = []
-    for (const [ik, joined] of all) {
-      if (m.incumbents.get(ik) === joined) known.set(ik, joined)
-      else contenders.push([ik, joined])
-    }
-    for (const [ik, joined] of contenders.sort(([a, x], [b, y]) => x - y || (a < b ? -1 : 1)))
-      if (!voiceLimitReached(known.size, limit) || this.deps.bypassLimit?.(m.room, m.ch, ik))
-        known.set(ik, joined)
-    return known
+    const all = this.present(m.room, m.ch).set(this.deps.me(), m.joined)
+    const crowded = limit > 0 && all.size > limit
+    const present = [...all].map(([ik, joined]) => [
+      ik,
+      joined,
+      crowded && !!this.deps.bypassLimit?.(m.room, m.ch, ik),
+    ])
+    m.capacity.refresh(limit, JSON.stringify(present))
   }
 
   // Whether we may join: checked before anything else ends (`leaveOthers`, our other call or
@@ -851,9 +830,12 @@ export class Voice implements Signaler {
       plan,
       since: this.deps.clock.now(),
       joined,
-      limit: this.userLimit(room, ch),
-      incumbents,
-      seated: new Map(incumbents).set(this.deps.me(), joined),
+      capacity: new (core().VoiceCapacity)(
+        this.userLimit(room, ch),
+        me,
+        joined,
+        JSON.stringify([...incumbents])
+      ),
       crowded: false,
       timer: null,
       said: this.deps.audio(),
@@ -921,6 +903,7 @@ export class Voice implements Signaler {
       this.broadcast(this.own(m, false))
     }
     if (m.audioTimer !== null) this.deps.clock.clear(m.audioTimer)
+    m.capacity.free()
     m.sfu?.keys.dispose()
     this.ok.clear()
     this.no.clear()
@@ -984,6 +967,14 @@ export class Voice implements Signaler {
   // We left the room or were removed: out of its voice too.
   forget(room: string) {
     if (this.mine?.room === room) this.leave()
+    // A delayed state belongs to this membership, even if we rejoin immediately.
+    const prefix = room + '\n'
+    for (const [key, relay] of this.relayed) {
+      if (!key.startsWith(prefix)) continue
+      if (relay.timer !== null) this.deps.clock.clear(relay.timer)
+      this.relayed.delete(key)
+    }
+    for (const key of this.told.keys()) if (key.startsWith(prefix)) this.told.delete(key)
     this.roster.forget(room)
     this.guests.forget(room)
   }
@@ -1080,7 +1071,7 @@ export class Voice implements Signaler {
     const me = this.deps.me()
     return this.roster
       .in(m.room, m.ch, this.deps.clock.now())
-      .filter(ik => ik !== me && m.seated.has(ik) && !this.no.has(ik) && !this.refusedBy.has(ik))
+      .filter(ik => ik !== me && m.capacity.has(ik) && !this.no.has(ik) && !this.refusedBy.has(ik))
       .slice(0, this.limits.keepMax)
   }
 
@@ -1140,8 +1131,8 @@ export class Voice implements Signaler {
     if (!m || !media || (m.timer === null && m !== initial)) return
     const me = this.deps.me()
     const now = this.deps.clock.now()
-    m.seated = this.seats(m)
-    if (!m.seated.has(me)) {
+    this.refreshSeats(m)
+    if (!m.capacity.has(me)) {
       m.crowded = true
       const announced = m.timer !== null
       this.leave()
@@ -1152,7 +1143,7 @@ export class Voice implements Signaler {
     const replaced = new Set<string>()
     for (const ik of this.roster.in(m.room, m.ch, now)) {
       const st = this.roster.state(m.room, ik, now)
-      if (ik === me || !st || !m.seated.has(ik)) continue
+      if (ik === me || !st || !m.capacity.has(ik)) continue
       const key = st.relays.join(',')
       if (this.no.get(ik) === key || this.refusedBy.has(ik)) continue
       if (!m.plan.hidesIp && st.relays.length && this.ok.get(ik) !== key) {
@@ -1239,7 +1230,7 @@ export class Voice implements Signaler {
     if (s.rid !== null) votes.set(s.rid, 1)
     for (const [ik, state] of this.roster.inChannel(m.room, m.ch, now)) {
       const a = state.sfu
-      if (ik !== this.deps.me() && m.seated.has(ik) && a?.host === s.host && a.rid !== undefined)
+      if (ik !== this.deps.me() && m.capacity.has(ik) && a?.host === s.host && a.rid !== undefined)
         votes.set(a.rid, (votes.get(a.rid) ?? 0) + 1)
     }
     let best: [string, number] | null = null
@@ -1499,11 +1490,14 @@ export class Voice implements Signaler {
     r.n = f.n
     r.key = stateKey(f)
     const out: VoiceFrame = { ...f, ik }
+    const key = f.room + '\n' + ik
     for (const s of this.deps.links(f.room)) {
       const to = s.remote?.ik
       if (s === from || !to || to === ik) continue
       const ok = this.deps.allowed(f.room, f.ch, to)
-      const go = () => this.allowOut(s) && this.sendTo(s, out)
+      const go = () => {
+        if (this.relayed.get(key) === r && r.n === f.n && this.allowOut(s)) this.sendTo(s, out)
+      }
       if (ok === true) go()
       else if (ok !== false) void ok.then(yes => yes && go()).catch(() => {})
     }
@@ -1673,7 +1667,7 @@ export class Voice implements Signaler {
     const m = this.mine
     if (
       m?.room === room &&
-      (gone || m.limit !== this.userLimit(room, m.ch) || (m.limit > 0 && m.seated.size > m.limit))
+      (gone || m.capacity.limit() !== this.userLimit(room, m.ch) || m.capacity.over())
     )
       this.resync()
     if (gone) this.deps.onChange(room)
