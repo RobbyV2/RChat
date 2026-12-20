@@ -33,6 +33,7 @@ use tokio::{
 
 mod queries;
 mod sync;
+mod voice;
 
 fn now() -> i64 {
     SystemTime::now()
@@ -186,6 +187,7 @@ struct Pipe {
     ready: bool,
     rooms: BTreeMap<String, sync::Pull>,
     asks: usize,
+    voice_budget: rchat_p2p::voice::Budget,
 }
 
 type Dial = LocalBoxFuture<'static, (String, Result<LinkId, Local>)>;
@@ -201,11 +203,13 @@ struct Connection<'a> {
     redial: Instant,
     reports: BTreeMap<String, Value>,
     rid: u64,
+    voice: voice::Voice,
 }
 
 impl<'a> Connection<'a> {
     fn new(node: &'a mut Node, link: BridgeLink) -> Self {
         Self {
+            voice: voice::Voice::new(&node.limits),
             node,
             link,
             on: false,
@@ -291,6 +295,7 @@ impl<'a> Connection<'a> {
                     ready: false,
                     rooms: BTreeMap::new(),
                     asks: 0,
+                    voice_budget: Default::default(),
                 },
             );
         } else {
@@ -413,10 +418,16 @@ impl<'a> Connection<'a> {
         };
         let mut messages = vec![];
         for (room, join) in &mut self.joins {
-            if join.grant.is_some()
-                || !self.node.rooms[room].peers.contains(&p.peer)
-                || !join.requested.insert(p.peer.clone())
-            {
+            if !self.node.rooms[room].peers.contains(&p.peer) {
+                continue;
+            }
+            if join.grant.is_some() {
+                if join.requested.contains(&p.peer) {
+                    messages.push(json!({"t":"grlink","rooms":[room]}));
+                }
+                continue;
+            }
+            if !join.requested.insert(p.peer.clone()) {
                 continue;
             }
             let mut m = json!({"t":"gredeem","room":room,"secret":join.code["secret"],"profile":self.node.member.hello["profile"]});
@@ -520,6 +531,7 @@ impl<'a> Connection<'a> {
         for pipe in self.pipes.values_mut() {
             pipe.rooms.remove(room);
         }
+        self.voice.members.forget(room, None, true);
         self.node.forget(room).await?;
         self.reports
             .retain(|key, _| !key.ends_with(&format!("/{room}")));
@@ -541,10 +553,18 @@ impl<'a> Connection<'a> {
     async fn tick(&mut self) -> Result<(), Local> {
         let elapsed = Instant::now();
         self.pipes.retain(|_, p| {
+            if p.rooms.values().any(|pull| pull.timed_out(elapsed)) {
+                p.session.close();
+                return false;
+            }
             p.session
                 .wake()
                 .is_some_and(|at| at > elapsed || p.session.tick().is_ok())
         });
+        for join in self.joins.values_mut().filter(|j| j.grant.is_none()) {
+            join.requested
+                .retain(|peer| self.pipes.values().any(|p| &p.peer == peer && p.ready));
+        }
         let timeout: Vec<_> = self
             .joins
             .iter()
@@ -570,6 +590,9 @@ impl<'a> Connection<'a> {
                 self.check(&room).await?
             }
             self.report_rooms();
+        }
+        if self.on {
+            self.voice_tick().await?
         }
         Ok(())
     }

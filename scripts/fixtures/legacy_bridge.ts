@@ -1,7 +1,7 @@
 import { runBridge } from '../../apps/web/app/lib/p2p/bridge/process'
 import type { LinkSocket } from '../../apps/web/app/lib/p2p/bridge/link'
 
-// `bun main.js`: the bridge process of an instance (BRIDGE_ENABLED).
+// Former process entry point, used only by the upgrade fixture.
 
 type Sockets = new (url: string, options: { headers: Record<string, string> }) => LinkSocket
 

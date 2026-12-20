@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// The bridge process under bun: its store on disk with the real P2P schema, and the built
+// The migration fixture under Bun: its store on disk with the real P2P schema, and the built
 // process from start to stop.
 
 const root = join(import.meta.dir, '..')
@@ -79,7 +79,7 @@ describe('the bridge store', () => {
   }, 120_000)
 })
 
-describe('the built bridge', () => {
+describe('the previous bridge build', () => {
   const started = (out: string, data: string) =>
     new Promise<string>((resolve, reject) => {
       const child = spawn('bun', [join(out, 'main.js')], {
@@ -115,7 +115,7 @@ describe('the built bridge', () => {
     const dir = scratch()
     try {
       const out = join(dir, 'out')
-      const build = spawnSync('bun', [join(import.meta.dir, 'build_bridge.ts'), out], {
+      const build = spawnSync('bun', [join(import.meta.dir, 'build_legacy_bridge.ts'), out], {
         cwd: root,
         encoding: 'utf8',
       })
@@ -129,7 +129,7 @@ describe('the built bridge', () => {
   }, 240_000)
 
   test('refuses to start without its secret, naming the setting', () => {
-    const run = spawnSync('bun', [join(root, 'deploy/bridge/main.ts')], {
+    const run = spawnSync('bun', [join(root, 'scripts/fixtures/legacy_bridge.ts')], {
       cwd: root,
       encoding: 'utf8',
       env: { ...process.env, BRIDGE_SECRET: '', BRIDGE_SECRET_FILE: '' },

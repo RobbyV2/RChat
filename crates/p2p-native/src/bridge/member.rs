@@ -215,15 +215,19 @@ pub(super) fn event_key(room: &str, seq: usize) -> String {
 }
 
 impl Member {
-    pub(super) async fn hints(&self, room: &str) -> Result<Vec<Value>, Local> {
+    fn hint_rows(room: &str) -> Scan {
         use std::ops::Bound::Included;
         let mut scan = Scan::all(Table::Meta);
         scan.range = (
             Included(Key::text(&format!("summ\n{room}\n"))),
             Included(Key::text(&format!("summ\n{room}\n\u{ffff}"))),
         );
+        scan
+    }
+
+    pub(super) async fn hints(&self, room: &str) -> Result<Vec<Value>, Local> {
         let mut hints = vec![];
-        for row in self.storage.store.scan(scan).await? {
+        for row in self.storage.store.scan(Self::hint_rows(room)).await? {
             hints.push(read(&self.storage, &row).await?);
         }
         Ok(hints)
@@ -250,6 +254,9 @@ impl Member {
         let mut writes: Vec<_> = (0..count)
             .map(|seq| Write::Delete((Table::Meta, Key::text(&event_key(room, seq)))))
             .collect();
+        for row in self.storage.store.scan(Self::hint_rows(room)).await? {
+            writes.push(Write::Delete((Table::Meta, row.key().clone())));
+        }
         writes.push(Write::Delete((Table::Rooms, Key::text(room))));
         writes.push(write(&self.storage, Table::Meta, "bridge_rooms", kept).await?);
         self.storage.store.write(writes).await

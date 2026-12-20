@@ -17,6 +17,8 @@ use rchat_p2p::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod onboarding;
+
 struct Entry {
     wire: Value,
     position: Position,
@@ -32,6 +34,10 @@ impl Entry {
 pub struct Replica {
     pub room: String,
     pub view: Option<View>,
+    // Imported rooms must reconstruct their ACL before they are available
+    // to visitors. Keep paging from the partial frontier across restarts.
+    restoring: bool,
+    state: Vec<String>,
     pub name: String,
     pub peers: BTreeSet<String>,
     pub frames: Option<Vec<Value>>,
@@ -45,6 +51,7 @@ pub struct Replica {
     heads: BTreeSet<String>,
     parents: BTreeSet<String>,
     messages: BTreeMap<(String, String), String>,
+    docs: Vec<String>,
     limits: limits::Local,
 }
 
@@ -83,6 +90,8 @@ impl Replica {
         let mut replica = Self {
             room: room.to_owned(),
             view: None,
+            restoring: !row.is_null() && row["verified"] != true,
+            state: vec![],
             name: row["name"].as_str().unwrap_or_default().into(),
             peers: ids(&row["peers"]).map(String::from).collect(),
             frames: None,
@@ -96,6 +105,7 @@ impl Replica {
             heads: BTreeSet::new(),
             parents: BTreeSet::new(),
             messages: BTreeMap::new(),
+            docs: Vec::new(),
             limits,
         };
         for mut row in member.events(room).await? {
@@ -125,7 +135,7 @@ impl Replica {
     }
 
     pub fn record(&self) -> Value {
-        json!({"id":self.room,"kind":"server","name":self.name,"peers":self.peers})
+        json!({"id":self.room,"kind":"server","name":self.name,"peers":self.peers,"verified":!self.restoring})
     }
 
     pub fn member(&self, ik: &str, dk: &str) -> bool {
@@ -153,10 +163,20 @@ impl Replica {
     }
 
     pub fn state(&self) -> Vec<&str> {
-        self.view
-            .as_ref()
-            .map(|v| ids(&v.summary["heads"]).take(50).collect())
-            .unwrap_or_default()
+        self.state.iter().map(String::as_str).collect()
+    }
+
+    pub fn restored(&mut self, tips: &[String]) -> bool {
+        if !self.restoring
+            || tips.is_empty()
+            || !tips
+                .iter()
+                .all(|id| self.wire(id).is_some_and(|w| w["ev"]["L"] == "a"))
+        {
+            return false;
+        }
+        self.restoring = false;
+        true
     }
 
     pub fn heads(&self) -> Vec<&str> {
@@ -229,6 +249,19 @@ impl Replica {
         self.view = eval
             .bridge_view(&self.room, me, self.limits.clone())
             .await?;
+        self.state = self
+            .view
+            .as_ref()
+            .map(|v| {
+                ids(&v.summary["heads"])
+                    .take(50)
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if self.restoring {
+            self.view = None;
+        }
         if let Some(name) = self.view.as_ref().map(View::name).filter(|n| !n.is_empty()) {
             self.name = name
         }
@@ -327,6 +360,9 @@ impl Replica {
             }
             if !self.parents.contains(&id) {
                 self.heads.insert(id.clone());
+            }
+            if matches!(ev["t"].as_str(), Some("onb" | "auto")) {
+                self.docs.push(id.clone());
             }
             if matches!(ev["t"].as_str(), Some("msg" | "fcopy"))
                 && w["c"]["thread"].is_null()
@@ -591,6 +627,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let member = Member::open(dir.path()).await.unwrap();
         let limits = limits::registry().local([]);
+        let hint = format!("summ\n{room}\n{owner}");
+        member
+            .save(&[
+                (Table::Rooms, room, &json!({"id":room,"kind":"server"})),
+                (Table::Meta, &hint, &json!({"devs":[device]})),
+            ])
+            .await
+            .unwrap();
         for restart in [false, true] {
             let eval = EvalPool::new(&limits).unwrap();
             let mut r = Replica::open(&member, &eval, room, limits.clone())
@@ -620,6 +664,12 @@ mod tests {
                 }
             }
             r.refresh(&eval, me).await.unwrap();
+            assert!(r.view.is_none());
+            assert!(!r.state().is_empty());
+            assert!(!r.restored(&[]));
+            assert!(!r.restored(&[requests[7]["ev"].as_str().unwrap().into()]));
+            assert!(r.restored(&[requests[6]["ev"].as_str().unwrap().into()]));
+            r.refresh(&eval, me).await.unwrap();
             assert!(r.view.as_ref().unwrap().listed());
             let public = r.view.as_ref().unwrap().public().unwrap();
             assert_eq!(public["channels"][0]["name"], "general");
@@ -647,6 +697,7 @@ mod tests {
                 assert!(r.frame_keys(owner, device).is_none());
                 member.forget(room, r.count(), &json!([])).await.unwrap();
                 assert!(member.events(room).await.unwrap().is_empty());
+                assert!(member.hints(room).await.unwrap().is_empty());
             }
         }
     }

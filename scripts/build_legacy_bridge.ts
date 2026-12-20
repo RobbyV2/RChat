@@ -1,8 +1,8 @@
 import { cpSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-// Builds the bridge process into one directory: `main.js` and the shared rules module beside it.
-// Usage: bun scripts/build_bridge.ts <outdir>. Run `bun run build:wasm` first.
+// Rebuild the previous Bun process only for migration tests.
+// Usage: bun scripts/build_legacy_bridge.ts <outdir>. Run `bun run build:wasm` first.
 
 const root = resolve(import.meta.dir, '..')
 const out = resolve(process.argv[2] ?? join(root, 'apps/web/.bridge'))
@@ -11,9 +11,10 @@ const lib = join(root, 'apps/web/app/lib/p2p/bridge')
 rmSync(out, { recursive: true, force: true })
 mkdirSync(join(out, 'wasm'), { recursive: true })
 const built = await Bun.build({
-  entrypoints: [join(root, 'deploy/bridge/main.ts')],
+  entrypoints: [join(root, 'scripts/fixtures/legacy_bridge.ts')],
   outdir: out,
   target: 'bun',
+  naming: 'main.js',
   plugins: [
     {
       name: 'bridge-sqlite',

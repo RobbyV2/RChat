@@ -12,6 +12,12 @@ pub(super) struct Pull {
     missing: BTreeSet<String>,
 }
 
+impl Pull {
+    pub(super) fn timed_out(&self, now: Instant) -> bool {
+        self.request.is_some_and(|(_, _, deadline)| deadline <= now)
+    }
+}
+
 fn digests(v: &Value, max: usize) -> Option<Vec<String>> {
     let xs = v.as_array().filter(|xs| xs.len() <= max)?;
     xs.iter()
@@ -226,17 +232,22 @@ impl Connection<'_> {
         }
         pull.missing.retain(|i| !r.known(i));
         let moved = before != r.count();
-        if state {
+        let restored = !live && r.restored(&pull.peer.peer.state);
+        if state || restored {
             r.refresh(&self.node.eval, &self.node.me).await?
+        }
+        if restored {
+            self.node.save(room).await?
         }
         if live {
             self.send(id, &json!({"t":"sack","room":room,"ids":accepted}))
         }
         if self.joins.contains_key(room) && state {
             self.publish(room).await?;
-        } else if self.node.published.published(room) && moved {
-            if state {
-                if msg["more"] != true {
+        } else if self.node.published.published(room) && (moved || restored) {
+            if state || restored {
+                self.voice.dirty = true;
+                if restored || msg["more"] != true {
                     self.check(room).await?
                 }
                 self.report_rooms();
@@ -249,7 +260,7 @@ impl Connection<'_> {
                 self.tell(json!({"op":"content","kind":"updated","room":room}));
             }
         }
-        if moved {
+        if moved || restored {
             self.pull(id, room)
         }
         Ok(())
@@ -342,6 +353,9 @@ impl Connection<'_> {
 
     pub(super) async fn message(&mut self, id: LinkId, msg: Value) -> Result<(), Local> {
         let kind = msg["t"].as_str().unwrap_or_default();
+        if matches!(kind, "gvoice" | "gvrtc") {
+            return self.member_voice(id, &msg).await;
+        }
         if matches!(kind, "grlink" | "grlink_ok" | "grlink_drop") {
             self.link_rooms(id, &msg);
             return Ok(());
@@ -402,7 +416,19 @@ impl Connection<'_> {
                     return Ok(());
                 };
                 let pull = p.rooms.get_mut(room).ok_or_else(invalid)?;
-                match pull.peer.receive(heads, now() as f64, 50, 1000.) {
+                let answer = pull.peer.receive(heads, now() as f64, 50, 1000.);
+                if !matches!(answer, Received::Malformed | Received::Ask)
+                    && let Some(r) = self.node.rooms.get_mut(room)
+                    && r.restored(&pull.peer.peer.state)
+                {
+                    // A crash after committing the last ACL event can leave
+                    // the import marker in place with nothing left to pull.
+                    r.refresh(&self.node.eval, &self.node.me).await?;
+                    self.node.save(room).await?;
+                    self.check(room).await?;
+                    self.report_rooms();
+                }
+                match answer {
                     Received::Malformed => return Ok(()),
                     Received::Ask => self.announce(id, room, true),
                     Received::Answer => self.announce(id, room, false),

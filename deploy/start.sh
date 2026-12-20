@@ -1,6 +1,11 @@
 #!/bin/sh
 set -e
 
+# A standalone bridge needs no site database or externally assigned port.
+if [ "${1:-}" = bridge ]; then
+    exec ./server bridge
+fi
+
 single_port=off
 if [ "${RCHAT_SINGLE_PORT:-}" = 1 ] || [ "${RCHAT_SINGLE_PORT:-}" = true ] || [ "${RCHAT_SINGLE_PORT:-}" = on ] || [ "${RCHAT_SINGLE_PORT:-}" = yes ] || [ "${1:-}" = single-port ]; then
     single_port=on
@@ -72,18 +77,6 @@ peer() {
     cd /app/peer && bun server.mjs
 }
 
-bridge() {
-    cd /app/bridge && bun main.js
-}
-
-if [ "$1" = "bridge" ]; then
-    bridge &
-    BRIDGE_PID=$!
-    trap 'kill $BRIDGE_PID 2>/dev/null; exit 0' TERM INT
-    wait $BRIDGE_PID
-    exit
-fi
-
 if [ "$1" = "peer" ]; then
     peer &
     PEER_PID=$!
@@ -147,7 +140,7 @@ if [ "$web" = on ]; then
     sleep 1
 fi
 if [ "$with_bridge" = on ]; then
-    bridge &
+    ./server bridge &
     set -- "$@" "$!"
 fi
 ./server &

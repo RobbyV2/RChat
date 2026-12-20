@@ -230,3 +230,10 @@ jobs:
       - env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
         run: cargo build --release --bin server
+      - name: Upgrade a published widget room with a live P2P member
+        run: |
+          bun scripts/build_legacy_bridge.ts "$RUNNER_TEMP/legacy-bridge"
+          export RCHAT_SERVER_BIN="$PWD/target/release/server"
+          cd apps/web
+          RCHAT_LEGACY_BRIDGE="$RUNNER_TEMP/legacy-bridge/main.js" bun test ./app/lib/__tests__/bridge_native.test.ts
+          bun test ./app/lib/__tests__/bridge_native.test.ts
