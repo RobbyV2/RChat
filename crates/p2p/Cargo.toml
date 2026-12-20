@@ -15,6 +15,7 @@ rchat-content = { path = "../content" }
 rchat-crypto = { path = "../crypto" }
 rchat-p2p-acl = { path = "../p2p-acl" }
 rchat-p2p-proto = { path = "../p2p-proto" }
+rchat-perms = { path = "../perms" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-normalization = "=0.1.26"

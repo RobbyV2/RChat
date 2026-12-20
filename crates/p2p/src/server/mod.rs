@@ -6,3 +6,4 @@ pub mod receive;
 pub mod seals;
 pub mod serve;
 pub mod storage;
+pub mod views;

@@ -353,7 +353,19 @@ interface ServerOrder {
   free(): void
 }
 
+interface ServerRoster {
+  apply(changes: string): string
+  page(cursor: number, full: boolean): string
+  free(): void
+}
+interface ServerSection {
+  update(rows: string): string
+  free(): void
+}
+
 export interface P2pModule {
+  ServerRoster: new () => ServerRoster
+  ServerSection: new () => ServerSection
   ServerSeals: new () => ServerSeals
   ServerOrder: new (parents: string, device: string | undefined, kinds: string) => ServerOrder
   serverRefusal(

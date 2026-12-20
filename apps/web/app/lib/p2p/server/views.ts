@@ -7,10 +7,10 @@ import { peerPoll } from '../polls'
 import { shownPreviews } from '../sender_previews'
 import { visibleCards } from '../embed_removal'
 import { groupRows, shownGroups } from '../group_mentions'
-import { adminRules, embedsShow, hookManagerBits } from '../acl/rules'
+import { embedsShow, hookManagerBits } from '../acl/rules'
 import { roomHooks } from '../hooks'
 import { withAlts } from '../../alt_text'
-import { mayUnban, outranks as above } from '../../perms'
+import { outranks as above } from '../../perms'
 import {
   textOnlyRules,
   everyoneSees,
@@ -35,23 +35,19 @@ import { reactionsOf, sharedReactionTarget, type P2pMessage } from '../dm'
 import { around, type PageOpts } from '../jump'
 import { replyPings, type MsgContent } from '../content'
 import { isLate } from '../event_v1'
-import { clip } from '../rate'
 import type { Local } from '../limits'
 import {
   can,
   chanFactsOf,
-  adminActsOf,
   channelMaskOf,
   channelPermsOf,
   channelsOf,
   forumAccess,
   historyFor,
   historyOf,
-  mayResetProfile,
   memberOf,
   membershipOf,
   mayChangeProfile,
-  membersOf,
   nameOf,
   P,
   permsOf,
@@ -61,7 +57,6 @@ import {
   systemLine,
   systemOf,
   systemPick,
-  topRoleOf,
   type Membership,
   type SystemContent,
 } from '../state'
@@ -81,7 +76,6 @@ import {
   systemRow,
   placeholder,
   roleName,
-  sortRoles,
   type MemberView,
   type CategoryView,
   type ChannelView,
@@ -90,7 +84,7 @@ import {
 } from './types'
 import { SEPARATOR_LABEL_MAX } from '../../categories'
 import { type Rt } from './rt'
-import { waits } from './admission'
+import { projection } from './projection'
 import { autoRows, withRunnerPosts } from './auto_rows'
 
 // The read-only part of a room's runtime record a view reads.
@@ -116,6 +110,8 @@ export interface ViewEnv {
   // We appear offline in the room.
   hiding?(): boolean
   name(ik: string): string
+  // Inputs outside the signed member record that can change a resolved name.
+  nameSources?(ik: string): readonly (string | undefined)[]
   // The name they give themselves (`name` can be a nickname or our petname).
   profileName?(ik: string): string
   contact(ik: string): boolean
@@ -145,6 +141,16 @@ export function view(cx: ServerCtx, room: string): ServerView | null {
     online: () => cx.gossip.online(room),
     hiding: () => cx.gossip.hiding(room),
     name: ik => cx.nameOf(ik, room),
+    nameSources: ik => {
+      if (ik === cx.me) return [cx.deps.node.name]
+      const contact = cx.deps.node.contact(ik)
+      return [
+        cx.deps.titled?.(ik) ?? undefined,
+        contact?.name ?? undefined,
+        contact?.petname ?? undefined,
+        cx.idents.get(ik)?.profile?.name,
+      ]
+    },
     profileName: ik => cx.profileName(ik, room),
     contact: ik => cx.deps.node.contact(ik)?.state === 'mutual',
     trying: ik => cx.redeeming(room, ik) || cx.sync.linksOf(room).some(l => l.ik === ik),
@@ -160,12 +166,6 @@ export function view(cx: ServerCtx, room: string): ServerView | null {
 
 // The profile a member set for this server, as its mode and the resets of their profile show it
 // at `at`, and whether a moderator's lock on their profile runs.
-// The member's own name, when the list shows another.
-const ownName = (env: ViewEnv, ik: string): Pick<MemberView, 'profileName'> => {
-  const own = env.profileName?.(ik)
-  return own && own !== env.name(ik) ? { profileName: own } : {}
-}
-
 const nickOf = (
   s: Summary,
   m: MemberSum,
@@ -194,15 +194,20 @@ export function roleViews(
   lim: Local['server'],
   rank?: Rank,
   order = rolesOf(s),
-  listed?: (ik: string) => boolean
+  counts?: ReadonlyMap<string, number>
 ): ServerView['roles'] {
   if (!order.length) return []
   const facts = chanFactsOf(s)
-  const holders = new Map<string, number>()
-  for (const [ik, m] of Object.entries(s.members)) {
-    if (m.m !== 'join' || (listed && !listed(ik))) continue
-    for (const id of m.roles) holders.set(id, (holders.get(id) ?? 0) + 1)
-  }
+  const holders =
+    counts ??
+    (() => {
+      const all = new Map<string, number>()
+      for (const m of Object.values(s.members)) {
+        if (m.m !== 'join') continue
+        for (const id of m.roles) all.set(id, (all.get(id) ?? 0) + 1)
+      }
+      return all
+    })()
   return order.map(r => ({
     id: r.id,
     name: roleName(r.name, lim),
@@ -221,15 +226,8 @@ export function roleViews(
   }))
 }
 
-// What we may do about a member's admin, when we may do anything.
-const adminActsIn = (s: Summary, me: string, m: { ik: string; m: Membership }) => {
-  if (m.m !== 'join' || !adminRules(s.rules)) return {}
-  const acts = adminActsOf(s, me, m.ik)
-  return acts.appoint || acts.set || acts.revoke ? { adminActs: acts } : {}
-}
-
-// A server's view: a pure function of its room record, summary and runtime record.
-
+// A runtime keeps one projection per room. Stateless calls (for snapshot readers) get
+// the same output from an empty projection.
 export function serverView(
   room: string,
   r: RoomRecord,
@@ -242,75 +240,43 @@ export function serverView(
   const owners = s.owners
   const mine = memberOf(s, env.me)
   const meRank = mine?.rank
-  const banner = membershipOf(s, env.me) === 'join' && can(s, env.me, P.Ban)
-  const timer = membershipOf(s, env.me) === 'join' && can(s, env.me, P.TimeoutMembers)
-  const inviter = membershipOf(s, env.me) === 'join' && can(s, env.me, P.Invite)
   const order = rolesOf(s)
-  const at = new Map(order.map((r, i) => [r.id, i]))
-  const listed = (ik: string) =>
-    rt && rt.roster === undefined ? owners.includes(ik) : !waits(s, rt?.roster?.role ?? null, ik)
-  const members: MemberView[] = membersOf(s)
-    .filter(m => (m.m === 'join' && listed(m.ik)) || m.m === 'invite' || m.m === 'ban')
-    // A batch can insert several members in key order, while individual deltas arrive in
-    // admission order. Keep the same list on every device, including after a cold start.
-    .sort(
-      (a, b) =>
-        (a.joinTs ?? Infinity) - (b.joinTs ?? Infinity) || (a.ik < b.ik ? -1 : a.ik > b.ik ? 1 : 0)
-    )
-    .map(m => ({
-      ik: m.ik,
-      m: m.m,
-      name: env.name(m.ik),
-      ...ownName(env, m.ik),
-      ...nickOf(s, m, clock),
-      ...(mayResetProfile(s, env.me, m.ik) ? { resetProfile: true as const } : {}),
-      owner: owners.includes(m.ik),
-      online: m.m === 'join' && online.has(m.ik),
-      contact: env.contact(m.ik),
-      below: !!meRank && above(tiered(meRank), tiered(m.rank as Rank)),
-      // Waiting for a third member only while they are trying to join: linked with us, or
-      // redeeming a code with us.
-      waits: m.m === 'invite' && m.waits === true && env.trying(m.ik),
-      myInvite: m.m === 'invite' && !!m.inviters?.length && m.inviters.every(x => x === env.me),
-      unban:
-        m.m === 'ban' &&
-        banner &&
-        !!meRank &&
-        (!m.banRank || mayUnban(tiered(meRank), tiered(m.banRank))),
-      ...(m.m === 'ban' && m.banUntil !== undefined
-        ? {
-            banUntil: m.banUntil,
-            ...(m.banBy === env.me ? { banMine: true as const } : {}),
-          }
-        : {}),
-      ...(m.m === 'ban' && m.banReason !== undefined
-        ? { banReason: clip(m.banReason, env.lim.display.reason) }
-        : {}),
-      ...(m.m === 'join' && m.timeoutUntil !== undefined
-        ? {
-            timeoutUntil: m.timeoutUntil,
-            ...(timer && m.timeoutReason !== undefined ? { timeoutReason: m.timeoutReason } : {}),
-          }
-        : {}),
-      ...(m.m === 'join' && m.admin ? { admin: m.admin } : {}),
-      ...adminActsIn(s, env.me, m),
-      roles: m.m === 'join' ? sortRoles(m.roles, at) : [],
-      top: m.m === 'join' ? topRoleOf(s, m.ik) : null,
-      ...(m.m === 'join' && m.joinTs !== undefined ? { joinedAt: m.joinTs } : {}),
-      ...(m.m === 'join' && inviter && m.codeId !== undefined
-        ? {
-            via: {
-              id: m.codeId,
-              label: clip(m.codeLabel ?? '', env.lim.display.label),
-              ...((m.code ?? m.via) ? { by: m.code ?? m.via } : {}),
-            },
-          }
-        : {}),
-    }))
-  const joined = members.filter(m => m.m === 'join')
+  const projected = projection(rt)
+  const list = projected.members(
+    s,
+    rt,
+    env,
+    online,
+    clock,
+    order.map(r => r.id),
+    m => nickOf(s, m, clock)
+  )
   const n = nameOf(s, env.lim.display)
   const readOnly = env.readOnly()
   const me = readOnly ? null : membershipOf(s, env.me)
+  const layout = projected.layout(
+    {
+      summary: s,
+      who: env.me,
+      timedOut: (mine?.timeoutUntil ?? -Infinity) > clock,
+      holders: list.holders,
+      display: JSON.stringify([
+        readOnly,
+        me,
+        env.lim.display.name,
+        env.lim.display.topic,
+        env.lim.server.roleNameMax,
+      ]),
+    },
+    () => ({
+      channels: readOnly ? [] : channelViews(s, env.me, me, env.lim.display, clock),
+      categories: readOnly ? [] : categoryViews(s, env.lim.display),
+      separators: readOnly ? [] : separatorViews(s),
+      roles: readOnly
+        ? []
+        : roleViews(s, env.lim.server, me === 'join' ? meRank : undefined, order, list.holders),
+    })
+  )
   return {
     id: room,
     textOnlyChannels: textOnlyRules(s.rules),
@@ -353,24 +319,19 @@ export function serverView(
     store: storeRegister(s.store),
     system: systemOf(s, env.lim.display),
     systemPick: systemPick(s, env.lim.display),
-    channels: readOnly ? [] : channelViews(s, env.me, me, env.lim.display, clock),
-    categories: readOnly ? [] : categoryViews(s, env.lim.display),
-    separators: readOnly ? [] : separatorViews(s),
-    roles: readOnly
-      ? []
-      : roleViews(s, env.lim.server, me === 'join' ? meRank : undefined, order, listed),
+    ...layout,
     myRoles: me === 'join' ? (mine?.roles ?? []) : [],
     everyone: s.everyone,
-    members: readOnly ? [] : members,
-    online: joined.filter(m => m.online).length,
+    members: readOnly ? [] : list.members,
+    online: list.online,
     ...(env.hiding?.() ? { hiding: true as const } : {}),
-    joined: joined.length,
+    joined: list.joined,
     chans: r.chans ?? {},
     seq: r.lastSeq,
     gap: r.missing.length > 0 || (rt?.queue.pending() ?? 0) > 0,
     full: r.full,
     readOnly,
-    voice: env.frozen() || me !== 'join' ? {} : env.voice(),
+    voice: projected.voice(env.frozen() || me !== 'join' ? {} : env.voice()),
     mods: (rt?.mods ?? []).map(x => ({ id: x.id, act: x.act, who: x.who })),
     reached: (rt?.reached ?? []).map(x => ({ by: x.by, lost: [...x.lost] })),
     reapply: readOnly ? [] : (rt?.reapply ?? []),
