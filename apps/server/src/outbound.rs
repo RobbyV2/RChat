@@ -2,15 +2,20 @@
 //! service): one client type whose requests take only typed header values, so a name or a
 //! token of this instance's people cannot be put into a header by mistake.
 
+pub(crate) mod app;
+pub(crate) mod storage;
+use app::Transport;
+pub use app::{SendError, install_connector};
 use reqwest::header::HeaderName;
 use serde::Serialize;
+use std::sync::Arc;
 
 use crate::secret::Secret;
 
 /// A client for requests leaving the instance. Its `reqwest` client is never handed out, and
 /// only `net_guard` makes one: pinned to checked addresses, or for an endpoint the operator set.
 #[derive(Clone)]
-pub struct Outbound(reqwest::Client);
+pub struct Outbound(reqwest::Client, Option<Arc<Transport>>);
 
 /// A header value that may leave the instance.
 pub enum Value<'a> {
@@ -38,51 +43,60 @@ impl Outbound {
     /// The client `builder` makes, for the address guard: only it holds a `Vetted`.
     pub fn build(
         builder: reqwest::ClientBuilder,
-        _: &crate::net_guard::Vetted,
+        vetted: crate::net_guard::Vetted,
     ) -> reqwest::Result<Outbound> {
-        builder.build().map(Outbound)
+        builder
+            .build()
+            .map(|client| Outbound(client, vetted.transport()))
     }
 
     pub fn get(&self, url: impl reqwest::IntoUrl) -> Request {
-        Request(self.0.get(url))
+        Request(self.0.get(url), self.1.clone())
     }
 
     pub fn post(&self, url: impl reqwest::IntoUrl) -> Request {
-        Request(self.0.post(url))
+        Request(self.0.post(url), self.1.clone())
     }
 }
 
 /// A request being built for another party.
-pub struct Request(reqwest::RequestBuilder);
+pub struct Request(reqwest::RequestBuilder, Option<Arc<Transport>>);
 
 impl Request {
     pub fn header(self, name: impl TryInto<HeaderName>, value: Value<'_>) -> Request {
         let Ok(name) = name.try_into() else {
             return self;
         };
-        Request(self.0.header(name, value.text()))
+        Request(self.0.header(name, value.text()), self.1)
     }
 
     /// HTTP basic authentication with the client id this instance was configured with.
     pub fn basic_auth(self, client_id: &str, secret: &Secret) -> Request {
-        Request(self.0.basic_auth(client_id, Some(secret.expose())))
+        Request(self.0.basic_auth(client_id, Some(secret.expose())), self.1)
     }
 
     /// The body as bytes: a payload the receiving party was set up to get.
     pub fn body(self, body: Vec<u8>) -> Request {
-        Request(self.0.body(body))
+        Request(self.0.body(body), self.1)
     }
 
     pub fn form<T: Serialize + ?Sized>(self, form: &T) -> Request {
-        Request(self.0.form(form))
+        Request(self.0.form(form), self.1)
     }
 
     pub fn timeout(self, timeout: std::time::Duration) -> Request {
-        Request(self.0.timeout(timeout))
+        Request(self.0.timeout(timeout), self.1)
     }
 
-    pub async fn send(self) -> reqwest::Result<reqwest::Response> {
-        self.0.send().await
+    pub async fn send(self) -> Result<reqwest::Response, SendError> {
+        match self.1 {
+            Some(transport) => {
+                transport
+                    .send(self.0.build().map_err(SendError::Request)?)
+                    .await
+            }
+            None => self.0.send().await.map_err(SendError::Request),
+        }
     }
 }
 

@@ -98,6 +98,7 @@ impl Identity {
 
     pub(super) fn client(&self) -> Result<Client> {
         let http = crate::net_guard::operator_client(
+            [self.endpoint.as_str()],
             Duration::from_secs(15),
             Some(Duration::from_secs(5)),
         )?;

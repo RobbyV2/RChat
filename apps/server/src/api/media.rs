@@ -21,6 +21,7 @@ use crate::api::{
 use crate::crypt::media::{Facts, MediaKey, chunk_len, chunks};
 use crate::db::media as files;
 use crate::db::{Db, MediaKind, User, now};
+use crate::outbound::storage::Storage as _;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_settings::features::AssetUploads;
@@ -944,7 +945,7 @@ async fn s3_delete(s3: Option<&Bucket>, id: &str) -> bool {
     };
     let mut removed = true;
     for key in [s3_key(id), sealed::sealed_key(id)] {
-        if let Err(e) = bucket.delete_object(&key).await {
+        if let Err(e) = bucket.remove_object(&key).await {
             removed = false;
             tracing::warn!("s3 delete failed for {key}: {e}");
         }
@@ -1314,7 +1315,7 @@ pub(crate) async fn save_within(
     let in_db = match (&state.bucket(), sealed) {
         (Some(bucket), Some(key)) => {
             bucket
-                .put_object_with_content_type(
+                .upload_object(
                     sealed::sealed_key(&id),
                     &key.seal_object(&id, data),
                     NEUTRAL_MIME,
@@ -1325,7 +1326,7 @@ pub(crate) async fn save_within(
         }
         (Some(bucket), None) => {
             bucket
-                .put_object_with_content_type(s3_key(&id), data, mime)
+                .upload_object(s3_key(&id), data, mime)
                 .await
                 .map_err(ApiError::internal)?;
             None
@@ -1729,9 +1730,7 @@ fn s3_range_stream(
                 let (mut writer, reader) = tokio::io::duplex(MEDIA_CHUNK);
                 let path = key.clone();
                 let task = AbortOnDrop(tokio::spawn(async move {
-                    bucket
-                        .get_object_range_to_writer(path, start, Some(end), &mut writer)
-                        .await
+                    bucket.stream_range(path, start, end, &mut writer).await
                 }));
                 (reader, task, key)
             }
@@ -1969,7 +1968,7 @@ pub(crate) async fn download_media(
                     let mut open = (**bucket).clone();
                     open.set_request_timeout(None);
                     let stream = open
-                        .get_object_stream(sealed::sealed_key(&id))
+                        .stream_object(sealed::sealed_key(&id))
                         .await
                         .map_err(ApiError::internal)?;
                     let opened =
@@ -2028,10 +2027,7 @@ pub(crate) async fn download_media(
                     let mut open = (**bucket).clone();
                     open.set_request_timeout(None);
                     let key = s3_key(&id);
-                    let stream = open
-                        .get_object_stream(&key)
-                        .await
-                        .map_err(ApiError::internal)?;
+                    let stream = open.stream_object(&key).await.map_err(ApiError::internal)?;
                     Body::from_stream(futures_util::StreamExt::map(stream.bytes, move |piece| {
                         piece.inspect_err(|e| tracing::warn!(%key, "S3 read failed: {e}"))
                     }))

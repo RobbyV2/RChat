@@ -1,4 +1,6 @@
+use crate::outbound::app::{self, Permit, Transport};
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::redirect::Policy as Redirects;
@@ -6,7 +8,7 @@ use url::{Host, Url};
 
 pub use rchat_netguard::blocked;
 pub(crate) use rchat_netguard::embedded_v4;
-use rchat_netguard::{Destination, Guard};
+use rchat_netguard::{Destination, Guard, OperatorServices};
 
 /// Which URL schemes a request may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,8 +158,9 @@ impl std::error::Error for Refusal {}
 
 /// The addresses a checked URL may be fetched from. A domain is pinned to exactly these, so
 /// a second DNS answer can never point the request somewhere else.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Checked {
+    app_permit: Option<rchat_netguard::Outbound>,
     domain: Option<String>,
     addrs: Vec<SocketAddr>,
 }
@@ -173,6 +176,16 @@ fn host_key(url: &Url) -> Option<String> {
 /// Checks `url` against `policy` and resolves it once. Every resolved address must pass (an
 /// allowlisted host skips the address check).
 pub async fn check(url: &Url, policy: &Policy) -> Result<Checked, Refusal> {
+    checked(url, policy, false).await
+}
+
+/// A verified remote card can name an unlisted instance. Its key lookup
+/// follows the federation route, independently of the preview opt-in.
+pub(crate) async fn federation(url: &Url) -> Result<Checked, Refusal> {
+    checked(url, &Policy::issuers(), true).await
+}
+
+async fn checked(url: &Url, policy: &Policy, federation: bool) -> Result<Checked, Refusal> {
     let host = host_key(url).ok_or(Refusal::Address)?;
     let port = url.port_or_known_default().ok_or(Refusal::Port)?;
     let allowed = policy.allowed_host(&host, port);
@@ -189,6 +202,13 @@ pub async fn check(url: &Url, policy: &Policy) -> Result<Checked, Refusal> {
     }
     let dest = Destination::from_url(url).ok_or(Refusal::Address)?;
     if allowed {
+        if app::installed() && !dest.host().loopback() {
+            let guard = Guard {
+                exceptions: vec![dest.clone()],
+                ..Guard::default()
+            };
+            return Ok(Checked::in_app(guard.guarded(dest)?));
+        }
         // Explicit operator choices can include a local webhook receiver.
         return pin_local(url).await;
     }
@@ -201,17 +221,23 @@ pub async fn check(url: &Url, policy: &Policy) -> Result<Checked, Refusal> {
         own_addresses: policy.own.clone(),
         ..Guard::default()
     };
-    let request = if policy.web_ports_only {
+    let request = if federation {
+        guard.federation(dest)
+    } else if policy.web_ports_only {
         guard.guarded(dest)
     } else {
         guard.public(dest)
     }
     .map_err(Refusal::from)?;
+    if app::installed() {
+        return Ok(Checked::in_app(request));
+    }
     let pinned = request
         .resolve_direct(lookup)
         .await
         .map_err(Refusal::from)?;
     Ok(Checked {
+        app_permit: None,
         domain: url.domain().map(str::to_owned),
         addrs: pinned.pins().ok_or(Refusal::Lookup)?.to_vec(),
     })
@@ -241,11 +267,19 @@ async fn lookup(domain: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
 }
 
 /// The guard's decision that a client reaches only what it may. Only this module makes one.
-pub struct Vetted(());
+pub struct Vetted(Option<Arc<Transport>>);
+
+impl Vetted {
+    pub(crate) fn transport(self) -> Option<Arc<Transport>> {
+        self.0
+    }
+}
 
 /// A client for an endpoint the operator configured (the key service, an identity provider),
-/// which may sit on a private address: it follows no redirects and uses no proxy.
-pub fn operator_client(
+/// which may sit on a private address. Never follow redirects or use an
+/// ambient proxy. In the app, pass only configured origins to the connector.
+pub(crate) fn operator_client<'a>(
+    services: impl IntoIterator<Item = &'a str>,
     timeout: Duration,
     connect: Option<Duration>,
 ) -> reqwest::Result<crate::outbound::Outbound> {
@@ -257,25 +291,50 @@ pub fn operator_client(
         Some(connect) => builder.connect_timeout(connect),
         None => builder,
     };
-    crate::outbound::Outbound::build(builder, &Vetted(()))
+    let transport = if app::installed() {
+        let urls: Vec<_> = services
+            .into_iter()
+            .filter_map(|s| Url::parse(s).ok())
+            .collect();
+        let configured = OperatorServices::parse(None, None, &urls)
+            .unwrap_or_else(|| OperatorServices::parse(None, None, &[]).unwrap());
+        Transport::new(
+            Permit::Services(configured),
+            timeout,
+            connect.unwrap_or(timeout),
+            false,
+        )
+    } else {
+        None
+    };
+    crate::outbound::Outbound::build(builder, Vetted(transport))
 }
 
 /// Resolves `url` once and pins it without an address check, for a setup whose other
 /// instances are local by its operator's choice.
 pub async fn pin_local(url: &Url) -> Result<Checked, Refusal> {
-    let port = Destination::from_url(url).ok_or(Refusal::Address)?.port();
+    let dest = Destination::from_url(url).ok_or(Refusal::Address)?;
+    if app::installed() {
+        let request = OperatorServices::parse(Some(url), None, &[])
+            .and_then(|s| s.configured(&dest))
+            .ok_or(Refusal::Address)?;
+        return Ok(Checked::in_app(request));
+    }
+    let port = dest.port();
     match url.host() {
         Some(Host::Domain(domain)) => {
             let addrs = lookup(domain, port).await.map_err(|_| Refusal::Lookup)?;
             match addrs.is_empty() {
                 true => Err(Refusal::Address),
                 false => Ok(Checked {
+                    app_permit: None,
                     domain: Some(domain.to_string()),
                     addrs,
                 }),
             }
         }
         Some(Host::Ipv4(_)) | Some(Host::Ipv6(_)) => Ok(Checked {
+            app_permit: None,
             domain: None,
             addrs: Vec::new(),
         }),
@@ -284,13 +343,31 @@ pub async fn pin_local(url: &Url) -> Result<Checked, Refusal> {
 }
 
 impl Checked {
-    /// A client that reaches only the checked addresses, follows no redirects and uses no proxy.
+    fn in_app(permit: rchat_netguard::Outbound) -> Self {
+        Self {
+            app_permit: Some(permit),
+            domain: None,
+            addrs: Vec::new(),
+        }
+    }
+
+    fn vetted(&self, timeout: Duration, connect: Duration, http2: bool) -> Vetted {
+        Vetted(self.app_permit.clone().map(|permit| {
+            Transport::new(Permit::Single(permit), timeout, connect, http2)
+                .expect("the app connector stays installed for the lifetime of the process")
+        }))
+    }
+
+    /// A client for this checked address, with redirects and ambient proxies disabled.
     pub fn client(
         &self,
         timeout: Duration,
         connect: Duration,
     ) -> reqwest::Result<crate::outbound::Outbound> {
-        crate::outbound::Outbound::build(self.client_builder(timeout, connect), &Vetted(()))
+        crate::outbound::Outbound::build(
+            self.client_builder(timeout, connect),
+            self.vetted(timeout, connect, false),
+        )
     }
     /// A pinned HTTP/2 connection for services that require that protocol.
     pub fn http2_client(
@@ -301,7 +378,7 @@ impl Checked {
         crate::outbound::Outbound::build(
             self.client_builder(timeout, connect)
                 .http2_prior_knowledge(),
-            &Vetted(()),
+            self.vetted(timeout, connect, true),
         )
     }
     fn client_builder(&self, timeout: Duration, connect: Duration) -> reqwest::ClientBuilder {
@@ -500,6 +577,6 @@ mod tests {
                 .client(Duration::from_secs(1), Duration::from_secs(1))
                 .is_ok()
         );
-        assert!(operator_client(Duration::from_secs(1), None).is_ok());
+        assert!(operator_client([], Duration::from_secs(1), None).is_ok());
     }
 }

@@ -11,4 +11,5 @@ pub mod ports;
 pub mod smoke;
 pub mod supervisor;
 
+pub use rchat_server::outbound::install_connector;
 pub use supervisor::{State, Status, Supervisor};
