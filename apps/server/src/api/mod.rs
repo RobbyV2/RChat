@@ -3706,6 +3706,10 @@ fn api_routes(
             get(onboarding::waiting::list_waiting),
         )
         .route(
+            "/servers/{name}/waiting/admit_all",
+            post(onboarding::waiting::admit_all),
+        )
+        .route(
             "/servers/{name}/waiting/{username}/admit",
             post(onboarding::waiting::admit),
         )
@@ -4089,6 +4093,7 @@ fn api_routes(
             get(admin::get_report_forms).put(admin::put_report_forms),
         )
         .route("/admin/config", get(admin::repair_config))
+        .route("/admin/onboarding/counts", get(admin::gated_counts))
         .route("/admin/encryption", get(encryption::admin_status))
         .route("/admin/encryption/required", put(seal::put_required))
         .route("/admin/encryption/copies", put(seal::put_copies))

@@ -685,6 +685,8 @@ export interface WaitingMember {
 export interface WaitingList {
   list(): Promise<WaitingMember[]>
   letIn(id: string, anyway: boolean): Promise<void>
+  // Exclusive join time in milliseconds on both sides.
+  letInAll(before: number): Promise<number>
   hold(id: string, reason?: string): Promise<void>
 }
 
@@ -694,6 +696,7 @@ export interface HostedWaitingApi {
     cursor?: string
   ): Promise<{ items: ApiWaiting[]; next: string | null }>
   letIn(name: string, username: string, anyway: boolean): Promise<unknown>
+  letInAll(name: string, before: number): Promise<{ count: number }>
   sendToWaitingRoom(name: string, username: string, reason?: string): Promise<unknown>
 }
 
@@ -718,6 +721,7 @@ export const hostedWaiting = (api: HostedWaitingApi, server: string): WaitingLis
     } while (cursor)
     return out
   },
+  letInAll: async before => (await api.letInAll(server, Math.floor(before / 1000))).count,
   letIn: async (id, anyway) => {
     await api.letIn(server, id, anyway)
   },
@@ -738,6 +742,7 @@ export interface P2pWaitingHost {
       }[]
     >
     letIn(room: string, ik: string): Promise<void>
+    letInAll(room: string, before: number): Promise<number>
     holdMember(room: string, ik: string, reason?: string): Promise<void>
   }
 }
@@ -755,5 +760,6 @@ export const p2pWaiting = (
       ...row,
     })),
   letIn: id => host.admission.letIn(room, id),
+  letInAll: before => host.admission.letInAll(room, before),
   hold: (id, reason) => host.admission.holdMember(room, id, reason),
 })

@@ -120,6 +120,11 @@ export interface GateProgress {
   done: boolean
 }
 
+// Keep each run within the allowance for signed role assignments. Both the initial
+// gate setup and subsequent admissions can resume from the current signed state.
+export const gateBatch = (members: string[], batch = 50) =>
+  members.slice(0, Math.max(0, Math.min(50, batch)))
+
 // One run of the gate's setup: makes the role, gives it to at most `batch` more members, and
 // once nobody is left without it writes the waiting rooms' rules and takes the bits from
 // @everyone, never before. A caller keeps `batch` inside what the server's rate limits leave it and runs
@@ -149,7 +154,7 @@ export async function runGate(
   const held = host.sumOf(room).roles[role]?.bits ?? 0
   for (const bit of [P.ViewChannel, P.SendMessages])
     if ((held & bit) === 0) await host.roles.setRoleBit(room, role, bit, true)
-  for (const ik of plan.give.slice(0, Math.max(0, batch))) {
+  for (const ik of gateBatch(plan.give, batch)) {
     await host.roles.grandfatherRole(room, ik, role).catch(() => blocked.push(ik))
     onProgress?.(at())
   }

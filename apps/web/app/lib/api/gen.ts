@@ -169,6 +169,14 @@ export type AdminServerReq = ServerOptions & {
   password?: string | null
 }
 
+export interface AdmitAllReq {
+  before: number
+}
+
+export interface AdmitAllResult {
+  count: number
+}
+
 export interface AdmitReq {
   anyway?: boolean
 }
@@ -1433,6 +1441,12 @@ export interface Friendship {
 }
 
 export type GateState = 'in' | 'pending' | 'held' | 'rules'
+
+export interface GatedCounts {
+  held: number
+  pending: number
+  rules_locked: number
+}
 
 export interface Gif {
   height: number
@@ -5396,6 +5410,8 @@ export interface Decoded {
   AdminPublication: AdminPublication
   AdminResetTwoFactor: AdminResetTwoFactor
   AdminServerReq: AdminServerReq
+  AdmitAllReq: AdmitAllReq
+  AdmitAllResult: AdmitAllResult
   AdmitReq: AdmitReq
   AgreeReq: AgreeReq
   Alert: Alert
@@ -5574,6 +5590,7 @@ export interface Decoded {
   FriendSummary: FriendSummary
   Friendship: Friendship
   GateState: GateState
+  GatedCounts: GatedCounts
   Gif: Gif
   GifPage: GifPage
   GroupBy: GroupBy
@@ -6067,6 +6084,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AdminPublication: ref((): Schema<AdminPublication> => obj({ chat: bool, created_at: int(), id: str(), name: str(), read: bool, updated_at: int(), voice: bool }) as Schema<AdminPublication>),
   AdminResetTwoFactor: ref((): Schema<AdminResetTwoFactor> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<AdminResetTwoFactor>),
   AdminServerReq: ref((): Schema<AdminServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), owner: str(), password: opt(nullable(str())) })) as Schema<AdminServerReq>),
+  AdmitAllReq: ref((): Schema<AdmitAllReq> => obj({ before: int() }) as Schema<AdmitAllReq>),
+  AdmitAllResult: ref((): Schema<AdmitAllResult> => obj({ count: int() }) as Schema<AdmitAllResult>),
   AdmitReq: ref((): Schema<AdmitReq> => obj({ anyway: opt(bool) }) as Schema<AdmitReq>),
   AgreeReq: ref((): Schema<AgreeReq> => obj({ version: int() }) as Schema<AgreeReq>),
   Alert: ref((): Schema<Alert> => choice('phrase_sign_in', 'recovery_code_sign_in', 'admin_two_factor_reset') as Schema<Alert>),
@@ -6269,6 +6288,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   FriendSummary: ref((): Schema<FriendSummary> => obj({ incoming: int(), outgoing: int(), pings: int(), pings_until: int() }) as Schema<FriendSummary>),
   Friendship: ref((): Schema<Friendship> => obj({ status: ref(() => decode.Relation) }) as Schema<Friendship>),
   GateState: ref((): Schema<GateState> => choice('in', 'pending', 'held', 'rules') as Schema<GateState>),
+  GatedCounts: ref((): Schema<GatedCounts> => obj({ held: int(), pending: int(), rules_locked: int() }) as Schema<GatedCounts>),
   Gif: ref((): Schema<Gif> => obj({ height: int(), id: str(), preview: str(), title: str(), url: str(), width: int() }) as Schema<Gif>),
   GifPage: ref((): Schema<GifPage> => obj({ items: arr(ref(() => decode.Gif)), next: orNull(str()) }) as Schema<GifPage>),
   GroupBy: ref((): Schema<GroupBy> => choice('server', 'member', 'reporter', 'role', 'channel', 'reason', 'status', 'assignee', 'day', 'form') as Schema<GroupBy>),
@@ -6925,6 +6945,7 @@ export const ops = {
   admin_unmute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
   admin_user_servers: op<{ username: string }, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/users/{username}/servers', ok: arr(ref(() => decode.ServerSummaryLite)), paged: true }),
   admit: op<{ name: string; username: string }, never, AdmitReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/admit', ok: ref(() => decode.MemberGate), paged: false }),
+  admit_all: op<{ name: string }, never, AdmitAllReq, AdmitAllResult, false>({ method: 'POST', path: '/servers/{name}/waiting/admit_all', ok: ref(() => decode.AdmitAllResult), paged: false }),
   agree_rules: op<{ name: string }, never, AgreeReq, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/rules', ok: ref(() => decode.MyOnboarding), paged: false }),
   assertion: op<never, never, AssertionRequest, Assertion, false>({ method: 'POST', path: '/identity/assertion', ok: ref(() => decode.Assertion), paged: false }),
   assign_role: op<{ name: string; id: number }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/roles/{id}/assign', ok: ref(() => decode.OkResp), paged: false }),
@@ -7066,6 +7087,7 @@ export const ops = {
   forget_one: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/trusted_devices/{id}', ok: ref(() => decode.OkResp), paged: false }),
   framing: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/widgets/{id}/framing', ok: null, paged: false }),
   friendship: op<{ username: string }, never, never, Friendship, false>({ method: 'GET', path: '/users/{username}/friendship', ok: ref(() => decode.Friendship), paged: false }),
+  gated_counts: op<never, never, never, GatedCounts, false>({ method: 'GET', path: '/admin/onboarding/counts', ok: ref(() => decode.GatedCounts), paged: false }),
   get_animated: op<{ id: string; size: number }, never, never, never, false>({ method: 'GET', path: '/avatars/{id}/{size}/animated', ok: null, paged: false }),
   get_automation: op<{ name: string; id: number }, never, never, ServerAutomation, false>({ method: 'GET', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.ServerAutomation), paged: false }),
   get_avatar: op<{ id: string; size: number }, never, never, never, false>({ method: 'GET', path: '/avatars/{id}/{size}', ok: null, paged: false }),

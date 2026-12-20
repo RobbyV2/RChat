@@ -153,6 +153,7 @@ crate::stored::text_enum! {
         AutomationPauseAll = "server.automations_pause",
         RoleMemory = "server.role_memory",
         MemberAdmit = "member.admit",
+        MemberAdmitAll = "member.admit_all",
         MemberAdmitOverride = "member.admit_override",
         MemberHold = "member.hold",
         MessageDelete = "message.delete",

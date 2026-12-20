@@ -308,3 +308,88 @@ async fn a_hold_survives_checks_rejoins_and_the_switch() {
         );
     }
 }
+
+async fn bulk(state: &AppState, by: &str, before: i64) -> Result<i64, ApiError> {
+    admit_all(
+        State(state.clone()),
+        Authed(mem_user(by, false)),
+        Path("club".into()),
+        Json(AdmitAllReq { before }),
+    )
+    .await
+    .map(|Json(r)| r.count)
+}
+
+#[tokio::test]
+async fn bulk_admission_checks_kick_rank_holds_cutoff_and_one_audit() {
+    for (state, _db) in each_db("waiting_bulk").await {
+        club(&state).await;
+        join(&state, "frank").await;
+        join(&state, "gail").await;
+        assert_eq!(
+            bulk(&state, "mgr", i64::MAX).await.expect_err("no Kick").0,
+            StatusCode::FORBIDDEN
+        );
+        send_back(&state, "kim", "gail").await.expect("hold");
+        exec(&state.db, "UPDATE members SET gate=1 WHERE username='mgr'").await;
+        exec(
+            &state.db,
+            "UPDATE members SET joined_at=50 WHERE username='frank'",
+        )
+        .await;
+        assert_eq!(bulk(&state, "kim", 50).await.expect("cutoff"), 0);
+        let mut rx = state.hub.subscribe();
+        assert_eq!(bulk(&state, "kim", 51).await.expect("everyone"), 1);
+        assert_eq!(gate(&state, "frank").await, 0);
+        assert_eq!(gate(&state, "mgr").await, 1);
+        assert_eq!(gate(&state, "gail").await, 2);
+        assert_eq!(bulk(&state, "kim", i64::MAX).await.expect("repeat"), 0);
+        assert_eq!(
+            one(
+                &state.db,
+                "SELECT COUNT(*) FROM audit_log WHERE action='member.admit_all'"
+            )
+            .await,
+            1
+        );
+        let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, WsEvent::MemberJoined { .. }))
+        );
+        assert!(events.iter().any(|e| matches!(e,WsEvent::MemberGate{username,state:GateState::In,..} if username=="frank")));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, WsEvent::PendingCount { count: 2, .. }))
+        );
+    }
+}
+
+#[tokio::test]
+async fn bulk_admission_is_bounded_and_site_counts_are_private() {
+    use crate::api::admin::gated_counts;
+    for (state, _db) in each_db("waiting_cap").await {
+        club(&state).await;
+        for i in 0..501 {
+            let name = format!("join{i:03}");
+            NewUser::plain(&name).at(1).add(&state.db).await;
+        }
+        exec(&state.db,"INSERT INTO members(server,username,joined_at,gate) SELECT 'club', username, 1, 1 FROM users WHERE username LIKE 'join%'").await;
+        exec(&state.db, "UPDATE members SET gate=3 WHERE username='mgr'").await;
+        exec(&state.db, "UPDATE members SET gate=2 WHERE username='kim'").await;
+        let get = |admin| gated_counts(State(state.clone()), Authed(mem_user("alice", admin)));
+        assert_eq!(
+            get(false).await.expect_err("admin only").0,
+            StatusCode::NOT_FOUND
+        );
+        let Json(c) = get(true).await.expect("counts");
+        assert_eq!((c.pending, c.held, c.rules_locked), (501, 1, 1));
+        assert_eq!(bulk(&state, "alice", 2).await.expect("first"), 500);
+        assert_eq!(gate(&state, "join500").await, 1);
+        assert_eq!(bulk(&state, "alice", 2).await.expect("last"), 1);
+        let Json(c) = get(true).await.expect("counts");
+        assert_eq!((c.pending, c.held, c.rules_locked), (0, 1, 1));
+    }
+}
