@@ -6,6 +6,8 @@
 // Frames and bytes (messages as JSON) of each.
 // Usage: bun apps/web/scripts/p2p_bench/recon.ts [--events N] [--members M] [--gaps 30,1000,10000]
 import { AclRoom } from '../../app/lib/p2p/acl_room'
+import { sha256 } from '../../app/lib/crypto/hash'
+import { b64u } from '../../app/lib/p2p/canonical'
 import { answer, IdSet, Reconciler } from '../../app/lib/p2p/reconcile'
 import { SYNC } from '../../app/lib/p2p/sync'
 import { universe } from './gossip'
@@ -20,7 +22,11 @@ room.restoreEvs(items)
 const ix = room.r.acl.ix
 const size = (x: unknown) => JSON.stringify(x).length
 const evBytes = items.map(it => size(wireOf(it.e)))
-const at = new Map(items.map((it, i) => [it.e.id, i]))
+// The scenario uses readable labels such as add.O1.1. The range codec accepts the
+// base64url event ids peers actually exchange, including for shortened bounds.
+const encoder = new TextEncoder()
+const all = items.map(it => b64u(sha256(encoder.encode(it.e.id))))
+const at = new Map(all.map((id, i) => [id, i]))
 // The maximal events among the first `m` (newest first), as `heads` lists them.
 const headsOf = (m: number) => {
   const cov = new Uint32Array((ix.n + 31) >>> 5)
@@ -36,8 +42,7 @@ const headsOf = (m: number) => {
 }
 for (const k of a.list('gaps') ?? [30, 1000, 10000]) {
   if (k >= n) continue
-  const mine = items.slice(0, n - k).map(it => it.e.id)
-  const all = items.map(it => it.e.id)
+  const mine = all.slice(0, n - k)
   // By ranges.
   const rec = new Reconciler(new IdSet(mine))
   const peer = new IdSet(all)
@@ -52,6 +57,8 @@ for (const k of a.list('gaps') ?? [30, 1000, 10000]) {
     rec.take(ans)
   }
   const need = [...rec.need]
+  if (need.length !== k || need.some(id => (at.get(id) ?? -1) < n - k))
+    throw new Error(`Reconciliation did not find the expected ${k} missing events`)
   const gets = Math.ceil(need.length / SYNC.getIds)
   const needBytes = need.reduce((s, id) => s + evBytes[at.get(id)!], 0)
   // By walking.

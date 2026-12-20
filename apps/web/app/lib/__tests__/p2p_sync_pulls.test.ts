@@ -82,6 +82,27 @@ const wants = (sent: Message[], state?: boolean) =>
   sent.filter(m => m.t === 'swant' && (state === undefined || (m.state === true) === state))
 
 describe('pulls across links', () => {
+  test('a failed local heads read releases the request and lets another link pull', async () => {
+    const { sync, peers, settle, store } = await world(false, { requests: 1 })
+    await settle()
+    const room = store.room.bind(store)
+    let reads = 0
+    store.room = async id => {
+      if (++reads === 2) throw new Error('could not read held heads')
+      return room(id)
+    }
+    const frame = { t: 'sheads', room: 'r', heads: ids(1, 5) }
+    peers[0].handlers.get('sheads')!(frame)
+    await settle()
+    expect(reads).toBe(2)
+    expect(wants(peers[0].sent)).toHaveLength(0)
+    expect(sync.pulling('r')).toBe(false)
+    peers[1].handlers.get('sheads')!(frame)
+    await settle()
+    expect(wants(peers[1].sent)[0]?.from).toEqual(frame.heads)
+    expect(sync.pulling('r')).toBe(true)
+  })
+
   test('three links announcing the same missing ids: each asked for once', async () => {
     const { peers, settle } = await world(false)
     const heads = ids(50, 1)

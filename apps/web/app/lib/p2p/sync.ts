@@ -1,8 +1,7 @@
 import { expired } from './disappear'
-import { haveFilter, readHaveFilter } from './have_filter'
+import { answer, core, type SyncLinkCore } from './core_load'
 import { isRecord } from '../bytes'
-import { sha256 } from '../crypto/hash'
-import { b64u, fromB64u } from './canonical'
+import { fromB64u } from './canonical'
 import type { Contact } from './contacts'
 import {
   ancestorsAmong,
@@ -26,7 +25,6 @@ import { isEventId } from './content'
 import { readCaps, type Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import { RateWindow } from './rate'
-import { answer, ASK_MAX, IdSet, parseRanges, Reconciler } from './reconcile'
 import { PURGE_PER_MIN } from './purge'
 import type { Clock, Session } from './session'
 import { malformed, readWith, unentitled, volume } from './strike'
@@ -174,18 +172,6 @@ export interface InsertBatch {
 export const isQuotaError = (e: unknown) =>
   typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'QuotaExceededError'
 
-interface Request {
-  kind: 'want' | 'get'
-  room: string
-  from: string[]
-  limit: number
-  // A walk over the state DAG.
-  state: boolean
-  filtered?: boolean
-  // The answer came and waits to be stored; the credit returns once it is.
-  answered: boolean
-}
-
 interface Pushed {
   id: string
   bytes: number
@@ -196,50 +182,23 @@ export class Link {
   // Bytes of received sync messages waiting for or in processing.
   backlog = 0
   maxBacklog = 0
-  requests = new Map<number, Request>()
-  serving = 0
-  inFlight: Pushed[] = []
+  readonly protocol: SyncLinkCore
+  get inFlight() {
+    return answer<Pushed[]>(this.protocol.inFlight())
+  }
+  get peerHd() {
+    return this.protocol.hd()
+  }
+  readonly unavailable = { has: (id: string) => this.protocol.unavailable(id) }
   waiting: { id: string; wire: Wire; until?: number }[] = []
-  theirPushes = 0
-  theirPushBytes = 0
   pushTimes = new RateWindow(60_000, Infinity)
   ballotTimes = new RateWindow(60_000, Infinity)
   purgeTimes = new RateWindow(60_000, Infinity)
-  pulled = 0
   stateTimes = new RateWindow(60_000, Infinity)
-  unavailable = new Set<string>()
-  // Acked `later` here (a device or a vouching head we don't have yet): asked again once it may
-  // be stored.
-  later = new Set<string>()
   devices = ''
   peerHeads: string[] = []
   peerState: string[] = []
-  // The peer takes heads as changes against its last frame from us (it sent `caps` with 'hd'),
-  // and the lists that frame left it with.
-  peerHf = false
-  exactHave = false
-  peerHd = false
-  sentHeads: string[] | null = null
-  sentState: string[] | null = null
-  // The peer reconciles ACL state by ranges ('rs'); our run with it, the question in flight, and
-  // the ids it found we lack, fetched a batch at a time. Answering: our ids, kept for a while.
-  peerRs = false
-  rec: Reconciler | null = null
-  recRid = 0
-  recNeed: string[] = []
-  recAt = -Infinity
-  recSet: { set: IdSet; at: number } | null = null
-  // The peer serves checkpoints ('cp'); the chunk we asked it for, and what it served us of ours.
-  peerCp = false
-  cpAsked = false
-  cpAt: number | null = null
-  cpServed = 0
-  // The peer said no to history until it sends heads again.
-  held = false
   headsQueued = false
-  // When we last answered the peer's request for our heads.
-  answeredAt = -Infinity
-  rid = 0
   headsTimer: unknown = null
   // The other side said its storage is full: no live pushes until peerFullMs passed.
   peerFull: unknown = null
@@ -248,8 +207,11 @@ export class Link {
   constructor(
     readonly session: Session,
     readonly ik: string,
-    readonly room: string
-  ) {}
+    readonly room: string,
+    limits: SyncLimits
+  ) {
+    this.protocol = new (core().SyncLink)(JSON.stringify(limits))
+  }
 }
 
 const isRid = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
@@ -293,19 +255,11 @@ const listFrames = (limits: SyncLimits) => ({
 // last frame on the link; servers, 'rs': ACL state reconciled by ranges (reconcile.ts), and 'cp':
 // a checkpoint served to joiners (`cpq` asks for a chunk, `cp` carries it).
 export const SYNC_CAPS = ['hd', 'rs', 'hf']
-// A peer's ids are kept this long for the questions of one reconciliation.
-const REC_KEEP_MS = 30_000
-
-const enc = new TextEncoder()
-// The digest a heads frame carries: the sorted heads and state heads with their counts.
+// The sorted heads and state heads with their counts.
 export const headsDigest = (heads: readonly string[], state: readonly string[]) =>
-  b64u(
-    sha256(
-      enc.encode(
-        `${heads.length}\n${[...heads].sort().join('\n')}\n${state.length}\n${[...state].sort().join('\n')}`
-      )
-    )
-  )
+  core().headsDigest(JSON.stringify({ heads, state }))
+
+const fields = (text: string) => answer<Record<string, unknown>>(text)
 const isDigest = (x: unknown): x is string => {
   if (typeof x !== 'string' || x.length !== 43) return false
   try {
@@ -314,20 +268,6 @@ const isDigest = (x: unknown): x is string => {
     return false
   }
 }
-// `cur` from `base`: what to add and remove.
-const changes = (base: readonly string[], cur: readonly string[]) => {
-  const b = new Set(base)
-  const c = new Set(cur)
-  return { add: cur.filter(x => !b.has(x)), del: base.filter(x => !c.has(x)) }
-}
-// `base` with a frame's changes, in order: kept ones, then the added ones.
-const applied = (base: readonly string[], add: readonly string[], del: readonly string[]) => {
-  const d = new Set(del)
-  const out = base.filter(x => !d.has(x))
-  for (const x of add) if (!out.includes(x)) out.push(x)
-  return out
-}
-
 const prevsOf = (w: unknown): string[] => {
   const p = (w as { ev?: { prev?: unknown } } | null)?.ev?.prev
   return Array.isArray(p) ? p.filter((x): x is string => typeof x === 'string') : []
@@ -408,7 +348,7 @@ export class Sync {
     }
     const have = byRoom.get(room)
     if (have) return have
-    const link = new Link(s, ik, room)
+    const link = new Link(s, ik, room, this.limits)
     byRoom.set(room, link)
     this.closedOn.get(s)?.delete(room)
     void this.sendHeads(link)
@@ -528,25 +468,17 @@ export class Sync {
       ? (await this.deps.stateHeads(link.room)).slice(0, this.limits.headsMax)
       : []
     if (link.closed) return
-    const msg: Message = { t: this.t('heads'), room: link.room, hd: headsDigest(heads, state) }
-    const h = link.sentHeads && changes(link.sentHeads, heads)
-    const st = link.sentState && changes(link.sentState, state)
-    const size = (c: { add: string[]; del: string[] }) => c.add.length + c.del.length
-    if (link.peerHd && !whole && h && st && size(h) + size(st) < heads.length + state.length) {
-      if (h.add.length) msg.ha = h.add
-      if (h.del.length) msg.hr = h.del
-      if (st.add.length) msg.sa = st.add
-      if (st.del.length) msg.sr = st.del
-    } else {
-      msg.heads = heads
-      if (this.deps.stateHeads) msg.state = state
-    }
-    const caps = this.deps.stateIds ? SYNC_CAPS : SYNC_CAPS.filter(c => c !== 'rs')
-    msg.caps = this.deps.checkpoints?.has(link.room) ? [...caps, 'cp'] : caps
-    if (ask) msg.ask = true
-    link.sentHeads = heads
-    link.sentState = state
-    this.send(link, msg)
+    const frame = link.protocol.announce(
+      JSON.stringify({ heads, state }),
+      JSON.stringify({
+        whole,
+        ask,
+        state: !!this.deps.stateHeads,
+        rs: !!this.deps.stateIds,
+        cp: !!this.deps.checkpoints?.has(link.room),
+      })
+    )
+    this.send(link, { t: this.t('heads'), room: link.room, ...fields(frame) })
   }
 
   // After new events, every session of the room hears the new frontier (debounced).
@@ -569,43 +501,27 @@ export class Sync {
   private onHeads(m: Message, s: Session) {
     const link = this.linkFor(s, m.room)
     if (!link) return
-    const max = this.limits.headsMax
     const caps = readCaps(m.caps)
     const read = readWith(this.frames.heads, m, 'heads')
     if ('unknown' in read) return
     if (!caps || 'strike' in read) return s.strike(malformed('heads'))
-    const f = read.v
-    if (caps.includes('hf')) link.peerHf = true
-    if (caps.includes('hd')) link.peerHd = true
-    if (caps.includes('rs')) link.peerRs = true
-    link.peerCp = caps.includes('cp')
-    let heads: string[] | null
-    let state: string[] | null
-    if (f.heads !== undefined || f.hd === undefined) {
-      heads = f.heads ?? null
-      state = f.state ?? []
-    } else {
-      // Changes against the last frame we took on this link, checked against its digest.
-      heads = applied(link.peerHeads, f.ha ?? [], f.hr ?? [])
-      state = applied(link.peerState, f.sa ?? [], f.sr ?? [])
-      if (heads.length > max || state.length > max || headsDigest(heads, state) !== f.hd) {
-        // Out of step (a frame we missed, or a peer that lost track): its full lists, once.
-        void this.sendHeads(link, true)
-        return
-      }
-    }
-    if (!heads || !state) return s.strike(malformed('heads'))
+    const result = link.protocol.receive(
+      JSON.stringify({ ...read.v, caps, ask: m.ask === true }),
+      this.deps.clock.now()
+    )
+    if (result === 'malformed') return s.strike(malformed('heads'))
+    // A missing or reordered delta needs the peer's complete lists.
+    if (result === 'ask') return void this.sendHeads(link, true)
+    const { heads, state } = answer<{ heads: string[]; state: string[] }>(link.protocol.peer())
     link.peerHeads = heads
     link.peerState = state
-    link.held = false
-    // Asked for ours: answered at most once per headsAnswerMs per link, in full.
-    const now = this.deps.clock.now()
-    if (m.ask === true && now - link.answeredAt >= this.limits.headsAnswerMs) {
-      link.answeredAt = now
-      void this.sendHeads(link, false, true)
-    }
+    if (result === 'answer') void this.sendHeads(link, false, true)
     this.deps.onHeads?.(link)
-    if (link.peerCp && !this.cpFrom.has(link.room) && this.deps.checkpoints?.wanted(link.room))
+    if (
+      link.protocol.cp() &&
+      !this.cpFrom.has(link.room) &&
+      this.deps.checkpoints?.wanted(link.room)
+    )
       this.askCp(link, 0)
     // One check at a time: a burst of heads frames costs one walk, with the newest heads.
     if (link.headsQueued) return
@@ -667,20 +583,16 @@ export class Sync {
   }
 
   private pull(link: Link, from: string[], state = false) {
-    if (link.closed || link.requests.size >= this.limits.requests) return
+    if (link.closed) return
     if (state && (this.cpFrom.has(link.room) || this.deps.checkpoints?.busy(link.room))) return
-    if ([...link.requests.values()].some(r => r.kind === 'want')) return
-    if (!state && link.pulled >= this.limits.horizon) return this.deps.onState?.(link.room)
-    // State pulls spread over at most `pullLinks` links at once.
-    if (
-      state &&
-      this.linksOf(link.room).filter(
-        l => l !== link && [...l.requests.values()].some(r => r.kind === 'want' && r.state)
-      ).length >= this.limits.pullLinks
-    )
-      return
-    const ids = from.filter(id => !this.elsewhere(link, id)).slice(0, this.limits.fromMax)
-    if (!ids.length) return
+    if (!state && link.protocol.horizon()) return this.deps.onState?.(link.room)
+    const others = state
+      ? this.linksOf(link.room).filter(l => l !== link && l.protocol.state()).length
+      : 0
+    const roots = from.filter(id => !this.elsewhere(link, id))
+    const ticket = link.protocol.begin(JSON.stringify(roots), state, others)
+    if (ticket === undefined) return
+    const { rid, from: ids } = answer<{ rid: number; from: string[] }>(ticket)
     const now = this.deps.clock.now()
     let fl = this.flying.get(link.room)
     if (!fl) this.flying.set(link.room, (fl = new Map()))
@@ -691,53 +603,21 @@ export class Sync {
           .filter(([, f]) => f.link !== link && !f.link.closed && f.until > now)
           .map(([id]) => id)
       : []
-    const rid = ++link.rid
-    const limit = state
-      ? this.limits.wantLimit
-      : Math.min(this.limits.wantLimit, this.limits.horizon - link.pulled)
-    link.requests.set(rid, {
-      kind: 'want',
-      room: link.room,
-      from: ids,
-      limit,
-      answered: false,
-      state,
-    })
     const send = async () => {
       const room = await this.deps.store.room(link.room)
       const held = state
         ? ((await this.deps.stateHeads?.(link.room)) ?? [])
         : (room?.heads ?? []).map(h => h.id)
-      const half = this.limits.fromMax >> 1
-      const have = [...theirs.slice(0, half), ...held].slice(0, this.limits.fromMax)
-      const msg: Message = {
-        t: this.t('want'),
-        rid,
-        room: link.room,
-        from: ids,
-        have,
-        limit,
-      }
-      // The other device already has our advertised heads. A compact membership test lets
-      // its walk use more of them than fit in the exact list. Explicit parallel pulls stay exact.
-      if (link.peerHf && !link.exactHave && held.length >= 4) {
-        const req = link.requests.get(rid)
-        if (!req) return
-        req.filtered = true
-        msg.hf = haveFilter(held.slice(0, this.limits.headsMax))
-        msg.have = [...theirs.slice(0, half), held[0]]
-      }
-      if (state) msg.state = true
-      this.send(link, msg)
+      if (link.closed) return
+      const want = link.protocol.want(rid, JSON.stringify(held), JSON.stringify(theirs))
+      if (want !== undefined)
+        this.send(link, { t: this.t('want'), room: link.room, ...fields(want) })
     }
-    void send().catch(() => {})
+    void send().catch(() => {
+      // A failed local read must not keep a credit or block a walk on another link.
+      this.land(link, answer<string[]>(link.protocol.finish(rid)))
+    })
     this.deps.onState?.(link.room)
-  }
-
-  // Events acked `later` that may be stored now: a stored child vouches for them, or the
-  // contact's devices changed.
-  private retryLater(link: Link, ids: Iterable<string>) {
-    for (const id of ids) if (link.later.delete(id)) link.unavailable.delete(id)
   }
 
   // What the peer has and we don't: its heads, and parents we miss. Ask for them, unless this
@@ -748,7 +628,7 @@ export class Sync {
       const key = d ? `${d.certs.map(c => c.dk).join()};${d.revocations.length}` : ''
       if (key !== link.devices) {
         link.devices = key
-        this.retryLater(link, [...link.later])
+        link.protocol.retry()
       }
     }
     const room = await this.deps.store.room(link.room)
@@ -760,22 +640,22 @@ export class Sync {
       const ask = [...new Set([...link.peerState, ...(this.deps.stateWanted?.(link.room) ?? [])])]
       const have = new Set((await getEvents(this.deps.store.db, link.room, ask)).map(r => r.id))
       const state = ask.filter(h => !have.has(h) && !link.unavailable.has(h))
-      if (link.recNeed.length) return this.fetchNeed(link)
-      if (link.rec) return
-      // A member whose state has many heads can't say what it holds in a `want` (a walk would
-      // send most of it again): by ranges. One run per REC_KEEP_MS per link; what it couldn't
-      // bring is walked for.
+      if (link.protocol.pending()) return this.fetchNeed(link)
+      if (link.protocol.asking()) return
+      // A large, branched frontier is cheaper to reconcile by ranges.
       if (
         state.length &&
-        link.peerRs &&
+        link.protocol.rs() &&
         this.deps.stateIds &&
-        (await this.deps.stateHeads(link.room)).length > this.limits.rangesHeads &&
-        this.deps.clock.now() - link.recAt > REC_KEEP_MS
+        link.protocol.reconcile(
+          this.deps.clock.now(),
+          (await this.deps.stateHeads(link.room)).length
+        )
       )
         return this.reconcile(link)
       if (state.length) return this.pull(link, state, true)
     }
-    if (link.held) return
+    if (link.protocol.held()) return
     const known = new Set(
       (await getEvents(this.deps.store.db, link.room, link.peerHeads)).map(r => r.id)
     )
@@ -784,7 +664,7 @@ export class Sync {
     )
     if (want.length) this.pull(link, [...new Set(want)])
     // Caught up: the horizon counts history again from here, not live catch-ups.
-    else if (!room?.missing.length) link.pulled = 0
+    else if (!room?.missing.length) link.protocol.reset()
   }
 
   // ----- Checkpoints -----
@@ -792,11 +672,11 @@ export class Sync {
   // Asks for chunk `at`; a peer that doesn't answer within pullHoldMs is given up on.
   private askCp(link: Link, at: number) {
     this.cpFrom.set(link.room, link)
-    link.cpAsked = true
-    link.cpAt = at
+    link.protocol.askCp(at)
     this.send(link, { t: this.t('cpq'), room: link.room, at })
     this.deps.clock.set(() => {
-      if (link.cpAt === at && this.cpFrom.get(link.room) === link) this.cpDone(link, true)
+      if (link.protocol.cpAt() === at && this.cpFrom.get(link.room) === link)
+        this.cpDone(link, true)
     }, this.limits.pullHoldMs)
   }
 
@@ -804,7 +684,7 @@ export class Sync {
   // one.
   private cpDone(link: Link, lost = false) {
     this.cpFrom.delete(link.room)
-    link.cpAt = null
+    link.protocol.cpDone()
     if (lost) this.deps.checkpoints?.take(link.room, link.ik, 0, 0, '')
     for (const l of this.linksOf(link.room)) void this.fillGaps(l).catch(() => {})
   }
@@ -818,7 +698,7 @@ export class Sync {
     if ('strike' in read) return s.strike(malformed('cpq'))
     const { at } = read.v
     const c = this.deps.checkpoints?.chunk(link.room, at) ?? null
-    if (c && ++link.cpServed > 2 * c.n) return s.strike(volume('cpq'))
+    if (c && !link.protocol.serveCp(c.n)) return s.strike(volume('cpq'))
     this.send(link, {
       t: this.t('cp'),
       room: link.room,
@@ -832,14 +712,14 @@ export class Sync {
     const link = this.linkFor(s, m.room)
     if (!link) return
     // An answer after we gave up on it is let go; one we never asked for is a strike.
-    if (link.cpAt === null && link.cpAsked) return
-    if (link.cpAt === null || m.at !== link.cpAt) return s.strike(unentitled('cp'))
+    if (link.protocol.cpLate()) return
+    const at = link.protocol.cpAt()
+    if (at === undefined || m.at !== at) return s.strike(unentitled('cp'))
     const read = readWith(this.frames.checkpoint, m, 'cp')
     if ('unknown' in read) return
     if ('strike' in read) return s.strike(malformed('cp'))
     const { n, data } = read.v
-    const at = link.cpAt
-    link.cpAt = null
+    link.protocol.cpDone()
     const next = this.deps.checkpoints?.take(link.room, link.ik, at, n, data) ?? null
     if (next !== null && !link.closed) return this.askCp(link, next)
     this.cpDone(link)
@@ -849,47 +729,30 @@ export class Sync {
 
   private async reconcile(link: Link) {
     const ids = await this.deps.stateIds!(link.room)
-    if (link.closed || link.rec) return
-    link.recAt = this.deps.clock.now()
-    link.rec = new Reconciler(new IdSet(ids))
+    if (link.closed || !link.protocol.start(this.deps.clock.now(), JSON.stringify(ids))) return
     this.askRanges(link)
   }
 
   private askRanges(link: Link) {
-    const rec = link.rec
-    if (!rec || link.closed) return
-    const q = rec.next()
-    if (!q) {
-      link.rec = null
-      link.recNeed = [...rec.need].filter(id => !link.unavailable.has(id))
+    if (link.closed) return
+    const question = link.protocol.question()
+    if (question === undefined) {
       void this.fillGaps(link).catch(() => {})
       return
     }
-    link.recRid = ++link.rid
-    this.send(link, { t: this.t('rs'), rid: link.recRid, room: link.room, ranges: q })
+    this.send(link, { t: this.t('rs'), room: link.room, ...fields(question) })
   }
 
   // The ids the run found we lack, a `get` at a time.
   private async fetchNeed(link: Link) {
-    if (link.closed || [...link.requests.values()].some(r => r.kind === 'get')) return
-    const held = new Set(
-      (
-        await getEvents(this.deps.store.db, link.room, link.recNeed.slice(0, this.limits.getIds))
-      ).map(r => r.id)
-    )
-    link.recNeed = link.recNeed.filter(id => !held.has(id) && !link.unavailable.has(id))
-    const ids = link.recNeed.splice(0, this.limits.getIds)
-    if (!ids.length) return void this.fillGaps(link).catch(() => {})
-    const rid = ++link.rid
-    link.requests.set(rid, {
-      kind: 'get',
-      room: link.room,
-      from: ids,
-      limit: ids.length,
-      answered: false,
-      state: false,
-    })
-    this.send(link, { t: this.t('get'), rid, room: link.room, ids })
+    if (link.closed) return
+    const next = link.protocol.need()
+    if (next === undefined) return
+    const held = await getEvents(this.deps.store.db, link.room, answer<string[]>(next))
+    if (link.closed) return
+    const get = link.protocol.fetchNeed(JSON.stringify(held.map(r => r.id)))
+    if (get !== undefined) this.send(link, { t: this.t('get'), room: link.room, ...fields(get) })
+    else if (!link.protocol.pending()) void this.fillGaps(link).catch(() => {})
   }
 
   // A question: our ids in each range that differs, or smaller ranges of them.
@@ -897,24 +760,21 @@ export class Sync {
     const link = this.linkFor(s, m.room)
     if (!link) return
     if (!this.deps.stateIds) return s.strike(unentitled('rs'))
-    const ranges = parseRanges(m.ranges, ASK_MAX)
-    if (!isRid(m.rid) || !ranges) return s.strike(malformed('rs'))
-    if (link.serving >= this.limits.requests) return s.strike(volume('requests'))
-    link.serving += 1
+    const query = JSON.stringify(m.ranges)
+    if (!isRid(m.rid) || !query || !link.protocol.valid(query)) return s.strike(malformed('rs'))
+    if (!link.protocol.serve()) return s.strike(volume('requests'))
     const rid = m.rid
     this.queue(link, 256, async () => {
       try {
         const now = this.deps.clock.now()
-        if (!link.recSet || now - link.recSet.at > REC_KEEP_MS)
-          link.recSet = { set: new IdSet(await this.deps.stateIds!(link.room)), at: now }
-        this.send(link, {
-          t: this.t('rsa'),
-          rid,
-          room: link.room,
-          ranges: answer(link.recSet.set, ranges),
-        })
+        const ids = link.protocol.fresh(now)
+          ? undefined
+          : JSON.stringify(await this.deps.stateIds!(link.room))
+        const ranges = link.protocol.answer(now, ids, query)
+        if (ranges !== undefined)
+          this.send(link, { t: this.t('rsa'), rid, room: link.room, ranges: answer(ranges) })
       } finally {
-        link.serving -= 1
+        link.protocol.served()
       }
     })
   }
@@ -923,11 +783,9 @@ export class Sync {
   private onRsa(m: Message, s: Session) {
     const link = this.linkFor(s, m.room)
     if (!link) return
-    if (!link.rec || m.rid !== link.recRid) return s.strike(unentitled('rsa'))
-    const ranges = parseRanges(m.ranges)
-    if (!ranges) return s.strike(malformed('rsa'))
-    link.rec.take(ranges)
-    link.recRid = 0
+    if (!isRid(m.rid) || !link.protocol.expects(m.rid)) return s.strike(unentitled('rsa'))
+    const ranges = JSON.stringify(m.ranges)
+    if (!ranges || !link.protocol.take(m.rid, ranges)) return s.strike(malformed('rsa'))
     this.askRanges(link)
   }
 
@@ -935,24 +793,9 @@ export class Sync {
   // back); what comes is checked and stored like any answer. False: no peer to ask now.
   fetch(room: string, ids: string[]) {
     for (const link of this.linksOf(room)) {
-      if (link.closed || link.requests.size >= this.limits.requests) continue
-      const pending = new Set(
-        [...link.requests.values()].flatMap(r => (r.kind === 'get' ? r.from : []))
-      )
-      const want = ids
-        .filter(id => !link.unavailable.has(id) && !pending.has(id))
-        .slice(0, this.limits.getIds)
-      if (!want.length) continue
-      const rid = ++link.rid
-      link.requests.set(rid, {
-        kind: 'get',
-        room,
-        from: want,
-        limit: want.length,
-        answered: false,
-        state: false,
-      })
-      this.send(link, { t: this.t('get'), rid, room, ids: want })
+      const get = link.protocol.get(JSON.stringify(ids))
+      if (get === undefined) continue
+      this.send(link, { t: this.t('get'), room, ...fields(get) })
       return true
     }
     return false
@@ -961,7 +804,7 @@ export class Sync {
   // We may be sent more now (a channel we may view): ask again for what peers didn't send.
   retryGaps(room: string) {
     for (const link of this.linksOf(room)) {
-      link.unavailable.clear()
+      link.protocol.clear()
       void this.fillGaps(link).catch(() => {})
     }
   }
@@ -969,57 +812,43 @@ export class Sync {
   // "Load older": one more horizon of history from whoever is online.
   loadOlder(room: string) {
     for (const link of this.linksOf(room)) {
-      link.pulled = 0
-      link.unavailable.clear()
+      link.protocol.reset()
+      link.protocol.clear()
       void this.fillGaps(link).catch(() => {})
     }
   }
 
   pulling(room: string) {
-    return this.linksOf(room).some(l => l.requests.size > 0)
+    return this.linksOf(room).some(l => l.protocol.pulling())
   }
 
   // A walk over the ACL DAG is under way (servers: sync progress).
   pullingState(room: string) {
-    return this.linksOf(room).some(l => [...l.requests.values()].some(r => r.state))
+    return this.linksOf(room).some(l => l.protocol.state())
   }
 
   // Missing history that a peer could still send if asked.
   horizonReached(room: string) {
-    return this.linksOf(room).some(l => l.pulled >= this.limits.horizon)
+    return this.linksOf(room).some(l => l.protocol.horizon())
   }
 
   private onEvents(m: Message, s: Session) {
     const link = typeof m.room === 'string' ? this.links.get(s)?.get(m.room) : undefined
     if (!link || link.closed) return this.strict() ? s.strike(unentitled('room')) : undefined
     const rid = m.rid
-    const req = isRid(rid) ? link.requests.get(rid) : undefined
     const evs = Array.isArray(m.evs) ? m.evs : null
-    // Only answers we asked for, once, within the size we granted.
-    if (!req || req.answered || m.room !== req.room || !evs || evs.length > req.limit)
-      return s.strike(unentitled('events'))
+    if (!isRid(rid) || !evs) return s.strike(unentitled('events'))
     const bytes = wireSize(evs)
-    if (bytes > this.limits.responseBytes + 4096) return s.strike(volume('events'))
-    req.answered = true
-    if (!req.state) link.pulled += evs.length
-    const more = m.more === true
-    const denied = m.denied === true && evs.length === 0
-    if (denied) link.held = true
+    const batch = link.protocol.events(rid, evs.length, bytes, m.more === true, m.denied === true)
+    if (batch === 'unentitled') return s.strike(unentitled('events'))
+    if (batch === 'volume') return s.strike(volume('events'))
     this.queue(link, bytes, async () => {
+      let added: number | undefined
       try {
-        if (req.state) await this.stateRate(link, evs.length)
-        const added = await this.ingest(link, evs, 'sync')
-        if (req.filtered && !denied && !added) {
-          // A stale advertised head or Bloom false positive may have cut the walk short.
-          // Retry with the exact list before declaring any requested event unavailable.
-          link.exactHave = true
-          if (!req.state) link.pulled -= evs.length
-        } else if (!denied && (evs.length === 0 || (!more && added === 0))) {
-          for (const id of req.from) link.unavailable.add(id)
-        }
+        if (batch === 'state') await this.stateRate(link, evs.length)
+        added = await this.ingest(link, evs, 'sync')
       } finally {
-        link.requests.delete(rid as number)
-        this.land(link, req.from)
+        this.land(link, answer<string[]>(link.protocol.finish(rid, added)))
       }
       await this.fillGaps(link)
       this.deps.onState?.(link.room)
@@ -1094,7 +923,7 @@ export class Sync {
             for (const result of stored) {
               added.push(result)
               acks.push(result.rec.id)
-              this.retryLater(link, prevsOf(result.rec.wire))
+              link.protocol.retry(JSON.stringify(prevsOf(result.rec.wire)))
             }
             i += stored.length - 1
             continue
@@ -1111,14 +940,14 @@ export class Sync {
         if (!v.ok) {
           if (v.later) {
             if (v.id) later.push(v.id)
-            if (v.id) link.later.add(v.id)
+            if (v.id) link.protocol.later(v.id)
             continue
           }
           // An event of a newer version is dropped like a refused one, at no cost to the sender.
           if (!v.newer) link.session.strike(v.unentitled ? unentitled('event') : malformed('event'))
           if (v.id) {
             refused.push(v.id)
-            link.unavailable.add(v.id)
+            link.protocol.refuse(v.id)
           }
           continue
         }
@@ -1148,7 +977,7 @@ export class Sync {
           const walk = this.deps.dag().walk
           if (!(await vouched(db, link.room, v.id, v.wire.ev.sender, good, walk))) {
             later.push(v.id)
-            link.later.add(v.id)
+            link.protocol.later(v.id)
             continue
           }
         }
@@ -1168,10 +997,10 @@ export class Sync {
         if (res.status === 'invalid') {
           link.session.strike(unentitled('event'))
           refused.push(v.id)
-          link.unavailable.add(v.id)
+          link.protocol.refuse(v.id)
         } else if (res.status === 'rejected') {
           refused.push(v.id)
-          link.unavailable.add(v.id)
+          link.protocol.refuse(v.id)
         } else if (res.status === 'full') {
           full.push(v.id)
           this.deps.onState?.(link.room)
@@ -1182,7 +1011,7 @@ export class Sync {
           acks.push(v.id)
           if (res.status === 'new') {
             added.push(res)
-            this.retryLater(link, prevsOf(v.wire))
+            link.protocol.retry(JSON.stringify(prevsOf(v.wire)))
           }
         }
       }
@@ -1224,8 +1053,7 @@ export class Sync {
 
   private serve(link: Link, rid: unknown, fn: () => Promise<Walked>) {
     if (!isRid(rid)) return link.session.strike(malformed('rid'))
-    if (link.serving >= this.limits.requests) return link.session.strike(volume('requests'))
-    link.serving += 1
+    if (!link.protocol.serve()) return link.session.strike(volume('requests'))
     this.queue(link, 256, async () => {
       try {
         const { events: found, more, denied } = await fn()
@@ -1242,7 +1070,7 @@ export class Sync {
         })
         if (events.length) link.session.useful()
       } finally {
-        link.serving -= 1
+        link.protocol.served()
       }
     })
   }
@@ -1253,19 +1081,17 @@ export class Sync {
     const read = readWith(this.frames.want, m, 'want')
     if ('unknown' in read) return
     if ('strike' in read) return s.strike(malformed('want'))
-    const { from, have } = read.v
+    const { from, hf } = read.v
+    let have = read.v.have
     const limit = Math.min(read.v.limit, this.limits.wantLimit)
     const state = read.v.state === true
-    const hf = read.v.hf === undefined ? null : readHaveFilter(read.v.hf)
-    if (read.v.hf !== undefined && !hf) return s.strike(malformed('want'))
-    if (hf) {
-      const roots = new Set(from)
-      const seen = new Set(have)
-      for (const id of state ? link.peerState : link.peerHeads)
-        if (!roots.has(id) && !seen.has(id) && hf(id)) {
-          have.push(id)
-          seen.add(id)
-        }
+    if (hf !== undefined) {
+      const expanded =
+        typeof hf === 'string'
+          ? link.protocol.expand(JSON.stringify(from), JSON.stringify(have), hf, state)
+          : undefined
+      if (expanded === undefined) return s.strike(malformed('want'))
+      have = answer<string[]>(expanded)
     }
     const bytes = this.limits.responseBytes
     this.serve(link, m.rid, () =>
@@ -1337,20 +1163,14 @@ export class Sync {
 
   private pump(link: Link) {
     while (link.waiting.length && !link.closed && link.peerFull === null) {
-      const bytes = link.inFlight.reduce((n, p) => n + p.bytes, 0)
       const next = link.waiting[0]
       if (next.until !== undefined && next.until <= this.deps.clock.now()) {
         link.waiting.shift()
         continue
       }
       const size = wireSize(next.wire)
-      if (
-        link.inFlight.length >= this.limits.pushEvents ||
-        (link.inFlight.length > 0 && bytes + size > this.limits.pushBytes)
-      )
-        return
+      if (!link.protocol.push(next.id, size)) return
       link.waiting.shift()
-      link.inFlight.push({ id: next.id, bytes: size })
       this.send(link, { t: this.t('push'), room: link.room, ev: next.wire })
     }
   }
@@ -1359,10 +1179,7 @@ export class Sync {
     const link = this.linkFor(s, m.room)
     if (!link) return
     const bytes = wireSize(m.ev)
-    if (
-      link.theirPushes + 1 > this.limits.pushQueueEvents ||
-      link.theirPushBytes + bytes > this.limits.pushQueueBytes
-    ) {
+    if (!link.protocol.enqueue(bytes)) {
       if (ballotWire(m.ev) && bytes <= this.limits.pushQueueBytes) {
         const id = (this.deps.claimedId ?? claimedId)(m.ev)
         if (id) void this.send(link, { t: this.t('ack'), room: link.room, ids: [], later: [id] })
@@ -1370,16 +1187,13 @@ export class Sync {
       }
       return s.strike(volume('push'))
     }
-    link.theirPushes += 1
-    link.theirPushBytes += bytes
     this.queue(link, bytes, async () => {
       try {
         await this.pushRate(link)
         await this.ingest(link, [m.ev], 'push')
         await this.fillGaps(link)
       } finally {
-        link.theirPushes -= 1
-        link.theirPushBytes -= bytes
+        link.protocol.processed(bytes)
       }
     })
   }
@@ -1423,8 +1237,7 @@ export class Sync {
     if ('unknown' in read) return
     if ('strike' in read) return s.strike(malformed('ack'))
     const { ids, drop = [], full = [], later = [] } = read.v
-    const set = new Set([...ids, ...drop, ...full, ...later])
-    link.inFlight = link.inFlight.filter(p => !set.has(p.id))
+    link.protocol.ack(JSON.stringify([...ids, ...drop, ...full, ...later]))
     if (full.length && link.peerFull === null) {
       // Their storage is full: stop pushing for a while; what waits stays in the outbox.
       link.peerFull = this.deps.clock.set(() => {

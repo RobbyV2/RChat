@@ -48,6 +48,12 @@ describe('session budget', () => {
 })
 
 describe('long-lived peers first', () => {
+  test('ranking returns the matching session when two entries have the same identity', () => {
+    const first = { ik: 'peer', shared: 0, moderator: false, live: false }
+    const second = { ...first, live: true }
+    expect(rankCandidates([first, second], 'room')).toEqual([second, first])
+  })
+
   test('members seen up for hours lead the order far more often than by chance', () => {
     const list: Candidate[] = Array.from({ length: 30 }, (_, i) => ({
       ik: `m${i}`,

@@ -8,6 +8,7 @@ pub mod host;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 pub mod store;
+pub mod sync;
 
 pub use rchat_p2p_acl as acl;
 pub use rchat_p2p_proto as proto;
