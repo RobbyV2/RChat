@@ -14,6 +14,7 @@ members = [
   "crates/automation-wasm",
   "crates/avatar",
   "crates/cli-core",
+  "crates/client",
   "crates/content",
   "crates/crypto",
   "crates/crypto-wasm",

@@ -6704,6 +6704,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-client"
+version = "0.4.0"
+dependencies = [
+ "axum",
+ "rchat-netguard",
+ "rchat-pow",
+ "rchat-wire",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "rchat-content"
 version = "0.4.0"
 dependencies = [
@@ -7180,6 +7196,7 @@ dependencies = [
  "rcgen",
  "rchat-automation",
  "rchat-avatar",
+ "rchat-client",
  "rchat-content",
  "rchat-crypto",
  "rchat-e2ee",

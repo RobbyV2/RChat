@@ -184,3 +184,45 @@ fn a_default_server_listens_on_one_tcp_port_and_only_the_relay_and_media_server_
     assert_eq!(listeners.len(), 1, "TCP listeners: {listeners:?}");
     assert_eq!(udp, [sfu], "the media server's UDP port");
 }
+
+#[tokio::test]
+async fn rust_client_reads_the_instance_and_understands_a_refusal() {
+    use rchat_client::{Client, Error, Method, ReasonKind, wire};
+    use serde_json::Value;
+
+    let server = start("client", &[("FEATURE_POW", "off")]);
+    let port = open(&server).listeners[0];
+    let client = Client::builder(format!("http://127.0.0.1:{port}"))
+        .build()
+        .expect("client");
+    let health = client
+        .request::<Value>(Method::GET, &["health"], &[], None)
+        .await
+        .expect("health");
+    assert_eq!(health.value["ok"], true);
+    client
+        .request::<wire::PublicSettings>(Method::GET, &["settings"], &[], None)
+        .await
+        .expect("typed public settings");
+    let answer = client
+        .request::<Value>(Method::GET, &["me"], &[], None)
+        .await;
+    let Err(Error::Api(e)) = answer else {
+        panic!("expected an API refusal")
+    };
+    assert_eq!(e.api.status, 401);
+    assert_eq!(e.kind, None, "a plain denial stays opaque");
+    let invalid = serde_json::json!({"username": "bad@name", "password": "local-test", "avatar_kind":"identicon"});
+    let answer = client
+        .request::<Value>(Method::POST, &["auth", "register"], &[], Some(&invalid))
+        .await;
+    let Err(Error::Api(e)) = answer else {
+        panic!("expected an invalid field")
+    };
+    assert_eq!(e.api.status, 400);
+    assert_eq!(e.kind, Some(ReasonKind::Known(wire::ReasonKind::Invalid)));
+    assert_eq!(
+        e.api.body.reason.unwrap().field.as_deref(),
+        Some("username")
+    );
+}

@@ -1,0 +1,265 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rchat_netguard::client::Origin;
+use rchat_pow::client::{clock_offset, clock_sample, keep_sample};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, DATE, HeaderValue};
+use reqwest::{Method, Proxy, Url};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use zeroize::Zeroizing;
+
+use super::{Error, ReasonKind, Refusal, Result, Secret, wire};
+
+const AGENT: &str = concat!("rchat-client/", env!("CARGO_PKG_VERSION"));
+const JSON_LIMIT: usize = 32 * 1024 * 1024;
+const ERROR_LIMIT: usize = 1024 * 1024;
+
+type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
+
+pub struct ClientBuilder {
+    origin: String,
+    token: Option<Secret<String>>,
+    proxy: Option<Secret<String>>,
+    data: Option<PathBuf>,
+    clock: Clock,
+}
+
+impl ClientBuilder {
+    pub fn token(mut self, token: Secret<String>) -> Self {
+        self.token = Some(token);
+        self
+    }
+
+    pub fn data_dir(mut self, data: impl Into<PathBuf>) -> Self {
+        self.data = Some(data.into());
+        self
+    }
+
+    /// An explicit HTTP, HTTPS or SOCKS5 proxy. Loopback always connects directly.
+    pub fn proxy(mut self, url: Secret<String>) -> Self {
+        self.proxy = Some(url);
+        self
+    }
+
+    pub fn clock(mut self, now: impl Fn() -> SystemTime + Send + Sync + 'static) -> Self {
+        self.clock = Arc::new(now);
+        self
+    }
+
+    pub fn build(self) -> Result<Client> {
+        let origin = Origin::parse(&self.origin).ok_or(Error::Origin)?;
+        let mut builder = reqwest::Client::builder()
+            .user_agent(AGENT)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60));
+        if let Some(addrs) = origin.local_only() {
+            builder = builder.resolve_to_addrs(origin.destination().host().as_str(), &addrs);
+        } else if let Some(raw) = self.proxy {
+            let url = Url::parse(raw.expose()).map_err(|_| Error::Proxy)?;
+            if !matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h")
+                || url.host().is_none()
+                || !matches!(url.path(), "" | "/")
+                || url.query().is_some()
+                || url.fragment().is_some()
+            {
+                return Err(Error::Proxy);
+            }
+            builder = builder.proxy(Proxy::all(url).map_err(|_| Error::Proxy)?);
+        }
+        let http = builder.build().map_err(|_| Error::Transport)?;
+        let authorization = self.token.as_ref().map(bearer).transpose()?;
+        Ok(Client(Arc::new(Instance {
+            origin,
+            http,
+            authorization: RwLock::new(authorization),
+            data: self.data,
+            clock: self.clock,
+            offsets: Mutex::default(),
+        })))
+    }
+}
+
+fn bearer(token: &Secret<String>) -> Result<HeaderValue> {
+    let token = token.expose();
+    if token.is_empty() || !token.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err(Error::Credential);
+    }
+    let value = Zeroizing::new(format!("Bearer {token}"));
+    let mut header = HeaderValue::from_str(&value).map_err(|_| Error::Credential)?;
+    header.set_sensitive(true);
+    Ok(header)
+}
+
+struct Instance {
+    origin: Origin,
+    http: reqwest::Client,
+    authorization: RwLock<Option<HeaderValue>>,
+    data: Option<PathBuf>,
+    clock: Clock,
+    offsets: Mutex<Vec<i64>>,
+}
+
+#[derive(Clone)]
+pub struct Client(Arc<Instance>);
+
+pub struct Response<T> {
+    pub value: T,
+    pub next_cursor: Option<String>,
+}
+
+impl Client {
+    pub fn builder(origin: impl Into<String>) -> ClientBuilder {
+        ClientBuilder {
+            origin: origin.into(),
+            token: None,
+            data: None,
+            proxy: None,
+            clock: Arc::new(SystemTime::now),
+        }
+    }
+
+    pub fn origin(&self) -> &str {
+        self.0.origin.as_str()
+    }
+
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.0.data.as_deref()
+    }
+
+    fn now_ms(&self) -> i64 {
+        let elapsed = (self.0.clock)()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+    }
+
+    pub fn server_time_ms(&self) -> i64 {
+        let offsets = self.0.offsets.lock().unwrap_or_else(|e| e.into_inner());
+        self.now_ms().saturating_add(clock_offset(&offsets))
+    }
+
+    /// A JSON operation relative to /api/v1. Each path part is encoded separately.
+    pub async fn request<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        parts: &[&str],
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> Result<Response<T>> {
+        let body = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|_| Error::Encode)?;
+        let reply = self.send(method, parts, query, body).await?;
+        let bytes = if reply.value.is_empty() {
+            b"null"
+        } else {
+            reply.value.as_slice()
+        };
+        let value = serde_json::from_slice(bytes).map_err(|_| Error::Decode)?;
+        Ok(Response {
+            value,
+            next_cursor: reply.next_cursor,
+        })
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        parts: &[&str],
+        query: &[(&str, &str)],
+        body: Option<Vec<u8>>,
+    ) -> Result<Response<Vec<u8>>> {
+        if parts.is_empty() {
+            return Err(Error::Path);
+        }
+        let mut url = self
+            .0
+            .origin
+            .path(["api", "v1"].into_iter().chain(parts.iter().copied()))
+            .ok_or(Error::Path)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query.iter().copied());
+        }
+        let mut request = self.0.http.request(method, url);
+        if let Some(header) = self
+            .0
+            .authorization
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            request = request.header(AUTHORIZATION, header);
+        }
+        if let Some(bytes) = body {
+            request = request.header(CONTENT_TYPE, "application/json").body(bytes);
+        }
+        let mut response = request.send().await.map_err(|_| Error::Transport)?;
+        let headers = response.headers();
+        if let Some(sample) = headers
+            .get(DATE)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|date| clock_sample(date, self.now_ms()))
+        {
+            let mut kept = self.0.offsets.lock().unwrap_or_else(|e| e.into_inner());
+            *kept = keep_sample(&kept, sample);
+        }
+        let next_cursor = headers
+            .get("x-next-cursor")
+            .map(|h| h.to_str().map(str::to_owned).map_err(|_| Error::Decode))
+            .transpose()?;
+        let status = response.status();
+        let limit = if status.is_success() {
+            JSON_LIMIT
+        } else {
+            ERROR_LIMIT
+        };
+        if response.content_length().is_some_and(|n| n > limit as u64) {
+            return Err(Error::TooLarge);
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| Error::Transport)? {
+            if chunk.len() > limit - bytes.len() {
+                return Err(Error::TooLarge);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if !status.is_success() {
+            return Err(refusal(status.as_u16(), &bytes));
+        }
+        Ok(Response {
+            value: bytes,
+            next_cursor,
+        })
+    }
+}
+
+fn refusal(status: u16, bytes: &[u8]) -> Error {
+    let mut raw: Value = serde_json::from_slice(bytes).unwrap_or(Value::Null);
+    let kind = raw
+        .pointer("/reason/kind")
+        .and_then(Value::as_str)
+        .map(|word| {
+            serde_json::from_value(Value::String(word.to_owned()))
+                .map(ReasonKind::Known)
+                .unwrap_or_else(|_| ReasonKind::Other(word.to_owned()))
+        });
+    if matches!(kind, Some(ReasonKind::Other(_))) {
+        raw["reason"] = Value::Null;
+    }
+    let body = serde_json::from_value(raw).unwrap_or_else(|_| wire::ApiErrorBody {
+        error: format!("HTTP {status}"),
+        reason: None,
+        rule_message: None,
+        second_factor: None,
+        setup: None,
+    });
+    Error::Api(Box::new(Refusal {
+        api: wire::ApiError { status, body },
+        kind,
+    }))
+}
