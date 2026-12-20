@@ -19,6 +19,10 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Message;
 use url::Url;
 
+#[cfg(feature = "widget-bridge")]
+mod legacy;
+#[cfg(feature = "widget-bridge")]
+pub mod member;
 #[cfg(test)]
 mod tests;
 
