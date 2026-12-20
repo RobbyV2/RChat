@@ -234,15 +234,6 @@ pub fn requester(session_key: Option<&str>, group: &str, client: Option<&str>, u
     }
 }
 
-/// The forward-auth challenge of a verifier: base64url(SHA-256(verifier)), as PKCE S256.
-pub fn challenge_of(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
-}
-
-pub fn verifier_ok(verifier: &str, challenge: &str) -> bool {
-    same(challenge_of(verifier).as_bytes(), challenge.as_bytes())
-}
-
 /// What the sign-in handlers key accounts by: lowercase, no trimming.
 pub fn username_key(raw: &str) -> String {
     raw.to_lowercase()

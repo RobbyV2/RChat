@@ -73,7 +73,6 @@ fn vectors() -> Value {
             ["client id", requester(None, "203.0.113.9", Some("AAECAwQFBgcICQoLDA0ODw"), "Mozilla/5.0")],
             ["no client id", requester(None, "203.0.113.9", None, "Mozilla/5.0")],
         ],
-        "forward_verifier": ["dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", challenge_of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")],
         "redeemers": [
             ["token", ["general", "signin"]],
             ["pass", ["page"]],
@@ -419,20 +418,6 @@ fn sign_in_bindings_are_exact() {
         )
         .contains(",g:")
     );
-}
-
-#[test]
-fn forward_auth_codes_need_their_verifier() {
-    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-    let challenge = challenge_of(verifier);
-    assert_eq!(
-        challenge, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-        "RFC 7636 appendix B"
-    );
-    assert!(verifier_ok(verifier, &challenge));
-    assert!(!verifier_ok("another verifier", &challenge));
-    assert!(!verifier_ok(verifier, ""));
-    assert!(!verifier_ok(verifier, &challenge[1..]));
 }
 
 /// What `/pow/token`, `/pow/pass` and `trust::redeem` all check before they act: the MAC and

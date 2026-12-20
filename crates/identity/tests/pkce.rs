@@ -13,7 +13,9 @@ fn rfc_7636_appendix_b() {
 #[test]
 fn a_wrong_or_misshapen_pair_is_refused() {
     let other = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cN";
+    assert!(!challenge_shape(other));
     assert!(!verifier_ok(VERIFIER, other));
+    assert!(!verifier_ok(&"x".repeat(43), CHALLENGE));
     assert!(!verifier_ok(VERIFIER, ""));
     assert!(!verifier_ok(VERIFIER, &CHALLENGE[..42]));
     assert!(!verifier_ok(&format!("{VERIFIER}="), CHALLENGE));

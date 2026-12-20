@@ -251,7 +251,7 @@ pub(crate) async fn start(
     };
     let challenge = q
         .challenge
-        .filter(|challenge| flow::valid_challenge(challenge))
+        .filter(|challenge| rchat_identity::pkce::challenge_shape(challenge))
         .ok_or_else(|| ApiError::invalid("Invalid challenge", "challenge"))?;
     if matches!(ret, Return::Client { .. }) && q.ticket.is_some() {
         return Err(ApiError::invalid(
@@ -414,11 +414,11 @@ async fn exchange_code(
     q: ExchangeReq,
     confirm: bool,
 ) -> Result<Response, ApiError> {
-    if q.code.len() > 64 || !(43..=128).contains(&q.verifier.len()) {
+    if q.code.len() > 64 || !rchat_identity::pkce::verifier_shape(&q.verifier) {
         return Err(flow::expired());
     }
     let app = flow::take_code(&state.db, &q.code, state.clock.unix()).await?;
-    if !flow::verifier_ok(&q.verifier, &app.challenge) {
+    if !rchat_identity::pkce::verifier_ok(&q.verifier, &app.challenge) {
         return Err(flow::expired());
     }
     let provider = state

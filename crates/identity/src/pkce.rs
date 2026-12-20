@@ -17,9 +17,9 @@ pub fn verifier_shape(verifier: &str) -> bool {
 
 pub fn challenge_shape(challenge: &str) -> bool {
     challenge.len() == 43
-        && challenge
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        && URL_SAFE_NO_PAD
+            .decode(challenge)
+            .is_ok_and(|bytes| bytes.len() == 32)
 }
 
 pub fn verifier_ok(verifier: &str, challenge: &str) -> bool {

@@ -135,10 +135,6 @@
   "bulk_range_none": 8,
   "challenge": "c1.1.eyJ2IjoxLCJhbGciOiJzMjU2IiwiY2xzIjoiZ2VuZXJhbCIsInN1YiI6Imc6NWUzYzFkMmE5ZjBiN2M0MWEyYjMiLCJrIjo0LCJ3Ijo0MDk2LCJpYXQiOjE3NjcyMjU2MDAsImV4cCI6MTc2NzIyNTkwMSwiciI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHcifQ.GEhvC5Yc2YNzTBA-0S5uGQ",
   "challenge_payload": "{\"v\":1,\"alg\":\"s256\",\"cls\":\"general\",\"sub\":\"g:5e3c1d2a9f0b7c41a2b3\",\"k\":4,\"w\":4096,\"iat\":1767225600,\"exp\":1767225901,\"r\":\"AAECAwQFBgcICQoLDA0ODw\"}",
-  "forward_verifier": [
-    "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
-    "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-  ],
   "hash_sub0_nonce0_hex": "4d9d5d7388122febf43a93f38b271ce919e4c38cb233699218aeede3cb56df49",
   "k": 4,
   "key_hex": "3031323334353637383961626364656630313233343536373839616263646566",
