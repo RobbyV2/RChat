@@ -1,6 +1,7 @@
 //! Rust-backed Python values. Every awaitable belongs to the caller's asyncio loop.
 mod api;
 mod events;
+mod peer;
 mod places;
 
 use pyo3::{exceptions::PyException, prelude::*};
@@ -71,6 +72,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ApiError", m.py().get_type::<ApiError>())?;
     m.add_class::<api::Client>()?;
     m.add_class::<events::Events>()?;
+    m.add_class::<peer::Identity>()?;
     m.add_class::<places::Place>()?;
     m.add_class::<places::Channel>()?;
     m.add_class::<places::Message>()?;

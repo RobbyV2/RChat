@@ -82,6 +82,24 @@ impl Channel {
         })
     }
 
+    /// Stage a file and send it in a signed direct message.
+    fn send_file<'py>(
+        &self,
+        py: Python<'py>,
+        content: String,
+        name: String,
+        data: Vec<u8>,
+    ) -> PyResult<Await<'py, Message>> {
+        let channel = self.0.clone();
+        future(py, async move {
+            channel
+                .send_file(&content, &name, data)
+                .await
+                .map(Message)
+                .map_err(error)
+        })
+    }
+
     #[pyo3(signature = (before=None))]
     fn history<'py>(
         &self,
@@ -145,7 +163,15 @@ impl Message {
 
     #[getter]
     fn raw(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        Ok(pythonize::pythonize(py, self.0.raw())?.unbind())
+        if let Some(peer) = self.0.peer_raw() {
+            return Ok(pythonize::pythonize(py, peer)?.unbind());
+        }
+        Ok(pythonize::pythonize(py, &self.0.raw())?.unbind())
+    }
+
+    #[getter]
+    fn before(&self) -> i64 {
+        self.0.before()
     }
 
     fn edit<'py>(&self, py: Python<'py>, content: String) -> PyResult<Await<'py, Message>> {

@@ -55,6 +55,7 @@ class Client:
             origin, token, os.fspath(data_dir) if data_dir is not None else None, proxy
         )
         self.api = Api(self)
+        self.identity: _native.Identity | None = None
         self.prefix = prefix
         self._handlers: dict[str, Handler] = {}
         self._commands: dict[str, Handler] = {}
@@ -96,6 +97,70 @@ class Client:
 
     async def dm(self, username: str) -> _native.Place:
         return await self._client.dm(username)
+
+    async def _attach(self, identity: _native.Identity) -> _native.Identity:
+        if self.identity is not None:
+            await self.identity.close()
+        self.identity = identity
+        return identity
+
+    async def create_identity(
+        self,
+        name: str,
+        *,
+        interface: str,
+        slot: str = "default",
+        allowed_relays: tuple[str, ...] = (),
+    ) -> _native.Identity:
+        """Register a new peer device on a selected local interface."""
+        return await self._attach(
+            await self._client.create_identity(
+                slot, interface, list(allowed_relays), name
+            )
+        )
+
+    async def open_identity(
+        self,
+        *,
+        interface: str,
+        slot: str = "default",
+        allowed_relays: tuple[str, ...] = (),
+    ) -> _native.Identity:
+        """Open a previously created device belonging to this account."""
+        return await self._attach(
+            await self._client.open_identity(slot, interface, list(allowed_relays))
+        )
+
+    async def import_identity(
+        self,
+        section: object,
+        passphrase: str,
+        *,
+        interface: str,
+        slot: str = "default",
+        allowed_relays: tuple[str, ...] = (),
+    ) -> _native.Identity:
+        """Move an exported identity to a fresh device in a new slot."""
+        return await self._attach(
+            await self._client.import_identity(
+                slot, interface, list(allowed_relays), section, passphrase
+            )
+        )
+
+    async def pair_identity(
+        self,
+        dump: bytes,
+        *,
+        interface: str,
+        slot: str = "default",
+        allowed_relays: tuple[str, ...] = (),
+    ) -> _native.Identity:
+        """Consume a private transfer dump from a verified pairing channel."""
+        return await self._attach(
+            await self._client.pair_identity(
+                slot, interface, list(allowed_relays), dump
+            )
+        )
 
     def subscribe(self, server: str) -> None:
         """Select a server before starting the event loop."""
@@ -154,7 +219,12 @@ class Client:
             if event is None:
                 break
             kind, data, message, context = event
-            if kind in ("message", "raw"):
+            if kind == "peer":
+                await self._invoke(self._handlers.get("on_peer_raw"), data)
+                if message is None:
+                    continue
+                kind = "message"
+            elif kind in ("message", "raw"):
                 wire_type = data["type"]
                 await self._invoke(self._handlers.get("on_raw"), data)
                 kind = _HOOKS.get(wire_type, wire_type)
@@ -174,7 +244,10 @@ class Client:
         self._closing = False
         try:
             events = await self._client.events(
-                self.prefix, sorted(self._servers), list(self._watches.values())
+                self.prefix,
+                sorted(self._servers),
+                list(self._watches.values()),
+                self.identity,
             )
         finally:
             self._opening = False
@@ -200,6 +273,9 @@ class Client:
     async def close(self) -> None:
         """Stop listening while keeping the signed-in session."""
         self._closing = True
+        if self.identity is not None:
+            await self.identity.close()
+            self.identity = None
         task = self._task
         if task is not None and task is not asyncio.current_task():
             task.cancel()

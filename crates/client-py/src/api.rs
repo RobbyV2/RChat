@@ -1,4 +1,10 @@
-use super::{Await, error, events::Events, future, places::Place};
+use super::{
+    Await, error,
+    events::Events,
+    future,
+    peer::{Identity, options},
+    places::Place,
+};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyBytes};
 use rchat_client::{RawBody, SecondFactor, Secret, Subscriptions, multipart};
 use serde_json::Value;
@@ -157,14 +163,89 @@ impl Client {
         })
     }
 
+    fn create_identity<'py>(
+        &self,
+        py: Python<'py>,
+        slot: String,
+        interface: &str,
+        relays: Vec<String>,
+        name: String,
+    ) -> PyResult<Await<'py, Identity>> {
+        let client = self.0.clone();
+        let opts = options(slot, interface, relays)?;
+        future(py, async move {
+            rchat_client::Identity::create(&client, opts, &name)
+                .await
+                .map(Identity::new)
+                .map_err(error)
+        })
+    }
+    fn open_identity<'py>(
+        &self,
+        py: Python<'py>,
+        slot: String,
+        interface: &str,
+        relays: Vec<String>,
+    ) -> PyResult<Await<'py, Identity>> {
+        let client = self.0.clone();
+        let opts = options(slot, interface, relays)?;
+        future(py, async move {
+            rchat_client::Identity::open(&client, opts)
+                .await
+                .map(Identity::new)
+                .map_err(error)
+        })
+    }
+    fn import_identity<'py>(
+        &self,
+        py: Python<'py>,
+        slot: String,
+        interface: &str,
+        relays: Vec<String>,
+        section: &Bound<'py, PyAny>,
+        passphrase: String,
+    ) -> PyResult<Await<'py, Identity>> {
+        let client = self.0.clone();
+        let opts = options(slot, interface, relays)?;
+        let section = json(section)?;
+        let pass = Secret::new(passphrase);
+        future(py, async move {
+            rchat_client::Identity::import(&client, opts, section, pass)
+                .await
+                .map(Identity::new)
+                .map_err(error)
+        })
+    }
+    fn pair_identity<'py>(
+        &self,
+        py: Python<'py>,
+        slot: String,
+        interface: &str,
+        relays: Vec<String>,
+        dump: Vec<u8>,
+    ) -> PyResult<Await<'py, Identity>> {
+        let client = self.0.clone();
+        let opts = options(slot, interface, relays)?;
+        let dump = Secret::new(dump);
+        future(py, async move {
+            rchat_client::Identity::paired(&client, opts, dump)
+                .await
+                .map(Identity::new)
+                .map_err(error)
+        })
+    }
+
+    #[pyo3(signature=(prefix,servers,watches,identity=None))]
     fn events<'py>(
         &self,
         py: Python<'py>,
         prefix: String,
         servers: Vec<String>,
         watches: Vec<(String, i64, i64)>,
+        identity: Option<PyRef<'py, Identity>>,
     ) -> PyResult<Await<'py, Events>> {
         let client = self.0.clone();
+        let identity = identity.map(|id| id.inner.clone());
         let mut subs = Subscriptions::default();
         for name in servers {
             subs = subs.subscribe(name);
@@ -173,10 +254,11 @@ impl Client {
             subs = subs.watch(name, channel, after);
         }
         future(py, async move {
-            Ok(Events::new(
-                client.events(subs).await.map_err(error)?,
-                prefix,
-            ))
+            let mut events = client.events(subs).await.map_err(error)?;
+            if let Some(identity) = identity {
+                events = events.with_identity(&identity);
+            }
+            Ok(Events::new(events, prefix))
         })
     }
 }

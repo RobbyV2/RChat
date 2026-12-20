@@ -4,6 +4,7 @@ from ._native import (
     Author as Author,
     Channel as Channel,
     Context as Context,
+    Identity as Identity,
     Member as Member,
     Message as Message,
     Place as Place,

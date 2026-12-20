@@ -63,6 +63,18 @@ impl Events {
                             context,
                         )
                     }
+                    Event::Peer { raw, message } => {
+                        let context = message
+                            .as_ref()
+                            .and_then(|m| commands.parse(m))
+                            .map(Context);
+                        (
+                            "peer",
+                            pythonize::pythonize(py, &raw)?.unbind(),
+                            message.map(Message),
+                            context,
+                        )
+                    }
                     Event::Raw(raw) => {
                         ("raw", pythonize::pythonize(py, &raw)?.unbind(), None, None)
                     }
