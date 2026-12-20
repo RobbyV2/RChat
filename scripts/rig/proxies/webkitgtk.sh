@@ -29,24 +29,33 @@ def read(s):
         data += chunk
     return data
 
+def exact(peer, length):
+    data = b""
+    while len(data) < length:
+        block = peer.recv(length - len(data))
+        assert block
+        data += block
+    return data
+
+def field(peer):
+    return exact(peer, exact(peer, 1)[0])
+
 with listen() as proxy, listen() as direct:
     url = "https://webview.invalid/"
     for target in [url, f"http://127.0.0.1:{direct.getsockname()[1]}/"]:
         process = Popen(["/run-test/check", str(proxy.getsockname()[1]), target])
         try:
             if target == url:
-                # The engine may issue speculative preconnects before the page load.
-                for attempt in range(6):
-                    with proxy.accept()[0] as peer:
-                        request = read(peer)
-                        assert request.startswith(b"CONNECT webview.invalid:443 ")
-                        if b"proxy-authorization:" in request.lower():
-                            assert b"Basic cmNoYXQ6Zml4dHVyZQ==" in request and attempt > 0
-                            print("WebKitGTK authenticated the loopback CONNECT", attempt)
-                            break
-                        peer.sendall(b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="RChat"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
-                else:
-                    raise AssertionError("WebKit did not authenticate")
+                with proxy.accept()[0] as peer:
+                    peer.settimeout(5)
+                    assert exact(peer, 1) == b"\x05" and 2 in field(peer)
+                    peer.sendall(b"\x05\x02")
+                    assert exact(peer, 1) == b"\x01"
+                    assert field(peer) == b"rchat" and field(peer) == b"fixture"
+                    peer.sendall(b"\x01\x00")
+                    assert exact(peer, 4) == b"\x05\x01\x00\x03"
+                    assert field(peer) == b"webview.invalid" and exact(peer, 2) == (443).to_bytes(2, "big")
+                    print("WebKitGTK authenticated and passed the host name to SOCKS5")
             else:
                 with direct.accept()[0] as bypass:
                     request = read(bypass)
