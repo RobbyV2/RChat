@@ -7818,6 +7818,7 @@ dependencies = [
  "rchat-profanity",
  "rchat-reports",
  "rchat-settings",
+ "rchat-turn-stream",
  "rchat-wasm",
  "rchat-wire",
  "redis",
