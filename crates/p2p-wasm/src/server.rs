@@ -399,3 +399,58 @@ impl ServerLinks {
         }
     }
 }
+
+use rchat_p2p::server::roles::{Change, Draft, Refusal, new_position};
+
+#[wasm_bindgen(js_name=serverRolePosition)]
+pub fn role_position(positions: &str, cap: f64, step: f64) -> Result<Option<f64>, JsError> {
+    Ok(new_position(from_str(positions)?, cap, step as i64).map(|n| n as f64))
+}
+
+#[wasm_bindgen]
+pub struct ServerRoleWrite(Result<Draft, Refusal>);
+#[wasm_bindgen]
+impl ServerRoleWrite {
+    #[wasm_bindgen(constructor)]
+    pub fn new(request: &str, facts: &str) -> Result<ServerRoleWrite, JsError> {
+        let change: Change = from_str(request)?;
+        Ok(Self(change.resolve(from_str(facts)?)))
+    }
+    pub fn refusal(&self) -> Option<String> {
+        self.0.as_ref().err().map(|e| {
+            match e {
+                Refusal::NoSpace => "noSpace",
+                Refusal::Permission => "permission",
+                Refusal::Timer => "timer",
+                Refusal::Mention => "mention",
+            }
+            .to_owned()
+        })
+    }
+    pub fn kind(&self) -> Result<String, JsError> {
+        self.0
+            .as_ref()
+            .map(|v| v.kind.to_owned())
+            .map_err(|_| JsError::new("refused"))
+    }
+    pub fn target(&self) -> Option<String> {
+        self.0.as_ref().ok().and_then(|v| v.target.clone())
+    }
+    pub fn content(&self, seen: Option<String>, signed_ms: f64) -> Result<String, JsError> {
+        let draft = self.0.as_ref().map_err(|_| JsError::new("refused"))?;
+        Ok(draft
+            .content(seen.as_deref().map(from_str).transpose()?, signed_ms as i64)
+            .to_string())
+    }
+}
+
+// These two calls also refuse synchronously at the facade, before a command is queued.
+#[wasm_bindgen(js_name=serverSupportsTimeout)]
+pub fn supports_timeout(version: Option<f64>) -> bool {
+    rchat_p2p::acl::rules::timeouts(version.map(|v| v as i64))
+}
+
+#[wasm_bindgen(js_name=serverSupportsAdmin)]
+pub fn supports_admin(version: Option<f64>) -> bool {
+    rchat_p2p::acl::rules::admin_rules(version.map(|v| v as i64))
+}

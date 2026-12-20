@@ -12,6 +12,7 @@ import {
   type ModRun,
 } from '../p2p/server/moderation_runs'
 import { kick } from '../p2p/server/roles'
+import { LOCAL } from '../p2p/limits'
 import type { AutomationRan } from '../p2p/server/triggers'
 import { loadAutomation } from './helpers/automation'
 import {
@@ -63,14 +64,26 @@ const runOn = (s: Summary, target: string, memberRole: string | null = 'mem'): M
 // A device that records the ops it would sign instead of signing them.
 const recorder = (s: Summary) => {
   const ops: { t: string; c: Record<string, unknown> }[] = []
+  const emit = (
+    _room: string,
+    t: string,
+    content: (plan: { seen?: object; ts: number }, signedMs: number) => object
+  ) => {
+    ops.push({
+      t,
+      c: content({ seen: {}, ts: 1_700_000_000_000 }, 1_700_000_000_000) as Record<string, unknown>,
+    })
+    return Promise.resolve(`op${ops.length}`)
+  }
   const cx = {
     me: 'bob',
     sumOf: () => s,
     clock: { now: () => 1_700_000_000_000 },
-    emit: (_room: string, t: string, content: (plan: { seen?: object; ts: number }) => object) => {
-      ops.push({ t, c: content({ seen: {}, ts: 1_700_000_000_000 }) as Record<string, unknown> })
-      return Promise.resolve(`op${ops.length}`)
-    },
+    local: LOCAL,
+    locked: (_room: string, run: () => Promise<unknown>) => run(),
+    ensureRt: () => ({ loading: null }),
+    emit,
+    emitNow: emit,
   } as unknown as ServerCtx
   return { cx, ops }
 }

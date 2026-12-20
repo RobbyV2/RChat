@@ -1,3 +1,4 @@
+import { core } from '../core_load'
 import { sha256 } from '../../crypto/hash'
 import type { Narrowing } from '../../search_query'
 import type { RoomHook } from '../hooks'
@@ -745,22 +746,7 @@ export const newRolePos = (
   positions: number[],
   cap = Infinity,
   lim: Pick<ServerLimits, 'roleStep'> = LOCAL.server
-): number | null => {
-  const step = lim.roleStep
-  const s = [...new Set(positions)].sort((a, b) => a - b)
-  if (!s.length) return Number.isFinite(cap) ? null : step * step
-  if (s[0] > 0) {
-    const p = s[0] > step ? s[0] - step : Math.floor(s[0] / 2)
-    return p < cap ? p : null
-  }
-  for (let i = 0; i < s.length; i++) {
-    const hi = Math.min(s[i + 1] ?? Infinity, cap)
-    if (hi === Infinity) return s[i] + step
-    if (hi - s[i] >= 2) return Math.floor((s[i] + hi) / 2)
-    if (hi === cap) break
-  }
-  return null
-}
+): number | null => core().serverRolePosition(JSON.stringify(positions), cap, lim.roleStep) ?? null
 
 export const roleName = (x: unknown, lim: Pick<ServerLimits, 'roleNameMax'>) =>
   typeof x === 'string' && x.trim() ? clip(x.trim(), lim.roleNameMax) : 'Role'
