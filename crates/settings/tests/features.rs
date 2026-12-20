@@ -146,6 +146,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("onboarding", "FEATURE_ONBOARDING", true),
             ("backup_phrase", "FEATURE_BACKUP_PHRASE", true),
             ("two_factor", "FEATURE_TWO_FACTOR", true),
+            ("oauth_provider", "FEATURE_OAUTH_PROVIDER", true),
             ("personal_tokens", "FEATURE_PERSONAL_TOKENS", true),
             (
                 "personal_tokens_never_expire",

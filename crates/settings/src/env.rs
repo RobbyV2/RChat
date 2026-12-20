@@ -985,6 +985,18 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: setting up authenticator codes, on or off. Off stops new set-ups; codes already on are still asked.",
         ),
         shown(&FEATURE_TWO_FACTOR.setting, "on"),
+        n(
+            "# Admin page: sign in to other services with this site, on or off. Needs a web client at PUBLIC_URL.",
+        ),
+        shown(&FEATURE_OAUTH_PROVIDER.setting, "on"),
+        n("# Admin page: who may register applications, everyone, nobody or some."),
+        shown(&APPLICATION_REGISTRATION.setting, "everyone"),
+        n(
+            "# Admin page: for some, list usernames or server:role pairs separated by commas, up to 500.",
+        ),
+        shown(&APPLICATION_REGISTRANTS.setting, ""),
+        n("# Maximum applications owned by each account, 1 to 100."),
+        shown(&APPLICATIONS_PER_ACCOUNT.setting, "10"),
         n("# Admin page: personal tokens for scripts and API clients, on or off."),
         shown(&FEATURE_PERSONAL_TOKENS.setting, "on"),
         n("# Admin page: allow personal tokens without an expiry, on or off."),

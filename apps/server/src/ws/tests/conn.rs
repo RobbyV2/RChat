@@ -1342,6 +1342,8 @@ async fn grant_sockets_respect_picks_hide_account_security_and_close_on_revocati
     use rchat_identity::codes::{SecretKind, new_secret};
     for (state, temp) in crate::api::test_util::each_db("grant_socket").await {
         let addr = serve(&state).await;
+        sqlx::query("INSERT INTO applications(id, kind, name, subject_group, subject_key_v, created_at, updated_at) VALUES('app','oauth','Tool','app',1,1,1)")
+            .execute(&state.db).await.unwrap();
         for (name, admin) in [("alice", true), ("bob", false)] {
             let db = &state.db;
             crate::db::NewUser::plain(name).admin(admin).add(db).await;

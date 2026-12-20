@@ -134,7 +134,11 @@ describe('trust classes', () => {
         'GET /settings',
       ],
       docs: ['GET /openapi.json'],
-      image: ['GET /avatars/{id}/{size}', 'GET /avatars/{id}/{size}/animated'],
+      image: [
+        'GET /applications/{id}/icon',
+        'GET /avatars/{id}/{size}',
+        'GET /avatars/{id}/{size}/animated',
+      ],
       navigation: [
         'GET /auth/oidc/{provider}/callback',
         'GET /auth/oidc/{provider}/start',

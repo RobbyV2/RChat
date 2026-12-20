@@ -1,0 +1,454 @@
+//! Applications registered by signed-in accounts. Registration, membership, name
+//! reservation and the first credential commit together under the account lock.
+pub(crate) mod icons;
+mod names;
+pub(crate) mod secrets;
+mod settings;
+#[cfg(test)]
+mod tests;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{StatusCode, header};
+use rand::distr::{Alphanumeric, SampleString};
+use rchat_settings::items as registry;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{AnyConnection, Row, any::AnyRow};
+use utoipa::ToSchema;
+
+use self::settings::ApplicationSettings;
+use super::access::not_found;
+use super::policy::{self, Creator, ServerCreation};
+use super::reauth::{AuthedSession, Session};
+use super::{ApiError, ApiErrorBody, OkResp, Settings, ok};
+use crate::db::{self, User};
+use crate::state::AppState;
+use crate::ws::WsEvent;
+
+type Private<T> = ([(header::HeaderName, &'static str); 1], Json<T>);
+
+fn private<T>(value: T) -> Private<T> {
+    ([(header::CACHE_CONTROL, "no-store")], Json(value))
+}
+
+fn identifier(prefix: &str) -> String {
+    format!(
+        "{prefix}_{}",
+        Alphanumeric.sample_string(&mut rand::rng(), 22)
+    )
+}
+
+async fn enabled(state: &AppState) -> Result<Settings, ApiError> {
+    let settings = Settings::cached(&state.db).await;
+    if !settings.oauth_provider {
+        return Err(policy::refused(
+            &registry::FEATURE_OAUTH_PROVIDER,
+            not_found(),
+        ));
+    }
+    Ok(settings)
+}
+
+async fn can_register(state: &AppState, user: &User) -> Result<(), ApiError> {
+    match enabled(state).await?.application_registration {
+        ServerCreation::Everyone => Ok(()),
+        ServerCreation::Nobody => Err(policy::refused(
+            &registry::APPLICATION_REGISTRATION,
+            not_found(),
+        )),
+        ServerCreation::Some => {
+            let names = db::instance::setting(&state.db, policy::APPLICATION_REGISTRANTS)
+                .await?
+                .unwrap_or_default();
+            let entries = names
+                .split(',')
+                .filter(|s| !s.trim().is_empty())
+                .map(Creator::parse)
+                .collect::<Vec<_>>();
+            if policy::listed(&state.db, user, &entries).await? {
+                Ok(())
+            } else {
+                Err(policy::left_out(
+                    &registry::APPLICATION_REGISTRATION,
+                    not_found(),
+                ))
+            }
+        }
+    }
+}
+
+async fn transaction(
+    state: &AppState,
+    session: &Session,
+) -> Result<sqlx::Transaction<'static, sqlx::Any>, ApiError> {
+    let mut tx = db::begin_write(&state.db).await?;
+    super::sessions::hold_owner(&mut tx, state, session).await?;
+    Ok(tx)
+}
+
+/// Lock the application before checking the caller's current membership.
+async fn acquire(conn: &mut AnyConnection, id: &str, uid: i64) -> Result<AnyRow, ApiError> {
+    let changed = sqlx::query(
+        "UPDATE applications SET rev=rev WHERE id=$1 AND kind='oauth' AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    member(conn, id, uid).await
+}
+
+async fn member(conn: &mut AnyConnection, id: &str, uid: i64) -> Result<AnyRow, ApiError> {
+    sqlx::query("SELECT a.*,m.role FROM applications a JOIN application_members m ON a.id=m.app_id
+            WHERE a.id=$1 AND m.uid=$2 AND m.state='active' AND m.seat='' AND a.deleted_at IS NULL AND a.kind='oauth'")
+        .bind(id).bind(uid).fetch_optional(conn).await?.ok_or_else(not_found)
+}
+
+fn owner(row: &AnyRow) -> Result<(), ApiError> {
+    if row.try_get::<String, _>("role")? != "owner" {
+        return Err(ApiError::perm(
+            "Only an owner can make this change",
+            "application_owner",
+        ));
+    }
+    Ok(())
+}
+
+async fn audit(
+    conn: &mut AnyConnection,
+    id: &str,
+    uid: i64,
+    action: &str,
+    detail: Value,
+    now: i64,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "INSERT INTO application_audit(app_id,at,actor,action,detail) VALUES($1,$2,$3,$4,$5)",
+    )
+    .bind(id)
+    .bind(now)
+    .bind(uid)
+    .bind(action)
+    .bind(detail.to_string())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+async fn recipients(conn: &mut AnyConnection, id: &str) -> Result<Vec<String>, ApiError> {
+    Ok(sqlx::query_scalar("SELECT u.username FROM application_members m JOIN users u ON m.uid=u.uid WHERE m.app_id=$1 AND m.state='active'")
+        .bind(id).fetch_all(conn).await?)
+}
+
+fn changed(state: &AppState, id: &str, users: Vec<String>) {
+    for username in users {
+        state.hub.broadcast(WsEvent::ApplicationChanged {
+            username,
+            application: id.to_owned(),
+        });
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CreateApplication {
+    /// Only OAuth clients can be registered here. The site manages proxy applications.
+    kind: String,
+    #[serde(flatten)]
+    settings: ApplicationSettings,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ApplicationSummary {
+    id: String,
+    name: String,
+    role: String,
+    icon_kind: String,
+    icon_color: Option<String>,
+    verified: bool,
+    paused: bool,
+    rev: i64,
+    created_at: i64,
+}
+
+impl ApplicationSummary {
+    fn from_row(r: &AnyRow) -> Result<Self, ApiError> {
+        Ok(Self {
+            id: r.try_get("id")?,
+            name: r.try_get("name")?,
+            role: r.try_get("role")?,
+            icon_kind: r.try_get("icon_kind")?,
+            icon_color: r.try_get("icon_color")?,
+            verified: r.try_get::<Option<i64>, _>("verified_at")?.is_some(),
+            paused: r.try_get::<Option<i64>, _>("paused_at")?.is_some(),
+            rev: r.try_get("rev")?,
+            created_at: r.try_get("created_at")?,
+        })
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ApplicationDetail {
+    application: ApplicationSummary,
+    settings: ApplicationSettings,
+    secrets: Vec<secrets::SecretSummary>,
+}
+
+async fn detail(conn: &mut AnyConnection, r: &AnyRow) -> Result<ApplicationDetail, ApiError> {
+    let application = ApplicationSummary::from_row(r)?;
+    let secrets = if application.role == "owner" {
+        secrets::list(conn, &application.id).await?
+    } else {
+        Vec::new()
+    };
+    Ok(ApplicationDetail {
+        application,
+        settings: ApplicationSettings::from_row(r)?,
+        secrets,
+    })
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RegisteredApplication {
+    /// OAuth client identifier.
+    client_id: String,
+    /// Save immediately. The site retains only a digest.
+    client_secret: Option<String>,
+    application: ApplicationDetail,
+}
+
+/// Register an application
+///
+/// Confidential clients receive one secret on creation. Only the application owner
+/// can request a replacement. Sign in with a session to manage applications.
+#[utoipa::path(post,path="/api/v1/applications",tag="Applications",request_body=CreateApplication,responses(
+    (status=200,body=RegisteredApplication,description="Registered client and its first credential"),
+    (status=400,body=ApiErrorBody,description="Invalid client settings"),
+    (status=401,body=ApiErrorBody,description="Sign in with a session"),
+    (status=403,body=ApiErrorBody,description="Account ownership limit reached"),
+    (status=404,body=ApiErrorBody,description="Application registration is off"),
+    (status=409,body=ApiErrorBody,description="A similar name is already taken"),
+    (status=429,body=ApiErrorBody,description="Daily registration limit reached")
+),security(("bearer"=[])))]
+pub(crate) async fn register_application(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Json(req): Json<CreateApplication>,
+) -> Result<Private<RegisteredApplication>, ApiError> {
+    can_register(&state, &session.user).await?;
+    if req.kind != "oauth" {
+        return Err(ApiError::invalid(
+            "Only OAuth applications can be registered here",
+            "kind",
+        ));
+    }
+    let mut app = req.settings;
+    app.name = names::check(&state, &app.name).await?;
+    app.validate()?;
+    let uid = session.user.uid;
+    let now = state.clock.unix();
+    let id = identifier("app");
+    let mut tx = transaction(&state, &session).await?;
+    let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM application_members m JOIN applications a ON a.id=m.app_id
+        WHERE m.uid=$1 AND m.role='owner' AND m.state IN ('active','inactive') AND a.deleted_at IS NULL")
+        .bind(uid).fetch_one(&mut *tx).await?;
+    if count >= state.limits.applications_per_account {
+        return Err(ApiError::limit(
+            StatusCode::FORBIDDEN,
+            "This account owns the maximum number of applications",
+            &registry::APPLICATIONS_PER_ACCOUNT,
+        ));
+    }
+    let made: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM applications WHERE created_by=$1 AND created_at>$2",
+    )
+    .bind(uid)
+    .bind(now - 86400)
+    .fetch_one(&mut *tx)
+    .await?;
+    if made >= 5 {
+        return Err(ApiError::rate(
+            "You can register five applications per day",
+            None,
+        ));
+    }
+    names::reserve(&mut tx, &id, &app.name, now).await?;
+    sqlx::query("INSERT INTO applications(id,kind,name,subject_group,subject_key_v,created_by,created_at,updated_at)
+        VALUES($1,'oauth',$2,$1,1,$3,$4,$4)")
+        .bind(&id).bind(&app.name).bind(uid).bind(now).execute(&mut *tx).await?;
+    store_settings(&mut tx, &id, &app).await?;
+    sqlx::query("INSERT INTO application_members(app_id,uid,role,state,added_by,added_at) VALUES($1,$2,'owner','active',$2,$3)")
+        .bind(&id).bind(uid).bind(now).execute(&mut *tx).await?;
+    audit(&mut tx, &id, uid, "create", json!({}), now).await?;
+    super::instance_audit::record_in(
+        &mut tx,
+        &session.user.username,
+        "application.create",
+        Some(&id),
+        json!({}),
+        now,
+    )
+    .await?;
+    let client_secret = if app.client_type == "confidential" {
+        Some(secrets::issue(&mut tx, &id, uid, now).await?.secret)
+    } else {
+        None
+    };
+    let row = member(&mut tx, &id, uid).await?;
+    let application = detail(&mut tx, &row).await?;
+    tx.commit().await?;
+    changed(&state, &id, vec![session.user.username]);
+    Ok(private(RegisteredApplication {
+        client_id: id,
+        client_secret,
+        application,
+    }))
+}
+
+async fn store_settings(
+    conn: &mut AnyConnection,
+    id: &str,
+    app: &ApplicationSettings,
+) -> Result<(), ApiError> {
+    sqlx::query("UPDATE applications SET name=$2, description=$3, icon_color=$4, homepage_url=$5, privacy_url=$6,
+        terms_url=$7, initiate_login_uri=$8, client_type=$9, redirect_uris=$10, post_logout_uris=$11,
+        backchannel_uri=$12, backchannel_session=$13, scopes=$14, optional_scopes=$15, grant_types=$16,
+        require_par=$17, id_token_alg=$18 WHERE id=$1")
+        .bind(id).bind(&app.name).bind(&app.description).bind(&app.icon_color).bind(&app.homepage_url)
+        .bind(&app.privacy_url).bind(&app.terms_url).bind(&app.initiate_login_uri).bind(&app.client_type)
+        .bind(json!(&app.redirect_uris).to_string()).bind(json!(&app.post_logout_uris).to_string())
+        .bind(&app.backchannel_uri).bind(i64::from(app.backchannel_session))
+        .bind(json!(&app.scopes).to_string()).bind(json!(&app.optional_scopes).to_string())
+        .bind(json!(&app.grant_types).to_string()).bind(i64::from(app.require_par)).bind(&app.id_token_alg)
+        .execute(conn).await?;
+    Ok(())
+}
+
+/// List applications this account helps manage
+#[utoipa::path(get,path="/api/v1/applications",tag="Applications",responses(
+    (status=200,body=Vec<ApplicationSummary>,description="Applications and this account's roles"),
+    (status=401,body=ApiErrorBody,description="Sign in with a session"),
+    (status=404,body=ApiErrorBody,description="Applications are off")
+),security(("bearer"=[])))]
+pub(crate) async fn list_applications(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+) -> Result<Private<Vec<ApplicationSummary>>, ApiError> {
+    enabled(&state).await?;
+    let rows=sqlx::query("SELECT a.*,m.role FROM applications a JOIN application_members m ON m.app_id=a.id
+        WHERE m.uid=$1 AND m.state='active' AND m.seat='' AND a.deleted_at IS NULL AND a.kind='oauth' ORDER BY a.name,a.id")
+        .bind(session.user.uid).fetch_all(&state.db).await?;
+    Ok(private(
+        rows.iter()
+            .map(ApplicationSummary::from_row)
+            .collect::<Result<_, _>>()?,
+    ))
+}
+
+/// Get application settings
+#[utoipa::path(get,path="/api/v1/applications/{id}",tag="Applications",params(("id"=String,Path,description="Client identifier")),responses(
+    (status=200,body=ApplicationDetail,description="Settings visible to an application member"),
+    (status=404,body=ApiErrorBody,description="No such application for this account")
+),security(("bearer"=[])))]
+pub(crate) async fn get_application(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+) -> Result<Private<ApplicationDetail>, ApiError> {
+    enabled(&state).await?;
+    let mut conn = state.db.acquire().await?;
+    let row = member(&mut conn, &id, session.user.uid).await?;
+    Ok(private(detail(&mut conn, &row).await?))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ApplicationCard {
+    id: String,
+    name: String,
+    description: Option<String>,
+    icon_kind: String,
+    icon_color: Option<String>,
+    homepage_url: Option<String>,
+    privacy_url: Option<String>,
+    terms_url: Option<String>,
+    owners: Vec<String>,
+    verified: bool,
+    paused: bool,
+    created_at: i64,
+    rev: i64,
+}
+
+/// Get an application's public card
+///
+/// Only owner display names appear here. Redirects, credentials and the member list are private.
+#[utoipa::path(get,path="/api/v1/applications/{id}/public",tag="Applications",params(("id"=String,Path,description="Client identifier")),responses(
+    (status=200,body=ApplicationCard,description="Public information about this application"),
+    (status=404,body=ApiErrorBody,description="No such application")
+),security(()))]
+pub(crate) async fn application_card(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ApplicationCard>, ApiError> {
+    enabled(&state).await?;
+    let row=sqlx::query("SELECT name,description,icon_kind,icon_color,homepage_url,privacy_url,terms_url,verified_at,paused_at,created_at,identity_rev
+        FROM applications WHERE id=$1 AND kind='oauth' AND deleted_at IS NULL")
+        .bind(&id).fetch_optional(&state.db).await?.ok_or_else(not_found)?;
+    let owners=sqlx::query_scalar("SELECT u.display_name FROM application_members m JOIN users u ON m.uid=u.uid
+        WHERE m.app_id=$1 AND m.role='owner' AND m.state='active' AND m.seat='' ORDER BY m.added_at,u.uid")
+        .bind(&id).fetch_all(&state.db).await?;
+    Ok(Json(ApplicationCard {
+        id,
+        name: row.try_get("name")?,
+        description: row.try_get("description")?,
+        icon_kind: row.try_get("icon_kind")?,
+        icon_color: row.try_get("icon_color")?,
+        homepage_url: row.try_get("homepage_url")?,
+        privacy_url: row.try_get("privacy_url")?,
+        terms_url: row.try_get("terms_url")?,
+        owners,
+        verified: row.try_get::<Option<i64>, _>("verified_at")?.is_some(),
+        paused: row.try_get::<Option<i64>, _>("paused_at")?.is_some(),
+        created_at: row.try_get("created_at")?,
+        rev: row.try_get("identity_rev")?,
+    }))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ApplicationAuditEntry {
+    id: i64,
+    at: i64,
+    actor: Option<i64>,
+    action: String,
+    detail: Value,
+}
+
+/// Review recent application changes
+#[utoipa::path(get,path="/api/v1/applications/{id}/audit",tag="Applications",params(("id"=String,Path,description="Client identifier")),responses(
+    (status=200,body=Vec<ApplicationAuditEntry>,description="The most recent 100 changes, newest first"),
+    (status=404,body=ApiErrorBody,description="No such application for this account")
+),security(("bearer"=[])))]
+pub(crate) async fn application_audit(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+) -> Result<Private<Vec<ApplicationAuditEntry>>, ApiError> {
+    enabled(&state).await?;
+    let mut conn = state.db.acquire().await?;
+    member(&mut conn, &id, session.user.uid).await?;
+    let rows=sqlx::query("SELECT id,at,actor,action,detail FROM application_audit WHERE app_id=$1 ORDER BY id DESC LIMIT 100")
+        .bind(&id).fetch_all(&mut *conn).await?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(ApplicationAuditEntry {
+            id: r.try_get("id")?,
+            at: r.try_get("at")?,
+            actor: r.try_get("actor")?,
+            action: r.try_get("action")?,
+            detail: serde_json::from_str(&r.try_get::<String, _>("detail")?)
+                .map_err(ApiError::internal)?,
+        });
+    }
+    Ok(private(out))
+}

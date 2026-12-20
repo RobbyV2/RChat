@@ -39,6 +39,8 @@ export interface SiteSettings {
   e2ee: boolean
   e2ee_compliance: boolean
   backup_phrase: boolean
+  oauth_provider?: boolean
+  application_registration?: ServerCreation
   personal_tokens?: boolean
   personal_tokens_never_expire?: boolean
   two_factor?: boolean
@@ -150,6 +152,7 @@ export type SiteSettingsPatch = Partial<
   profanity_targets?: Partial<ProfanityTargets>
   // Lists only the site admin reads, in the config view: who "some" means for creating
   // servers (usernames and server:role entries), and the servers new accounts join.
+  application_registrants?: string[]
   server_creators?: string[]
   vanity_codes_blocked?: string[]
   default_servers?: string[]

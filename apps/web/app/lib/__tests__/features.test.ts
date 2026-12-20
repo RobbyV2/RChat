@@ -40,6 +40,7 @@ const SWITCHES = [
   'e2ee_compliance',
   'backup_phrase',
   'two_factor',
+  'oauth_provider',
   'personal_tokens',
   'personal_tokens_never_expire',
   'p2p_backup',

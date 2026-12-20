@@ -39,6 +39,7 @@ site_features! {
     E2eeCompliance => E2EE_COMPLIANCE,
     BackupPhrase => BACKUP_PHRASE,
     TwoFactor => TWO_FACTOR,
+    OAuthProvider => OAUTH_PROVIDER,
     PersonalTokens => PERSONAL_TOKENS,
     PersonalTokensNeverExpire => PERSONAL_TOKENS_NEVER_EXPIRE,
     P2pBackup => P2P_BACKUP,

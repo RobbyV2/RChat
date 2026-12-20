@@ -107,11 +107,13 @@ pub(crate) async fn audit_add(
 pub(crate) async fn audit_naming(
     conn: &mut sqlx::AnyConnection,
     creators: &str,
+    registrants: &str,
 ) -> sqlx::Result<Vec<AnyRow>> {
     sqlx::query(
-        "SELECT id, action, detail FROM instance_audit WHERE action = 'server.create' OR (target = $1 AND action IN ('settings.change', 'settings.config'))",
+        "SELECT id, action, detail FROM instance_audit WHERE action = 'server.create' OR (target IN ($1, $2) AND action IN ('settings.change', 'settings.config'))",
     )
     .bind(creators)
+    .bind(registrants)
     .fetch_all(&mut *conn)
     .await
 }

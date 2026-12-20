@@ -5,6 +5,7 @@ pub mod admin_cli;
 pub mod admin_users;
 pub mod alt_text;
 pub mod announcements;
+pub(crate) mod applications;
 pub mod audit;
 pub mod auth;
 pub(crate) mod auto_posts;
@@ -1896,6 +1897,12 @@ pub struct Settings {
     /// Setting up authenticator codes.
     #[serde(default = "yes")]
     pub two_factor: bool,
+    /// Connecting applications to this account.
+    #[serde(default)]
+    pub oauth_provider: bool,
+    /// Who may register applications. The list of allowed people stays private.
+    #[serde(default)]
+    pub application_registration: ServerCreation,
     /// Creating and using personal tokens.
     #[serde(default = "yes")]
     pub personal_tokens: bool,
@@ -2315,6 +2322,8 @@ impl Settings {
         e2ee_compliance: false,
         backup_phrase: false,
         two_factor: false,
+        oauth_provider: false,
+        application_registration: ServerCreation::Nobody,
         personal_tokens: false,
         personal_tokens_never_expire: false,
         p2p_backup: false,
@@ -2442,6 +2451,11 @@ impl Settings {
             e2ee_compliance: feature(Feature::E2eeCompliance),
             backup_phrase: feature(Feature::BackupPhrase),
             two_factor: feature(Feature::TwoFactor),
+            oauth_provider: feature(Feature::OAuthProvider),
+            application_registration: ServerCreation::from_text(&stored(
+                policy::APPLICATION_REGISTRATION,
+            ))
+            .unwrap_or(ServerCreation::Nobody),
             personal_tokens: feature(Feature::PersonalTokens),
             personal_tokens_never_expire: feature(Feature::PersonalTokensNeverExpire),
             p2p_backup: feature(Feature::P2pBackup),
@@ -2629,6 +2643,7 @@ impl Settings {
             e2ee_compliance,
             backup_phrase,
             two_factor,
+            oauth_provider,
             personal_tokens,
             personal_tokens_never_expire,
             p2p_backup,
@@ -3467,6 +3482,33 @@ fn api_routes(
         )
         .route("/me/sessions", get(sessions::account_sessions))
         .route(
+            "/applications",
+            get(applications::list_applications).post(applications::register_application),
+        )
+        .route("/applications/{id}", get(applications::get_application))
+        .route(
+            "/applications/{id}/public",
+            get(applications::application_card),
+        )
+        .route(
+            "/applications/{id}/audit",
+            get(applications::application_audit),
+        )
+        .route(
+            "/applications/{id}/icon",
+            get(applications::icons::application_icon)
+                .put(applications::icons::set_application_icon)
+                .delete(applications::icons::reset_application_icon),
+        )
+        .route(
+            "/applications/{id}/secrets",
+            post(applications::secrets::issue_application_secret),
+        )
+        .route(
+            "/applications/{id}/secrets/{key}",
+            delete(applications::secrets::revoke_application_secret),
+        )
+        .route(
             "/me/tokens",
             get(tokens::list_tokens)
                 .post(tokens::create_token)
@@ -4181,6 +4223,7 @@ mod audit_reason_tests;
 
 #[cfg(test)]
 pub(crate) mod test_util {
+    pub(crate) mod identity;
     use std::path::PathBuf;
 
     use crate::db::{AvatarKind, Db, User, now, open_started};

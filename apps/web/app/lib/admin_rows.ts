@@ -59,8 +59,10 @@ export const adminRow = (key: string) => ADMIN_ROWS.find(r => r.key === key)
 export const groupRows = (group: AdminGroup) =>
   ADMIN_ROWS.filter(r => r.group === group && r.under === undefined)
 
-// The rows that sit under `key`.
-export const rowsUnder = (key: string) => ADMIN_ROWS.filter(r => r.under === key)
+// Follow each child before its siblings, including the people listed under
+// a registration policy that itself belongs to a feature switch.
+export const rowsUnder = (key: string): AdminRow[] =>
+  ADMIN_ROWS.filter(row => row.under === key).flatMap(row => [row, ...rowsUnder(row.key)])
 
 // What search finds in the Features section.
 export const featureSearchRows = (): SearchRow[] =>

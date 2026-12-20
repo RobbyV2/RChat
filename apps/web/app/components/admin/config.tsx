@@ -27,7 +27,12 @@ import { Button, Pill } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 
 // Controls whose values are usernames or server names.
-const NAMES = new Set(['server_creators', 'default_servers', 'vanity_codes_blocked'])
+const NAMES = new Set([
+  'server_creators',
+  'application_registrants',
+  'default_servers',
+  'vanity_codes_blocked',
+])
 
 export const controlLabel = (c: ConfigControl) => adminRow(c.key)?.label ?? c.key
 

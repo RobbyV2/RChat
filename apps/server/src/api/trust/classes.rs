@@ -101,9 +101,12 @@ pub fn classify(method: &Method, path: &str) -> Class {
         (true, _, _, ["auth", "oidc", _, "start" | "callback"] | ["widgets", _, "framing"]) => {
             Class::Exempt(Why::Navigation)
         }
-        (true, _, _, ["avatars", _, _] | ["avatars", _, _, "animated"]) => {
-            Class::Exempt(Why::Image)
-        }
+        (
+            true,
+            _,
+            _,
+            ["applications", _, "icon"] | ["avatars", _, _] | ["avatars", _, _, "animated"],
+        ) => Class::Exempt(Why::Image),
         (true, _, _, ["openapi.json"] | ["swagger-ui", ..]) => Class::Exempt(Why::Docs),
         (true, _, _, ["sfu", "ws"] | ["move", "relay"] | ["p2p", "pipe"]) => {
             Class::Exempt(Why::Socket)
@@ -152,6 +155,7 @@ pub fn classify(method: &Method, path: &str) -> Class {
             true,
             ["me", "p2p_backup", _]
             | ["me", "avatar"]
+            | ["applications", _, "icon"]
             | ["servers", _, "icon"]
             | ["servers", _, "profile", "avatar"],
         ) => Class::Upload,
@@ -159,7 +163,8 @@ pub fn classify(method: &Method, path: &str) -> Class {
             _,
             true,
             _,
-            ["servers" | "dms" | "config_shares" | "reports"]
+            ["applications" | "servers" | "dms" | "config_shares" | "reports"]
+            | ["me", "tokens"]
             | ["friends", "requests"]
             | ["messages", "bulk_delete"]
             | ["bridge", "join"]

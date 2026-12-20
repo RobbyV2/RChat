@@ -61,6 +61,10 @@ async fn grant(state: &AppState, owner: &str, application: Option<&str>, scopes:
     } else {
         ("personal", "personal", SecretKind::Personal)
     };
+    if let Some(id) = application {
+        sqlx::query("INSERT INTO applications(id, kind, name, subject_group, subject_key_v, created_at, updated_at) VALUES($1,'oauth',$1,$1,1,1,1) ON CONFLICT(id) DO NOTHING")
+            .bind(id).execute(db).await.unwrap();
+    }
     let token = new_secret(secret);
     let id:i64 = sqlx::query_scalar(
         "INSERT INTO grants(uid,app_id,kind,scopes,created_at,updated_at) VALUES((SELECT uid FROM users WHERE username=$1),$2,$3,$4,1,1) RETURNING id"

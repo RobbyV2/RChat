@@ -41,7 +41,7 @@ const valuePart = (value: string, names: boolean): AuditPart => {
 }
 
 // Settings whose values are usernames or server names.
-const NAME_LISTS = new Set(['server_creators', 'default_servers'])
+const NAME_LISTS = new Set(['server_creators', 'application_registrants', 'default_servers'])
 
 // A changed setting: its key and, when the entry has them, the old and the new value.
 const settingLine = (e: InstanceAuditEntry): AuditPart[] => {

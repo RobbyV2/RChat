@@ -251,6 +251,10 @@ settings! {
     FEATURE_ONBOARDING: Switch = switch(true).live("onboarding");
     FEATURE_BACKUP_PHRASE: Switch = switch(true).live("backup_phrase").security();
     FEATURE_TWO_FACTOR: Switch = switch(true).live("two_factor").security();
+    FEATURE_OAUTH_PROVIDER: Switch = switch(true).live("oauth_provider").security();
+    APPLICATION_REGISTRATION: Choice = choice(&["everyone", "nobody", "some"], "everyone").live("application_registration").security();
+    APPLICATION_REGISTRANTS: Form = names().live("application_registrants").private().security();
+    APPLICATIONS_PER_ACCOUNT: Number<i64> = number(10, 1, 100);
     FEATURE_PERSONAL_TOKENS: Switch = switch(true).live("personal_tokens").security();
     PERSONAL_TOKENS_NEVER_EXPIRE: Switch = switch(true).live("personal_tokens_never_expire").security();
     PERSONAL_TOKENS_PER_ACCOUNT: Number<i64> = number(20, 1, 100);

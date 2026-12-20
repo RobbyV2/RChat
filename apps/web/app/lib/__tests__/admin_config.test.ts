@@ -69,6 +69,9 @@ test('a config value becomes the change that sets it', () => {
   expect(patchFor('registration', 'closed')).toEqual({ registration: 'closed' })
   expect(patchFor('upload_expiry_max_days', '30')).toEqual({ upload_expiry_max_days: 30 })
   expect(patchFor('upload_expiry_max_days', 'soon')).toBeNull()
+  expect(patchFor('application_registrants', 'alice, lobby:Staff')).toEqual({
+    application_registrants: ['alice', 'lobby:Staff'],
+  })
   expect(patchFor('server_creators', 'alice, lobby:Staff')).toEqual({
     server_creators: ['alice', 'lobby:Staff'],
   })

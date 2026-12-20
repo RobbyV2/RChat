@@ -324,6 +324,14 @@ features! {
         keywords: &["two-factor", "2fa", "totp", "mfa"],
         ..site(&st::FEATURE_TWO_FACTOR, "Accounts")
     };
+    OAuthProvider OAUTH_PROVIDER = FeatureSwitch {
+        label: "Sign in to other services",
+        subject: Subject::One("Sign-in to other services"),
+        line: "Let people connect applications to their account. Requires a public URL and the web client there.",
+        off_line: Some("Existing applications stop working until you turn this back on."),
+        keywords: &["oauth", "openid connect", "provider", "applications"],
+        ..site(&st::FEATURE_OAUTH_PROVIDER, "Accounts")
+    };
     PersonalTokens PERSONAL_TOKENS = FeatureSwitch {
         label: "Personal tokens",
         subject: Subject::Many("Personal tokens"),

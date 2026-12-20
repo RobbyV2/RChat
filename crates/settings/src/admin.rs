@@ -227,6 +227,43 @@ pub const ROWS: &[Row] = &[
     feature(&features::ONBOARDING),
     feature(&features::BACKUP_PHRASE),
     feature(&features::TWO_FACTOR),
+    feature(&features::OAUTH_PROVIDER),
+    row(
+        &APPLICATION_REGISTRATION.setting,
+        under("Accounts", "oauth_provider"),
+        "Who can register applications",
+        "Existing applications keep working when registration changes.",
+        &["oauth", "developer"],
+        View::Choice {
+            options: &[
+                Opt {
+                    value: "everyone",
+                    label: "Everyone",
+                    line: Some("Anyone with an account can register an application."),
+                },
+                Opt {
+                    value: "nobody",
+                    label: "Nobody",
+                    line: Some("No new applications can be registered."),
+                },
+                Opt {
+                    value: "some",
+                    label: "Some people",
+                    line: Some("Only the people and role holders listed below."),
+                },
+            ],
+            list: false,
+            note: None,
+        },
+    ),
+    row(
+        &APPLICATION_REGISTRANTS.setting,
+        under("Accounts", "application_registration"),
+        "People who can register applications",
+        "Enter usernames or roles such as lobby:Staff. Applies when registration is limited to some people.",
+        &["oauth", "developer"],
+        View::Names,
+    ),
     feature(&features::PERSONAL_TOKENS),
     feature(&features::PERSONAL_TOKENS_NEVER_EXPIRE),
     row(

@@ -168,6 +168,8 @@ pub const SERVER_SEARCH: &str = rchat_settings::items::SERVER_SEARCH.key();
 
 /// The control that lists who may create servers while `server_creation` is `some`.
 pub const SERVER_CREATORS: &str = rchat_settings::items::SERVER_CREATORS.key();
+pub const APPLICATION_REGISTRATION: &str = rchat_settings::items::APPLICATION_REGISTRATION.key();
+pub const APPLICATION_REGISTRANTS: &str = rchat_settings::items::APPLICATION_REGISTRANTS.key();
 
 /// One entry of `server_creators`: an account (its username in lowercase), or the holders of
 /// a role of a server (the `server:Role` entry as written). An entry with a `:` is always a
@@ -226,27 +228,20 @@ pub(crate) fn without_creator(list: &str, username: &str) -> Option<String> {
     (kept.len() != entries.len()).then(|| kept.join(","))
 }
 
-async fn stored_creators(conn: &mut sqlx::AnyConnection) -> sqlx::Result<Option<String>> {
-    crate::db::instance::setting(&mut *conn, SERVER_CREATORS).await
-}
-
-async fn store_creators(conn: &mut sqlx::AnyConnection, list: &str) -> sqlx::Result<()> {
-    crate::db::instance::set_setting(conn, SERVER_CREATORS, list).await
-}
-
 /// Takes the deleted account `username` off the stored list of server creators, so whoever
 /// registers the name next gets nothing from it.
 pub(crate) async fn forget_creator(
     conn: &mut sqlx::AnyConnection,
     username: &str,
 ) -> sqlx::Result<()> {
-    let Some(list) = stored_creators(conn).await? else {
-        return Ok(());
-    };
-    match without_creator(&list, username) {
-        Some(kept) => store_creators(conn, &kept).await,
-        None => Ok(()),
+    for key in [SERVER_CREATORS, APPLICATION_REGISTRANTS] {
+        if let Some(list) = crate::db::instance::setting(&mut *conn, key).await?
+            && let Some(kept) = without_creator(&list, username)
+        {
+            crate::db::instance::set_setting(conn, key, &kept).await?;
+        }
     }
+    Ok(())
 }
 
 /// Keeps the stored list of server creators true to the server `key` when its name stops being
@@ -258,7 +253,19 @@ pub(crate) async fn move_creator_roles(
     key: &str,
     renamed: Option<&str>,
 ) -> sqlx::Result<()> {
-    let Some(list) = stored_creators(conn).await? else {
+    for setting in [SERVER_CREATORS, APPLICATION_REGISTRANTS] {
+        move_list_roles(conn, setting, key, renamed).await?;
+    }
+    Ok(())
+}
+
+async fn move_list_roles(
+    conn: &mut sqlx::AnyConnection,
+    setting: &'static str,
+    key: &str,
+    renamed: Option<&str>,
+) -> sqlx::Result<()> {
+    let Some(list) = crate::db::instance::setting(&mut *conn, setting).await? else {
         return Ok(());
     };
     let (mut kept, mut changed) = (Vec::new(), false);
@@ -285,10 +292,10 @@ pub(crate) async fn move_creator_roles(
         return Ok(());
     }
     let list = kept.join(",");
-    let list = crate::api::controls::Control::find(SERVER_CREATORS)
+    let list = crate::api::controls::Control::find(setting)
         .and_then(|control| control.parse(&list).ok())
         .unwrap_or(list);
-    store_creators(conn, &list).await
+    crate::db::instance::set_setting(conn, setting, &list).await
 }
 
 /// Keeps the stored list of default servers true to the server `key` when its name stops being
@@ -550,34 +557,33 @@ impl Effective<'_> {
             ServerCreation::Nobody => Ok(false),
             ServerCreation::Some => {
                 let policy = Policy::cached(self.db).await;
-                let named = policy
-                    .server_creators
-                    .iter()
-                    .any(|c| matches!(c, Creator::User(name) if *name == user.username));
-                let by_role = policy
-                    .server_creators
-                    .iter()
-                    .any(|c| matches!(c, Creator::Role(_)));
-                if named || !by_role {
-                    return Ok(named);
-                }
-                let held = held_roles(self.db, &user.username).await?;
-                for creator in &policy.server_creators {
-                    let Creator::Role(entry) = creator else {
-                        continue;
-                    };
-                    for (server, role) in &held {
-                        if creator.names_role(server, role)
-                            && !two_roles(self.db, entry, server).await?
-                        {
-                            return Ok(true);
-                        }
-                    }
-                }
-                Ok(false)
+                listed(self.db, user, &policy.server_creators).await
             }
         }
     }
+}
+
+/// The same role ambiguity and membership rules apply to both kinds of registration.
+pub(crate) async fn listed(db: &Db, user: &User, entries: &[Creator]) -> Result<bool, ApiError> {
+    let named = entries
+        .iter()
+        .any(|c| matches!(c, Creator::User(name) if *name == user.username));
+    let by_role = entries.iter().any(|c| matches!(c, Creator::Role(_)));
+    if named || !by_role {
+        return Ok(named);
+    }
+    let held = held_roles(db, &user.username).await?;
+    for creator in entries {
+        let Creator::Role(entry) = creator else {
+            continue;
+        };
+        for (server, role) in &held {
+            if creator.names_role(server, role) && !two_roles(db, entry, server).await? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

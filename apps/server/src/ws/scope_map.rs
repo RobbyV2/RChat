@@ -133,7 +133,8 @@ pub fn declared(event: &WsEvent) -> Declared {
         | E2eeKeypackagesLow { .. } => Device,
         // No credentials, account security, admin-only feeds, peer credentials,
         // bridge traffic or requests for a human device on application sockets.
-        SessionsChanged { .. }
+        ApplicationChanged { .. }
+        | SessionsChanged { .. }
         | ProtectionsChanged { .. }
         | TwoFactorChanged { .. }
         | SecurityNotice { .. }

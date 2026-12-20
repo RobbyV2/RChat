@@ -339,6 +339,10 @@ pub enum Purpose {
     NewRecoveryCodes,
     /// Creating, changing or rotating a personal token.
     PersonalToken,
+    /// Issuing or revoking a confidential application's credential.
+    ApplicationSecret {
+        id: String,
+    },
     /// Changing the password, after the current one.
     PasswordChange,
 }
@@ -370,6 +374,7 @@ impl Purpose {
             Purpose::TotpOff => "totp_off",
             Purpose::NewRecoveryCodes => "recovery_codes",
             Purpose::PersonalToken => "personal_token",
+            Purpose::ApplicationSecret { .. } => "application_secret",
             Purpose::PasswordChange => "password_change",
         }
     }
@@ -389,6 +394,7 @@ impl Purpose {
             | Purpose::PersonalToken
             | Purpose::PasswordChange => "",
             Purpose::SignOutSessions { target } | Purpose::AdminResetTwoFactor { target } => target,
+            Purpose::ApplicationSecret { id } => id,
             Purpose::AdminMoreTime { extension } => extension,
             Purpose::LinkIdp { provider } | Purpose::UnlinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
@@ -422,6 +428,7 @@ impl Purpose {
             | Purpose::TotpOn
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
+            | Purpose::ApplicationSecret { .. }
             | Purpose::PersonalToken
             | Purpose::PasswordChange => false,
             Purpose::RevokeDevice { .. }
@@ -455,6 +462,7 @@ impl Purpose {
             | Purpose::TotpOn
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
+            | Purpose::ApplicationSecret { .. }
             | Purpose::PersonalToken
             | Purpose::PasswordChange => false,
         }
@@ -470,6 +478,7 @@ impl Purpose {
             Purpose::TotpOn => signin::Purpose::TotpOn,
             Purpose::TotpOff => signin::Purpose::TotpOff,
             Purpose::NewRecoveryCodes => signin::Purpose::NewRecoveryCodes,
+            Purpose::ApplicationSecret { .. } => signin::Purpose::ApplicationSecret,
             Purpose::PersonalToken => signin::Purpose::PersonalToken,
             Purpose::PasswordChange => signin::Purpose::PasswordChange,
             Purpose::AdminResetTwoFactor { .. } => signin::Purpose::AdminResetTwoFactor,

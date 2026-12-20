@@ -137,7 +137,12 @@ pub(crate) async fn forget_user(
     conn: &mut sqlx::AnyConnection,
     username: &str,
 ) -> sqlx::Result<()> {
-    let named = crate::db::instance::audit_naming(conn, SERVER_CREATORS).await?;
+    let named = crate::db::instance::audit_naming(
+        conn,
+        SERVER_CREATORS,
+        super::policy::APPLICATION_REGISTRANTS,
+    )
+    .await?;
     for row in &named {
         let (id, action, detail): (i64, String, String) =
             (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);

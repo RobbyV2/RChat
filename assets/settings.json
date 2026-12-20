@@ -182,6 +182,25 @@
       "channel": "no",
       "dms": false,
       "group": "Accounts",
+      "key": "oauth_provider",
+      "keywords": ["oauth", "openid connect", "provider", "applications"],
+      "label": "Sign in to other services",
+      "line": "Let people connect applications to their account. Requires a public URL and the web client there.",
+      "off": "Existing applications stop working until you turn this back on.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_OAUTH_PROVIDER",
+      "subject": {
+        "one": "Sign-in to other services"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
       "key": "personal_tokens",
       "keywords": ["api", "access token"],
       "label": "Personal tokens",
@@ -3986,6 +4005,42 @@
         "value": "on"
       },
       {
+        "note": "# Admin page: sign in to other services with this site, on or off. Needs a web client at PUBLIC_URL."
+      },
+      {
+        "env": "FEATURE_OAUTH_PROVIDER",
+        "name": "FEATURE_OAUTH_PROVIDER",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: who may register applications, everyone, nobody or some."
+      },
+      {
+        "env": "APPLICATION_REGISTRATION",
+        "name": "APPLICATION_REGISTRATION",
+        "set": false,
+        "value": "everyone"
+      },
+      {
+        "note": "# Admin page: for some, list usernames or server:role pairs separated by commas, up to 500."
+      },
+      {
+        "env": "APPLICATION_REGISTRANTS",
+        "name": "APPLICATION_REGISTRANTS",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Maximum applications owned by each account, 1 to 100."
+      },
+      {
+        "env": "APPLICATIONS_PER_ACCOUNT",
+        "name": "APPLICATIONS_PER_ACCOUNT",
+        "set": false,
+        "value": "10"
+      },
+      {
         "note": "# Admin page: personal tokens for scripts and API clients, on or off."
       },
       {
@@ -7715,6 +7770,42 @@
       "public": true,
       "scope": "live",
       "security": true
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_OAUTH_PROVIDER",
+      "key": "oauth_provider",
+      "kind": "switch",
+      "public": true,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": "everyone",
+      "env": "APPLICATION_REGISTRATION",
+      "key": "application_registration",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "security": true,
+      "words": ["everyone", "nobody", "some"]
+    },
+    {
+      "default": "",
+      "env": "APPLICATION_REGISTRANTS",
+      "key": "application_registrants",
+      "kind": "names",
+      "public": false,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 10,
+      "env": "APPLICATIONS_PER_ACCOUNT",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
+      "scope": "start"
     },
     {
       "default": "on",

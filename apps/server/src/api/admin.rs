@@ -409,6 +409,12 @@ pub struct SettingsPatch {
     backup_phrase: Option<bool>,
     /// Setting up authenticator codes.
     two_factor: Option<bool>,
+    /// Let accounts connect applications.
+    oauth_provider: Option<bool>,
+    /// Everyone, nobody or the people and role holders on the registrants list.
+    application_registration: Option<ServerCreation>,
+    /// Usernames and server:role pairs for limited application registration.
+    application_registrants: Option<Vec<String>>,
     /// Creating and using personal tokens.
     personal_tokens: Option<bool>,
     /// Allow personal tokens without an expiry.
@@ -719,6 +725,7 @@ async fn apply_settings(
         e2ee_compliance,
         backup_phrase,
         two_factor,
+        oauth_provider,
         personal_tokens,
         personal_tokens_never_expire,
         p2p_backup,
@@ -768,6 +775,8 @@ async fn apply_settings(
         follow_deliveries_per_minute,
         follow_queue_max,
         server_creation,
+        application_registration,
+        application_registrants,
         server_creators,
         server_joining,
         server_search,
@@ -892,26 +901,30 @@ async fn apply_settings(
             }
         }
     }
-    let creators = match server_creators {
-        Some(entries) => {
-            let stored = match entries
-                .iter()
-                .any(|e| e.trim().is_empty() || e.contains(','))
-            {
-                true => Err(format!(
-                    "expected up to {} usernames or server:role entries",
+    let names = |key: &'static str, entries: Vec<String>| {
+        if entries
+            .iter()
+            .any(|e| e.trim().is_empty() || e.contains(','))
+        {
+            return Err(ApiError::invalid(
+                format!(
+                    "{key}: expected up to {} usernames or server:role entries",
                     crate::api::controls::NAMES_MAX
-                )),
-                false => Control::find(SERVER_CREATORS)
-                    .ok_or_else(not_found)?
-                    .parse(&entries.join(",")),
-            };
-            Some(stored.map_err(|expected| {
-                ApiError::invalid(format!("{SERVER_CREATORS}: {expected}"), SERVER_CREATORS)
-            })?)
+                ),
+                key,
+            ));
         }
-        None => None,
+        Control::find(key)
+            .ok_or_else(not_found)?
+            .parse(&entries.join(","))
+            .map_err(|expected| ApiError::invalid(format!("{key}: {expected}"), key))
     };
+    let creators = server_creators
+        .map(|entries| names(SERVER_CREATORS, entries))
+        .transpose()?;
+    let registrants = application_registrants
+        .map(|entries| names(super::policy::APPLICATION_REGISTRANTS, entries))
+        .transpose()?;
     let blocked_codes = vanity_codes_blocked
         .map(|entries| {
             let key = "vanity_codes_blocked";
@@ -976,6 +989,7 @@ async fn apply_settings(
         e2ee_compliance,
         backup_phrase,
         two_factor,
+        oauth_provider,
         personal_tokens,
         personal_tokens_never_expire,
         p2p_backup,
@@ -1099,6 +1113,13 @@ async fn apply_settings(
         .chain(upload_expiry_max_days.map(|d| (upload_expiry::CAP_KEY, d.to_string())))
         .chain(server_creation.map(|c| (ServerCreation::KEY, c.as_str().to_string())))
         .chain(blocked_codes.map(|list| ("vanity_codes_blocked", list)))
+        .chain(application_registration.map(|c| {
+            (
+                super::policy::APPLICATION_REGISTRATION,
+                c.as_str().to_string(),
+            )
+        }))
+        .chain(registrants.map(|list| (super::policy::APPLICATION_REGISTRANTS, list)))
         .chain(creators.map(|list| (SERVER_CREATORS, list)))
         .chain(defaults.map(|list| (DEFAULT_SERVERS, list)))
         .chain(server_joining.map(|j| (ServerJoining::KEY, j.as_str().to_string())))
@@ -2630,6 +2651,7 @@ async fn drop_user_rows(
         "DELETE FROM second_factor_failures WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM trusted_devices WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM protection_grace WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "DELETE FROM application_members WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM grants WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM users WHERE username = $1",
     ] {
