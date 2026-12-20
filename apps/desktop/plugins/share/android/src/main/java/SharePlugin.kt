@@ -14,6 +14,9 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -27,6 +30,11 @@ import app.tauri.plugin.Plugin
 class ShareArgs {
   lateinit var text: String
   var title: String? = null
+}
+
+@InvokeArg
+class ProxyArgs {
+  var port: Int = 0
 }
 
 @InvokeArg
@@ -67,6 +75,45 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
       handler.postDelayed(expire, 120_000)
     }
     web?.post { web?.evaluateJavascript("window.dispatchEvent(new Event('rchat-incoming-share'))", null) }
+  }
+
+  // These are called by Rust only. The Android override is process-wide.
+  // Do not replace Tauri's WebViewClient or feed a proxy credential to an
+  // origin authentication challenge, which exposes no reliable 407 marker.
+  @Command
+  fun proxySupported(invoke: Invoke) {
+    invoke.resolve(JSObject().put("supported",
+      WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)))
+  }
+
+  @Command
+  fun proxyApply(invoke: Invoke) {
+    val port = invoke.parseArgs(ProxyArgs::class.java).port
+    if (port !in 0..65535 || !WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+      invoke.reject("WebView proxy override unavailable")
+      return
+    }
+    val executor = ContextCompat.getMainExecutor(activity)
+    executor.execute {
+      try {
+        val controller = ProxyController.getInstance()
+        val done = Runnable { invoke.resolve() }
+        if (port == 0) {
+          controller.clearProxyOverride(executor, done)
+        } else {
+          // Preserve WebView's implicit loopback and link-local bypass.
+          val config = ProxyConfig.Builder()
+            .addProxyRule("http://127.0.0.1:$port")
+            .addBypassRule("localhost")
+            .addBypassRule("127.0.0.1")
+            .addBypassRule("[::1]")
+            .build()
+          controller.setProxyOverride(config, executor, done)
+        }
+      } catch (_: RuntimeException) {
+        invoke.reject("Could not update WebView proxy")
+      }
+    }
   }
 
   @Command

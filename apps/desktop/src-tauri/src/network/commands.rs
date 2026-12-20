@@ -72,6 +72,7 @@ pub fn network_state(app: AppHandle) -> Value {
         "enabled":policy.proxy_set(),
         "held":policy.held().map(reason),
         "systemOnly":policy.platform == Platform::SystemOnly,
+        "androidShared":cfg!(target_os="android") && policy.platform==Platform::Runtime && policy.proxy_set(),
     })
 }
 
@@ -206,6 +207,11 @@ fn change(app: &AppHandle, change: Change) -> Result<(), &'static str> {
             window
                 .with_webview(move |view| super::linux::apply(&view.inner(), &page))
                 .map_err(|_| SAVE)?;
+        }
+        #[cfg(target_os = "android")]
+        if !system_only && changes.reload_webview && page.apply_android(app).is_err() {
+            let _ = window.destroy();
+            return Err(SAVE);
         }
         #[cfg(target_vendor = "apple")]
         if !system_only && changes.reload_webview {

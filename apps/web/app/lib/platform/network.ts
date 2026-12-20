@@ -35,12 +35,23 @@ export interface NetworkState {
   enabled: boolean
   held: Held | null
   systemOnly: boolean
+  androidShared?: boolean
 }
 
 export type ProxyEvent =
   | { kind: 'held'; why: Held }
   | { kind: 'blocked'; host: string; port: number }
-  | { kind: 'ok' | 'auth' | 'unreachable' | 'refused' | 'previewsOff' | 'changed' | 'reroute' }
+  | {
+      kind:
+        | 'androidShared'
+        | 'ok'
+        | 'auth'
+        | 'unreachable'
+        | 'refused'
+        | 'previewsOff'
+        | 'changed'
+        | 'reroute'
+    }
 
 export const network = {
   state: (call: Invoke = invoke) => call<NetworkState>('network_state'),

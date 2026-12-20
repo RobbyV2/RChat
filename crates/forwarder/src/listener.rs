@@ -42,6 +42,10 @@ struct Site {
 }
 
 pub enum Principal {
+    // Android WebView cannot distinguish a proxy challenge from an origin
+    // challenge. This random loopback port is never used by other platforms.
+    #[cfg(target_os = "android")]
+    Android,
     #[cfg(windows)]
     WebView2 {
         admit: fn(std::net::SocketAddr, std::net::SocketAddr) -> bool,
@@ -62,6 +66,8 @@ pub enum Principal {
 impl Principal {
     fn entry(&self) -> Entry<'_> {
         match self {
+            #[cfg(target_os = "android")]
+            Self::Android => Entry::Webview { own_ports: &[] },
             #[cfg(windows)]
             Self::WebView2 { .. } => Entry::Webview { own_ports: &[] },
             Self::Webview { own_ports } | Self::Shell { own_ports } => Entry::Webview { own_ports },
@@ -189,6 +195,10 @@ impl Local {
                 }
                 return self.http(socket, false).await;
             }
+        }
+        #[cfg(target_os = "android")]
+        if matches!(self.principal, Principal::Android) {
+            return self.http(socket, false).await;
         }
         if self.site.is_some() {
             return self.http(socket, false).await;

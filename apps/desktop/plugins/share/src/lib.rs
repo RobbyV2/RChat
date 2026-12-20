@@ -52,6 +52,34 @@ mod mobile {
     pub struct Share<R: Runtime>(PluginHandle<R>);
 
     impl<R: Runtime> Share<R> {
+        #[cfg(target_os = "android")]
+        pub fn proxy_supported(&self) -> bool {
+            #[derive(Deserialize)]
+            struct Support {
+                supported: bool,
+            }
+            self.0
+                .run_mobile_plugin::<Support>("proxySupported", ())
+                .is_ok_and(|result| result.supported)
+        }
+
+        #[cfg(target_os = "android")]
+        pub fn proxy_apply(&self, port: Option<std::num::NonZeroU16>) -> Result<(), String> {
+            #[derive(Serialize)]
+            struct Proxy {
+                port: u16,
+            }
+            self.0
+                .run_mobile_plugin::<serde::de::IgnoredAny>(
+                    "proxyApply",
+                    Proxy {
+                        port: port.map_or(0, std::num::NonZeroU16::get),
+                    },
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }
+
         pub fn take_incoming(&self) -> Result<Incoming, String> {
             self.0
                 .run_mobile_plugin("takeIncoming", ())

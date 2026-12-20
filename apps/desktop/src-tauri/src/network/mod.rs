@@ -28,6 +28,13 @@ pub fn platform(_app: &AppHandle, _policy: &Policy) -> Platform {
         if !apple::supported() {
             return Platform::SystemOnly;
         }
+        #[cfg(target_os = "android")]
+        {
+            use tauri_plugin_rchat_share::ShareExt;
+            if !_app.share().proxy_supported() {
+                return Platform::SystemOnly;
+            }
+        }
         Platform::Runtime
     }
 }
@@ -49,13 +56,24 @@ impl Page {
         )
     }
 
+    #[cfg(target_os = "android")]
+    fn apply_android(&self, app: &AppHandle) -> std::io::Result<()> {
+        use tauri_plugin_rchat_share::ShareExt;
+        let port = self.current().map(|entry| entry.port());
+        app.share()
+            .proxy_apply(port)
+            .map_err(|_| std::io::Error::other("Cannot install Android WebView proxy"))
+    }
+
     async fn prepare(&self, forwarder: &Forwarder) -> std::io::Result<()> {
         if self.current().is_none() {
             #[cfg(windows)]
             let principal = Principal::WebView2 {
                 admit: rchat_desktop_core::network::webview_peer,
             };
-            #[cfg(not(windows))]
+            #[cfg(target_os = "android")]
+            let principal = Principal::Android;
+            #[cfg(not(any(windows, target_os = "android")))]
             let principal = Principal::Webview { own_ports: vec![] };
             let endpoint = forwarder.listen(principal).await?;
             lock(&self.0).get_or_insert_with(|| Arc::new(endpoint));
@@ -69,6 +87,8 @@ pub fn init(app: &AppHandle, forwarder: &Forwarder) -> tauri::Result<()> {
     let policy = forwarder.policy();
     if policy.proxy_set() && policy.platform != Platform::SystemOnly {
         tauri::async_runtime::block_on(page.prepare(forwarder))?;
+        #[cfg(target_os = "android")]
+        page.apply_android(app)?;
         #[cfg(target_vendor = "apple")]
         apple::apply(None, &page)
             .ok_or_else(|| std::io::Error::other("Cannot install WebKit proxy"))?;

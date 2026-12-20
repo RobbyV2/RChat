@@ -52,3 +52,22 @@ test('held requests wait for release or cancellation and local requests remain a
   await second
   expect(waitForNetwork('https://chat.example')).toBeUndefined()
 })
+
+test('a hidden-site refusal does not hold unrelated requests', () => {
+  syncNetwork(state)
+  showNetwork({ kind: 'held', why: 'engine' })
+  expect(waitForNetwork('https://chat.example')).toBeUndefined()
+  showNetwork({ kind: 'ok' })
+  expect(networkStatus.getState().issue).toBeNull()
+})
+
+test('Android port warning returns after an upstream error clears', () => {
+  syncNetwork({ ...state, enabled: true, androidShared: true })
+  expect(notice({ kind: 'androidShared' })).toContain(
+    'Other apps on this phone can reach your proxy'
+  )
+  showNetwork({ kind: 'auth' })
+  expect(networkStatus.getState().issue).toEqual({ kind: 'auth' })
+  showNetwork({ kind: 'ok' })
+  expect(networkStatus.getState().issue).toEqual({ kind: 'androidShared' })
+})
