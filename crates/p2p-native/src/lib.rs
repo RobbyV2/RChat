@@ -8,6 +8,7 @@ mod files;
 pub mod peerjs;
 pub mod rtc;
 mod runner;
+pub mod session;
 mod socket;
 mod store;
 mod vault;
