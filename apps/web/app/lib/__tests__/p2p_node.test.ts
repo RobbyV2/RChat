@@ -485,7 +485,10 @@ describe('P2P node', () => {
     expect(a.contact(e.ik)?.ignored).toBe(true)
     expect(a.contact(e.ik)?.intros).toEqual([])
     // An ignored requester is told the same as one still waiting.
-    expect((a as unknown as { relOf: (ik: string) => string }).relOf(e.ik)).toBe('pending')
+    const sender = a as unknown as {
+      helloFor: (r: { ik: string; dk: string }, peer: string) => { rel: string }
+    }
+    expect(sender.helloFor(e, e.peerId).rel).toBe('pending')
   })
 
   test('cards from another instance are refused', async () => {

@@ -1,5 +1,6 @@
 import { isRecord } from '../bytes'
-import { b64u, equalBytes, randomBytes } from './canonical'
+import { answer, core } from './core_load'
+import { b64u, equalBytes, jsonText, randomBytes } from './canonical'
 import { BAD_CARD, decodeCard, encodeCard, makeCard, type Card } from './card'
 import {
   accept,
@@ -26,13 +27,12 @@ import {
   type ContactLimits,
 } from './contacts'
 import { hasSecrets, withoutSecrets, type OwnBadge, type P2pStore, type SelfRecord } from './db'
-import { cleanPic, parsePic, picWire, samePic, type P2pPic } from './pictures'
+import { parsePic, picWire, samePic, type P2pPic } from './pictures'
 import { replyPreference, type ReplyPreference } from '../reply_preference'
 import type { Me, Remote, Version } from './handshake'
 import {
   bindingProof,
   cleanName,
-  isKeyId,
   keyId,
   newKeyPair,
   joinToken,
@@ -45,15 +45,13 @@ import {
   signTagged,
   SUFFIX_MAX,
   TAG,
-  verifyCert,
   verifyProfile,
   verifyRevocation,
-  verifySuccession,
-  verifyTagged,
   withSuffix,
   type Cert,
   type Profile,
   type Revocation,
+  type Succession,
   keyBytes,
   signHcert,
   upgradeStatement,
@@ -221,30 +219,26 @@ export interface NodeDeps {
   contacts?: Partial<ContactLimits>
 }
 
-type Rel = 'request' | 'mutual' | 'none' | 'pending'
-
-const REL = ['request', 'mutual', 'none', 'pending']
+interface CheckedHello {
+  rel: 'request' | 'mutual' | 'none' | 'pending'
+  asks: boolean
+  certs: Cert[]
+  revs: Revocation[]
+  profile: Profile | null
+  succ: Succession | null
+}
 
 // Our devices as a contact knows them disagree with a single line of moves: one device revoked
 // twice with different successors, or a live device that isn't this one. Every device holds the
 // identity key, so this means a copy of it is in use somewhere else.
 export const identityConflict = (self: SelfRecord, certs: Cert[], revs: Revocation[]) => {
-  const me = keyId(self.dk.pk)
-  const all = [...self.revocations, ...revs]
-  const forked = all.some(a =>
-    all.some(
-      b =>
-        b.dk === a.dk &&
-        a.successor !== undefined &&
-        b.successor !== undefined &&
-        b.successor !== a.successor
-    )
+  return core().identityConflict(
+    keyId(self.dk.pk),
+    JSON.stringify(self.revocations),
+    JSON.stringify(certs),
+    JSON.stringify(revs)
   )
-  const revoked = (dk: string) => all.some(r => r.dk === dk)
-  return forked || certs.some(c => c.dk !== me && !revoked(c.dk))
 }
-
-const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : [])
 
 export const createSelf = (name: string, now: number, label = 'Browser'): SelfRecord => {
   const ik = newKeyPair()
@@ -263,11 +257,6 @@ export const createSelf = (name: string, now: number, label = 'Browser'): SelfRe
     created: now,
     moved: null,
   }
-}
-
-interface DialState {
-  attempt: number
-  nextAt: number
 }
 
 // Features that ride on sessions (room sync): handlers go on every session before it is up,
@@ -319,16 +308,13 @@ export const victimFor = (
   s: { contact: boolean; kept: boolean },
   limits: Pick<NodeLimits, 'sessions' | 'memberSessions'> = LOCAL.node
 ): number | null => {
-  const members = held.filter(x => !x.contact).length
-  const full = held.length >= limits.sessions
-  if (!full && (s.contact || s.kept || members < limits.memberSessions)) return -1
-  const any = full && (s.contact || s.kept)
-  let best: number | null = null
-  held.forEach((x, i) => {
-    if (x.kept || (!any && x.contact)) return
-    if (best === null || x.lastUseful < held[best].lastUseful) best = i
-  })
-  return best
+  return (
+    core().nodeVictim(
+      JSON.stringify(held),
+      JSON.stringify(s),
+      JSON.stringify({ sessions: limits.sessions, memberSessions: limits.memberSessions })
+    ) ?? null
+  )
 }
 
 // The session budget with `rooms` server rooms joined: members' sessions grow by
@@ -340,11 +326,13 @@ export const budgetFor = (
   >,
   rooms: number
 ) => {
-  const memberSessions = Math.max(
-    limits.memberSessions,
-    Math.min(limits.memberSessionsMax, limits.memberSessionsPerRoom * rooms)
+  const { sessions, memberSessions, memberSessionsPerRoom, memberSessionsMax } = limits
+  return answer<{ sessions: number; memberSessions: number }>(
+    core().nodeBudget(
+      JSON.stringify({ sessions, memberSessions, memberSessionsPerRoom, memberSessionsMax }),
+      rooms
+    )
   )
-  return { memberSessions, sessions: limits.sessions + memberSessions - limits.memberSessions }
 }
 
 const HYBRID_META = 'hybrid_devices'
@@ -393,7 +381,7 @@ export class P2pNode {
   // Ready sessions by remote device key, and every session in progress.
   private sessions = new Map<string, Session>()
   private pending = new Set<Session>()
-  private dialing = new Set<string>()
+  private dialer = new (core().NodeDialer)()
   // Devices that completed a hybrid handshake with us: a classical one from them is refused.
   private hybrid = new Set<string>()
   // Identities pinned at their hybrid key (the digest of it), oldest first: only their hybrid
@@ -402,15 +390,11 @@ export class P2pNode {
   private rivals = new Map<string, number>()
   // Our hybrid proof, made once per device key.
   private proof: { dk: string; hybrid: Me['hybrid'] } | null = null
-  // Peer ids that closed on a hybrid first message, until when the classical one is offered.
-  private classicalUntil = new Map<string, number>()
-  private dials = new Map<string, DialState>()
   // Peer ids dialed for a purpose (an invite code): our hello says it, and the session is let
   // through whoever answers.
   private purposes = new Map<string, Purpose>()
   private failed = new Map<string, number[]>()
   private banned = new Map<string, number>()
-  private verifyNonces = new Map<string, string[]>()
   readonly limits: NodeLimits
   private contactLimits: ContactLimits
   private requestTimes: RateWindow
@@ -600,32 +584,26 @@ export class P2pNode {
 
   // The binding goes only to who the opt-in names: mutual contacts, contacts we asked, and
   // fellow server members (or the peer of an invite code we dialed).
-  private bindingFor(ik: string, peer: string): string | null {
-    const binding = this.binding
-    if (!binding || this.contacts.get(ik)?.state === 'blocked') return null
-    const rel = this.relOf(ik)
-    if (rel === 'mutual' || rel === 'request') return binding
-    if (this.purposes.has(peer) || this.exts.some(x => x.member?.(ik) === true)) return binding
-    return null
+  private peerFields(ik: string, peer: string) {
+    const c = this.contacts.get(ik)
+    return JSON.stringify({
+      state: c?.state,
+      ignored: c?.ignored,
+      intro: c?.intros[0],
+      member: this.exts.some(x => x.member?.(ik) === true),
+      invited: this.purposes.has(peer),
+    })
   }
 
-  // The picture and the reply preference ride beside the signed profile: a peer that does not
-  // know them reads the rest.
+  // The picture and the reply preference ride beside the signed profile.
   private profileMsg(ik: string, peer: string): Message {
-    const binding = this.bindingFor(ik, peer)
-    const contact = this.contacts.get(ik)
-    const seesPicture =
-      contact?.state === 'mutual' ||
-      (contact?.state !== 'blocked' && this.exts.some(x => x.member?.(ik) === true))
-    const pic = seesPicture ? cleanPic(this.self.pic) : undefined
-    const rpref = contact?.state === 'mutual' ? this.replyPreference : null
-    return {
-      t: 'profile',
+    const fields = {
+      binding: this.binding,
       profile: this.self.profile,
-      ...(binding ? { binding } : {}),
-      ...(pic ? { pic } : {}),
-      ...(rpref ? { rpref } : {}),
+      pic: this.self.pic,
+      rpref: this.replyPreference,
     }
+    return answer(core().sendProfile(this.peerFields(ik, peer), JSON.stringify(fields)))
   }
 
   private broadcastProfile() {
@@ -672,7 +650,7 @@ export class P2pNode {
 
   presence(ik: string): Presence {
     for (const s of this.sessions.values()) if (s.remote?.ik === ik) return 'online'
-    return this.dialing.has(ik) ? 'dialing' : 'offline'
+    return this.dialer.dialing(ik) ? 'dialing' : 'offline'
   }
 
   contact(ik: string) {
@@ -818,7 +796,7 @@ export class P2pNode {
     this.ticker = null
     if (this.retryTimer !== null) this.clock.clear(this.retryTimer)
     this.retryTimer = null
-    this.dialing.clear()
+    this.dialer.halt()
   }
 
   stop() {
@@ -882,18 +860,19 @@ export class P2pNode {
   // contact or a fellow member, not one we refuse. Anyone else gets no prompt.
   private offerFrom(src: string, proof: unknown, relays: string[]): string | null {
     if (!isRecord(proof)) return null
-    const { dk, ts, sig } = proof
-    if (
-      !Number.isSafeInteger(ts) ||
-      Math.abs(this.clock.now() - (ts as number)) > this.limits.offerSkewMs
+    const dk = core().offerDevice(
+      src,
+      this.peerId,
+      jsonText(proof),
+      JSON.stringify(relays),
+      this.clock.now(),
+      this.limits.offerSkewMs
     )
-      return null
-    if (!isKeyId(dk) || !peerIds(dk).includes(src)) return null
+    if (!dk) return null
     const ik = this.ownerOf(dk)
     if (ik === null || ik === this.ik || this.isBanned(ik) || this.isBanned(src)) return null
     if (this.revokedDevice(ik, dk)) return null
-    const body = { from: src, to: this.peerId, relays, ts }
-    return verifyTagged(dk, TAG.offer, body, sig) ? ik : null
+    return ik
   }
 
   // Whose device `dk` is: a contact we talk to (not blocked or ignored), or a fellow member.
@@ -1079,7 +1058,16 @@ export class P2pNode {
       // Both sides dialed at once: keep the session the lower peer id started, on both ends. A
       // side dials again only once it has no session, so its older one is gone (a lost goodbye):
       // kept at once when both were started by the same side, else once ours is found dead.
-      if (this.initiatorOf(s) > this.initiatorOf(other)) return void this.unlessAlive(other, s)
+      if (
+        core().probeOld(
+          this.peerId,
+          s.peer,
+          s.role === 'initiator',
+          other.peer,
+          other.role === 'initiator'
+        )
+      )
+        return void this.unlessAlive(other, s)
       this.sessions.delete(dk)
       other.close('replaced')
     }
@@ -1088,8 +1076,7 @@ export class P2pNode {
     if (!this.sessions.has(dk) && !this.makeRoom(s)) return s.close('closed')
     this.sessions.set(dk, s)
     const ik = s.remote?.ik as string
-    this.dialing.delete(ik)
-    this.dials.delete(ik)
+    this.dialer.ready(ik)
     this.touch(ik)
     this.changed()
     // An explicit removal travels on reconnect too. An identity that never chose a picture or a
@@ -1113,10 +1100,6 @@ export class P2pNode {
       }
     }
     go()
-  }
-
-  private initiatorOf(s: Session) {
-    return s.role === 'initiator' ? this.peerId : s.peer
   }
 
   private closed(s: Session, why: string) {
@@ -1176,57 +1159,35 @@ export class P2pNode {
 
   // Whether a dial to `ik` is under way, and whether one may start now.
   isDialing(ik: string) {
-    return this.dialing.has(ik)
+    return this.dialer.dialing(ik)
   }
 
   canDial(ik: string) {
-    const d = this.dials.get(ik)
     return (
       ik !== this.ik &&
-      !this.dialing.has(ik) &&
+      this.dialer.available(ik, this.clock.now(), false) &&
       !this.isBanned(ik) &&
-      this.contacts.get(ik)?.state !== 'blocked' &&
-      !(d && d.nextAt > this.clock.now())
+      this.contacts.get(ik)?.state !== 'blocked'
     )
-  }
-
-  private relOf(ik: string): Rel {
-    const c = this.contacts.get(ik)
-    if (!c) return 'none'
-    // An ignored requester sees the same as one still waiting.
-    if (c.ignored) return c.state === 'incoming' ? 'pending' : 'none'
-    switch (c.state) {
-      case 'mutual':
-        return 'mutual'
-      case 'outgoing':
-        return 'request'
-      case 'incoming':
-        return 'pending'
-      case 'blocked':
-        return 'none'
-    }
   }
 
   private helloFor({ ik, dk }: { ik: string; dk: string }, peer: string): Message {
     const moved = this.movedDevice(ik, dk)
-    if (moved) return { t: 'hello', v: 1, rel: 'none', moved }
+    const fields = moved
+      ? { moved }
+      : {
+          profile: this.self.profile,
+          certs: this.self.certs,
+          revs: this.self.revocations,
+          binding: this.binding,
+          succ: this.self.succession,
+          yours: this.yoursFor(ik),
+        }
+    const msg = answer<Message>(
+      core().sendHello(this.peerFields(ik, peer), JSON.stringify(fields), this.limits.helloCerts)
+    )
     const purpose = this.purposes.get(peer)
-    const msg: Message = {
-      t: 'hello',
-      v: 1,
-      rel: this.relOf(ik),
-      profile: this.self.profile,
-      certs: this.self.certs.slice(0, this.limits.helloCerts),
-      revs: this.self.revocations.slice(-this.limits.helloCerts),
-    }
-    const binding = this.bindingFor(ik, peer)
-    if (binding) msg.binding = binding
-    const intro = this.contacts.get(ik)?.intros[0]
-    if (intro && msg.rel === 'request') msg.intro = intro
-    if (this.self.succession) msg.succ = this.self.succession
-    const yours = this.yoursFor(ik)
-    if (yours) msg.yours = yours
-    if (purpose) Object.assign(msg, purpose)
+    if (purpose && !moved) Object.assign(msg, purpose)
     return msg
   }
 
@@ -1239,23 +1200,28 @@ export class P2pNode {
   private yoursFor(ik: string) {
     const c = this.contacts.get(ik)
     if (!c || c.state === 'blocked') return null
-    return {
-      certs: c.certs.slice(0, this.limits.helloCerts),
-      revs: c.revocations.slice(-this.limits.helloCerts * 2),
-    }
+    return answer<{ certs: Cert[]; revs: Revocation[] }>(
+      core().sendYours(
+        JSON.stringify(c.certs),
+        JSON.stringify(c.revocations),
+        this.limits.helloCerts
+      )
+    )
   }
 
   private async checkYours(y: unknown) {
     if (!isRecord(y) || this.self.moved) return
-    const certs = arr(y.certs)
-      .slice(0, this.limits.helloCerts)
-      .filter((c): c is Cert => verifyCert(c, this.ik))
-    const revs = arr(y.revs)
-      .slice(0, this.limits.helloCerts * 2)
-      .filter((x): x is Revocation => verifyRevocation(x, this.ik))
-    const ours = revs.find(x => this.isOurMove(x))
-    if (ours) return this.markMoved(ours)
-    if (identityConflict(this.self, certs, revs)) await this.raiseAlert()
+    const { moved, conflict } = answer<{ moved: Revocation | null; conflict: boolean }>(
+      core().checkYours(
+        jsonText(y),
+        this.ik,
+        this.dk,
+        JSON.stringify(this.self.revocations),
+        this.limits.helloCerts
+      )
+    )
+    if (moved) return this.markMoved(moved)
+    if (conflict) await this.raiseAlert()
   }
 
   private async onYours(m: Message, s: Session) {
@@ -1296,23 +1262,17 @@ export class P2pNode {
       if (this.self.moved) return false
     }
     if (known && isRevoked(known, r.dk)) return false
-    const certs = (Array.isArray(m.certs) ? m.certs : [])
-      .slice(0, this.limits.helloCerts)
-      .filter((c): c is Cert => verifyCert(c, r.ik))
-    const revs = (Array.isArray(m.revs) ? m.revs : [])
-      .slice(0, this.limits.helloCerts)
-      .filter((x): x is Revocation => verifyRevocation(x, r.ik))
-    if (revs.some(x => x.dk === r.dk)) return false
-    if (!certs.some(c => c.dk === r.dk)) certs.unshift(r.cert)
-    const profile = verifyProfile(m.profile, r.ik) ? m.profile : null
-    // A relation from a newer version is read as `pending`: it asks for nothing and changes
-    // nothing (forward compatibility).
-    const rel = REL.includes(m.rel as string) ? m.rel : typeof m.rel === 'string' ? 'pending' : null
-    if (rel === null) return false
+    const read = core().readHello(
+      jsonText(m),
+      r.ik,
+      r.dk,
+      JSON.stringify(r.cert),
+      this.limits.helloCerts
+    )
+    if (read === undefined) return false
+    const { rel, asks, certs, revs, profile, succ } = answer<CheckedHello>(read)
     const now = this.clock.now()
-
-    if (!this.contacts.has(r.ik) && verifySuccession(m.succ) && m.succ.new === r.ik) {
-      const succ = m.succ
+    if (!this.contacts.has(r.ik) && succ) {
       const moved = await this.deps.store.replaceContact(succ.old, old => {
         const next = applySuccession([old], succ, certs, profile, now, this.contactLimits)
         return next && recheckName(this.others(succ.old), old, next)
@@ -1324,7 +1284,6 @@ export class P2pNode {
       }
     }
 
-    const asks = rel === 'request' || rel === 'mutual'
     // Someone who isn't a contact and doesn't ask to be one: a fellow server member, or the
     // other side of an invite code. Only an extension that wants the session keeps it.
     const dialedFor = this.purposes.has(s.peer)
@@ -1417,7 +1376,7 @@ export class P2pNode {
       this.self = next(this.self)
     })
     this.halt('closed')
-    this.dials.clear()
+    this.dialer.reset()
     this.status = 'moved'
     this.changed()
   }
@@ -1491,8 +1450,7 @@ export class P2pNode {
     const c = r && this.contacts.get(r.ik)
     if (typeof m.n !== 'string') return s.strike(malformed('verified'))
     if (!c) return s.strike(unentitled('verified'))
-    if (!this.verifyNonces.get(c.ik)?.includes(m.n)) return
-    this.verifyNonces.delete(c.ik)
+    if (!this.dialer.verified(c.ik, m.n)) return
     const now = this.clock.now()
     await this.update(c.ik, cur => (cur ? markVerified(cur, now) : null))
   }
@@ -1567,15 +1525,21 @@ export class P2pNode {
     const r = s.remote
     const f = parseSasFrame(m.f)
     if (!r || !f || typeof m.txn !== 'string') return
-    if (f.kind === 'start') {
-      if (this.sasLive()) return
+    const route = core().sasRoute(
+      f.kind === 'start',
+      this.sasLive(),
+      this.contacts.get(r.ik)?.state === 'mutual',
+      this.sas?.peer === r.ik,
+      this.sas?.txn === m.txn
+    )
+    if (route === 'start' && f.kind === 'start') {
       const d = this.sasDeps(r.ik)
       const next = d && incomingSas(d, f, r.dk)
       if (!next) return
       this.sas = next
       return this.changed()
     }
-    if (this.sas?.txn === m.txn && this.sas.peer === r.ik) this.sas.onFrame(f, r.dk)
+    if (route === 'continue') this.sas?.onFrame(f, r.dk)
   }
 
   private sessionsOf(ik: string) {
@@ -1589,58 +1553,42 @@ export class P2pNode {
   schedule(now = false) {
     if (this.stopped || this.isPaused() || !this.listener) return
     const t = this.clock.now()
-    // Voice participants first, also past the budget while a session may make room for them.
+    const max = this.budget().sessions
+    const slots = (priority = false) =>
+      this.dialer.slots(this.sessions.size, max, this.limits.inFlight, priority)
+    const member = (ik: string, certs: Cert[]) => {
+      if (ik === this.ik || !this.dialer.available(ik, t, now) || this.isBanned(ik)) return
+      const c = this.contacts.get(ik)
+      if (c?.state === 'blocked') return
+      void this.dialTo(
+        ik,
+        certs.filter(x => !c || !isRevoked(c, x.dk)),
+        true
+      )
+    }
+    // Urgent voice sessions may displace another session. Check the particular device
+    // in voice, even when another device of theirs is already connected.
     for (const x of this.exts)
-      for (const target of x.urgent?.() ?? []) {
-        if (this.dialing.size >= this.limits.inFlight) return
-        const { ik } = target
-        // Only the devices named (the one a participant is in voice on), with or without a
-        // session with another device of theirs.
-        if (
-          ik === this.ik ||
-          this.dialing.has(ik) ||
-          target.certs.some(c => this.sessions.has(c.dk))
-        )
-          continue
-        if (this.sessions.size + this.dialing.size >= this.budget().sessions && !this.evictable())
-          break
-        const c = this.contacts.get(ik)
-        if (c?.state === 'blocked' || this.isBanned(ik)) continue
-        const d = this.dials.get(ik)
-        if (!now && d && d.nextAt > t) continue
-        const revs = c?.revocations ?? []
-        void this.dialTo(
-          ik,
-          target.certs.filter(x => !revs.some(r => r.dk === x.dk)),
-          true
-        )
+      for (const { ik, certs } of x.urgent?.() ?? []) {
+        if (!slots(true)) return
+        if (!slots() && !this.evictable()) break
+        if (!certs.some(c => this.sessions.has(c.dk))) member(ik, certs)
       }
     for (const c of this.contacts.values()) {
-      if (this.dialing.size >= this.limits.inFlight) return
-      if (this.sessions.size + this.dialing.size >= this.budget().sessions) return
+      if (!slots()) return
       if (c.state !== 'mutual' && c.state !== 'outgoing') continue
-      if (this.dialing.has(c.ik) || this.sessionsOf(c.ik).length > 0) continue
-      if (this.isBanned(c.ik)) continue
-      const d = this.dials.get(c.ik)
-      if (!now && d && d.nextAt > t) continue
+      if (
+        !this.dialer.available(c.ik, t, now) ||
+        this.sessionsOf(c.ik).length > 0 ||
+        this.isBanned(c.ik)
+      )
+        continue
       void this.dial(c)
     }
     for (const x of this.exts)
-      for (const target of x.targets?.() ?? []) {
-        if (this.dialing.size >= this.limits.inFlight) return
-        if (this.sessions.size + this.dialing.size >= this.budget().sessions) return
-        const { ik } = target
-        if (ik === this.ik || this.dialing.has(ik) || this.sessionsOf(ik).length > 0) continue
-        const c = this.contacts.get(ik)
-        if (c?.state === 'blocked' || this.isBanned(ik)) continue
-        const d = this.dials.get(ik)
-        if (!now && d && d.nextAt > t) continue
-        const revs = c?.revocations ?? []
-        void this.dialTo(
-          ik,
-          target.certs.filter(x => !revs.some(r => r.dk === x.dk)),
-          true
-        )
+      for (const { ik, certs } of x.targets?.() ?? []) {
+        if (!slots()) return
+        if (!this.sessionsOf(ik).length) member(ik, certs)
       }
   }
 
@@ -1660,12 +1608,11 @@ export class P2pNode {
   // The handshake version to offer a peer id: the hybrid one, unless it closed on that lately and
   // the identity we expect there never proved itself hybrid.
   private versionFor(peer: string, expect: string | null = null): Version {
-    if (expect !== null && this.pins.has(expect)) return 2
-    const until = this.classicalUntil.get(peer)
-    if (until === undefined) return 2
-    if (until > this.clock.now()) return 1
-    this.classicalUntil.delete(peer)
-    return 2
+    return this.dialer.offered(
+      peer,
+      this.clock.now(),
+      expect !== null && this.pins.has(expect)
+    ) as Version
   }
 
   private pinHybrid(dk: string) {
@@ -1684,7 +1631,7 @@ export class P2pNode {
   private spokeClassical(s: Session, pipe: Pipe, expect: string | null = null) {
     if (s.role !== 'initiator' || s.answered || s.offered !== 2) return false
     if (expect !== null && this.pins.has(expect)) return false
-    this.classicalUntil.set(pipe.remote, this.clock.now() + this.limits.classicalMs)
+    this.dialer.fallback(pipe.remote, this.clock.now() + this.limits.classicalMs)
     return true
   }
 
@@ -1694,50 +1641,48 @@ export class P2pNode {
 
   private async dialTo(ik: string, devices: Cert[], member = false) {
     if (devices.length === 0) return
-    this.dialing.add(ik)
+    const generation = this.dialer.begin(ik)
+    if (generation === undefined) return
     this.changed()
-    let ok = false
-    for (const cert of devices) {
-      if (this.sessions.has(cert.dk)) {
-        ok = true
-        break
+    const current = () => !this.stopped && !this.isPaused() && this.dialer.current(ik, generation)
+    const connect = async (id: string) => {
+      const pipe = await this.deps.transport.dial(this.peerId, id)
+      if (!current()) {
+        pipe.close()
+        return null
       }
-      for (const id of peerIds(cert.dk)) {
-        if (this.stopped || this.isPaused()) break
-        let pipe: Pipe
-        try {
-          pipe = await this.deps.transport.dial(this.peerId, id)
-        } catch {
-          continue
-        }
-        if (this.stopped || this.isPaused()) {
-          pipe.close()
+      return this.handshakeWith(pipe, ik)
+    }
+    let ok = false
+    try {
+      for (const cert of devices) {
+        if (this.sessions.has(cert.dk)) {
+          ok = true
           break
         }
-        const done = await this.handshakeWith(pipe, ik)
-        ok = done === 'ok'
-        if (done === 'classical' && !this.stopped && !this.isPaused()) {
+        for (const id of peerIds(cert.dk)) {
+          if (!current()) return
           try {
-            ok =
-              (await this.handshakeWith(await this.deps.transport.dial(this.peerId, id), ik)) ===
-              'ok'
+            let result = await connect(id)
+            if (result === 'classical' && current()) result = await connect(id)
+            if (result === 'ok') {
+              ok = true
+              break
+            }
           } catch {
-            ok = false
+            continue
           }
         }
         if (ok) break
       }
-      if (ok) break
+    } finally {
+      // A late attempt must never cancel the one started after a pause or key change.
+      // Outgoing requests back off even when they got through.
+      const retry = !ok || (!member && this.contacts.get(ik)?.state !== 'mutual')
+      this.dialer.end(ik, generation, retry, this.clock.now(), JSON.stringify(this.limits.backoff))
+      this.changed()
+      this.schedule()
     }
-    this.dialing.delete(ik)
-    const prev = this.dials.get(ik)
-    // Outgoing requests back off even when they got through: the other side decides.
-    if (!ok || (!member && this.contacts.get(ik)?.state !== 'mutual')) {
-      const attempt = Math.min((prev?.attempt ?? -1) + 1, this.limits.backoff.length - 1)
-      this.dials.set(ik, { attempt, nextAt: this.clock.now() + this.limits.backoff[attempt] })
-    }
-    this.changed()
-    this.schedule()
   }
 
   // Dials a peer id we only know from an invite code, whoever answers. Resolves with the ready
@@ -1850,7 +1795,7 @@ export class P2pNode {
       return c.state === 'outgoing' && mine ? { ...c, intros: [mine] } : c
     })
     if (!res.ok) return res
-    this.dials.delete(card.ik)
+    this.dialer.forget(card.ik)
     this.schedule(true)
     return res
   }
@@ -1858,7 +1803,7 @@ export class P2pNode {
   async accept(ik: string) {
     const contact = await this.update(ik, cur => (cur ? accept(cur) : null))
     if (!contact) return
-    this.dials.delete(ik)
+    this.dialer.forget(ik)
     this.schedule(true)
     if (contact.state === 'mutual' && (this.besideProfile() || this.binding))
       for (const s of this.sessionsOf(ik)) void s.send(this.profileMsg(ik, s.peer)).catch(() => {})
@@ -1876,7 +1821,7 @@ export class P2pNode {
   async remove(ik: string) {
     for (const s of this.sessionsOf(ik)) s.close('refused')
     this.contacts.delete(ik)
-    this.dials.delete(ik)
+    this.dialer.forget(ik)
     await this.deps.store.deleteContact(ik)
     this.changed()
   }
@@ -1895,7 +1840,7 @@ export class P2pNode {
   verifyCodeFor(ik: string) {
     const nonce = randomBytes(NONCE_BYTES)
     // A few recent codes stay valid, so a code shown a moment ago still works.
-    this.verifyNonces.set(ik, [...(this.verifyNonces.get(ik) ?? []), b64u(nonce)].slice(-4))
+    this.dialer.remember(ik, b64u(nonce))
     return verifyCode(this.ik, ik, nonce)
   }
 
@@ -1996,7 +1941,7 @@ export class P2pNode {
       badge: cur.badge ? { ...cur.badge, token: null } : (cur.badge ?? null),
     }))
     this.halt('closed')
-    this.dials.clear()
+    this.dialer.reset()
     if (wasMoved && !this.stopped) {
       await this.start()
       return this.changed()
@@ -2036,7 +1981,7 @@ export class P2pNode {
       }
     })
     this.halt('closed')
-    this.dials.clear()
+    this.dialer.reset()
     if (!this.isPaused() && !this.stopped) await this.listen()
     this.changed()
   }
@@ -2081,7 +2026,7 @@ export class P2pNode {
     if (!revs.length) return
     // Contacts hear of it in the next hello.
     this.halt('closed')
-    this.dials.clear()
+    this.dialer.reset()
     if (!this.isPaused() && !this.stopped) await this.listen()
     this.changed()
   }

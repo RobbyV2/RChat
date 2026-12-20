@@ -1,5 +1,6 @@
 import { arrangeDms, dmListPrefs, compareDms, type DmLike, type DmServerSort } from '../dm_list'
 import { type Layout } from '../nav_layout'
+import { answer, core } from './core_load'
 import { dmRoomId } from './dm'
 import { displayName, requests, visibleContacts, type Contact } from './contacts'
 
@@ -10,13 +11,17 @@ export const conversations = (contacts: Contact[], lastTs: (ik: string) => numbe
     .filter(c => c.state === 'mutual')
     .sort((a, b) => lastTs(b.ik) - lastTs(a.ik) || displayName(a).localeCompare(displayName(b)))
 
+const conversationIds = (contacts: Contact[], me: string, pins: readonly string[]) => {
+  const rows = contacts.map(({ ik, state, ignored }) => ({ ik, state, ignored }))
+  return answer<{ pinned: number[]; rows: [number, string][] }>(
+    core().peerConversations(me, JSON.stringify(rows), JSON.stringify(pins))
+  )
+}
+
 // Only mutual, visible contacts of this identity may contribute a pinned conversation.
 export const pinnedContacts = (contacts: Contact[], me: string | null, pins: readonly string[]) => {
   if (!me || !pins.length) return []
-  const mutual = new Map(
-    contacts.filter(c => c.state === 'mutual' && !c.ignored).map(c => [dmRoomId(me, c.ik), c])
-  )
-  return pins.flatMap(room => mutual.get(room) ?? [])
+  return conversationIds(contacts, me, pins).pinned.map(index => contacts[index])
 }
 
 const comparePeers =
@@ -41,23 +46,18 @@ export function peerConversationRows(
     !!(summary.unread || summary.pings)
 ) {
   if (!me) return []
-  const pins = new Set(layout.peerPinned)
   const rank = new Map(layout.peerOrder?.map((room, index) => [room, index]))
-  const rows = contacts.flatMap(contact => {
-    if (contact.state !== 'mutual' || contact.ignored) return []
-    const id = dmRoomId(me, contact.ik)
-    if (pins.has(id)) return []
+  const rows = conversationIds(contacts, me, layout.peerPinned ?? []).rows.map(([index, id]) => {
+    const contact = contacts[index]
     const summary = rooms[id]
-    return [
-      {
-        id,
-        contact,
-        other: { username: contact.ik, display_name: displayName(contact) },
-        friend: true,
-        last_message_id: summary?.lastTs ?? 0,
-        unread: !!summary && marked(id, summary),
-      },
-    ]
+    return {
+      id,
+      contact,
+      other: { username: contact.ik, display_name: displayName(contact) },
+      friend: true,
+      last_message_id: summary?.lastTs ?? 0,
+      unread: !!summary && marked(id, summary),
+    }
   })
   const prefs = dmListPrefs(layout)
   if (prefs.sort === 'custom')

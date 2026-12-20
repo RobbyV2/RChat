@@ -109,6 +109,32 @@ export interface SessionCore {
   free(): void
 }
 
+// Per-node dial attempts and relay checks, kept in the module.
+export interface NodeDialerCore {
+  free(): void
+  available(ik: string, now: number, immediate: boolean): boolean
+  begin(ik: string): number | undefined
+  current(ik: string, generation: number): boolean
+  dialing(ik: string): boolean
+  end(ik: string, generation: number, retry: boolean, now: number, backoff: string): void
+  fallback(peer: string, until: number): void
+  forget(ik: string): void
+  halt(): void
+  offered(peer: string, now: number, pinned: boolean): number
+  ready(ik: string): void
+  remember(ik: string, nonce: string): void
+  reset(): void
+  slots(live: number, max: number, in_flight: number, priority: boolean): number
+  verified(ik: string, nonce: string): boolean
+}
+
+export interface OfferGateCore {
+  free(): void
+  check(now: number, per_minute: number): boolean
+  hold(who: string, max: number, per_peer: number): boolean
+  release(who: string): void
+}
+
 // One room link and the gossip overlay, kept in the module. Frames cross as JSON text.
 export interface SyncLinkCore {
   free(): void
@@ -540,6 +566,50 @@ export interface P2pModule {
   pipeKey(key: Uint8Array, salt: Uint8Array): Bytes
   blobRootOf(size: number, flat: Uint8Array): string
   haveFilter(ids: string): string
+  NodeDialer: new () => NodeDialerCore
+  OfferGate: new () => OfferGateCore
+  dmRoomId(a: string, b: string): string | undefined
+  peerConversations(me: string, rows: string, pins: string): string
+  pipeAsk(payload: string): string | undefined
+  foldName(value: string): string
+  cleanIntro(raw: string, max: number): string
+  contactLookalike(rows: string, contact: string, before?: string): string | undefined
+  mergeCerts(have: string, add: string, ik: string, revs: string, max: number): string
+  mergeRevocations(have: string, add: string, ik: string, max: number): string
+  blankContact(ik: string, now: number, host: string): string
+  changeContact(have: string, change: string): string | undefined
+  contactRequest(have: string | undefined, request: string, now: number, limits: string): string
+  overflowRequests(rows: string, max: number): string
+  identityConflict(dk: string, ours: string, certs: string, revs: string): boolean
+  sendHello(peer: string, fields: string, max: number): string
+  sendProfile(peer: string, fields: string): string
+  readHello(msg: string, ik: string, dk: string, cert: string, max: number): string | undefined
+  sendYours(certs: string, revs: string, max: number): string
+  checkYours(msg: string, ik: string, dk: string, ours: string, max: number): string
+  offerDevice(
+    src: string,
+    to: string,
+    proof: string,
+    relays: string,
+    now: number,
+    skew: number
+  ): string | undefined
+  sasRoute(
+    start: boolean,
+    live: boolean,
+    mutual: boolean,
+    same_peer: boolean,
+    same_txn: boolean
+  ): string
+  nodeBudget(limits: string, rooms: number): string
+  nodeVictim(held: string, _new: string, budget: string): number | undefined
+  probeOld(
+    mine: string,
+    peer: string,
+    initiated: boolean,
+    other: string,
+    old_initiated: boolean
+  ): boolean
   headsDigest(frontier: string): string
   SyncLink: new (limits: string) => SyncLinkCore
   GossipOverlay: new (limits: string) => GossipOverlayCore

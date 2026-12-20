@@ -1,4 +1,5 @@
 import { isRecord } from '../bytes'
+import { answer, core } from './core_load'
 import { time } from '../platform/time'
 import { TransportError, type Listener, type OfferGuard, type Transport } from './node'
 import type { Pipe } from './session'
@@ -33,9 +34,11 @@ export interface PipeLimits {
 // The request a bridge sends through signaling for a pipe to it: its number, and `bulk` for one
 // that carries files. Null for anything else.
 export const pipeAsk = (payload: unknown): { n: number; kind?: 'bulk' } | null => {
-  if (!isRecord(payload) || !Number.isSafeInteger(payload.n) || (payload.n as number) < 0)
-    return null
-  return { n: payload.n as number, ...(payload.kind === 'bulk' ? { kind: 'bulk' as const } : {}) }
+  if (!isRecord(payload) || typeof payload.n !== 'number') return null
+  const ask = core().pipeAsk(
+    JSON.stringify({ n: payload.n, kind: payload.kind === 'bulk' ? 'bulk' : undefined })
+  )
+  return ask === undefined ? null : answer(ask)
 }
 
 export const pipeQuery = (o: { id: string; to: string; kind?: 'bulk'; answer?: number }) => {

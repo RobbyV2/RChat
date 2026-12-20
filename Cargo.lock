@@ -6945,6 +6945,8 @@ dependencies = [
  "rchat-p2p-proto",
  "serde",
  "serde_json",
+ "unicode-normalization",
+ "unicode-properties",
 ]
 
 [[package]]

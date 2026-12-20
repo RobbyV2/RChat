@@ -5,6 +5,7 @@
 
 pub mod history;
 pub mod host;
+pub mod node;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 pub mod store;

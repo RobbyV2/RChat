@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import type Peer from 'peerjs'
+import type { DataConnection } from 'peerjs'
 import { endpointsFrom, InstanceConnection } from '../instances'
 import { RelayBook } from '../relays'
 import { TransportError } from '../p2p/node'
-import { PeerTransport } from '../p2p/transport'
+import { PeerTransport, pipeOf } from '../p2p/transport'
 import { joinToken, keyId, newKeyPair, verify } from '../p2p/keys'
 import { fromB64u, utf8 } from '../p2p/canonical'
 
@@ -206,4 +207,51 @@ test('the join token signs the id and the challenge with the device key', () => 
   const signed = utf8(`rchat-peerjs-join1\0rcp-x-2\0${challenge}`)
   expect(verify(dk.pk, signed, fromB64u(sig))).toBe(true)
   expect(verify(newKeyPair().pk, signed, fromB64u(sig))).toBe(false)
+})
+
+describe('a PeerJS pipe during shutdown', () => {
+  const fixture = (state: RTCDataChannelState, send: () => void | Promise<void>) => {
+    let closes = 0
+    const conn = {
+      peer: 'alice',
+      open: true,
+      dataChannel: { readyState: state },
+      on: () => {},
+      send,
+      close: () => {
+        closes++
+      },
+    }
+    const pipe = pipeOf(conn as unknown as DataConnection, 4096)
+    let notifications = 0
+    pipe.onClose(() => notifications++)
+    return { pipe, counts: () => [closes, notifications] }
+  }
+
+  test('a channel already closing cannot accept another encrypted frame', () => {
+    let attempts = 0
+    const { pipe, counts } = fixture('closing', () => {
+      attempts++
+    })
+    expect(() => pipe.send(new Uint8Array(1))).toThrow('closed')
+    expect(attempts).toBe(0)
+    pipe.close()
+    expect(counts()).toEqual([1, 1])
+  })
+
+  test('an asynchronous send failure ends the pipe exactly once', async () => {
+    const { pipe, counts } = fixture('open', () => Promise.reject(new Error('connection lost')))
+    pipe.send(new Uint8Array(1))
+    await Promise.resolve()
+    expect(() => pipe.send(new Uint8Array(1))).toThrow('closed')
+    expect(counts()).toEqual([1, 1])
+  })
+
+  test('a synchronous send failure reaches the caller and ends the pipe', () => {
+    const { pipe, counts } = fixture('open', () => {
+      throw new Error('connection lost')
+    })
+    expect(() => pipe.send(new Uint8Array(1))).toThrow('connection lost')
+    expect(counts()).toEqual([1, 1])
+  })
 })
