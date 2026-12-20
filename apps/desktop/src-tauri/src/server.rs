@@ -260,8 +260,14 @@ pub async fn server_restore(app: AppHandle, name: String) -> Result<Status, Stri
 
 #[tauri::command]
 pub async fn server_test_address(app: AppHandle, url: String) -> Result<String, String> {
+    let route = app
+        .state::<rchat_forwarder::Forwarder>()
+        .client(None, vec![])
+        .await
+        .map_err(|_| "Couldn’t open the connection for this check.".to_owned())?;
     off_main(app, move |app| {
-        app.state::<Host>().supervisor.test_address(&url)
+        let client = route.apply(reqwest::Client::builder());
+        app.state::<Host>().supervisor.test_address(&url, client)
     })
     .await
 }

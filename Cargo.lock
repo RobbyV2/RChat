@@ -7357,6 +7357,7 @@ dependencies = [
  "objc2",
  "plist",
  "rchat-desktop-core",
+ "rchat-forwarder",
  "rchat-pow",
  "reqwest 0.13.5",
  "semver",

@@ -1092,6 +1092,19 @@ pub fn run() {
                 ));
             }
             let network = rchat_desktop_core::network::ProxyFile::load(&app.path().app_data_dir()?);
+            use rchat_forwarder::{
+                Forwarder, Keychain,
+                route::{Platform, Policy},
+            };
+            let mut policy = Policy::new(network.stored().clone(), Platform::Runtime);
+            if cfg!(windows) {
+                policy.platform = Platform::Windows {
+                    launch_proxied: policy.proxy_set(),
+                };
+            }
+            let keychain = std::sync::Arc::new(Keychain::new("default").expect("valid profile"));
+            app.manage(Forwarder::new(policy, keychain.clone()));
+            app.manage(keychain);
             app.manage(Mutex::new(network));
             let dir = app.path().app_config_dir()?;
             let loaded = settings::load(&dir);

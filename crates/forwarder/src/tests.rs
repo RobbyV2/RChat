@@ -364,3 +364,55 @@ async fn one_pac_fetch_serves_two_handshakes_and_never_forwards_destination_urls
     .unwrap();
     no_socket(pac).await;
 }
+
+#[tokio::test]
+async fn reqwest_uses_new_routes_for_the_whole_pool_and_never_resolves_the_target() {
+    let (proxy, port) = local().await;
+    let f = forwarder(direct());
+    let routed = f.client(None, vec![]).await.unwrap();
+    let client = routed
+        .apply(reqwest::Client::builder())
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+    f.update(chain(port));
+    let request = || client.get("http://echo.invalid:8181/probe").send();
+    let expected = async {
+        let mut input = BufReader::new(proxy.accept().await.unwrap().0);
+        assert!(
+            headers(&mut input)
+                .await
+                .unwrap()
+                .starts_with(b"CONNECT echo.invalid:8181 ")
+        );
+        input.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        let request = headers(&mut input).await.unwrap();
+        assert!(request.starts_with(b"GET /probe HTTP/1.1\r\n"));
+        assert!(
+            !String::from_utf8_lossy(&request)
+                .to_lowercase()
+                .contains("proxy-authorization")
+        );
+        input
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .await
+            .unwrap();
+        input
+    };
+    let (received, mut input) = timeout(Duration::from_secs(4), async {
+        tokio::join!(request(), expected)
+    })
+    .await
+    .unwrap();
+    assert_eq!(received.unwrap().text().await.unwrap(), "ok");
+    assert_eq!(f.update(policy(PAUSE)).close.len(), 1);
+    assert_eq!(
+        timeout(Duration::from_secs(2), input.read(&mut [0]))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+    assert!(request().await.is_err());
+    no_socket(proxy).await;
+}
