@@ -42,7 +42,7 @@ const subscribePermission = (cb: () => void) => notifications().onPermissionChan
 const readPermission = () => notifications().permission()
 const serverPermission = (): Permission => 'default'
 
-function DesktopSwitch() {
+export function DesktopSwitch() {
   const on = useStore(s => s.notifyPrefs.desktop)
   const setDesktop = useStore(s => s.setDesktopNotify)
   const [help, setHelp] = useState<string | null>(null)

@@ -15,6 +15,7 @@ import {
   type Label,
 } from '../lib/names'
 import { identityPerson } from '../lib/people'
+import { TourCard } from './onboarding/tour_card'
 import { openPeerLink } from '../lib/client/peer_links'
 import { ViewActorTag } from './view_actor'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
@@ -1675,7 +1676,10 @@ export function HomePage({ onMenu }: { onMenu: () => void }) {
       </Inset>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Inset pad="lg" safe place="mx-auto w-full max-w-5xl">
-          <HomeContent member={signedIn && !guest} />
+          <Stack gap="lg">
+            {signedIn && !guest && <TourCard />}
+            <HomeContent member={signedIn && !guest} />
+          </Stack>
         </Inset>
       </div>
     </main>

@@ -1,3 +1,10 @@
+import {
+  afterRegister,
+  onboardingKey,
+  onboardingValue,
+  parseOnboarding,
+  reopen,
+} from '../onboarding'
 import { VIEWED_HISTORY_ENABLED } from '../offline/availability'
 import { fxConfig } from '../fx/config_target'
 import { forgetViewed } from '../offline/viewed'
@@ -806,6 +813,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       ...(same
         ? {}
         : {
+            tour: parseOnboarding(
+              readLocal(accountStorage(home).key(onboardingKey(fresh.username)))
+            ),
             slowPosts: restoreSlowPosts(acct, fresh.username),
             layout: readLayout(fresh.username),
             emoji: readEmoji(fresh.username),
@@ -1616,6 +1626,12 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     const response = await authRequest(path, body)
     if (mark !== sessionMark()) throw new Ended('The session ended')
     await enter(response)
+    if (
+      path === '/auth/register' &&
+      get().token?.same(Secret.of(response.token)) &&
+      get().settings.onboarding
+    )
+      get().setTour(afterRegister())
   }
 
   // Leaves the current view for none (home); a previewed server is forgotten on the way out.
@@ -1789,6 +1805,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'openRoomVisit'
     | 'showRoomChannel'
     | 'closeRoomVisit'
+    | 'setTour'
+    | 'showTour'
     | 'register'
     | 'login'
     | 'moveIn'
@@ -2285,6 +2303,18 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       if (!view) set({ home: true })
     },
 
+    setTour: tour => {
+      const { me, guest } = get()
+      if (!me || guest) return
+      writeLocal(accountStorage(home).key(onboardingKey(me.username)), onboardingValue(tour))
+      set({ tour })
+    },
+    showTour: () => {
+      const s = get()
+      if (!s.me || s.guest || !s.settings.onboarding) return
+      s.setTour(reopen(s.tour))
+      s.closeDialog()
+    },
     register: async body => {
       try {
         await authenticate('/auth/register', body)
@@ -2433,6 +2463,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       set({
         token: null,
         me: null,
+        tour: null,
         providerConfirmation: undefined,
         guest: false,
         guestGrants: {},

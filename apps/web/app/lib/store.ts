@@ -427,6 +427,7 @@ export function createChatStore(acct: AccountSession) {
       e2ee: E2EE_EMPTY,
       token: null,
       me: null,
+      tour: null,
       guest: false,
       guestPosting: {},
       guestServers: ['rchat'],

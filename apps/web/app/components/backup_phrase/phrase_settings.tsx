@@ -18,7 +18,15 @@ import { FxLayer } from '../fx/fx_layer'
 import { Celebrate } from '../fx/fun_moments'
 import { ops } from '../../lib/asks'
 
-export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
+export function PhraseSettings({
+  links,
+  onSaved,
+  label = 'Set or reset backup phrase',
+}: {
+  links: LinkedProvider[]
+  onSaved?: () => void
+  label?: string
+}) {
   const [words, setWords] = useState<string[] | null>(null)
   const [saved, setSaved] = useState(false)
   const [offer, setOffer] = useState(false)
@@ -31,7 +39,7 @@ export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
           setWords(generate())
         }}
       >
-        Set or reset backup phrase
+        {label}
       </Button>
       {saved && (
         <FxLayer area="dialog">
@@ -56,6 +64,7 @@ export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
             setWords(null)
             setSaved(true)
             setOffer(again)
+            onSaved?.()
           }}
         />
       )}

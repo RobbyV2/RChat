@@ -105,6 +105,7 @@ import { Banners } from '../components/banners'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
 import { InvitePage } from '../components/invite_card'
 import { ConfigLinkPage } from '../components/config_sync'
+import { OnboardingTour } from '../components/onboarding/tour'
 import { Drawer } from '../components/ui'
 import type { DrawerSide } from '../lib/drawer_drag'
 import { useMedia } from '../lib/use_media'
@@ -285,6 +286,7 @@ export default function AppShell() {
         <DeviceBadge />
         <TabTitle />
         <CallKeys />
+        {ready && <OnboardingTour key={shown.renderKey} />}
         <CallBanner />
         <ExpandedCallPane />
         {sessions.map(session => (

@@ -730,6 +730,8 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
 }
 
 function AccountMethods() {
+  const tour = useStore(s => s.settings.onboarding)
+  const showTour = useStore(s => s.showTour)
   const phrase = useStore(
     s => s.settings.backup_phrase && s.me?.password_temporary?.change !== 'required'
   )
@@ -737,6 +739,7 @@ function AccountMethods() {
     <SignInLinks>
       {(links, list) => (
         <>
+          {tour && <Button onClick={showTour}>Show the tour again</Button>}
           <PasswordSection links={links ?? NO_LINKS} />
           <SignInMethods links={links} list={list} />
           {phrase && <PhraseSettings links={links ?? NO_LINKS} />}
