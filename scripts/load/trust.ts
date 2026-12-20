@@ -5,16 +5,19 @@
 import { randomBytes } from 'node:crypto'
 
 import { solve, wire } from '../pow/solve.mjs'
-import { baseUrl, finish, header, load, log, pct, pool, stats } from './lib'
+import { baseUrl, finish, header, load, log, pct, pool, sleep, stats } from './lib'
 
+const FROM = Number(process.env.FROM ?? 1)
+const REDEEM_AT = Number(process.env.REDEEM_AT ?? 0)
 const CLIENTS = Number(process.env.CLIENTS ?? 2000)
 const REQUESTS = Number(process.env.REQUESTS ?? 100)
 const CONC = Number(process.env.CONC ?? 200)
-// A cheap public read with no limiter of its own, so refusals come only from the gate.
+// This route has no limiter of its own. A guest pays at the gate before it answers 401.
 const READ = process.env.READ ?? '/api/v1/report_forms'
 const bases = (process.env.BASES ?? baseUrl()).split(',').map(b => b.replace(/\/+$/, ''))
 
 type Client = { id: string; ip: string; token?: string }
+type Solution = { c: Client; base: string; body: string }
 
 const ipOf = (i: number) => `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}`
 const headersOf = (c: Client): Record<string, string> => ({
@@ -35,7 +38,11 @@ const count = (status: number, what: string) => {
   statuses.set(key, (statuses.get(key) ?? 0) + 1)
 }
 
-async function redeem(c: Client, base: string, solveMs: number[], roundMs: number[]) {
+const ready: Solution[] = []
+const solveMs: number[] = []
+const roundMs: number[] = []
+
+async function prepare(c: Client, base: string) {
   const began = performance.now()
   const asked = await fetch(`${base}/api/v1/pow/challenge`, {
     method: 'POST',
@@ -49,6 +56,7 @@ async function redeem(c: Client, base: string, solveMs: number[], roundMs: numbe
     return
   }
   if (!asked.ok) {
+    await asked.arrayBuffer()
     failures += 1
     return
   }
@@ -57,14 +65,21 @@ async function redeem(c: Client, base: string, solveMs: number[], roundMs: numbe
   const solving = performance.now()
   const nonces = wire(solve(challenge.challenge, challenge.k, BigInt(challenge.target)))
   solveMs.push(performance.now() - solving)
+  const order = { c, base, body: JSON.stringify({ challenge: challenge.challenge, nonces }) }
+  if (REDEEM_AT) ready.push(order)
+  else await redeem(order, askedMs)
+}
+
+async function redeem({ c, base, body }: Solution, askedMs: number) {
   const trading = performance.now()
   const issued = await fetch(`${base}/api/v1/pow/token`, {
     method: 'POST',
     headers: headersOf(c),
-    body: JSON.stringify({ challenge: challenge.challenge, nonces }),
+    body,
   })
   count(issued.status, 'token')
   if (!issued.ok) {
+    await issued.arrayBuffer()
     failures += 1
     return
   }
@@ -76,16 +91,26 @@ header('trust.ts')
 log(`clients=${CLIENTS} requests=${REQUESTS} conc=${CONC} read=${READ} copies=${bases.length}`)
 const clients: Client[] = Array.from({ length: CLIENTS }, (_, i) => ({
   id: randomBytes(16).toString('base64url'),
-  ip: ipOf(i + 1),
+  ip: ipOf(i + FROM),
 }))
 
-const solveMs: number[] = []
-const roundMs: number[] = []
-const redeemBegan = performance.now()
-await pool(clients, CONC, async (c, k) => redeem(c, bases[k % bases.length], solveMs, roundMs))
+let redeemBegan = performance.now()
+await pool(clients, CONC, (c, k) => prepare(c, bases[k % bases.length]))
+if (REDEEM_AT) {
+  // Several processes can prepare independently, then time just the token endpoint together.
+  const wait = REDEEM_AT - Date.now()
+  if (wait < 0 || ready.length !== CLIENTS) {
+    log(`missed start or refused challenge: ${ready.length}/${CLIENTS} ready, ${wait}ms left`)
+    finish(1)
+  }
+  await sleep(wait)
+  redeemBegan = performance.now()
+  await pool(ready, CONC, order => redeem(order, 0))
+  log(`token window: start=${REDEEM_AT} end=${Date.now()}`)
+}
 const redeemSeconds = (performance.now() - redeemBegan) / 1000
 log(stats('solve (client)', solveMs))
-log(stats('challenge and token (server, without the solve)', roundMs))
+log(stats(REDEEM_AT ? 'token only' : 'challenge and token (server, without the solve)', roundMs))
 log(
   `redeemed ${roundMs.length} in ${redeemSeconds.toFixed(1)}s: ${(roundMs.length / redeemSeconds).toFixed(0)} a second, ${failures} refused ${load()}`
 )
@@ -110,17 +135,9 @@ log(stats('gated read', readMs, `${(readMs.length / readSeconds).toFixed(0)}/s r
 
 if (gateOff) log('proof of work is off: reads ran without tokens')
 const sample = clients.filter(c => c.token).slice(0, 50)
-if (sample.length) {
-  // A copy settles a token's shared count when it flushes its own spending, so the first copy
-  // spends one more unit after every copy has flushed, then reads the count it settled.
-  const pause = () => new Promise(resolve => setTimeout(resolve, 2500))
-  await pause()
-  for (const c of sample) {
-    const res = await fetch(bases[0] + READ, { headers: headersOf(c) })
-    count(res.status, 'read')
-    await res.arrayBuffer()
-  }
-  await pause()
+if (sample.length && REQUESTS > 0) {
+  // Query status without charging the token again on the copy answering the request.
+  if (bases.length > 1) await sleep(2500)
   const spent: number[] = []
   for (const c of sample) {
     const res = await fetch(`${bases[0]}/api/v1/pow/status`, { headers: headersOf(c) })
@@ -132,7 +149,7 @@ if (sample.length) {
   }
   if (spent.length)
     log(
-      `units spent per token after the copies flushed: p50=${pct(spent, 50)} min=${Math.min(...spent)} max=${Math.max(...spent)} (each made ${REQUESTS + 1} reads)`
+      `units spent per token after the copies flushed: p50=${pct(spent, 50)} min=${Math.min(...spent)} max=${Math.max(...spent)} (each made ${REQUESTS} reads)`
     )
 }
 log(
@@ -143,4 +160,4 @@ log(
 )
 log(`5xx answers: ${serverErrors}`)
 for (const body of errorBodies) log(`5xx body: ${body.slice(0, 300)}`)
-finish(serverErrors ? 1 : 0)
+finish(serverErrors || failures ? 1 : 0)

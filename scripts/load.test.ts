@@ -211,6 +211,61 @@ describe('load harness scripts exit early', () => {
     Bun.spawn([process.execPath, ...args], { env, cwd, stdout: 'pipe', stderr: 'pipe' })
   const { BASE: _base, PHASES: _phases, ...env } = process.env
 
+  test('trust.ts isolates clients, samples without extra reads and skips a missed start', async () => {
+    const challenges: string[] = []
+    const reads: string[] = []
+    let tokens = 0
+    let statuses = 0
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(req) {
+        const ip = req.headers.get('x-forwarded-for') ?? ''
+        switch (new URL(req.url).pathname) {
+          case '/api/v1/pow/challenge':
+            challenges.push(ip)
+            return Response.json({ challenge: ip, k: 1, target: '18446744073709551615' })
+          case '/api/v1/pow/token':
+            tokens++
+            return Response.json({ token: ip })
+          case '/api/v1/pow/status':
+            statuses++
+            return Response.json({ token: { remaining: 2998 } })
+          case '/read':
+            reads.push(req.headers.get('x-trust-token') ?? '')
+            return new Response(null, { status: 401 })
+          default:
+            return new Response(null, { status: 500 })
+        }
+      },
+    })
+    try {
+      const base = server.url.origin
+      const trust = (start: string) =>
+        run([join(dir, 'trust.ts')], {
+          BASE: base,
+          BASES: base,
+          CLIENTS: '2',
+          FROM: '255',
+          REQUESTS: '2',
+          READ: '/read',
+          REDEEM_AT: start,
+        })
+      const late = trust('1')
+      expect(await late.exited).toBe(1)
+      expect(await new Response(late.stdout).text()).toContain('2/2 ready')
+      expect(tokens).toBe(0)
+      expect(challenges.sort()).toEqual(['10.0.0.255', '10.0.1.0'])
+      expect(await trust('0').exited).toBe(0)
+      expect(tokens).toBe(2)
+      expect(statuses).toBe(2)
+      expect(reads.sort()).toEqual(['10.0.0.255', '10.0.0.255', '10.0.1.0', '10.0.1.0'])
+    } finally {
+      server.stop(true)
+    }
+  })
+
+
   test('upgrade.ts refuses a check file with two statements in a chunk before any server', async () => {
     const root = mkdtempSync(join(tmpdir(), 'rchat-load-test-'))
     try {
