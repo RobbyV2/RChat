@@ -37,6 +37,7 @@ export type SettingsFocus =
   | 'recovery_codes'
   | 'forget_devices'
   | 'create_token'
+  | 'approve_device_sign_in'
   | 'backup_phrase'
 
 export const SECTION_LABELS: Record<SettingsSection, string> = {
@@ -171,6 +172,8 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'linked devices',
         'encryption devices',
         'approve device',
+        'approve a sign-in',
+        'device code',
       ],
     },
   ],
@@ -618,6 +621,7 @@ const FOCUS_SECTION: Record<SettingsFocus, SettingsSection> = {
   recovery_codes: 'security',
   forget_devices: 'security',
   create_token: 'security',
+  approve_device_sign_in: 'security',
   backup_phrase: 'security',
 }
 

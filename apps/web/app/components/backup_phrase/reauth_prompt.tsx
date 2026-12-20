@@ -53,6 +53,8 @@ export function ReAuthPrompt({
     | 'delete_account'
     | 'sign_out_sessions'
     | 'personal_token'
+    | 'approve_device_sign_in'
+    | 'application_consent'
     | 'seal-data'
     | 'seal-setting'
     | 'keys-saved'

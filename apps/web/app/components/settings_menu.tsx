@@ -1630,7 +1630,7 @@ function Menu() {
           ? 'user_devices'
           : focus === 'create_token'
             ? 'user_tokens'
-            : asked === 'sessions'
+            : focus === 'approve_device_sign_in' || asked === 'sessions'
               ? 'user_sessions'
               : null
   const [row, setRow] = useState<string | null>(focusRow)
