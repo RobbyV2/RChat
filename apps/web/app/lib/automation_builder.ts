@@ -178,6 +178,16 @@ export const TRIGGERS: readonly Spec[] = [
     fresh: { joins: 10, seconds: 60 },
   },
   {
+    type: 'staff_action_rate',
+    label: 'A moderator takes many actions',
+    fields: [
+      field('actions', 'Actions, one per line (ban, kick, channel_delete, role_delete)', 'words'),
+      field('count', 'More than', 'number'),
+      field('minutes', 'Within (minutes)', 'number'),
+    ],
+    fresh: { actions: ['ban', 'kick'], count: 5, minutes: 2 },
+  },
+  {
     type: 'audit_entry',
     label: 'Something is logged',
     fields: [field('actions', 'Log actions (one per line)', 'words')],
@@ -419,6 +429,13 @@ export const ACTIONS: readonly Spec[] = [
   {
     type: 'hold',
     label: 'Send to the waiting room',
+    fields: [field('reason', 'Reason', 'text')],
+    fresh: { reason: '' },
+    group: 'moderation',
+  },
+  {
+    type: 'quarantine',
+    label: 'Remove admin permissions and roles, then hold',
     fields: [field('reason', 'Reason', 'text')],
     fresh: { reason: '' },
     group: 'moderation',
@@ -696,7 +713,7 @@ export function panelChoice(
 
 // A member's own pick cannot be used to give a second role with permissions.
 export const ownerTrigger = (trigger: Rec) =>
-  ['role_added', 'role_removed', 'audit_entry'].includes(String(trigger.type))
+  ['role_added', 'role_removed', 'audit_entry', 'staff_action_rate'].includes(String(trigger.type))
 
 export function grantsPermissions(action: Rec, roles: readonly PanelPick[]) {
   return (
@@ -927,6 +944,13 @@ export const sampleEvent = (
   if ((kind === 'role_added' || kind === 'role_removed') && s.role !== null)
     event.role = wireId(s.role)
   if (kind === 'component' && typeof trigger.panel === 'string') event.component = trigger.panel
+  if (kind === 'staff_action_rate' && Array.isArray(trigger.actions)) {
+    const action = String(trigger.actions[0] ?? 'ban')
+    event.action = action
+    event.by = s.member
+    const hits = Math.min(1001, Math.max(0, Number(trigger.count) + 1))
+    event.staff_actions = { [action]: Array.from({ length: hits }, () => at) }
+  }
   if (kind === 'counter_reached') {
     const value = trigger.levels ? 100 : Number(trigger.value)
     event.counter = trigger.counter

@@ -586,6 +586,7 @@ function Editor({
 // moderator takes on them.
 function WaitingSection({ at }: { at: OnboardingAt }) {
   const count = useLive(at.waitingCount)
+  const restores = useLive(at.restores)
   const askConfirm = useStore(s => s.askConfirm)
   const [notice, setNotice] = useState<string | null>(null)
   const [rows, setRows] = useState<WaitingMember[] | null>(null)
@@ -654,13 +655,24 @@ function WaitingSection({ at }: { at: OnboardingAt }) {
                 of={at.side === 'p2p' ? p2pName(w.name) : personCalled(w.name, w.id)}
                 look="min-w-0 flex-1 truncate text-sm font-medium"
               />
-              <Button
-                variant="tonal"
-                busy={busy === w.id}
-                onClick={() => act(w.id, () => at.waiting.letIn(w.id, false))}
-              >
-                Let in
-              </Button>
+              {w.quarantined ? (
+                <Button
+                  variant="tonal"
+                  busy={busy === w.id}
+                  disabled={!restores || !at.waiting.restore}
+                  onClick={() => act(w.id, () => at.waiting.restore!(w.id))}
+                >
+                  Restore
+                </Button>
+              ) : (
+                <Button
+                  variant="tonal"
+                  busy={busy === w.id}
+                  onClick={() => act(w.id, () => at.waiting.letIn(w.id, false))}
+                >
+                  Let in
+                </Button>
+              )}
               {at.side === 'hosted' && w.state === 'pending' && (
                 <Button
                   busy={busy === w.id}
@@ -680,12 +692,14 @@ function WaitingSection({ at }: { at: OnboardingAt }) {
               )}
             </Row>
             <p className="text-xs text-on-surface-variant">
-              {w.state === 'held'
-                ? 'Held by a moderator'
-                : w.missing
-                    .map(kind => missingLine({ kind }))
-                    .filter(Boolean)
-                    .join(' · ') || 'Nothing left'}
+              {w.quarantined
+                ? 'Staff safety removed this member’s admin permissions and roles. Restore returns them and ends the hold.'
+                : w.state === 'held'
+                  ? 'Held by a moderator'
+                  : w.missing
+                      .map(kind => missingLine({ kind }))
+                      .filter(Boolean)
+                      .join(' · ') || 'Nothing left'}
             </p>
             {Object.keys(w.answers).length > 0 && (
               <p className="text-xs text-on-surface-variant">

@@ -491,6 +491,8 @@ export function sentence(entry: AuditEntry): Part[] {
     }
     case 'member.admit_override':
       return [...actor, t(' let in '), ...user, t(' past what was left for them')]
+    case 'member.restore':
+      return [...actor, t(' restored '), ...user, t(' after quarantine')]
     case 'member.hold':
       return [...actor, t(' sent '), ...user, t(' to the waiting room')]
     case 'member.join':

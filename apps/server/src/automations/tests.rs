@@ -2626,6 +2626,7 @@ mod panels;
 mod presses;
 mod reminders;
 mod runs;
+mod safety;
 mod schedules;
 mod tickets;
 mod undo;

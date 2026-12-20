@@ -374,9 +374,15 @@ export function AutomationBuilder({
     }
   }, [])
   const options = (draft.options && typeof draft.options === 'object' ? draft.options : {}) as Rec
-  const locked = options.locked === true || row?.locked === true
-  const editable = manages && (!locked || locks) && !busy
   const trigger = triggerOf(draft)
+  const safety =
+    trigger.type === 'staff_action_rate' ||
+    (row && triggerOf(row.body).type === 'staff_action_rate')
+  const locked = options.locked === true || row?.locked === true || safety
+  const editable = manages && (!locked || locks) && !busy
+  const triggers = TRIGGERS.filter(
+    t => t.type !== 'staff_action_rate' || safety || (at.side === 'hosted' && locks)
+  )
   const conditions = recsOf(draft.conditions)
   const actions = recsOf(draft.actions)
   const needsWebhook = actions.some(a => a.type === 'webhook_out')
@@ -535,7 +541,7 @@ export function AutomationBuilder({
           {!TRIGGERS.some(t => t.type === trigger.type) && (
             <option value={String(trigger.type ?? '')}>{specOf(TRIGGERS, trigger).label}</option>
           )}
-          {TRIGGERS.map(t => (
+          {triggers.map(t => (
             <option key={t.type} value={t.type}>
               {t.label}
             </option>

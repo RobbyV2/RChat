@@ -57,6 +57,7 @@ export interface OnboardingAt {
   manages: Live<boolean>
   // The viewer may let people in and send them to the waiting room.
   moderates: Live<boolean>
+  restores: Live<boolean>
   // The roles a config may name (not @everyone), and the text channels.
   roles: () => Named[]
   textChannels: () => Named[]
@@ -88,6 +89,8 @@ const hosted = (place: HostedServer): OnboardingAt => {
       sendTo(account, ask.call(ops.list_waiting, { path: { name }, query: { cursor } })),
     letInAll: (name: string, before: number) =>
       sendTo(account, ask.call(ops.admit_all, { path: { name }, body: { before } })),
+    restore: (name: string, username: string) =>
+      sendTo(account, ask.call(ops.restore_quarantine, { path: { name, username } })),
     letIn: (name: string, username: string, anyway: boolean) =>
       sendTo(account, ask.call(ops.admit, { path: { name, username }, body: { anyway } })),
     sendToWaitingRoom: (name: string, username: string, reason?: string) =>
@@ -169,6 +172,7 @@ const hosted = (place: HostedServer): OnboardingAt => {
       return hasPerm(perms, Perm.ManageAutomations) && hasPerm(perms, Perm.ManageChannels)
     }),
     moderates: fromStore(store, s => hasPerm(myPerms(s, server), Perm.Kick)),
+    restores: fromStore(store, s => hasPerm(myPerms(s, server), Perm.ManageAdmins)),
     roles: () => (detail()?.roles ?? []).map(r => ({ id: String(r.id), name: r.name })),
     textChannels: () =>
       (detail()?.channels ?? [])
@@ -238,6 +242,7 @@ const peer = (place: P2pRoom): OnboardingAt => {
       const h = app.p2pServer.onboardingHost()
       return !!s.me && !!s.servers[room] && !!h && managesAutomationsIn(h.sumOf(room), s.me)
     }),
+    restores: constant(false),
     moderates: fromStore(app.useP2p, s => {
       const v = s.servers[room]
       return !!v && viewCan(v, ROLES)

@@ -816,3 +816,90 @@ async fn leaderboard_pages_visible_members_and_keeps_private_rank_and_counters()
         assert!(last.next.is_none());
     }
 }
+
+#[tokio::test]
+async fn staff_safety_is_creator_only_even_without_a_lock() {
+    for (state, _db) in each_db("staff_safety_creator").await {
+        let w = world(state).await;
+        exec(
+            &w.state.db,
+            "UPDATE members SET is_admin = 1 WHERE server = 'club' AND username = 'bob'",
+        )
+        .await;
+        let rule = || {
+            serde_json::from_value::<Automation>(json!({
+            "name": "Safety",
+            "trigger": {"type":"staff_action_rate","actions":["member.kick"],"count":3,"minutes":2},
+            "actions":[{"aid":"q","type":"quarantine"}]
+        })).unwrap()
+        };
+        let only =
+            |e: ApiError| assert_eq!(denied(e), (StatusCode::FORBIDDEN, CREATOR_ONLY.to_string()));
+        only(
+            create_as(&w, "bob", "club", rule())
+                .await
+                .err()
+                .expect("create denied"),
+        );
+        let made = create_as(&w, "alice", "club", rule())
+            .await
+            .expect("creator saves");
+        assert_eq!(made.owner.as_deref(), Some("alice"));
+        only(
+            patch_as(&w, "bob", made.id, Some(false), None)
+                .await
+                .err()
+                .expect("switch denied"),
+        );
+        only(
+            patch_as(&w, "bob", made.id, None, Some(kicker()))
+                .await
+                .err()
+                .expect("edit denied"),
+        );
+        only(
+            take_as(&w, "bob", made.id)
+                .await
+                .err()
+                .expect("takeover denied"),
+        );
+        only(
+            delete_as(&w, "bob", made.id)
+                .await
+                .expect_err("deletion denied"),
+        );
+        let normal = create_as(&w, "bob", "club", kicker())
+            .await
+            .expect("ordinary rule");
+        only(
+            patch_as(&w, "bob", normal.id, None, Some(rule()))
+                .await
+                .err()
+                .expect("conversion denied"),
+        );
+    }
+}
+
+#[tokio::test]
+async fn permissions_for_an_unlocked_rule_expire_on_a_concurrent_replacement() {
+    for (state, _db) in each_db("automations_stale").await {
+        let w = world(state).await;
+        let made = create_as(&w, "alice", "club", kicker()).await.unwrap();
+        let db = &w.state.db;
+        let user = mem_user("bob", false);
+        let access = server(&w.state, &user, "club").await.unwrap();
+        let switches = access.switches(&Settings::cached(db).await);
+        let on = switches.on::<Switch>().unwrap();
+        let manage = access.grant::<grants::ManageAutomations>(db).await.unwrap();
+        let before = one_of(db, &on, "club", made.id).await.unwrap();
+        let held = covers(db, &access, &user, &before.row.body).await.unwrap();
+        patch_as(&w, "alice", made.id, None, Some(locked(kicker())))
+            .await
+            .unwrap();
+        let result = own(&w.state, &on, &manage, None, &held, before).await;
+        assert_eq!(result.err().unwrap().0, StatusCode::CONFLICT);
+        let current = get_as(&w, "alice", made.id).await.unwrap();
+        assert_eq!(current.owner.as_deref(), Some("alice"));
+        assert!(current.body.options.locked);
+    }
+}

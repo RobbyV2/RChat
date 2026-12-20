@@ -462,6 +462,7 @@ impl Modify for Bearer {
         super::onboarding::members::check_onboarding,
         super::onboarding::waiting::list_waiting,
         super::onboarding::waiting::admit,
+        super::onboarding::waiting::restore_quarantine,
         super::onboarding::waiting::admit_all,
         super::onboarding::waiting::hold,
         super::automations::list_automations,

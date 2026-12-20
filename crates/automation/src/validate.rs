@@ -345,7 +345,8 @@ pub fn needs_of(kind: &ActionKind) -> Needs {
         ActionKind::Kick | ActionKind::PauseJoins { .. } | ActionKind::RequireApproval { .. } => {
             KICK
         }
-        ActionKind::Hold { .. } | ActionKind::Quarantine { .. } => KICK | ASSIGN_ROLES,
+        ActionKind::Hold { .. } => KICK | ASSIGN_ROLES,
+        ActionKind::Quarantine { .. } => KICK | grants::MANAGE_ADMINS,
         ActionKind::StripRoles
         | ActionKind::AddRole { .. }
         | ActionKind::RemoveRole { .. }
@@ -647,6 +648,12 @@ fn trigger(check: &mut Check, t: &Trigger, caps: &Caps) {
             minutes,
         } => {
             check.count("trigger.actions", actions.len(), 1, 20);
+            if actions
+                .iter()
+                .any(|action| crate::safety::action(action).is_none())
+            {
+                check.add("trigger.actions", Reason::BadId);
+            }
             check.range("trigger.count", u64::from(*count), 1, 1000);
             check.range("trigger.minutes", u64::from(*minutes), 1, 1440);
         }
@@ -1485,6 +1492,9 @@ impl Caps {
 /// patterns in one doc than one condition may hold, timeouts under rules that have none, and a
 /// doc over the size of one event.
 fn p2p(check: &mut Check, a: &Automation, rules: i64) {
+    if matches!(a.trigger, Trigger::StaffActionRate { .. }) {
+        check.add("trigger", Reason::NotAllowed);
+    }
     for (i, c) in flatten(&a.conditions).into_iter().enumerate() {
         if let Condition::Keywords {
             profanity_preset: true,
@@ -1508,8 +1518,10 @@ fn p2p(check: &mut Check, a: &Automation, rules: i64) {
         check.add("conditions", Reason::TooMany);
     }
     for (i, x) in a.actions.iter().enumerate() {
-        if matches!(x.kind, ActionKind::WebhookOut { .. })
-            || (matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS)
+        if matches!(
+            x.kind,
+            ActionKind::WebhookOut { .. } | ActionKind::Quarantine { .. }
+        ) || (matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS)
         {
             check.add(&format!("actions.{i}"), Reason::NotAllowed);
         }
@@ -1522,7 +1534,8 @@ fn p2p(check: &mut Check, a: &Automation, rules: i64) {
 fn unrun_trigger(t: &Trigger) -> bool {
     match t {
         Trigger::CounterReached { .. } => false,
-        Trigger::StaffActionRate { .. } | Trigger::FeedItem { .. } => true,
+        Trigger::StaffActionRate { .. } => false,
+        Trigger::FeedItem { .. } => true,
         Trigger::MessageSent { .. }
         | Trigger::MessageEdited { .. }
         | Trigger::MessageDeleted { .. }
@@ -1550,7 +1563,8 @@ fn unrun_action(kind: &ActionKind) -> bool {
         ActionKind::CounterAdd { .. }
         | ActionKind::CounterSet { .. }
         | ActionKind::WebhookOut { .. } => false,
-        ActionKind::PostGiveaway | ActionKind::Quarantine { .. } | ActionKind::CreateRoom => true,
+        ActionKind::Quarantine { .. } => false,
+        ActionKind::PostGiveaway | ActionKind::CreateRoom => true,
         ActionKind::Block { .. }
         | ActionKind::DeleteMessage
         | ActionKind::Timeout { .. }
@@ -1594,8 +1608,8 @@ fn unrun_kit(kit: &Kit) -> bool {
     }
 }
 
-/// What neither a hosted nor a P2P server runs: giveaways, staff safety, voice rooms, feeds and
-/// outgoing webhooks. Each is refused where the automation names it.
+/// What neither a hosted nor a P2P server runs: giveaways, voice rooms and feeds.
+/// Each is refused where the automation names it.
 fn not_run(check: &mut Check, a: &Automation) {
     if unrun_trigger(&a.trigger) {
         check.add("trigger", Reason::NotAllowed);
@@ -1667,6 +1681,13 @@ pub fn validate_p2p(a: &Automation, rules: i64) -> Result<Compiled, Vec<Problem>
 fn validate_at(a: &Automation, caps: &Caps, site: Site) -> Result<Compiled, Vec<Problem>> {
     let mut check = Check::default();
     not_run(&mut check, a);
+    if !a.safety() {
+        for (i, x) in a.actions.iter().enumerate() {
+            if matches!(x.kind, ActionKind::Quarantine { .. }) {
+                check.add(&format!("actions.{i}"), Reason::NotAllowed);
+            }
+        }
+    }
     compile(check, a, caps, site)
 }
 
@@ -2415,7 +2436,7 @@ mod tests {
                 ActionKind::Quarantine {
                     reason: String::new(),
                 },
-                KICK | ASSIGN_ROLES,
+                KICK | grants::MANAGE_ADMINS,
             ),
             (ActionKind::StripRoles, ASSIGN_ROLES),
             (
@@ -6519,6 +6540,19 @@ mod tests {
     }
 
     #[test]
+    fn only_hosted_safety_rules_can_quarantine() {
+        let mut body = serde_json::json!({
+            "name":"Safety", "trigger":{"type":"staff_action_rate", "actions":["member.ban"],"count":3,"minutes":5},
+            "actions":[{"aid":"q","type":"quarantine"}],
+        });
+        let (hosted, p2p) = refused(body.clone());
+        assert!(hosted.is_empty());
+        assert_eq!(p2p, ["trigger", "actions.0"]);
+        body["trigger"] = serde_json::json!({"type":"message_sent"});
+        assert_eq!(refused(body).0, ["actions.0"]);
+    }
+
+    #[test]
     fn an_automation_sends_webhooks_only_on_hosted_servers() {
         let (hosted, p2p) = refused(serde_json::json!({
             "name":"Forward", "trigger":{"type":"message_sent"},
@@ -6538,13 +6572,6 @@ mod tests {
                 vec![notify.clone()],
                 None,
                 vec![],
-            ),
-            (
-                serde_json::json!({"type": "staff_action_rate", "actions": ["member.ban"], "count": 3, "minutes": 5}),
-                vec![],
-                vec![serde_json::json!({"aid": "q", "type": "quarantine"})],
-                None,
-                vec!["trigger", "actions.0"],
             ),
             (
                 serde_json::json!({"type": "feed_item", "url": "https://example.com/feed"}),

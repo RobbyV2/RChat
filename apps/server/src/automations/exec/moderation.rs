@@ -245,9 +245,8 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         ActionKind::Hold { reason } => hold(run, i, reason).await,
         ActionKind::StripRoles => strip_roles(run, i).await,
         ActionKind::DeleteMessage => delete_message(run, i).await,
-        ActionKind::Block { .. } | ActionKind::Quarantine { .. } => {
-            Ok(Acted::Skipped(Skip::NotBuilt))
-        }
+        ActionKind::Quarantine { reason } => Box::pin(quarantine(run, i, reason)).await,
+        ActionKind::Block { .. } => Ok(Acted::Skipped(Skip::NotBuilt)),
         ActionKind::AddRole { .. }
         | ActionKind::RemoveRole { .. }
         | ActionKind::ToggleRole { .. }
@@ -328,7 +327,7 @@ async fn refused_join(run: &Run<'_>, i: usize, target: &str) -> Result<Acted, Ap
     if !first_this_minute(&mut tx, run, i, target).await? {
         return Ok(Acted::Skipped(Skip::Merged));
     }
-    servers::record_kick(&mut tx, &kick).await?;
+    servers::record_kick(&mut tx, &kick, None).await?;
     tx.commit().await?;
     Ok(Acted::Done)
 }
@@ -467,6 +466,118 @@ async fn hold(run: &Run<'_>, i: usize, reason: &str) -> Result<Acted, ApiError> 
         waiting::hold_in(&run.state.db, &mut tx, &kick, Holder::Automation, reason, t).await?;
     tx.commit().await?;
     waiting::held(run.state, &kick, &gate).await;
+    Ok(Acted::Done)
+}
+
+/// A safety rule can stop a full admin, so its authority is checked against the
+/// current creator and owner, independently of the ordinary moderation rank check.
+async fn quarantine(run: &Run<'_>, i: usize, reason: &str) -> Result<Acted, ApiError> {
+    use crate::api::audit::{self, Action, Entry, Target};
+    use rchat_automation::safety;
+
+    let Some(target) = member_of(run).filter(|n| member_name(n)) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let db = &run.state.db;
+    let mut tx = crate::db::begin_write(db).await?;
+    crate::db::lock_server(&mut tx, run.server).await?;
+    let server = safety::Server {
+        creator: sqlx::query_scalar("SELECT creator FROM servers WHERE name = $1")
+            .bind(run.server)
+            .fetch_one(&mut *tx)
+            .await?,
+    };
+    let owner = seat(&mut tx, run.server, &run.owner.name).await?;
+    let bits = owner.standing.bits;
+    let needs = run.compiled.action_needs[i].bits();
+    if !run.automation.safety()
+        || !matches!(owner.gate, Some(Gate::In))
+        || bits & needs != needs
+        || !safety::creator_power(
+            &server,
+            &run.owner.name,
+            bits & Perm::DeleteServer as Mask != 0,
+        )
+        || !safety::may_quarantine(&server, &run.owner.name, &target)
+    {
+        return Ok(Acted::CantAct(target));
+    }
+    let Some((admin, perms)) =
+        sqlx::query_as::<_, (i64, i64)>(crate::api::access::stored::MEMBER_ROLE)
+            .bind(run.server)
+            .bind(&target)
+            .fetch_optional(&mut *tx)
+            .await?
+    else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    if waiting::snapshot(&mut tx, run.server, &target)
+        .await?
+        .is_some()
+    {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    if !first_this_minute(&mut tx, run, i, &target).await? {
+        return Ok(Acted::Skipped(Skip::Merged));
+    }
+    let snapshot = safety::Snapshot {
+        is_admin: admin != 0,
+        perms: perms as Mask,
+        roles: sqlx::query_scalar(
+            "SELECT role_id FROM user_roles WHERE server = $1 AND username = $2 ORDER BY role_id",
+        )
+        .bind(run.server)
+        .bind(&target)
+        .fetch_all(&mut *tx)
+        .await?,
+    };
+    let allowed: Allowed<'_, grants::Kick> = Allowed::decided(run, target.clone());
+    let kick = Acting::automated(&allowed);
+    sqlx::query("UPDATE members SET is_admin = 0, perms = 0 WHERE server = $1 AND username = $2")
+        .bind(run.server)
+        .bind(&target)
+        .execute(&mut *tx)
+        .await?;
+    if snapshot.is_admin {
+        audit::record(
+            &mut tx,
+            Entry::new(run.server, kick.actor(), Action::AdminRevoke).target(Target::user(&target)),
+        )
+        .await?;
+    }
+    let by = kick.actor().by();
+    for id in &snapshot.roles {
+        servers::unassign_in(
+            &mut tx,
+            run.server,
+            kick.actor(),
+            *id,
+            &target,
+            by.as_deref(),
+        )
+        .await?;
+    }
+    let reason: String = reason.trim().chars().take(HOLD_REASON_MAX).collect();
+    let gate = waiting::hold_in(
+        db,
+        &mut tx,
+        &kick,
+        Holder::Automation,
+        (!reason.is_empty()).then_some(reason),
+        run.state.clock.unix(),
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE member_onboarding SET hold_snapshot = $3 WHERE server = $1 AND username = $2",
+    )
+    .bind(run.server)
+    .bind(&target)
+    .bind(serde_json::to_string(&snapshot).map_err(ApiError::internal)?)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    waiting::held(run.state, &kick, &gate).await;
+    waiting::announce_standing(run.state, run.server, &target, false, 0).await;
     Ok(Acted::Done)
 }
 

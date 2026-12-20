@@ -248,6 +248,19 @@ async fn moderation(
                 false,
             ))
         }
+        ModerationAction::Restore => {
+            let _ = Box::pin(crate::api::onboarding::waiting::restore_quarantine(
+                State(state.clone()),
+                Authed(user.clone()),
+                Path((server.to_string(), target)),
+            ))
+            .await?;
+            Ok(FeedbackBody::of(
+                FeedbackKind::Moderation,
+                "Member restored.",
+                false,
+            ))
+        }
         ModerationAction::LetIn => {
             let _ = crate::api::onboarding::waiting::admit(
                 State(state.clone()),

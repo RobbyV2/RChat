@@ -132,6 +132,9 @@ pub struct Event {
     /// How the member joined: `invite`, `link`, `password`, `open`, `staff`, `sso`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
+    /// Eligible audit entries in the actor's rolling window, grouped by audit action.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub staff_actions: BTreeMap<String, Vec<i64>>,
     /// The audit entry's action.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
@@ -315,7 +318,31 @@ pub fn triggered(t: &Trigger, ev: &Event) -> bool {
                         }
                     })
         }
-        Trigger::StaffActionRate { .. } | Trigger::FeedItem { .. } => false,
+        Trigger::StaffActionRate {
+            actions,
+            count,
+            minutes,
+        } => {
+            let includes = |name: &str| {
+                crate::safety::action(name).is_some_and(|kind| {
+                    actions
+                        .iter()
+                        .any(|a| crate::safety::action(a) == Some(kind))
+                })
+            };
+            let since = ev.at.saturating_sub(i64::from(*minutes) * 60);
+            kind == "staff_action_rate"
+                && ev.action.as_deref().is_some_and(includes)
+                && ev
+                    .staff_actions
+                    .iter()
+                    .filter(|(name, _)| includes(name))
+                    .flat_map(|(_, times)| times)
+                    .filter(|&&at| (since..=ev.at).contains(&at))
+                    .count()
+                    > *count as usize
+        }
+        Trigger::FeedItem { .. } => false,
     }
 }
 

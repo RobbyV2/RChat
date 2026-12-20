@@ -160,6 +160,7 @@ crate::stored::text_enum! {
         MemberAdmitAll = "member.admit_all",
         MemberAdmitOverride = "member.admit_override",
         MemberHold = "member.hold",
+        MemberRestore = "member.restore",
         MessageDelete = "message.delete",
         MessageBulkDelete = "message.bulk_delete",
         AttachmentRemove = "message.attachment_remove",
@@ -546,6 +547,8 @@ pub struct Entry {
     pub details: Details,
     /// The automation the entry is about.
     pub automation: Option<i64>,
+    /// Used only while deciding whether a removal counts for Staff safety.
+    pub(crate) target_joined_at: Option<i64>,
 }
 
 impl Entry {
@@ -557,7 +560,13 @@ impl Entry {
             target: None,
             details: Details::new(),
             automation: None,
+            target_joined_at: None,
         }
+    }
+
+    pub(crate) fn removed(mut self, joined_at: Option<i64>) -> Entry {
+        self.target_joined_at = joined_at;
+        self
     }
 
     pub fn target(mut self, target: Target) -> Entry {
@@ -617,6 +626,7 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         target,
         details: Details { mut map, channels },
         automation,
+        target_joined_at,
     } = entry;
     if action.takes_reason()
         && !map.contains_key("reason")
@@ -642,8 +652,30 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
             (Some(automation_key(id)), 0, Some(id))
         }
     };
+    let at = now();
+    let eligible = match (
+        actor.as_deref(),
+        automation,
+        rchat_automation::safety::action(action.as_str()),
+    ) {
+        (Some(_), None, Some(kind)) => {
+            let raid_until = match action {
+                Action::MemberKick | Action::MemberBan => {
+                    sqlx::query_scalar::<_, Option<i64>>(
+                        "SELECT raid_until FROM servers WHERE name = $1",
+                    )
+                    .bind(&server)
+                    .fetch_one(&mut *conn)
+                    .await?
+                }
+                _ => None,
+            };
+            rchat_automation::safety::eligible(kind, at, target_joined_at, raid_until)
+        }
+        _ => false,
+    };
     let server_name = server.clone();
-    let entry: i64 = sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at, automation_id) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id")
+    let entry: i64 = sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at, automation_id, staff_action) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id")
         .bind(server)
         .bind(actor)
         .bind(staff)
@@ -653,8 +685,9 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         .bind(name)
         .bind(0i64)
         .bind(Details::encode(map))
-        .bind(now())
+        .bind(at)
         .bind(automation)
+        .bind(i64::from(eligible))
         .fetch_one(&mut *conn)
         .await?
         .try_get(0)?;
@@ -666,6 +699,17 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         by.as_deref(),
     )
     .await?;
+    if eligible && let Some(actor) = by.as_deref() {
+        crate::automations::produce::staff_action(
+            &mut *conn,
+            &server_name,
+            entry,
+            action.as_str(),
+            actor,
+            at,
+        )
+        .await?;
+    }
     for (channel, private) in channels {
         sqlx::query("INSERT INTO audit_channels(entry_id, channel_id, private) VALUES($1, $2, $3)")
             .bind(entry)

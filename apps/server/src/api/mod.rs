@@ -2374,6 +2374,10 @@ fn api_routes(
             post(onboarding::waiting::admit),
         )
         .route(
+            "/servers/{name}/waiting/{username}/restore",
+            post(onboarding::waiting::restore_quarantine),
+        )
+        .route(
             "/servers/{name}/waiting/{username}/hold",
             post(onboarding::waiting::hold),
         )

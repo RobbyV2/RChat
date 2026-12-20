@@ -672,6 +672,46 @@ pub async fn audited(
     later(conn, server, &ev).await
 }
 
+/// Queue a compact reference only for an eligible action when a safety rule is listening.
+pub async fn staff_action(
+    conn: &mut AnyConnection,
+    server: &str,
+    entry: i64,
+    action: &str,
+    actor: &str,
+    at: i64,
+) -> sqlx::Result<()> {
+    let ev = Event::new("staff_action_rate", entry.to_string())
+        .about(actor)
+        .with(|ev| {
+            ev.action = Some(action.into());
+            ev.by = Some(actor.into());
+            ev.at = at;
+        });
+    later(conn, server, &ev).await?;
+    Ok(())
+}
+
+/// Only the last 1,001 of each action matter, given the maximum threshold of 1,000.
+/// Use the entry id as a cutoff so a delayed worker never includes a later action.
+async fn staff_window(conn: &mut AnyConnection, server: &str, ev: &mut Event) -> sqlx::Result<()> {
+    let (Ok(id), Some(actor)) = (ev.key.parse::<i64>(), ev.ev.by.as_deref()) else {
+        return Ok(());
+    };
+    for action in ["member.ban", "member.kick", "channel.delete", "role.delete"] {
+        let times: Vec<i64> = sqlx::query_scalar(
+            "SELECT created_at FROM audit_log WHERE server = $1 AND actor = $2 AND action = $3
+             AND staff_action = 1 AND staff = 0 AND automation_id IS NULL
+             AND created_at BETWEEN $4 AND $5 AND id <= $6 ORDER BY created_at DESC, id DESC LIMIT 1001",
+        ).bind(server).bind(actor).bind(action).bind(ev.ev.at.saturating_sub(86400))
+            .bind(ev.ev.at).bind(id).fetch_all(&mut *conn).await?;
+        if !times.is_empty() {
+            ev.ev.staff_actions.insert(action.into(), times);
+        }
+    }
+    Ok(())
+}
+
 /// The servers a profile change is queued for in its own transaction; the rest go through a
 /// `fanout` job, this many at a time.
 pub const PROFILE_BATCH: usize = 50;
@@ -770,7 +810,7 @@ pub async fn fan_out(state: &AppState, job: &queue::Job) -> sqlx::Result<super::
                         .and_then(|k| k.strip_prefix(':'))
                         .unwrap_or(&key)
                         .to_string();
-                    let ev = Event {
+                    let mut ev = Event {
                         kind,
                         key: own,
                         ev,
@@ -778,6 +818,9 @@ pub async fn fan_out(state: &AppState, job: &queue::Job) -> sqlx::Result<super::
                         text: None,
                         observed: false,
                     };
+                    if kind == "staff_action_rate" {
+                        staff_window(&mut tx, server, &mut ev).await?;
+                    }
                     let chain = Chain {
                         cause: job.cause.clone(),
                         answers: answers(p),
