@@ -2,6 +2,8 @@
 // signed `onb` and `auto` docs for a P2P one. Screens read and save them through
 // `OnboardingSource` and `AutomationSource` and never ask which.
 import { refusalOf } from './api_errors'
+import { isRecord } from './bytes'
+import { outHookOf } from './p2p/out_hooks'
 import {
   decode,
   type AutomationRun,
@@ -546,6 +548,14 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
     const s = managed()
     const checked = checkSave(body, automationPlaceOf(s, host.me, host.local.display))
     if ('problems' in checked) return checked
+    if (Array.isArray(checked.ok.actions)) {
+      for (const [i, action] of checked.ok.actions.entries()) {
+        if (!isRecord(action) || action.type !== 'webhook_out') continue
+        const hook = typeof action.hook === 'string' && outHookOf(s.hooksOut[action.hook])
+        if (!hook || !hook.events.includes('automation.action'))
+          return { problems: [{ path: `actions.${i}.hook`, reason: 'missing' }] }
+      }
+    }
     const others = (await held()).filter(h => h.doc.id !== id).map(h => h.doc.body)
     if (!withinCounterLimit([...others, checked.ok]))
       return { problems: [{ path: 'actions', reason: 'too_many' }] }

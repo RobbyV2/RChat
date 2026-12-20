@@ -1518,10 +1518,8 @@ fn p2p(check: &mut Check, a: &Automation, rules: i64) {
         check.add("conditions", Reason::TooMany);
     }
     for (i, x) in a.actions.iter().enumerate() {
-        if matches!(
-            x.kind,
-            ActionKind::WebhookOut { .. } | ActionKind::Quarantine { .. }
-        ) || (matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS)
+        if matches!(x.kind, ActionKind::Quarantine { .. })
+            || (matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS)
         {
             check.add(&format!("actions.{i}"), Reason::NotAllowed);
         }
@@ -6553,13 +6551,13 @@ mod tests {
     }
 
     #[test]
-    fn an_automation_sends_webhooks_only_on_hosted_servers() {
+    fn an_automation_can_send_to_a_webhook_on_either_side() {
         let (hosted, p2p) = refused(serde_json::json!({
             "name":"Forward", "trigger":{"type":"message_sent"},
             "actions":[{"aid":"w","type":"webhook_out","hook":1}],
         }));
         assert!(hosted.is_empty());
-        assert_eq!(p2p, ["actions.0"]);
+        assert!(p2p.is_empty());
     }
 
     #[test]

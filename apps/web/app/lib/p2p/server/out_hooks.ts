@@ -1,6 +1,13 @@
+import { isRecord } from '../../bytes'
+import { digest } from '../hashing'
+import { canView, hookManagerBits } from '../acl/rules'
+import { can, chanFactsOf, membershipOf, timedOut } from '../state'
+import type { Held, AutoDoc } from '../automation_docs'
+import type { Carried } from './runner'
+import type { Keyed } from './triggers'
 import { sameEmoji } from '../../reaction_key'
 import * as views from './views'
-import { b64u, randomBytes } from '../canonical'
+import { b64u, canonicalBytes, randomBytes } from '../canonical'
 import { shownReaction, type MsgContent } from '../content'
 import { serverWire, type EventRecord } from '../db'
 import { hookName } from '../hooks'
@@ -221,4 +228,57 @@ export function noteStored(cx: ServerCtx, room: string, recs: readonly EventReco
     },
     () => {}
   )
+}
+
+// A keeper handles a targeted action on its own device, even if another runner has already
+// carried out the other actions. Multiple devices derive the same id for the instance queue.
+export const webhookActions = (body: Record<string, unknown>) =>
+  (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
+    isRecord(a) &&
+    a.type === 'webhook_out' &&
+    typeof a.hook === 'string' &&
+    typeof a.aid === 'string'
+      ? [{ hook: a.hook, aid: a.aid }]
+      : []
+  )
+
+export async function sendAutomation(
+  cx: ServerCtx,
+  room: string,
+  doc: Held<AutoDoc>,
+  e: Keyed,
+  action: { hook: string; aid: string }
+): Promise<Carried> {
+  const id = b64u(
+    await digest(canonicalBytes(['automation.action', room, doc.doc.id, e.key, action.aid]))
+  )
+  const s = cx.sumOf(room)
+  const hook = outHookOf(s.hooksOut[action.hook])
+  if (!hook || !hook.events.includes('automation.action') || hook.keeper !== cx.me) return 'skipped'
+  const { channel, message, author, at, kind } = e.event
+  // Never reflect an incoming webhook or an automation post into the outgoing queue.
+  if (author?.kind === 'webhook' || author?.kind === 'automation') return 'skipped'
+  if (!cx.deps.roomEvents || s.upgraded || cx.readOnly(room)) return 'refused'
+  for (const ik of [cx.me, doc.author]) {
+    if (
+      membershipOf(s, ik) !== 'join' ||
+      !can(s, ik, hookManagerBits(s.rules)) ||
+      timedOut(s, ik, cx.clock.now()) ||
+      (channel && !canView(chanFactsOf(s), ik, channel))
+    )
+      return 'refused'
+  }
+  cx.deps.roomEvents(room, [
+    {
+      id,
+      type: 'automation.action',
+      destination: hook.id,
+      automation_id: doc.doc.id,
+      trigger: kind,
+      at,
+      ...(channel ? { channel_id: channel } : {}),
+      ...(message ? { message_id: message } : {}),
+    },
+  ])
+  return 'done'
 }

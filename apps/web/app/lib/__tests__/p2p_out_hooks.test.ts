@@ -15,6 +15,8 @@ import {
 import { HOOKS_CANT_TEXT } from '../p2p/server/hooks'
 import { CARRY_REGISTERS } from '../p2p/server/transfer'
 import { RESIGN_ACL } from '../p2p/server/types'
+import { loadAutomation } from './helpers/automation'
+import { p2pAutomations } from '../automation_source'
 import { loadPerms, wasmBuild } from './helpers/perms'
 import { Hub, ManualClock } from './p2p_net'
 import {
@@ -160,6 +162,39 @@ const world = async () => {
 }
 
 describe('outgoing webhooks between devices', () => {
+  test('automation events go to the selected keeper, and only to the selected webhook', async () => {
+    await loadAutomation()
+    const { clock, a, b, room, ch, told, hears } = await world()
+    const events = ['automation.action']
+    const hook = await a.servers.outHooks.createOutHook(room, { name: 'Automation', events })
+    const other = await a.servers.outHooks.createOutHook(room, { name: 'Other', events })
+    const made = await p2pAutomations(a.servers, room).create({
+      name: 'Share trigger',
+      trigger: { type: 'message_sent' },
+      actions: [{ aid: 'w', type: 'webhook_out', hook }],
+    })
+    if (!('ok' in made)) throw new Error(JSON.stringify(made))
+    const id = await b.servers.messages.send(room, { ch, body: 'A private message' })
+    await hears('a', 'automation.action', 'the keeper sees the trigger')
+    const queue = told('a')
+    expect(queue).toHaveLength(1)
+    expect(queue[0]).toMatchObject({
+      type: 'automation.action',
+      trigger: 'message_sent',
+      automation_id: made.ok.id,
+      destination: hook,
+      message_id: id,
+      channel_id: ch,
+    })
+    expect(queue[0].message).toBeUndefined()
+    expect(batches(queue, events, other)).toEqual([])
+    expect(batches(queue, events, hook)).toEqual([queue])
+    expect(told('b')).toEqual([])
+    await a.servers.messages.send(room, { ch, body: 'From the keeper' })
+    await pump(clock, () => told('a').length === 2, 'also the keeper’s own message')
+    expect(told('a')[1].id).not.toBe(queue[0].id)
+  }, 180_000)
+
   test('only who manages webhooks writes the record; the keeper hears what it sends', async () => {
     const { clock, a, b, c, room, ch, rows, hooksOf, told, hears } = await world()
     const events = ['message.created', 'message.updated', 'message.deleted', 'reaction.added']

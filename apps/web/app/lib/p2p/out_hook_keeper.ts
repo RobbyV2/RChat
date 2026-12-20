@@ -56,8 +56,12 @@ export const unlisted = (
   )
 
 // The events of `queue` the webhook sends, a call's worth at a time.
-export const batches = (queue: readonly OutEvent[], events: readonly string[]) => {
-  const mine = queue.filter(e => events.includes(e.type))
+export const batches = (queue: readonly OutEvent[], events: readonly string[], hook?: string) => {
+  const mine = queue.filter(
+    e =>
+      events.includes(e.type) &&
+      (e.type !== 'automation.action' || (!!hook && e.destination === hook))
+  )
   const out: OutEvent[][] = []
   for (let i = 0; i < mine.length; i += BATCH) out.push(mine.slice(i, i + BATCH))
   return out
@@ -120,12 +124,15 @@ export const startP2pOutHooks = (account: AccountSession, app: P2pApp) => {
     let sent = true
     for (const hook of hooks) {
       const events = view?.outHooks.find(h => h.id === hook.hook)?.events ?? []
-      for (const batch of batches(queue, events)) {
+      for (const batch of batches(queue, events, hook.hook)) {
         if (!on()) return false
         try {
           await sendTo(
             account,
-            ask.call(ops.push_out_events, { path: { id: hook.id }, body: { events: batch } })
+            ask.call(ops.push_out_events, {
+              path: { id: hook.id },
+              body: { events: batch.map(({ destination: _, ...event }) => event) },
+            })
           )
         } catch {
           sent = false

@@ -18,7 +18,7 @@ pub const HOOK_NAME_MAX: usize = 80;
 /// A post id, as the keeper's instance numbers its posts.
 pub const HOOK_POST_MAX: usize = 24;
 pub const OUT_HOOKS_PER_ROOM: usize = 10;
-pub const OUT_EVENTS: [&str; 8] = [
+pub const OUT_EVENTS: [&str; 9] = [
     "message.created",
     "message.updated",
     "message.deleted",
@@ -27,6 +27,7 @@ pub const OUT_EVENTS: [&str; 8] = [
     "reaction.added",
     "reaction.removed",
     "poll.ended",
+    "automation.action",
 ];
 pub const FRAMES_PER_ROOM: usize = 50;
 pub const FRAME_ORIGINS_MAX: usize = 20;
