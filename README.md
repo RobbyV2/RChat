@@ -74,7 +74,7 @@ Use `just py` to build the [Python client](docs/src/content/docs/api/client-libr
 
 ## Deployment
 
-- PaaS (`app.json`): [app.json](app.json) describes the container, health checks and settings for `app.json`-compatible platforms. The same image works on other platforms that run Docker containers.
+- Deployment platforms: run the published Docker image or server binary on any platform that supports your database, storage and WebSocket proxy. [app.json](app.json) is an optional example for platforms that consume that format. No platform-specific manifest is required.
 - From source: `just src prod` builds and serves RChat on http://localhost:3000 (`SERVER_PORT`). For an opt-in PGO-optimized server binary, run `just src build-api-pgo` (`scripts/pgo-server.sh`).
 - Docker: `docker run -p 3000:3000 -v rchat-data:/data ghcr.io/robbyv2/rchat:latest` serves RChat on http://localhost:3000 (`weekly` for the newest weekly build).
 - Multi-replica with nginx, Postgres and Valkey: `docker compose -f deploy/compose.scale.yml up -d` serves RChat on http://localhost:8080; see the top of `deploy/compose.scale.yml` for required variables.
