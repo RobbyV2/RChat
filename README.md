@@ -31,6 +31,7 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 - Disappearing messages per channel and per role (shortest timer wins)
 - File uploads and text-only channels
 - Restricted channels, slow mode, server passwords and invite links
+- Two-factor sign-in with an authenticator app, recovery codes and optional backup phrases
 - Moderation, a profanity filter and a site admin panel
 - Onboarding with server rules, questions and a waiting list
 - Server and client-side automations for filters, welcomes, role panels, tickets, starboards, sticky messages, logs and server commands

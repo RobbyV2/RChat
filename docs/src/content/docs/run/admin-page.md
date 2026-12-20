@@ -13,6 +13,8 @@ The first account on an instance is the site admin, who opens Site administratio
 | Features    | The site switches, grouped as Accounts, Servers, Privacy, Messages and files, Calls, P2P, Safety, Widgets, Encryption and This site's app. Turn off all P2P turns off P2P, P2P attachments and P2P backups in one change.     |
 | Branding    | Instance name, app name, short name, about text, links, the sign-in note, the instances the app suggests, images, and announcements.                                                                                          |
 | Users       | Accounts: Create Account, New Temporary Password, Sign Out Everywhere, Remove Backup Phrase, Add to Server, Ban Site-wide and Delete User.                                                                                    |
+| Security    | Required account protections, setup deadlines and counts of accounts in each state.                                                                                                                                           |
+| Encryption  | Storage encryption, key status and key rotation.                                                                                                                                                                              |
 | Servers     | Every server's channels, roles, members and bans. Also the default servers new accounts join, creating a server for an account, and the built-in server.                                                                      |
 | Audit log   | What the site admin and the server config changed, newest first.                                                                                                                                                              |
 | Reports     | Reports sent to the instance, newest first. Open a report to inspect the reported content as sent and update the report's status. An encrypted DM message shows Verified when the text matches what the author's device sent. |
@@ -22,6 +24,16 @@ The first account on an instance is the site admin, who opens Site administratio
 Each row of Features names the corresponding setting, for example `FEATURE_DOCS` for Documentation under This site's app. The [settings reference](/docs/reference/settings/) marks every setting the page can change with "Also on the admin page". A value set in `.env.local` applies at the next start, and an unchanged one leaves the page's choice. Settings listed in `SETTINGS_PINNED` follow the file at every start and are read-only on the page.
 
 Changes reach open apps at once through the `settings_changed` event.
+
+## Account requirements
+
+In **Security**, choose whether authenticator codes or backup phrases are required for site admins or everyone. Both requirements start off. Set up the required protections on a site admin account first. The site refuses changes that leave no admin able to sign in and meet the requirements.
+
+The setup period defaults to 72 hours. Set it to 0 for immediate enforcement. Select **Setting up** or **Limited** to list accounts. Counts can be up to a minute old. In **Users**, open an account and choose **Give more time** to extend a deadline up to 30 days from today.
+
+**Reset two-factor** signs the person out everywhere and removes their authenticator, recovery codes and remembered devices. Their backup phrase stays in place. If no site admin can sign in, use the [account recovery commands](/docs/run/accounts-cli/#account-recovery).
+
+For one hosted server, **Server settings → Safety → Require two-factor for moderators** limits moderator permissions until the person sets up an authenticator. Roles can also require two-factor individually.
 
 ## Fun effects
 
