@@ -377,7 +377,10 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
                 req.extensions_mut().insert(TrustInfo::Exempt);
                 return next.run(req).await;
             }
-            super::policy::Said::Deny => return crate::api::access::not_found().into_response(),
+            super::policy::Said::Deny { cut } => {
+                crate::log::security::denied(cut);
+                return crate::api::access::not_found().into_response();
+            }
             super::policy::Said::Challenge(_) => challenged = true,
             super::policy::Said::Weigh(_) => {}
         }

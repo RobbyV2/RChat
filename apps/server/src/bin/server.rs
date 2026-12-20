@@ -58,10 +58,12 @@ async fn command_line() -> anyhow::Result<()> {
 
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
+        .event_format(rchat_server::log::security::Format)
         .with_env_filter(
             process_env(rchat_settings::items::RUST_LOG.env())
                 .and_then(|filter| tracing_subscriber::EnvFilter::try_new(filter).ok())
-                .unwrap_or_else(|| "info".into()),
+                .unwrap_or_else(|| "info".into())
+                .add_directive("rchat::security=info".parse()?),
         )
         .init();
 

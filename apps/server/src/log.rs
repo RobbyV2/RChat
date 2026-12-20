@@ -3,6 +3,8 @@ use std::sync::OnceLock;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
+pub mod security;
+
 static KEY: OnceLock<Vec<u8>> = OnceLock::new();
 
 /// Sets the key that names people in this instance's logs, once at startup. Without it a key
