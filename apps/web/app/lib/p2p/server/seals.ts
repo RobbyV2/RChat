@@ -1,3 +1,4 @@
+import { answer, core, type ServerSeals } from '../core_load'
 import * as storageOps from './storage'
 import { quantumRules } from '../acl/rules'
 import { chainKey, type DevChain } from '../dag'
@@ -18,10 +19,8 @@ import type { Rt } from './rt'
 export type SealState = 'verified' | 'pending' | 'unverified'
 
 interface Part {
-  // Missing predecessors, keyed by device and event, up to the signed successor's sequence.
-  gaps: Map<string, number>
-  // Our content events since our last seal, and the seal waiting to go.
-  owed: number
+  // Pending gaps and local posts since our last seal.
+  seals: ServerSeals
   // The clock's handle of the seal waiting to go.
   timer: unknown
   // When the latest message not vouched for yet passes the wait, and the wake that shows it.
@@ -32,7 +31,8 @@ interface Part {
 const parts = new WeakMap<Rt, Part>()
 const partOf = (rt: Rt) => {
   let p = parts.get(rt)
-  if (!p) parts.set(rt, (p = { gaps: new Map(), owed: 0, timer: null, due: 0, wake: null }))
+  if (!p)
+    parts.set(rt, (p = { seals: new (core().ServerSeals)(), timer: null, due: 0, wake: null }))
   return p
 }
 
@@ -43,31 +43,17 @@ export const sealState = (
   now: number,
   waitMs: number
 ): SealState | undefined =>
-  !quantumRules(rules)
-    ? undefined
-    : rec.vouched
-      ? 'verified'
-      : now - rec.receivedAt < waitMs
-        ? 'pending'
-        : 'unverified'
+  core().serverSealState(rules ?? undefined, !!rec.vouched, rec.receivedAt, now, waitMs)
 
-export const sealGapKey = (dev: string, id: string) => `${dev}/${id}`
-
-// Keep waiting for missing predecessors across a restart.
-export async function restoreSealGaps(
-  cx: ServerCtx,
-  room: string,
-  gaps: Part['gaps'],
-  unmarked: Set<string>
-) {
+// An earlier arrival may already have filled a missing predecessor before cold load
+// finished. Consume these gaps after the evaluator and timers have been restored.
+export async function restoreSealGaps(cx: ServerCtx, room: string, loaded: ServerSeals) {
   const part = partOf(cx.ensureRt(room))
-  part.gaps = gaps
+  part.seals.adopt(loaded)
   const marked: EventRecord[] = []
-  for (const [key, seq] of gaps) {
-    const [dev, id] = key.split('/')
-    if (!unmarked.has(id)) continue
+  for (const [dev, id, seq] of answer<[string, string, number][]>(part.seals.restore())) {
     marked.push(...(await vouch(cx, room, part, dev, seq, id)))
-    gaps.delete(key)
+    part.seals.complete(dev, id)
   }
   await releaseRemovals(cx, room, marked)
 }
@@ -81,15 +67,14 @@ export async function sealsStored(cx: ServerCtx, room: string, recs: EventRecord
   for (const rec of recs) {
     if (rec.layer !== 'c' || !rec.dev) continue
     if (rec.type !== SEAL && !rec.vouched) waitFor(cx, room, part, rec.receivedAt)
-    const key = sealGapKey(rec.dev, rec.id)
-    const gap = part.gaps.get(key)
+    const gap = part.seals.covered(rec.dev, rec.id)
     if (rec.type === SEAL)
       marked.push(
         ...(await vouch(cx, room, part, rec.dev, serverWire(rec).ev.seq, serverWire(rec).ev.cprev))
       )
     if (gap !== undefined) {
       marked.push(...(await vouch(cx, room, part, rec.dev, gap, rec.id)))
-      part.gaps.delete(key)
+      part.seals.complete(rec.dev, rec.id)
     }
   }
   return ready.concat(await releaseRemovals(cx, room, marked))
@@ -126,6 +111,18 @@ function waitFor(cx: ServerCtx, room: string, part: Part, at: number) {
   part.wake = cx.clock.set(wake, part.due - cx.clock.now())
 }
 
+const sealRecord = (r: EventRecord, seq?: number) =>
+  JSON.stringify({
+    room: r.room,
+    layer: r.layer,
+    dev: r.dev,
+    sender: r.sender,
+    seq,
+    vouched: r.vouched,
+    imp: r.imp,
+    unreadable: r.unreadable,
+  })
+
 // Walks a device's chain back from `from`, marking each event until one already marked; the
 // events marked.
 async function vouch(
@@ -142,13 +139,11 @@ async function vouch(
   for (let id = from; id !== undefined;) {
     const rec = await tx.store.get(id)
     if (!rec) {
-      const key = sealGapKey(dev, id)
-      part.gaps.set(key, Math.max(seq, part.gaps.get(key) ?? -1))
+      part.seals.gap(dev, id, seq)
       break
     }
-    if (rec.room !== room || rec.layer !== 'c' || rec.dev !== dev || rec.vouched) break
     const ev = serverWire(rec).ev
-    if (ev.seq >= seq) break
+    if (!core().serverSealCovers(sealRecord(rec, ev.seq), room, dev, seq)) break
     seq = ev.seq
     await tx.store.put({ ...rec, vouched: true })
     marked.push(rec)
@@ -177,17 +172,7 @@ async function localHead(cx: ServerCtx, room: string) {
     tx.objectStore('events').get(chain.cprev),
     tx.objectStore('outbox').get(chain.cprev),
   ])
-  if (
-    own?.room === room &&
-    rec?.room === room &&
-    rec.layer === 'c' &&
-    rec.dev === dev &&
-    rec.sender === cx.me &&
-    !rec.imp &&
-    !rec.unreadable &&
-    !rec.vouched
-  )
-    return rec
+  if (rec && core().serverSealHead(sealRecord(rec), room, dev, cx.me, own?.room)) return rec
 }
 
 function schedule(cx: ServerCtx, room: string, part: Part) {
@@ -205,7 +190,7 @@ export async function resumeSeal(cx: ServerCtx, room: string) {
   const head = await localHead(cx, room)
   if (!head || head.type === SEAL) return
   const part = partOf(cx.ensureRt(room))
-  part.owed = Math.max(1, part.owed)
+  part.seals.resume()
   schedule(cx, room, part)
 }
 
@@ -221,19 +206,19 @@ export function stopSeals(cx: ServerCtx, rt: Rt) {
 export async function owe(cx: ServerCtx, room: string, type: string) {
   if (!quantumRules(cx.sumOf(room).rules) || type === SEAL) return
   const part = partOf(cx.ensureRt(room))
-  part.owed += 1
+  const action = part.seals.owe(type, cx.local.server.sealAfter)
   schedule(cx, room, part)
-  if (isRemoval(type)) {
+  if (action === 'now') {
     try {
       await sealOwed(cx, room, part)
     } catch (e) {
       if (!(e instanceof ServerStorageFull) && !isQuotaError(e)) throw e
     }
-  } else if (part.owed >= cx.local.server.sealAfter) void sealNow(cx, room).catch(() => {})
+  } else if (action === 'soon') void sealNow(cx, room).catch(() => {})
 }
 
 async function sealOwed(cx: ServerCtx, room: string, part: Part) {
-  if (!part.owed) return
+  if (!part.seals.owed()) return
   const head = await localHead(cx, room)
   if (head?.type === SEAL) {
     // The seal committed, but storage may have filled while marking its predecessors.
@@ -242,7 +227,7 @@ async function sealOwed(cx: ServerCtx, room: string, part: Part) {
   } else if (head) await cx.emitNow(room, SEAL, () => ({}), { L: 'c', sealOf: head.id })
   cx.clock.clear(part.timer)
   part.timer = null
-  part.owed = 0
+  part.seals.clear()
 }
 
 export async function sealNow(cx: ServerCtx, room: string) {

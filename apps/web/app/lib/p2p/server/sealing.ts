@@ -1,3 +1,4 @@
+import { answer, core } from '../core_load'
 import { CANT_TEXT } from '../flows'
 import { can, P } from '../state'
 import { storeRegister } from '../../sealing'
@@ -20,9 +21,7 @@ export async function setStore(cx: ServerCtx, room: string, on: boolean, earlier
   // Admitted by the generic rule: one we may not make would show nothing.
   const s = cx.sumOf(room)
   if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'store', () => {
-    const kept: Record<string, unknown> = { ...(s.store ?? {}) }
-    delete kept.earlier
-    return { ...kept, on, ...(on && earlier ? { earlier: true } : {}) }
-  })
+  return cx.emit(room, 'store', () =>
+    answer<Record<string, unknown>>(core().serverStore(JSON.stringify(s.store ?? {}), on, earlier))
+  )
 }

@@ -1,3 +1,4 @@
+import { core } from '../core_load'
 import { restoreTimers, type Timing } from './disappear'
 import * as storageOps from './storage'
 import * as receive from './receive'
@@ -6,7 +7,7 @@ import * as devices from './devices'
 import * as transfer from './transfer'
 import * as views from './views'
 import * as searchOps from './search'
-import { restoreSealGaps, sealGapKey } from './seals'
+import { restoreSealGaps } from './seals'
 import { quantumRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
 import type { ContentEv } from '../acl/visibility'
 import {
@@ -34,7 +35,7 @@ import {
 import { serverWire, type RoomRecord, type ServerCache } from '../db'
 import { CARD_KIND, cardRef } from '../../server_about'
 import { evalKey } from '../eval_store'
-import { contentEvOf, headerOk, SEAL, validate2, type CheckedWire2 } from '../event_v2'
+import { contentEvOf, headerOk, validate2, type CheckedWire2 } from '../event_v2'
 import { cutOut } from '../flows'
 import { cleanName } from '../keys'
 import { roomExtras, sameExtras } from '../../profile_fields'
@@ -86,8 +87,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   // Bodies evicted for space: wanted back only when viewed, after a start too.
   const evicted: string[] = []
   const held = new Set<string>()
-  const gaps = new Map<string, number>()
-  const unmarked = new Set<string>()
+  const gaps = new (core().ServerSeals)()
   const imported: string[] = []
   const checkedContent = new Set<string>()
   const bodies = new Map<string, number>()
@@ -181,16 +181,18 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
               ...(x.thread !== undefined ? { thread: x.thread } : {}),
             }
         }
-        if (x.vouched) gaps.delete(sealGapKey(m.dev, x.id))
-        else if (quantumRules(rules)) unmarked.add(x.id)
-        if (
-          (m.t === SEAL || x.vouched) &&
-          m.cprev &&
-          (!held.has(m.cprev) || unmarked.has(m.cprev))
-        ) {
-          const key = sealGapKey(m.dev, m.cprev)
-          gaps.set(key, Math.max(m.seq, gaps.get(key) ?? -1))
-        }
+        gaps.observe(
+          JSON.stringify({
+            id: x.id,
+            dev: m.dev,
+            seq: m.seq,
+            kind: m.t,
+            previous: m.cprev,
+            held: !!m.cprev && held.has(m.cprev),
+            vouched: !!x.vouched,
+            quantum: quantumRules(rules),
+          })
+        )
         contents.push(trimContent(m))
       }
     } else
@@ -291,7 +293,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       await tx.done
     }
     await restoreTimers(cx, r.id, timing, out.timers, out.receipts)
-    await restoreSealGaps(cx, r.id, gaps, unmarked)
+    await restoreSealGaps(cx, r.id, gaps)
     await saveCache(cx, r.id)
     await afterState(cx, r.id, before)
   })()

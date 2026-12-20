@@ -152,3 +152,136 @@ impl CheckpointFetch {
         }
     }
 }
+
+use rchat_p2p::server::{emit, seals};
+use serde_json::json;
+
+#[wasm_bindgen(js_name=serverRefusal)]
+pub fn refusal(
+    kind: &str,
+    acl: bool,
+    conflict: bool,
+    upgraded: bool,
+    verifying: bool,
+) -> Option<String> {
+    emit::refusal(kind, acl, conflict, upgraded, verifying).map(str::to_owned)
+}
+#[wasm_bindgen(js_name=serverAction)]
+pub fn action(plan: &str, chain: &str, content: bool) -> Result<String, JsError> {
+    Ok(from_str::<emit::Plan>(plan)?
+        .action(from_str::<Option<_>>(chain)?.as_ref(), content)
+        .to_owned())
+}
+#[wasm_bindgen(js_name=serverPosition)]
+pub fn position(plan: &str, chain: &str, heads: &str) -> Result<String, JsError> {
+    let f = from_str::<emit::Plan>(plan)?.fields(from_str(chain)?, from_str(heads)?);
+    let mut row = json!({"seq":f.seq,"ap":f.ap,"aprev":f.aprev,"iprev":f.iprev,"prev":f.prev,"cprev":f.cprev});
+    row.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+    Ok(row.to_string())
+}
+#[wasm_bindgen(js_name=serverSignedMs)]
+pub fn signed_ms(now: f64, parent: f64, after: Option<f64>) -> f64 {
+    emit::signed_ms(now, parent, after)
+}
+#[wasm_bindgen(js_name=serverStore)]
+pub fn store(current: &str, on: bool, earlier: bool) -> Result<String, JsError> {
+    Ok(emit::store(from_str(current)?, on, earlier).to_string())
+}
+#[wasm_bindgen(js_name=serverSeparator)]
+pub fn separator(id: &str, row: &str) -> Result<String, JsError> {
+    Ok(emit::separator(id, &from_str(row)?).to_string())
+}
+#[wasm_bindgen(js_name=serverRoleMeta)]
+pub fn role_meta(id: &str, row: &str, patch: &str, max: usize) -> Result<String, JsError> {
+    Ok(emit::role_meta(id, &from_str(row)?, &from_str(patch)?, max).to_string())
+}
+
+#[wasm_bindgen]
+pub struct ServerOrder(seals::Order);
+#[wasm_bindgen]
+impl ServerOrder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(parents: &str, device: Option<String>, kinds: &str) -> Result<ServerOrder, JsError> {
+        Ok(Self(seals::Order::new(
+            from_str(parents)?,
+            device,
+            from_str(kinds)?,
+        )))
+    }
+    pub fn request(&mut self) -> Option<String> {
+        self.0.request()
+    }
+    pub fn visit(
+        &mut self,
+        kind: Option<String>,
+        own: bool,
+        parents: &str,
+        previous: Option<String>,
+    ) -> Result<(), JsError> {
+        self.0
+            .visit(kind.as_deref(), own, from_str(parents)?, previous);
+        Ok(())
+    }
+    pub fn finish(self) -> Result<String, JsError> {
+        Ok(to_string(&self.0.finish())?)
+    }
+}
+#[wasm_bindgen(js_name=serverSealState)]
+pub fn seal_state(
+    rules: Option<f64>,
+    vouched: bool,
+    received: f64,
+    now: f64,
+    wait: f64,
+) -> Option<String> {
+    seals::state(rules.map(|v| v as i64), vouched, received, now, wait).map(str::to_owned)
+}
+#[wasm_bindgen(js_name=serverSealCovers)]
+pub fn seal_covers(raw: &str, room: &str, dev: &str, seq: f64) -> bool {
+    from_str::<seals::Record>(raw).is_ok_and(|r| r.covered(room, dev, seq as i64))
+}
+#[wasm_bindgen(js_name=serverSealHead)]
+pub fn seal_head(raw: &str, room: &str, dev: &str, me: &str, outbox: Option<String>) -> bool {
+    from_str::<seals::Record>(raw).is_ok_and(|r| r.local_head(room, dev, me, outbox.as_deref()))
+}
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerSeals(seals::Seals);
+#[wasm_bindgen]
+impl ServerSeals {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerSeals {
+        Self::default()
+    }
+    pub fn gap(&mut self, dev: String, id: String, seq: f64) {
+        self.0.gap(dev, id, seq as i64);
+    }
+    pub fn covered(&self, dev: String, id: String) -> Option<f64> {
+        self.0.covered(dev, id).map(|s| s as f64)
+    }
+    pub fn complete(&mut self, dev: String, id: String) {
+        self.0.complete(dev, id);
+    }
+    pub fn observe(&mut self, row: &str) -> Result<(), JsError> {
+        self.0.observe(from_str(row)?);
+        Ok(())
+    }
+    pub fn restore(&mut self) -> Result<String, JsError> {
+        Ok(to_string(&self.0.restore())?)
+    }
+    pub fn adopt(&mut self, loaded: ServerSeals) {
+        self.0.adopt(loaded.0);
+    }
+    pub fn owed(&self) -> bool {
+        self.0.owed()
+    }
+    pub fn resume(&mut self) {
+        self.0.resume();
+    }
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+    pub fn owe(&mut self, kind: &str, after: usize) -> String {
+        self.0.owe(kind, after).to_owned()
+    }
+}
