@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::util::path_matches;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Serialize))]
+#[cfg_attr(feature = "client", serde(rename_all = "lowercase"))]
 pub enum Servers {
     None,
     Pick,
@@ -12,6 +14,8 @@ pub enum Servers {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Serialize))]
+#[cfg_attr(feature = "client", serde(rename_all = "camelCase"))]
 pub struct ScopeDef {
     pub scope: &'static str,
     pub line: &'static str,
@@ -285,6 +289,7 @@ pub fn scope_token_ok(token: &str) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Deserialize))]
 pub struct ApplicationScopes {
     pub allowed: Vec<String>,
     pub optional: Vec<String>,
@@ -301,6 +306,8 @@ pub fn default_ticked(scope: &str) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Serialize))]
+#[cfg_attr(feature = "client", serde(rename_all = "camelCase"))]
 pub struct ConsentGroup {
     pub group: &'static str,
     pub lines: Vec<&'static ScopeDef>,
@@ -337,6 +344,60 @@ pub fn normalize_ticks<S: AsRef<str>>(ticked: &[S]) -> Vec<String> {
         out.push("servers".to_string());
     }
     out
+}
+
+pub fn initial_ticks(
+    asked: &[String],
+    application: &ApplicationScopes,
+    is_site_admin: bool,
+) -> Vec<String> {
+    let shown = consent_order(asked, is_site_admin);
+    let initial: Vec<_> = asked
+        .iter()
+        .filter(|s| {
+            s.as_str() != "admin"
+                && shown
+                    .iter()
+                    .any(|g| g.lines.iter().any(|d| d.scope == s.as_str()))
+                && (!is_optional(application, s) || default_ticked(s))
+        })
+        .collect();
+    normalize_ticks(&initial)
+}
+
+pub fn needs_servers(ticked: &[String]) -> Vec<&str> {
+    let per_server = per_server();
+    ticked
+        .iter()
+        .map(String::as_str)
+        .filter(|s| per_server.contains(s))
+        .collect()
+}
+
+pub fn toggle(
+    ticked: &[String],
+    scope: &str,
+    on: bool,
+    application: &ApplicationScopes,
+) -> Vec<String> {
+    if scope_def(scope).is_none()
+        || !application.allowed.iter().any(|s| s == scope)
+        || !is_optional(application, scope)
+        || (!on && scope == "servers" && !needs_servers(ticked).is_empty())
+    {
+        return ticked.to_vec();
+    }
+    if on {
+        let mut next = ticked.to_vec();
+        next.push(scope.to_owned());
+        normalize_ticks(&next)
+    } else {
+        ticked
+            .iter()
+            .filter(|s| s.as_str() != scope)
+            .cloned()
+            .collect()
+    }
 }
 
 pub fn granted<S: AsRef<str>>(
@@ -816,6 +877,8 @@ pub fn report_evidence_shown(encrypted: bool, grant: &BTreeSet<String>, chat_pic
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Deserialize))]
+#[cfg_attr(feature = "client", serde(rename_all = "lowercase"))]
 pub enum Visibility {
     Public,
     Private,
@@ -823,12 +886,14 @@ pub enum Visibility {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Deserialize))]
 pub struct ServerFact {
     pub key: String,
     pub visibility: Visibility,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Serialize))]
 pub struct Pick {
     pub key: String,
     pub ticked: bool,
@@ -860,6 +925,8 @@ pub fn clean_picks<S: AsRef<str>>(servers: &[ServerFact], picked: &[S]) -> Vec<S
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Deserialize))]
+#[cfg_attr(feature = "client", serde(rename_all = "camelCase"))]
 pub struct Grant {
     pub scopes: BTreeSet<String>,
     pub servers: Option<BTreeSet<String>>,
@@ -870,6 +937,8 @@ pub struct Grant {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Deserialize))]
+#[cfg_attr(feature = "client", serde(rename_all = "camelCase"))]
 pub struct Ask {
     pub scopes: Vec<String>,
     pub servers: Vec<String>,
@@ -899,6 +968,7 @@ pub fn covers(grant: Option<&Grant>, ask: &Ask) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "client", derive(serde::Serialize))]
 pub struct Diff {
     pub added: Vec<String>,
     pub kept: Vec<String>,

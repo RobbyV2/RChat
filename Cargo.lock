@@ -7227,6 +7227,7 @@ version = "0.4.0"
 dependencies = [
  "console_error_panic_hook",
  "rchat-content",
+ "rchat-identity",
  "rchat-notify",
  "rchat-p2p-proto",
  "rchat-perms",

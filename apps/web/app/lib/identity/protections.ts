@@ -1,31 +1,17 @@
+import { sharedRules } from '../perms'
+import { catalog } from './rules'
 import type { Me } from '../api/gen'
 export type Key = 'new_password' | 'totp' | 'backup_phrase'
 
 export type Requirement = { key: Key; label: string; step: string; ask: string; action: string }
 
-export const REQUIREMENTS: readonly Requirement[] = [
-  {
-    key: 'new_password',
-    label: 'A password of your own',
-    step: 'Choose your own password',
-    ask: 'Choose your own password',
-    action: 'Change',
-  },
-  {
-    key: 'totp',
-    label: 'Authenticator codes',
-    step: 'Set up an authenticator app',
-    ask: 'Set up authenticator codes',
-    action: 'Set up',
-  },
-  {
-    key: 'backup_phrase',
-    label: 'A saved backup phrase',
-    step: 'Save a backup phrase',
-    ask: 'Save a backup phrase',
-    action: 'Set up',
-  },
-]
+const COPY = {
+  new_password: { ask: 'Choose your own password', action: 'Change' },
+  totp: { ask: 'Set up authenticator codes', action: 'Set up' },
+  backup_phrase: { ask: 'Save a backup phrase', action: 'Set up' },
+}
+export const requirements = (): readonly Requirement[] =>
+  catalog().requirements.map(r => ({ ...r, ...COPY[r.key] }))
 
 export const whyText = (label: string) => `${label} requires it.`
 export const ADMIN_LINE = 'You can also change this requirement in Site administration.'
@@ -36,13 +22,18 @@ export type Mode = 'none' | 'grace' | 'restricted'
 export type FormatDate = (unixSecs: number) => string
 
 const known = (unmet: readonly Unmet[]) =>
-  REQUIREMENTS.flatMap(r => {
+  requirements().flatMap(r => {
     const hit = unmet.find(u => u.key === r.key)
     return hit ? [{ requirement: r, deadline: hit.deadline ?? null }] : []
   })
 
-export const modeOf = (p: MeProtections | null): Mode =>
-  !p || p.unmet.length === 0 ? 'none' : p.restricted ? 'restricted' : 'grace'
+export const modeOf = (p: MeProtections | null): Mode => (!p ? 'none' : readRuleMode(p))
+
+const readRuleMode = (p: MeProtections): Mode => {
+  const mode = sharedRules().identity_protection_mode(p.unmet.length > 0, p.restricted)
+  if (mode === 'none' || mode === 'grace' || mode === 'restricted') return mode
+  throw new Error('Invalid protection state')
+}
 
 export const banner = (p: MeProtections | null, date: FormatDate, hidden = false) => {
   if (hidden || modeOf(p) !== 'grace') return null
@@ -68,15 +59,17 @@ export const guidedSetup = (
 ) => {
   const unmet = known(p.unmet)
   const current = unmet[0] ?? null
-  const steps = REQUIREMENTS.filter(r => required.includes(r.key)).map(r => ({
-    key: r.key,
-    label: r.label,
-    state: !unmet.some(u => u.requirement.key === r.key)
-      ? ('Done' as const)
-      : r.key === current?.requirement.key
-        ? ('Now' as const)
-        : ('Next' as const),
-  }))
+  const steps = requirements()
+    .filter(r => required.includes(r.key))
+    .map(r => ({
+      key: r.key,
+      label: r.label,
+      state: !unmet.some(u => u.requirement.key === r.key)
+        ? ('Done' as const)
+        : r.key === current?.requirement.key
+          ? ('Now' as const)
+          : ('Next' as const),
+    }))
   const deadline = current?.deadline ?? null
   return {
     heading: `${label} requires a few things before you continue.`,

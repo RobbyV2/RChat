@@ -1,8 +1,13 @@
-import { refusalLine, type Body } from './errors'
+import { sharedRules } from '../perms'
+import { arr, lit, union } from '../schema'
+import { readRule } from './rules'
+import { refusalLine, type Body } from '../api_errors'
 import { cleanCode, cleanRecovery } from './totp_display'
 
 export type Method = 'totp' | 'recovery_code' | 'phrase'
-export const METHODS: readonly Method[] = ['totp', 'recovery_code', 'phrase']
+const methodList = arr(union(lit('totp'), lit('recovery_code'), lit('phrase')))
+const listedMethods = (listed: readonly string[], locked: boolean) =>
+  readRule(sharedRules().identity_methods(JSON.stringify(listed), locked), methodList)
 
 export type Step =
   | { step: 'password'; error: string | null }
@@ -57,8 +62,8 @@ export const next = (state: Step, status: number, b: Answer): Step => {
   if (b.second_factor || here) {
     if (b.reason?.field === 'pending') return { step: 'password', error: EXPIRED }
     const listed = b.second_factor?.methods ?? here?.methods ?? []
-    const methods = METHODS.filter(m => listed.includes(m))
-    const open = locked ? methods.filter(m => m === 'phrase') : methods
+    const methods = listedMethods(listed, false)
+    const open = locked ? listedMethods(methods, true) : methods
     const mode = here?.mode && open.includes(here.mode) ? here.mode : (open[0] ?? null)
     const username = here?.username ?? b.second_factor?.username
     return {

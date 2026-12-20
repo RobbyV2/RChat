@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { PROTOCOL, REFUSALS } from '../api_errors'
+import { catalog } from '../identity/rules'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,12 +16,13 @@ const copy = (source: string) =>
 
 test('account identity helpers and their sign-in adapter are present', () => {
   expect(files.sort()).toEqual([
+    'binding.ts',
     'consent.ts',
-    'errors.ts',
     'grants.ts',
     'link_template.ts',
     'protections.ts',
     'proxy_setup.ts',
+    'rules.ts',
     'second_factor.ts',
     'session_label.ts',
     'sign_in.ts',
@@ -28,14 +31,18 @@ test('account identity helpers and their sign-in adapter are present', () => {
 })
 
 test('no copy uses an em dash, an en dash or the name of the software', () => {
-  let lines = 0
+  const { scopes, requirements } = catalog()
+  const lines = [
+    ...scopes.map(d => d.line),
+    ...requirements.flatMap(r => [r.label, r.step]),
+    ...Object.values(PROTOCOL).map(p => p.text),
+    ...Object.values(REFUSALS).map(line => line(1)),
+  ]
   for (const file of files) {
     const source = readFileSync(join(dir, file), 'utf8')
     expect(/[\u2013\u2014]/.test(source)).toBe(false)
-    for (const text of copy(source)) {
-      lines += 1
-      expect(/(?<!X-)RChat/.test(text)).toBe(false)
-    }
+    lines.push(...copy(source))
   }
-  expect(lines).toBeGreaterThan(120)
+  for (const text of lines) expect(/[\u2013\u2014]|(?<!X-)RChat/.test(text)).toBe(false)
+  expect(lines.length).toBeGreaterThan(120)
 })

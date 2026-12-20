@@ -1,11 +1,11 @@
-import { issuerKeySet } from './api/public'
-import { fromBase64Url, isRecord } from './bytes'
-import { ready } from './crypto/load'
-import { classical, pinned } from './crypto/sig'
-import { SUITE, type SuiteId } from './crypto/suite'
-import { normalizeHost, privateHost } from './qualified'
-import { time } from './platform/time'
-import { jsonObject, parseJson } from './schema'
+import { issuerKeySet } from '../api/public'
+import { fromBase64Url, isRecord } from '../bytes'
+import { ready } from '../crypto/load'
+import { classical, pinned } from '../crypto/sig'
+import { SUITE, type SuiteId } from '../crypto/suite'
+import { normalizeHost, privateHost } from '../qualified'
+import { time } from '../platform/time'
+import { jsonObject, parseJson } from '../schema'
 
 export const ASSERTION_MAX_TTL = 300
 // P2P identity bindings (the account badge): who `sub` is, vouched for by the instance, for the

@@ -1,5 +1,5 @@
 import { storedText } from './store_adapter'
-import { AssertionError, claimedExpiry, jwksUrl, type BindingClaims } from '../identity'
+import { AssertionError, claimedExpiry, jwksUrl, type BindingClaims } from '../identity/binding'
 import type { Contact } from './contacts'
 import type { OwnBadge, P2pStore } from './db'
 import { isKeyId } from './keys'

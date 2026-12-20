@@ -395,12 +395,12 @@ impl Answer {
     }
 }
 
-fn methods(a: &LoginAccount, codes_open: bool) -> Vec<Method> {
+pub fn second_factor_methods(phrase_set: bool, codes_open: bool) -> Vec<Method> {
     let mut out = Vec::new();
     if codes_open {
         out.extend([Method::Totp, Method::RecoveryCode]);
     }
-    if a.phrase_set {
+    if phrase_set {
         out.push(Method::Phrase);
     }
     out
@@ -425,7 +425,7 @@ pub fn login(a: &LoginAccount, lim: &mut CodeLimits, grp: &str, now: i64) -> Ans
         None => {
             return Answer::SecondFactor {
                 ask: CodeAsk::Enter,
-                methods: methods(a, open),
+                methods: second_factor_methods(a.phrase_set, open),
             };
         }
         Some(Verdict::Malformed) => return Answer::NotACode,
@@ -435,7 +435,7 @@ pub fn login(a: &LoginAccount, lim: &mut CodeLimits, grp: &str, now: i64) -> Ans
     if reserved != Limit::Ok {
         return Answer::Locked {
             limit: reserved,
-            methods: methods(a, false),
+            methods: second_factor_methods(a.phrase_set, false),
         };
     }
     match verdict {
@@ -449,12 +449,12 @@ pub fn login(a: &LoginAccount, lim: &mut CodeLimits, grp: &str, now: i64) -> Ans
             lim.refund(a.uid, grp, now);
             Answer::SecondFactor {
                 ask: CodeAsk::Used,
-                methods: methods(a, true),
+                methods: second_factor_methods(a.phrase_set, true),
             }
         }
         Verdict::Wrong => Answer::SecondFactor {
             ask: CodeAsk::Wrong,
-            methods: methods(a, lim.state(a.uid, grp, now) == Limit::Ok),
+            methods: second_factor_methods(a.phrase_set, lim.state(a.uid, grp, now) == Limit::Ok),
         },
     }
 }

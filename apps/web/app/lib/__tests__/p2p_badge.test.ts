@@ -17,7 +17,7 @@ import {
   BINDING_MAX_TTL,
   verifyBinding,
   type BindingClaims,
-} from '../identity'
+} from '../identity/binding'
 import {
   accountTwin,
   applyVerdict,
