@@ -408,6 +408,7 @@ impl Modify for Bearer {
         super::onboarding::members::guide::pick_channels,
         super::onboarding::members::guide::see_welcome,
         super::onboarding::members::guide::complete_todo,
+        super::onboarding::members::proof::prove_device,
         super::onboarding::members::check_onboarding,
         super::onboarding::waiting::list_waiting,
         super::onboarding::waiting::admit,

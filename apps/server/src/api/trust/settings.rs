@@ -239,15 +239,34 @@ impl PowSettings {
         settings
     }
 
-    /// The settings as last read, at most 5 seconds old.
-    pub async fn cached(db: &Db, limits: &Limits) -> Arc<PowSettings> {
-        let hit = CACHE.lock().ok().and_then(|cache| {
+    fn recent(db: &Db) -> Option<Arc<PowSettings>> {
+        CACHE.lock().ok().and_then(|cache| {
             cache
                 .get(&pool_key(db))
                 .filter(|(at, _)| at.elapsed() < SETTINGS_TTL)
                 .map(|(_, settings)| settings.clone())
-        });
-        match hit {
+        })
+    }
+
+    /// Read on the joining transaction itself when the cache is cold. A SQLite
+    /// writer may be the only connection available to this pool.
+    pub(crate) async fn for_join(
+        db: &Db,
+        conn: &mut sqlx::AnyConnection,
+    ) -> sqlx::Result<Arc<PowSettings>> {
+        if let Some(recent) = Self::recent(db) {
+            return Ok(recent);
+        }
+        let rows = crate::db::instance::settings_among(conn, &KEYS).await?;
+        let limits = crate::db::opened_limits(db);
+        let settings = PowSettings::read(&|key| rows.get(key).cloned(), &limits, Cross::Lower)
+            .map_err(|wrong| sqlx::Error::Protocol(wrong.to_string()))?;
+        Ok(Arc::new(settings))
+    }
+
+    /// The settings as last read, at most 5 seconds old.
+    pub async fn cached(db: &Db, limits: &Limits) -> Arc<PowSettings> {
+        match Self::recent(db) {
             Some(settings) => settings,
             None => PowSettings::load(db, limits).await,
         }

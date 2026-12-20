@@ -451,6 +451,7 @@ pub async fn redeem(
     headers: &HeaderMap,
     challenge: &str,
     nonces: &str,
+    minimum: u64,
 ) -> Result<Solved, ApiError> {
     if !PowSettings::cached(&state.db, &state.limits)
         .await
@@ -470,7 +471,7 @@ pub async fn redeem(
     let (solved, spent) = state
         .trust
         .run(state, &[challenge], |trust, now| {
-            let solved = trust.redeem(&request, solution, 0, now)?;
+            let solved = trust.redeem(&request, solution, minimum, now)?;
             Ok((solved, trust.spent_key(challenge)))
         })
         .await?

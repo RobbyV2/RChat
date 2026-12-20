@@ -260,7 +260,7 @@ for (const [name, build] of builds)
     test('what a member has left to do', async () => {
       await load()
       const cases = file('onboarding').cases
-      expect(cases.length).toBe(25)
+      expect(cases.length).toBe(27)
       for (const c of cases) expect(missing(c.config, c.facts)).toEqual(c.missing as never)
       expect(missing({ enabled: 'yes' }, {})).toBeNull()
     })

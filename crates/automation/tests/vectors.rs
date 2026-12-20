@@ -199,7 +199,7 @@ fn wants_vectors() {
 #[test]
 fn onboarding_vectors() {
     let all = cases("onboarding");
-    assert_eq!(all.len(), 25);
+    assert_eq!(all.len(), 27);
     for c in all {
         let config: Onboarding = read(&c["config"]);
         let facts: Facts = read(&c["facts"]);

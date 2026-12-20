@@ -2,6 +2,7 @@
 //! later, what is still missing, and their admission.
 
 pub(crate) mod guide;
+pub(crate) mod proof;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -76,7 +77,7 @@ pub struct MemberGate {
     /// Where the member stands.
     pub state: GateState,
     /// What is left, in the order it is shown: objects with a `kind` (`held` with `hold`, `by`
-    /// and `at`; `account_age` and `member_time` with `ready_at`; `backup_phrase`; `sso`; `pow`
+    /// and `at`; `account_age` and `member_time` with `ready_at`; `backup_phrase`; `sso`; `totp`; `pow`
     /// with `work`; `rules` with `version`; `questions` and `application` with `ids`;
     /// `approval`).
     #[schema(value_type = Vec<Object>)]
@@ -139,6 +140,7 @@ pub(super) struct Kept {
     mode: guide::ChannelMode,
     welcome_seen_at: Option<i64>,
     todos: Vec<String>,
+    pow_at: Option<i64>,
 }
 
 impl Kept {
@@ -177,7 +179,7 @@ pub(super) async fn kept(
     server: &str,
     username: &str,
 ) -> Result<Option<Kept>, ApiError> {
-    let Some(r) = sqlx::query("SELECT rules_version, answers, granted, application, approved_at, approval_required, hold_kind, held_by, held_at, grandfathered, sealed, channel_mode, welcome_seen_at, todos FROM member_onboarding WHERE server = $1 AND username = $2")
+    let Some(r) = sqlx::query("SELECT rules_version, answers, granted, application, approved_at, approval_required, hold_kind, held_by, held_at, grandfathered, sealed, channel_mode, welcome_seen_at, todos, pow_at FROM member_onboarding WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)
         .fetch_optional(&mut *conn)
@@ -231,6 +233,7 @@ pub(super) async fn kept(
         },
         welcome_seen_at: r.try_get(12)?,
         todos: parsed(r.try_get(13)?).unwrap_or_default(),
+        pow_at: r.try_get(14)?,
     }))
 }
 
@@ -276,6 +279,7 @@ pub(super) async fn stored_gate(
 
 /// What the instance knows about `username` in `server` for `missing`.
 pub(super) async fn facts(
+    db: &Db,
     conn: &mut AnyConnection,
     server: &str,
     username: &str,
@@ -283,25 +287,28 @@ pub(super) async fn facts(
     kept: Option<&Kept>,
     now: i64,
 ) -> sqlx::Result<Facts> {
-    let r = sqlx::query("SELECT u.created_at, CASE WHEN u.recovery_pub IS NULL THEN 0 ELSE 1 END, CASE WHEN EXISTS(SELECT 1 FROM sso_links l WHERE l.username = u.username) THEN 1 ELSE 0 END, m.joined_at FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE u.username = $2")
+    let r = sqlx::query("SELECT u.created_at, CASE WHEN u.recovery_pub IS NULL THEN 0 ELSE 1 END, CASE WHEN EXISTS(SELECT 1 FROM sso_links l WHERE l.username = u.username) THEN 1 ELSE 0 END, m.joined_at, u.totp_at FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE u.username = $2")
         .bind(server)
         .bind(username)
         .fetch_optional(&mut *conn)
         .await?;
-    let (created, phrase, sso, joined) = match r {
+    let (created, phrase, sso, joined, totp) = match r {
         Some(r) => (
             r.try_get::<i64, _>(0)?,
             r.try_get::<i64, _>(1)? != 0,
             r.try_get::<i64, _>(2)? != 0,
             r.try_get::<i64, _>(3)?,
+            r.try_get::<Option<i64>, _>(4)?.is_some(),
         ),
-        None => (now, false, false, now),
+        None => (now, false, false, now, false),
     };
     let blank = Kept {
         grandfathered: true,
         ..Kept::default()
     };
     let kept = kept.unwrap_or(&blank);
+    let pow = crate::api::trust::settings::PowSettings::for_join(db, conn).await?;
+    let days = i64::from(pow.exempt_account_days);
     Ok(Facts {
         now,
         gate,
@@ -309,10 +316,12 @@ pub(super) async fn facts(
         joined_at: joined,
         has_phrase: phrase,
         has_sso: sso,
-        pow_at: None,
-        pow_enabled: false,
-        pow_exempt: false,
-        pow_work_max: u64::MAX,
+        has_totp: totp,
+        pow_at: kept.pow_at,
+        pow_enabled: pow.core.enabled,
+        pow_exempt: (days > 0 && now - created >= days * 86_400) || (pow.exempt_sso && sso),
+        pow_work_min: pow.core.work_general,
+        pow_work_max: pow.core.work_max,
         rules_version: kept.rules_version,
         answered: onb::answered(&kept.answers),
         application_filled: kept.application.keys().cloned().collect(),
@@ -584,6 +593,7 @@ pub(crate) async fn enter(
         .rows_affected();
     kept.approval_required = kept.approval_required || latched > 0;
     let facts = facts(
+        db,
         &mut *conn,
         server,
         username,
@@ -616,7 +626,7 @@ pub(crate) async fn gate_of(
     let server = access.name();
     let kept = kept(db, &mut conn, server, username).await?;
     let config = config_of(&mut conn, server).await?.map(|(c, _)| c);
-    let facts = facts(&mut conn, server, username, gate, kept.as_ref(), now).await?;
+    let facts = facts(db, &mut conn, server, username, gate, kept.as_ref(), now).await?;
     Ok(Some(MemberGate {
         state: gate.into(),
         missing: onb::missing(&config.unwrap_or_default(), &facts),
@@ -663,7 +673,7 @@ async fn recompute(
 ) -> Result<Moved, ApiError> {
     let from = stored_gate(&mut *conn, server, username).await?;
     let kept = kept(db, &mut *conn, server, username).await?;
-    let facts = facts(&mut *conn, server, username, from, kept.as_ref(), now).await?;
+    let facts = facts(db, &mut *conn, server, username, from, kept.as_ref(), now).await?;
     let to = onb::recompute(c, &facts);
     let notice = match (from, to) {
         (Gate::Pending, Gate::In) => {
@@ -943,7 +953,16 @@ pub(crate) async fn mine(
     let mut conn = db.acquire().await?;
     let gate = access.joined().gate();
     let kept = kept(db, &mut conn, access.name(), username).await?;
-    let facts = facts(&mut conn, access.name(), username, gate, kept.as_ref(), now).await?;
+    let facts = facts(
+        db,
+        &mut conn,
+        access.name(),
+        username,
+        gate,
+        kept.as_ref(),
+        now,
+    )
+    .await?;
     let kept = kept.unwrap_or_else(Kept::present);
     Ok(MyOnboarding {
         state: gate.into(),

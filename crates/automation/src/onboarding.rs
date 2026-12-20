@@ -103,6 +103,8 @@ pub struct Requirements {
     pub backup_phrase: bool,
     /// Whether the account must sign in with single sign-on.
     pub sso: bool,
+    /// Whether the member needs an authenticator on their account.
+    pub totp: bool,
     /// Proof of work to do.
     pub pow_work: u64,
     /// Whether a moderator lets each member in.
@@ -512,6 +514,7 @@ fn check(config: &Onboarding, server: Option<&Server>, site: Site) -> Vec<Proble
             member_minutes: _,
             backup_phrase,
             sso,
+            totp,
             pow_work,
             approval: _,
         } = *r;
@@ -519,6 +522,7 @@ fn check(config: &Onboarding, server: Option<&Server>, site: Site) -> Vec<Proble
             ("requirements.account_age_minutes", account_age_minutes != 0),
             ("requirements.backup_phrase", backup_phrase),
             ("requirements.sso", sso),
+            ("requirements.totp", totp),
             ("requirements.pow_work", pow_work != 0),
         ] {
             if asked {
@@ -695,6 +699,8 @@ struct Admission {
     member_minutes: u32,
     backup_phrase: bool,
     sso: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    totp: bool,
     pow_work: u64,
     approval: bool,
     application: Vec<Prompt>,
@@ -737,6 +743,7 @@ pub fn part_body(c: &Onboarding, part: Part) -> serde_json::Value {
             member_minutes: c.requirements.member_minutes,
             backup_phrase: c.requirements.backup_phrase,
             sso: c.requirements.sso,
+            totp: c.requirements.totp,
             pow_work: c.requirements.pow_work,
             approval: c.requirements.approval,
             application: c.application,
@@ -789,6 +796,7 @@ pub fn read_part(part: Part, body: &serde_json::Value) -> Result<Onboarding, Vec
                 member_minutes: a.member_minutes,
                 backup_phrase: a.backup_phrase,
                 sso: a.sso,
+                totp: a.totp,
                 pow_work: a.pow_work,
                 approval: a.approval,
             };
@@ -913,11 +921,16 @@ pub struct Facts {
     pub joined_at: i64,
     pub has_phrase: bool,
     pub has_sso: bool,
+    #[serde(default)]
+    pub has_totp: bool,
     pub pow_at: Option<i64>,
     /// Whether the instance's proof of work is on.
     pub pow_enabled: bool,
     /// Whether the instance exempts this caller.
     pub pow_exempt: bool,
+    /// The current general challenge cost.
+    #[serde(default)]
+    pub pow_work_min: u64,
     /// The instance's `pow_work_max`.
     #[serde(default = "no_cap")]
     pub pow_work_max: u64,
@@ -949,6 +962,7 @@ pub enum Missing {
     },
     BackupPhrase,
     Sso,
+    Totp,
     Pow {
         work: u64,
     },
@@ -1015,9 +1029,12 @@ pub fn missing(c: &Onboarding, f: &Facts) -> Vec<Missing> {
     if r.sso && !f.has_sso {
         out.push(Missing::Sso);
     }
+    if r.totp && !f.has_totp {
+        out.push(Missing::Totp);
+    }
     if r.pow_work > 0 && f.pow_enabled && !f.pow_exempt && f.pow_at.is_none() {
         out.push(Missing::Pow {
-            work: r.pow_work.min(f.pow_work_max),
+            work: r.pow_work.max(f.pow_work_min).min(f.pow_work_max),
         });
     }
     if rules_behind(c, f) {
@@ -1249,9 +1266,11 @@ mod tests {
             joined_at: 1_000_000,
             has_phrase: false,
             has_sso: false,
+            has_totp: false,
             pow_at: None,
             pow_enabled: true,
             pow_exempt: false,
+            pow_work_min: 0,
             pow_work_max: u64::MAX,
             rules_version: None,
             answered: vec![],
@@ -1386,6 +1405,21 @@ mod tests {
                 &sso,
                 &Facts {
                     has_sso: true,
+                    ..facts()
+                }
+            ),
+            []
+        );
+        let totp = cfg(Requirements {
+            totp: true,
+            ..Requirements::default()
+        });
+        assert_eq!(missing(&totp, &facts()), [Missing::Totp]);
+        assert_eq!(
+            missing(
+                &totp,
+                &Facts {
+                    has_totp: true,
                     ..facts()
                 }
             ),
@@ -1795,6 +1829,7 @@ mod tests {
                 account_age_minutes: 525_600,
                 member_minutes: 10_080,
                 backup_phrase: true,
+                totp: false,
                 sso: true,
                 pow_work: 1 << 20,
                 approval: true,
@@ -2324,6 +2359,7 @@ mod tests {
         );
         asked(&|r| r.backup_phrase = true, "requirements.backup_phrase");
         asked(&|r| r.sso = true, "requirements.sso");
+        asked(&|r| r.totp = true, "requirements.totp");
         asked(&|r| r.pow_work = 1 << 20, "requirements.pow_work");
     }
 

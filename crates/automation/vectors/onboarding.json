@@ -1202,6 +1202,94 @@
    },
    "missing": [],
    "recompute": 0
+  },
+  {
+   "config": {
+    "enabled": true,
+    "requirements": {
+     "account_age_minutes": 0,
+     "member_minutes": 0,
+     "backup_phrase": false,
+     "sso": false,
+     "pow_work": 0,
+     "approval": false,
+     "totp": true
+    },
+    "rules": {
+     "version": 0,
+     "items": []
+    },
+    "questions": [],
+    "application": []
+   },
+   "facts": {
+    "now": 1000000,
+    "gate": 1,
+    "account_created_at": 0,
+    "joined_at": 1000000,
+    "has_phrase": false,
+    "has_sso": false,
+    "pow_at": null,
+    "pow_enabled": true,
+    "pow_exempt": false,
+    "rules_version": null,
+    "answered": [],
+    "application_filled": [],
+    "approved": false,
+    "approval_required": false,
+    "managed": false,
+    "grandfathered": false,
+    "hold": null,
+    "has_totp": false
+   },
+   "missing": [
+    {
+     "kind": "totp"
+    }
+   ],
+   "recompute": 1
+  },
+  {
+   "config": {
+    "enabled": true,
+    "requirements": {
+     "account_age_minutes": 0,
+     "member_minutes": 0,
+     "backup_phrase": false,
+     "sso": false,
+     "pow_work": 0,
+     "approval": false,
+     "totp": true
+    },
+    "rules": {
+     "version": 0,
+     "items": []
+    },
+    "questions": [],
+    "application": []
+   },
+   "facts": {
+    "now": 1000000,
+    "gate": 1,
+    "account_created_at": 0,
+    "joined_at": 1000000,
+    "has_phrase": false,
+    "has_sso": false,
+    "pow_at": null,
+    "pow_enabled": true,
+    "pow_exempt": false,
+    "rules_version": null,
+    "answered": [],
+    "application_filled": [],
+    "approved": false,
+    "approval_required": false,
+    "managed": false,
+    "grandfathered": false,
+    "hold": null,
+    "has_totp": true
+   },
+   "missing": [],
+   "recompute": 0
   }
  ]
 }

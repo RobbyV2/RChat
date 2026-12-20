@@ -163,7 +163,7 @@ pub(crate) async fn list_waiting(
     for name in &names {
         let gate = stored_gate(&mut conn, server, name).await?;
         let kept = kept(db, &mut conn, server, name).await?;
-        let f = facts(&mut conn, server, name, gate, kept.as_ref(), now).await?;
+        let f = facts(db, &mut conn, server, name, gate, kept.as_ref(), now).await?;
         let reason: Option<String> = sqlx::query(
             "SELECT hold_reason FROM member_onboarding WHERE server = $1 AND username = $2",
         )
@@ -219,7 +219,7 @@ async fn moved_gate(
         .map(|(c, _)| c)
         .unwrap_or_default();
     let kept = kept(db, &mut *conn, server, username).await?;
-    let f = facts(&mut *conn, server, username, gate, kept.as_ref(), now).await?;
+    let f = facts(db, &mut *conn, server, username, gate, kept.as_ref(), now).await?;
     Ok(MemberGate {
         state: gate.into(),
         missing: match gate {
@@ -277,7 +277,7 @@ pub(crate) async fn admit(
         false => Default::default(),
     };
     let kept = kept(db, &mut tx, &server, &target).await?;
-    let f = facts(&mut tx, &server, &target, from, kept.as_ref(), now).await?;
+    let f = facts(db, &mut tx, &server, &target, from, kept.as_ref(), now).await?;
     let to = match from {
         Gate::Pending | Gate::Held => onb::let_in(&config, &f, anyway),
         gate => gate,
