@@ -2,6 +2,7 @@
 //! `s` and `l` are the 128 and 512 pixel stills, `a` the animation when there is one. An identity
 //! profile and a room profile carry it as `pic`; a room's own picture sits in its config.
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::bytes::bytes_of;
@@ -12,13 +13,13 @@ pub const STILL_MAX: i64 = 262_144;
 /// The most bytes an animation takes.
 pub const ANIMATED_MAX: i64 = 1_048_576;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct File {
     pub h: String,
     pub size: i64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Pic {
     pub s: File,
     pub l: File,

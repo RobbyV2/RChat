@@ -31,7 +31,9 @@ export const pictureFactsReader = () => {
       last.invites === s.serverInvites
     )
       return last.facts
-    const facts = factsOf(s)
+    // This projection is replaced as a whole. The native gate can reuse its
+    // snapshot across requests until a contact, room, invitation or profile changes.
+    const facts = Object.freeze(factsOf(s))
     last = { servers: s.servers, contacts: s.contacts, invites: s.serverInvites, facts }
     return facts
   }

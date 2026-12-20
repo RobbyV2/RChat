@@ -1,5 +1,4 @@
-import { int, obj } from '../schema'
-import { CUSTOM_MAX, CUSTOM_MIN } from '../upload_expiry'
+import { core } from './core_load'
 
 // How long a room keeps its files, as its `files` register holds it: `{keep}` in seconds after a
 // message is posted, 0 for until removed, the stored form of the shared file expiry choice. The
@@ -11,18 +10,14 @@ export const FILE_KEEP_TEXT = 'Choose a time from 1 hour to 365 days'
 // The room's files are looked over this often, and once when the app starts.
 export const SWEEP_MS = 3_600_000
 
-const KEEP = obj({ keep: int({ min: CUSTOM_MIN, max: CUSTOM_MAX }) })
-
-// Seconds a room keeps a file; 0 when it keeps them until removed. A register nobody wrote, or
-// one that is malformed, keeps them.
+// A missing or malformed register keeps files until removed.
 export const parseFileKeep = (raw: unknown): number => {
-  const result = KEEP.parse(raw)
-  return result.ok ? result.value.keep : 0
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !('keep' in raw)) return 0
+  const keep = raw.keep
+  return typeof keep === 'number' && fileKeepOk(keep) ? keep : 0
 }
 
-// Whether `keep` is a time a room may choose.
-export const fileKeepOk = (keep: number) =>
-  keep === 0 || (Number.isSafeInteger(keep) && keep >= CUSTOM_MIN && keep <= CUSTOM_MAX)
+export const fileKeepOk = (keep: number) => core().fileKeepOk(keep)
 
 // The register's content for `keep`, with the fields it does not change.
 export const fileKeepContent = (
@@ -32,4 +27,4 @@ export const fileKeepContent = (
 
 // Whether the files of a message shown at `at` (ms) are past the room's time at `now` (ms).
 export const filesExpired = (keep: number, at: number, now: number) =>
-  keep > 0 && now >= at + keep * 1000
+  core().filesExpired(keep, at, now)

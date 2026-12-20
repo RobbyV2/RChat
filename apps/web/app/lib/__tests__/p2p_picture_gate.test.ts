@@ -87,6 +87,25 @@ describe('the gate of picture files', () => {
     expect(await gate.entitled('bob', inRoom.l.h)).toBe(false)
   })
 
+  test('access revoked while reading the file receipt is checked before serving', async () => {
+    let live = facts
+    let reads = 0
+    const checked = pictureGate(
+      () => live,
+      async hash => {
+        reads++
+        live = { ...live, rooms: [], contacts: [] }
+        return made(hash)
+      }
+    )
+    expect(await checked.entitled('carol', h(3))).toBe(false)
+    expect(reads).toBe(0)
+    expect(await checked.entitled('carol', roomPic.s.h)).toBe(false)
+    live = facts
+    expect(await checked.entitled('bob', mine.l.h)).toBe(false)
+    expect(reads).toBe(2)
+  })
+
   test('a hash someone else names as a picture fetches nothing from us', async () => {
     for (const ik of ['mallory', 'carol', 'erin', 'bob', 'stranger'])
       expect(await gate.entitled(ik, held)).toBe(false)
