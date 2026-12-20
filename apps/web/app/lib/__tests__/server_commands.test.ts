@@ -73,7 +73,6 @@ describe('server command steps', () => {
       server: 'Club',
       channel: '7',
       here: () => true,
-      told: () => {},
     })
     expect(action.id).toBe('srv.3.hostedServer-club.thanks')
     expect(action.parse?.('thanks @bob')).toBe('@bob')

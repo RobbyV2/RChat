@@ -144,6 +144,7 @@ export interface ReactPicker {
 }
 
 export interface ConfirmRequest {
+  onCancel?: () => void
   bodyName?: string
   title: string
   body: string
@@ -387,6 +388,7 @@ export interface RChatState extends E2eeActions {
   reportsRev: Record<string, number>
   // Counts up for a server whenever its automations change.
   automationsRev: Record<string, number>
+  commandsRev: Record<string, number>
   sessionsRevision: number
   recoveryReminder: string | null
   dismissRecoveryReminder: () => void

@@ -61,6 +61,7 @@ const onOutHook = { scope: 'server', targets: ['out_webhook'] } as const
 export const webhookActions: Action[] = [
   {
     id: 'webhook_copy_url',
+    secret: true,
     title: 'Copy URL',
     icon: Copy,
     ...onHook,
@@ -77,6 +78,7 @@ export const webhookActions: Action[] = [
   },
   {
     id: 'webhook_rotate',
+    secret: true,
     title: 'New URL',
     icon: KeyRound,
     ...onHook,
@@ -177,6 +179,7 @@ export const webhookActions: Action[] = [
   },
   {
     id: 'out_webhook_new_secret',
+    secret: true,
     title: 'New Secret',
     icon: KeyRound,
     ...onOutHook,

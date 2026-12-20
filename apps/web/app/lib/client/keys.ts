@@ -141,6 +141,15 @@ export class KeyScope {
     return peerStorage(this.conn, this.username(), local).db
   }
 
+  // A new store with no legacy hostname or default-instance namespace.
+  static exact(origin: string, username: string | null) {
+    return JSON.stringify([origin, username])
+  }
+
+  exactAccount() {
+    return KeyScope.exact(this.conn.origin, this.username())
+  }
+
   local(base: string) {
     const name = this.username()
     if (name && (base === 'rchat_token' || base === 'rchat_last_dm'))

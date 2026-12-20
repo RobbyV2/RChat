@@ -1,5 +1,6 @@
 'use client'
 
+import type { Feedback } from '../../lib/actions/types'
 import { useState } from 'react'
 import type { Component } from '../../lib/automation_components'
 import { heldState } from '../../lib/automation_components'
@@ -16,7 +17,7 @@ const WORKING = 'Working'
 function Panel({ at, m, event }: { at: PanelsAt; m: Message; event: string | undefined }) {
   const [load, source] = useSource(() => at.of(m, event), [at, m.id, event])
   const [waiting, setWaiting] = useState<Record<string, string>>({})
-  const [answer, setAnswer] = useState<string | null>(null)
+  const [answer, setAnswer] = useState<Feedback | null>(null)
   const go = (rows: Component[][], cid: string, values: string[]) => {
     const c = rows.flat().find(x => x.cid === cid)
     if (c?.type === 'button' && c.do === 'link') return at.openLink(c.url)
@@ -24,8 +25,8 @@ function Panel({ at, m, event }: { at: PanelsAt; m: Message; event: string | und
     setWaiting(w => ({ ...w, [cid]: WORKING }))
     void at
       .press(m, event, cid, values)
-      .then(text => {
-        setAnswer(text || null)
+      .then(feedback => {
+        setAnswer(feedback.text || feedback.open ? feedback : null)
         source.refresh()
       })
       .finally(() =>
@@ -48,7 +49,13 @@ function Panel({ at, m, event }: { at: PanelsAt; m: Message; event: string | und
               onPress={cid => go(panel.rows, cid, [])}
               onPick={(cid, values) => go(panel.rows, cid, values)}
             />
-            {answer && <OnlyYouRow text={answer} onDismiss={() => setAnswer(null)} />}
+            {answer && (
+              <OnlyYouRow
+                text={answer.text}
+                onOpen={answer.open?.run}
+                onDismiss={() => setAnswer(null)}
+              />
+            )}
           </>
         )
       }

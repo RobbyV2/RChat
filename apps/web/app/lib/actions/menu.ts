@@ -13,7 +13,7 @@ import {
   guardAction,
   isAvailable,
   labelOf,
-  recheckAction,
+  runAction,
   subscribeActions,
   targetActions,
 } from './registry'
@@ -31,14 +31,13 @@ import type { Action, ActionCtx, Target } from './types'
 const picked = (a: Action, ctx: ActionCtx): Pick<ContextMenuItem, 'action' | 'submenu'> => {
   if (a.menuRun)
     return {
-      action: () => {
-        const hit = recheckAction(a.id, ctx)
-        if (hit) hit.action.menuRun?.(hit.ctx)
-      },
+      action: () => void runAction(a.id, ctx, {}, true),
     }
-  const [step] = valueSteps(a)
+  const steps = valueSteps(a)
+  const [step] = steps
   if (!step) return { action: () => void confirmThenRun(a, ctx, {}) }
-  if (step.kind !== 'choice') return { action: () => openPaletteAt(a.id, ctx.target, ctx.acct) }
+  if (step.kind !== 'choice' || steps.length > 1 || step.optional)
+    return { action: () => openPaletteAt(a.id, ctx.target, ctx.acct, undefined, ctx) }
   return {
     submenu: step.choices(ctx, '').map(c => ({
       label: c.label,
@@ -117,7 +116,7 @@ export const actionRows = (
   acct = client.shown(),
   identity?: ActionCtx['identity']
 ): ContextMenuItem[] => {
-  const ctx = ctxFor(acct.store.getState(), target, 'menu', acct, identity)
+  const ctx = ctxFor(acct.store.getState(), target, 'bar', acct, identity)
   return ids.flatMap(id => {
     const item = itemFor(id, ctx)
     return item && item.icon && item.action && !item.submenu ? [item] : []

@@ -37,7 +37,12 @@ const within = <R>(
     tx.oncomplete = () => resolve(out.value)
     tx.onerror = () => reject(tx.error ?? new Error('IndexedDB failed'))
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB aborted'))
-    work(tx.objectStore(STORE), out)
+    try {
+      work(tx.objectStore(STORE), out)
+    } catch (error) {
+      tx.abort()
+      reject(error)
+    }
   })
 
 // Deletes the records of `range`, from the newest, but for the first `skip`, and counts them.
@@ -98,6 +103,20 @@ const idbTable = <T extends Stored>(db: IDBDatabase): RecordTable<T> => ({
         for (const r of records) store.put(r)
       },
       undefined
+    ),
+  replace: record =>
+    within(
+      db,
+      'readwrite',
+      (store, out) => {
+        const old = store.getKey(record.id)
+        old.onsuccess = () => {
+          if (old.result === undefined) return
+          store.put(record)
+          out.value = true
+        }
+      },
+      false
     ),
   list: ({ before, limit = PAGE } = {}) =>
     within<T[]>(
@@ -196,6 +215,7 @@ export const webRecordsOn = (factory: () => IDBFactory | undefined): RecordStore
     const on = async () => (await use(name)).table as unknown as RecordTable<T>
     return {
       put: async records => (await on()).put(records),
+      replace: async record => (await on()).replace(record),
       revise: async (limit, change) => (await on()).revise(limit, change),
       list: async opts => (await on()).list(opts),
       delete: async ids => (await on()).delete(ids),
@@ -216,13 +236,11 @@ export const webRecordsOn = (factory: () => IDBFactory | undefined): RecordStore
       const idb = idbOf()
       if (!idb) return
       // Other tabs close their connections when asked, so this waits for the delete itself.
-      await new Promise<void>(resolve => {
-        try {
-          const req = idb.deleteDatabase(name)
-          req.onsuccess = req.onerror = () => resolve()
-        } catch {
-          resolve()
-        }
+      await new Promise<void>((resolve, reject) => {
+        const req = idb.deleteDatabase(name)
+        req.onsuccess = () => resolve()
+        req.onerror = () => reject(req.error ?? new Error('Could not delete local records'))
+        req.onblocked = () => reject(new Error('Close the other tabs and try again'))
       })
     },
   }

@@ -47,6 +47,7 @@ function choices({ s, mark }: ActionCtx, mode: 'link' | 'unlink') {
 
 export const ssoActions: Action[] = (['link', 'unlink'] as const).map(mode => ({
   id: 'sso.' + mode,
+  secret: true,
   title: mode === 'link' ? 'Link a sign-in' : 'Unlink a sign-in',
   scope: 'global',
   group: 'settings',
@@ -74,6 +75,7 @@ export const ssoActions: Action[] = (['link', 'unlink'] as const).map(mode => ({
 export const signInRowActions: Action[] = [
   {
     id: 'sign_in_unlink',
+    secret: true,
     title: 'Unlink this sign-in',
     scope: 'global',
     danger: true,

@@ -163,7 +163,7 @@ CREATE INDEX IF NOT EXISTS idx_automation_runs_at ON automation_runs(at);
 CREATE TABLE IF NOT EXISTS automation_posts(message_id {INT} PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, cause TEXT NOT NULL DEFAULT '[]', answers TEXT, components TEXT);
 CREATE INDEX IF NOT EXISTS idx_automation_posts_server ON automation_posts(server);
 CREATE INDEX IF NOT EXISTS idx_automation_posts_answers ON automation_posts(answers) WHERE answers IS NOT NULL;
-CREATE TABLE IF NOT EXISTS notices(id {ID}, username TEXT NOT NULL, server TEXT REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, channel_id {INT}, kind TEXT NOT NULL, text TEXT NOT NULL, jump TEXT, created_at {INT} NOT NULL, seen {INT} NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS notices(id {ID}, username TEXT NOT NULL, server TEXT REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, channel_id {INT}, kind TEXT NOT NULL, text TEXT NOT NULL, jump TEXT, created_at {INT} NOT NULL, seen {INT} NOT NULL DEFAULT 0, spans TEXT, command_key TEXT);
 CREATE INDEX IF NOT EXISTS idx_notices_user ON notices(username, seen, id);
 CREATE INDEX IF NOT EXISTS idx_notices_created ON notices(created_at);
 CREATE INDEX IF NOT EXISTS idx_notices_server ON notices(server) WHERE server IS NOT NULL;

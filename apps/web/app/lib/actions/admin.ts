@@ -57,6 +57,7 @@ export const adminActions: Action[] = [
   },
   {
     id: 'admin.reset_two_factor',
+    secret: true,
     title: 'Reset two-factor',
     scope: 'admin',
     icon: KeyRound,
@@ -101,6 +102,7 @@ export const adminActions: Action[] = [
   },
   {
     id: 'admin_new_password',
+    secret: true,
     title: 'New temporary password',
     scope: 'admin',
     icon: KeyRound,
@@ -157,6 +159,7 @@ export const adminActions: Action[] = [
   },
   {
     id: 'admin_remove_phrase',
+    secret: true,
     title: 'Remove backup phrase',
     scope: 'admin',
     icon: KeyRound,

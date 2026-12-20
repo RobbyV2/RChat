@@ -1,5 +1,6 @@
 'use client'
 
+import { ActionFeedback } from './action_feedback'
 import { micGate } from '../lib/mic_gate'
 import { Covered } from './covered'
 import { Name, useNameLabels } from './name'
@@ -41,12 +42,14 @@ import { noApi, type ResultCtx } from '../lib/palette_results'
 import {
   closePalette,
   closePalettePoll,
+  holdEscape,
   openPalette,
   setPaletteText,
   setPaletteView,
   takeEscape,
   togglePalette,
   usePaletteUi,
+  type PaletteView,
 } from '../lib/palette_store'
 import type { AccountSession } from '../lib/client/session'
 import { useIndexStatus } from '../lib/palette_sync'
@@ -329,10 +332,34 @@ function usePaletteInput(
   }
 }
 
+const running = new WeakSet<PaletteView>()
+
+async function runItem(item: PaletteItem, values: string[] = []) {
+  const palette = client.palette.store
+  const start = palette.getState()
+  if (start.feedback?.cancel || running.has(start.view)) return
+  running.add(start.view)
+  palette.setState({ feedback: null })
+  if (!item.action && !item.keepOpen) closePalette()
+  try {
+    await item.run(values[0], values.slice(1))
+  } finally {
+    running.delete(start.view)
+  }
+  const now = palette.getState()
+  if (!now.open || now.actor !== start.actor || now.view !== start.view || now.text !== start.text)
+    return
+  if (now.feedback) palette.setState({ view: { kind: 'list' }, text: '' })
+  else if (!item.keepOpen) closePalette()
+}
+
 function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
   const acct = useAccount()
-  const arg = item.arg!
-  const [text, setText] = useState('')
+  const steps = item.steps?.length ? item.steps : [item.arg!]
+  const [index, setIndex] = useState(0)
+  const [answers, setAnswers] = useState<string[]>([])
+  const arg = steps[index]
+  const [text, setText] = useState(item.initial?.[0] ?? '')
   const [active, setActive] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const errorId = useId()
@@ -340,11 +367,31 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
   const query = text.trim().toLowerCase()
   const shown = choices?.filter(c => !query || c.label.toLowerCase().includes(query)) ?? []
 
+  const advance = (next: number, values: string[]) => {
+    setIndex(next)
+    setAnswers(values)
+    const choices = steps[next].choices
+    const value = values[next]
+    setText(value === undefined ? (item.initial?.[next] ?? '') : choices ? '' : value)
+    setActive(Math.max(0, choices?.findIndex(c => c.value === value) ?? 0))
+    setError(null)
+    field.ref.current?.focus()
+  }
+  const back = () => {
+    if (index) advance(index - 1, answers)
+    else {
+      item.cancel?.(answers)
+      onBack()
+    }
+  }
+  useEffect(() => holdEscape(back))
   const finish = (value: string) => {
     if (item.available?.() === false) return onBack()
+    const values = [...answers]
+    values[index] = value
+    if (index + 1 < steps.length) return advance(index + 1, values)
     if (counted(item.id)) acct.palettePrefs.noteUsed(item.id)
-    closePalette()
-    void item.run(value)
+    void runItem(item, values)
   }
 
   const submit = () => {
@@ -373,10 +420,15 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <Surface pad="md" inset="bar" tone="plain" radius="none" border="bottom" place="shrink-0">
         <Row gap="sm">
-          <IconButton icon={ArrowLeft} label="Back" size="lg" onClick={onBack} />
+          <IconButton icon={ArrowLeft} label="Back" size="lg" onClick={back} />
           <span className="min-w-0 truncate font-medium">
             <Title item={item} hits={[]} />
           </span>
+          {steps.length > 1 && (
+            <span role="status" className="text-sm text-on-surface-variant">
+              {index + 1} of {steps.length}
+            </span>
+          )}
         </Row>
       </Surface>
       <Surface pad="lg" inset="bar" gap="md" tone="plain" radius="none">
@@ -394,7 +446,14 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
             aria-describedby={error ? errorId : undefined}
             className="app-target min-h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:text-sm"
           />
-          {!choices && <IconButton icon={CornerDownLeft} label="Run" size="lg" onClick={submit} />}
+          {!choices && (
+            <IconButton
+              icon={CornerDownLeft}
+              label={index + 1 < steps.length ? 'Next' : 'Run'}
+              size="lg"
+              onClick={submit}
+            />
+          )}
         </Row>
         {error && (
           <p id={errorId} role="alert" className="text-xs text-error">
@@ -547,8 +606,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
       return
     }
     if (counted(item.id)) ownerOf(item).palettePrefs.noteUsed(item.id)
-    if (!item.keepOpen) closePalette()
-    void item.run()
+    void runItem(item)
   }
 
   const { field, listId } = usePaletteInput(
@@ -735,6 +793,7 @@ function Palette() {
     return id ? { id, list: row?.closest('[data-thread-panel]') ? 'thread' : 'main' } : null
   })
   const stored = usePaletteUi(s => s.view)
+  const feedback = usePaletteUi(s => s.feedback)
   acct.viewing.useViewing(s => s.revision)
   useSyncExternalStore(subscribeActions, actionsVersion, actionsVersion)
   const revoked = stored.kind === 'arg' && stored.item.available?.() === false
@@ -797,10 +856,22 @@ function Palette() {
       height="tall"
       surface="low"
       aria-label="Command palette"
-      onClose={closePalette}
+      onClose={() => {
+        if (view.kind === 'arg') view.item.cancel?.([])
+        closePalette()
+      }}
       ref={box}
       data-palette=""
     >
+      {feedback && (
+        <Inset pad="md">
+          <ActionFeedback
+            feedback={feedback}
+            inline
+            dismiss={() => client.palette.store.setState({ feedback: null })}
+          />
+        </Inset>
+      )}
       {body}
     </Sheet>
   )

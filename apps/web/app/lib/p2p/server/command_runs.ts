@@ -1,10 +1,10 @@
 import * as messages from './messages'
-import { commandArgs, renderTemplate, type AutoEvent } from '../../automation'
-import { arr, bool, choice, int, obj, opt, record, str } from '../../schema'
+import { commandArgs, renderReplies, type AutoEvent } from '../../automation'
+import { arr, bool, choice, int, obj, opt, record, str, union, lit } from '../../schema'
 import { canView } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import type { Docs } from '../automation_docs'
-import { chanFactsOf, channelOf, memberOf } from '../state'
+import { chanFactsOf, channelOf, channelsOf, memberOf } from '../state'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { roomName, varsOf } from './post_runs'
@@ -24,7 +24,9 @@ const argShape = obj({
   min: opt(int()),
   options: opt(arr(obj({ label: str() }), { max: 25 })),
 })
+const scopeRefs = arr(union(obj({ channel: str() }), obj({ category: str() })))
 const commandShape = obj({
+  channels: opt(union(lit('all'), obj({ only: scopeRefs }), obj({ except: scopeRefs }))),
   type: choice('command'),
   name: str({ min: 1, max: 32 }),
   description: opt(str({ max: 100 })),
@@ -43,6 +45,7 @@ export interface CommandArgDef {
 
 export interface RoomCommand {
   doc: string
+  channels: string[] | null
   body: Record<string, unknown>
   name: string
   description: string
@@ -51,13 +54,28 @@ export interface RoomCommand {
 
 // The commands of the room's docs that apply, by name: the first doc of a name, at most
 // COMMANDS_MAX.
-export const commandsOf = (docs: Docs): RoomCommand[] => {
+export const commandsOf = (
+  docs: Docs,
+  available: { id: string; category?: string | null }[] = []
+): RoomCommand[] => {
   const out = new Map<string, RoomCommand>()
   for (const held of docs.autos) {
     if (held.doc.gone || held.doc.body.enabled === false) continue
     const t = commandShape.parse(held.doc.body.trigger)
     if (!t.ok || out.has(t.value.name)) continue
+    const scope = t.value.channels
+    const channels =
+      !scope || scope === 'all'
+        ? null
+        : available.flatMap(({ id, category }) => {
+            const only = 'only' in scope
+            const named = (only ? scope.only : scope.except).some(r =>
+              'channel' in r ? id === r.channel : category === r.category
+            )
+            return named === only ? [id] : []
+          })
     out.set(t.value.name, {
+      channels,
       doc: held.doc.id,
       body: held.doc.body,
       name: t.value.name,
@@ -75,8 +93,15 @@ export const commandsOf = (docs: Docs): RoomCommand[] => {
   return [...out.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).slice(0, COMMANDS_MAX)
 }
 
-export const roomCommands = async (cx: ServerCtx, room: string) =>
-  commandsOf(await roomDocs(cx, room))
+export const roomCommands = async (cx: ServerCtx, room: string) => {
+  const docs = await roomDocs(cx, room)
+  const s = cx.sumOf(room)
+  const facts = chanFactsOf(s)
+  const available = channelsOf(s, cx.local.display)
+    .filter(c => c.kind === 'text' && canView(facts, cx.me, c.id))
+    .map(c => ({ id: c.id, category: s.chcats[c.id]?.cat }))
+  return commandsOf(docs, available)
+}
 
 export const cmdShape = obj({
   name: str({ min: 1, max: 32 }),
@@ -158,7 +183,8 @@ const notifyTexts = (body: Record<string, unknown>) =>
       : []
   )
 
-export type CommandAnswer = { text: string } | { arg: string; text: string; refused: true }
+export type CommandAnswer =
+  ReturnType<typeof renderReplies> | { arg: string; text: string; refused: true }
 
 // Runs `name` in channel `ch` as this device's member with `args`: refused when the arguments
 // don't fit or the doc wouldn't fire there (`tried`, the shared rules on the room as it is),
@@ -195,9 +221,5 @@ export async function runCommand(
     ch,
   })
   const vars = varsOf(s, nameOf, roomName(cx, room), cx.me, event)
-  return {
-    text: notifyTexts(command.body)
-      .map(t => renderTemplate(t, vars))
-      .join('\n'),
-  }
+  return renderReplies(notifyTexts(command.body), vars)
 }

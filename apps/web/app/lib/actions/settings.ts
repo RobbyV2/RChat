@@ -84,6 +84,7 @@ const securityActions: Action[] = (
   ] as const
 ).map(([id, title, focus]) => ({
   id,
+  secret: true,
   title,
   scope: 'global',
   group: 'settings',
@@ -100,6 +101,7 @@ const securityActions: Action[] = (
 export const settingsActions: Action[] = [
   {
     id: 'devices.forget',
+    secret: true,
     title: 'Forget this device',
     scope: 'global',
     danger: true,
@@ -111,6 +113,7 @@ export const settingsActions: Action[] = [
   },
   {
     id: 'devices.forget_others',
+    secret: true,
     title: 'Forget all devices',
     scope: 'global',
     danger: true,

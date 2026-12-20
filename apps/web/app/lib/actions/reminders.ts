@@ -13,8 +13,7 @@ import {
   type HeldReminder,
   type RemindTime,
 } from '../reminders'
-import { errorText } from '../store'
-import type { Action, ActionCtx, ArgStep } from './types'
+import type { Action, ActionCtx, ArgStep, Feedback } from './types'
 
 // "Remind me" on a message and `remind me in 2h stretch` in the palette. A hosted message that
 // isn't encrypted, and a note alone, are held by the instance; a P2P message or an encrypted one
@@ -70,7 +69,13 @@ export const toastOn = (acct: AccountSession) => (text: string) => {
   else acct.store.getState().showToast(text)
 }
 
-const told = (acct: AccountSession, ms: number) => toastOn(acct)(`I'll remind you ${aheadText(ms)}`)
+const told = (ms: number, undo: () => Promise<unknown>): Feedback => ({
+  kind: 'ok',
+  text: `I'll remind you ${aheadText(ms)}`,
+  undo: async () => {
+    await undo()
+  },
+})
 
 // Sets a reminder `inMs` from now about `about` (a note alone without one), on the instance or
 // this device.
@@ -78,36 +83,36 @@ export async function remind(
   acct: AccountSession,
   about: About | null,
   dueAt: number,
-  note: string
+  note: string,
+  signal?: AbortSignal
 ) {
   const now = acct.time.now()
   const clean = note.trim().slice(0, NOTE_MAX)
   if (about?.kind === 'held') {
-    heldOf(acct).add({
-      id: idOf(acct),
+    const held = heldOf(acct)
+    const id = idOf(acct)
+    held.add({
+      id,
       dueAt,
       note: clean,
       room: about.room,
       channel: about.channel,
       message: about.message,
     })
-    return told(acct, dueAt - now)
+    return told(dueAt - now, async () => held.remove(id))
   }
-  try {
-    await sendTo(
-      acct,
-      operation(ops.create_reminder, {
-        body: {
-          due_at: Math.floor(dueAt / 1000),
-          note: clean,
-          ...(about ? { message_id: about.message } : {}),
-        },
-      })
-    )
-    told(acct, dueAt - now)
-  } catch (e) {
-    toastOn(acct)(errorText(e))
-  }
+  const reminder = await sendTo(
+    acct,
+    operation(ops.create_reminder, {
+      signal,
+      body: {
+        due_at: Math.floor(dueAt / 1000),
+        note: clean,
+        ...(about ? { message_id: about.message } : {}),
+      },
+    })
+  )
+  return told(dueAt - now, () => hostedLine(acct, reminder).done())
 }
 
 export const reminderActions: Action[] = [
@@ -120,9 +125,24 @@ export const reminderActions: Action[] = [
     order: 295,
     keywords: ['reminder', 'later'],
     available: ctx => aboutOf(ctx) !== null && !ctx.s.guest,
-    args: [whenStep],
-    run: (ctx, { when }) =>
-      remind(ctx.acct, aboutOf(ctx), dueOf(when as RemindTime, ctx.acct.time.now()), ''),
+    args: [
+      whenStep,
+      {
+        kind: 'text',
+        log: 'hide',
+        name: 'note',
+        prompt: 'Note (optional)',
+        check: text => (text.length > NOTE_MAX ? 'That note is too long' : null),
+      },
+    ],
+    run: (ctx, { when, note }) =>
+      remind(
+        ctx.acct,
+        aboutOf(ctx),
+        dueOf(when as RemindTime, ctx.acct.time.now()),
+        note ?? '',
+        ctx.signal
+      ),
   },
   {
     id: 'remind',
@@ -134,6 +154,7 @@ export const reminderActions: Action[] = [
     args: [
       {
         kind: 'text',
+        log: 'hide',
         name: 'what',
         prompt: '2h stretch',
         check: t => (parseRemind(`remind me in ${t}`) ? null : 'Try 20m, 2h or 3d and a note'),
@@ -142,7 +163,7 @@ export const reminderActions: Action[] = [
     parse: text => (parseRemind(text) ? text.replace(/^\s*remind me in\s+/i, '') : null),
     run: (ctx, { what }) => {
       const got = parseRemind(`remind me in ${what}`)
-      if (got) void remind(ctx.acct, null, ctx.acct.time.now() + got.inMs, got.note)
+      if (got) return remind(ctx.acct, null, ctx.acct.time.now() + got.inMs, got.note, ctx.signal)
     },
   },
 ]

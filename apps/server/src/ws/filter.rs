@@ -859,7 +859,8 @@ pub(super) fn wants(
         WsEvent::PendingCount { server, count: _ } => {
             me.is_some() && member_servers.contains(server)
         }
-        WsEvent::AutomationsChanged { server, version: _ } => {
+        WsEvent::AutomationsChanged { server, version: _ }
+        | WsEvent::CommandsChanged { server, version: _ } => {
             me.is_some() && member_servers.contains(server)
         }
         WsEvent::ReportsChanged {

@@ -2286,6 +2286,7 @@ export interface Notice {
   kind: NoticeKind
   seen: boolean
   server: string | null
+  spans: FeedbackSpan[] | null
   text: string
 }
 
@@ -5038,6 +5039,10 @@ export type WsEvent = At & {
   type: 'pending_count'
 } | {
   server: string
+  type: 'commands_changed'
+  version: number
+} | {
+  server: string
   type: 'automations_changed'
   version: number
 } | {
@@ -6331,7 +6336,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(ref(() => decode.SeparatorStyle)) }) as Schema<NewSeparatorReq>),
   NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: int(), name: str() }) as Schema<NewWebhook>),
   NoteBody: ref((): Schema<NoteBody> => obj({ text: str() }) as Schema<NoteBody>),
-  Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.NoticeKind), seen: bool, server: orNull(str()), text: str() }) as Schema<Notice>),
+  Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.NoticeKind), seen: bool, server: orNull(str()), spans: orNull(arr(ref(() => decode.FeedbackSpan))), text: str() }) as Schema<Notice>),
   NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder', 'security') as Schema<NoticeKind>),
   NoticePage: ref((): Schema<NoticePage> => obj({ next: orNull(int()), notices: arr(ref(() => decode.Notice)) }) as Schema<NoticePage>),
   NoticeResponse: ref((): Schema<NoticeResponse> => obj({ notice: orNull(ref(() => decode.SessionNotice)) }) as Schema<NoticeResponse>),
@@ -6730,6 +6735,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     member_timeout: obj({ reason: orNull(str()), remaining: int(), server: str(), type: choice('member_timeout'), until: orNull(int()), username: str() }),
     member_profile: obj({ bio: bool, profile: orNull(ref(() => decode.MemberLook)), server: str(), type: choice('member_profile'), username: str() }),
     pending_count: obj({ count: int(), server: str(), type: choice('pending_count') }),
+    commands_changed: obj({ server: str(), type: choice('commands_changed'), version: int() }),
     automations_changed: obj({ server: str(), type: choice('automations_changed'), version: int() }),
     reports_changed: obj({ server: orNull(str()), type: choice('reports_changed') }),
     call_state: obj({ answered_at: orNull(int()), call_id: orNull(str()), dm_id: int(), dm_users: arr(str()), from: str(), kind: ref(() => decode.CallKind), peers: opt(arr(ref(() => decode.CallPeer))), relays: opt(arr(ref(() => decode.CallRelays))), state: ref(() => decode.CallPhase), type: choice('call_state'), video: opt(bool) }),

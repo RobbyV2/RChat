@@ -1,4 +1,4 @@
-import { scrubEntry } from './redact'
+import { readEntry, scrubEntry } from './redact'
 import type { LogEntry } from './types'
 
 export const EXPORT_FORMAT = 'rchat-command-log'
@@ -10,7 +10,7 @@ export const exportJson = (account: string, entries: LogEntry[], now: number) =>
       v: 1,
       account,
       exported_at: now,
-      entries: entries.map(e => scrubEntry(e)),
+      entries: entries.flatMap(e => readEntry(e, account) ?? []),
     },
     null,
     2
@@ -20,7 +20,7 @@ const COLUMNS = ['at', 'via', 'action', 'title', 'target', 'args', 'outcome', 't
 
 // A cell a spreadsheet would read as a formula gets a leading quote.
 const cell = (raw: string) => {
-  const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
+  const text = /^(?:[\t\n\r]|[\s\uFEFF]*[=+\-@])/.test(raw) ? `'${raw}` : raw
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 

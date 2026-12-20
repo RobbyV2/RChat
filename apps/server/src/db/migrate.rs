@@ -266,6 +266,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("users", "totp_at {INT}"),
     ("servers", "mod_totp {INT} NOT NULL DEFAULT 0"),
     ("roles", "requires_totp {INT} NOT NULL DEFAULT 0"),
+    ("notices", "spans TEXT"),
+    ("notices", "command_key TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -492,7 +494,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 130: when each account's required protections were first required (`protection_grace`).
 /// 131: the provider proof that met the second factor for this session (`tokens.sso_two_factor`).
 /// 132: hosted server and role requirements for moderator two-factor authentication.
-pub const SCHEMA_VERSION: i64 = 132;
+/// 133: notice argument spans and the command run that produced each reply.
+pub const SCHEMA_VERSION: i64 = 133;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

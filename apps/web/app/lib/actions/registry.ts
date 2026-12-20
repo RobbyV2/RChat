@@ -2,7 +2,8 @@
 // (ctx.ts binds it), so a page without the app can still define actions.
 
 import { notAName, type Label } from '../names'
-import type { Action, ActionCtx, Args, Scope } from './types'
+import { begin } from '../command_log/capture'
+import type { Action, ActionCtx, Args, Feedback, Scope } from './types'
 import { cause, label, logError } from '../log'
 
 const identities = new WeakMap<Action, (identity: NonNullable<ActionCtx['identity']>) => Action>()
@@ -16,6 +17,7 @@ export const onIdentity = (action: Action, ctx: ActionCtx) =>
 interface Host {
   refresh(ctx: ActionCtx): ActionCtx | null
   gone(ctx: ActionCtx): void
+  show?(ctx: ActionCtx, feedback: Feedback): () => void
 }
 
 let host: Host = { refresh: ctx => ctx, gone: () => {} }
@@ -28,7 +30,8 @@ const ID = /^[\w-]+(?:\.[\w-]+)*$/
 const ID_MAX = 200
 
 // Ids without a namespace are the built-ins, `core.<id>`; only they register bare.
-export const qualifiedId = (id: string) => (id.includes('.') ? id : `core.${id}`)
+export const qualifiedId = (id: string) =>
+  id.includes('.') && !id.startsWith('command_log.') ? id : `core.${id}`
 
 // One object per registration, so an unregister only removes its own.
 const entries = new Map<string, { action: Action }>()
@@ -173,9 +176,82 @@ export const recheckAction = (
 // Says that what an action was opened on is gone.
 export const noLongerAvailable = (ctx: ActionCtx) => host.gone(ctx)
 
-export const runAction = async (id: string, ctx: ActionCtx, args: Args = {}): Promise<boolean> => {
-  const hit = recheckAction(id, ctx)
+export const cancelledAction = (action: Action, ctx: ActionCtx, args: Args) =>
+  begin(ctx.acct, () => ({ kind: 'action', action, ctx, args }))?.('cancelled')
+
+// Observe the run on the same account from start to finish. Legacy actions that
+// already handle their own result keep their boolean return and existing UI.
+export const runAction = async (
+  id: string,
+  original: ActionCtx,
+  args: Args = {},
+  menu = false
+): Promise<boolean | Feedback> => {
+  const hit = recheckAction(id, original)
   if (!hit) return false
-  await hit.action.run(hit.ctx, args)
-  return true
+  const { action, ctx } = hit
+  const finish = begin(ctx.acct, () => ({ kind: 'action', action, ctx, args }))
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  const session = ctx.acct.lifetime.sessionMark()
+  session.addEventListener('abort', abort, { once: true })
+  let dismiss: (() => void) | undefined
+  const timer = ctx.acct.time.after(300, () => {
+    if (!controller.signal.aborted)
+      dismiss = host.show?.(ctx, { kind: 'info', text: 'Working', cancel: abort })
+  })
+  let feedback: Feedback | void
+  try {
+    const active = { ...ctx, signal: controller.signal }
+    const work = menu && action.menuRun ? action.menuRun(active) : action.run(active, args)
+    // An older action might ignore its signal. Release the result row immediately
+    // and discard any eventual completion from that run.
+    const cancelled = new Promise<void>(resolve => {
+      if (controller.signal.aborted) resolve()
+      else controller.signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+    feedback = await Promise.race([work, cancelled])
+  } catch (error) {
+    feedback = {
+      kind: 'error',
+      text: error instanceof Error ? error.message : 'Could not run command',
+    }
+  } finally {
+    timer()
+    dismiss?.()
+    session.removeEventListener('abort', abort)
+  }
+  if (controller.signal.aborted) {
+    finish?.('cancelled')
+    if (!session.aborted) host.show?.(ctx, { kind: 'info', text: 'Cancelled' })
+    return false
+  }
+  if (!feedback) {
+    finish?.('ok')
+    return true
+  }
+  // Give the log and the result row a single shared, time-limited undo.
+  const result = { ...feedback }
+  if (feedback.open) {
+    const open = feedback.open
+    result.open = {
+      label: open.label,
+      run: () => {
+        if (!session.aborted) open.run()
+      },
+    }
+  }
+  if (feedback.undo) {
+    const until = ctx.acct.time.now() + 10_000
+    const undo = feedback.undo
+    let used = false
+    result.undo = async () => {
+      if (used || session.aborted || ctx.acct.time.now() >= until) throw new Error('Undo expired')
+      used = true
+      await undo()
+    }
+  }
+  finish?.(result.kind, result)
+  host.show?.(ctx, result)
+  return result
 }

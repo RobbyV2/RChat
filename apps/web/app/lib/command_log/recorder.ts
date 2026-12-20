@@ -1,7 +1,9 @@
 import type { RecordTable } from '../platform/records'
+import type { Cancel } from '../clock'
 import { ECHO_MIN, hiddenNames, loggedArgs, type LogStep } from './policy'
 import { scrubEntry, stripSpans, stripValues } from './redact'
-import { PRUNE_EVERY, pruneOpts } from './retention'
+import { MAX_MAX, PRUNE_EVERY, pruneOpts } from './retention'
+import { logEntry } from './types'
 import type {
   LogActor,
   LogEntry,
@@ -38,6 +40,7 @@ export interface ActionRun {
   target?: LogTarget
   // What the run answered; none for a run that answered nothing or was cancelled.
   result?: LogResult
+  outcome?: LogOutcome
   cancelled?: boolean
   // Where the server put argument values in the result's text.
   spans?: LogSpan[]
@@ -66,7 +69,9 @@ export interface RecorderDeps {
   prefs: () => LogPrefs
   now?: () => number
   id?: () => string
-  later?: (run: () => void, ms: number) => void
+  later?: (run: () => void, ms: number) => Cancel | void
+  failed?: () => void
+  changed?: () => void
 }
 
 const randomId = () => {
@@ -119,49 +124,47 @@ export const recorder = ({
   prefs,
   now = () => time().now(),
   id = randomId,
-  later = (run, ms) => void time().after(ms, run),
+  later = (run, ms) => time().after(ms, run),
+  failed = () => {},
+  changed = () => {},
 }: RecorderDeps) => {
-  let queue: LogEntry[] = []
-  let waiting = false
+  const queue = new Map<string, LogEntry>()
+  let cancel: Cancel | undefined
   let written = 0
   let chain: Promise<void> = Promise.resolve()
   const undos = new Map<string, LogEntry>()
 
-  const pruneNow = async () => {
-    try {
-      await table.prune(pruneOpts(prefs(), now()))
-    } catch {
-      // The next one may work.
-    }
+  const order = <T>(work: () => Promise<T>) => {
+    const next = chain.then(work)
+    chain = next.then(() => {}, failed)
+    return next
   }
 
-  const write = async () => {
-    const batch = queue
-    queue = []
-    if (!batch.length) return
-    try {
-      await table.put(batch)
-    } catch {
-      return
-    }
-    const before = Math.floor(written / PRUNE_EVERY)
-    written += batch.length
-    if (Math.floor(written / PRUNE_EVERY) > before) await pruneNow()
-  }
+  const pruneNow = () => table.prune(pruneOpts(prefs(), now()))
 
   const flush = () => {
-    waiting = false
-    chain = chain.then(write)
+    cancel?.()
+    cancel = undefined
+    if (queue.size) {
+      const batch = [...queue.values()]
+      queue.clear()
+      void order(async () => {
+        await table.put(batch)
+        written += batch.length
+        if (written >= PRUNE_EVERY) {
+          written %= PRUNE_EVERY
+          await pruneNow()
+        }
+        changed()
+      })
+    }
     return chain
   }
 
-  const add = (entry: LogEntry) => {
-    const at = queue.findIndex(e => e.id === entry.id)
-    if (at === -1) queue.push(entry)
-    else queue[at] = entry
-    if (waiting) return
-    waiting = true
-    later(() => void flush(), WRITE_MS)
+  const discard = () => {
+    queue.clear()
+    undos.clear()
+    return flush()
   }
 
   const base = (actor: LogActor, via: LogVia, action: string, title: string) => ({
@@ -175,26 +178,38 @@ export const recorder = ({
   })
 
   const keep = (entry: LogEntry) => {
-    const clean = scrubEntry(entry)
+    const parsed = logEntry.parse(scrubEntry(entry))
+    if (!parsed.ok) return null
+    const clean = parsed.value
     if (clean.undo === 'available') {
       if (undos.size >= LIVE_UNDOS) undos.delete(undos.keys().next().value ?? '')
       undos.set(clean.id, clean)
     }
-    add(clean)
+    queue.set(clean.id, clean)
+    if (!cancel) cancel = later(() => void flush(), WRITE_MS) ?? (() => {})
+    if (queue.size >= MAX_MAX) void flush()
     return clean.id
   }
 
   return {
     // Prunes; call once when the account's session starts.
     start: () => {
-      chain = chain.then(pruneNow)
+      void order(pruneNow)
       return chain
     },
     flush,
+    discard,
+    // The caller's operation runs after the current batch and before any later writes.
+    afterFlush: <T>(work: () => Promise<T>) => {
+      void flush()
+      return order(work)
+    },
     action: (run: ActionRun): string | null => {
       const { actor, via, action, args = {}, target, result, cancelled, ms } = run
       if (action.egg || !prefs().on) return null
-      const outcome: LogOutcome = cancelled ? 'cancelled' : result ? OUTCOME[result.kind] : 'ok'
+      const outcome: LogOutcome = cancelled
+        ? 'cancelled'
+        : (run.outcome ?? (result ? OUTCOME[result.kind] : 'ok'))
       const head = base(actor, via, action.id, action.title)
       if (action.secret) return keep({ ...head, outcome })
       const logged = loggedArgs(action.steps ?? [], args, false, action.serverCommand)
@@ -208,7 +223,7 @@ export const recorder = ({
         ...(result?.undo && !cancelled ? { undo: 'available' as const } : {}),
       })
     },
-    api: ({ actor, method, path, status, ms }: ApiCall): string | null =>
+    apiCall: ({ actor, method, path, status, ms }: ApiCall): string | null =>
       prefs().on
         ? keep({
             ...base(actor, 'api', 'api', apiTitle(method, path)),
@@ -237,12 +252,19 @@ export const recorder = ({
       const known = undos.get(entry)
       if (!known) return
       undos.delete(entry)
-      add({ ...known, undo: state })
+      const update = { ...known, undo: state }
+      if (queue.has(entry)) queue.set(entry, update)
+      else
+        void order(async () => {
+          if (await table.replace(update)) changed()
+        })
     },
     // Entries the user deleted: their undo no longer writes them back.
     forget: (entries: string[]) => {
-      for (const entry of entries) undos.delete(entry)
-      queue = queue.filter(e => !entries.includes(e.id))
+      for (const entry of entries) {
+        undos.delete(entry)
+        queue.delete(entry)
+      }
     },
   }
 }

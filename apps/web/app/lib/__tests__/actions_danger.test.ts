@@ -134,6 +134,7 @@ test('the actions marked as danger', () => {
     'scheduled_delete',
     'e2ee_revoke_device',
     'e2ee_resend_encrypted',
+    'command_log.clear',
   ])
 })
 

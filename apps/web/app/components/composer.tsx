@@ -1,4 +1,6 @@
 'use client'
+import { slashTip, sendSlashesAsText } from '../lib/slash_tip'
+import { openPalette } from '../lib/palette_store'
 import { SNIPPETS_ENABLED } from '../lib/personal/availability'
 import { SnippetScope } from './snippets'
 import { OwnLoadNotice } from './own_load'
@@ -186,6 +188,12 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const forwardButton = useRef<HTMLButtonElement>(null)
   const say = useNameLabels()
   const suffix = useActorSuffix(usePlaceActor())
+  const [tip, setTip] = useState<{
+    key: string | null
+    text: string
+    query: string
+    session: AbortSignal
+  } | null>(null)
   const [expiryOpen, setExpiryOpen] = useState(false)
   const [pollOpen, setPollOpen] = useState<CreatePollTarget | null>(null)
   const session = account.lifetime.sessionMark()
@@ -252,8 +260,38 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
     />
   ) : null
 
+  const send = () => compose.send(() => setExpiryOpen(true))
+  const tipHere =
+    tip && tip.key === key && tip.text === text && tip.session === session && !shut && !stuck
   const dock = (
     <Dock gap="sm">
+      {tipHere && (
+        <Surface tone="low" pad="md" radius="lg" gap="sm">
+          <p role="status" className="text-sm">
+            That&apos;s a command. Run it from the palette?
+          </p>
+          <Row gap="sm" wrap>
+            <Button
+              onClick={() => {
+                setTip(null)
+                openPalette(tip.query, account)
+              }}
+            >
+              Open palette
+            </Button>
+            <Button
+              onClick={() => {
+                if (session.aborted) return
+                setTip(null)
+                sendSlashesAsText(account)
+                send()
+              }}
+            >
+              Send as text
+            </Button>
+          </Row>
+        </Surface>
+      )}
       <PeerCodeButton text={text} peer={peer} />
       {pollOpen && <CreatePollDialog target={pollOpen} onClose={() => setPollOpen(null)} />}
       {picking && (
@@ -300,7 +338,11 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
         forwardButton={forwarding && !replying && forwardTo ? forwardButton : undefined}
         inputProps={{ 'data-composer': peer ? 'p2p' : 'hosted' }}
         later={draft}
-        onSend={() => compose.send(() => setExpiryOpen(true))}
+        onSend={() => {
+          const query = slashTip(account, text)
+          if (query) setTip({ key, text, query, session })
+          else send()
+        }}
         onPaste={e => compose.paste(pastedFiles(e))}
         embedsAsked={list === 'main'}
         tools={

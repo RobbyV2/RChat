@@ -352,6 +352,18 @@ export const historyItems = (history: HistoryEntry[], ops: Operation[]): Palette
   })
 
 export const helpItems = (guest = false, acct = client.shown()): PaletteItem[] => [
+  ...(!guest
+    ? [
+        {
+          id: 'help_command_log',
+          title: 'Command log',
+          subtitle: 'Review commands and private replies on this device',
+          group: 'help' as const,
+          icon: History,
+          run: () => acct.store.getState().openDialog({ kind: 'settings', section: 'command_log' }),
+        },
+      ]
+    : []),
   ...prefixesFor(guest).map(p => ({
     id: `help_${p.mode}`,
     title: `${p.prefix}  ${p.label}`,

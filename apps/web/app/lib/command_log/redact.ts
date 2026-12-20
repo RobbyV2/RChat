@@ -1,5 +1,5 @@
 import { expand } from '../backup_phrase'
-import type { LogEntry, LogSpan } from './types'
+import { logEntry, type LogEntry, type LogSpan } from './types'
 
 export const HIDDEN = '[hidden]'
 export const MAX_CHARS = 200
@@ -10,9 +10,17 @@ const POSITION = /^\d{1,2}[.)]?$/
 const PHRASE_RUN = 6
 const URL_RUN = /((?:https?|rchat):\/\/[^\s<>"'`]*)/i
 
+const hiddenKey = (key: string) => {
+  try {
+    return SECRET_KEY.test(decodeURIComponent(key))
+  } catch {
+    return true
+  }
+}
+
 const scrubQuery = (url: string) =>
   url.replace(/([?&])([^=&#\s]+)=([^&#\s]*)/g, (all, sep: string, k: string) =>
-    SECRET_KEY.test(k) ? `${sep}${k}=${HIDDEN}` : all
+    hiddenKey(k) ? `${sep}${k}=${HIDDEN}` : all
   )
 
 const scrubUrl = (u: string) => {
@@ -69,12 +77,14 @@ const phraseRuns = (text: string, word: (t: string) => string | null) => {
 
 // What a string keeps once it is in the log. Run on every string at write and again at export.
 export const scrub = (text: string, word: (t: string) => string | null = expand) => {
+  if (text.length > 16_384) return HIDDEN
   const qr = text.toLowerCase().indexOf('rchat-backup:1:')
   const t = phraseRuns(
     (qr === -1 ? text : text.slice(0, qr) + HIDDEN)
       .replace(/\bBearer\s+\S+/gi, `Bearer ${HIDDEN}`)
       .replace(/\bAuthorization:\s*\S+(?:\s+\S+)?/gi, `Authorization: ${HIDDEN}`)
-      .replace(/\/webhooks\/(\d+)\/[^/?#\s]+/g, `/webhooks/$1/${HIDDEN}`)
+      .replace(/\b(X-Trust-(?:Token|Client)):\s*\S+/gi, `$1: ${HIDDEN}`)
+      .replace(/\/webhooks\/(\d+)\/[^/?#\s]+/gi, `/webhooks/$1/${HIDDEN}`)
       .split(/(\s+)/)
       .map(tok => {
         if (!tok || /^\s+$/.test(tok)) return tok
@@ -99,7 +109,7 @@ export const stripSpans = (text: string, spans: LogSpan[], hidden: ReadonlySet<s
   const whole = (n: number) => Number.isInteger(n) && n >= 0
   const marked = spans
     .filter(sp => hidden.has(sp.arg) && whole(sp.start) && whole(sp.end) && sp.start < sp.end)
-    .sort((a, b) => b.start - a.start)
+    .sort((a, b) => b.start - a.start || b.end - a.end)
   let t = text
   let until = text.length
   for (const sp of marked) {
@@ -118,13 +128,50 @@ export const stripValues = (text: string, values: string[]) =>
     .sort((a, b) => b.length - a.length)
     .reduce((t, v) => t.split(v).join(HIDDEN), text)
 
-// An entry with every string scrubbed.
-export const scrubEntry = (e: LogEntry, word?: (t: string) => string | null): LogEntry => ({
-  ...e,
-  title: scrub(e.title, word),
-  ...(e.target ? { target: { ...e.target, label: scrub(e.target.label, word) } } : {}),
-  ...(e.args
-    ? { args: e.args.map(a => ({ name: scrub(a.name, word), value: scrub(a.value, word) })) }
-    : {}),
-  ...(e.text === undefined ? {} : { text: scrub(e.text, word) }),
-})
+// Keep stable routing keys separate from displayed text. Project every nested object, so
+// passing a richer target or actor can't put its other fields into the database.
+export const scrubEntry = (e: LogEntry, word?: (t: string) => string | null): LogEntry => {
+  const clean = (s: string) => scrub(s, word)
+  const r = e.target?.ref
+  return {
+    v: 1,
+    id: e.id,
+    at: e.at,
+    actor: {
+      account: e.actor.account,
+      ...(e.actor.identity ? { identity: e.actor.identity } : {}),
+    },
+    via: e.via,
+    action: clean(e.action),
+    title: clean(e.title),
+    ...(e.target
+      ? {
+          target: {
+            kind: clean(e.target.kind),
+            label: clean(e.target.label),
+            ...(r
+              ? {
+                  ref: {
+                    ...(r.server ? { server: clean(r.server) } : {}),
+                    ...(r.channel ? { channel: r.channel } : {}),
+                    ...(r.dm ? { dm: r.dm } : {}),
+                    ...(r.message ? { message: r.message } : {}),
+                    ...(r.p2p ? { p2p: r.p2p } : {}),
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
+    ...(e.args ? { args: e.args.map(a => ({ name: clean(a.name), value: clean(a.value) })) } : {}),
+    outcome: e.outcome,
+    ...(e.text === undefined ? {} : { text: clean(e.text) }),
+    ...(e.ms === undefined ? {} : { ms: e.ms }),
+    ...(e.undo ? { undo: e.undo } : {}),
+  }
+}
+
+export const readEntry = (value: unknown, account: string) => {
+  const parsed = logEntry.parse(value)
+  return parsed.ok && parsed.value.actor.account === account ? scrubEntry(parsed.value) : null
+}

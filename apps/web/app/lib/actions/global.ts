@@ -29,6 +29,7 @@ const NAME = /^@?[^\s@,]{1,64}$/
 
 export const usernameStep: ArgStep = {
   kind: 'text',
+  log: 'hide',
   name: 'value',
   prompt: 'Username',
   check: t => (NAME.test(t.trim()) ? null : 'Type a username'),
@@ -202,11 +203,12 @@ export const globalActions: Action[] = [
 
   {
     id: 'join_server',
+    secret: true,
     title: 'Join a server',
     scope: 'global',
     icon: Plus,
     keywords: ['invite'],
-    args: [{ kind: 'text', name: 'value', prompt: 'Server name (or leave empty)' }],
+    args: [{ kind: 'text', log: 'hide', name: 'value', prompt: 'Server name (or leave empty)' }],
     parse: t => /^\s*join\s+(\S+)\s*$/i.exec(t)?.[1] ?? null,
     available: () => true,
     run: (_ctx, { value }) => {

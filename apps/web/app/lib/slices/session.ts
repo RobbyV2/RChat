@@ -1,3 +1,4 @@
+import { CommandLog } from '../command_log/session'
 import { hasAuthenticator, setupRequired } from '../identity/protections'
 import { recoveryLeftLine } from '../identity/totp_display'
 import { rememberedDevice, signInFailure, type CodeStep } from '../identity/sign_in'
@@ -628,6 +629,15 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     }
     if (want.has('emoji') && doc.emoji && me) saveEmoji(doc.emoji)
     if (want.has('calls') && doc.calls && me) saveCallRoute(doc.calls)
+    if (want.has('commandLog') && doc.commandLog && me && !guest) {
+      const log = CommandLog.current(acct)
+      if (!log) failed.push(sectionOf('commandLog').label)
+      else
+        await log
+          .setPreferences(doc.commandLog)
+          .catch(() => failed.push(sectionOf('commandLog').label))
+      if (!still()) return SWITCHED
+    }
     if (want.has('typing') && doc.typing !== undefined) saveTypingOn(doc.typing)
     if (want.has('animations') && doc.animations) saveAnim(doc.animations)
     if (want.has('profanity') && doc.profanity !== undefined) saveProfanityOn(doc.profanity)
@@ -840,6 +850,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           }),
     })
     if (!same) {
+      void CommandLog.open(acct).catch(backgroundFailure('opening command log failed'))
       useProfanity(readProfanity(fresh.username))
       notifySynced = false
       armExpiry()
@@ -2599,6 +2610,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         sealJobs: {},
         reportsRev: {},
         automationsRev: {},
+        commandsRev: {},
         sessionsRevision: 0,
         recoveryReminder: null,
         p2pHooksRev: 0,
@@ -3085,6 +3097,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     tapWs,
     p2pGate,
     dispose: () => {
+      void CommandLog.current(acct)?.detach().catch(backgroundFailure('closing command log failed'))
       pageListeners?.abort()
       wsTaps.clear()
       home.ws.onEvent =

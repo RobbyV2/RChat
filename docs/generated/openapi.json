@@ -54952,6 +54952,16 @@
             ],
             "description": "The server it came from; `null` once that server is gone."
           },
+          "spans": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FeedbackSpan"
+            },
+            "description": "UTF-16 ranges of substituted values, absent for notices saved before this feature."
+          },
           "text": {
             "type": "string",
             "description": "What it says."

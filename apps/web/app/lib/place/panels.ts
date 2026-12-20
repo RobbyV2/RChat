@@ -1,3 +1,5 @@
+import { begin } from '../command_log/capture'
+import type { Feedback } from '../actions/types'
 import { ask, sendTo } from '../asks'
 import { componentsOf, type Component } from '../automation_components'
 import { openMessageLink } from '../link_open'
@@ -19,7 +21,7 @@ export interface PanelsAt {
   // `event`: the post's P2P event.
   of: (m: Message, event: string | undefined) => Promise<Panel | null>
   // What came of a press, in a line for the viewer; empty for nothing to say.
-  press: (m: Message, event: string | undefined, cid: string, values: string[]) => Promise<string>
+  press: (m: Message, event: string | undefined, cid: string, values: string[]) => Promise<Feedback>
   // Why the viewer can't press; null when they can.
   disabled: () => string | null
   openLink: (url: string) => void
@@ -45,14 +47,32 @@ const hosted = (place: HostedServer): PanelsAt => {
       return { rows, held: held.map(String) }
     },
     press: async (m, _event, cid, values) => {
+      const finish = begin(account, () => ({ kind: 'press', server }))
+      const done = (result: Feedback) => {
+        finish?.(result.kind, result)
+        return result
+      }
       try {
         const got = await sendTo(account, ask.pressComponent(m.id, cid, values))
-        if (got.jump) void store.getState().openChannel(server, got.jump.channel_id)
+        const jump = got.jump
         const me = store.getState().me?.username
         if (me && got.kind === 'roles') await store.getState().refreshMember(server, me)
-        return got.text
+        return done({
+          kind: 'ok',
+          text: got.text,
+          onlyYou: true,
+          spans: got.spans,
+          open: jump
+            ? {
+                label: 'Jump',
+                run: account.lifetime.inSession(
+                  () => void store.getState().openChannel(server, jump.channel_id)
+                ),
+              }
+            : undefined,
+        })
       } catch (e) {
-        return errorText(e)
+        return done({ kind: 'error', text: errorText(e) })
       }
     },
     disabled: () => (store.getState().guest ? 'Sign in to use this' : null),
@@ -72,25 +92,31 @@ const peer = (place: P2pRoom): PanelsAt => {
       return rows.length ? { rows, held: got.held } : null
     },
     press: async (_m, event, cid, values) => {
-      if (!event) return GONE
+      const finish = begin(app.owner, () => ({ kind: 'press', server: room, peer: app }))
+      const done = (text: string, kind: Feedback['kind'] = 'ok') => {
+        const result = { kind, text, onlyYou: true }
+        finish?.(kind, result)
+        return result
+      }
+      if (!event) return done(GONE, 'error')
       try {
         const got = await app.p2pServer.press(room, event, cid, values)
-        if (!got) return ''
+        if (!got) return done('', 'error')
         switch (got.kind) {
           case 'roles':
-            return ROLES_LATER
+            return done(ROLES_LATER)
           case 'refused':
-            return CANT_CHANGE
+            return done(CANT_CHANGE, 'error')
           case 'nothing':
-            return NOTHING
+            return done(NOTHING, 'info')
           case 'missing':
-            return GONE
+            return done(GONE, 'error')
           case 'run':
           case 'client':
-            return ''
+            return done('')
         }
       } catch (e) {
-        return errorText(e)
+        return done(errorText(e), 'error')
       }
     },
     disabled: () => null,

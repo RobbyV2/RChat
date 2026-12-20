@@ -404,6 +404,17 @@ export const refreshCtx = (ctx: ActionCtx): ActionCtx | null => {
 
 bindActionHost({
   refresh: refreshCtx,
+  show: (ctx, feedback) => {
+    const palette = client.palette.store
+    const { actor, open } = palette.getState()
+    if (ctx.via === 'palette' && open && actor === ctx.acct) {
+      palette.setState({ feedback })
+      return () => {
+        if (palette.getState().feedback === feedback) palette.setState({ feedback: null })
+      }
+    }
+    return client.toasts.feedback(feedback, ctx.acct.lifetime.sessionMark())
+  },
   gone: ctx => {
     if (ctx.mark === ctx.acct.lifetime.sessionMark())
       ctx.acct.store.getState().showToast("That's no longer available")

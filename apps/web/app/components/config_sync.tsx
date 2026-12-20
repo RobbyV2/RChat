@@ -35,6 +35,7 @@ import {
   watchConfigFile,
 } from '../lib/platform/desktop_files'
 import { shellError } from '../lib/platform/desktop'
+import { CommandLog } from '../lib/command_log/session'
 import { SettingsSectionVisible } from './settings_section_visible'
 import { untilText } from '../lib/notify'
 import type { ConfigShare } from '../lib/api'
@@ -141,12 +142,13 @@ const useConfigSource = (): ConfigSource => {
   return useMemo(
     () => ({
       ...src,
+      commandLog: CommandLog.current(account)?.preferences(),
       fun,
       style,
       ...(notes && { notes }),
       ...(src.layout && p2pRail.length ? { layout: { ...src.layout, p2p: p2pRail } } : {}),
     }),
-    [src, p2pRail, notes, fun, style]
+    [src, p2pRail, notes, fun, style, account]
   )
 }
 

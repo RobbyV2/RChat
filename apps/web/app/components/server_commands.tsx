@@ -5,7 +5,7 @@ import { commandAction } from '../lib/actions/server_commands'
 import { defineAction } from '../lib/actions/registry'
 import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
-import { commands, type CommandAnswer } from '../lib/place/commands'
+import { commands } from '../lib/place/commands'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import { usePlaceOnScreen } from '../lib/place/react'
 
@@ -20,12 +20,12 @@ export function ServerCommands({ channel, server }: { channel: string; server: s
     if (isUnsupported(at)) return
     let live = true
     let off: (() => void)[] = []
-    const told = (a: CommandAnswer) =>
-      acct.store.getState().showToast(a.text || (a.ok ? 'Done' : 'Not run'))
-    const load = () =>
+    let request = 0
+    const load = () => {
+      const current = ++request
       void at.list().then(
         list => {
-          if (!live) return
+          if (!live || current !== request) return
           off.forEach(f => f())
           off = list
             .filter(c => c.channels === null || c.channels.includes(channel))
@@ -38,20 +38,28 @@ export function ServerCommands({ channel, server }: { channel: string; server: s
                   server,
                   channel,
                   here: () => live,
-                  told,
+                  peer: place.kind === 'p2pRoom' ? place.app : undefined,
                 })
               )
             )
         },
         () => {}
       )
+    }
     load()
+    const refresh =
+      place.kind === 'hostedServer'
+        ? acct.store.subscribe((state, before) => {
+            if (state.commandsRev[place.server] !== before.commandsRev[place.server]) load()
+          })
+        : undefined
     const unsubscribe = client.palette.store.subscribe((next, prev) => {
       if (next.open && !prev.open) load()
     })
     return () => {
       live = false
       unsubscribe()
+      refresh?.()
       off.forEach(f => f())
     }
   }, [place, acct, channel, server])

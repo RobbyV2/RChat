@@ -510,6 +510,15 @@ pub fn automation_render(text: &str, vars: &str) -> String {
     template::render(text, &read::<Vars>(vars).unwrap_or_default())
 }
 
+/// A template with the UTF-16 offsets of substituted values, for private replies.
+#[wasm_bindgen]
+pub fn automation_render_spans(text: &str, vars: &str) -> String {
+    write(&template::render_spans(
+        text,
+        &read::<Vars>(vars).unwrap_or_default(),
+    ))
+}
+
 /// What a member still has to do before they are let in, as a JSON list. No value when the
 /// config or the facts can't be read.
 #[wasm_bindgen]

@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { ctxFor } from './actions/ctx'
 import { paletteRow } from './actions/palette'
 import { actionById, guardAction } from './actions/registry'
-import { askable } from './actions/steps'
-import type { Target } from './actions/types'
+import { askable, valueSteps } from './actions/steps'
+import type { Target, Feedback, ActionCtx, Args } from './actions/types'
 import {
   EMPTY_PALETTE,
   noteUse,
@@ -30,6 +30,7 @@ export type PaletteView =
   | { kind: 'api'; op: string; values?: unknown }
 
 export interface PaletteUi {
+  feedback: Feedback | null
   actor: AccountSession | null
   open: boolean
   text: string
@@ -129,21 +130,49 @@ export const noteUsed = (id: string, now?: number) => client.shown().palettePref
 export const clearUsage = () => client.shown().palettePrefs.clearUsage()
 export const setIndexMode = (mode: IndexMode) => client.shown().palettePrefs.setIndexMode(mode)
 export const openPalette = (text = '', acct = client.shown()) =>
-  client.palette.store.setState({ actor: acct, open: true, text, view: { kind: 'list' } })
+  client.palette.store.setState({
+    actor: acct,
+    feedback: null,
+    open: true,
+    text,
+    view: { kind: 'list' },
+  })
 
 export const closePalette = () =>
-  client.palette.store.setState({ actor: null, open: false, text: '', view: { kind: 'list' } })
+  client.palette.store.setState({
+    actor: null,
+    feedback: null,
+    open: false,
+    text: '',
+    view: { kind: 'list' },
+  })
 
 // Opens the palette at the action's argument for `target`.
-export const openPaletteAt = (id: string, target: Target, acct = client.shown()) => {
-  const a = actionById(id)
-  const ctx = ctxFor(acct.store.getState(), target, 'palette', acct)
+export const openPaletteAt = (
+  id: string,
+  target: Target,
+  acct = client.shown(),
+  initial?: Args,
+  original?: ActionCtx
+) => {
+  const ctx = original ?? ctxFor(acct.store.getState(), target, 'palette', acct)
+  const a = actionById(id, ctx)
   const item = a ? guardAction(a, () => (askable(a, ctx) ? paletteRow(a, ctx) : null), null) : null
+  if (item && a && initial) {
+    item.initial = valueSteps(a).map((step, i) => {
+      const value = initial[step.name]
+      if (!value) return ''
+      if (step.kind === 'choice')
+        return item.steps?.[i].choices?.find(c => c.label === value)?.label ?? ''
+      return value
+    })
+  }
   if (item)
     client.palette.store.setState({
       actor: acct,
       open: true,
-      text: '',
+      feedback: null,
+      text: item.arg ? '' : '> ' + item.title,
       view: item.arg ? { kind: 'arg', item } : { kind: 'list' },
     })
 }
@@ -151,7 +180,8 @@ export const openPaletteAt = (id: string, target: Target, acct = client.shown())
 export const togglePalette = (acct = client.shown()) =>
   client.palette.store.getState().open ? closePalette() : openPalette('', acct)
 
-export const setPaletteText = (text: string) => client.palette.store.setState({ text })
+export const setPaletteText = (text: string) =>
+  client.palette.store.setState({ text, feedback: null })
 
 export const setPaletteView = (view: PaletteView) => client.palette.store.setState({ view })
 

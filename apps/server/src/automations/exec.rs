@@ -37,7 +37,6 @@ use crate::api::access::switches::On;
 use crate::api::access::{member_views, plain_member_perms_in};
 use crate::db::{db_now, lock_server};
 use crate::state::AppState;
-use crate::ws::WsEvent;
 
 /// How a run left its job.
 #[derive(Debug, PartialEq, Eq)]
@@ -362,11 +361,7 @@ async fn restatus(
     };
     tx.commit().await?;
     if let Some(version) = version {
-        state.automations.cache.forget(server);
-        state.hub.broadcast(WsEvent::AutomationsChanged {
-            server: server.to_string(),
-            version,
-        });
+        super::changed(state, server, version);
     }
     Ok(moved)
 }

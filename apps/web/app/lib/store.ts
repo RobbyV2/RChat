@@ -81,6 +81,7 @@ export const IGNORED = [
   'onboarding_changed',
   'pending_count',
   'automations_changed',
+  'commands_changed',
   'p2p_hook_queued',
   'room_content',
   'room_updated',
@@ -454,6 +455,7 @@ export function createChatStore(acct: AccountSession) {
       sealJobs: {},
       reportsRev: {},
       automationsRev: {},
+      commandsRev: {},
       sessionsRevision: 0,
       recoveryReminder: null,
       p2pHooksRev: 0,
@@ -610,6 +612,10 @@ export function createChatStore(acct: AccountSession) {
         }
         if (ev.type === 'p2p_hook_queued') {
           if (ev.username === get().me?.username) set(s => ({ p2pHooksRev: s.p2pHooksRev + 1 }))
+          return
+        }
+        if (ev.type === 'commands_changed') {
+          set(s => ({ commandsRev: { ...s.commandsRev, [ev.server]: ev.version } }))
           return
         }
         if (ev.type === 'automations_changed') {

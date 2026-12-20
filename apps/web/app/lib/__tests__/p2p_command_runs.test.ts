@@ -39,6 +39,7 @@ describe('commands on the net', () => {
           type: 'command',
           name: 'thanks',
           description: 'Thank someone',
+          channels: { only: [{ channel: ch }] },
           args: [{ name: 'who', type: 'member', required: true }],
         },
         actions: [
@@ -79,9 +80,17 @@ describe('commands on the net', () => {
       ['thanks', ['member']],
     ])
 
+    const commands = await c.servers.commandRuns.roomCommands(room)
+    expect(commands.find(c => c.name === 'thanks')?.channels).toEqual([ch])
+    expect(commands.find(c => c.name === 'team')?.channels).toBeNull()
     const answer = await c.servers.runCommand(room, ch, 'thanks', { who: b.node.ik })
     expect('refused' in answer).toBe(false)
     expect(plain(answer.text)).toBe('Thanks sent to Bob')
+    if (!('refused' in answer)) {
+      const [span] = answer.spans
+      expect(span.arg).toBe('args.who')
+      expect(plain(answer.text.slice(span.start, span.end))).toBe('Bob')
+    }
     const posts = async (m: Member) =>
       (await m.servers.loadChannel(room, ch, { limit: 10_000 })).messages
         .filter(x => !x.system)

@@ -1,3 +1,4 @@
+import { begin } from './command_log/capture'
 import { background } from './api_errors'
 import type { AccountSession } from './client/session'
 import { markSeen, type OnlyYou, onlyYouEmpty, takeNotices } from './only_you'
@@ -51,6 +52,8 @@ export const onlyYouSlice = (d: OnlyYouDeps) => {
   const onEvent = (ev: WsEvent): boolean => {
     if (ev.type !== 'notice') return false
     if (get().me?.username !== ev.username) return true
+    if (!get().onlyYou.items[ev.notice.id])
+      begin(acct, () => ({ kind: 'notice', notice: ev.notice }))?.('info')
     patch(o => takeNotices(o, [ev.notice]))
     if (ev.notice.kind === 'reminder') get().showToast(`Reminder: ${ev.notice.text}`)
     return true

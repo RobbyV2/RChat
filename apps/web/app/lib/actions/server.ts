@@ -108,6 +108,7 @@ export const serverActions: Action[] = [
   statusAction('server_status', 'server', onTile.targets, ctx => tileOf(ctx)?.place ?? null),
   {
     id: 'server_create_invite',
+    secret: true,
     title: 'Invite People',
     icon: UserPlus,
     ...onTile,
@@ -117,6 +118,7 @@ export const serverActions: Action[] = [
   },
   {
     id: 'server_copy_invite',
+    secret: true,
     title: 'Copy Invite Link',
     ...onServer,
     order: 900,
