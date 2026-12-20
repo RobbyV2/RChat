@@ -1,3 +1,5 @@
+mod grant;
+
 use std::collections::{HashMap, HashSet};
 
 use axum::Extension;
@@ -315,6 +317,11 @@ async fn run(
             return;
         }
     };
+    if let Some(bearer) = token.as_deref()
+        && crate::api::oauth::principal::kind(bearer).is_some()
+    {
+        return grant::run(&state, &mut socket, bearer, trust.as_deref(), &upgrade).await;
+    }
     let mut inbox = state.hub.open(conn, &HashSet::from([Topic::All]));
     let _listening = Listening {
         hub: state.hub.clone(),

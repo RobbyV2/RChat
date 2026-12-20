@@ -163,11 +163,37 @@ pub fn declared(event: &WsEvent) -> Declared {
     }
 }
 
+/// Some receipts travel only to the account and omit the chat type.
+/// Their ultimate read scope comes from the stored message.
+pub(super) fn read_root(event: &WsEvent) -> Option<i64> {
+    let scope = match event {
+        WsEvent::PollVoted { message_id, .. } => return Some(*message_id),
+        WsEvent::ReadUpdated { scope, .. }
+        | WsEvent::ReadMarkedUnread { scope, .. }
+        | WsEvent::GroupPingsSeen { scope, .. }
+        | WsEvent::PingCount { scope, .. } => scope,
+        WsEvent::Ping { ping, .. } => &ping.scope,
+        _ => return None,
+    };
+    match crate::api::access::typing_scope(scope) {
+        Some(("t", id)) => Some(id),
+        _ => None,
+    }
+}
+
+pub(super) fn permits_read(grant: &BTreeSet<String>, direct: bool) -> bool {
+    permits_declared(if direct { DM } else { CHANNEL }, grant, false)
+}
+
 /// This is the permission check only. The caller must also prove that a device
 /// event is for this grant's own device and that any server or chat was selected.
 pub fn permits(event: &WsEvent, grant: &BTreeSet<String>, own_device: bool) -> bool {
+    permits_declared(declared(event), grant, own_device)
+}
+
+fn permits_declared(rule: Declared, grant: &BTreeSet<String>, own_device: bool) -> bool {
     grant.contains("realtime")
-        && match declared(event) {
+        && match rule {
             Never => false,
             Device => own_device && grant.contains("encrypted.read"),
             Scope(scope) => grant.contains(scope),
@@ -246,6 +272,33 @@ mod tests {
             }),
             Never
         );
+    }
+
+    #[test]
+    fn poll_votes_and_thread_receipts_use_the_resolved_chat() {
+        let grant = BTreeSet::from(["realtime".to_owned(), "dms.read".to_owned()]);
+        assert_eq!(
+            read_root(&WsEvent::PollVoted {
+                username: "user".into(),
+                message_id: 99
+            }),
+            Some(99)
+        );
+        assert_eq!(
+            read_root(&WsEvent::ReadUpdated {
+                username: "user".into(),
+                scope: "t78".into(),
+                last_read: 4,
+                pings_until: 2
+            }),
+            Some(78)
+        );
+        assert!(permits_read(&grant, true));
+        assert!(!permits_read(&grant, false));
+        assert!(!permits_read(
+            &BTreeSet::from(["dms.read".to_owned()]),
+            true
+        ));
     }
 
     #[test]

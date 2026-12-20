@@ -458,6 +458,7 @@ pub(crate) async fn patch_token(
     sqlx::query("UPDATE grant_tokens SET scopes=$1 WHERE grant_id=$2 AND kind='personal' AND revoked_at IS NULL").bind(scopes).bind(id).execute(&mut *tx).await?;
     let token = one(&mut tx, &state, uid, id).await?;
     tx.commit().await?;
+    super::sessions::revoked(&state, &session.user.username);
     Ok(private(token))
 }
 
@@ -502,6 +503,7 @@ pub(crate) async fn rotate_token(
     let token = one(&mut tx, &state, session.user.uid, id).await?;
     let issued = issue(&mut tx, token, now).await?;
     tx.commit().await?;
+    super::sessions::revoked(&state, &session.user.username);
     notice.send(&state);
     Ok(private(issued))
 }
@@ -518,6 +520,7 @@ async fn revoke(
         return Err(not_found());
     }
     tx.commit().await?;
+    super::sessions::revoked(state, &session.user.username);
     Ok(ok())
 }
 
