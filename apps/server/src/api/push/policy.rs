@@ -4,7 +4,10 @@ use crate::{
     state::AppState,
 };
 use axum::{Json, extract::State, http::StatusCode};
-use chrono::{TimeZone, Timelike, Utc};
+use jiff::{
+    Timestamp,
+    tz::{TimeZone, TimeZoneDatabase},
+};
 use rchat_notify::Rule;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -57,22 +60,31 @@ pub struct QuietHours {
     pub zone: String,
 }
 impl QuietHours {
+    fn time_zone(&self) -> Option<TimeZone> {
+        static ZONES: std::sync::LazyLock<TimeZoneDatabase> =
+            std::sync::LazyLock::new(TimeZoneDatabase::bundled);
+        ZONES
+            .get(&self.zone)
+            .ok()
+            .filter(|zone| zone.iana_name() == Some(self.zone.as_str()))
+    }
+
     fn valid(&self) -> bool {
         self.start < 1440
             && self.end < 1440
             && self.start != self.end
             && self.zone.len() <= 100
-            && self.zone.parse::<chrono_tz::Tz>().is_ok()
+            && self.time_zone().is_some()
     }
     pub(super) fn active(&self, now: i64) -> bool {
-        let Some(time) = Utc.timestamp_opt(now, 0).single() else {
+        let Ok(time) = Timestamp::from_second(now) else {
             return true;
         };
-        let Ok(zone) = self.zone.parse::<chrono_tz::Tz>() else {
+        let Some(zone) = self.time_zone() else {
             return true;
         };
-        let local = time.with_timezone(&zone);
-        let minute = (local.hour() * 60 + local.minute()) as u16;
+        let local = time.to_zoned(zone);
+        let minute = local.hour() as u16 * 60 + local.minute() as u16;
         rchat_notify::quiet_minute(self.start, self.end, minute)
     }
 }

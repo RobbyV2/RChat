@@ -220,9 +220,9 @@ fn decode(body: &[u8], now: i64) -> Result<Session> {
         session_token,
         expiration,
     } = reply.result.credentials;
-    let expires = chrono::DateTime::parse_from_rfc3339(&expiration)
+    let expires = crate::clock::rfc3339(&expiration)
         .map_err(|_| anyhow::anyhow!("Invalid AWS STS session expiry"))?
-        .timestamp();
+        .unix_timestamp();
     let refresh_at = expires.saturating_sub(REFRESH_EARLY);
     if refresh_at <= now {
         bail!("AWS STS session expires in five minutes or less. Check the system clock");

@@ -611,9 +611,38 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
 }
 
 #[test]
+fn quiet_hours_use_named_zones_and_withhold_alerts_on_bad_input() {
+    let mut hours = QuietHours {
+        start: 60,
+        end: 120,
+        zone: "UTC".into(),
+    };
+    assert!(!hours.active(0));
+    assert!(hours.active(3600));
+    assert!(!hours.active(7200));
+    assert!(hours.active(i64::MAX));
+    hours.zone = "Asia/Kathmandu".into();
+    assert!(
+        hours.active(
+            crate::clock::rfc3339("2026-01-03T19:15:00Z")
+                .unwrap()
+                .unix_timestamp()
+        )
+    );
+    assert!(
+        !hours.active(
+            crate::clock::rfc3339("2026-01-03T20:15:00Z")
+                .unwrap()
+                .unix_timestamp()
+        )
+    );
+    hours.zone = "Invalid/Zone".into();
+    assert!(hours.active(0));
+}
+
+#[test]
 fn quiet_hours_follow_dst_and_cross_midnight() {
-    use chrono::DateTime;
-    let timestamp = |raw: &str| DateTime::parse_from_rfc3339(raw).unwrap().timestamp();
+    let timestamp = |raw: &str| crate::clock::rfc3339(raw).unwrap().unix_timestamp();
     let hours = QuietHours {
         start: 22 * 60,
         end: 7 * 60,

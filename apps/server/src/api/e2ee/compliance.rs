@@ -4,9 +4,9 @@ use axum::body::Body;
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::NaiveDate;
 use futures_util::stream;
 use serde::Deserialize;
+use time::Date;
 use utoipa::IntoParams;
 
 use crate::api::access::not_found;
@@ -26,8 +26,8 @@ pub struct ExportQuery {
 
 const BAD_RANGE: &str = "Pick a range of at most 366 days";
 
-fn day(text: &str, field: &str) -> Result<NaiveDate, ApiError> {
-    NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d")
+fn day(text: &str, field: &str) -> Result<Date, ApiError> {
+    crate::clock::calendar_day(text.trim())
         .map_err(|_| ApiError::invalid("Days are YYYY-MM-DD", field))
 }
 
@@ -49,7 +49,7 @@ pub(crate) async fn export(
     let admin = SiteAdmin::of(user)?;
     let archive = state.compliance.clone().ok_or_else(not_found)?;
     let (from, to) = (day(&q.from, "from")?, day(&q.to, "to")?);
-    let span = (to - from).num_days();
+    let span = (to - from).whole_days();
     if !(0..EXPORT_DAYS_MAX).contains(&span) {
         return Err(ApiError::invalid(BAD_RANGE, "to"));
     }

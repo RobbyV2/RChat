@@ -3,8 +3,8 @@
 use std::io::Write as _;
 use std::path::PathBuf;
 
-use chrono::{DateTime, NaiveDate};
 use serde_json::Value;
+use time::{Date, OffsetDateTime};
 
 /// The most days one export covers.
 pub const EXPORT_DAYS_MAX: i64 = 366;
@@ -19,17 +19,17 @@ impl Archive {
         Archive { dir }
     }
 
-    fn day_file(&self, day: NaiveDate) -> PathBuf {
-        self.dir.join(format!("{}.jsonl", day.format("%Y-%m-%d")))
+    fn day_file(&self, day: Date) -> PathBuf {
+        self.dir.join(format!("{day}.jsonl"))
     }
 
     /// Appends `lines`, each with the unix second it is filed under, to their days' files.
     pub fn append(&self, lines: &[(i64, Value)]) -> std::io::Result<()> {
-        let mut open: Option<(NaiveDate, std::fs::File)> = None;
+        let mut open: Option<(Date, std::fs::File)> = None;
         for (at, line) in lines {
-            let day = DateTime::from_timestamp(*at, 0)
-                .unwrap_or_default()
-                .date_naive();
+            let day = OffsetDateTime::from_unix_timestamp(*at)
+                .unwrap_or(OffsetDateTime::UNIX_EPOCH)
+                .date();
             let file = match &mut open {
                 Some((d, file)) if *d == day => file,
                 _ => {
@@ -49,7 +49,7 @@ impl Archive {
         Ok(())
     }
 
-    fn open_day(&self, day: NaiveDate) -> std::io::Result<std::fs::File> {
+    fn open_day(&self, day: Date) -> std::io::Result<std::fs::File> {
         let mut open = std::fs::OpenOptions::new();
         open.append(true).create(true);
         #[cfg(unix)]
@@ -58,8 +58,8 @@ impl Archive {
     }
 
     /// The day files from `from` to `to`, both included, that exist.
-    pub fn days(&self, from: NaiveDate, to: NaiveDate) -> Vec<PathBuf> {
-        from.iter_days()
+    pub fn days(&self, from: Date, to: Date) -> Vec<PathBuf> {
+        std::iter::successors(Some(from), |date| date.next_day())
             .take_while(|day| *day <= to)
             .map(|day| self.day_file(day))
             .filter(|path| path.is_file())
@@ -95,9 +95,9 @@ mod tests {
         );
         assert_eq!(read("1970-01-06.jsonl"), "{\"n\":3}\n");
         let at = |d: i64| {
-            DateTime::from_timestamp(d * day, 0)
+            OffsetDateTime::from_unix_timestamp(d * day)
                 .expect("day")
-                .date_naive()
+                .date()
         };
         assert_eq!(archive.days(at(0), at(10)).len(), 2);
         assert_eq!(archive.days(at(4), at(4)).len(), 0);
