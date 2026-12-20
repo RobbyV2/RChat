@@ -489,6 +489,16 @@ interface ServerRoleWrite {
   free(): void
 }
 
+export interface FileBlocksCore {
+  readonly size: number
+  readonly pending: number
+  readonly received: number
+  reserve(): number | undefined
+  release(i: number): void
+  add(i: number): void
+  has(i: number): boolean
+}
+
 export interface PictureGateCore {
   free(): void
   candidate(ik: string, h: string): boolean
@@ -505,6 +515,9 @@ export interface PictureGateCore {
 }
 
 export interface P2pModule {
+  FileBlocks: new (size: number) => FileBlocksCore
+  fileFits(bytes: number): boolean
+  fileBlockLength(bytes: number, i: number): number | undefined
   PictureGate: new (facts: string) => PictureGateCore
   fileKeepOk(seconds: number): boolean
   filesExpired(seconds: number, at: number, now: number): boolean

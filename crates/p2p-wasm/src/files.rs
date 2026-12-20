@@ -69,3 +69,73 @@ pub fn files_expired(seconds: f64, at_ms: f64, now_ms: f64) -> bool {
         && now_ms.is_finite()
         && files::expired(seconds as i64, at_ms as i64, now_ms as i64)
 }
+
+use files::blocks::{self, Blocks};
+
+fn index(i: f64) -> Option<u32> {
+    (i.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&i)).then_some(i as u32)
+}
+
+#[wasm_bindgen(js_name = fileFits)]
+pub fn fits(bytes: f64) -> bool {
+    bytes.fract() == 0.0 && bytes >= 0.0 && blocks::fits(bytes as u64)
+}
+
+#[wasm_bindgen(js_name = fileBlockLength)]
+pub fn block_length(bytes: f64, i: f64) -> Option<u32> {
+    if !fits(bytes) {
+        return None;
+    }
+    blocks::length(bytes as u64, index(i)?)
+}
+
+#[wasm_bindgen]
+pub struct FileBlocks(Blocks);
+
+#[wasm_bindgen]
+impl FileBlocks {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: f64) -> Result<Self, JsError> {
+        if fits(bytes)
+            && let Some(b) = Blocks::new(bytes as u64)
+        {
+            return Ok(Self(b));
+        }
+        Err(JsError::new("Invalid file size"))
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn size(&self) -> u32 {
+        self.0.verified()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn pending(&self) -> u32 {
+        self.0.pending()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn received(&self) -> f64 {
+        self.0.received() as f64
+    }
+
+    pub fn reserve(&mut self) -> Option<u32> {
+        self.0.reserve()
+    }
+
+    pub fn release(&mut self, i: f64) {
+        if let Some(i) = index(i) {
+            self.0.release(i);
+        }
+    }
+
+    pub fn has(&self, i: f64) -> bool {
+        index(i).is_some_and(|i| self.0.has(i))
+    }
+
+    pub fn add(&mut self, i: f64) {
+        if let Some(i) = index(i) {
+            self.0.stored(i);
+        }
+    }
+}

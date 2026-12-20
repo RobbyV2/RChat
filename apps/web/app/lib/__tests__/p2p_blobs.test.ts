@@ -8,8 +8,11 @@ import type { P2pNode } from '../p2p/node'
 import type { P2pStore } from '../p2p/db'
 import { b64u, fromB64u } from '../p2p/canonical'
 import {
+  assemble,
   Blobs,
   BULK,
+  Download,
+  readBlock,
   BulkLink,
   MISMATCH_TEXT,
   partRange,
@@ -166,6 +169,63 @@ const attOf = async (data: Uint8Array, name = 'file.bin'): Promise<Attachment> =
   const h = await hashBytes(data)
   return { h: h.h, size: h.size, blocks: h.blocks.length, name, mime: 'application/octet-stream' }
 }
+
+describe('stored attachment blocks', () => {
+  test('a short final block restored first counts its real bytes only', () => {
+    const dl = new Download('partial', BLOCK * 2 + 17)
+    dl.have.add(2)
+    dl.have.add(2)
+    expect(dl.got).toBe(17)
+    dl.have.add(0)
+    expect(dl.got).toBe(BLOCK + 17)
+    dl.have.add(1)
+    expect(dl.got).toBe(dl.size)
+  })
+
+  test('a malformed stored index never marks an unrelated block present', () => {
+    const dl = new Download('indexes', BLOCK * 2 + 17)
+    for (const i of [-1, 0.5, 3, NaN, Infinity, 2 ** 32]) dl.have.add(i)
+    expect(dl.have.size).toBe(0)
+    dl.have.add(0)
+    expect(dl.have.has(0.5)).toBe(false)
+    expect(dl.have.has(NaN)).toBe(false)
+    expect(dl.have.size).toBe(1)
+  })
+
+  test('assembly refuses gaps, wrong lengths and a mismatched whole file', async () => {
+    const { store } = await node(new Hub(), 'Alice', new ManualClock())
+    const db = store.db
+    const h = 'partial'
+    const full = new Blob([new Uint8Array(BLOCK)])
+    const tail = new Blob([new Uint8Array(17)])
+    const rec = {
+      h,
+      size: BLOCK + 17,
+      have: 2,
+      hashed: true,
+      done: true,
+      type: null,
+      own: false,
+      wanted: false,
+      created: 0,
+      lastUsed: 0,
+    }
+    await db.put('blobs', rec)
+    await db.put('blob_parts', { h, block: 0, data: full })
+    await db.put('blob_parts', { h, block: 2, data: tail })
+    expect(await assemble(db, h)).toBeNull()
+    await db.delete('blob_parts', [h, 2])
+    await db.put('blob_parts', { h, block: 1, data: full })
+    expect(await assemble(db, h)).toBeNull()
+    expect(await readBlock(db, rec, 1)).toBeNull()
+    await db.put('blob_parts', { h, block: 1, data: tail })
+    expect((await assemble(db, h))?.size).toBe(rec.size)
+    const own = { ...rec, own: true, file: full }
+    await db.put('blobs', own)
+    expect(await assemble(db, h)).toBeNull()
+    expect(await readBlock(db, own, 0)).toBeNull()
+  })
+})
 
 describe('hashing', () => {
   test('root over the block hashes, with fixed vectors', async () => {

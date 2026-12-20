@@ -40,7 +40,7 @@ import {
 } from './hashing'
 import type { P2pNode } from './node'
 import { LOCAL, type Local } from './limits'
-import { core } from './core_load'
+import { core, type FileBlocksCore } from './core_load'
 import { realClock, type Clock, type Pipe, type Session } from './session'
 import { malformed, readWith, Strike, unentitled, volume } from './strike'
 import { arr, guarded, obj } from '../schema'
@@ -89,7 +89,7 @@ const fmtMb = (n: number) =>
 
 export { partRange }
 
-const blockLen = (size: number, i: number) => Math.min(BLOCK, size - i * BLOCK)
+const blockLen = (size: number, i: number) => core().fileBlockLength(size, i)
 
 const HASH = 32
 
@@ -127,15 +127,16 @@ export const readHashes = async (db: P2pDatabase, h: string, count: number) => {
 // sealed ones are opened in memory.
 export const assemble = async (db: P2pDatabase, h: string): Promise<Blob | null> => {
   const rec = await db.get('blobs', h)
-  if (!rec?.done) return null
+  if (!rec?.done || !core().fileFits(rec.size)) return null
   const type = rec.type ?? NEUTRAL_TYPE
-  if (rec.file) return new Blob([rec.file], { type })
+  if (rec.file) return rec.file.size === rec.size ? new Blob([rec.file], { type }) : null
   const parts = await db.getAll('blob_parts', partRange(h))
   if (parts.length !== blockCount(rec.size)) return null
   const data: Blob[] = []
   for (const p of parts.sort((a, b) => a.block - b.block)) {
+    if (p.block !== data.length) return null
     const opened = await partData(db, p)
-    if (!opened) return null
+    if (!opened || opened.size !== blockLen(rec.size, p.block)) return null
     data.push(opened)
   }
   return new Blob(data, { type })
@@ -174,10 +175,15 @@ export async function sealStoredFile(store: P2pStore, h: string) {
 }
 
 export const readBlock = async (db: P2pDatabase, rec: BlobRecord, i: number) => {
-  if (rec.file)
-    return new Uint8Array(await rec.file.slice(i * BLOCK, (i + 1) * BLOCK).arrayBuffer())
+  const len = blockLen(rec.size, i)
+  if (len === undefined) return null
+  if (rec.file) {
+    if (rec.file.size !== rec.size) return null
+    return new Uint8Array(await rec.file.slice(i * BLOCK, i * BLOCK + len).arrayBuffer())
+  }
   const part = await db.get('blob_parts', [rec.h, i])
-  return part ? partBytes(db, part) : null
+  const bytes = part && (await partBytes(db, part))
+  return bytes?.length === len ? bytes : null
 }
 
 export interface Usage {
@@ -195,26 +201,6 @@ export const usageOf = (list: BlobRecord[]): Usage => {
     else downloaded += r.done ? r.size : Math.min(r.size, r.have * BLOCK)
   }
   return { files: list.length, bytes: sent + downloaded, sent, downloaded }
-}
-
-// Which blocks of a file are in, one bit each.
-export class Bits {
-  private bits: Uint8Array
-  size = 0
-
-  constructor(readonly n: number) {
-    this.bits = new Uint8Array(Math.ceil(n / 8))
-  }
-
-  has(i: number) {
-    return i >= 0 && i < this.n && (this.bits[i >> 3] & (1 << (i & 7))) !== 0
-  }
-
-  add(i: number) {
-    if (i < 0 || i >= this.n || this.has(i)) return
-    this.bits[i >> 3] |= 1 << (i & 7)
-    this.size += 1
-  }
 }
 
 // ----- The bulk pipe -----
@@ -680,7 +666,7 @@ export const EMPTY_VIEW: BlobView = {
 }
 
 export class Download {
-  have: Bits
+  readonly have: FileBlocksCore
   // Block hashes, 32 bytes each, once checked against `h`.
   hashes: Uint8Array | null = null
   // Holders that sent a bad block: not asked again for this file.
@@ -690,11 +676,6 @@ export class Download {
   refused = new Set<BulkLink>()
   // Holders whose size for the file differs from the message's.
   mismatch = 0
-  inflight = new Map<number, BulkLink>()
-  // Blocks handed out in order from `next`; ones that came back (a cancel, a stall, a closed
-  // pipe, a bad block) wait in `retry`.
-  next = 0
-  retry: number[] = []
   state: 'running' | 'waiting' | 'done' | 'failed' | 'removed' = 'running'
   error: string | null = null
   metaBusy = false
@@ -708,7 +689,7 @@ export class Download {
     readonly h: string,
     readonly size: number
   ) {
-    this.have = new Bits(blockCount(size))
+    this.have = new (core().FileBlocks)(size)
   }
 
   get count() {
@@ -716,7 +697,7 @@ export class Download {
   }
 
   get got() {
-    return Math.min(this.size, this.have.size * BLOCK)
+    return this.have.received
   }
 }
 
@@ -1218,8 +1199,7 @@ export class Blobs {
 
   // A block goes back to be asked for again.
   private giveBack(dl: Download, block: number) {
-    dl.inflight.delete(block)
-    if (!dl.have.has(block)) dl.retry.push(block)
+    dl.have.release(block)
   }
 
   // We stop wanting a block from this holder: we tell them, and drop what of it is still on the
@@ -1229,7 +1209,7 @@ export class Blobs {
   private abandon(link: BulkLink, f: Fetch) {
     const key = `${f.dl.h}:${f.block}`
     this.unfetch(link, f)
-    f.dl.inflight.delete(f.block)
+    f.dl.have.release(f.block)
     if (link.state !== 'open') return
     const list = link.abandoned.get(key) ?? []
     list.push({ next: f.got, end: f.buf.length })
@@ -1364,13 +1344,12 @@ export class Blobs {
     const f: Fetch = {
       dl,
       block,
-      buf: new Uint8Array(blockLen(dl.size, block)),
+      buf: new Uint8Array(blockLen(dl.size, block)!),
       got: 0,
       at: this.clock.now(),
     }
     link.fetches.set(`${dl.h}:${block}`, f)
     link.expect += f.buf.length
-    dl.inflight.set(block, link)
     void link.send({ t: 'blob_get', h: dl.h, block }).catch(() => {})
     this.watch(f, link)
   }
@@ -1383,7 +1362,6 @@ export class Blobs {
       if (link.fetches.get(`${f.dl.h}:${f.block}`) !== f) return
       if (this.clock.now() - Math.max(f.at, link.lastChunk) >= this.limits.stallMs) {
         this.abandon(link, f)
-        f.dl.retry.push(f.block)
         return this.pumpAll()
       }
       f.timer = this.clock.set(check, this.limits.stallMs)
@@ -1632,20 +1610,6 @@ export class Blobs {
     for (const dl of [...list.slice(k), ...list.slice(0, k)]) this.pump(dl)
   }
 
-  // The next block to ask for: one that came back first, then the next in order.
-  private nextBlock(dl: Download) {
-    while (dl.retry.length) {
-      const b = dl.retry.shift() as number
-      if (!dl.have.has(b) && !dl.inflight.has(b)) return b
-    }
-    while (dl.next < dl.count) {
-      const b = dl.next
-      dl.next += 1
-      if (!dl.have.has(b) && !dl.inflight.has(b)) return b
-    }
-    return null
-  }
-
   private usable(dl: Download, l: BulkLink) {
     return l.state === 'open' && !dl.bad.has(l) && !dl.skip.has(l)
   }
@@ -1659,7 +1623,7 @@ export class Blobs {
     }
     if (dl.hashes && dl.have.size === dl.count) return this.finish(dl)
     let links = [...(await this.probe(dl.h))].filter(l => this.usable(dl, l))
-    if (links.length === 0 && dl.inflight.size === 0)
+    if (links.length === 0 && dl.have.pending === 0)
       links = [...(await this.probe(dl.h, true))].filter(l => this.usable(dl, l))
     // A pipe due for new keys: ask the holders again, which opens a fresh one.
     const stale = links.filter(l => l.stale && !l.rotating)
@@ -1678,7 +1642,7 @@ export class Blobs {
       if (dl.have.size === dl.count) return this.finish(dl)
     }
     if (links.length === 0) {
-      if (dl.inflight.size === 0) this.stuck(dl)
+      if (dl.have.pending === 0) this.stuck(dl)
       return
     }
     if (dl.state !== 'running') {
@@ -1693,25 +1657,16 @@ export class Blobs {
     for (;;) {
       const free = use.filter(l => l.state === 'open' && l.busy < this.cap(l))
       if (!free.length) break
-      const block = this.nextBlock(dl)
-      if (block === null) break
+      const block = dl.have.reserve()
+      if (block === undefined) break
       this.request(dl, free[at % free.length], block)
       at += 1
     }
-    // Nothing is out and nothing is left in order, yet blocks are missing: look again.
-    if (
-      dl.inflight.size === 0 &&
-      dl.writing === 0 &&
-      dl.retry.length === 0 &&
-      dl.next >= dl.count &&
-      dl.have.size < dl.count
-    )
-      dl.next = 0
   }
 
   // Nobody who has it is online (or everyone refused): waits for a holder to come online.
   private stuck(dl: Download) {
-    if (dl.inflight.size) return
+    if (dl.have.pending) return
     if (dl.mismatch > 0 && dl.have.size === 0) {
       dl.state = 'failed'
       dl.error = MISMATCH_TEXT
@@ -1786,7 +1741,8 @@ export class Blobs {
   async download(att: Pick<Attachment, 'h' | 'size'>): Promise<void> {
     if (!this.enabled()) throw new Error(offText(this.deps.label?.() ?? 'the instance'))
     const { h, size } = att
-    if (!hashOk(h) || !Number.isSafeInteger(size) || size < 0) throw new Error(MISMATCH_TEXT)
+    if (!hashOk(h) || typeof size !== 'number' || !core().fileFits(size))
+      throw new Error(MISMATCH_TEXT)
     if (size === 0 && h !== EMPTY_ROOT) throw new Error(MISMATCH_TEXT)
     const cur = this.downloads.get(h)
     if (cur && cur.size === size) {
@@ -1810,7 +1766,9 @@ export class Blobs {
     const parts = rec?.hashed
       ? (await this.db.getAllKeys('blob_parts', partRange(h))).map(k => k[1] as number)
       : []
-    const need = Math.max(0, size - parts.length * BLOCK)
+    const dl = new Download(h, size)
+    for (const b of parts) dl.have.add(b)
+    const need = size - dl.got
     const free = (await this.deps.room?.()) ?? null
     const ahead = this.reserved(h)
     if (free !== null && need + ahead + this.limits.margin > free)
@@ -1833,8 +1791,6 @@ export class Blobs {
           }
     )
     if (this.downloads.has(h)) return this.pump(this.downloads.get(h) as Download)
-    const dl = new Download(h, size)
-    for (const b of parts) dl.have.add(b)
     if (size === 0) dl.hashes = new Uint8Array(0)
     else if (rec?.hashed) dl.hashes = await readHashes(this.db, h, dl.count)
     this.downloads.set(h, dl)
