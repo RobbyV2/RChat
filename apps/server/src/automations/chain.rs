@@ -32,6 +32,6 @@ pub fn current() -> Chain {
 }
 
 /// Runs `f` with `chain` as the cause of every event it makes.
-pub(super) async fn within<F: Future>(chain: Chain, f: F) -> F::Output {
+pub(crate) async fn within<F: Future>(chain: Chain, f: F) -> F::Output {
     CHAIN.scope(chain, f).await
 }

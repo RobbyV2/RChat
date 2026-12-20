@@ -5,9 +5,9 @@ import type { AccountSession } from '../client/session'
 import { p2pName, personName, type NameValue } from '../names'
 import { asAccount } from '../people'
 import type { P2pApp } from '../p2p/app/runtime'
-import { OUT_HOOKS_PER_ROOM, OUT_KEEPER_NOTE, OUT_ROOM_NOTE } from '../p2p/out_hooks'
+import { OUT_EVENTS, OUT_HOOKS_PER_ROOM, OUT_KEEPER_NOTE, OUT_ROOM_NOTE } from '../p2p/out_hooks'
 import type { UserRef } from '../types'
-import { OUTGOING_MAX, outgoingUrl, takesOver, type Delivery } from '../webhooks'
+import { OUTGOING_EVENTS, OUTGOING_MAX, outgoingUrl, takesOver, type Delivery } from '../webhooks'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
 import { ops } from '../api/gen'
@@ -66,6 +66,7 @@ export interface OutList {
 }
 
 export interface PlaceOutgoing {
+  events: typeof OUTGOING_EVENTS
   facts: Live<OutFacts>
   list: () => Promise<OutList>
   create: (form: OutForm) => Promise<OutSecret>
@@ -98,6 +99,7 @@ const hosted = (account: AccountSession, server: string): PlaceOutgoing => {
   }
   const id = (row: OutRow) => Number(row.key)
   return {
+    events: OUTGOING_EVENTS,
     facts: { get: () => facts, subscribe: () => () => {} },
     list: async () => {
       const me = store.getState().me?.username
@@ -257,6 +259,7 @@ const peer = (app: P2pApp, room: string): PlaceOutgoing => {
     return made
   }
   return {
+    events: OUTGOING_EVENTS.filter(e => OUT_EVENTS.includes(e.key)),
     facts: {
       get: facts(false),
       initial: facts(true),

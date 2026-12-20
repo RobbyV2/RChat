@@ -49,6 +49,7 @@ export interface AutomationsAt {
   roles: () => PanelPick[]
   channels: () => PlaceChannel[]
   categories: () => Named[]
+  webhooks?: () => Promise<Named[]>
   // An id of this side as an automation holds it.
   wireId: (id: string) => string | number
   // What the shared rules find wrong with an automation here, its channels, roles and owner
@@ -132,6 +133,17 @@ const hosted = (place: HostedServer): AutomationsAt => {
         textOrVoice(c.kind) ? [{ id: String(c.id), name: c.name, kind: c.kind }] : []
       ),
     categories: () => (detail()?.categories ?? []).map(c => ({ id: String(c.id), name: c.name })),
+    webhooks: async () => {
+      const { available, webhooks } = await sendTo(
+        account,
+        ask.call(ops.list_outgoing, { path: { name: server } })
+      )
+      return available
+        ? webhooks
+            .filter(h => h.enabled && h.creator && h.events.includes('automation.action'))
+            .map(h => ({ id: String(h.id), name: h.name }))
+        : []
+    },
     wireId: id => Number(id),
     validate: body => problemsOf(validateHosted(body)),
     myKey: () => store.getState().me?.username ?? '',

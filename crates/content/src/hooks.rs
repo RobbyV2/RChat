@@ -1,7 +1,7 @@
 const AUTHOR_PREFIX: &str = "@webhook:";
 
 /// The events an outgoing webhook can subscribe to.
-pub const EVENTS: [&str; 8] = [
+pub const EVENTS: [&str; 9] = [
     "message.created",
     "message.updated",
     "message.deleted",
@@ -10,6 +10,7 @@ pub const EVENTS: [&str; 8] = [
     "reaction.added",
     "reaction.removed",
     "poll.ended",
+    "automation.action",
 ];
 
 /// The message author key of an incoming webhook. It starts with `@`, which usernames cannot

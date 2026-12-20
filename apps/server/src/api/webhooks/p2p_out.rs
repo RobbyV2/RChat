@@ -290,7 +290,7 @@ pub(crate) async fn create_out_hook(
         events,
     } = new;
     let _target = P2pHookTarget::parse(&ik, &room, &hook)?;
-    let events = check_events(&events)?;
+    let events = check_events(&events, false)?;
     rare::take(&state, Rare::Webhook, Some(&user))?;
     let url = check_url(&url).await?;
     let secret = new_secret();
@@ -358,7 +358,7 @@ pub(crate) async fn update_out_hook(
         enabled,
     } = patch;
     if let Some(events) = events {
-        store::out_set_events(db, &owned, &check_events(&events)?).await?;
+        store::out_set_events(db, &owned, &check_events(&events, false)?).await?;
     }
     if let Some(url) = url {
         store::out_set_url(db, &owned, &check_url(&url).await?).await?;

@@ -521,7 +521,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 146: application report identifiers.
 /// 147: server seats and application endorsements.
 /// 148: per-member leaderboard visibility.
-pub const SCHEMA_VERSION: i64 = 148;
+/// 149: server-bound automation causes for outgoing deliveries.
+pub const SCHEMA_VERSION: i64 = 149;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
