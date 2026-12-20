@@ -457,8 +457,15 @@ describe('the routes the client knows', () => {
     for (const { method, path } of rows)
       expect([method, path, isExemptRoute(method, path)]).toEqual([method, path, true])
     expect(EXEMPT_ROUTES).toHaveLength(rows.length)
+    expect(isExemptRoute('get', '/relay/stream?transport=ws')).toBe(true)
+    expect(isExemptRoute('GET', '/avatars/pic?size=sm')).toBe(true)
     for (const [method, path] of [
       ['POST', '/brand'],
+      ['POST', '/relay/stream'],
+      ['GET', '/relay/stream/extra'],
+      ['GET', '/avatars/'],
+      ['GET', '/avatars//icon'],
+      ['GET', '/openapiXjson'],
       ['GET', '/me'],
       ['GET', '/media/x'],
       ['GET', '/avatars'],

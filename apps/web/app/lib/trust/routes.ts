@@ -1,66 +1,32 @@
-// The routes that take a sign-in token (the server's sign-in classes): a token bound to the
-// device's client id and, when the body names one, to the username. A route this list misses
-// still works: the refusal names the token it takes.
+import { exempt, routes } from '../../../../../assets/trust_classes.json'
 
-const SIGNIN: readonly RegExp[] = [
-  /^\/auth\/login$/,
-  /^\/auth\/register$/,
-  /^\/auth\/move$/,
-  /^\/auth\/recovery$/,
-  /^\/auth\/recovery\/challenge$/,
-  /^\/auth\/second_factor$/,
-  /^\/auth\/forward\/exchange$/,
-  /^\/auth\/oidc\/exchange$/,
-  /^\/auth\/oidc\/exchange\/confirmation$/,
-  /^\/servers\/[^/]+\/guest_access$/,
-  /^\/widgets\/[^/]+\/guest-access$/,
-]
+// Use the server's route templates. A parameter takes exactly one non-empty path segment.
+const route = (row: string) => {
+  const [method, path] = row.split(' ')
+  const parts = path.split('/').map(part => (/^\{[^}]+\}$/.test(part) ? null : part))
+  return {
+    method,
+    matches: (given: string[]) =>
+      given.length === parts.length &&
+      parts.every((part, i) => (part === null ? given[i] !== '' : given[i] === part)),
+  }
+}
 
-export const SIGNIN_ROUTES = SIGNIN
+const segments = (path: string) => path.split('?', 1)[0].split('/')
 
-const bare = (path: string) => path.split('?')[0]
+export const SIGNIN_ROUTES = [...routes.signin, ...routes.signin_all].map(route)
+export const EXEMPT_ROUTES = Object.values(exempt).flat().map(route)
 
-export const isSigninRoute = (path: string): boolean => SIGNIN.some(r => r.test(bare(path)))
+export const isSigninRoute = (path: string): boolean => {
+  const parts = segments(path)
+  return SIGNIN_ROUTES.some(r => r.matches(parts))
+}
 
-// The routes the server never asks a token for (its exempt rows): what a client reads before it
-// can solve, the images of addresses, navigations, other services' calls and socket upgrades.
-// They go without solving first.
-const EXEMPT: readonly (readonly [string, RegExp])[] = [
-  ['GET', /^\/auth\/words\/[^/]+$/],
-  ['GET', /^\/brand$/],
-  ['GET', /^\/health$/],
-  ['GET', /^\/instance$/],
-  ['GET', /^\/network\/self$/],
-  ['POST', /^\/pow\/challenge$/],
-  ['POST', /^\/pow\/pass$/],
-  ['GET', /^\/pow\/status$/],
-  ['POST', /^\/pow\/token$/],
-  ['GET', /^\/ready$/],
-  ['GET', /^\/settings$/],
-  ['GET', /^\/openapi\.json$/],
-  ['GET', /^\/applications\/[^/]+\/icon$/],
-  ['GET', /^\/avatars\/[^/]+$/],
-  ['GET', /^\/avatars\/[^/]+\/[^/]+$/],
-  ['GET', /^\/avatars\/[^/]+\/[^/]+\/animated$/],
-  ['GET', /^\/auth\/oidc\/[^/]+\/callback$/],
-  ['GET', /^\/auth\/oidc\/[^/]+\/start$/],
-  ['GET', /^\/widgets\/[^/]+\/framing$/],
-  ['POST', /^\/auth\/oidc\/[^/]+\/backchannel_logout$/],
-  ['GET', /^\/internal\/bridge\/link$/],
-  ['POST', /^\/p2p\/hooks\/[^/]+\/[^/]+$/],
-  ['GET', /^\/webhooks\/[^/]+\/[^/]+$/],
-  ['POST', /^\/webhooks\/[^/]+\/[^/]+$/],
-  ['DELETE', /^\/webhooks\/[^/]+\/[^/]+\/messages\/[^/]+$/],
-  ['PATCH', /^\/webhooks\/[^/]+\/[^/]+\/messages\/[^/]+$/],
-  ['GET', /^\/move\/relay$/],
-  ['GET', /^\/p2p\/pipe$/],
-  ['GET', /^\/sfu\/ws$/],
-]
-
-export const EXEMPT_ROUTES = EXEMPT
-
-export const isExemptRoute = (method: string, path: string): boolean =>
-  EXEMPT.some(([m, r]) => m === method.toUpperCase() && r.test(bare(path)))
+export const isExemptRoute = (method: string, path: string): boolean => {
+  const verb = method.toUpperCase()
+  const parts = segments(path)
+  return EXEMPT_ROUTES.some(r => r.method === verb && r.matches(parts))
+}
 
 // The username a sign-in body names, as the server reads it.
 export const bodyUsername = (body: unknown): string | undefined => {
