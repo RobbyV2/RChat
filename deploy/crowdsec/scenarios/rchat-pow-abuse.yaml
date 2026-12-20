@@ -1,0 +1,12 @@
+type: leaky
+name: rchat/pow-abuse
+description: Repeated rejected proof of work from one address
+filter: "evt.Meta.log_type == 'rchat_security' && evt.Meta.rchat_event == 'pow_failed'"
+groupby: evt.Meta.source_ip
+capacity: 20
+leakspeed: 10s
+blackhole: 5m
+labels:
+  service: rchat
+  type: abuse
+  remediation: true

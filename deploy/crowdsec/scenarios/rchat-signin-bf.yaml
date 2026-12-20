@@ -1,0 +1,12 @@
+type: leaky
+name: rchat/signin-bf
+description: Repeated failed sign-ins from one address
+filter: "evt.Meta.log_type == 'rchat_security' && evt.Meta.rchat_event == 'signin_failed'"
+groupby: evt.Meta.source_ip
+capacity: 12
+leakspeed: 15s
+blackhole: 5m
+labels:
+  service: rchat
+  type: bruteforce
+  remediation: true

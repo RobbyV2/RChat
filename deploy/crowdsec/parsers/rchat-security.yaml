@@ -1,0 +1,23 @@
+name: rchat/security
+description: Read RChat security events from the server log
+filter: |
+  evt.Parsed.program == 'rchat' &&
+  TrimSpace(evt.Parsed.message) startsWith '{' &&
+  UnmarshalJSON(evt.Parsed.message, evt.Unmarshaled, 'rchat') in ['', nil] &&
+  evt.Unmarshaled.rchat.client != nil &&
+  evt.Unmarshaled.rchat.ts != nil &&
+  evt.Unmarshaled.rchat.event in ['signin_failed', 'rate_limited', 'pow_failed', 'pow_wait', 'pow_refused']
+onsuccess: next_stage
+statics:
+  - meta: service
+    value: rchat
+  - meta: log_type
+    value: rchat_security
+  - meta: source_ip
+    expression: evt.Unmarshaled.rchat.client
+  - meta: rchat_event
+    expression: evt.Unmarshaled.rchat.event
+  - meta: http_path
+    expression: evt.Unmarshaled.rchat.path
+  - target: evt.StrTime
+    expression: int(evt.Unmarshaled.rchat.ts)

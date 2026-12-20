@@ -1,0 +1,9 @@
+filenames:
+  - /logs/server.log
+labels:
+  type: rchat
+---
+filenames:
+  - /var/log/traefik/access.log
+labels:
+  type: traefik

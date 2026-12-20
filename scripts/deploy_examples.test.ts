@@ -316,3 +316,88 @@ test('HAProxy sends PROXY v2 on backend checks and supports long lived connectio
     expect(read('haproxy/README.md')).toContain(name + '=')
   }
 })
+
+test('only the Gateway pages route asks Anubis and the split routes retain priority', () => {
+  type Rule = {
+    matches?: { path: { type: string; value: string } }[]
+    backendRefs: { name: string }[]
+  }
+  type Resource = {
+    kind: string
+    metadata: { name: string }
+    spec: {
+      rules: Rule[]
+      targetRefs: { name: string }[]
+      extAuth: { failOpen: boolean; http: { backendRefs: { name: string; port: number }[] } }
+    }
+  }
+  const docs = parse('k8s/gateway-anubis.example.yaml') as Resource[]
+  const route = (name: string) =>
+    docs.find(d => d.kind === 'HTTPRoute' && d.metadata.name === name)!.spec
+  const policy = docs.find(d => d.kind === 'SecurityPolicy')!.spec
+  expect(docs.some(d => d.kind === 'Gateway')).toBe(true)
+  expect(policy.targetRefs.map(ref => ref.name)).toEqual(['rchat-pages'])
+  expect(policy.extAuth.failOpen).toBe(false)
+  expect(policy.extAuth.http.backendRefs).toEqual([{ name: 'anubis', port: 8080 }])
+  const backend = (parse('k8s/httproute.yaml') as Resource).spec.rules
+  const index = backend.length - 1
+  expect(read('k8s/README.md')).toContain('/spec/rules/' + index + '/matches/0/path/value')
+  expect(backend[index].matches![0].path.value).toBe('/')
+  const mapping = (which: string, rules: Rule[]) =>
+    rules.flatMap(r =>
+      r.matches!.map(m => ({
+        ...m.path,
+        which,
+        service: r.backendRefs[0].name,
+      }))
+    )
+  const matches = [
+    ...mapping('split', backend.slice(0, index)),
+    ...mapping('assets', route('rchat-assets').rules),
+    ...mapping('pages', route('rchat-pages').rules),
+  ].sort((a, b) => b.value.length - a.value.length)
+  const choose = (s: string) =>
+    matches.find(
+      m =>
+        m.value === s ||
+        (m.type === 'PathPrefix' && (m.value === '/' || s.startsWith(m.value + '/')))
+    )
+  for (const path of clients) expect(choose(path)?.which, path).toMatch(/^(assets|split)$/)
+  for (const path of privatePaths) expect(choose(path)?.service, path).toBe('rchat-deny')
+  for (const path of pages) expect(choose(path)?.which, path).toBe('pages')
+  expect(read('k8s/ingress-nginx.example.yaml')).toStartWith('# Legacy')
+})
+
+test('CrowdSec groups failed sign-ins and invalid work by address, without counting ordinary token renewal', () => {
+  const parser = parse('crowdsec/parsers/rchat-security.yaml') as {
+    filter: string
+    statics: { meta?: string; expression?: string }[]
+  }
+  expect(parser.statics.find(x => x.meta === 'source_ip')?.expression).toBe(
+    'evt.Unmarshaled.rchat.client'
+  )
+  const config = parse('crowdsec/compose.yml') as {
+    services: Record<string, { environment: Record<string, string>; ports?: string[] }>
+  }
+  expect(config.services.rchat.environment.SECURITY_LOG).toBe('on')
+  expect(config.services.crowdsec.ports).toBeUndefined()
+  expect(config.services.rchat.ports).toBeUndefined()
+  const sources = parse('crowdsec/acquis.yaml') as { labels: { type: string } }[]
+  expect(sources.map(s => s.labels.type)).toEqual(['rchat', 'traefik'])
+  for (const [file, event] of [
+    ['signin-bf', 'signin_failed'],
+    ['pow-abuse', 'pow_failed'],
+  ]) {
+    const scenario = parse('crowdsec/scenarios/rchat-' + file + '.yaml') as {
+      filter: string
+      groupby: string
+      capacity: number
+    }
+    expect(scenario.groupby).toBe('evt.Meta.source_ip')
+    expect(scenario.capacity).toBeGreaterThan(0)
+    expect(parser.filter).toContain(event)
+    expect(scenario.filter).toContain("evt.Meta.rchat_event == '" + event + "'")
+    expect(scenario.filter).not.toMatch(/pow_wait|pow_refused/)
+  }
+  expect(read('crowdsec/README.md')).toContain('Network check')
+})

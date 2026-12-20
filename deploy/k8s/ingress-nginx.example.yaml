@@ -1,3 +1,4 @@
+# Legacy example. The ingress-nginx project retired in March 2026. Use Gateway API for new sites.
 # Example ingress-nginx settings for RChat behind an L7 load balancer that appends the client
 # address to X-Forwarded-For. Not part of the kustomize base. Merge the keys into the ConfigMap of
 # your controller, or use Helm:

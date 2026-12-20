@@ -1,0 +1,10 @@
+# Apply CrowdSec decisions at Traefik
+
+This optional stack records client addresses in logs. RChat writes one JSON line for each security event when `SECURITY_LOG=on`. The path is a route template. Ordinary server logs and Traefik access logs can contain other information. Restrict access, set retention and rotate both files. Review CrowdSec's community sharing settings before deployment.
+
+1. Create a private log directory for RChat, writable by UID 10001. Set `RCHAT_LOG_DIR` to its absolute path and set `CROWDSEC_BOUNCER_KEY` to a random value from `openssl rand -hex 32` outside the checkout.
+2. Replace the example domain in [routes.yml](routes.yml) and [compose.yml](compose.yml). Configure TLS on Traefik or a trusted local listener. With an upstream listener, configure Traefik's forwarded header trust and the bouncer's `forwardedHeadersTrustedIPs` for its exact address. Confirm that Traefik overwrites `X-Real-IP`. RChat trusts only Traefik through `TRUSTED_PROXIES` and `CLIENT_IP_HEADER=x-real-ip`.
+3. Start with `docker compose up -d`. The initial start fetches the Traefik plugin and the CrowdSec collection. Keep the local API on the private network. Verify the client address in the admin Network check before enabling remediation for shared networks.
+4. Run `docker compose exec crowdsec cscli metrics` to check both sources and `docker compose exec crowdsec cscli bouncers list` to confirm the bouncer is connected. Check `/api/v1/ready` and WebSocket upgrades from an allowed address.
+
+The scenarios count failed sign-ins and invalid puzzle answers per client address. A normal wait for a puzzle or a request to renew a token contributes nothing to either count. Adjust the thresholds for shared networks. For a monitoring period set `remediation: false` in both scenarios. To use a CAPTCHA for flagged browsers, configure the plugin's `captchaProvider` on a separate pages router and keep API and app routes free of browser challenges as in the [Traefik example](../traefik/README.md).
