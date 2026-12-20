@@ -440,6 +440,20 @@ pub fn under_domain(host: &str, domain: &str) -> bool {
             .is_some_and(|rest| rest.ends_with('.'))
 }
 
+impl CheckRequest {
+    /// Encode the entire original address once, including every query parameter.
+    /// Call only after checking the application's host and direct peer.
+    pub fn sign_in_url(&self, application: &ProxyApplication) -> String {
+        let proto = self.proto.name();
+        let host = canonical_host(&self.host);
+        let back = encode_component(&format!("{proto}://{host}{}", self.uri));
+        format!(
+            "{proto}://{host}{START}?application={}&rd={back}",
+            application.id
+        )
+    }
+}
+
 pub fn check(
     applications: &[ProxyApplication],
     r: &CheckRequest,
@@ -470,13 +484,8 @@ pub fn check(
         if r.kind == ProxyKind::Nginx || r.wants_json {
             return CheckAnswer::Unauthorized;
         }
-        let proto = r.proto.name();
-        let back = encode_component(&format!("{proto}://{host}{}", r.uri));
         return CheckAnswer::Redirect {
-            location: format!(
-                "{proto}://{host}{START}?application={}&rd={back}",
-                application.id
-            ),
+            location: r.sign_in_url(application),
         };
     };
     if !allowed {

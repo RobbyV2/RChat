@@ -139,24 +139,26 @@ const upstreamHeader = (header: string) =>
   `$upstream_http_${header.toLowerCase().replaceAll('-', '_')}`
 
 const nginx = (s: Setup) => {
+  const [name, port = '443'] = s.host.split(':')
+  const authority = port === '443' ? '$server_name' : '$server_name:' + port
   const set = presetHeaders(s.preset)
   const cleared = ALL_HEADERS.filter(h => !set.includes(h))
   return [
     'server {',
-    '  listen 443 ssl default_server;',
+    `  listen ${port} ssl default_server;`,
     '  ssl_reject_handshake on;',
     '  return 421;',
     '}',
     '',
     'server {',
-    '  listen 443 ssl;',
-    `  server_name ${s.host};`,
+    `  listen ${port} ssl;`,
+    `  server_name ${name};`,
     '  underscores_in_headers off;',
     '  ignore_invalid_headers on;',
     '',
     `  location ~ ^/_rchat/proxy/(${PAGES})$ {`,
     `    proxy_pass http://${s.address};`,
-    '    proxy_set_header Host $server_name;',
+    `    proxy_set_header Host ${authority};`,
     '    proxy_set_header X-Forwarded-Proto $scheme;',
     '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
     '  }',
@@ -168,7 +170,7 @@ const nginx = (s: Setup) => {
     '    proxy_pass_request_headers off;',
     '    proxy_set_header Accept $http_accept;',
     '    proxy_set_header Content-Length "";',
-    '    proxy_set_header X-Original-URL $scheme://$server_name$request_uri;',
+    `    proxy_set_header X-Original-URL $scheme://${authority}$request_uri;`,
     '    proxy_set_header X-Original-Method $request_method;',
     '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
     '    proxy_set_header Cookie $http_cookie;',
@@ -176,6 +178,7 @@ const nginx = (s: Setup) => {
     '',
     '  location / {',
     '    auth_request /_rchat_check;',
+    '    auth_request_set $rchat_start $upstream_http_location;',
     '    error_page 401 = @rchat_sign_in;',
     '    error_page 403 = /_rchat/proxy/denied;',
     ...set.map(h => `    auth_request_set ${variable(h)} ${upstreamHeader(h)};`),
@@ -185,15 +188,20 @@ const nginx = (s: Setup) => {
     '  }',
     '',
     '  location @rchat_sign_in {',
-    `    return 302 /_rchat/proxy/start?application=${s.applicationId}&rd=$scheme://$server_name$request_uri;`,
+    '    if ($rchat_start = "") { return 401; }',
+    '    return 302 $rchat_start;',
     '  }',
     '}',
     '',
   ].join('\n')
 }
 
-const traefik = (s: Setup) =>
-  [
+const traefik = (s: Setup) => {
+  const [name, port] = s.host.split(':')
+  const custom = port && port !== '443'
+  const bind = custom ? [`      entryPoints: ["rchat-${port}"]`] : []
+  return [
+    ...(custom ? [`# Start Traefik with --entrypoints.rchat-${port}.address=:${port}`] : []),
     'http:',
     '  middlewares:',
     '    rchat-strip:',
@@ -210,11 +218,13 @@ const traefik = (s: Setup) =>
       .join(', ')}]`,
     '  routers:',
     '    protected-rchat:',
-    `      rule: "Host(\`${s.host}\`) && PathRegexp(\`^/_rchat/proxy/(${PAGES})$\`)"`,
+    ...bind,
+    `      rule: "Host(\`${name}\`) && PathRegexp(\`^/_rchat/proxy/(${PAGES})$\`)"`,
     '      tls: {}',
     '      service: rchat',
     '    protected:',
-    `      rule: "Host(\`${s.host}\`)"`,
+    ...bind,
+    `      rule: "Host(\`${name}\`)"`,
     '      middlewares: ["rchat-strip", "rchat-auth"]',
     '      tls: {}',
     '      service: protected',
@@ -229,14 +239,15 @@ const traefik = (s: Setup) =>
     `          - url: "http://${s.upstream}"`,
     '',
   ].join('\n')
+}
 
 const caddy = (s: Setup) =>
   [
-    `${s.host} {`,
+    `${s.host.includes(':') ? 'https://' : ''}${s.host} {`,
     `\t@rchat path ${BROWSER_PATHS.map(p => `/_rchat/proxy/${p}`).join(' ')}`,
     '\thandle @rchat {',
     `\t\treverse_proxy ${s.address} {`,
-    '\t\t\theader_up Host {host}',
+    `\t\t\theader_up Host ${s.host.includes(':') ? s.host : '{host}'}`,
     '\t\t}',
     '\t}',
     '\thandle {',
@@ -299,6 +310,15 @@ export const pickerEntries = (entries: readonly RuleEntry[], accounts: readonly 
 
 // Configuration values occupy an unquoted address position in nginx and Caddy.
 export const validAddress = (address: string) => {
+  if (address.startsWith('[')) {
+    const literal = /^\[[0-9a-fA-F:.]+\](?::(\d{1,5}))?$/.exec(address)
+    if (!literal || literal[0] !== address || Number(literal[1]) === 0) return false
+    try {
+      return new URL('http://' + address).hostname.startsWith('[')
+    } catch {
+      return false
+    }
+  }
   const match = /^([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(address)
   if (!match || match[0] !== address || match[1].length > 253) return false
   if (match[2] && !(Number(match[2]) > 0 && Number(match[2]) <= 65535)) return false

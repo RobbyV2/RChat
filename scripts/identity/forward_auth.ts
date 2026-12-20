@@ -159,7 +159,7 @@ async function runProxy(
       const [status, redirect] = result.split(' ')
       return { status: Number(status), next: () => new URL(redirect) }
     }
-    const target = new URL('/pages/start?section=first', origin)
+    const target = new URL('/pages/start?section=first&tab=a%2Bb', origin)
     await until(async () => {
       const result = await visit(target).catch(() => null)
       return result?.status === 302

@@ -32,7 +32,7 @@ Apply a CAPTCHA, Anubis or a CDN browser challenge only to HTML pages. Keep the 
 | Public paths                                                           | What needs them                                              |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `/api` and all versions beneath it                                     | Apps, scripts, files, WebSockets, webhooks and health probes |
-| `/.well-known/`, `/oauth/`, `/proxy-auth/`, `/scim/v2/`                | Discovery, sign-in callbacks and provisioning                |
+| `/.well-known/`, `/oauth/`, `/forward-auth`, `/scim/v2/`               | Discovery, sign-in callbacks and provisioning                |
 | `/peerjs/`, `/widget.js`, `/widget/`                                   | P2P signaling and embedded chat                              |
 | `/sw.js`, `/manifest.webmanifest`, `/_next/static/`, `/wasm/`, `/pow/` | Installed apps, updates and the puzzle solver                |
 

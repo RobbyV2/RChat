@@ -16,3 +16,7 @@ The reverse proxy asks RChat to authorize each request to `wiki.example.com`. Th
 Only the five browser paths in each example go directly to RChat on the wiki's host. Keep checks on RChat's private address. For services that can verify signed assertions, validate `X-RChat-Assertion` with the issuer's published keys and check the issuer, application ID and expiry. No preset sends email.
 
 Run `bun scripts/forward_auth_examples.ts` from the repository root to regenerate the files and `bun test scripts/forward_auth_examples.test.ts` to check them. With a debug server build, Docker on Linux, curl and OpenSSL, run `bun scripts/identity/forward_auth.ts` to check sign-in, identity headers and sign-out over local TLS.
+
+## Measure check latency
+
+On an idle Linux host, build the server in release mode and run `RCHAT_SERVER=target/release/server bun scripts/identity/proxy_load.ts`. The script starts its own loopback site, signs in a test account and warms up the check before measuring 10,000 authenticated requests over five seconds. It includes local HTTP time and checks for a 99th percentile below 2 ms at 2,000 requests per second. The separate container run checks the TLS and proxy configuration.

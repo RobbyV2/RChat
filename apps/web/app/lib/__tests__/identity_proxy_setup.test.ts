@@ -168,6 +168,20 @@ describe('the snippets', () => {
         `/_rchat/proxy/auth/${kind}?application=application_7Qk`
       )
   })
+  test('the public port is preserved across the listener, callback and access check', () => {
+    const custom = { ...setup, host: 'wiki.example.com:8443' }
+    const nginx = snippet('nginx', custom)
+    expect(nginx).toContain('listen 8443 ssl;')
+    expect(nginx).toContain('server_name wiki.example.com;')
+    expect(nginx).toContain('proxy_set_header Host $server_name:8443;')
+    expect(nginx).toContain('X-Original-URL $scheme://$server_name:8443$request_uri;')
+    const traefik = snippet('traefik', custom)
+    expect(traefik.match(/entryPoints: \["rchat-8443"\]/g)).toHaveLength(2)
+    expect(traefik).toContain('Host(`wiki.example.com`)')
+    const caddy = snippet('caddy', custom)
+    expect(caddy).toStartWith('https://wiki.example.com:8443 {')
+    expect(caddy).toContain('header_up Host wiki.example.com:8443')
+  })
   test('every proxy calls the check on an address that names no protected host', () => {
     const setups: Setup[] = [
       setup,
@@ -222,9 +236,9 @@ describe('the snippets', () => {
     expect(conf).toContain('proxy_set_header X-Original-URL $scheme://$server_name$request_uri;')
     expect(conf).toContain('listen 443 ssl default_server;')
     expect(conf).toContain('return 421;')
-    expect(conf).toContain(
-      'return 302 /_rchat/proxy/start?application=application_7Qk&rd=$scheme://$server_name$request_uri;'
-    )
+    expect(conf).toContain('auth_request_set $rchat_start $upstream_http_location;')
+    expect(conf).toContain('if ($rchat_start = "") { return 401; }')
+    expect(conf).toContain('return 302 $rchat_start;')
     expect(conf).toContain('proxy_pass http://wiki:8080;')
     for (const h of presetHeaders('rchat')) expect(conf).toContain(`proxy_set_header ${h} $rchat_`)
     for (const h of ALL_HEADERS.filter(h => !presetHeaders('rchat').includes(h)))
@@ -333,11 +347,21 @@ describe('listed accounts are uids the site admin picked', () => {
 })
 
 test('proxy configuration addresses are hosts with optional ports', () => {
-  for (const address of ['rchat:3000', 'app', '127.0.0.1:8080', 'wiki-internal.example'])
+  for (const address of [
+    'rchat:3000',
+    'app',
+    '127.0.0.1:8080',
+    '[fd00::5]:3000',
+    '[::1]',
+    'wiki-internal.example',
+  ])
     expect(validAddress(address)).toBe(true)
   for (const address of [
     'app:0',
     'app:65536',
+    '[::1]:0',
+    '[::1]:99999',
+    '[:::1]',
     'app\n',
     '',
     'http://app',
