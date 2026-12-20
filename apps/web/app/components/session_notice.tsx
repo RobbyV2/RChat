@@ -65,7 +65,8 @@ export function SessionNoticeBanner({ covered }: { covered: boolean }) {
               </>
             }
           >
-            New sign-in: {notice.client}
+            New sign-in from {notice.client}
+            {notice.two_factor_by && <> · Two-factor by {notice.two_factor_by}</>}
           </Banner>
         ) : null
       }

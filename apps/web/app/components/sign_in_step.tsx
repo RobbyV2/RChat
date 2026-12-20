@@ -21,6 +21,7 @@ import { AvatarPicker } from './avatar_picker'
 import { AccountWords, PassSwitch } from './word_grid'
 import { FieldError } from './ui'
 import { signInFieldLook } from '../lib/controls'
+import { SecondFactorStep, type PendingSignIn } from './second_factor_step'
 import { SignInCheck } from './trust/solve_progress'
 import { time } from '../lib/platform/time'
 function movedSession(item: { origin: string; username: string }) {
@@ -35,6 +36,9 @@ function movedSession(item: { origin: string; username: string }) {
     : null
 }
 
+const RecoverAccount = lazy(() =>
+  import('./backup_phrase/recover').then(m => ({ default: m.RecoverAccount }))
+)
 const MoveDialog = lazy(() => import('./move/move_dialog').then(m => ({ default: m.MoveDialog })))
 type Mode = 'login' | 'register'
 const inputBase = signInFieldLook
@@ -71,6 +75,8 @@ export function SignInStep({
   )
 
   const guestsEnabled = useStore(s => s.settings.guests_enabled)
+  const recovery = useStore(s => s.settings.backup_phrase)
+  const [recovering, setRecovering] = useState(false)
   const [moving, setMoving] = useState(false)
   const movesOn = useStore(s => s.settings.device_move !== false)
   const e2eeOn = useStore(s => s.settings.e2ee === true)
@@ -85,6 +91,7 @@ export function SignInStep({
   const [selected, setSelected] = useState<string[]>([])
   const [avatarKind, setAvatarKind] = useState<AvatarKind>('identicon')
   const [avatarColor, setAvatarColor] = useState('#6750a4')
+  const [pending, setPending] = useState<PendingSignIn | null>(null)
   const [busy, setBusy] = useState(false)
   const [nameError, setNameError] = useState<string | null>(null)
   const nameId = useId()
@@ -141,7 +148,28 @@ export function SignInStep({
     setBusy(true)
     const cred = passKind === 'text' ? { password } : { words: selected }
     if (mode === 'login') {
-      await login({ username: name, ...cred })
+      const origin = target.conn.origin
+      let challenged = false
+      await login(
+        { username: name, ...cred },
+        step => {
+          challenged = true
+          if (!mounted.current || target.conn.origin !== origin) return
+          setBusy(false)
+          setPassword('')
+          setSelected([])
+          setPending({
+            step,
+            username: step.username ?? name.toLowerCase(),
+            target,
+            origin,
+            shared,
+            mark: target.lifetime.sessionMark(),
+          })
+        },
+        shared
+      )
+      if (challenged) return
     } else {
       const failed = await register({
         username: name,
@@ -158,6 +186,35 @@ export function SignInStep({
     if (state.me) onSuccess(target)
     else if (target !== account && state.error) setError(state.error)
   }
+
+  if (pending)
+    return (
+      <SecondFactorStep
+        pending={pending}
+        onSuccess={onSuccess}
+        back={message => {
+          setError(message ?? null)
+          setPending(null)
+        }}
+      />
+    )
+
+  if (recovering)
+    return (
+      <Suspense fallback={<p>Loading account recovery…</p>}>
+        <RecoverAccount
+          initial={username}
+          locked={!!owner}
+          select={name => (selectAccount ? selectAccount(name, 'login') : account)}
+          back={() => setRecovering(false)}
+          challenge={step => {
+            setRecovering(false)
+            setPending(step)
+          }}
+          success={onSuccess}
+        />
+      </Suspense>
+    )
 
   const tab = (value: Mode, label: string) => (
     <Chip
@@ -268,6 +325,19 @@ export function SignInStep({
           <Button type="submit" variant="filled" size="md" disabled={busy}>
             {mode === 'login' ? 'Log in' : 'Create account'}
           </Button>
+          {recovery && mode === 'login' && (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setPassword('')
+                setSelected([])
+                setError(null)
+                setRecovering(true)
+              }}
+            >
+              Recover with a backup phrase
+            </Button>
+          )}
           <SignInCheck origin={account.conn.origin} />
         </Stack>
       )}

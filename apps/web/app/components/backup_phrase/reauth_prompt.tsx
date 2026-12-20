@@ -1,5 +1,6 @@
 'use client'
-import { ask, asked, known, sendTo } from '../../lib/asks'
+import { hasAuthenticator } from '../../lib/identity/protections'
+import { ask, asked, known, ops, sendTo } from '../../lib/asks'
 import { Button, TextField } from '../controls'
 import { Loaded, useAccountRequest } from '../loaded'
 import { statusOf } from '../../lib/api_errors'
@@ -10,17 +11,22 @@ import {
 } from '../../lib/provider_confirmation'
 import { useRef, useState } from 'react'
 import { useAccount, useStore } from '../../lib/client/react'
-import { seed, derive, phraseMessage } from '../../lib/backup_phrase'
-import { b64u } from '../../lib/p2p/canonical'
-import { sign } from '../../lib/p2p/keys'
+import { phraseProof } from './proof'
 import { beginPopup, errorText as popupText, type SsoErrorCode } from '../../lib/sso'
 import { errorText } from '../../lib/store'
 import type { LinkedProvider, ReAuthBody } from '../../lib/types'
+import { SecondProof } from '../settings/security/code_field'
 import { PhraseInput } from './phrase_input'
 import { Stack } from '../layout'
 import { FieldError } from '../ui'
 import { useConfirmation } from '../sso/use_confirmation'
-import { ops } from '../../lib/asks'
+
+export const useHasBackupPhrase = (checkPhrase: boolean) =>
+  useAccountRequest(
+    () =>
+      checkPhrase ? asked(ask.call(ops.recovery_status, {}), status => status.set) : known(false),
+    [checkPhrase]
+  )
 
 const confirmationError = (e: unknown) =>
   typeof e === 'string' ? (popupText(e as SsoErrorCode) ?? e) : errorText(e)
@@ -38,6 +44,11 @@ export function ReAuthPrompt({
     | 'link_idp'
     | 'unlink_idp'
     | 'set_password'
+    | 'totp_on'
+    | 'totp_off'
+    | 'recovery_codes'
+    | 'admin_two_factor'
+    | 'admin_more_time'
     | 'staff_view'
     | 'delete_account'
     | 'sign_out_sessions'
@@ -48,7 +59,7 @@ export function ReAuthPrompt({
     | 'rotate_e2ee_identity'
     | 'revoke_device'
   context?: string
-  links: LinkedProvider[]
+  links: Pick<LinkedProvider, 'provider' | 'name'>[]
   ways?: Way[]
   onBody(body: ReAuthBody): Promise<void>
 }) {
@@ -60,17 +71,19 @@ export function ReAuthPrompt({
   const checkPhrase = ways.includes('phrase')
   const [phraseOpen, setPhraseOpen] = useState(false)
   const [words, setWords] = useState<string[] | null>(null)
+  const [second, setSecond] = useState<ReAuthBody | null>(null)
+  const needCode = hasAuthenticator(me) || purpose === 'totp_off' || purpose === 'recovery_codes'
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false),
     pending = useRef(false)
-  const phrase = useAccountRequest(
-    () =>
-      checkPhrase ? asked(ask.call(ops.recovery_status, {}), status => status.set) : known(false),
-    [checkPhrase]
-  )
-  const confirm = async (get: () => Promise<ReAuthBody>, freshProvider?: string) => {
-    if (!current() || pending.current) return
+  const phrase = useHasBackupPhrase(checkPhrase)
+  const confirm = async (
+    get: () => Promise<ReAuthBody>,
+    freshProvider?: string,
+    combined = false
+  ) => {
+    if (!current() || pending.current || (needCode && !second && !combined)) return
     pending.current = true
     setBusy(true)
     setError(null)
@@ -79,7 +92,9 @@ export function ReAuthPrompt({
       const body = await get()
       if (!current()) return
       if (freshProvider) unwatch = watchProviderConfirmation(acct, freshProvider, current)
-      await onBody(body)
+      if (needCode && body.phrase && second?.recovery_code)
+        throw new Error('Use your authenticator code with a backup phrase.')
+      await onBody(needCode ? { ...body, ...second } : body)
     } catch (e) {
       if (freshProvider && current()) {
         if (unwatch && statusOf(e) === 401 && (e as Error).message === 'Unauthorized') {
@@ -98,10 +113,18 @@ export function ReAuthPrompt({
     }
   }
   if (!me) return null
+  const pair =
+    needCode &&
+    phraseOpen &&
+    !second &&
+    ways.includes('password') &&
+    !me.password_temporary &&
+    me.has_password !== false
   const wordPassword = me.password_kind === 'words'
   return (
     <Stack as="fieldset" disabled={busy} gap="md">
       <legend>Confirm your identity</legend>
+      {needCode && <SecondProof onChange={setSecond} />}
       {ways.includes('password') && !me.password_temporary && me.has_password !== false && (
         <>
           <TextField
@@ -117,14 +140,33 @@ export function ReAuthPrompt({
             variant="filled"
             size="md"
             type="button"
-            disabled={!password}
+            disabled={!password || (needCode && !second && !(pair && words))}
             onClick={() =>
-              void confirm(async () =>
-                wordPassword ? { words: password.trim().split(/\s+/) } : { password }
+              void confirm(
+                async () => {
+                  const typed = wordPassword
+                    ? { words: password.trim().split(/\s+/) }
+                    : { password }
+                  return pair && words
+                    ? {
+                        ...typed,
+                        phrase: await phraseProof(
+                          acct,
+                          me.username,
+                          words,
+                          purpose,
+                          context,
+                          current
+                        ),
+                      }
+                    : typed
+                },
+                undefined,
+                pair
               )
             }
           >
-            Confirm password
+            {pair ? 'Confirm password and backup phrase' : 'Confirm password'}
           </Button>
         </>
       )}
@@ -140,6 +182,7 @@ export function ReAuthPrompt({
             <Button
               key={provider}
               type="button"
+              disabled={needCode && !second}
               onClick={() =>
                 void confirm(async () => ({
                   idp: { provider, code: takeRecentConfirmation(acct, provider).code },
@@ -156,6 +199,7 @@ export function ReAuthPrompt({
             <Button
               key={provider}
               type="button"
+              disabled={needCode && !second}
               onClick={() =>
                 void confirm(async () => {
                   const { ticket } = await sendTo(
@@ -177,25 +221,31 @@ export function ReAuthPrompt({
           (phraseOpen ? (
             <>
               <PhraseInput label="Current backup phrase" onWords={setWords} />
-              <Button
-                variant="filled"
-                size="md"
-                type="button"
-                disabled={!words}
-                onClick={() =>
-                  void confirm(async () => {
-                    const { nonce, username } = await sendTo(
-                      acct,
-                      ask.call(ops.challenge, { body: { username: me.username } })
-                    )
-                    const key = derive(await seed(words!), 'account')
-                    const sig = b64u(sign(key, phraseMessage(purpose, username, nonce, context)))
-                    return { phrase: { nonce, sig } }
-                  })
-                }
-              >
-                Confirm backup phrase
-              </Button>
+              {pair && <p>Enter your password and backup phrase to confirm without a code.</p>}
+              {!pair && (
+                <Button
+                  variant="filled"
+                  size="md"
+                  type="button"
+                  disabled={!words || (needCode && !second)}
+                  onClick={() =>
+                    void confirm(async () => {
+                      return {
+                        phrase: await phraseProof(
+                          acct,
+                          me.username,
+                          words!,
+                          purpose,
+                          context,
+                          current
+                        ),
+                      }
+                    })
+                  }
+                >
+                  Confirm backup phrase
+                </Button>
+              )}
             </>
           ) : (
             <Button type="button" onClick={() => setPhraseOpen(true)}>

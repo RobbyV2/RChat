@@ -24,7 +24,7 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
       servers: {
         [world.server]: serverDetail(world.server, {
           roles: [
-            { ...role(1, '#ff0000', 0n), name: 'Crew', position: 2 },
+            { ...role(1, '#ff0000', 0n), name: 'Crew', position: 2, requires_totp: false },
             { ...role(2, '#00ff00', 0n), name: 'Fans', position: 1 },
           ],
           roles_version: 3,
@@ -101,6 +101,16 @@ placeContract(roles, (kind, world) => {
     return here
   }
 
+  test('only the hosted role editor sends a two-factor requirement', () => {
+    const calls: unknown[][] = []
+    const here = open(calls)
+    expect(!!here.setRequiresTotp).toBe(hosted)
+    if (hosted) {
+      here.setRequiresTotp?.('1', true)
+      expect(calls).toEqual([['update', world().server, 1, { requires_totp: true }]])
+    }
+  })
+
   test('the roles come in rank order with @everyone, and a rename goes to the side', () => {
     const calls: unknown[][] = []
     const here = open(calls)
@@ -167,6 +177,7 @@ placeContract(roles, (kind, world) => {
     expect(html).toContain('shortest timer')
     expect(html).toContain('data-role="Crew"')
     expect(html).toContain('Allow anyone to mention this role')
+    expect(html.includes('Needs two-factor')).toBe(hosted)
     if (place.kind === 'p2pRoom') expect(html).toContain('1 member')
     expect(html).toContain('data-role="@everyone"')
   })

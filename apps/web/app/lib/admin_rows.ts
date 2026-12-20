@@ -1,6 +1,7 @@
 // The rows of the site administration page's Features section: every control the page changes,
 // with the name of its setting in the server config. The rows come from the settings registry.
 
+import { securityControl } from './admin/security'
 import { ADMIN_GROUPS, ADMIN_ROWS } from './admin/rows.gen'
 import type { SearchRow } from './settings_search'
 import type { SiteSettings } from './types'
@@ -64,7 +65,7 @@ export const rowsUnder = (key: string) => ADMIN_ROWS.filter(r => r.under === key
 // What search finds in the Features section.
 export const featureSearchRows = (): SearchRow[] =>
   ADMIN_ROWS.map(r => ({
-    section: r.kind === 'link' ? r.to : 'features',
+    section: r.kind === 'link' ? r.to : securityControl(r) ? 'security' : 'features',
     group: r.kind === 'link' ? undefined : r.group,
     id: r.key,
     label: r.label,

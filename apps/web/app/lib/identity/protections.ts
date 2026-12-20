@@ -1,3 +1,4 @@
+import type { Me } from '../api/gen'
 export type Key = 'new_password' | 'totp' | 'backup_phrase'
 
 export type Requirement = { key: Key; label: string; step: string; ask: string; action: string }
@@ -88,3 +89,9 @@ export const guidedSetup = (
 
 export const serverBanner = (server: string) =>
   `${server} needs two-factor for your role. Your moderator tools here are off until you set it up.`
+
+// Older instances omit account factors from the signed-in profile.
+export const hasAuthenticator = (me: Me | null) => me?.two_factor === true
+
+export const setupRequired = (me: Me | null) =>
+  me?.password_temporary?.change === 'required' || me?.protections?.restricted === true

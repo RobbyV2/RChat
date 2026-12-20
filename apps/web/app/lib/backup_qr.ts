@@ -51,14 +51,24 @@ export const artLayout = ({ x, y, side }: PhraseQrMatrix['hole']) => {
 
 const num = (v: number) => String(Math.round(v * 1000) / 1000)
 
-export const qrSvg = (words: string[], logoDataUri: string) => {
-  const m = qrMatrix(words)
+const modulePath = (m: Pick<PhraseQrMatrix, 'dark'>) => {
   let d = ''
   m.dark.forEach((row, y) =>
     row.forEach((dark, x) => {
       if (dark) d += `M${x} ${y}h1v1h-1z`
     })
   )
+  return d
+}
+
+export const authenticatorQr = (uri: string) => {
+  const { size, data } = encode(uri, { ecc: 'M', border: BORDER })
+  return { size, path: modulePath({ dark: data }) }
+}
+
+export const qrSvg = (words: string[], logoDataUri: string) => {
+  const m = qrMatrix(words)
+  const d = modulePath(m)
   const { logo, key } = artLayout(m.hole)
   const image = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logoDataUri)
     ? `<image x="${num(logo.x)}" y="${num(logo.y)}" width="${num(logo.w)}" height="${num(logo.h)}" preserveAspectRatio="xMidYMid meet" href="${logoDataUri}"/>`
@@ -147,3 +157,6 @@ export const sheetHtml = (s: SheetInput) =>
 // nothing yet while the platform is unknown (the first paint).
 export const sheetAction = (canPrint: boolean | null) =>
   canPrint === null ? null : canPrint ? ('print' as const) : ('save' as const)
+
+export const recoverySheet = (host: string, codes: string[]) =>
+  `<!doctype html><meta charset="utf-8"><title>Recovery codes</title><h1>Recovery codes for ${esc(host)}</h1><p>Keep these somewhere safe. Each code works once.</p><ol>${codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ol>`

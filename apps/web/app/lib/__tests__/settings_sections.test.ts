@@ -16,7 +16,7 @@ describe('settingsSections', () => {
   test('a signed-in account with P2P lists every entry, Profile first', () => {
     expect(settingsSections(SIGNED_IN)).toEqual([
       'profile',
-      'sessions',
+      'security',
       'privacy',
       'general',
       'display',
@@ -43,7 +43,7 @@ describe('settingsSections', () => {
   test('without P2P the P2P entry is gone and Privacy stays', () => {
     expect(settingsSections(P2P_OFF)).toEqual([
       'profile',
-      'sessions',
+      'security',
       'privacy',
       'general',
       'display',

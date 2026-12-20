@@ -234,6 +234,7 @@ export const inboxParams = (q: InboxQuery) => {
 
 const sessionPaths = new Set([
   ops.login.path,
+  ops.finish.path,
   ops.register.path,
   ops.recover.path,
   '/auth/oidc/exchange',
@@ -267,8 +268,15 @@ export class ApiClient {
 
   async ssoExchange(body: ExchangeRequest): Promise<ExchangeResponse> {
     const confirmation = body.confirm_as !== undefined
-    const path = confirmation ? '/auth/oidc/exchange/confirmation' : '/auth/oidc/exchange'
-    const response = await this.send('POST', path, body, {
+    const factor = 'factor' in body
+    const path = factor
+      ? ops.finish.path
+      : confirmation
+        ? '/auth/oidc/exchange/confirmation'
+        : '/auth/oidc/exchange'
+    // The exchange code is already spent. Only the one-use handle and local proof
+    // belong on the second-factor endpoint, including on a saved-account return.
+    const response = await this.send('POST', path, factor ? body.factor : body, {
       under: 'root',
       as: 'nobody',
       cookies: 'omit',
@@ -283,6 +291,17 @@ export class ApiClient {
         'Confirmation sign-in is unavailable. Go back to sign in with a normal login method.',
         response.status
       )
+    if (factor) {
+      const { user, token, trust, confirmation, end_session } = await answered(response, ops.finish)
+      return {
+        kind: 'session',
+        token,
+        user,
+        trust,
+        confirmation,
+        end_session: end_session ?? false,
+      }
+    }
     return answered(response, confirmation ? ops.exchange_confirmation : ops.exchange)
   }
 
@@ -755,7 +774,12 @@ export interface SearchParams {
 
 export const endpoints = (c: ApiClient) => ({
   register: (body: RegisterRequest) => c.call(ops.register, { body }).then(localAuth),
-  login: (body: LoginRequest) => c.call(ops.login, { body }).then(localAuth),
+  login: (body: LoginRequest, device?: Sealed) =>
+    c
+      .call(ops.login, {
+        body: device && !body.device ? { ...body, device: device.reveal(TO_REQUEST) } : body,
+      })
+      .then(localAuth),
   // A move to another device: the code a new device shows, the old device's claim of it, the
   // sign-in grant the old device asks its site for, and the new device's redemption.
   moveSlot: () => c.call(ops.create_move_slot, {}),
@@ -1024,9 +1048,20 @@ export const endpoints = (c: ApiClient) => ({
   announcements: () => c.call(ops.active, { headers: BACKGROUND, timeoutMs: 10000 }),
   adminAnnouncements: () =>
     c.call(ops.admin_list_announcements, { headers: BACKGROUND, timeoutMs: 10000 }),
-  adminUsers: (cursor: string | null, q: string, filter: AccountFilter = 'all') =>
+  adminUsers: (
+    cursor: string | null,
+    q: string,
+    filter: AccountFilter = 'all',
+    protection?: string
+  ) =>
     c.call(ops.admin_list_users, {
-      query: { limit: 50, q, filter: filter === 'all' ? undefined : filter, cursor },
+      query: {
+        limit: 50,
+        q,
+        filter: filter === 'all' ? undefined : filter,
+        protection: protection || undefined,
+        cursor,
+      },
     }),
   searchGifs: (q: string, next: string | null = null) =>
     c.call(ops.search_gifs, { query: { q, next } }),

@@ -15,6 +15,7 @@ export type ServerSettingsSection =
   | 'features'
   | 'profiles'
   | 'access'
+  | 'safety'
   | 'onboarding'
   | 'automations'
   | 'tickets'
@@ -35,6 +36,7 @@ export const SERVER_SECTION_LABELS: Record<ServerSettingsSection, string> = {
   features: 'Features',
   profiles: 'Server profiles',
   access: 'Access',
+  safety: 'Safety',
   onboarding: 'Onboarding',
   automations: 'Automations',
   tickets: 'Tickets',
@@ -58,6 +60,8 @@ export interface ServerSettingsViewer {
   onboarding?: boolean
   // The site has automations on.
   automations?: boolean
+  supportsTwoFactor?: boolean
+  canRemoveRequirement?: boolean
 }
 
 // The sections the viewer sees, in nav order. Invites shows to everyone who can open the settings.
@@ -67,11 +71,14 @@ export const serverSettingsSections = ({
   profiles,
   onboarding = true,
   automations = true,
+  supportsTwoFactor = true,
+  canRemoveRequirement = false,
 }: ServerSettingsViewer): ServerSettingsSection[] => {
   const can = (perm: bigint) => hasPerm(perms, perm)
   const manage = can(Perm.ManageServer)
   const shown: Record<ServerSettingsSection, boolean> = {
-    invites: true,
+    invites: perms !== 0n || !canRemoveRequirement,
+    safety: supportsTwoFactor && (manage || can(Perm.ManageAdmins) || canRemoveRequirement),
     overview: manage,
     widgets: manage,
     messages: manage,
@@ -131,6 +138,11 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
     label: 'Access',
     line: 'Who can join and read, passwords and guests.',
     keywords: ['password', 'join', 'guests', 'public', 'member list'],
+  },
+  safety: {
+    label: 'Require two-factor for moderators',
+    line: 'Choose who needs an authenticator to use moderator tools.',
+    keywords: ['security', '2fa', 'totp', 'admins'],
   },
   onboarding: {
     label: 'Onboarding',

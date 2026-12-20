@@ -166,6 +166,7 @@ export const applyServerChange = (
       hide_members: server.hide_members ?? detail.hide_members,
       join_mode: server.join_mode ?? detail.join_mode,
       joins_paused: server.joins_paused,
+      mod_totp: server.mod_totp ?? detail.mod_totp,
       listed: server.listed ?? detail.listed,
       profiles_mode: server.profiles_mode ?? detail.profiles_mode,
       description: Object.hasOwn(server, 'description')
@@ -996,7 +997,12 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     const old_name = ev.type === 'server_renamed' ? ev.old_name : server.name
     acct.inviteUpdates.staleInvites(old_name)
     const shownBefore = shownParts(get(), old_name)
+    const before = get().servers[old_name]
     set(s => applyServerChange(s, ev))
+    if (before && server.mod_totp !== undefined && before.mod_totp !== server.mod_totp) {
+      dropLinkCards()
+      refetchServer(server.name)
+    }
     deps.refreshTypingFeatures()
     saveLayout(renameServer(get().layout, old_name, server.name))
     saveNotify(renameServerRule(get().notifyPrefs, old_name, server.name))
@@ -2323,6 +2329,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     brand_changed: ev => get().setBrand(ev.brand),
     settings_changed: ev => {
       home.trust.useSettings(ev.settings)
+      if (get().me?.protections) void get().checkSession()
       const settings = siteSettings(ev.settings)
       acceptHostedPolicy(home.origin, settings.client_other_instances)
       const p2pFlip = settings.p2p_attachments !== get().settings.p2p_attachments

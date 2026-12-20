@@ -1,7 +1,8 @@
 'use client'
 
+import { ProtectionBanner } from './protection_banner'
 import { Name } from './name'
-import { personCalled } from '../lib/names'
+import { personCalled, unnamed } from '../lib/names'
 import { AccountProvider, useLiveSessions } from '../lib/client/react'
 import { plays } from '../lib/motion/play'
 import { useStore } from '../lib/store'
@@ -46,6 +47,32 @@ function TemporaryPassword() {
   )
 }
 
+function RecoveryReminder() {
+  const text = useStore(s => s.recoveryReminder)
+  const dismiss = useStore(s => s.dismissRecoveryReminder)
+  const open = useStore(s => s.openDialog)
+  if (!text) return null
+  return (
+    <Banner
+      tone="notice"
+      actor={<ViewActorTag />}
+      dismiss={{ label: unnamed('Dismiss recovery code reminder'), run: dismiss }}
+      actions={
+        <BannerAction
+          onClick={() => {
+            dismiss()
+            open({ kind: 'settings', section: 'security', focus: 'recovery_codes' })
+          }}
+        >
+          Get new ones
+        </BannerAction>
+      }
+    >
+      {text}
+    </Banner>
+  )
+}
+
 // The error or toast at the top, and the notices.
 function AccountBanners() {
   const toast = useStore(s => s.toast)
@@ -65,6 +92,8 @@ function AccountBanners() {
       <SessionNoticeBanner covered={!!error || !!toast} />
       {push && pushSupported() && <PushBanner covered={!!error || !!toast || modal} />}
       {!error && !toast && <TemporaryPassword />}
+      {!error && !toast && !modal && <ProtectionBanner />}
+      {!error && !toast && !modal && <RecoveryReminder />}
       {!error && !toast && <DeletionBanner />}
       {!error && !toast && <E2eeBanners />}
       {!error && !toast && !modal && <SasRequest />}

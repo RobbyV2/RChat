@@ -1,3 +1,4 @@
+import { hasAuthenticator } from '../identity/protections'
 import {
   Bell,
   BookOpen,
@@ -58,13 +59,13 @@ const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
   profile: ['account', 'avatar', 'password', 'instance'],
   general: ['shortcuts', 'keybinds', 'keyboard', 'voice', 'video', 'connection'],
   p2p: ['peer-to-peer', 'contacts'],
-  sessions: ['devices', 'sign out', 'logged in', 'IP address'],
+  security: ['sessions', 'devices', 'sign out', 'logged in', 'IP address'],
   desktop: ['updates', 'start on login', 'tray', 'Streamer mode programs', 'AppImage'],
   information: ['help', 'documentation'],
 }
 
 const section = (id: SettingsSection, title: string, icon: LucideIcon): Action => ({
-  id: `settings_${id}`,
+  id: id === 'security' ? 'security.open' : `settings_${id}`,
   title,
   scope: 'global',
   group: 'settings',
@@ -74,7 +75,51 @@ const section = (id: SettingsSection, title: string, icon: LucideIcon): Action =
   run: ({ acct }) => acct.store.getState().openDialog({ kind: 'settings', section: id }),
 })
 
+const securityActions: Action[] = (
+  [
+    ['two_factor.setup', 'Set up two-factor', 'totp_on'],
+    ['two_factor.recovery_codes', 'Get new recovery codes', 'recovery_codes'],
+    ['two_factor.off', 'Turn off two-factor', 'totp_off'],
+    ['devices.forget_all', 'Forget devices that skip the code', 'forget_devices'],
+  ] as const
+).map(([id, title, focus]) => ({
+  id,
+  title,
+  scope: 'global',
+  group: 'settings',
+  icon: MonitorSmartphone,
+  available: ({ s }) =>
+    signedIn(s) &&
+    (focus === 'totp_on'
+      ? s.settings.two_factor === true && !hasAuthenticator(s.me)
+      : hasAuthenticator(s.me)),
+  run: ({ acct }) =>
+    acct.store.getState().openDialog({ kind: 'settings', section: 'security', focus }),
+}))
+
 export const settingsActions: Action[] = [
+  {
+    id: 'devices.forget',
+    title: 'Forget this device',
+    scope: 'global',
+    danger: true,
+    targets: ['remembered_device'],
+    available: ({ s, target }) => signedIn(s) && target.kind === 'remembered_device',
+    run: ({ target }) => {
+      if (target.kind === 'remembered_device') target.forget()
+    },
+  },
+  {
+    id: 'devices.forget_others',
+    title: 'Forget all devices',
+    scope: 'global',
+    danger: true,
+    targets: ['remembered_device'],
+    available: ({ s, target }) => signedIn(s) && target.kind === 'remembered_device',
+    run: ({ target }) => {
+      if (target.kind === 'remembered_device') target.forgetAll()
+    },
+  },
   {
     id: 'display_name',
     title: 'Change display name',
@@ -309,7 +354,8 @@ export const settingsActions: Action[] = [
     run: ({ acct }) => acct.store.getState().openDialog({ kind: 'settings' }),
   },
   section('profile', 'Settings: Profile', UserRound),
-  section('sessions', 'Settings: Sessions', MonitorSmartphone),
+  section('security', 'Open security settings', MonitorSmartphone),
+  ...securityActions,
   section('general', 'Settings: General', SlidersHorizontal),
   section('notifications', 'Settings: Notifications', Bell),
   section('desktop', 'Settings: Desktop app', MonitorCog),

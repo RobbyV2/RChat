@@ -46,10 +46,15 @@ const INSTANCE = {
 const signedIn = (dialog: ActiveDialog, p2pAccount: string | null = 'alice', kept = false) => {
   seed(
     {
-      me: me('alice', { display_name: 'Alice A' }),
+      me: Object.assign(me('alice', { display_name: 'Alice A' }), { two_factor: true }),
       guest: false,
       token: Secret.of('tok'),
-      settings: { ...saved.settings, p2p: p2pAccount !== null },
+      settings: {
+        ...saved.settings,
+        p2p: p2pAccount !== null,
+        backup_phrase: true,
+        two_factor: true,
+      },
       instance: INSTANCE,
       instanceHost: 'chat.a.test',
       activeDialog: dialog,
@@ -81,7 +86,7 @@ describe('settings nav', () => {
   test('a signed-in account with P2P on lists every entry, Profile first', () => {
     expect(entries(signedIn({ kind: 'settings' }))).toEqual([
       'profile',
-      'sessions',
+      'security',
       'privacy',
       'general',
       'display',
@@ -128,7 +133,7 @@ describe('where each request to open settings lands', () => {
     ['the "settings" id', { kind: 'settings', section: 'settings' }, 'general'],
     ['Settings: General', { kind: 'settings', section: 'general' }, 'general'],
     ['Settings: Notifications', { kind: 'settings', section: 'notifications' }, 'notifications'],
-    ['Settings: Sessions', { kind: 'settings', section: 'sessions' }, 'sessions'],
+    ['Settings: Sessions', { kind: 'settings', section: 'sessions' }, 'security'],
     ['Settings: Privacy', { kind: 'settings', section: 'privacy' }, 'privacy'],
     ['Settings: P2P', { kind: 'settings', section: 'p2p' }, 'p2p'],
     ['P2P storage settings', { kind: 'settings', section: 'p2p', focus: 'p2p_limits' }, 'p2p'],

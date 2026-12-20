@@ -73,11 +73,23 @@ export const serverAdminPerms = (s: RChatState, server: string): bigint => {
     : (me.servers.find(x => x.name === server)?.is_admin ?? false)
       ? ALL_PERMS
       : 0n
-  return myTimeoutEnds(s, server) === null ? perms : perms & TIMED_OUT_PERMS
+  const active = perms & ~(s.servers[server]?.moderation_masked ?? 0n)
+  return myTimeoutEnds(s, server) === null ? active : active & TIMED_OUT_PERMS
+}
+
+// A creator whose moderator tools are disabled can still turn the requirement off.
+export const canRemoveRequirement = (s: RChatState, server: string) => {
+  const detail = s.servers[server]
+  return (
+    !!s.me &&
+    detail?.creator === s.me.username &&
+    (detail.mod_totp === true || detail.roles.some(role => role.requires_totp))
+  )
 }
 
 export const myRolePerms = (s: RChatState, server: string): bigint =>
-  rolePerms(s.me ? memberOf(s, server, s.me.username) : undefined, s.servers[server]?.roles ?? [])
+  rolePerms(s.me ? memberOf(s, server, s.me.username) : undefined, s.servers[server]?.roles ?? []) &
+  ~(s.servers[server]?.moderation_masked ?? 0n)
 
 export const myPerms = (s: RChatState, server: string): bigint =>
   s.me?.is_site_admin ? ALL_PERMS : serverAdminPerms(s, server)

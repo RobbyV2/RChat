@@ -4,6 +4,7 @@ import type {
   DmCreation,
   Link,
   ProfanityTargets,
+  ProtectionScope,
   Registration,
   ServerCreation,
   ServerJoining,
@@ -38,6 +39,12 @@ export interface SiteSettings {
   e2ee: boolean
   e2ee_compliance: boolean
   backup_phrase: boolean
+  two_factor?: boolean
+  two_factor_remember_days?: number
+  protection_totp?: ProtectionScope
+  protection_totp_grace_hours?: number
+  protection_backup_phrase?: ProtectionScope
+  protection_backup_phrase_grace_hours?: number
   p2p_backup: boolean
   // Members list P2P rooms in server search.
   p2p_listings: boolean

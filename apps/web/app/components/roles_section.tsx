@@ -22,6 +22,9 @@ import { PermGroups } from './perm_groups'
 import { FollowButton, RoleTabs, ShownRow, keyMoves, type RolesTab } from './role_order_tools'
 import { RoleLooksFields } from './role_looks_fields'
 import { ColorSwatch, RoleCreateForm, RoleNameForm } from './settings_fields'
+import { hasAuthenticator } from '../lib/identity/protections'
+import { useStore } from '../lib/client/react'
+import { SetUpCodes } from './server_safety'
 import { Masked } from './ui'
 import { usePermissionRules } from './use_permission_rules'
 
@@ -38,6 +41,7 @@ const Line = ({ children }: { children: string }) => (
 
 function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }) {
   const say = useNameLabels()
+  const hasCodes = useStore(s => hasAuthenticator(s.me))
   const [open, setOpen] = useState(false)
   const menu = (x: number, y: number) => roles.menu(r.key, x, y)
   const press = r.movable
@@ -133,6 +137,18 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
             {open ? 'Hide permissions' : 'Permissions'}
           </Button>
         </Row>
+        {r.requiresTotp !== undefined && roles.setRequiresTotp && (
+          <Stack gap="xs" {...keepPress}>
+            <CheckRow
+              label="Needs two-factor"
+              checked={r.requiresTotp}
+              disabled={r.locked !== null || (!hasCodes && !r.requiresTotp)}
+              onChange={on => roles.setRequiresTotp?.(r.key, on)}
+            />
+            <Line>Members without two-factor don’t get this role’s permissions.</Line>
+            {!hasCodes && !r.requiresTotp && !r.locked && <SetUpCodes />}
+          </Stack>
+        )}
         {(r.locked === null || r.disappearSeconds > 0) && (
           <Stack gap="none" {...keepPress}>
             <MessageTimerField

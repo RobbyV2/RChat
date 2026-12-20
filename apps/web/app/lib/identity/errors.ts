@@ -22,7 +22,12 @@ export type Reason = {
 export type Body = {
   error: string
   reason?: Reason
-  second_factor?: { pending: string; methods: string[]; expires_at: number }
+  second_factor?: {
+    username?: string | null
+    pending: string
+    methods: string[]
+    expires_at: number
+  }
   setup?: string[]
 }
 

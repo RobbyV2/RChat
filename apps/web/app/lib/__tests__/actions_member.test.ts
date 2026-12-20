@@ -185,6 +185,23 @@ test('member list, moderator: kick, ban and time out after DM', () => {
   expect(labels(at('bob'))).toEqual([DM, 'Add friend', 'Block', COPY])
 })
 
+test('masked moderator actions explain why and open two-factor setup, without exposing it on other members', () => {
+  const bits = Perm.Kick | Perm.BanMembers | Perm.TimeoutMembers
+  state({ perms: bits })
+  useStore.setState(s => ({ servers: { s: { ...s.servers.s, moderation_masked: bits } } }))
+  for (const name of ['Kick', 'Ban from server', 'Time Out']) {
+    const action = row(at('bob'), name)
+    expect(action?.disabled).toBe(true)
+    expect(action?.subtitle).toBe('Your moderator tools here are off until you set up two-factor.')
+    expect(row(at('alice'), name)).toBeUndefined()
+  }
+  expect(row(at('bob'), 'Set up two-factor')).not.toBeUndefined()
+  expect(row(at('alice'), 'Set up two-factor')).toBeUndefined()
+  useStore.setState(s => ({ servers: { s: { ...s.servers.s, moderation_masked: 0n } } }))
+  expect(row(at('bob'), 'Kick')?.disabled).toBe(false)
+  expect(row(at('bob'), 'Set up two-factor')).toBeUndefined()
+})
+
 test('member list, admin actions', () => {
   state({
     perms: Perm.ManageAdmins | Perm.AssignRoles | Perm.Kick | Perm.BanMembers,

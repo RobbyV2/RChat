@@ -105,6 +105,8 @@ import { Banners } from '../components/banners'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
 import { InvitePage } from '../components/invite_card'
 import { ConfigLinkPage } from '../components/config_sync'
+import { SetupGate } from '../components/guided_setup'
+import { setupRequired } from '../lib/identity/protections'
 import { OnboardingTour } from '../components/onboarding/tour'
 import { Drawer } from '../components/ui'
 import type { DrawerSide } from '../lib/drawer_drag'
@@ -286,7 +288,6 @@ export default function AppShell() {
         <DeviceBadge />
         <TabTitle />
         <CallKeys />
-        {ready && <OnboardingTour key={shown.renderKey} />}
         <CallBanner />
         <ExpandedCallPane />
         {sessions.map(session => (
@@ -332,6 +333,9 @@ function RecentChats({
 }
 
 function AccountChat() {
+  const account = useAccount()
+  const username = useStore(s => s.me?.username)
+
   const lastInput = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
     if (document.activeElement === document.body && lastInput.current?.isConnected)
@@ -349,7 +353,10 @@ function AccountChat() {
           lastInput.current = target
       }}
     >
-      <Chat />
+      <SetupGate key={username}>
+        <Chat />
+        {account === client.shown() && <OnboardingTour key={account.renderKey} />}
+      </SetupGate>
     </div>
   )
 }
@@ -407,7 +414,10 @@ export function SessionServices() {
 
 function OverlayLayer() {
   const ready = useStore(s => !!s.me || s.guest)
+  const restricted = useStore(s => setupRequired(s.me))
+  const local = useP2p(s => s.home || !!s.server)
   if (!ready) return null
+  if (restricted && !local) return <AdminDialogHost />
   return (
     <>
       <AdminDialogHost />

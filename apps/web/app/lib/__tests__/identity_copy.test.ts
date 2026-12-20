@@ -12,7 +12,7 @@ const copy = (source: string) =>
     .map(m => m[2])
     .filter(s => /[A-Za-z]{3,} [A-Za-z]/.test(s))
 
-test('the nine modules are here and nothing in the app imports them', () => {
+test('account identity helpers and their sign-in adapter are present', () => {
   expect(files.sort()).toEqual([
     'consent.ts',
     'errors.ts',
@@ -22,6 +22,7 @@ test('the nine modules are here and nothing in the app imports them', () => {
     'proxy_setup.ts',
     'second_factor.ts',
     'session_label.ts',
+    'sign_in.ts',
     'totp_display.ts',
   ])
 })

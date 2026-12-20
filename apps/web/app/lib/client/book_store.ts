@@ -8,6 +8,7 @@ import {
 } from '../instances'
 import { migrateBook, parseBook, type Book } from './book'
 import { time } from '../platform/time'
+import { forgetRemovedDevices } from './credentials'
 
 type Edit = (current: Book) => Book
 export const BOOK_COORDINATION_ERROR =
@@ -101,11 +102,13 @@ export function createBookStore(project: (book: Book) => Book = b => b) {
     }
     const commit = () => {
       if (result) return result
-      const next = edit(read())
+      const previous = read()
+      const next = edit(previous)
       const raw = JSON.stringify(next)
       if (writeLocal('rchat_book', raw) && readLocal('rchat_book') === raw) volatile = null
       else if (canReadSharedStorage()) return readOnly()
       else volatile = next
+      forgetRemovedDevices(previous, next)
       return finish(next)
     }
 
@@ -131,7 +134,9 @@ export function createBookStore(project: (book: Book) => Book = b => b) {
       // A tab with no persistent storage can still keep its own volatile session.
       // When storage is shared, an unlocked writer cannot safely reserve a slot.
       if (!canReadSharedStorage()) {
-        volatile = edit(volatile ?? read())
+        const previous = volatile ?? read()
+        volatile = edit(previous)
+        forgetRemovedDevices(previous, volatile)
         return finish(volatile)
       }
       return readOnly()

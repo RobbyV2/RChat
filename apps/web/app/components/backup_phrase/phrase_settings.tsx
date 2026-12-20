@@ -23,7 +23,7 @@ export function PhraseSettings({
   onSaved,
   label = 'Set or reset backup phrase',
 }: {
-  links: LinkedProvider[]
+  links: Pick<LinkedProvider, 'provider' | 'name'>[]
   onSaved?: () => void
   label?: string
 }) {
@@ -78,7 +78,7 @@ function PhraseDialog({
   done,
 }: {
   words: string[]
-  links: LinkedProvider[]
+  links: Pick<LinkedProvider, 'provider' | 'name'>[]
   close(): void
   done(again: boolean): void
 }) {

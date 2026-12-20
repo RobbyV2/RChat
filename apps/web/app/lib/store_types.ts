@@ -388,6 +388,8 @@ export interface RChatState extends E2eeActions {
   // Counts up for a server whenever its automations change.
   automationsRev: Record<string, number>
   sessionsRevision: number
+  recoveryReminder: string | null
+  dismissRecoveryReminder: () => void
   // Grows when a post starts waiting for one of the account's P2P webhooks.
   p2pHooksRev: number
   dms: DmSummary[]
@@ -599,7 +601,13 @@ export interface RChatState extends E2eeActions {
     current: () => boolean
   ) => Promise<void>
   ssoExchange: (body: ExchangeRequest, current: () => boolean) => Promise<ExchangeResponse>
-  login: (body: LoginRequest) => Promise<void>
+  login: (
+    body: LoginRequest,
+    onCode?: (step: import('./identity/sign_in').CodeStep) => void,
+    shared?: boolean
+  ) => Promise<void>
+  recoverAccount: (body: import('./api/gen').RecoverReq, current: () => boolean) => Promise<void>
+  finishSignIn: import('./identity/sign_in').FinishSignIn
   // Signs in with a grant from this account's session on another device.
   moveIn: (username: string, grant: string, sig: string, signal: AbortSignal) => Promise<void>
   logout: () => void

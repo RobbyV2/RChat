@@ -1,3 +1,7 @@
+import { hasAuthenticator, setupRequired } from '../identity/protections'
+import { recoveryLeftLine } from '../identity/totp_display'
+import { rememberedDevice, signInFailure, type CodeStep } from '../identity/sign_in'
+import { START as signInStart } from '../identity/second_factor'
 import {
   afterRegister,
   onboardingKey,
@@ -402,11 +406,17 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     return intent === navigation && !!current && current.key === target.key && canView(current)
   }
 
-  const authRequest = async (path: string, body: LoginRequest | RegisterRequest) => {
+  const authRequest = async (
+    path: string,
+    body: LoginRequest | RegisterRequest,
+    device?: Secret | null
+  ) => {
     try {
       return await (path === '/auth/register'
         ? api.call(ops.register, { body: body as RegisterRequest })
-        : api.call(ops.login, { body: body as LoginRequest }))
+        : device
+          ? api.login(body as LoginRequest, device)
+          : api.call(ops.login, { body: body as LoginRequest }))
     } catch (e) {
       if (statusOf(e) === 429) throw reworded(e, tooManyText(refusalOf(e).retryAfter))
       throw e
@@ -833,20 +843,25 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       useProfanity(readProfanity(fresh.username))
       notifySynced = false
       armExpiry()
-      armIce(fresh.username, true)
       p2p.setAccount(fresh.username)
     }
     pinSelf()
+    if (setupRequired(fresh)) {
+      home.ws.stop()
+      return
+    }
+    const initial = !same || setupRequired(cur.me)
+    if (initial) armIce(fresh.username, true)
     if (resume.servers) void get().loadMoreServers()
     if (resume.dms || queryKey(dmQuery(dmListPrefs(get().layout))) !== dmPager.asking())
       void get().loadMoreDms()
-    if (!same) void syncLayout()
-    if (!same) void loadBlocked()
-    if (!same) void loadPresenceChoices()
-    if (!same) void friendsHub.loadSummary()
-    if (!same) void selectionHub.loadJobs()
-    if (!same) void scheduledHub.loadSummary()
-    if (!same) void onlyYouHub.load()
+    if (initial) void syncLayout()
+    if (initial) void loadBlocked()
+    if (initial) void loadPresenceChoices()
+    if (initial) void friendsHub.loadSummary()
+    if (initial) void selectionHub.loadJobs()
+    if (initial) void scheduledHub.loadSummary()
+    if (initial) void onlyYouHub.load()
   }
 
   const refetchMe = (background = false) => {
@@ -857,9 +872,13 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       .me(background)
       .then(me => {
         if (!current()) return
-        const wasRestricted = get().me?.password_temporary?.change === 'required'
+        const wasRestricted = setupRequired(get().me)
         applyMe(me, true)
-        if (wasRestricted && me.password_temporary?.change !== 'required') startWs()
+        if (setupRequired(me)) home.ws.stop()
+        else if (wasRestricted) {
+          startWs()
+          void bootUrl()
+        }
       })
       .catch(e => {
         if (!current()) return
@@ -896,6 +915,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       meAttempt = 0
       applyMe(me, false)
       set({ bootError: null })
+      if (setupRequired(me)) return
       p2p.announce()
       void loadUnreads()
       await bootUrl()
@@ -1119,7 +1139,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       get().applyWsEvent(ev)
       for (const tap of wsTaps) tap(ev)
     }
-    if (get().me?.password_temporary?.change === 'required') {
+    if (setupRequired(get().me)) {
       home.ws.stop()
       return
     }
@@ -1512,6 +1532,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   // leave nothing open; then it tries again a few times, unless the user went somewhere else.
   let bootRetry: Cancel | undefined
   const bootUrl = async (attempt = 0): Promise<void> => {
+    if (setupRequired(get().me)) return
     const started = acct.time.now()
     const at = sessionMark()
     await resolveUrl('replace', attempt < BOOT_RETRY_MS.length)
@@ -1589,6 +1610,15 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       bootError: null,
     })
     startWs()
+    if (hasAuthenticator(res.user) && !setupRequired(res.user)) {
+      void api
+        .call(ops.two_factor_status, {})
+        .then(status => {
+          if (mark !== sessionMark() || !token.same(get().token) || !status.on) return
+          set({ recoveryReminder: recoveryLeftLine(status.recovery_codes_left) })
+        })
+        .catch(() => {})
+    }
   }
 
   const enterIssued = async (res: AuthResponse, current: () => boolean, endSession = false) => {
@@ -1614,7 +1644,39 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       throw new Error(get().error || 'That sign-in expired. Try again.')
   }
 
-  const authenticate = async (path: string, body: LoginRequest | RegisterRequest) => {
+  const finishProof = async (
+    body: import('../api/gen').SecondFactorReq | import('../api/gen').RecoverReq,
+    current: () => boolean
+  ) => {
+    const origin = home.origin
+    const mark = sessionMark()
+    const valid = () =>
+      current() && home.origin === origin && mark === sessionMark() && allowsAccountOrigin(origin)
+    if (!valid()) throw new Ended('The session ended')
+    const pin = acct.credentialTarget ?? get().me?.username
+    if (pin && body.username.toLowerCase() !== pin)
+      throw new Error('Sign in with the saved username for this link.')
+    const limit = accountAdmission(client.book.getState(), origin, body.username)
+    if (limit) throw new Error(limit)
+    const revoke = issuedTokenCleanup()
+    const device = rememberedDevice(home, body.username)
+    const response =
+      'new' in body ? await api.call(ops.recover, { body }) : await api.call(ops.finish, { body })
+    if (!valid() || (!('new' in body) && response.user.username !== body.username.toLowerCase())) {
+      revoke(Secret.of(response.token))
+      throw new Ended('The session ended')
+    }
+    await enterIssued(response, valid)
+    if ('new' in body) device.forget()
+    if ('remember' in body && body.remember && response.device && home.origin === origin)
+      rememberedDevice(home, response.user.username).save(response.device)
+  }
+
+  const authenticate = async (
+    path: string,
+    body: LoginRequest | RegisterRequest,
+    device?: Secret | null
+  ) => {
     const mark = sessionMark()
     if (
       typeof acct.credentialTarget === 'string' &&
@@ -1623,8 +1685,13 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       throw new Error('Sign in with the saved username for this link.')
     const limit = accountAdmission(client.book.getState(), home.origin, body.username)
     if (limit) throw new Error(limit)
-    const response = await authRequest(path, body)
-    if (mark !== sessionMark()) throw new Ended('The session ended')
+    const origin = home.origin
+    const revoke = issuedTokenCleanup()
+    const response = await authRequest(path, body, device)
+    if (mark !== sessionMark() || origin !== home.origin || !allowsAccountOrigin(origin)) {
+      revoke(Secret.of(response.token))
+      throw new Ended('The session ended')
+    }
     await enter(response)
     if (
       path === '/auth/register' &&
@@ -1797,6 +1864,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'deleteAccount'
     | 'keepAccount'
     | 'checkSession'
+    | 'dismissRecoveryReminder'
     | 'changePassword'
     | 'bootstrap'
     | 'syncFromUrl'
@@ -1809,6 +1877,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'showTour'
     | 'register'
     | 'login'
+    | 'finishSignIn'
+    | 'recoverAccount'
     | 'moveIn'
     | 'ssoExchange'
     | 'enterSsoSession'
@@ -2091,6 +2161,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         toast('Your account is kept')
       }),
     checkSession: refetchMe,
+    dismissRecoveryReminder: () => set({ recoveryReminder: null }),
     refreshAccount: async () => {
       if (!get().token || !get().me) return
       const before = get().me
@@ -2129,6 +2200,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       try {
         await api.changePassword(current, next, reauth, removeE2ee)
         if (at !== sessionMark()) return null
+        const owner = get().me?.username
+        if (owner) rememberedDevice(home, owner).forget()
         // The change ended the other sessions, which pauses what the account scheduled.
         scheduledHub.reload()
         const temporary = get().me?.password_temporary ?? null
@@ -2348,7 +2421,10 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         throw new Error('That sign-in expired. Try again.')
       }
       if (response.kind === 'session') {
-        const pin = acct.credentialTarget ?? get().me?.username
+        const pin =
+          acct.credentialTarget ??
+          get().me?.username ??
+          ('factor' in body ? body.factor.username : undefined)
         if (pin && pin !== response.user.username) {
           revoke(Secret.of(response.token))
           throw new Error('Sign in with the saved username for this link.')
@@ -2366,7 +2442,28 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       }
       return response
     },
-    login: body => act(() => authenticate('/auth/login', body)),
+    login: (body, onCode, shared = false) =>
+      act(async () => {
+        const mark = sessionMark()
+        const device = rememberedDevice(home, body.username)
+        const stored = shared ? null : device.forLogin()
+        let step: CodeStep
+        try {
+          return await authenticate('/auth/login', body, stored)
+        } catch (error) {
+          const next = signInFailure(signInStart, error)
+          if (!onCode || next.step !== 'code' || (!next.mode && !next.locked)) throw error
+          step = next
+        }
+        if (mark !== sessionMark()) return
+        const pin = acct.credentialTarget ?? get().me?.username
+        if (pin && step.username && pin !== step.username)
+          throw new Error('Sign in with the saved username for this link.')
+        if (stored && !body.device) device.forget()
+        onCode(step)
+      }),
+    recoverAccount: (body, current) => finishProof(body, current),
+    finishSignIn: (body, current) => finishProof(body, current),
     moveIn: async (username, grant, sig, signal) => {
       signal.throwIfAborted()
       const origin = home.origin
@@ -2503,6 +2600,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         reportsRev: {},
         automationsRev: {},
         sessionsRevision: 0,
+        recoveryReminder: null,
         p2pHooksRev: 0,
         dms: [],
         dmsMore: false,
@@ -2902,6 +3000,25 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   }
 
   const handlers = {
+    protections_changed: ev => {
+      if (ev.username === get().me?.username) refreshMe(true)
+    },
+    two_factor_changed: ev => {
+      if (ev.username !== get().me?.username) return
+      set({ recoveryReminder: null })
+      refreshMe(true)
+    },
+    security_notice: ev => {
+      if (ev.username !== get().me?.username) return
+      const alerts = {
+        admin_two_factor_reset: 'A site admin reset your two-factor authentication.',
+        phrase_sign_in:
+          'Someone signed in with your backup phrase. Review your sessions in Security.',
+        recovery_code_sign_in:
+          'Someone signed in with a recovery code. Review your sessions in Security.',
+      }
+      toast(alerts[ev.kind])
+    },
     resync: () => {
       recoverCallHistory()
       dropLinkCards()
@@ -2943,7 +3060,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       if (allowed) {
         if (get().token || get().guest) {
           startWs()
-          resync()
+          if (!setupRequired(get().me)) resync()
         }
       } else {
         stopCatchUp()

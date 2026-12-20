@@ -24,6 +24,7 @@ import {
   scopeMuted,
   unreadMentions,
   isUnread,
+  canRemoveRequirement,
   serverAdminPerms,
   userRefFor,
 } from '../selectors'
@@ -417,7 +418,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
             me !== null &&
             (s.me?.servers.find(x => x.name === server)?.creator ?? detail.creator) === me,
           hostedServerSeal(detail?.seal, false, s.settings).on,
-          serverAdminPerms(s, server) !== 0n,
+          serverAdminPerms(s, server) !== 0n || canRemoveRequirement(s, server),
           !s.guest && !!s.me?.servers.some(x => x.name === server),
           detail?.created_at || null,
           detail?.member_count ?? 0,

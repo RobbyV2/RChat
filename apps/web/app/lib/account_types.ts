@@ -1,5 +1,12 @@
 // Sign-in and account administration shapes the client keeps besides the API types.
-import type { AuthResp, Confirmation, ExchangeReq, ExchangeResp, ServerResult } from './api/gen'
+import type {
+  AuthResp,
+  Confirmation,
+  ExchangeReq,
+  ExchangeResp,
+  SecondFactorReq,
+  ServerResult,
+} from './api/gen'
 
 export type AuthResponse = AuthResp
 
@@ -15,5 +22,5 @@ export interface AccountServer {
 }
 
 export type ProviderConfirmation = Confirmation
-export type ExchangeRequest = ExchangeReq
+export type ExchangeRequest = ExchangeReq | { factor: SecondFactorReq; confirm_as?: string }
 export type ExchangeResponse = ExchangeResp

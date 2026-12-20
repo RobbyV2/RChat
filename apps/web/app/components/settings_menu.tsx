@@ -1,4 +1,5 @@
 'use client'
+import { hasAuthenticator } from '../lib/identity/protections'
 import { MoveSection } from './move/move_section'
 import { ProfileBanner } from './profile_banner'
 import { OwnLoadNotice } from './own_load'
@@ -18,8 +19,17 @@ import { useP2p } from '../lib/client/p2p_react'
 
 import { SignInLinks, SignInMethods } from './sso/sign_in_methods'
 import { useConfirmation } from './sso/use_confirmation'
-import { ReAuthPrompt } from './backup_phrase/reauth_prompt'
-import { PhraseSettings } from './backup_phrase/phrase_settings'
+import { ReAuthPrompt, useHasBackupPhrase } from './backup_phrase/reauth_prompt'
+import { Loaded } from './loaded'
+import { PhraseInput } from './backup_phrase/phrase_input'
+import { phraseProof } from './backup_phrase/proof'
+import { errorText } from '../lib/slices/ctx'
+import { ProtectionBanner } from './protection_banner'
+import { SecondProof } from './settings/security/code_field'
+import { ModeratorReminders } from './server_safety'
+import { FactorSettings } from './settings/security/two_factor'
+import { BackupPhrase } from './settings/security/phrase'
+import { RememberedDevices } from './settings/security/devices'
 import { DeleteAccount } from './account_deletion'
 import type { LinkedProvider, ReAuthBody } from '../lib/types'
 import { ManageAccounts, SettingsAccountPicker } from './account_switcher'
@@ -525,8 +535,9 @@ function SecretField({
   )
 }
 
-function PasswordSection({ links }: { links: LinkedProvider[] }) {
+export function PasswordSection({ links }: { links: LinkedProvider[] }) {
   const currentDialog = useConfirmation()
+  const account = useAccount()
   const first = useStore(s => s.me?.has_password === false)
   const allowed = useStore(
     s => s.instance?.auth?.password_login === true && s.settings.password_login
@@ -536,6 +547,13 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
   const username = useStore(s => s.me?.username)
   const savedKind = useStore(s => s.me?.password_kind ?? 'text')
   const changePassword = useStore(s => s.changePassword)
+  const needCode = useStore(s => hasAuthenticator(s.me))
+  const [second, setSecond] = useState<ReAuthBody | null>(null)
+  const [proofRound, setProofRound] = useState(0)
+  const [byPhrase, setByPhrase] = useState(false)
+  const [backup, setBackup] = useState<string[] | null>(null)
+  const phraseStatus = useHasBackupPhrase(!first && needCode)
+  const hasProof = byPhrase ? !!backup : !!second
   const refreshAccount = useStore(s => s.refreshAccount)
   const e2eeOn = useStore(s => s.settings.e2ee === true)
   const [removeE2ee, setRemoveE2ee] = useState(false)
@@ -592,7 +610,25 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
       setConfirming(true)
       return
     }
-    await save()
+    if (needCode && !hasProof) return
+    if (needCode && byPhrase && backup) {
+      setBusy(true)
+      try {
+        const phrase = await phraseProof(
+          account,
+          username,
+          backup,
+          'password_change',
+          '',
+          currentDialog
+        )
+        if (currentDialog()) await save({ phrase })
+      } catch (error) {
+        if (currentDialog()) setError(errorText(error))
+      } finally {
+        if (currentDialog()) setBusy(false)
+      }
+    } else await save(needCode ? (second ?? undefined) : undefined)
   }
   const save = async (reauth?: ReAuthBody) => {
     if (!currentDialog()) return
@@ -610,6 +646,10 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
     setError(err)
     if (err) return
     setDone(true)
+    setSecond(null)
+    setProofRound(n => n + 1)
+    setBackup(null)
+    setByPhrase(false)
     setCurrentKind(newKind)
     setCurrent('')
     setNext('')
@@ -683,6 +723,33 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
             labelShown={false}
           />
         </SecretField>
+        {!first && needCode && (
+          <Stack gap="sm">
+            {byPhrase ? (
+              <PhraseInput label="Current backup phrase" onWords={setBackup} />
+            ) : (
+              <SecondProof key={proofRound} onChange={setSecond} />
+            )}
+            <Loaded load={phraseStatus} skeleton={null} what="whether a backup phrase is set">
+              {hasPhrase =>
+                hasPhrase && (
+                  <Button
+                    type="button"
+                    place="self-start"
+                    disabled={busy}
+                    onClick={() => {
+                      setBackup(null)
+                      setSecond(null)
+                      setByPhrase(!byPhrase)
+                    }}
+                  >
+                    {byPhrase ? 'Use a code' : 'Use a backup phrase'}
+                  </Button>
+                )
+              }
+            </Loaded>
+          </Stack>
+        )}
         <Stack gap="md">
           <Stack gap="xs">
             <p className="text-xs text-on-surface-variant">
@@ -703,7 +770,13 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
               </p>
             )}
           </Stack>
-          <Button type="submit" variant="filled" size="md" disabled={busy} place="self-start">
+          <Button
+            type="submit"
+            variant="filled"
+            size="md"
+            disabled={busy || (!first && needCode && !hasProof)}
+            place="self-start"
+          >
             {title}
           </Button>
         </Stack>
@@ -732,9 +805,6 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
 function AccountMethods() {
   const tour = useStore(s => s.settings.onboarding)
   const showTour = useStore(s => s.showTour)
-  const phrase = useStore(
-    s => s.settings.backup_phrase && s.me?.password_temporary?.change !== 'required'
-  )
   return (
     <SignInLinks>
       {(links, list) => (
@@ -742,7 +812,6 @@ function AccountMethods() {
           {tour && <Button onClick={showTour}>Show the tour again</Button>}
           <PasswordSection links={links ?? NO_LINKS} />
           <SignInMethods links={links} list={list} />
-          {phrase && <PhraseSettings links={links ?? NO_LINKS} />}
           <DeleteAccount links={links ?? NO_LINKS} />
         </>
       )}
@@ -1334,22 +1403,17 @@ function InformationSection() {
       </Info>
       <Info id="user_info_accounts" title="Accounts and passwords">
         <p>
-          Accounts are anonymous: no email, no phone, no recovery flow. A lost password means a lost
-          account. Passwords are stored as argon2 hashes, never in plain text, and any non-empty
-          password is accepted with no strength rules.
+          You can create an account without an email address or phone number. If your site allows
+          backup phrases, save one in Settings → Security before you lose your password. If you use
+          an authenticator app, save your recovery codes too.
         </p>
         <p>
-          Word passwords are an alternative: each username maps to a fixed set of 20 words, and the
-          secret is your ordered pick of 7. Anyone can see any username&apos;s word set; only the
-          ordered selection is private.
+          A word password is an ordered selection of 7 words from a set of 20. Anyone can see the
+          set for your username. Keep your selection and its order private.
         </p>
         <p>
-          Login attempts per username are throttled to one every 3 seconds, and over 1000 failures
-          in a day lock the account until the next day. Changing your password in settings has its
-          own limit for each signed-in session, separate from logins: one try every 3 seconds, and
-          50 wrong current passwords in a day pause password changes from that session until the
-          next day, while your other sessions can still change it. Login tokens never expire, but
-          changing your password signs out every other session, and logging out ends that session.
+          Changing your password signs out your other sessions. You can review and end sessions in
+          Settings → Security.
         </p>
       </Info>
       <Info id="user_info_files" title="Files and attachments">
@@ -1403,7 +1467,7 @@ function InformationSection() {
 
 const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   profile: UserRound,
-  sessions: Monitor,
+  security: ShieldCheck,
   privacy: ShieldCheck,
   general: SlidersHorizontal,
   display: Monitor,
@@ -1413,6 +1477,50 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   sync: RefreshCw,
   p2p: Network,
   information: InfoIcon,
+}
+
+function useSecurityRows() {
+  const phrase = useStore(
+    s => s.settings.backup_phrase && s.me?.password_temporary?.change !== 'required'
+  )
+  const on = useStore(s => hasAuthenticator(s.me))
+  const enrol = useStore(s => s.settings.two_factor === true)
+  return { phrase, on, enrol }
+}
+function SecuritySection() {
+  const { phrase, on, enrol } = useSecurityRows()
+  const username = useStore(s => s.me?.username)
+  return (
+    <Stack as="section" gap="lg" key={username}>
+      <ProtectionBanner settings />
+      <ModeratorReminders />
+      <SignInLinks>
+        {(links, list) => (
+          <>
+            {list.notice}
+            {(on || enrol) && (
+              <PageRow id="user_two_factor">
+                <FactorSettings links={links ?? NO_LINKS} />
+              </PageRow>
+            )}
+            {on && (
+              <PageRow id="user_devices">
+                <RememberedDevices />
+              </PageRow>
+            )}
+            {phrase && (
+              <PageRow id="user_phrase">
+                <BackupPhrase links={links ?? NO_LINKS} />
+              </PageRow>
+            )}
+          </>
+        )}
+      </SignInLinks>
+      <PageRow id="user_sessions">
+        <SessionsSection />
+      </PageRow>
+    </Stack>
+  )
 }
 
 function SectionBody({ section }: { section: SettingsSection }) {
@@ -1431,12 +1539,8 @@ function SectionBody({ section }: { section: SettingsSection }) {
       )
     case 'desktop':
       return <DesktopSection />
-    case 'sessions':
-      return (
-        <PageRow id="user_sessions">
-          <SessionsSection />
-        </PageRow>
-      )
+    case 'security':
+      return <SecuritySection />
     case 'privacy':
       return (
         <Stack as="section" gap="lg">
@@ -1501,7 +1605,16 @@ function Menu() {
   const [picked, setPicked] = useState<SettingsSection | null>(pickFor)
   // Shortcut links open the General section directly at the row that contains their controls.
   // Other focus targets own their scrolling inside the section that renders them.
-  const focusRow = focus === 'shortcuts' ? 'user_shortcuts' : null
+  const focusRow =
+    focus === 'shortcuts'
+      ? 'user_shortcuts'
+      : focus === 'backup_phrase'
+        ? 'user_phrase'
+        : focus === 'forget_devices'
+          ? 'user_devices'
+          : asked === 'sessions'
+            ? 'user_sessions'
+            : null
   const [row, setRow] = useState<string | null>(focusRow)
   const sso = useStore(s => s.activeDialog?.kind === 'settings' && s.activeDialog.sso)
   const askKey = sso || `${asked}|${focus}`
@@ -1510,16 +1623,17 @@ function Menu() {
     setSeenAsk(askKey)
     if (asked || focus) {
       setPicked(pickFor())
-      setRow(focus === 'shortcuts' ? 'user_shortcuts' : null)
+      setRow(focusRow)
     }
   }
   const section = picked !== null && shown.includes(picked) ? picked : shown[0]
+  const security = useSecurityRows()
   const sections: PageSection[] = shown.map(id => ({
     id,
     label: SECTION_LABELS[id],
     icon: SECTION_ICONS[id],
     group: SECTION_GROUPS[id],
-    rows: settingsRows(id, { signedIn, desktop }),
+    rows: settingsRows(id, { signedIn, desktop, security }),
     outline: true,
     render: () => <SectionBody section={id} />,
   }))
