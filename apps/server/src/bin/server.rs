@@ -74,6 +74,11 @@ enum Command {
         #[command(subcommand)]
         action: KeysCommand,
     },
+    /// Check uploaded files and remove expired uploads.
+    Storage {
+        #[command(subcommand)]
+        action: rchat_server::api::media::cli::StorageCommand,
+    },
     /// Maintain the instance's database.
     Db {
         #[command(subcommand)]
@@ -159,6 +164,11 @@ async fn command_line() -> anyhow::Result<std::process::ExitCode> {
         }
         Some(Command::User { action }) => println!("{}", admin_cli::run(&config()?, action).await?),
         Some(Command::Keys { action }) => println!("{}", keys_cli::run(&config()?, action).await?),
+        Some(Command::Storage { action }) => {
+            let out = std::io::BufWriter::new(std::io::stdout().lock());
+            let code = rchat_server::api::media::cli::run(&config()?, action, out).await?;
+            return Ok(std::process::ExitCode::from(code));
+        }
         Some(Command::Db { action }) => {
             let (text, code) = db_cli::execute(&config()?, action).await?;
             println!("{text}");

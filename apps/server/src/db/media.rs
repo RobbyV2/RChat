@@ -301,16 +301,7 @@ pub(crate) async fn inline(db: &Db, id: &str) -> sqlx::Result<Vec<u8>> {
         .unwrap_or_default())
 }
 
-/// Up to `limit` files due for removal. A message deadline overrides a server's
-/// unlimited upload retention. The disjoint arms use their respective time indexes.
-pub(crate) async fn expired(
-    conn: &mut sqlx::AnyConnection,
-    at: i64,
-    default_ttl: i64,
-    limit: i64,
-) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar(
-        "SELECT id FROM media WHERE disappear_at <= $1
+const EXPIRED: &str = "SELECT id FROM media WHERE disappear_at <= $1
          UNION ALL
          SELECT id FROM media WHERE ttl IS NULL AND uploaded_at <= $2
            AND (disappear_at IS NULL OR disappear_at > $1)
@@ -320,14 +311,36 @@ pub(crate) async fn expired(
          SELECT id FROM media WHERE ttl > 0 AND uploaded_at + ttl <= $1
            AND (disappear_at IS NULL OR disappear_at > $1)
            AND NOT EXISTS (SELECT 1 FROM scheduled_messages s
-               WHERE s.media_id = media.id AND s.status IN ('waiting', 'sending'))
-         LIMIT $3",
-    )
+               WHERE s.media_id = media.id AND s.status IN ('waiting', 'sending'))";
+
+pub(crate) async fn expired_count(
+    conn: &mut sqlx::AnyConnection,
+    at: i64,
+    default_ttl: i64,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM ({EXPIRED}) AS due"
+    )))
     .bind(at)
     .bind(at.saturating_sub(default_ttl))
-    .bind(limit)
-    .fetch_all(conn)
+    .fetch_one(conn)
     .await
+}
+
+/// Up to `limit` files due for removal. A message deadline overrides a server's
+/// unlimited upload retention. The disjoint arms use their respective time indexes.
+pub(crate) async fn expired(
+    conn: &mut sqlx::AnyConnection,
+    at: i64,
+    default_ttl: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{EXPIRED} LIMIT $3")))
+        .bind(at)
+        .bind(at.saturating_sub(default_ttl))
+        .bind(limit)
+        .fetch_all(conn)
+        .await
 }
 
 /// Removes the stored files `ids` and takes them off the messages that show them: the id,

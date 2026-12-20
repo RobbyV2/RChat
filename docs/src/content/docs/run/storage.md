@@ -13,7 +13,7 @@ Pools and timeouts are settings: `DATABASE_MAX_CONNECTIONS`, `DATABASE_ACQUIRE_T
 
 ## Uploads
 
-Files uploaded to the instance live in the database by default. These four settings move them to an S3 bucket:
+Files uploaded to the instance live in the database by default. These four settings send new uploads to an S3 bucket:
 
 ```sh
 S3_ENDPOINT=https://s3.example.com
@@ -25,7 +25,7 @@ S3_SECRET_KEY=...
 
 The server addresses the bucket by path (`https://s3.example.com/rchat/...`), which MinIO and most S3-compatible stores accept. For a store whose certificate comes from a private CA, add the CA to the system trust store, or point `SSL_CERT_FILE` at a PEM file of trusted roots.
 
-On AWS, you can use a projected web identity token. Leave both static keys unset. Set the IAM role's trust policy to the exact service account and `sts.amazonaws.com` audience. Grant it read, write and delete access to `media/*` in this bucket.
+On AWS, you can use a projected web identity token. Leave both static keys unset. Set the IAM role's trust policy to the exact service account and `sts.amazonaws.com` audience. Grant it read, write and delete access to `media/*` and `sealed/*` in this bucket. Allow listing those prefixes for storage checks.
 
 ```sh
 S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com
@@ -49,6 +49,14 @@ Allow HTTPS to the regional S3 and STS endpoints. The server reads the projected
 A file is removed 1 day after upload unless the server configured a longer expiry. The message stays and shows that the file was removed. P2P attachments never reach the instance (see [Files](/docs/p2p/files/)).
 
 Profile and server pictures live in the database. The server keeps a square crop of each at 64, 128 and 512 pixels and nothing else of the uploaded file. An animated upload also keeps animated GIFs at 128 and 512 pixels, within `AVATAR_ANIMATION_MAX_FRAMES` (250), `AVATAR_ANIMATION_MAX_SECS` (20) and `AVATAR_ANIMATION_MAX_MEGAPIXELS` (400, over all frames). An animation past a bound is refused. `FEATURE_ANIMATED_PROFILE_PICTURES=off` keeps only the first frame.
+
+## Checking and cleaning uploads
+
+Run `server storage verify` to check stored sizes, chunk order, encrypted records and objects in the configured bucket. It reads the contents of the uploads, so allow time and bandwidth for a full scan. The command prints upload IDs that need attention and exits with status 1 if it finds problems.
+
+`server storage gc --dry-run` counts expired uploads. Use `server storage gc` to remove them and mark the files as expired on their messages. Add `--older-than 3600` to either command to include only files whose expiry was at least an hour ago. Keep the bucket configured while cleaning up.
+
+An object without a matching upload might belong to a transfer in progress. The check reports it and cleanup leaves it in place. Check again when uploads are idle before removing anything by hand.
 
 ## Settings and keys
 

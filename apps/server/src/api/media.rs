@@ -25,6 +25,7 @@ use crate::ws::WsEvent;
 use rchat_settings::features::AssetUploads;
 use stored::{Details, PhotoDetails, Stored};
 
+pub mod cli;
 #[cfg(test)]
 pub(crate) mod s3_stub;
 pub(crate) mod sealed;
@@ -936,15 +937,18 @@ fn s3_key(id: &str) -> String {
 }
 
 /// Deletes the S3 object of file `id`, plain or sealed.
-async fn s3_delete(s3: Option<&Bucket>, id: &str) {
+async fn s3_delete(s3: Option<&Bucket>, id: &str) -> bool {
     let Some(bucket) = s3 else {
-        return;
+        return true;
     };
+    let mut removed = true;
     for key in [s3_key(id), sealed::sealed_key(id)] {
         if let Err(e) = bucket.delete_object(&key).await {
+            removed = false;
             tracing::warn!("s3 delete failed for {key}: {e}");
         }
     }
+    removed
 }
 
 async fn fresh_id(db: &Db) -> Result<String, ApiError> {
