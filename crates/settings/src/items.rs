@@ -125,7 +125,7 @@ settings! {
     SERVER_PASSWORD_QUEUE_MAX: Number<usize> = number(64, 1, 100_000);
     SERVER_PASSWORD_QUEUE_PER_ADDRESS: Number<usize> = number(16, 1, 100_000);
     SERVER_PASSWORD_QUEUE_PER_NETWORK: Number<usize> = number(32, 1, 100_000);
-    FEATURE_POW: Switch = switch(false).live("pow").security();
+    FEATURE_POW: Switch = switch(true).live("pow").security();
     POW_WHO: Choice = choice(&["both", "guests", "accounts", "none"], "both").live("pow_who").security();
     POW_SIGNIN: Switch = switch(true).live("pow_signin").security();
     FEATURE_POW_PAGES: Switch = switch(false).live("pow_pages").security();

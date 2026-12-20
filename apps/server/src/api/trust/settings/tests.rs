@@ -24,7 +24,7 @@ fn said(key: &'static str, said: &str) -> Wrong {
 #[test]
 fn the_defaults_are_the_registry_rows() {
     let s = PowSettings::defaults(&Limits::default());
-    assert!(!s.core.enabled && !s.core.pages && s.core.signin);
+    assert!(s.core.enabled && !s.core.pages && s.core.signin);
     assert_eq!(s.core.who, Who::Both);
     assert_eq!(
         (s.core.work_general, s.core.work_signin, s.core.work_max),

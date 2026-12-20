@@ -655,7 +655,7 @@ pub const BLOCKS: &[&[Line]] = &[
         n(
             "# Admin page: proof of work, on or off. On: apps solve a short puzzle to get a token the API needs. Apps that can't solve are told to update.",
         ),
-        shown(&FEATURE_POW.setting, "off"),
+        shown(&FEATURE_POW.setting, "on"),
         n(
             "# Admin page: who solves, both, guests, accounts or none. none with POW_SIGNIN off lets apps that can't solve keep working.",
         ),
