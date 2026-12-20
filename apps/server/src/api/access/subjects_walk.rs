@@ -15,7 +15,7 @@ use sqlx::Row;
 
 use crate::api::access::subjects::checks_run;
 use crate::api::openapi::ApiDoc;
-use crate::api::openapi::tests::registered_routes;
+use crate::api::openapi::tests::{PROXY_ROUTES, registered_routes};
 use crate::api::reports::{ReportKind, Target, TargetKind};
 use crate::api::test_util::{add_member, done, temp_state, test_grant};
 use crate::db::{Db, NewUser, secret_key};
@@ -809,7 +809,11 @@ fn walked(doc: &Value) -> Vec<Route> {
     let mut out = Vec::new();
     for (method, path) in registered_routes() {
         let key = format!("{method} {path}");
-        if skip.contains_key(&key) {
+        if skip.contains_key(&key)
+            || PROXY_ROUTES
+                .iter()
+                .any(|(m, p, _)| method == *m && path == *p)
+        {
             continue;
         }
         let op = &doc["paths"][&path][&method];

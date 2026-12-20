@@ -1060,7 +1060,8 @@ pub(crate) mod tests {
         ),
     ];
 
-    const UNDOCUMENTED: [(&str, &str, &str); 8] = [
+    /// Protected-site redirects and subrequests take no account or server lookup parameters.
+    pub(crate) const PROXY_ROUTES: [(&str, &str, &str); 6] = [
         (
             "get",
             "/_rchat/proxy/auth/{kind}",
@@ -1091,6 +1092,9 @@ pub(crate) mod tests {
             "/_rchat/proxy/needs_two_factor",
             "second factor HTML page at the protected site",
         ),
+    ];
+
+    const UNDOCUMENTED: [(&str, &str, &str); 2] = [
         (
             "get",
             "/api/v1/openapi.json",
@@ -1581,7 +1585,10 @@ pub(crate) mod tests {
             admin
                 .iter()
                 .any(|(am, ap)| (am.as_str(), ap.as_str()) == (m, p))
-                || UNDOCUMENTED.iter().any(|(um, up, _)| (*um, *up) == (m, p))
+                || UNDOCUMENTED
+                    .iter()
+                    .chain(&PROXY_ROUTES)
+                    .any(|(um, up, _)| (*um, *up) == (m, p))
         };
         let expected: Vec<(String, String)> = registered
             .iter()
