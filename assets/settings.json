@@ -2609,6 +2609,15 @@
         "value": "off"
       },
       {
+        "note": "# Log sign-in failures, rate limits and proof of work refusals as JSON, including client IP addresses."
+      },
+      {
+        "env": "SECURITY_LOG",
+        "name": "SECURITY_LOG",
+        "set": false,
+        "value": "off"
+      },
+      {
         "note": "# Docker only: on runs the separate PeerJS server in this container too. Default: only when"
       },
       {
@@ -6608,6 +6617,12 @@
     {
       "default": "off",
       "env": "NETWORK_SELF_PUBLIC",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "SECURITY_LOG",
       "kind": "switch",
       "scope": "start"
     },

@@ -465,6 +465,10 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&NETWORK_SELF_PUBLIC.setting, "off"),
         n(
+            "# Log sign-in failures, rate limits and proof of work refusals as JSON, including client IP addresses.",
+        ),
+        shown(&SECURITY_LOG.setting, "off"),
+        n(
             "# Docker only: on runs the separate PeerJS server in this container too. Default: only when",
         ),
         n(

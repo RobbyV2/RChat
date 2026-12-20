@@ -89,7 +89,7 @@ fn page_rules_never_touch_api_requests_and_api_rules_do() {
     long.insert("accept-language", "x".repeat(9000).parse().unwrap());
     assert_eq!(
         judge(&example, &get, "/me", &long, ip, false),
-        Said::Deny,
+        Said::Deny { cut: true },
         "8 KiB cut"
     );
 }

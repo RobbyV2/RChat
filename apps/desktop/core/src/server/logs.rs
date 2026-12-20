@@ -21,7 +21,7 @@ const KEPT: usize = 3;
 const SOURCES: [&str; 2] = ["rchat_server", "rchat_desktop_core"];
 
 fn ours(target: &str) -> bool {
-    SOURCES.iter().any(|source| target.starts_with(source))
+    target == "rchat::security" || SOURCES.iter().any(|source| target.starts_with(source))
 }
 
 // Whether `name` is the log file's or one of its rotated files' (`server.log.2`).
@@ -203,6 +203,7 @@ impl Logs {
     pub fn install(self: &Arc<Self>, stderr: bool) -> bool {
         let loud = stderr.then(|| {
             tracing_subscriber::fmt::layer()
+                .event_format(rchat_server::log::security::Format)
                 .with_writer(std::io::stderr)
                 .with_filter(tracing_subscriber::filter::filter_fn(|meta| {
                     *meta.level() <= Level::WARN
@@ -289,6 +290,10 @@ impl<S: Subscriber> Layer<S> for ServerLog {
         let mut text = Text::default();
         event.record(&mut text);
         let Text { message, fields } = text;
+        if meta.target() == "rchat::security" {
+            self.0.record(message);
+            return;
+        }
         self.0
             .record(format!("{} {} {message}{fields}", utc(now()), meta.level()));
     }
@@ -455,6 +460,17 @@ mod tests {
         );
         assert_eq!(logs.after(0).lines.len(), 3);
         fs::remove_dir_all(dir.parent().expect("temp")).expect("clean");
+    }
+
+    #[test]
+    fn security_events_keep_their_json_format() {
+        let logs = Logs::new();
+        let subscriber = tracing_subscriber::registry().with(logs.layer());
+        let json = r#"{"event":"rate_limited","path":"/api/v1/settings"}"#;
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(target: "rchat::security", "{json}");
+        });
+        assert_eq!(logs.after(0).lines[0].text, json);
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub enum Said {
     /// Let through without a token.
     Allow,
     /// Answer the uniform 404.
-    Deny,
+    Deny { cut: bool },
 }
 
 /// Judges an API request from `remote`, by a caller with or without an account.
@@ -87,7 +87,7 @@ pub fn judge(
     });
     match verdict.action {
         Some(Action::Allow) => Said::Allow,
-        Some(Action::Deny) => Said::Deny,
+        Some(Action::Deny) => Said::Deny { cut: verdict.cut },
         Some(Action::Challenge) => Said::Challenge(verdict.weight),
         Some(Action::Weigh) | None => Said::Weigh(verdict.weight),
     }

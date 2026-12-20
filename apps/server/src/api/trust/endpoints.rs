@@ -154,13 +154,18 @@ fn off() -> ApiError {
 
 /// The answer to a refusal of the service on a bootstrap path.
 fn refused(error: Error) -> ApiError {
+    use crate::log::security::{Kind, puzzle};
     match error {
         Error::Disabled => off(),
         Error::Invalid | Error::Required(_, _) | Error::Exhausted | Error::NoToken => {
+            puzzle(Kind::PowFailed);
             ApiError::invalid(INVALID, "challenge")
         }
         Error::Algorithm => ApiError::invalid("No supported algorithm", "algs"),
-        Error::Wait(seconds) => ApiError::rate(TOO_MANY, Some(u64::from(seconds))),
+        Error::Wait(seconds) => {
+            puzzle(Kind::PowWait);
+            ApiError::rate(TOO_MANY, Some(u64::from(seconds)))
+        }
         Error::Unavailable => ApiError::unavailable(TRY_AGAIN, None),
         Error::Settings => ApiError::internal("proof-of-work settings out of range"),
     }
@@ -266,7 +271,7 @@ pub(crate) async fn challenge(
             asker.signed_in(),
         ) {
             super::policy::Said::Weigh(weight) | super::policy::Said::Challenge(weight) => weight,
-            super::policy::Said::Allow | super::policy::Said::Deny => 0,
+            super::policy::Said::Allow | super::policy::Said::Deny { .. } => 0,
         },
         in_flight: state.trust.score.in_flight(),
     };

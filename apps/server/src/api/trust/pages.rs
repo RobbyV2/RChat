@@ -154,7 +154,10 @@ pub(crate) async fn page_gate(
     drop(headers);
     match verdict.action {
         Some(Action::Allow) | Some(Action::Weigh) | None => return next.run(req).await,
-        Some(Action::Deny) => return (StatusCode::FORBIDDEN, "Forbidden").into_response(),
+        Some(Action::Deny) => {
+            crate::log::security::denied(verdict.cut);
+            return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+        }
         Some(Action::Challenge) => {}
     }
     let group = budget::group(remote);
@@ -212,14 +215,21 @@ pub(crate) async fn pass(
             Ok((made, trust.spent_key(&body.challenge)))
         })
         .await?;
+    use crate::log::security::{Kind, puzzle};
     let refused = |e: Error| match e {
         Error::Disabled => crate::api::access::not_found(),
-        Error::Wait(seconds) => ApiError::rate(
-            "Too many requests. Try again later",
-            Some(u64::from(seconds)),
-        ),
+        Error::Wait(seconds) => {
+            puzzle(Kind::PowWait);
+            ApiError::rate(
+                "Too many requests. Try again later",
+                Some(u64::from(seconds)),
+            )
+        }
         Error::Unavailable => ApiError::unavailable("Try again soon", None),
-        _ => ApiError::invalid("Invalid or expired challenge", "challenge"),
+        _ => {
+            puzzle(Kind::PowFailed);
+            ApiError::invalid("Invalid or expired challenge", "challenge")
+        }
     };
     let (made, spent) = made.map_err(refused)?;
     if let Some((r, until)) = spent

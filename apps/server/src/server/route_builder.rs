@@ -109,6 +109,15 @@ pub fn register_routes(
         }
         None => router,
     };
+    let router = if config.security_log {
+        crate::log::security::observe(
+            router,
+            ClientIp(config.proxy_trust.clone()),
+            state.clock.clone(),
+        )
+    } else {
+        router
+    };
     resolve_versions(router)
 }
 

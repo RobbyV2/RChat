@@ -108,6 +108,7 @@ settings! {
     PROXY_PROTOCOL: Choice = choice(&["off", "required", "optional"], "off");
     PROXY_PROTOCOL_PEERS: Value = value();
     NETWORK_SELF_PUBLIC: Switch = switch(false);
+    SECURITY_LOG: Switch = switch(false);
     RCHAT_PEERJS: Value = value_picked("on when the separate PeerJS server is needed").build();
     RATE_LIMIT_PER_SECOND: Number<u64> = number(10, 1, 1000);
     RATE_LIMIT_BURST: Number<u32> = number(60, 1, 1_000_000);

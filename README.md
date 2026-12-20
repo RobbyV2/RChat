@@ -116,6 +116,8 @@ Every setting is documented in [.env.local.example](.env.local.example) with def
 | `S3_ENDPOINT`          | none        | Stores uploads in an S3 bucket, with `S3_BUCKET`, `S3_ACCESS_KEY` and `S3_SECRET_KEY`. |
 | `TRUSTED_PROXIES`      | none        | Proxy addresses to trust for the real client address. Set it behind a proxy.           |
 
+`SECURITY_LOG=on` records client IP addresses for sign-in failures, rate limits and proof of work refusals. It defaults to off.
+
 ## Desktop and mobile apps
 
 The apps connect to an instance you enter on first launch. They need the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
