@@ -14,10 +14,14 @@ const local = (path: string) => fileURLToPath(new URL('../' + path, import.meta.
 const bundle = await Bun.build({
   entrypoints: [local('apps/web/app/lib/__tests__/browser/settings_dialogs.tsx')],
   target: 'browser',
+  external: ['/fonts/*'],
   define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
 })
 if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build settings fixture')
-const js = await bundle.outputs[0].text()
+const js = await bundle.outputs.find(item => item.path.endsWith('.js'))!.text()
+const own = await Promise.all(
+  bundle.outputs.filter(item => item.path.endsWith('.css')).map(item => item.text())
+)
 const stylePath = local('apps/web/app/globals.css')
 const { css } = await postcss([tailwind({ base: local('apps/web') })]).process(
   await Bun.file(stylePath).text(),
@@ -48,6 +52,7 @@ const open = async (
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
   page.setDefaultTimeout(5000)
+  if (device) await page.clock.install()
   if (desktop)
     await page.addInitScript(() => {
       // Hold the native response until after the jump, including when the user leaves.
@@ -104,6 +109,8 @@ const open = async (
     })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
+    if (hash === 'tour/phrase' && apiTail(url.pathname) === '/me/recovery')
+      return route.fulfill({ json: { set: true, set_at: 1710000000, fresh_session: false } })
     if (push && apiTail(url.pathname) === '/push/config') {
       configRequests++
       return route.fulfill({
@@ -121,7 +128,7 @@ const open = async (
     if (url.pathname !== '/') return route.fulfill({ status: 404, json: { error: 'Not found' } })
     await route.fulfill({
       contentType: 'text/html',
-      body: `<html data-theme="${scheme}"><meta name="viewport" content="width=device-width"><style>${css}</style><body><script type="module" src="/bundle.js"></script></body></html>`,
+      body: `<html data-theme="${scheme}"><meta name="viewport" content="width=device-width"><style>${css}\n${own.join('\n')}</style><body><script type="module" src="/bundle.js"></script></body></html>`,
     })
   })
   await page.goto(`https://settings.test/${device ? '?device' : anim ? '?anim' : ''}#${hash}`)
@@ -152,6 +159,60 @@ const flashes = (page: Page, row: string) =>
 
 const browser = await chromium.launch()
 try {
+  for (const viewport of [DESKTOP, PHONE]) {
+    for (const scheme of ['dark', 'light'] as const) {
+      const { page, errors } = await open(browser, 'tour/new', { viewport, scheme })
+      const dialog = page.getByRole('dialog')
+      const action = (name: string) => dialog.getByRole('button', { name, exact: true })
+      await dialog.getByText('Welcome to RChat', { exact: true }).first().waitFor()
+      assert.equal(await dialog.locator('[aria-current="step"]').count(), 1)
+      await action('Next').click()
+      await action('Next').click()
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      await page.reload()
+      await page.getByText('Open account settings').click()
+      await action('Show the tour again').click()
+      await dialog.getByRole('heading', { name: 'Choose what you see' }).waitFor()
+      await action('Back').click()
+      await dialog.getByText(/keeps uploads for 1 day/).waitFor()
+      await action('Next').focus()
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Enter')
+      await dialog.getByRole('heading', { name: 'Make RChat yours' }).waitFor()
+      await action('Next').click()
+      await action('Join by invite').waitFor()
+      assert.deepEqual(await sticksOut(page), [])
+      await action('Finish').click()
+      await dialog.waitFor({ state: 'hidden' })
+      await page.reload()
+      await page.getByText('Open account settings').waitFor()
+      assert.equal(await dialogs(page), 0)
+      assert.equal(await page.getByText('Take the tour').count(), 0)
+      assert.deepEqual(errors, [])
+      await page.close()
+    }
+  }
+  {
+    const { page, errors } = await open(browser, 'tour/existing', {})
+    await page.getByText('Take the tour').waitFor()
+    assert.equal(await dialogs(page), 0)
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await page.reload()
+    await page.getByText('Open account settings').waitFor()
+    assert.equal(await page.getByText('Take the tour').count(), 0)
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+  {
+    const { page, errors } = await open(browser, 'tour/phrase', {})
+    await page.getByText(/Backup phrase set on/).waitFor()
+    await page.getByRole('button', { name: 'Next' }).click()
+    await page.getByRole('heading', { name: 'Welcome to RChat' }).waitFor()
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
   for (const leave of [false, true]) {
     const { page, errors } = await open(browser, 'settings/general', { desktop: true })
     await page.getByRole('combobox', { name: 'Search settings' }).fill('weekly builds')
@@ -340,6 +401,7 @@ try {
     const toggle = page.getByRole('switch', { name: 'Animations', exact: true })
     assert.equal(await toggle.getAttribute('aria-checked'), 'true')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.clock.runFor(500)
     await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await stopped.waitFor({ state: 'attached' })
@@ -408,11 +470,52 @@ try {
         await page.close()
       }
 
+  // A real scrolling page under the modal catches wheel input escaping either edge.
+  for (const viewport of [DESKTOP, PHONE]) {
+    const { page, errors } = await open(browser, 'settings/general', { viewport })
+    const pane = page.locator('[data-settings-scroll="content"]')
+    await pane.waitFor()
+    await page.evaluate(() => {
+      document.documentElement.style.overflow = 'auto'
+      document.body.style.overflow = 'visible'
+      document.body.style.height = '400vh'
+      window.scrollTo(0, 450)
+    })
+    const background = await page.evaluate(() => scrollY)
+    assert(background > 0)
+    const center = await pane.boundingBox()
+    assert(center)
+    await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2)
+    await pane.evaluate(el => {
+      el.scrollTop = 0
+    })
+    await page.mouse.wheel(0, 200)
+    await page.waitForFunction(
+      () => (document.querySelector('[data-settings-scroll="content"]')?.scrollTop ?? 0) > 0
+    )
+    for (const direction of [-1, 1]) {
+      await pane.evaluate((el, d) => {
+        el.scrollTop = d < 0 ? 0 : el.scrollHeight
+      }, direction)
+      for (let i = 0; i < 3; i++) await page.mouse.wheel(0, direction * 750)
+      await page.evaluate(
+        () =>
+          new Promise<void>(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      )
+      assert.equal(await page.evaluate(() => scrollY), background)
+    }
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
   {
-    // A part of a section scrolls to its row and flashes it, again on every click.
+    // A navigation click only scrolls. A search result also focuses and marks the hit.
     const { page, errors } = await open(browser, 'settings/general')
     await page.locator('[data-settings-part="user_streamer"]').click()
-    await flashes(page, 'row-user_streamer')
+    await page.locator('#row-user_streamer').waitFor()
+    assert.equal(await page.locator('[data-setting-row][data-flash]').count(), 0)
     const highlight = page.locator('#row-user_streamer')
     assert.equal(await highlight.evaluate(row => getComputedStyle(row).animationName), 'none')
     const offsets = await page.evaluate(() =>
@@ -422,7 +525,10 @@ try {
         return label.getBoundingClientRect().left - row.getBoundingClientRect().left
       })
     )
-    assert(offsets.every(x => x === offsets[0] && x > 0))
+    assert(
+      offsets.every(x => x === offsets[0] && x > 0),
+      JSON.stringify(offsets)
+    )
     assert.equal(
       offsets[0],
       await page.evaluate(
@@ -435,8 +541,20 @@ try {
     )
     await page.locator('#row-user_status').scrollIntoViewIfNeeded()
     await page.locator('[data-settings-part="user_streamer"]').click()
-    await flashes(page, 'row-user_streamer')
-    // A search hit does the same when picked twice.
+    await page.locator('#row-user_streamer').waitFor()
+    assert.equal(await page.locator('[data-setting-row][data-flash]').count(), 0)
+    await page.locator('[data-settings-part="user_relays"]').click()
+    const relay = page.locator('#row-user_relays')
+    assert.equal(await relay.getAttribute('data-flash'), null)
+    const lefts = await relay
+      .locator('h2, p, form input')
+      .evaluateAll(nodes => nodes.slice(0, 3).map(n => n.getBoundingClientRect().left))
+    assert.equal(lefts.length, 3)
+    assert(
+      lefts.every(left => left === lefts[0]),
+      JSON.stringify(lefts)
+    )
+    // Repeated searches move focus to the selected row each time.
     for (let i = 0; i < 2; i++) {
       await page.getByRole('combobox', { name: 'Search settings' }).fill('light theme')
       await page.keyboard.press('Enter')
@@ -560,6 +678,28 @@ try {
     )
     assert.deepEqual(blurred, [0])
     const inner = page.getByRole('dialog', { name: 'Inner' })
+    const outer = page.getByRole('dialog', { name: 'Outer' })
+    const position = await outer.evaluate(el => {
+      const spacer = document.createElement('div')
+      spacer.style.height = '1800px'
+      el.append(spacer)
+      el.scrollTop = 320
+      return el.scrollTop
+    })
+    assert(position > 0)
+    await inner.hover()
+    await page.mouse.wheel(0, -900)
+    await page.evaluate(
+      () =>
+        new Promise<void>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+    assert.equal(await outer.evaluate(el => el.scrollTop), position)
+    await outer.evaluate(el => {
+      el.lastElementChild?.remove()
+      el.scrollTop = 0
+    })
     const close = inner.getByRole('button', { name: 'Close', exact: true })
     await close.focus()
     await page.keyboard.press('Shift+Tab')
