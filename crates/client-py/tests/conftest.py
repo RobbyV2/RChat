@@ -33,7 +33,9 @@ def site(tmp_path_factory):
         HOST="127.0.0.1",
         HOSTNAME="127.0.0.1",
         SERVER_PORT=str(port),
-        PORT="3000",
+            # Keep both port settings on the same disposable listener. Some Windows builds
+            # still consult PORT while constructing their runtime configuration.
+            PORT=str(port),
         APP_MODE="api-only",
         PUBLIC_URL=origin,
         RUST_LOG="error",
