@@ -108,9 +108,9 @@ pub fn shorten(deadline: Option<f64>, until: Option<f64>) -> Option<f64> {
     history::shorten(deadline, until)
 }
 
-#[wasm_bindgen(js_name = historyCopyStep)]
+#[wasm_bindgen(js_name = historyCopyStep, unchecked_return_type = "'target' | 'thread' | 'omit' | 'keep'")]
 pub fn copy_step(
-    relation: &str,
+    #[wasm_bindgen(unchecked_param_type = "'event' | 'target' | 'thread'")] relation: &str,
     same_room: bool,
     timed: bool,
     expired: bool,

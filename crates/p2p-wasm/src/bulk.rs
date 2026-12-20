@@ -117,6 +117,7 @@ impl BulkPipe {
         self.link.bytes() as f64
     }
 
+    #[wasm_bindgen(unchecked_return_type = "'queued' | 'duplicate' | 'busy'")]
     pub fn enqueue(&mut self, root: &str, block: u32, max: u32) -> String {
         match self.link.service.request(root, block, max) {
             Admission::Queued => "queued",

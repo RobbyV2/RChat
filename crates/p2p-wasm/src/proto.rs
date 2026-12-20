@@ -317,7 +317,7 @@ pub fn make_creation(ik: &[u8], rk: &[u8], pk: &str, at: f64) -> Result<String, 
 #[wasm_bindgen(js_name = makeRecord)]
 #[allow(clippy::too_many_arguments)]
 pub fn make_record(
-    kind: &str,
+    #[wasm_bindgen(unchecked_param_type = "'recovery' | 'reset' | 'removal'")] kind: &str,
     ik: &str,
     rk: &[u8],
     next: Option<Vec<u8>>,
