@@ -55,6 +55,12 @@ impl Principal {
         }
     }
 
+    pub(crate) fn personal_registration(&self) -> Option<i64> {
+        self.grant()
+            .filter(|grant| grant.application.is_none() && grant.register_apps)
+            .map(|grant| grant.id)
+    }
+
     pub fn require(&self, id: &str, usage: Use) -> Result<(), ApiError> {
         let Some(grant) = self.grant() else {
             return Ok(());
@@ -286,6 +292,8 @@ async fn check_use(principal: &Principal, id: &str, req: &mut Request) -> Result
     match id {
         // These bind proofs to the caller's credential, without exercising any account permission.
         "pow_challenge" | "pow_token" | "pow_pass" | "pow_status" => Ok(()),
+        // Personal registration is separate from the application permission catalog.
+        "register_oauth_client" if principal.personal_registration().is_some() => Ok(()),
         "admin_patch_settings" => {
             principal.require(id, Use::Default)?;
             principal.require(id, settings_patch(req).await?)

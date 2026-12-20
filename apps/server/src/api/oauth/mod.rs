@@ -11,6 +11,7 @@ pub(crate) mod introspect;
 pub mod keys;
 pub(crate) mod narrow;
 pub mod principal;
+pub(crate) mod register;
 pub(crate) mod requests;
 pub mod scope_map;
 pub(crate) mod servers;

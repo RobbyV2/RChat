@@ -27,7 +27,7 @@ use self::settings::ApplicationSettings;
 use super::access::not_found;
 use super::policy::{self, Creator, ServerCreation};
 use super::reauth::{AuthedSession, Session};
-use super::{ApiError, ApiErrorBody, OkResp, Settings, ok};
+use super::{ApiError, ApiErrorBody, OkResp, ResolvedCaller, Settings, ok};
 use crate::db::{self, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -293,15 +293,98 @@ pub(crate) async fn register_application(
 pub(crate) async fn register(
     state: AppState,
     session: Session,
-    mut app: ApplicationSettings,
+    app: ApplicationSettings,
     metadata: Option<(&str, i64)>,
 ) -> Result<Private<RegisteredApplication>, ApiError> {
-    app.name = names::check(&state, &app.name).await?;
+    let registration =
+        register_owned(&state, RegistrationOwner::Session(&session), app, metadata).await?;
+    Ok(private(registration))
+}
+
+enum RegistrationOwner<'a> {
+    Session(&'a Session),
+    Personal(&'a ResolvedCaller),
+}
+
+impl RegistrationOwner<'_> {
+    async fn hold(
+        &self,
+        state: &AppState,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Any>, ApiError> {
+        let caller = match self {
+            Self::Session(session) => return transaction(state, session).await,
+            Self::Personal(caller) => caller,
+        };
+        let user = &caller.user;
+        let id = user
+            .principal
+            .personal_registration()
+            .ok_or_else(super::unauthorized)?;
+        let mut tx = db::begin_write(&state.db).await?;
+        // Personal token edits, rotation and revocation hold this same account first.
+        let locked = db::sessions::hold_account(
+            &mut tx,
+            &user.username,
+            &user.password_hash,
+            user.recovery_pub.as_deref(),
+        )
+        .await?;
+        if locked != 1 {
+            return Err(super::unauthorized());
+        }
+        let live = sqlx::query(
+            "UPDATE grants SET updated_at=updated_at
+            WHERE id=$1 AND uid=$2 AND kind='personal' AND app_id IS NULL AND register_apps=1
+            AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>$3)
+            AND COALESCE((SELECT value FROM settings WHERE key='personal_tokens'),'1')='1'
+            AND EXISTS (SELECT 1 FROM grant_tokens WHERE grant_id=$1 AND key=$4 AND kind='personal'
+               AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>$3))",
+        )
+        .bind(id)
+        .bind(user.uid)
+        .bind(state.clock.unix())
+        .bind(caller.stored())
+        .execute(&mut *tx)
+        .await?;
+        if live.rows_affected() != 1 {
+            return Err(super::unauthorized());
+        }
+        Ok(tx)
+    }
+}
+
+/// Return the stored, normalized metadata and the secret shown once to the registering client.
+pub(crate) async fn register_personal(
+    state: &AppState,
+    caller: &ResolvedCaller,
+    app: ApplicationSettings,
+) -> Result<(String, Option<String>, i64, ApplicationSettings), ApiError> {
+    can_register(state, &caller.user).await?;
+    let made = register_owned(state, RegistrationOwner::Personal(caller), app, None).await?;
+    Ok((
+        made.client_id,
+        made.client_secret,
+        made.application.application.created_at,
+        made.application.settings,
+    ))
+}
+
+async fn register_owned(
+    state: &AppState,
+    owner: RegistrationOwner<'_>,
+    mut app: ApplicationSettings,
+    metadata: Option<(&str, i64)>,
+) -> Result<RegisteredApplication, ApiError> {
+    app.name = names::check(state, &app.name).await?;
     app.validate()?;
-    let uid = session.user.uid;
+    let user = match &owner {
+        RegistrationOwner::Session(session) => &session.user,
+        RegistrationOwner::Personal(caller) => &caller.user,
+    };
+    let uid = user.uid;
     let now = state.clock.unix();
     let id = metadata.map_or_else(|| identifier("app"), |(url, _)| url.to_owned());
-    let mut tx = transaction(&state, &session).await?;
+    let mut tx = owner.hold(state).await?;
     members::ownership_limit(&mut tx, uid, state.limits.applications_per_account).await?;
     let made: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM applications WHERE created_by=$1 AND created_at>$2",
@@ -349,7 +432,7 @@ pub(crate) async fn register(
     audit(&mut tx, &id, uid, "create", json!({}), now).await?;
     super::instance_audit::record_in(
         &mut tx,
-        &session.user.username,
+        &user.username,
         "application.create",
         Some(&id),
         json!({}),
@@ -364,12 +447,12 @@ pub(crate) async fn register(
     let row = member(&mut tx, &id, uid).await?;
     let application = detail(&mut tx, &row).await?;
     tx.commit().await?;
-    changed(&state, &id, vec![session.user.username]);
-    Ok(private(RegisteredApplication {
+    changed(state, &id, vec![user.username.clone()]);
+    Ok(RegisteredApplication {
         client_id: id,
         client_secret,
         application,
-    }))
+    })
 }
 
 async fn store_settings(

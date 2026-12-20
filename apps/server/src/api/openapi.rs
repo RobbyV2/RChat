@@ -703,6 +703,7 @@ impl Modify for Bearer {
         super::oauth::authorize::authorize_form,
         super::oauth::authorize::push_authorization,
         super::oauth::token::oauth_token,
+        super::oauth::register::register_oauth_client,
         super::oauth::introspect::introspect_token,
         super::oauth::introspect::revoke_application_token,
         super::oauth::device::device_authorization,

@@ -40,7 +40,7 @@ pub(crate) async fn openid_configuration(
         .into_iter()
         .filter(|s| !matches!(*s, "encrypted.read" | "encrypted.send") && (*s != "admin" || admin))
         .collect();
-    let doc = json!({
+    let mut doc = json!({
         "issuer":issuer,
         "authorization_endpoint":format!("{issuer}/oauth/authorize"),
         "pushed_authorization_request_endpoint":format!("{issuer}/oauth/par"),
@@ -76,6 +76,11 @@ pub(crate) async fn openid_configuration(
         "ui_locales_supported":["en"],
         "service_documentation":format!("{issuer}/api/docs"),
     });
+    if settings.personal_tokens
+        && settings.application_registration != crate::api::policy::ServerCreation::Nobody
+    {
+        doc["registration_endpoint"] = json!(format!("{issuer}/oauth/register"));
+    }
     Ok(([(header::CACHE_CONTROL, "public, max-age=300")], Json(doc)))
 }
 
@@ -129,6 +134,10 @@ mod tests {
                 json_response(send(&http, oauth, None, None).await).await
             );
             assert_eq!(doc["issuer"], SITE);
+            assert_eq!(
+                doc["registration_endpoint"],
+                format!("{SITE}/oauth/register")
+            );
             assert_eq!(doc["jwks_uri"], format!("{SITE}/oauth/jwks"));
             assert_eq!(
                 doc["acr_values_supported"],
@@ -147,6 +156,9 @@ mod tests {
                 json!({"issuer":SITE,"metadata_url":format!("{SITE}{openid}")})
             );
             assert_ne!(info["jwks_uri"], doc["jwks_uri"]);
+            site_sets(&state, json!({"personal_tokens":false})).await;
+            let doc = json_response(send(&http, oauth, None, None).await).await;
+            assert!(doc.get("registration_endpoint").is_none());
             site_sets(&state, json!({"oauth_provider":false})).await;
             for path in [openid, oauth] {
                 let res = send(&http, path, None, None).await;

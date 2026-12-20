@@ -574,11 +574,23 @@ pub(crate) fn oauth_routes(
             state.limits.rate_limit_strict_burst,
             state.limits.rate_limit_strict_per_second,
         ),
-        key,
+        key.clone(),
     );
+    // Only the registration endpoint uses a personal token and pays the ordinary
+    // proof-of-work cost. Other OAuth clients have separate request budgets.
+    let registration = axum::middleware::from_fn({
+        let state = state.clone();
+        move |req: axum::extract::Request, next: axum::middleware::Next| {
+            super::trust::gate::gate(state.clone(), key.clone(), req, next)
+        }
+    });
     Router::new()
         .route("/oauth/authorize", get(authorize).post(authorize_form))
         .route_layer(strict)
+        .route(
+            "/oauth/register",
+            post(super::oauth::register::register_oauth_client).layer(registration),
+        )
         .route("/oauth/par", post(push_authorization))
         .route(
             "/oauth/device_authorization",
