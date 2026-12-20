@@ -1,12 +1,19 @@
 import { REPORT_NOTE_MAX, REPORT_STATUSES, type ReportStatus } from '../../reports'
-import { b64u, bytesOf, randomBytes } from '../canonical'
+import { isRecord } from '../../bytes'
+import { b64u, bytesOf, canonicalBytes, randomBytes } from '../canonical'
+import { digest } from '../hashing'
+import { viaField, viaOf } from '../automation_via'
+import { autoPaused, lockedDoc, type AutoDoc, type Held } from '../automation_docs'
+import type { Summary } from '../acl/summary'
+import { roomDocs } from './docs'
+import { managesHere, type Carried } from './runner'
 import { answer as decode, core } from '../core_load'
 import { serverWire, type ReportRecord } from '../db'
 import type { WireV2 } from '../event_v2'
 import type { Message } from '../frames'
 import { isKeyId, liveCerts, peerId } from '../keys'
 import type { Session } from '../session'
-import { chanFactsOf, managesReports, membershipOf } from '../state'
+import { chanFactsOf, managesAutomationsIn, managesReports, membershipOf } from '../state'
 import { canView } from '../acl/rules'
 import { malformed, readWith, unentitled, volume } from '../strike'
 import { guarded, obj, str, tagged } from '../../schema'
@@ -34,6 +41,8 @@ interface Sent {
   note: string
   about: ReportAbout
   at: number
+  auto?: string
+  aid?: string
 }
 
 const formOf = (about: ReportAbout) =>
@@ -47,6 +56,7 @@ const wireOf = (r: Sent): Message => ({
   reason: r.reason,
   note: r.note,
   about: r.about,
+  ...(r.auto ? { auto: r.auto, aid: r.aid, ...viaField(r.auto) } : {}),
 })
 
 // Whether `ik` gets this report: they handle reports here, and see the message's channel.
@@ -59,7 +69,7 @@ const takes = (cx: ServerCtx, r: Pick<Sent, 'room' | 'about'>, ik: string) => {
 // The core returns indices so the exact original evidence and note stay on this device.
 const pending = (raw: unknown, sent: string[], now: number, append?: Sent) => {
   const queue: Sent[] = Array.isArray(raw) ? [...raw] : []
-  if (append) queue.push(append)
+  if (append && !queue.some(row => row.id === append.id)) queue.push(append)
   const keep = decode<number[]>(
     core().serverReportsPending(
       JSON.stringify(queue.map(r => [r.id, r.at])),
@@ -104,6 +114,91 @@ const deliver = async (cx: ServerCtx, r: Sent) => {
     }
   }
   return took
+}
+
+// The runner keeps the normal report identity and delivery limits. The name shown in
+// a moderator's inbox comes only from a live document that this device accepts.
+export interface ReportAction {
+  aid: string
+  block: boolean
+  reason: string
+  note: string
+}
+
+export const reportActions = (body: Record<string, unknown>): ReportAction[] =>
+  (Array.isArray(body.actions) ? body.actions : []).flatMap(a => {
+    if (!isRecord(a) || typeof a.aid !== 'string') return []
+    const block = a.type === 'block' && a.report === true
+    if (!block && a.type !== 'report') return []
+    return [
+      {
+        aid: a.aid,
+        block,
+        reason:
+          typeof a.reason === 'string' && a.reason.trim()
+            ? a.reason.trim().slice(0, REASON_MAX)
+            : 'other',
+        note: typeof a.note === 'string' ? a.note : '',
+      },
+    ]
+  })
+
+export function mayReport(s: Summary, held: Held<AutoDoc>, runner: string, about: ReportAbout) {
+  if (
+    about.kind === 'server' ||
+    held.doc.gone ||
+    !managesHere(s, runner) ||
+    !managesAutomationsIn(s, held.author)
+  )
+    return false
+  if (autoPaused(s.autoState) && !lockedDoc(held.doc)) return false
+  if (about.kind === 'member') return about.ik !== runner && membershipOf(s, about.ik) === 'join'
+  const facts = chanFactsOf(s)
+  return canView(facts, runner, about.ch) && canView(facts, held.author, about.ch)
+}
+
+// All runners name the same effect alike. Only its 16-byte id travels, never the
+// trigger or command arguments that identify the event on this device.
+export const reportId = async (room: string, doc: string, event: string, aid: string) =>
+  b64u((await digest(canonicalBytes(['report', room, doc, event, aid]))).slice(0, 16))
+
+export async function fileReport(
+  cx: ServerCtx,
+  room: string,
+  held: Held<AutoDoc>,
+  about: ReportAbout,
+  action: ReportAction,
+  id: string,
+  note: string
+): Promise<Carried> {
+  if (!mayReport(cx.sumOf(room), held, cx.me, about)) return 'refused'
+  if (about.kind === 'message') {
+    const rec = await cx.db.get('events', about.id)
+    if (
+      !rec ||
+      rec.room !== room ||
+      rec.chan !== about.ch ||
+      rec.sender === cx.me ||
+      rec.disappearAt !== undefined
+    )
+      return 'skipped'
+  }
+  const r: Sent = {
+    room,
+    id,
+    about,
+    auto: held.doc.id,
+    aid: action.aid,
+    reason: action.reason,
+    note: Array.from(note.trim()).slice(0, REPORT_NOTE_MAX).join(''),
+    at: cx.clock.now(),
+  }
+  // A room may have just one moderator, who is also its only runner.
+  const local = takes(cx, r, cx.me) && (await receive(cx, r, cx.me))
+  const took = await deliver(cx, r)
+  if (!local && !took) await updateQueue(cx, [], r)
+  cx.reportsChanged(room)
+  return 'done'
 }
 
 // Reports something in `room`: to the members who handle reports and are online now, else kept
@@ -182,6 +277,8 @@ const reportFrame = obj({
   id: guarded(isReportId, 'a report id'),
   about: guarded((x: unknown): x is unknown => parseAbout(x) !== null, 'what the report is about'),
   reason: str({ max: REASON_MAX }),
+  auto: str({ max: 64 }).optional(),
+  aid: str({ max: 64 }).optional(),
   note: str()
     .refine(note => Array.from(note).length <= REPORT_NOTE_MAX, 'a shorter note')
     .optional(),
@@ -194,7 +291,7 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
   if ('unknown' in read) return
   if (!r) return s.strike(malformed('room'))
   if ('strike' in read) return s.strike(read.strike)
-  const { room, id, reason, note } = read.v
+  const { room, id, reason, note, auto, aid } = read.v
   const answer = (ok: boolean) => void s.send({ t: 'greported', room, id, ok }).catch(() => {})
   const about = parseAbout(read.v.about)
   if (about === null) return s.strike(malformed('about'))
@@ -206,39 +303,77 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
   if (cx.myMembership(room) !== 'join' || !takes(cx, { room, about }, cx.me)) return answer(false)
   if (membershipOf(st, r.ik) !== 'join') return s.strike(unentitled('report'))
   if (about.kind === 'member' && about.ik === r.ik) return answer(false)
+  if (
+    (auto !== undefined || m.via !== undefined || aid !== undefined) &&
+    (!auto || !aid || viaOf(m) !== auto)
+  )
+    return answer(false)
+  answer(
+    await receive(
+      cx,
+      { room, id, reason, note: note ?? '', at: cx.clock.now(), auto, aid, about },
+      r.ik
+    )
+  )
+}
+
+async function receive(cx: ServerCtx, sent: Sent, from: string) {
+  const { room, id, reason, note, about, auto, aid } = sent
+  let automation: string | undefined
+  if (auto) {
+    const docs = await roomDocs(cx, room).catch(() => null)
+    const held = docs?.autos.find(a => a.doc.id === auto)
+    if (!held || !mayReport(cx.sumOf(room), held, from, about)) return false
+    const action = reportActions(held.doc.body).find(a => a.aid === aid)
+    if (!action || action.reason !== reason || (action.block && about.kind !== 'message'))
+      return false
+    const name = held.doc.body.name
+    automation = typeof name === 'string' && name.trim() ? name : auto
+  }
   // The evidence is our own copy of the message, admitted here; without it we can't take it yet.
   let ev: WireV2 | undefined
   if (about.kind === 'message') {
     const held = await cx.db.get('events', about.id).catch(() => undefined)
-    if (held?.room === room && held.chan === about.ch && held.sender !== r.ik) ev = serverWire(held)
+    if (
+      held?.room === room &&
+      held.chan === about.ch &&
+      held.sender !== from &&
+      held.disappearAt === undefined
+    )
+      ev = serverWire(held)
   }
   const rec: ReportRecord = {
     id,
     room,
-    from: r.ik,
+    from,
+    ...(automation ? { auto, automation } : {}),
     at: cx.clock.now(),
     form: formOf(about),
     reason,
-    note: note ?? '',
+    note,
     about,
     ...(ev ? { ev } : {}),
     status: 'open',
   }
   const result = await keepReport(cx, rec).catch(() => 'refused')
-  if (result !== 'added') return answer(result === 'duplicate')
-  answer(true)
+  if (result !== 'added') return result === 'duplicate'
   cx.reportsChanged(room)
   void runEvents(cx, room, look =>
-    Promise.resolve([reportEvent(look, id, r.ik, reason, rec.at)])
+    Promise.resolve([reportEvent(look, id, from, reason, rec.at, auto)])
   ).catch(() => {})
+  return true
 }
 
 // Check duplicates and the per-reporter limit against the inbox we commit. A second
-// copy only acknowledges the first in that same room and from that same reporter.
+// runner's copy of the same automation effect also acknowledges the first.
 async function keepReport(cx: ServerCtx, rec: ReportRecord) {
   const tx = cx.db.transaction('reports', 'readwrite')
   const old = await tx.store.get(rec.id)
-  if (old) return old.room === rec.room && old.from === rec.from ? 'duplicate' : 'refused'
+  if (old)
+    return old.room === rec.room &&
+      (rec.auto ? old.auto === rec.auto : !old.auto && old.from === rec.from)
+      ? 'duplicate'
+      : 'refused'
   if (rec.about.kind === 'message' && !rec.ev) return 'refused'
   const kept = await tx.store.index('room').getAll(rec.room)
   const rows = kept.map(({ id, from, at, status }) => ({ id, from, at, status }))

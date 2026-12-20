@@ -11,6 +11,7 @@ import {
   needsProblems,
   ready,
   renderReplies,
+  renderTemplate,
   scheduleNext,
   scheduleOwed,
   type Verdict,
@@ -63,6 +64,7 @@ import {
   varsOf,
 } from './post_runs'
 import { keepNotice } from './notices'
+import { fileReport, mayReport, reportActions, reportId, type ReportAbout } from './reports'
 import { keepRun } from './run_log'
 import { aimedAt, type Aimed, pressOf } from './press_runs'
 import { argsHold, cmdOf, commandEvent, commandsOf, type RoomCommand } from './command_runs'
@@ -344,10 +346,16 @@ export const reportEvent = (
   id: string,
   from: string,
   reason: string,
-  atMs: number
+  atMs: number,
+  auto?: string
 ): Keyed => ({
   key: `report_filed\n${id}`,
-  event: { kind: 'report_filed', at: seconds(atMs), member: memberFacts(l, from), reason },
+  event: {
+    kind: 'report_filed',
+    at: seconds(atMs),
+    ...(auto ? { cause: [auto] } : { member: memberFacts(l, from) }),
+    reason,
+  },
 })
 
 // What one run carried out on this device.
@@ -430,6 +438,13 @@ export const turnOf = (
   facts: TurnFacts = { memberRole: null }
 ): Turn => {
   const actions = actionsOf(doc.doc.body)
+  const reports = reportActions(doc.doc.body)
+  const about: ReportAbout | null = facts.message
+    ? { kind: 'message', id: facts.message.id, ch: facts.message.chan }
+    : e.event.member
+      ? { kind: 'member', ik: e.event.member.name }
+      : null
+  const idOf = (aid: string) => reportId(room, doc.doc.id, e.key, aid)
   const mods = modActions(doc.doc.body)
   const posts = postActions(doc.doc.body)
   const changes = changeActions(doc.doc.body, e.event)
@@ -492,10 +507,23 @@ export const turnOf = (
     locked: isRecord(options) && options.locked === true,
     pausable: true,
     moderation: mods.length > 0 || changes.some(a => a.kind === 'pause_joins'),
-    allowed: allowedOf(doc, cx.me, run, post, change, clean, kit),
+    allowed: s =>
+      allowedOf(doc, cx.me, run, post, change, clean, kit)(s) &&
+      (!reports.length || !about || mayReport(s, doc, cx.me, about)),
     eligible: managesHere,
     done: async s => {
-      if (!mods.length && !posts.length && !changes.length && !cleanups.length && !kits.length)
+      for (const report of reports) {
+        const record = await cx.db.get('reports', await idOf(report.aid))
+        if (!record || record.room !== room || record.auto !== doc.doc.id) return false
+      }
+      if (
+        !mods.length &&
+        !posts.length &&
+        !changes.length &&
+        !cleanups.length &&
+        !kits.length &&
+        !reports.length
+      )
         return false
       for (const a of mods) if (!(await effectOf(cx, run(s), room, a))) return false
       for (const a of posts) if (!(await postDone(cx, room, docs, post(s), a))) return false
@@ -505,8 +533,20 @@ export const turnOf = (
       return true
     },
     act: async () => {
+      // Capture evidence before a block redacts the message. If filing fails, the
+      // moderation action still runs and the run log records both outcomes.
       const carried: AutomationRan['carried'] = []
+      for (const report of reports) {
+        const note = renderTemplate(report.note, varsOf(cx, room, cx.sumOf(room), e.event, tz))
+        const result = about
+          ? await fileReport(cx, room, doc, about, report, await idOf(report.aid), note).catch(
+              (): Carried => 'failed'
+            )
+          : 'skipped'
+        carried.push({ aid: report.aid, kind: 'report', carried: result })
+      }
       for (const a of actions) {
+        if (carry(a.kind) === 'report') continue
         const mod = mods.find(m => m.aid === a.aid)
         const posted = posts.find(p => p.aid === a.aid)
         const changed = changes.find(c => c.aid === a.aid)

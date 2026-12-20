@@ -366,32 +366,10 @@ async fn place(
             if !listed {
                 return Err(not_found());
             }
-            let Some(member) = crate::db::get_user(db, &name).await? else {
-                return Err(not_found());
-            };
             if name == user.username {
                 return Err(myself());
             }
-            Ok(Placed {
-                base: Base::User,
-                target_kind: "user",
-                target_key: format!("u:{name}"),
-                target_user: Some(name.clone()),
-                server: Some((
-                    access.name().to_string(),
-                    access.lite().display_name.clone(),
-                )),
-                message_id: None,
-                channel_id: None,
-                channel_private: false,
-                dm_id: None,
-                role: crate::db::roles::first_of(db, access.key(), &name).await?,
-                snapshot: Snapshot {
-                    user: Some(SnapUser::of(&member)),
-                    ..Snapshot::default()
-                },
-                franking: None,
-            })
+            member_snapshot(db, access, name).await
         }
         Aim::Account { username } => {
             let caller = Caller {
@@ -471,6 +449,38 @@ async fn place(
             })
         }
     }
+}
+
+/// The member is known to belong to this server, either through its visible
+/// roster or as the author of the message a guard just blocked.
+async fn member_snapshot(
+    db: &Db,
+    access: &crate::api::access::ServerAccess,
+    name: String,
+) -> Result<Placed, ApiError> {
+    let Some(member) = crate::db::get_user(db, &name).await? else {
+        return Err(not_found());
+    };
+    Ok(Placed {
+        base: Base::User,
+        target_kind: "user",
+        target_key: format!("u:{name}"),
+        target_user: Some(name.clone()),
+        server: Some((
+            access.name().to_string(),
+            access.lite().display_name.clone(),
+        )),
+        message_id: None,
+        channel_id: None,
+        channel_private: false,
+        dm_id: None,
+        role: crate::db::roles::first_of(db, access.key(), &name).await?,
+        snapshot: Snapshot {
+            user: Some(SnapUser::of(&member)),
+            ..Snapshot::default()
+        },
+        franking: None,
+    })
 }
 
 /// The form a target takes when the request names none.
@@ -747,7 +757,7 @@ async fn submit(
     let row = store::NewReport {
         dest,
         placed: &placed,
-        reporter: &user.username,
+        reporter: store::Reporter::User(&user.username),
         form: &form.id,
         form_label: &form.label,
         form_rev: forms.rev,
@@ -756,9 +766,18 @@ async fn submit(
         note,
         answers: &answers,
     };
-    let id = store::insert(&state.db, row, class, caps_of(&state.limits), t)
-        .await?
-        .ok_or_else(over_limit)?;
+    file(state, row, class, t).await?.ok_or_else(over_limit)
+}
+
+async fn file(
+    state: &AppState,
+    row: store::NewReport<'_>,
+    class: Class<'_>,
+    t: i64,
+) -> Result<Option<Created>, ApiError> {
+    let placed = row.placed;
+    let server = placed.server.as_ref().map(|(name, _)| name.as_str());
+    let to = row.dest.kind();
     let audience = Audience {
         about: placed.target_user.clone(),
         channel: placed.channel_id.map(|id| (id, placed.channel_private)),
@@ -767,8 +786,131 @@ async fn submit(
         ReportKind::Server => server,
         ReportKind::Instance => None,
     };
+    let Some(id) = store::insert(&state.db, row, class, caps_of(&state.limits), t).await? else {
+        return Ok(None);
+    };
     announce(state, scope, audience);
-    Ok(Created { id })
+    Ok(Some(Created { id }))
+}
+
+/// A run may report a message it saw or the member that triggered it. A guard can also
+/// keep an attempted message in the report without giving the unsent message an id.
+pub(crate) enum Trigger<'a> {
+    Message(i64),
+    Member {
+        name: &'a str,
+        blocked: Option<&'a str>,
+    },
+}
+
+pub(crate) struct Automated<'a> {
+    pub by: &'a crate::automations::exec::Acts,
+    pub server: &'a str,
+    pub channel: Option<i64>,
+    pub target: Trigger<'a>,
+    pub effect: Option<&'a str>,
+    pub reason: &'a str,
+    pub note: &'a str,
+}
+
+/// The same access, forms, storage, sealing and notifications as a member report. Only
+/// the automation executor can supply `Acts`. A replay returns false without notifying.
+pub(crate) async fn automated(state: &AppState, report: Automated<'_>) -> Result<bool, ApiError> {
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let dest = ReportKind::Server.destination(&switches)?;
+    let owner = crate::db::get_user(&state.db, report.by.owner())
+        .await?
+        .ok_or_else(not_found)?
+        .plain();
+    let (mut placed, form_id) = match report.target {
+        Trigger::Message(id) => (
+            place(state, &owner, ReportKind::Server, Aim::Message { id }, 0).await?,
+            "message",
+        ),
+        Trigger::Member {
+            name,
+            blocked: None,
+        } => {
+            let target = Aim::Member {
+                server: report.server.to_string(),
+                username: name.to_string(),
+            };
+            (
+                place(state, &owner, ReportKind::Server, target, 0).await?,
+                "user",
+            )
+        }
+        Trigger::Member {
+            name,
+            blocked: Some(text),
+        } => {
+            // A guard knows the author of the current send, even with member lists off.
+            // Keep the evidence behind that channel's audience, just like a posted message.
+            let opened =
+                resolve_server(&state.db, report.server, Some(&owner), &Proof::none()).await?;
+            let access = opened.entered()?;
+            if report.channel.is_none() || !access.member_in(&state.db, name).await? {
+                return Err(not_found());
+            }
+            let mut placed = member_snapshot(&state.db, access, name.to_string()).await?;
+            placed.snapshot.blocked = Some(text.to_string());
+            (placed, "user")
+        }
+    };
+    if placed.server.as_ref().map(|(s, _)| s.as_str()) != Some(report.server) {
+        return Err(not_found());
+    }
+    if let Some(channel) = report.channel {
+        if placed.channel_id.is_some_and(|id| id != channel)
+            || !crate::api::access::member_views(
+                &state.db,
+                report.server,
+                channel,
+                report.by.owner(),
+            )
+            .await?
+        {
+            return Err(not_found());
+        }
+        if placed.channel_id.is_none() {
+            let source = crate::api::audit::channel_ref(&state.db, channel)
+                .await?
+                .ok_or_else(not_found)?;
+            placed.channel_id = Some(source.id);
+            placed.channel_private = source.private;
+            placed.snapshot.channel = Some(source.name);
+        }
+    }
+    placed.snapshot.automation = Some(report.by.name().to_string());
+    let policy = Policy::cached(&state.db).await;
+    let forms = &policy.report_forms;
+    let form = forms
+        .find(form_id)
+        .filter(|f| f.enabled && f.base == placed.base)
+        .ok_or_else(|| invalid("form", "Unknown form"))?;
+    let reason = report.reason.trim();
+    let reason = if reason.is_empty() { OTHER } else { reason };
+    let (reason, reason_label) = reason_of(form, Some(reason), &[])?;
+    let note: String = report.note.trim().chars().take(NOTE_MAX).collect();
+    let row = store::NewReport {
+        dest,
+        placed: &placed,
+        reporter: store::Reporter::Automation {
+            by: report.by,
+            effect: report.effect,
+        },
+        form: &form.id,
+        form_label: &form.label,
+        form_rev: forms.rev,
+        reason: &reason,
+        reason_label: reason_label.as_deref(),
+        note: (!note.is_empty()).then_some(&note),
+        answers: &[],
+    };
+    let class = Class::Abuse {
+        target_key: &placed.target_key,
+    };
+    Ok(file(state, row, class, state.clock.unix()).await?.is_some())
 }
 
 /// Where a report stands.
@@ -943,8 +1085,11 @@ pub struct ReportRow {
     pub channel: Option<String>,
     /// The name of the reported member's first role when the report was sent.
     pub role: Option<String>,
-    /// Who sent it; `null` once the account is deleted.
+    /// Who sent it. Null for a deleted account or a report from an automation.
     pub reporter: Option<UserRef>,
+    /// Name of the automation that filed the report, as it was then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automation: Option<String>,
     /// Who handles it.
     pub assignee: Option<UserRef>,
     /// The first 200 characters of the reported message, the name of the reported account or
@@ -977,12 +1122,12 @@ pub struct ReportGroup {
 /// A line of a report's history.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct ReportEvent {
-    /// `created`, `status`, `assign`, `note` or `escalate`.
+    /// `created`, `automation`, `status`, `assign`, `note` or `escalate`.
     pub kind: String,
-    /// Who did it; `null` for `created` and for deleted accounts.
+    /// The actor. Null for `created`, `automation` and deleted accounts.
     pub actor: Option<UserRef>,
     /// `status`: `{status, action?}`. `assign`: `{assignee}`. `note`: `{text}`. `escalate`:
-    /// `{note?, to}` on the report and `{note?, from}` on its copy.
+    /// `{note?, to}` on the report and `{note?, from}` on its copy. An `automation` line keeps `{id, name}`.
     #[schema(value_type = Object)]
     pub detail: Value,
     /// Unix seconds.

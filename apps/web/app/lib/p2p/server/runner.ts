@@ -221,7 +221,8 @@ export type ActionKind =
 
 // What a runner does with one action of a doc: a moderation kind, a post or a change of roles,
 // channels or joins it carries out through the ops the room has, or one it skips.
-export type Carry = 'moderation' | 'post' | 'change' | 'cleanup' | 'kit' | 'not_built' | 'unknown'
+export type Carry =
+  'moderation' | 'post' | 'change' | 'cleanup' | 'kit' | 'report' | 'not_built' | 'unknown'
 
 // What came of one action on this device.
 export type Carried = 'done' | 'skipped' | 'refused' | 'failed' | 'not_built' | 'unknown'
@@ -262,8 +263,9 @@ export const carry = (kind: string): Carry => {
     case 'log':
     case 'alert':
       return 'post'
-    case 'notify':
     case 'report':
+      return 'report'
+    case 'notify':
     case 'post_panel':
       return 'not_built'
     case 'repost':

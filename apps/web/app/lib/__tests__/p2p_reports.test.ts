@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { formFor, hostedItem, openCount, p2pForms, reasonsOf, type ReportStatus } from '../reports'
 import type { ReportRow } from '../api/gen'
+import { p2pAutomations } from '../automation_source'
+import { consent, NO_RUNS } from '../automation_device'
+import { ROLES } from '../p2p/acl/rules'
+import { loadAutomation } from './helpers/automation'
 import { b64u, randomBytes } from '../p2p/canonical'
 import { onReport, retryReports } from '../p2p/server/reports'
 import type { ServerCtx } from '../p2p/server/context'
@@ -56,6 +60,10 @@ describe('report forms and rows', () => {
       reason: 'Spam',
       status: 'open',
     })
+    expect(hostedItem({ ...row, reporter: null, automation: 'Word filter' })).toMatchObject({
+      from: null,
+      automation: 'Word filter',
+    })
     const s = (status: ReportStatus) => ({ status })
     expect(openCount([s('open'), s('in_review'), s('resolved'), s('dismissed')])).toBe(2)
   })
@@ -63,6 +71,82 @@ describe('report forms and rows', () => {
 
 describe('reports in a room', () => {
   afterEach(() => stopAll())
+
+  test('a runner sends a report to the room owner with the verified doc name, once', async () => {
+    await loadAutomation()
+    const hub = new Hub()
+    const clock = new ManualClock()
+    const owner = await makeMember(hub, 'Alice', clock)
+    let runs = NO_RUNS
+    const runner = await makeMember(hub, 'Bob', clock, { servers: { automations: () => runs } })
+    const member = await makeMember(hub, 'Carol', clock)
+    const room = await owner.servers.create('Club')
+    for (const m of [runner, member]) await joinWithCode(clock, owner, room, m)
+    const role = await owner.servers.roles.createRole(room, {
+      name: 'Runners',
+      color: null,
+      bits: ROLES,
+    })
+    await owner.servers.roles.assignRole(room, runner.node.ik, role)
+    runs = consent(NO_RUNS, room, owner.node.ik)
+    const saved = await p2pAutomations(owner.servers, room).create({
+      name: 'Word filter',
+      trigger: { type: 'message_sent' },
+      conditions: [{ type: 'keywords', list: ['soda'] }],
+      actions: [{ aid: 'flag', type: 'report', reason: 'spam', note: 'Check {server}' }],
+    })
+    if (!('ok' in saved)) throw new Error(JSON.stringify(saved))
+    await pump(
+      clock,
+      async () =>
+        (await runner.servers.docs.roomDocs(room)).autos.length === 1 &&
+        runner.servers.sumOf(room).members[runner.node.ik]?.roles.includes(role) === true,
+      'runner has doc and permission',
+      1000
+    )
+    const ch = general(member, room)
+    await member.servers.messages.send(room, { ch, body: 'Buy soda today' })
+    await pump(
+      clock,
+      async () => (await owner.servers.reports.reportsOf(room)).length === 1,
+      'the owner took the report',
+      1000
+    )
+    await clock.advance(30_000)
+    const rows = await owner.servers.reports.reportsOf(room)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      auto: saved.ok.id,
+      automation: 'Word filter',
+      reason: 'spam',
+      about: { kind: 'message', ch },
+    })
+    expect(rows[0].note.replace(/\u2060/g, '')).toBe('Check Club')
+    expect(rows[0].ev?.ev.a).toBe(member.node.ik)
+    const replies: Message[] = []
+    const session = {
+      remote: { ik: member.node.ik },
+      send: async (m: Message) => {
+        replies.push(m)
+      },
+    } as unknown as Session
+    await onReport(
+      owner.servers as unknown as ServerCtx,
+      {
+        t: 'greport',
+        room,
+        id: b64u(randomBytes(16)),
+        about: rows[0].about,
+        reason: 'spam',
+        auto: saved.ok.id,
+        aid: 'flag',
+        via: { auto: saved.ok.id },
+      },
+      session
+    )
+    expect(replies.at(-1)?.ok).toBe(false)
+    expect(await owner.servers.reports.reportsOf(room)).toHaveLength(1)
+  }, 120_000)
 
   test('a member reports a message to the owner, who keeps it with the message and moves it on', async () => {
     await loadPerms(wasmBuild)

@@ -37,6 +37,8 @@ export interface ReportItem {
   at: number
   // The reporter (username or identity key), null where it isn't shown.
   from: string | null
+  // The automation that filed it, as named when the report was received.
+  automation?: string
   about: ReportAbout['kind']
   // Who it is about, when it is about someone: username or identity key.
   target: string | null
@@ -74,6 +76,7 @@ export const hostedItem = (r: ReportRow): ReportItem => ({
   id: String(r.id),
   at: r.created_at * 1000,
   from: r.reporter?.username ?? null,
+  automation: r.automation ?? undefined,
   about: r.target_kind === 'message' ? 'message' : r.target_kind === 'server' ? 'server' : 'member',
   target: r.target?.username ?? null,
   excerpt: r.excerpt,

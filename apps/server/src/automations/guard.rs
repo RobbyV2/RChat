@@ -221,6 +221,15 @@ pub async fn message(
     let verdict = owners_view(state, &rules, sent.server, sent.channel, verdict).await?;
     queue_fired(state, sent.server, &ev, &verdict, &chain, &rules).await?;
     if !verdict.allow {
+        Box::pin(report_blocks(
+            state,
+            sent.server,
+            &rules,
+            &verdict,
+            &ev,
+            &chain,
+        ))
+        .await;
         return Err(ApiError::blocked(verdict.rule_message));
     }
     let ids: Vec<i64> = verdict
@@ -337,6 +346,69 @@ async fn owners_view(
         rule_message,
         fired: kept,
     })
+}
+
+/// File the attempted text here. The queued event deliberately contains no text,
+/// and a failure to file must never let a blocked message through.
+async fn report_blocks(
+    state: &AppState,
+    server: &str,
+    rules: &Rules,
+    verdict: &Verdict,
+    event: &eval::Event,
+    chain: &Chain,
+) {
+    use crate::api::reports::{self, Automated, Trigger};
+    let (Some(member), Some(Id::Num(channel)), Some(text)) = (
+        &event.member,
+        &event.channel,
+        event.content.as_ref().and_then(|c| c.text.as_deref()),
+    ) else {
+        return;
+    };
+    let name = member.name.as_str();
+    for fired in verdict.fired.iter().filter(|f| f.blocks) {
+        let Some(entry) = number(&fired.id).and_then(|id| rules.get(id)) else {
+            continue;
+        };
+        let Some((body, _)) = entry.live() else {
+            continue;
+        };
+        if !body
+            .actions
+            .iter()
+            .any(|a| !a.after_post && matches!(a.kind, ActionKind::Block { report: true, .. }))
+        {
+            continue;
+        }
+        let Some(by) = super::exec::Acts::blocking(entry) else {
+            continue;
+        };
+        let report = Automated {
+            by: &by,
+            server,
+            channel: Some(*channel),
+            target: Trigger::Member {
+                name,
+                blocked: Some(text),
+            },
+            effect: None,
+            reason: "",
+            note: "",
+        };
+        let cause = Chain {
+            cause: chain.cause.then(by.id()),
+            answers: Some(name.to_string()),
+        };
+        if let Err(error) = chain::within(cause, reports::automated(state, report)).await
+            && error.failed()
+        {
+            tracing::warn!(
+                automation = by.id(),
+                "Could not file a blocked message report"
+            );
+        }
+    }
 }
 
 fn acts_on_member(kind: &ActionKind) -> bool {

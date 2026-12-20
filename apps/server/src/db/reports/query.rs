@@ -279,7 +279,10 @@ fn excerpt(target_kind: &str, snapshot: &Snapshot, answers: &[StoredAnswer]) -> 
     let text = match target_kind {
         "message" => snapshot.message.as_ref().map(|m| m.content.clone()),
         "server" => snapshot.server.as_ref().map(|s| s.display_name.clone()),
-        "user" => snapshot.user.as_ref().and_then(|u| u.username.clone()),
+        "user" => snapshot
+            .blocked
+            .clone()
+            .or_else(|| snapshot.user.as_ref().and_then(|u| u.username.clone())),
         _ => said(FieldKind::LongText).or_else(|| said(FieldKind::ShortText)),
     };
     text.unwrap_or_default().chars().take(EXCERPT_MAX).collect()
@@ -344,6 +347,7 @@ fn raw(r: &AnyRow, opener: &Opener, scope: &ReportScope) -> Result<Raw, ApiError
                 .or_else(|| snapshot.channel.clone()),
             role: r.try_get(15)?,
             reporter: None,
+            automation: snapshot.automation.clone(),
             assignee: None,
             escalated: r.try_get::<Option<i64>, _>(20)?.is_some(),
             created_at: r.try_get(21)?,
