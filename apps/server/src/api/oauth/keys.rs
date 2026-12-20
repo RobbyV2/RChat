@@ -38,7 +38,7 @@ use utoipa::ToSchema;
 use zeroize::Zeroizing;
 
 pub struct Snapshot {
-    public: JwkSet,
+    pub(super) public: JwkSet,
     signers: Vec<SigningKey>,
     pub pairwise: PairwiseKeys,
     expires: i64,

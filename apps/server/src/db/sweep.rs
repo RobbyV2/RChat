@@ -170,6 +170,7 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
         t,
     )
     .await?;
+    delete_batched(db,"DELETE FROM logout_deliveries WHERE id IN (SELECT id FROM logout_deliveries WHERE finished_at<=$1 LIMIT $2)",t-604800).await?;
     delete_batched(db, "DELETE FROM client_jtis WHERE (app_id,jti) IN (SELECT app_id,jti FROM client_jtis WHERE expires_at<=$1 LIMIT $2)",t).await?;
     delete_batched(db, "DELETE FROM cimd_documents WHERE url IN (SELECT url FROM cimd_documents WHERE adopted_by IS NULL AND fetched_at<=$1 LIMIT $2)",t-rchat_identity::cimd::CACHE_SECS).await?;
     let cutoff = t - 90 * 86400;

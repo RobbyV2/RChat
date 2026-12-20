@@ -405,6 +405,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         ));
     }
     crate::api::webhooks::configure(config.outbound()?);
+    crate::api::oauth::backchannel::configure(config.allow_loopback_logout);
     crate::api::media::configure(config.upload_limits());
     crate::api::auth::configure(&config.limits);
     crate::api::embeds::configure(&config.limits);

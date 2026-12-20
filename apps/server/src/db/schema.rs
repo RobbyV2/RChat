@@ -69,6 +69,16 @@ CREATE TABLE IF NOT EXISTS grant_sessions(sid TEXT PRIMARY KEY, grant_id {INT} N
 CREATE INDEX IF NOT EXISTS idx_grant_sessions_token ON grant_sessions(token_id) WHERE token_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_grant_sessions_grant ON grant_sessions(grant_id);
 CREATE INDEX IF NOT EXISTS idx_grant_sessions_avatar ON grant_sessions(avatar_key) WHERE avatar_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS logout_destinations(id {ID}, app_id TEXT UNIQUE NOT NULL REFERENCES applications(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS logout_grants(grant_id {INT} PRIMARY KEY REFERENCES grants(id) ON DELETE CASCADE, hook_id {INT} NOT NULL REFERENCES logout_destinations(id) ON DELETE CASCADE, subject TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_logout_grants_hook ON logout_grants(hook_id);
+CREATE TABLE IF NOT EXISTS logout_watches(sid TEXT PRIMARY KEY REFERENCES grant_sessions(sid) ON DELETE CASCADE, grant_id {INT} NOT NULL REFERENCES logout_grants(grant_id) ON DELETE CASCADE, provider TEXT REFERENCES tokens(token) ON DELETE SET NULL ON UPDATE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_logout_watches_provider ON logout_watches(provider);
+CREATE INDEX IF NOT EXISTS idx_logout_watches_grant ON logout_watches(grant_id);
+CREATE TABLE IF NOT EXISTS logout_deliveries(id {ID}, hook_id {INT} NOT NULL REFERENCES logout_destinations(id) ON DELETE CASCADE, target TEXT, subject TEXT, sid TEXT, status TEXT NOT NULL DEFAULT 'pending', attempts {INT} NOT NULL DEFAULT 0, next_at {INT} NOT NULL, claimed_at {INT} NOT NULL DEFAULT 0, last_code {INT}, last_error TEXT, created_at {INT} NOT NULL, finished_at {INT});
+CREATE INDEX IF NOT EXISTS idx_logout_deliveries_due ON logout_deliveries(next_at,hook_id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_logout_deliveries_history ON logout_deliveries(hook_id,id);
+CREATE INDEX IF NOT EXISTS idx_logout_deliveries_finished ON logout_deliveries(finished_at) WHERE finished_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS grant_tokens(key TEXT PRIMARY KEY, grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, kind TEXT NOT NULL, family TEXT, sid TEXT, scopes TEXT NOT NULL, offline {INT} NOT NULL DEFAULT 0, auth_time {INT}, amr TEXT, successor TEXT, family_started_at {INT}, created_at {INT} NOT NULL, expires_at {INT}, used_at {INT}, revoked_at {INT});
 CREATE INDEX IF NOT EXISTS idx_grant_tokens_grant ON grant_tokens(grant_id, kind);
 CREATE INDEX IF NOT EXISTS idx_grant_tokens_family ON grant_tokens(family) WHERE family IS NOT NULL;

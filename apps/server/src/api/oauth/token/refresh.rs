@@ -189,7 +189,7 @@ pub(super) async fn rotate(
             nonce: None,
         },
     };
-    let (tokens, _) = family.issue(&mut tx, &keys, client, now).await?;
+    let (tokens, _, _) = family.issue(&mut tx, &keys, client, now).await?;
     let raw = Zeroizing::new(serde_json::to_string(&tokens).map_err(|_| Problem::server())?);
     let sealed = URL_SAFE_NO_PAD.encode(slot.seal(&sealer, &raw).map_err(|_| Problem::server())?);
     let spent=sqlx::query("UPDATE grant_tokens SET used_at=$1,successor=$2 WHERE key=$3 AND used_at IS NULL AND revoked_at IS NULL")

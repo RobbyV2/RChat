@@ -33,6 +33,16 @@ pub(crate) static PEER_OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
     )
 });
 
+pub(crate) static LOGOUT: LazyLock<Queue> = LazyLock::new(|| {
+    Queue::new(
+        "application sign-out",
+        "logout_deliveries",
+        "logout_destinations",
+        "app_id",
+        true,
+    )
+});
+
 pub(crate) static FOLLOW: LazyLock<Queue> =
     LazyLock::new(|| Queue::new("channel follow", "follow_jobs", "webhooks", "server", false));
 

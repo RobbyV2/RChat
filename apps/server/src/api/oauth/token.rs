@@ -92,7 +92,7 @@ impl Family<'_> {
         keys: &Snapshot,
         client: &Client,
         now: i64,
-    ) -> Result<(TokenResponse, String), Problem> {
+    ) -> Result<(TokenResponse, String, String), Problem> {
         let access_token = codes::new_secret(SecretKind::Access);
         let refresh_token = client
             .grants("refresh_token")
@@ -117,7 +117,7 @@ impl Family<'_> {
             id_token,
             webhook: None,
         };
-        Ok((response, avatar))
+        Ok((response, avatar, claims.sub))
     }
 
     async fn save(

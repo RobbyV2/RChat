@@ -223,6 +223,10 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&OAUTH_SIGNING_KEYS.setting, ""),
         n(
+            "# Allow HTTP sign-out callbacks to loopback test clients listed in WEBHOOK_ALLOWED_HOSTS.",
+        ),
+        shown(&APP_ALLOW_LOOPBACK_LOGOUT.setting, "false"),
+        n(
             "# Keep these versions to preserve pairwise account identifiers. Use server keys show-pairwise to export the site's 32-byte base64url keys.",
         ),
         shown(&PAIRWISE_KEY.setting, "1:"),

@@ -1095,6 +1095,10 @@ export interface ConfigShare {
   id: string
 }
 
+export type ConfirmLogout = {
+  also_site: boolean
+}
+
 export type ConfirmSecret = {
   reauth: ReAuthBody
 }
@@ -2333,6 +2337,16 @@ export interface LoginReq {
   words?: string[] | null
 }
 
+export interface LogoutDelivery {
+  attempts: number
+  created_at: number
+  finished_at: number | null
+  id: number
+  last_code: number | null
+  last_error: string | null
+  status: string
+}
+
 export interface LogoutForm {
   logout_token: string
 }
@@ -2340,6 +2354,16 @@ export interface LogoutForm {
 export interface LogoutResp {
   end_session_url: string | null
   ok: boolean
+}
+
+export interface LogoutResult {
+  redirect_to: string | null
+}
+
+export interface LogoutReview {
+  hinted: boolean
+  matches: boolean
+  name: string
 }
 
 export interface Me {
@@ -6157,6 +6181,7 @@ export interface Decoded {
   ConfigControl: ConfigControl
   ConfigLimit: ConfigLimit
   ConfigShare: ConfigShare
+  ConfirmLogout: ConfirmLogout
   ConfirmSecret: ConfirmSecret
   Confirmation: Confirmation
   ConnectedApplication: ConnectedApplication
@@ -6350,8 +6375,11 @@ export interface Decoded {
   LocatedServer: LocatedServer
   LocationResult: LocationResult
   LoginReq: LoginReq
+  LogoutDelivery: LogoutDelivery
   LogoutForm: LogoutForm
   LogoutResp: LogoutResp
+  LogoutResult: LogoutResult
+  LogoutReview: LogoutReview
   Me: Me
   MePatch: MePatch
   MeUpdated: MeUpdated
@@ -6926,6 +6954,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ConfigControl: ref((): Schema<ConfigControl> => obj({ config: orNull(str()), env: str(), key: str(), pinned: bool, same: bool, value: str() }) as Schema<ConfigControl>),
   ConfigLimit: ref((): Schema<ConfigLimit> => obj({ default: orNull(int()), env: str(), range: str(), value: orNull(int()) }) as Schema<ConfigLimit>),
   ConfigShare: ref((): Schema<ConfigShare> => obj({ created_at: int(), expires_at: int(), id: str() }) as Schema<ConfigShare>),
+  ConfirmLogout: ref((): Schema<ConfirmLogout> => obj({ also_site: bool }) as Schema<ConfirmLogout>),
   ConfirmSecret: ref((): Schema<ConfirmSecret> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<ConfirmSecret>),
   Confirmation: ref((): Schema<Confirmation> => obj({ code: str(), expires_at: int(), provider: str() }) as Schema<Confirmation>),
   ConnectedApplication: ref((): Schema<ConnectedApplication> => obj({ application: ref(() => decode.ApplicationCard), devices: int(), granted_at: int(), id: int(), joins: arr(str()), last_used_at: orNull(int()), scopes: arr(str()), servers: arr(str()) }) as Schema<ConnectedApplication>),
@@ -7119,8 +7148,11 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LocatedServer: ref((): Schema<LocatedServer> => obj({ display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<LocatedServer>),
   LocationResult: ref((): Schema<LocationResult> => union(ref(() => decode.MessagePlace), ref(() => decode.MessageLocation)) as Schema<LocationResult>),
   LoginReq: ref((): Schema<LoginReq> => obj({ code: opt(nullable(str())), device: opt(nullable(str())), password: opt(nullable(str())), remember: opt(nullable(bool)), username: str(), words: opt(nullable(arr(str()))) }) as Schema<LoginReq>),
+  LogoutDelivery: ref((): Schema<LogoutDelivery> => obj({ attempts: int(), created_at: int(), finished_at: orNull(int()), id: int(), last_code: orNull(int()), last_error: orNull(str()), status: str() }) as Schema<LogoutDelivery>),
   LogoutForm: ref((): Schema<LogoutForm> => obj({ logout_token: str() }) as Schema<LogoutForm>),
   LogoutResp: ref((): Schema<LogoutResp> => obj({ end_session_url: orNull(str()), ok: bool }) as Schema<LogoutResp>),
+  LogoutResult: ref((): Schema<LogoutResult> => obj({ redirect_to: orNull(str()) }) as Schema<LogoutResult>),
+  LogoutReview: ref((): Schema<LogoutReview> => obj({ hinted: bool, matches: bool, name: str() }) as Schema<LogoutReview>),
   Me: ref((): Schema<Me> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), can_create_servers: bool, delete_at: orNull(int()), display_name: str(), dms: arr(ref(() => decode.DmSummary)), dms_cursor: orNull(str()), dms_more: bool, has_password: bool, is_site_admin: bool, password_kind: choice('text', 'words'), password_temporary: orNull(ref(() => decode.TempView)), protections: opt(ref(() => decode.ProtectionSummary)), reply_preference: opt(ref(() => decode.ReplyPreference)), servers: arr(ref(() => decode.ServerSummary)), servers_cursor: orNull(str()), servers_more: bool, two_factor: opt(bool), username: str() }) as Schema<Me>),
   MePatch: ref((): Schema<MePatch> => obj({ appear_offline: opt(nullable(bool)), avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), display_name: opt(nullable(str())), reply_preference: opt(nullable(ref(() => decode.ReplyPreference))) }) as Schema<MePatch>),
   MeUpdated: ref((): Schema<MeUpdated> => merged(ref(() => decode.UserRef), obj({ appear_offline: bool, banner_color: orNull(str()), bio: orNull(str()) })) as Schema<MeUpdated>),
@@ -7781,6 +7813,7 @@ export const ops = {
   close_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/close', ok: ref(() => decode.Poll), paged: false }),
   close_ticket: op<{ id: number }, never, CloseTicketReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/close', ok: ref(() => decode.OkResp), paged: false }),
   complete_todo: op<{ name: string; id: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/todos/{id}', ok: ref(() => decode.MyOnboarding), paged: false }),
+  confirm_logout: op<{ handle: string }, never, ConfirmLogout, LogoutResult, false>({ method: 'POST', path: '/oauth/logout/{handle}/decision', ok: ref(() => decode.LogoutResult), paged: false }),
   confirm_role_order: op<{ name: string }, never, RoleOrderConfirmReq, RoleOrderConfirmed, false>({ method: 'POST', path: '/servers/{name}/roles/order/confirm', ok: ref(() => decode.RoleOrderConfirmed), paged: false }),
   connected_applications: op<never, never, never, ConnectedApplication[], false>({ method: 'GET', path: '/me/grants', ok: arr(ref(() => decode.ConnectedApplication)), paged: false }),
   create_automation: op<{ name: string }, never, NewAutomation, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations', ok: ref(() => decode.ServerAutomation), paged: false }),
@@ -7988,6 +8021,7 @@ export const ops = {
   locations: op<{ id: string }, never, LocateBatchReq, MessageLocation[], false>({ method: 'POST', path: '/widgets/{id}/locations', ok: arr(ref(() => decode.MessageLocation)), paged: false }),
   login: op<never, never, LoginReq, AuthResp, false>({ method: 'POST', path: '/auth/login', ok: ref(() => decode.AuthResp), paged: false }),
   logout: op<never, never, never, LogoutResp, false>({ method: 'POST', path: '/auth/logout', ok: ref(() => decode.LogoutResp), paged: false }),
+  logout_deliveries: op<{ id: string }, never, never, LogoutDelivery[], false>({ method: 'GET', path: '/applications/{id}/deliveries', ok: arr(ref(() => decode.LogoutDelivery)), paged: false }),
   make_standing_invite: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'POST', path: '/servers/{name}/invite', ok: ref(() => decode.InviteLinkInfo), paged: false }),
   mark_notices_seen: op<never, never, NoticesSeenReq, OkResp, false>({ method: 'POST', path: '/me/notices/seen', ok: ref(() => decode.OkResp), paged: false }),
   mark_read: op<never, never, ReadReq, ReadState, false>({ method: 'POST', path: '/read', ok: ref(() => decode.ReadState), paged: false }),
@@ -8091,6 +8125,7 @@ export const ops = {
   resume_invites: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invites/pause', ok: ref(() => decode.OkResp), paged: false }),
   retract_vote: op<{ id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
   review_device: op<never, never, DeviceCode, DeviceReview, false>({ method: 'POST', path: '/oauth/device', ok: ref(() => decode.DeviceReview), paged: false }),
+  review_logout: op<{ handle: string }, never, never, LogoutReview, false>({ method: 'GET', path: '/oauth/logout/{handle}', ok: ref(() => decode.LogoutReview), paged: false }),
   revoke_admin: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/admins/{username}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_application_secret: op<{ id: string; key: string }, never, ConfirmSecret, OkResp, false>({ method: 'DELETE', path: '/applications/{id}/secrets/{key}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_links_of: op<{ name: string }, never, RevokeLinks, RevokedLinks, false>({ method: 'POST', path: '/servers/{name}/passwords/revoke', ok: ref(() => decode.RevokedLinks), paged: false }),

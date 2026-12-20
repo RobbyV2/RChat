@@ -7,6 +7,7 @@ import {
   automaticDecision,
   checkedReturn,
   joinPicks,
+  logoutHandle,
 } from '../identity/authorization'
 import { deepLinkTarget } from '../deep_links'
 
@@ -119,4 +120,13 @@ describe('application authorization', () => {
     ])
       expect(() => checkedReturn(address, 'app.example')).toThrow()
   })
+})
+
+test('application sign-out only opens on its own one-use handle', () => {
+  const handle = 'rcs_' + 'a'.repeat(43)
+  const page = '/logout/' + handle
+  expect(logoutHandle(page)).toBe(handle)
+  expect(logoutHandle(page + '/')).toBe(handle)
+  for (const path of ['/authorize/' + handle, '/logout/', page + '?approve=1', page + '/decision'])
+    expect(logoutHandle(path)).toBeNull()
 })

@@ -1314,6 +1314,70 @@
         }
       }
     },
+    "/api/v1/applications/{id}/deliveries": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "List recent application sign-out notices",
+        "description": "Owners and developers can review up to 100 notices from the last seven days.\nNo sign-in details, account identities or address values are disclosed.",
+        "operationId": "logout_deliveries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Application identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sign-out attempts, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LogoutDelivery"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/applications/{id}/endorsement": {
       "post": {
         "tags": [
@@ -28675,6 +28739,178 @@
         }
       }
     },
+    "/api/v1/oauth/logout/{handle}": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Review a sign-out request",
+        "description": "A bearer token checks only the current browser session. No account\nidentifiers, session identifiers or return parameters are disclosed.",
+        "operationId": "review_logout",
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "description": "One-use sign-out request handle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sign-out confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request expired or changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sign-in is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/oauth/logout/{handle}/decision": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Confirm sign-out from an application",
+        "description": "Ends the selected sign-in and its token families. With also_site, the\nbrowser's current session ends as well. Other accounts stay signed in.",
+        "operationId": "confirm_logout",
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "description": "One-use sign-out request handle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmLogout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sign-out complete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expired request or another session; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A sign-in is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sign-in is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/oauth/requests/{handle}": {
       "get": {
         "tags": [
@@ -55215,6 +55451,132 @@
         }
       }
     },
+    "/oauth/logout": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Request sign-out from an application",
+        "description": "A signed ID token hint or client_id names the application. A supplied\npost_logout_redirect_uri has to match a registered address exactly.\nThe person confirms the request on this site before any session ends.",
+        "operationId": "request_logout",
+        "parameters": [
+          {
+            "name": "id_token_hint",
+            "in": "query",
+            "description": "ID token issued by this site",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Client identifier when no ID token was provided",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "post_logout_redirect_uri",
+            "in": "query",
+            "description": "Registered return address",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Opaque value for the return address",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Continue to sign-out confirmation"
+          },
+          "400": {
+            "description": "The sign-out request is invalid"
+          },
+          "404": {
+            "description": "Sign-in is unavailable"
+          },
+          "429": {
+            "description": "Too many requests"
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Request sign-out with a form",
+        "description": "The same client, ID token hint, return address and state as the query version.",
+        "operationId": "request_logout_form",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "Continue to sign-out confirmation"
+          },
+          "400": {
+            "description": "The sign-out request is invalid"
+          },
+          "404": {
+            "description": "Sign-in is unavailable"
+          },
+          "429": {
+            "description": "Too many requests"
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/oauth/par": {
       "post": {
         "tags": [
@@ -60693,6 +61055,20 @@
             "description": "Link id, 12 random base62 characters; the link is `/config/{id}/`."
           }
         }
+      },
+      "ConfirmLogout": {
+        "type": "object",
+        "description": "Confirmation of how much to sign out.",
+        "required": [
+          "also_site"
+        ],
+        "properties": {
+          "also_site": {
+            "type": "boolean",
+            "description": "Also end this account's current session on this site."
+          }
+        },
+        "additionalProperties": false
       },
       "ConfirmSecret": {
         "type": "object",
@@ -66383,6 +66759,60 @@
           }
         }
       },
+      "LogoutDelivery": {
+        "type": "object",
+        "description": "One sign-out notice, excluding the account, endpoint, session and signed token.",
+        "required": [
+          "id",
+          "status",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of attempts made."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when the sign-out was queued."
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when delivery succeeded or retries ended."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique delivery number."
+          },
+          "last_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "HTTP status of the most recent response, if any."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public reason for a delivery failure without any response body."
+          },
+          "status": {
+            "type": "string",
+            "description": "Pending, delivered or failed."
+          }
+        }
+      },
       "LogoutForm": {
         "type": "object",
         "description": "Signed notification from the configured identity provider.",
@@ -66413,6 +66843,42 @@
           "ok": {
             "type": "boolean",
             "description": "The local sign-out completed."
+          }
+        }
+      },
+      "LogoutResult": {
+        "type": "object",
+        "description": "Where to finish a confirmed sign-out.",
+        "properties": {
+          "redirect_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Registered return address including the original state, if requested."
+          }
+        }
+      },
+      "LogoutReview": {
+        "type": "object",
+        "description": "Application and account match for sign-out confirmation.",
+        "required": [
+          "name",
+          "hinted",
+          "matches"
+        ],
+        "properties": {
+          "hinted": {
+            "type": "boolean",
+            "description": "Whether the request refers to a specific sign-in."
+          },
+          "matches": {
+            "type": "boolean",
+            "description": "Whether this browser session owns the requested sign-in."
+          },
+          "name": {
+            "type": "string",
+            "description": "Registered name of the requesting application."
           }
         }
       },

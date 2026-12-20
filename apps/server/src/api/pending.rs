@@ -21,6 +21,8 @@ pub(crate) enum Kind {
     TotpEnrol,
     /// A checked browser sign-in request waiting for consent.
     Authorize,
+    /// A relying party sign-out waiting for browser confirmation.
+    Logout,
     /// A request pushed directly by an application.
     Par,
     /// A one-use authorization code, bound to the account and client.
@@ -33,6 +35,7 @@ impl Kind {
             Kind::SecondFactor => "second_factor",
             Kind::TotpEnrol => "totp_enrol",
             Kind::Authorize => "authorize",
+            Kind::Logout => "logout",
             Kind::Par => "par",
             Kind::Code => "code",
         }
@@ -42,7 +45,7 @@ impl Kind {
     pub(crate) fn life(self) -> i64 {
         match self {
             Kind::SecondFactor => rchat_identity::signin::PENDING_SECS,
-            Kind::TotpEnrol | Kind::Authorize => 600,
+            Kind::TotpEnrol | Kind::Authorize | Kind::Logout => 600,
             Kind::Par | Kind::Code => 60,
         }
     }
@@ -161,13 +164,30 @@ pub(crate) async fn inspect_authorization(
     handle: &str,
     now: i64,
 ) -> Result<Zeroizing<String>, ApiError> {
+    inspect_request(conn, ring, handle, Kind::Authorize, now).await
+}
+
+pub(crate) async fn inspect_request(
+    conn: &mut AnyConnection,
+    ring: &Ring,
+    handle: &str,
+    kind: Kind,
+    now: i64,
+) -> Result<Zeroizing<String>, ApiError> {
     let id = stored_id(handle)?;
-    let record:Vec<u8>=sqlx::query_scalar("SELECT data_sealed FROM auth_pending WHERE id=$1 AND uid=0 AND kind='authorize' AND expires_at>$2")
-        .bind(&id).bind(now).fetch_optional(&mut *conn).await?.ok_or_else(expired)?;
+    let record: Vec<u8> = sqlx::query_scalar(
+        "SELECT data_sealed FROM auth_pending WHERE id=$1 AND uid=0 AND kind=$3 AND expires_at>$2",
+    )
+    .bind(&id)
+    .bind(now)
+    .bind(kind.name())
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(expired)?;
     Slot::Pending {
         uid: 0,
         id: &id,
-        kind: Kind::Authorize.name(),
+        kind: kind.name(),
     }
     .open(ring, conn, record)
     .await

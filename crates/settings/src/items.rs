@@ -62,6 +62,7 @@ settings! {
     ENCRYPTION_KMS_TOKEN_FILE: Value = value();
     ACCOUNT_SECRETS_KEY: Secret = secret();
     OAUTH_SIGNING_KEYS: Secret = secret();
+    APP_ALLOW_LOOPBACK_LOGOUT: Switch = switch(false);
     PAIRWISE_KEY: Secret = secret();
     ENCRYPTION_ALLOW_LOST: Choice = choice(&["off", "on"], "off");
     ENCRYPTION_REQUIRED: Choice = choice(&["off", "on"], "off");

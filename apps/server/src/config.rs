@@ -195,6 +195,7 @@ pub struct AppConfig {
     pub ice_servers: Option<String>,
     pub webhook_allowed_hosts: Option<String>,
     pub webhook_allow_http: bool,
+    pub allow_loopback_logout: bool,
     pub roles: Roles,
     pub proxy_trust: ProxyTrust,
     pub(crate) proxy_protocol: crate::server::proxy_protocol::Config,
@@ -392,6 +393,7 @@ impl AppConfig {
             ice_servers: e.required_secret(&st::ICE_SERVERS)?,
             webhook_allowed_hosts: e.value(&st::WEBHOOK_ALLOWED_HOSTS),
             webhook_allow_http: e.switch(&st::WEBHOOK_ALLOW_HTTP)?,
+            allow_loopback_logout: e.switch(&st::APP_ALLOW_LOOPBACK_LOGOUT)?,
             roles: Roles::default(),
             proxy_trust: ProxyTrust::default(),
             proxy_protocol: crate::server::proxy_protocol::Config::new(

@@ -49,7 +49,7 @@ pub(super) async fn put<T: Serialize>(
     Ok(made.handle)
 }
 
-fn local_error(message: &'static str) -> Response {
+pub(super) fn local_error(message: &'static str) -> Response {
     let page = Html(format!(
         "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Sign-in unavailable</title><main><h1>Sign-in unavailable</h1><p>{message}.</p><p>Return to the application and try again.</p></main>"
     ));
@@ -66,7 +66,7 @@ fn local_error(message: &'static str) -> Response {
     )
 }
 
-fn see_other(location: String) -> Response {
+pub(super) fn see_other(location: String) -> Response {
     let Ok(value) = header::HeaderValue::from_str(&location) else {
         return local_error("This application sent an invalid return address");
     };

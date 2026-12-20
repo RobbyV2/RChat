@@ -190,7 +190,7 @@ pub(in crate::api::oauth) async fn issue(
             nonce: code.nonce.as_deref(),
         },
     };
-    let (mut tokens, avatar) = family.issue(&mut tx, keys, client, now).await?;
+    let (mut tokens, avatar, subject) = family.issue(&mut tx, keys, client, now).await?;
     if let Some((hook, pick)) = prepared {
         let (id, secret) = hook
             .issue(state, &mut tx, &client.id, code.grant_id)
@@ -205,6 +205,17 @@ pub(in crate::api::oauth) async fn issue(
     }
     sqlx::query("INSERT INTO grant_sessions(sid,grant_id,token_id,code_key,avatar_key,provider_mfa,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)")
         .bind(&code.sid).bind(code.grant_id).bind(&code.session_id).bind(key).bind(avatar).bind(i64::from(provider_mfa)).bind(now).execute(&mut *tx).await?;
+    if client.settings.backchannel_uri.is_some() {
+        crate::api::oauth::backchannel::watch(
+            &mut tx,
+            &client.id,
+            code.grant_id,
+            &subject,
+            &code.sid,
+            &code.session_id,
+        )
+        .await?;
+    }
     family.save(&mut tx, &tokens, now).await?;
     tx.commit().await?;
     Ok(tokens)

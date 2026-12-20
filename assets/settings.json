@@ -1948,6 +1948,15 @@
         "value": ""
       },
       {
+        "note": "# Allow HTTP sign-out callbacks to loopback test clients listed in WEBHOOK_ALLOWED_HOSTS."
+      },
+      {
+        "env": "APP_ALLOW_LOOPBACK_LOGOUT",
+        "name": "APP_ALLOW_LOOPBACK_LOGOUT",
+        "set": false,
+        "value": "false"
+      },
+      {
         "note": "# Keep these versions to preserve pairwise account identifiers. Use server keys show-pairwise to export the site's 32-byte base64url keys."
       },
       {

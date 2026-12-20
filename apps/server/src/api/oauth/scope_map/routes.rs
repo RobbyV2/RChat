@@ -220,6 +220,7 @@ operations! {
     NEVER => [
         jwks, well_known, oauth_jwks, openid_configuration, authorization_server,
         user_info, user_info_form, provider_avatar,
+        request_logout, request_logout_form, review_logout, confirm_logout, logout_deliveries,
         device_authorization, review_device, decide_device,
         authorize, authorize_form, push_authorization, oauth_token, register_oauth_client, introspect_token, revoke_application_token, authorization_request, decide_authorization, scrape, get_brand, get_asset, bridge_card, bridge_join,
         bridge_publication, health, ready, instance, network_self, get_settings, about, socket, peerjs_challenge,

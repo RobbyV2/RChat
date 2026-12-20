@@ -50,7 +50,7 @@ use crate::api::{
 use crate::crypt::body::{Opened, Parts};
 use crate::crypt::copies::{self, DELIVERIES};
 use crate::crypt::secrets::{HOOK_COLUMN, HOOK_TABLE, Sealer, open_or};
-use crate::db::job_queue::{OUTGOING, PEER_OUTGOING, Pool};
+use crate::db::job_queue::{LOGOUT, OUTGOING, PEER_OUTGOING, Pool};
 use crate::db::webhooks as stored;
 use crate::db::{AvatarKind, ChannelKind, Db, User, get_user, live_users, lock_server, pepper};
 use crate::limits::bucket::{self, Keyed};
@@ -2657,7 +2657,15 @@ pub fn spawn(state: &AppState, deliver: bool) -> Vec<tokio::task::JoinHandle<()>
         let pool = Pool::new(state.limits.webhook_workers);
         tasks.push(tokio::spawn(async move {
             loop {
-                OUTGOING.wait_with(&PEER_OUTGOING).await;
+                tokio::select! {
+                    () = OUTGOING.wait_with(&PEER_OUTGOING) => {}
+                    () = LOGOUT.wait() => {}
+                }
+                if let Err(e) =
+                    super::oauth::backchannel::collect(&worker, worker.clock.unix()).await
+                {
+                    tracing::warn!("application sign-out queue failed: {e}");
+                }
                 let policy = outbound_policy();
                 if let Err(e) = dispatch(&worker, &policy, worker.clock.unix(), &pool).await {
                     tracing::warn!("outgoing webhook deliveries failed: {e}");
@@ -3381,6 +3389,14 @@ async fn dispatch(
             .dispatch(&state.db, at, pool, |id| {
                 let (state, policy) = (state.clone(), policy.clone());
                 async move { p2p_out::deliver(&state, &policy, id, at).await }
+            })
+            .await?,
+    );
+    started.extend(
+        LOGOUT
+            .dispatch(&state.db, at, pool, |id| {
+                let (state, policy) = (state.clone(), policy.clone());
+                async move { super::oauth::backchannel::deliver(&state, &policy, id, at).await }
             })
             .await?,
     );
