@@ -407,6 +407,7 @@ export interface P2pModule {
   ServerRoleWrite: new (request: string, facts: string) => ServerRoleWrite
   serverSupportsTimeout(version?: number): boolean
   serverSupportsAdmin(version?: number): boolean
+  serverLayout(request: string, state: string): string
   serverRolePosition(positions: string, cap: number, step: number): number | undefined
   ServerLinks: new (snapshot: string) => ServerLinks
   ServerRoster: new () => ServerRoster

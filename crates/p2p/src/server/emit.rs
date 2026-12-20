@@ -99,7 +99,7 @@ pub fn store(mut current: Value, on: bool, earlier: bool) -> Value {
     }
     current
 }
-fn extra(value: &Value) -> Value {
+pub(super) fn extra(value: &Value) -> Value {
     value
         .get("extra")
         .filter(|v| v.is_object())

@@ -3,6 +3,7 @@
 pub mod checkpoints;
 pub mod command;
 pub mod emit;
+pub mod layout;
 pub mod links;
 pub mod load;
 pub mod receive;

@@ -454,3 +454,9 @@ pub fn supports_timeout(version: Option<f64>) -> bool {
 pub fn supports_admin(version: Option<f64>) -> bool {
     rchat_p2p::acl::rules::admin_rules(version.map(|v| v as i64))
 }
+
+#[wasm_bindgen(js_name=serverLayout)]
+pub fn layout(request: &str, state: &str) -> Result<String, JsError> {
+    let state: rchat_p2p::server::layout::Layout = from_str(state)?;
+    Ok(to_string(&state.resolve(from_str(request)?))?)
+}
