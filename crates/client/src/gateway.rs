@@ -1,5 +1,9 @@
 //! The instance's realtime connection, including subscription replay and gap recovery.
+#[cfg(feature = "p2p")]
+mod files;
 mod socket;
+#[cfg(feature = "p2p")]
+pub use files::{PeerFiles, Receipt};
 #[cfg(test)]
 mod tests;
 
@@ -72,6 +76,8 @@ pub enum GatewayEvent {
 pub struct Gateway {
     rx: mpsc::Receiver<Result<GatewayEvent>>,
     desired: watch::Sender<Subscriptions>,
+    #[cfg(feature = "p2p")]
+    files: PeerFiles,
 }
 
 impl Stream for Gateway {
@@ -82,6 +88,11 @@ impl Stream for Gateway {
 }
 
 impl Gateway {
+    #[cfg(feature = "p2p")]
+    pub fn peer_files(&self) -> PeerFiles {
+        self.files.clone()
+    }
+
     /// Replace the servers and channels in use, retaining progress on watched channels.
     /// After a connection limit (4008), this explicitly requests the connection again.
     pub fn update(&self, subscriptions: Subscriptions) -> Result<()> {
@@ -111,7 +122,11 @@ impl Client {
     ) -> Gateway {
         let (tx, rx) = mpsc::channel(64);
         let (desired, changes) = watch::channel(subscriptions);
+        #[cfg(feature = "p2p")]
+        let (files, queue) = files::channel(self.clone());
         let mut worker = Worker {
+            #[cfg(feature = "p2p")]
+            queue,
             client: self.clone(),
             tx: tx.clone(),
             changes,
@@ -131,11 +146,18 @@ impl Client {
                 _ = worker.run() => {}
             }
         });
-        Gateway { rx, desired }
+        Gateway {
+            rx,
+            desired,
+            #[cfg(feature = "p2p")]
+            files,
+        }
     }
 }
 
 struct Worker {
+    #[cfg(feature = "p2p")]
+    queue: files::Queue,
     client: Client,
     tx: mpsc::Sender<Result<GatewayEvent>>,
     changes: watch::Receiver<Subscriptions>,
@@ -170,6 +192,8 @@ impl Worker {
                     1006
                 }
             };
+            #[cfg(feature = "p2p")]
+            self.queue.disconnected();
             if self.connected {
                 self.gap.get_or_insert_with(Instant::now);
             }
@@ -283,6 +307,12 @@ impl Worker {
                     let _ = socket.close(None).await;
                     return Ok(close::RESTART.0);
                 }
+                Some(frame) = async {
+                    #[cfg(feature="p2p")]
+                    {self.queue.next().await}
+                    #[cfg(not(feature="p2p"))]
+                    {std::future::pending::<Option<ClientMsg>>().await}
+                } => socket::send(&mut socket,frame).await?,
                 changed = self.changes.changed() => {
                     changed.map_err(|_| Error::Transport)?;
                     self.refresh();
@@ -411,6 +441,10 @@ impl Worker {
                 return Ok(());
             }
             *last = (*last).max(message.id);
+        }
+        #[cfg(feature = "p2p")]
+        if self.queue.deliver(&event) {
+            return Ok(());
         }
         let resync = matches!(event, WsEvent::Resync);
         self.emit(GatewayEvent::Event {

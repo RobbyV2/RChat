@@ -7,6 +7,8 @@
 
 mod call;
 mod gateway;
+#[cfg(feature = "p2p")]
+pub use gateway::{PeerFiles, Receipt};
 mod http;
 mod pace;
 mod session;
@@ -64,6 +66,7 @@ pub enum Error {
     Proxy,
     Transport,
     TooLarge,
+    Attachment,
     Storage,
     Trust,
     Encode,
@@ -81,6 +84,7 @@ impl fmt::Display for Error {
             Self::Transport => "could not reach the instance",
             Self::Storage => "could not open private client storage",
             Self::Trust => "the instance trust check could not be completed",
+            Self::Attachment => "peer attachment unavailable",
             Self::TooLarge => "response exceeded the size limit",
             Self::Encode => "could not encode the request",
             Self::Decode => "invalid response from the instance",

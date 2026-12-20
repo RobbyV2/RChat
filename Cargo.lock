@@ -6713,6 +6713,7 @@ dependencies = [
  "rand 0.10.3",
  "rchat-crypto",
  "rchat-netguard",
+ "rchat-p2p-native",
  "rchat-pow",
  "rchat-wire",
  "reqwest 0.13.5",

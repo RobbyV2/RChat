@@ -94,13 +94,14 @@ impl ClientBuilder {
         let id = storage::client_id(storage.as_ref()).map_err(|_| Error::Storage)?;
         Ok(Client(Arc::new(Instance {
             trust: Trust::new(id),
-            origin,
             http,
             gateway,
             authorization: RwLock::new(authorization),
             ended: tokio::sync::watch::Sender::new(false),
             pace: Default::default(),
             managed: false,
+            via_proxy: self.proxy.is_some(),
+            origin,
             data: self.data,
             clock: self.clock,
             offsets: Mutex::default(),
@@ -126,6 +127,7 @@ struct Instance {
     authorization: RwLock<Option<HeaderValue>>,
     ended: tokio::sync::watch::Sender<bool>,
     managed: bool,
+    via_proxy: bool,
     pace: crate::pace::Pace,
     data: Option<PathBuf>,
     clock: Clock,
@@ -172,10 +174,19 @@ impl Client {
             ended: tokio::sync::watch::Sender::new(false),
             pace: Default::default(),
             managed: true,
+            via_proxy: self.0.via_proxy,
             clock: self.0.clock.clone(),
             data: self.0.data.clone(),
             offsets: Mutex::new(offsets),
         })))
+    }
+
+    #[cfg(feature = "p2p")]
+    pub(crate) fn peer_origin(&self) -> Result<Url> {
+        if self.0.via_proxy {
+            return Err(Error::Proxy);
+        }
+        Url::parse(self.origin()).map_err(|_| Error::Origin)
     }
 
     pub(crate) fn managed(&self) -> bool {

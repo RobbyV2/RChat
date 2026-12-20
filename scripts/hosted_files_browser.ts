@@ -1,7 +1,8 @@
 // Run against a scratch instance with FEATURE_POW=off. Creates three accounts and shares real
 // hosted DM attachments through the running gateway and PeerJS broker.
 // cargo build -p rchat-p2p-native --example hosted_file
-// bun scripts/hosted_files_browser.ts http://127.0.0.1:3000 [path to hosted_file]
+// cargo build -p rchat-client --features p2p --example peer_file
+// bun scripts/hosted_files_browser.ts http://127.0.0.1:3000 [path to hosted_file] [path to peer_file]
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -17,6 +18,7 @@ declare global {
   }
 }
 const base = new URL(process.argv[2]).origin
+const clientBinary = process.argv[4]
 const binary = process.argv[3] ?? 'target/debug/examples/hosted_file'
 const ip =
   Object.values(networkInterfaces())
@@ -70,7 +72,13 @@ async function open(browser: Browser, user: Awaited<ReturnType<typeof account>>)
 }
 
 type Attachment = Awaited<ReturnType<typeof hosted.post>>
-async function native(page: Page, message: Attachment, dir: string, seed: number) {
+async function native(
+  page: Page,
+  message: Attachment,
+  dir: string,
+  seed: number,
+  recipient: string
+) {
   const path = join(dir, 'result-' + seed)
   const child = spawn(binary, [base, ip, path], {
     stdio: ['pipe', 'pipe', 'inherit'],
@@ -94,6 +102,20 @@ async function native(page: Page, message: Attachment, dir: string, seed: number
       Uint8Array.from({ length: message.media!.size! }, (_, n) => (seed + n * 17) % 251)
     )
     assert.deepEqual(await readFile(path), expected)
+    if (clientBinary) {
+      const output = path + '-client'
+      const client = spawn(clientBinary, [base, ip, output], {
+        stdio: ['pipe', 'ignore', 'inherit'],
+        timeout: 60000,
+      })
+      const ended = new Promise<number | null>((resolve, reject) => {
+        client.on('error', reject)
+        client.on('exit', resolve)
+      })
+      client.stdin.end(JSON.stringify([recipient, dm, message.id]))
+      assert.equal(await ended, 0)
+      assert.deepEqual(await readFile(output), expected)
+    }
   } finally {
     if (child.exitCode === null) child.kill()
     await exited
@@ -129,7 +151,7 @@ try {
       'Verified hosted DM attachment in',
       receiver.context().browser()?.browserType().name()
     )
-    await native(receiver, message, root, seed)
+    await native(receiver, message, root, seed, receiver === alice ? a.token : b.token)
   }
   await transfer(alice, bob, 14)
   await transfer(bob, alice, 25)
