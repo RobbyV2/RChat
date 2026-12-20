@@ -96,11 +96,19 @@ Back up SQLite with `server db backup <path> --recipient age1...` (restored with
 
 OIDC sign-in and SCIM provisioning are configured in [.env.local.example](.env.local.example). Create the local site admin with `server user create <name>` first. [deploy/authentik](deploy/authentik/README.md) is a local example.
 
+### Sign in with this instance
+
+Use this instance as an OpenID Connect provider for another service. Set `PUBLIC_URL`, then open **Settings → Developer** to register the service and its callback addresses. People review the requested permissions before signing in. They can end sign-ins or remove access in **Settings → Connected applications**.
+
+For a service behind a reverse proxy, site admins can use **Site administration → Applications → New proxy application**. See [sign-in and access rules](docs/src/content/docs/run/applications.md) and [nginx, Caddy and Traefik examples](deploy/forward-auth/README.md).
+
 ### Run only the app
 
 `just src client` builds the web client alone and serves RChat on http://localhost:3000 (`PORT`), where you add instances manually. `just src build-client` outputs the static bundle into `apps/web/out/` for any static host that returns `index.html` for unknown paths.
 
 ## Configuration
+
+Two-factor secrets and sign-in keys use `ACCOUNT_SECRETS_KEY` when set. Without a configured key or key service, the server keeps the encryption key in its database.
 
 Every setting is documented in [.env.local.example](.env.local.example) with defaults and ranges. Copy `.env.local.example` to `.env.local`, or pass the environment variable names directly (`docker run -e NAME=value`). The Compose stack reads `RCHAT_*` variables from `deploy/.env`, and Kubernetes reads `deploy/k8s/config.yaml`.
 
