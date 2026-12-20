@@ -3,10 +3,14 @@
 set -euo pipefail
 # Include the app's client by passing the Linux binary built with
 # cargo build -p rchat-forwarder --example proxy_rig
+# Append --load to exercise each path at 50 Mbit/s in each direction.
 mount=()
 if [[ "$#" -gt 0 ]]; then
   [[ -f "$1" && -x "$1" ]] || { echo "Expected the proxy_rig executable" >&2; exit 1; }
   mount=(-v "$(realpath -- "$1"):/forwarder:ro")
+  if [[ "${2:-}" == --load ]]; then
+    mount+=(-e RCHAT_RIG_LOAD=1)
+  fi
 fi
 cd "$(dirname "$0")"
 version=v1.25.0

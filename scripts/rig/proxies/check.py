@@ -1,7 +1,9 @@
 """Check the fixtures using the platform TLS client and byte-exact handshakes."""
 import asyncio
 import os
+import resource
 import ssl
+import time
 from contextlib import asynccontextmanager
 
 from rig import LOCAL, METHODS, PORTS, Rig, install, shadowsocks
@@ -60,9 +62,13 @@ async def echo(reader, writer):
 
 
 async def forward(path, key):
+    load = os.getenv("RCHAT_RIG_LOAD", "0")
+    begin = resource.getrusage(resource.RUSAGE_CHILDREN)
+    start = time.monotonic()
     child = await asyncio.create_subprocess_exec(
         "/forwarder", *path, stdin=asyncio.subprocess.PIPE,
-        env={"SSL_CERT_FILE": "/work/cert.pem", "SSL_CERT_DIR": "/work/empty"},
+        env={"SSL_CERT_FILE": "/work/cert.pem", "SSL_CERT_DIR": "/work/empty",
+             "RCHAT_RIG_LOAD": load},
     )
     try:
         async with asyncio.timeout(15):
@@ -72,6 +78,10 @@ async def forward(path, key):
         if child.returncode is None:
             child.kill()
             await child.wait()
+    if load == "1":
+        end = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = end.ru_utime + end.ru_stime - begin.ru_utime - begin.ru_stime
+        print(f"forwarder_cpu={100 * cpu / (time.monotonic() - start):.1f}% load={os.getloadavg()}")
     print("Rust forwarder:", " + ".join(path), "passed")
 
 
