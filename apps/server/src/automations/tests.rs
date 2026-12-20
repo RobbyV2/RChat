@@ -993,6 +993,20 @@ async fn deleting_an_account_drops_its_jobs() {
         let id = save(&w, Some("bob"), bouncer("Bouncer")).await;
         fire(&w, &joined("carol")).await;
         fire(&w, &joined("dave")).await;
+        sqlx::query(
+            "INSERT INTO automation_runs(automation_id, at, outcome, detail) VALUES($1, 1, 'skipped', $2)",
+        )
+        .bind(id)
+        .bind(
+            json!({
+                "job": "event",
+                "skipped": [{"aid": "kick", "why": "cant_act", "target": "carol"}]
+            })
+            .to_string(),
+        )
+        .execute(w.db())
+        .await
+        .expect("run history");
         let _ = crate::api::admin::delete_user(
             axum::extract::State(w.state.clone()),
             crate::api::Authed(crate::api::test_util::mem_user("root", true)),
@@ -1010,6 +1024,58 @@ async fn deleting_an_account_drops_its_jobs() {
         );
         assert_eq!(
             int(w.db(), &format!("SELECT COUNT(*) FROM automation_jobs WHERE username = 'dave' AND automation_id = {id}")).await,
+            1
+        );
+        let detail: Value = sqlx::query_scalar::<_, String>(
+            "SELECT detail FROM automation_runs WHERE automation_id = $1 ORDER BY id DESC LIMIT 1",
+        )
+        .bind(id)
+        .fetch_one(w.db())
+        .await
+        .map(|text| serde_json::from_str(&text).expect("run json"))
+        .expect("run history");
+        assert_eq!(detail["skipped"][0]["target"], Value::Null);
+        assert!(detail["skipped"][0].get("target").is_none());
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn server_and_account_rights_changes_queue_owner_checks() {
+    for w in worlds("auto_rights_checks").await {
+        let bob = save(&w, Some("bob"), bouncer("Bob")).await;
+        let carol = save(&w, Some("carol"), bouncer("Carol")).await;
+        let mut tx = w.db().begin().await.expect("tx");
+        assert_eq!(
+            crate::automations::members::rights_of_everyone(&mut tx, "club")
+                .await
+                .expect("everyone checks"),
+            2
+        );
+        assert_eq!(
+            crate::automations::members::rights_of_account(&mut tx, "bob")
+                .await
+                .expect("account checks"),
+            1
+        );
+        tx.commit().await.expect("commit");
+        let jobs: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT automation_id, username FROM automation_jobs WHERE kind = 'owner_check' ORDER BY id",
+        )
+        .fetch_all(w.db())
+        .await
+        .expect("jobs");
+        assert_eq!(jobs.len(), 3);
+        assert_eq!(
+            jobs.iter()
+                .filter(|(id, user)| *id == bob && user == "bob")
+                .count(),
+            2
+        );
+        assert_eq!(
+            jobs.iter()
+                .filter(|(id, user)| *id == carol && user == "carol")
+                .count(),
             1
         );
         w.done().await;

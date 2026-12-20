@@ -118,6 +118,9 @@ pub(crate) async fn clear_at_console(
     let mut tx = db.begin().await?;
     let user = hold(&mut tx, name).await?;
     let change = clear(&mut tx, settings, &user, all, t).await?;
+    if !change.cleared.is_empty() {
+        crate::automations::members::rights_of_account(&mut tx, &user.username).await?;
+    }
     let sessions = if keep_sessions {
         "Existing sessions were kept.".to_string()
     } else {
@@ -232,7 +235,10 @@ pub(crate) async fn reset_two_factor(
     let user = hold(&mut tx, &name).await?;
     check_admin(&mut tx, &session).await?;
     keep_admin(&mut tx, &state.sso.config, &settings, &user).await?;
-    clear(&mut tx, &settings, &user, false, t).await?;
+    let change = clear(&mut tx, &settings, &user, false, t).await?;
+    if !change.cleared.is_empty() {
+        crate::automations::members::rights_of_account(&mut tx, &user.username).await?;
+    }
     auth::end_sessions(&mut tx, &name, None, t).await?;
     let told = notices::write(&mut tx, &name, notices::Security::AdminTwoFactorReset).await?;
     instance_audit::record_in(

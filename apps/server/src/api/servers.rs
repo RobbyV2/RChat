@@ -9237,6 +9237,7 @@ pub(crate) async fn set_everyone_perms(
             ),
         )
         .await?;
+        crate::automations::members::rights_of_everyone(&mut tx, &key).await?;
         tx.commit().await?;
     }
     if after != before {
