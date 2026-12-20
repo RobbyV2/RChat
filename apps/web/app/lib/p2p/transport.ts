@@ -112,10 +112,12 @@ const drainOf = (conn: DataConnection, lowMark: number) => () =>
 export const pipeOf = (conn: DataConnection, lowMark: number): Pipe => {
   const dataFns: ((d: Uint8Array) => void)[] = []
   const closeFns: (() => void)[] = []
+  const channel = channelOf(conn)
   let closed = false
   const shut = () => {
     if (closed) return
     closed = true
+    channel?.removeEventListener('error', close)
     for (const fn of closeFns) fn()
   }
   const close = () => {
@@ -129,6 +131,9 @@ export const pipeOf = (conn: DataConnection, lowMark: number): Pipe => {
     else if (ArrayBuffer.isView(data))
       dataFns.forEach(f => f(new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()))
   })
+  // A raw channel can report a failed send asynchronously, after PeerJS has
+  // returned success. PeerJS forwards close but does not forward that RTC error.
+  channel?.addEventListener('error', close)
   conn.on('close', shut)
   conn.on('error', close)
   return {

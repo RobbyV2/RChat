@@ -215,7 +215,7 @@ describe('a PeerJS pipe during shutdown', () => {
     const conn = {
       peer: 'alice',
       open: true,
-      dataChannel: { readyState: state },
+      dataChannel: Object.assign(new EventTarget(), { readyState: state }),
       on: () => {},
       send,
       close: () => {
@@ -225,7 +225,7 @@ describe('a PeerJS pipe during shutdown', () => {
     const pipe = pipeOf(conn as unknown as DataConnection, 4096)
     let notifications = 0
     pipe.onClose(() => notifications++)
-    return { pipe, counts: () => [closes, notifications] }
+    return { pipe, channel: conn.dataChannel, counts: () => [closes, notifications] }
   }
 
   test('a channel already closing cannot accept another encrypted frame', () => {
@@ -236,6 +236,21 @@ describe('a PeerJS pipe during shutdown', () => {
     expect(() => pipe.send(new Uint8Array(1))).toThrow('closed')
     expect(attempts).toBe(0)
     pipe.close()
+    expect(counts()).toEqual([1, 1])
+  })
+
+  test('an RTC error before the PeerJS close event retires the encrypted stream', () => {
+    let attempts = 0
+    const { pipe, channel, counts } = fixture('open', () => {
+      attempts++
+    })
+    pipe.send(new Uint8Array(1))
+    // A send accepted by the browser can fail later without a rejected promise.
+    channel.dispatchEvent(new Event('error'))
+    expect(counts()).toEqual([1, 1])
+    expect(() => pipe.send(new Uint8Array(1))).toThrow('closed')
+    channel.dispatchEvent(new Event('error'))
+    expect(attempts).toBe(1)
     expect(counts()).toEqual([1, 1])
   })
 
