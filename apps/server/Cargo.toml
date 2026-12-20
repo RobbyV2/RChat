@@ -50,6 +50,7 @@ sqlx = { version = "0.9", features = [
 ] }
 rchat-automation = { path = "../../crates/automation", features = ["schema"] }
 rchat-content = { path = "../../crates/content", features = ["schema"] }
+rchat-netguard = { path = "../../crates/netguard", features = ["resolve"] }
 rchat-notify = { path = "../../crates/notify", features = ["schema"] }
 rchat-perms = { path = "../../crates/perms" }
 rchat-profanity = { path = "../../crates/profanity" }

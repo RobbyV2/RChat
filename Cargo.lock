@@ -7164,6 +7164,7 @@ dependencies = [
  "rchat-e2ee",
  "rchat-identity",
  "rchat-media-strip",
+ "rchat-netguard",
  "rchat-notify",
  "rchat-p2p-proto",
  "rchat-perms",
