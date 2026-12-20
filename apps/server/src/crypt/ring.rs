@@ -585,13 +585,21 @@ impl Ring {
         self.key_file.as_deref()
     }
 
-    /// The ids of the root keys this process holds, for the copy announcement.
+    /// Root keys that can protect content, search and realtime frames.
     pub fn kek_ids(&self) -> Vec<String> {
         self.kms
             .iter()
             .map(|kms| kms.id().to_owned())
             .chain(read(&self.loaded).keks.iter().map(|k| k.id.clone()))
             .collect()
+    }
+
+    /// Keys configured for use across copies. A superseded local key file may disappear as
+    /// soon as its data keys move, so it must not authorize another copy to move keys back.
+    pub(super) fn announced_ids(&self) -> Vec<String> {
+        let mut ids = self.kek_ids();
+        ids.extend(self.alias.iter().map(|key| key.id.clone()));
+        ids
     }
 
     /// The ids of every root key this process holds: the ones it wraps under, the key file's it
@@ -618,6 +626,12 @@ impl Ring {
             Some(kms) => Some(kms.id().to_owned()),
             None => read(&self.loaded).keks.first().map(|k| k.id.clone()),
         }
+    }
+
+    /// Account keys can take over stored secrets, never content or realtime frames.
+    pub(crate) fn rewrap_key(&self) -> Option<String> {
+        self.configured_root(Purpose::Secrets)
+            .map(|key| key.id().to_owned())
     }
 
     /// Whether the key service holds the root key and no key here could be written out.
@@ -779,26 +793,30 @@ impl Ring {
         Ok(Some(Kek::new(DATABASE_KEK, key)))
     }
 
+    fn configured_root(&self, purpose: Purpose) -> Option<Root<'_>> {
+        if let Some(kms) = &self.kms {
+            return Some(Root::Kms(kms));
+        }
+        let loaded = read(&self.loaded);
+        let key = loaded.keks.first().or_else(|| match purpose {
+            Purpose::Secrets => self.alias.first(),
+            Purpose::Content | Purpose::Media | Purpose::Search | Purpose::Bus => None,
+        });
+        key.cloned().map(Root::Local)
+    }
+
     async fn wrapping_key(
         &self,
         conn: &mut AnyConnection,
         purpose: Purpose,
     ) -> anyhow::Result<Option<Root<'_>>> {
-        if let Some(kms) = &self.kms {
-            return Ok(Some(Root::Kms(kms)));
+        match self.configured_root(purpose) {
+            Some(key) => Ok(Some(key)),
+            None if purpose == Purpose::Secrets => {
+                Ok(self.database_kek(conn, true).await?.map(Root::Local))
+            }
+            None => Ok(None),
         }
-        let first = read(&self.loaded).keks.first().cloned();
-        if let Some(first) = first {
-            return Ok(Some(Root::Local(first)));
-        }
-        let kek = match purpose {
-            Purpose::Secrets => match self.alias.first() {
-                Some(alias) => Some(alias.clone()),
-                None => self.database_kek(conn, true).await?,
-            },
-            Purpose::Content | Purpose::Media | Purpose::Search | Purpose::Bus => None,
-        };
-        Ok(kek.map(Root::Local))
     }
 
     /// The data key of a row, or why it does not unwrap here: `None` when this process holds no
@@ -1199,11 +1217,8 @@ impl Ring {
     /// key, compare-and-swap on its stored form, once `everyone` (every live copy) holds that
     /// key. Then the database key is blanked when no data key uses it. Answers how many moved.
     pub async fn rewrap(&self, db: &Db, everyone: bool) -> anyhow::Result<u64> {
-        let local = read(&self.loaded).keks.first().cloned();
-        let first = match (&self.kms, local) {
-            (Some(kms), _) => Root::Kms(kms),
-            (None, Some(kek)) => Root::Local(kek),
-            (None, None) => return Ok(0),
+        let Some(target) = self.rewrap_key() else {
+            return Ok(0);
         };
         if !everyone {
             return Ok(0);
@@ -1213,7 +1228,7 @@ impl Ring {
         let rows = sqlx::query(
             "SELECT id, purpose, gen, kek, wrapped FROM data_keys WHERE kek <> $1 AND state <> 'destroyed' ORDER BY id",
         )
-        .bind(first.id())
+        .bind(&target)
         .fetch_all(&mut *conn)
         .await?;
         let mut moved = 0;
@@ -1222,6 +1237,12 @@ impl Ring {
                 (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
             let (kek, wrapped): (String, String) = (row.try_get(3)?, row.try_get(4)?);
             let Some(purpose) = Purpose::parse(&purpose) else {
+                continue;
+            };
+            let Some(first) = self
+                .configured_root(purpose)
+                .filter(|key| key.id() == target)
+            else {
                 continue;
             };
             let Ok(key) = self
@@ -1251,7 +1272,7 @@ impl Ring {
             put_setting(conn, DB_KEK_SETTING, SEALED_MARK).await?;
         }
         if moved > 0 {
-            tracing::info!("wrapped {moved} data keys under the key {}", first.id());
+            tracing::info!("wrapped {moved} data keys under the key {target}");
         }
         Ok(moved)
     }

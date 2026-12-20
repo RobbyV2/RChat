@@ -258,7 +258,7 @@
           "usage": "server keys unseal [OPTIONS]"
         },
         {
-          "about": "Move every data key under the key in use now: the key service, else the first key of ENCRYPTION_KEYS. Run it once every copy has that key; copies that announce themselves (Redis) do it by themselves",
+          "about": "Move data keys to the key service or the first key in ENCRYPTION_KEYS. With only ACCOUNT_SECRETS_KEY, move stored secrets to its first key. Run after every copy has the key. Copies that announce themselves over Redis do this automatically",
           "args": [],
           "commands": [],
           "name": "rewrap",

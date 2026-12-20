@@ -551,7 +551,7 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
 /// do not announce themselves (Postgres without Redis) can't say: there `server keys rewrap`
 /// moves them once every copy has it.
 pub async fn everyone_holds(state: &AppState) -> Result<bool, ApiError> {
-    let Some(first) = crate::db::ring(&state.db).first_kek() else {
+    let Some(first) = crate::db::ring(&state.db).rewrap_key() else {
         return Ok(false);
     };
     if super::copies(state).await?.is_some() {
