@@ -1,9 +1,7 @@
 //! Loopback entries are private to their caller. Each account and engine gets
 //! separate credentials and a port, so an input can never supply its own tag.
-use super::{
-    Forwarder,
-    dial::{basic, headers},
-};
+use super::Forwarder;
+mod page;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rchat_route::{Engine, Entry, Tag, guard::Destination};
 use secrecy::{ExposeSecret, SecretString};
@@ -22,6 +20,26 @@ use tokio::{
     time::timeout,
 };
 use zeroize::Zeroizing;
+
+/// Owns one hidden-service gateway. Dropping it also closes upgraded sockets.
+pub struct Gateway(Endpoint);
+
+impl Gateway {
+    /// Treat the URL as a credential. The path is scoped to this account and host.
+    pub fn url(&self) -> SecretString {
+        SecretString::from(format!(
+            "http://127.0.0.1:{}/g/{}/",
+            self.0.port,
+            self.0.token.expose_secret()
+        ))
+    }
+}
+
+struct Site {
+    destination: Destination,
+    #[cfg(windows)]
+    admit: fn(std::net::SocketAddr, std::net::SocketAddr) -> bool,
+}
 
 pub enum Principal {
     #[cfg(windows)]
@@ -79,6 +97,36 @@ impl Drop for Endpoint {
 
 impl Forwarder {
     pub async fn listen(&self, principal: Principal) -> io::Result<Endpoint> {
+        self.bind(principal, None).await
+    }
+
+    pub async fn gateway(
+        &self,
+        account: String,
+        destination: Destination,
+        #[cfg(windows)] admit: fn(std::net::SocketAddr, std::net::SocketAddr) -> bool,
+    ) -> io::Result<Gateway> {
+        let name = destination.host().as_str();
+        if account.is_empty()
+            || account.len() > 256
+            || account.chars().any(char::is_control)
+            || !(name.ends_with(".onion") || name.ends_with(".i2p"))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let site = Site {
+            destination,
+            #[cfg(windows)]
+            admit,
+        };
+        let principal = Principal::Account {
+            tag: Tag::Account(account),
+            own_ports: Vec::new(),
+        };
+        self.bind(principal, Some(site)).await.map(Gateway)
+    }
+
+    async fn bind(&self, principal: Principal, site: Option<Site>) -> io::Result<Endpoint> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let port =
             NonZeroU16::new(listener.local_addr()?.port()).ok_or(io::ErrorKind::InvalidInput)?;
@@ -87,6 +135,7 @@ impl Forwarder {
         let token = Arc::new(SecretString::from(URL_SAFE_NO_PAD.encode(*key)));
         let local = Arc::new(Local {
             principal,
+            site,
             forwarder: self.clone(),
             token: token.clone(),
         });
@@ -112,6 +161,7 @@ impl Forwarder {
 
 struct Local {
     principal: Principal,
+    site: Option<Site>,
     forwarder: Forwarder,
     token: Arc<SecretString>,
 }
@@ -119,82 +169,36 @@ struct Local {
 type Input = BufReader<TcpStream>;
 
 impl Local {
-    async fn serve(&self, socket: TcpStream) {
+    async fn serve(self: Arc<Self>, socket: TcpStream) {
         let _ = socket.set_nodelay(true);
-        let mut input = BufReader::new(socket);
-        let handshake = async {
-            match self.principal {
-                Principal::Webview { .. } => self.http(&mut input, true).await,
-                #[cfg(windows)]
-                Principal::WebView2 { admit } => {
-                    let client = input.get_ref().peer_addr()?;
-                    let proxy = input.get_ref().local_addr()?;
-                    if !tokio::task::spawn_blocking(move || admit(client, proxy))
-                        .await
-                        .unwrap_or(false)
-                    {
-                        return Err(io::ErrorKind::PermissionDenied.into());
-                    }
-                    self.http(&mut input, false).await
-                }
-                _ => self.socks(&mut input).await,
-            }
-        };
-        if let Ok(Ok(mut conn)) = timeout(Duration::from_secs(30), handshake).await {
-            let _ = copy_bidirectional(&mut input, &mut conn).await;
-        }
-    }
-
-    async fn http(&self, input: &mut Input, challenge: bool) -> io::Result<super::Connection> {
-        let data = headers(input).await?;
-        let mut fields = [httparse::EMPTY_HEADER; 64];
-        let mut request = httparse::Request::new(&mut fields);
-        if !request
-            .parse(&data)
-            .is_ok_and(|result| result.is_complete())
-            || request.method != Some("CONNECT")
+        #[cfg(windows)]
         {
-            input
-                .write_all(
-                    b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
-                )
-                .await?;
-            return Err(io::ErrorKind::InvalidData.into());
+            let check = match self.principal {
+                Principal::WebView2 { admit } => Some(admit),
+                _ => self.site.as_ref().map(|s| s.admit),
+            };
+            if let Some(check) = check {
+                let (Ok(client), Ok(proxy)) = (socket.peer_addr(), socket.local_addr()) else {
+                    return;
+                };
+                if !tokio::task::spawn_blocking(move || check(client, proxy))
+                    .await
+                    .unwrap_or(false)
+                {
+                    return;
+                }
+                return self.http(socket, false).await;
+            }
         }
-        if challenge {
-            let mut auth = request
-                .headers
-                .iter()
-                .filter(|h| h.name.eq_ignore_ascii_case("Proxy-Authorization"));
-            let token = basic(USER, self.token.expose_secret());
-            if !auth
-                .next()
-                .and_then(|h| h.value.strip_prefix(b"Basic "))
-                .is_some_and(|v| bool::from(token.as_bytes().ct_eq(v)))
-                || auth.next().is_some()
-            {
-                input.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"RChat\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").await?;
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            drop(token);
+        if self.site.is_some() {
+            return self.http(socket, false).await;
         }
-        let dest = request
-            .path
-            .and_then(|s| s.rsplit_once(':'))
-            .and_then(|(host, port)| Destination::new(host, port.parse().ok()?))
-            .ok_or(io::ErrorKind::InvalidData)?;
-        drop(data);
-        match self.forwarder.connect(self.principal.entry(), dest).await {
-            Ok(conn) => {
-                input
-                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                    .await?;
-                Ok(conn)
-            }
-            Err(_) => {
-                input.write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").await?;
-                Err(io::ErrorKind::ConnectionRefused.into())
-            }
+        if matches!(self.principal, Principal::Webview { .. }) {
+            return self.http(socket, true).await;
+        }
+        let mut input = BufReader::new(socket);
+        if let Ok(Ok(mut conn)) = timeout(Duration::from_secs(30), self.socks(&mut input)).await {
+            let _ = copy_bidirectional(&mut input, &mut conn).await;
         }
     }
 

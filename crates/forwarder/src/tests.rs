@@ -464,3 +464,145 @@ async fn reqwest_uses_new_routes_for_the_whole_pool_and_never_resolves_the_targe
     assert!(request().await.is_err());
     no_socket(proxy).await;
 }
+#[tokio::test]
+async fn http_entry_rewrites_authority_and_streams_bodies_without_proxy_credentials() {
+    let (listener, port) = local().await;
+    let f = forwarder(direct());
+    let endpoint = f
+        .listen(Principal::Webview {
+            own_ports: vec![port],
+        })
+        .await
+        .unwrap();
+    let (user, password) = endpoint.authentication();
+    let auth = basic(user, password);
+    let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, endpoint.port().get()))
+        .await
+        .unwrap();
+    let request = format!(
+        "POST http://localhost:{port}/file?q=1 HTTP/1.1\r\nHost: ignored.invalid\r\nProxy-Authorization: Basic {}\r\nConnection: x-local\r\nX-Local: local\r\nCookie: browser=kept\r\nContent-Length: 4\r\n\r\ndata",
+        *auth
+    );
+    client.write_all(request.as_bytes()).await.unwrap();
+    timeout(Duration::from_secs(2), async {
+        let mut peer = BufReader::new(listener.accept().await.unwrap().0);
+        let header = String::from_utf8_lossy(&headers(&mut peer).await.unwrap()).to_lowercase();
+        assert!(header.starts_with("post /file?q=1 http/1.1\r\n"));
+        assert!(header.contains(&format!("host: localhost:{port}\r\n")));
+        assert!(header.contains("cookie: browser=kept"));
+        assert!(
+            !header.contains("x-local")
+                && !header.contains("proxy-authorization")
+                && !header.contains("ignored.invalid")
+        );
+        let mut payload = [0; 4];
+        peer.read_exact(&mut payload).await.unwrap();
+        assert_eq!(&payload, b"data");
+        peer.write_all(
+            b"HTTP/1.1 200 OK\r\nSet-Cookie: browser=ok\r\nContent-Length: 4\r\n\r\ndone",
+        )
+        .await
+        .unwrap();
+        let mut received = String::new();
+        client.read_to_string(&mut received).await.unwrap();
+        assert!(received.to_lowercase().contains("set-cookie: browser=ok"));
+        assert!(received.ends_with("\r\n\r\ndone"));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn websocket_upgrade_preserves_early_frames_in_both_directions() {
+    let (listener, port) = local().await;
+    let f = forwarder(direct());
+    let endpoint = f
+        .listen(Principal::Webview {
+            own_ports: vec![port],
+        })
+        .await
+        .unwrap();
+    let (user, password) = endpoint.authentication();
+    let auth = basic(user, password);
+    let mut client = BufReader::new(
+        TcpStream::connect((Ipv4Addr::LOCALHOST, endpoint.port().get()))
+            .await
+            .unwrap(),
+    );
+    let request = format!(
+        "GET ws://localhost:{port}/live HTTP/1.1\r\nHost: localhost\r\nProxy-Authorization: Basic {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nhi",
+        *auth
+    );
+    client.write_all(request.as_bytes()).await.unwrap();
+    timeout(Duration::from_secs(2),async {
+        let mut peer=BufReader::new(listener.accept().await.unwrap().0);
+        assert!(headers(&mut peer).await.unwrap().starts_with(b"GET /live HTTP/1.1\r\n"));
+        peer.write_all(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nok").await.unwrap();
+        assert!(headers(&mut client).await.unwrap().starts_with(b"HTTP/1.1 101"));
+        assert_eq!(client.read_u16().await.unwrap(),u16::from_be_bytes(*b"ok"));
+        assert_eq!(peer.read_u16().await.unwrap(),u16::from_be_bytes(*b"hi"));
+        f.update(policy(PAUSE));
+        assert_eq!(peer.read(&mut [0]).await.unwrap(),0);
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn hidden_gateway_requires_its_own_path_and_never_falls_back_without_an_engine() {
+    use secrecy::ExposeSecret;
+    let (listener, port) = local().await;
+    let f = forwarder(chain(port));
+    let mut events = f.subscribe();
+    let open = |name: &str, host: &str| {
+        f.gateway(
+            name.into(),
+            Destination::new(host, 80).unwrap(),
+            #[cfg(windows)]
+            |_, _| true,
+        )
+    };
+    assert!(open("alice", "public.invalid").await.is_err());
+    let a = open("alice", "peer.onion").await.unwrap();
+    let b = open("bob", "peer.onion").await.unwrap();
+    let url = |g: &Gateway| url::Url::parse(g.url().expose_secret()).unwrap();
+    let alice = url(&a);
+    let bob = url(&b);
+    assert_ne!(alice.port(), bob.port());
+    assert!(alice.path() != bob.path());
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    for path in ["/", "/g/wrong/", bob.path()] {
+        let mut address = alice.clone();
+        address.set_path(path);
+        assert_eq!(http.get(address).send().await.unwrap().status(), 404);
+    }
+    assert!(events.try_recv().is_err());
+    assert_eq!(http.get(alice).send().await.unwrap().status(), 502);
+    assert_eq!(events.recv().await.unwrap(), ProxyState::Held(Held::Engine));
+    no_socket(listener).await;
+}
+
+#[tokio::test]
+async fn engine_credentials_are_per_listener_and_refuse_private_targets() {
+    let f = forwarder(direct());
+    let tor = f.listen(Principal::Engine(Engine::Tor)).await.unwrap();
+    let i2p = f.listen(Principal::Engine(Engine::I2p)).await.unwrap();
+    let local = (Ipv4Addr::LOCALHOST, tor.port().get());
+    let destination = ("10.0.0.1", 9001);
+    let mut events = f.subscribe();
+    let (user, other) = i2p.authentication();
+    assert!(
+        Socks5Stream::connect_with_password(local, destination, user, other)
+            .await
+            .is_err()
+    );
+    assert!(events.try_recv().is_err());
+    let (_, password) = tor.authentication();
+    assert!(
+        Socks5Stream::connect_with_password(local, destination, user, password)
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        events.recv().await.unwrap(),
+        ProxyState::Blocked { port: 9001, .. }
+    ));
+}
