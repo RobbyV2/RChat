@@ -337,6 +337,8 @@ pub enum Purpose {
     TotpOff,
     /// Replacing the recovery codes.
     NewRecoveryCodes,
+    /// Creating, changing or rotating a personal token.
+    PersonalToken,
     /// Changing the password, after the current one.
     PasswordChange,
 }
@@ -367,6 +369,7 @@ impl Purpose {
             Purpose::TotpOn => "totp_on",
             Purpose::TotpOff => "totp_off",
             Purpose::NewRecoveryCodes => "recovery_codes",
+            Purpose::PersonalToken => "personal_token",
             Purpose::PasswordChange => "password_change",
         }
     }
@@ -383,6 +386,7 @@ impl Purpose {
             | Purpose::TotpOn
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
+            | Purpose::PersonalToken
             | Purpose::PasswordChange => "",
             Purpose::SignOutSessions { target } | Purpose::AdminResetTwoFactor { target } => target,
             Purpose::AdminMoreTime { extension } => extension,
@@ -418,6 +422,7 @@ impl Purpose {
             | Purpose::TotpOn
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
+            | Purpose::PersonalToken
             | Purpose::PasswordChange => false,
             Purpose::RevokeDevice { .. }
             | Purpose::RotateE2eeIdentity { .. }
@@ -450,6 +455,7 @@ impl Purpose {
             | Purpose::TotpOn
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
+            | Purpose::PersonalToken
             | Purpose::PasswordChange => false,
         }
     }
@@ -464,6 +470,7 @@ impl Purpose {
             Purpose::TotpOn => signin::Purpose::TotpOn,
             Purpose::TotpOff => signin::Purpose::TotpOff,
             Purpose::NewRecoveryCodes => signin::Purpose::NewRecoveryCodes,
+            Purpose::PersonalToken => signin::Purpose::PersonalToken,
             Purpose::PasswordChange => signin::Purpose::PasswordChange,
             Purpose::AdminResetTwoFactor { .. } => signin::Purpose::AdminResetTwoFactor,
             Purpose::UnlinkIdp { .. }

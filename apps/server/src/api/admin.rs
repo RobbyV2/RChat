@@ -409,6 +409,10 @@ pub struct SettingsPatch {
     backup_phrase: Option<bool>,
     /// Setting up authenticator codes.
     two_factor: Option<bool>,
+    /// Creating and using personal tokens.
+    personal_tokens: Option<bool>,
+    /// Allow personal tokens without an expiry.
+    personal_tokens_never_expire: Option<bool>,
     /// Uploads of P2P backups (`PUT /api/v1/me/p2p_backup/{ik}`). Off: uploads answer 404; stored
     /// backups can still be read and deleted.
     p2p_backup: Option<bool>,
@@ -715,6 +719,8 @@ async fn apply_settings(
         e2ee_compliance,
         backup_phrase,
         two_factor,
+        personal_tokens,
+        personal_tokens_never_expire,
         p2p_backup,
         p2p_listings,
         display_names,
@@ -970,6 +976,8 @@ async fn apply_settings(
         e2ee_compliance,
         backup_phrase,
         two_factor,
+        personal_tokens,
+        personal_tokens_never_expire,
         p2p_backup,
         p2p_listings,
         display_names,

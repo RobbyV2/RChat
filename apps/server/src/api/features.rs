@@ -39,6 +39,8 @@ site_features! {
     E2eeCompliance => E2EE_COMPLIANCE,
     BackupPhrase => BACKUP_PHRASE,
     TwoFactor => TWO_FACTOR,
+    PersonalTokens => PERSONAL_TOKENS,
+    PersonalTokensNeverExpire => PERSONAL_TOKENS_NEVER_EXPIRE,
     P2pBackup => P2P_BACKUP,
     P2pListings => P2P_LISTINGS,
     DisplayNames => DISPLAY_NAMES,

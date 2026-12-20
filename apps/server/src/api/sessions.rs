@@ -218,6 +218,16 @@ impl<'a> Owner<'a> {
     }
 }
 
+/// Recheck and hold the account and the initiating session through a security change.
+pub(super) async fn hold_owner(
+    conn: &mut AnyConnection,
+    state: &AppState,
+    session: &Session,
+) -> Result<(), ApiError> {
+    Owner::open(conn, state, session, true).await?;
+    Ok(())
+}
+
 fn cursor(raw: Option<&str>) -> Result<Option<(i64, String)>, ApiError> {
     let Some(raw) = raw else { return Ok(None) };
     let invalid = || ApiError::invalid("Invalid cursor", "cursor");

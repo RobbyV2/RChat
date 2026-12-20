@@ -178,6 +178,44 @@
       "text_only": false
     },
     {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "personal_tokens",
+      "keywords": ["api", "access token"],
+      "label": "Personal tokens",
+      "line": "Let people make scoped tokens for scripts and other clients.",
+      "off": "Existing tokens stop working. People can still remove them.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_PERSONAL_TOKENS",
+      "subject": {
+        "many": "Personal tokens"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "personal_tokens_never_expire",
+      "keywords": [],
+      "label": "Tokens without an expiry",
+      "line": "Let people make personal tokens that never expire.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "personal_tokens",
+      "server": "no",
+      "site": "PERSONAL_TOKENS_NEVER_EXPIRE",
+      "subject": {
+        "many": "Tokens without an expiry"
+      },
+      "text_only": false
+    },
+    {
       "before": true,
       "channel": "no",
       "dms": false,
@@ -3909,6 +3947,33 @@
         "value": "on"
       },
       {
+        "note": "# Admin page: personal tokens for scripts and API clients, on or off."
+      },
+      {
+        "env": "FEATURE_PERSONAL_TOKENS",
+        "name": "FEATURE_PERSONAL_TOKENS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: allow personal tokens without an expiry, on or off."
+      },
+      {
+        "env": "PERSONAL_TOKENS_NEVER_EXPIRE",
+        "name": "PERSONAL_TOKENS_NEVER_EXPIRE",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Maximum active personal tokens per account, 1 to 100."
+      },
+      {
+        "env": "PERSONAL_TOKENS_PER_ACCOUNT",
+        "name": "PERSONAL_TOKENS_PER_ACCOUNT",
+        "set": false,
+        "value": "20"
+      },
+      {
         "note": "# Admin page: days a device can skip the authenticator code after one sign-in with it, 0 to 90. 0 means never."
       },
       {
@@ -7588,6 +7653,32 @@
       "public": true,
       "scope": "live",
       "security": true
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_PERSONAL_TOKENS",
+      "key": "personal_tokens",
+      "kind": "switch",
+      "public": true,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": "on",
+      "env": "PERSONAL_TOKENS_NEVER_EXPIRE",
+      "key": "personal_tokens_never_expire",
+      "kind": "switch",
+      "public": true,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": 20,
+      "env": "PERSONAL_TOKENS_PER_ACCOUNT",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
+      "scope": "start"
     },
     {
       "default": 30,

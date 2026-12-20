@@ -30,6 +30,11 @@ pub(crate) enum Security {
     CodesOff,
     AdminTwoFactorReset,
     NewRecoveryCodes,
+    PersonalToken {
+        name: String,
+        never: bool,
+        rotated: bool,
+    },
     /// A recovery code confirmed a change; `left` unused.
     RecoveryCodeUsed {
         left: i64,
@@ -55,6 +60,17 @@ impl Security {
                 "Two-factor was turned on. Keep your recovery codes somewhere safe.".to_string()
             }
             Security::AdminTwoFactorReset => "A site admin reset your two-factor.".to_string(),
+            Security::PersonalToken {
+                name,
+                never,
+                rotated,
+            } => {
+                let action = if *rotated { "rotated" } else { "created" };
+                let expiry = if *never { " It never expires." } else { "" };
+                format!(
+                    "Personal token \"{name}\" was {action}.{expiry} If this wasn't you, revoke it in Settings."
+                )
+            }
             Security::CodesOff => "Two-factor was turned off.".to_string(),
             Security::NewRecoveryCodes => {
                 "New recovery codes were made. The old ones stopped working.".to_string()
@@ -86,6 +102,7 @@ impl Security {
             Security::CodesOn
             | Security::CodesOff
             | Security::NewRecoveryCodes
+            | Security::PersonalToken { .. }
             | Security::RecoveryCodeUsed { left: _ }
             | Security::WrongCodes
             | Security::NewDevice { days: _ } => None,

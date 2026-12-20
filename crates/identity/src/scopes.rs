@@ -1010,6 +1010,45 @@ pub enum Level {
     Write,
 }
 
+/// A personal token can only carry the account's API permissions. Application
+/// sign-in, credentials and device-bound encryption need their own grant flows.
+pub fn personal_scope(scope: &str) -> bool {
+    scope_def(scope).is_some()
+        && !matches!(
+            scope,
+            "openid"
+                | "offline_access"
+                | "webhook.incoming"
+                | "admin"
+                | "encrypted.read"
+                | "encrypted.send"
+        )
+}
+
+/// Presets use the same catalog and ordering as the consent screen.
+pub fn personal_preset(level: Level) -> Vec<String> {
+    SCOPES
+        .iter()
+        .map(|s| s.scope)
+        .filter(|s| {
+            personal_scope(s)
+                && (level == Level::Write
+                    || matches!(
+                        *s,
+                        "profile"
+                            | "servers"
+                            | "servers.members.read"
+                            | "servers.read"
+                            | "messages.read"
+                            | "dms.read"
+                            | "friends"
+                            | "account"
+                    ))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 const PERSONAL_NEVER: [&str; 8] = [
     "/admin/**",
     "/auth/",

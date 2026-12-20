@@ -346,6 +346,7 @@ pub struct Limits {
     pub ws_sockets_max: usize,
     pub session_max_age_secs: i64,
     pub session_idle_secs: i64,
+    pub personal_tokens_per_account: i64,
     /// `P2P_LIMITS`: the names given that the P2P registry has, with their values.
     pub p2p: BTreeMap<String, f64>,
     /// Names in `P2P_LIMITS` the registry doesn't have, left out of `p2p`.
@@ -698,6 +699,7 @@ impl Limits {
             ws_sockets_max: e.get(&st::WS_SOCKETS_MAX)?,
             session_max_age_secs: e.get(&st::SESSION_MAX_AGE_SECS)?,
             session_idle_secs: e.get(&st::SESSION_IDLE_SECS)?,
+            personal_tokens_per_account: e.get(&st::PERSONAL_TOKENS_PER_ACCOUNT)?,
             p2p,
             p2p_unknown,
         };
@@ -926,6 +928,7 @@ impl Limits {
             ws_sockets_max,
             session_max_age_secs,
             session_idle_secs,
+            personal_tokens_per_account,
             p2p: _,
             p2p_unknown: _,
         } = *self;
@@ -1516,6 +1519,10 @@ impl Limits {
             (&st::WS_SOCKETS_MAX.setting, set(ws_sockets_max)),
             (&st::SESSION_MAX_AGE_SECS.setting, set(session_max_age_secs)),
             (&st::SESSION_IDLE_SECS.setting, set(session_idle_secs)),
+            (
+                &st::PERSONAL_TOKENS_PER_ACCOUNT.setting,
+                set(personal_tokens_per_account),
+            ),
         ]
     }
 
