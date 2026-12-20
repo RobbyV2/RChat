@@ -31,7 +31,7 @@ RUN wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir
 RUN wasm-pack build crates/media-strip-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/automation-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/crypto-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
-RUN wasm-pack build crates/p2p-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
+RUN wasm-pack build crates/p2p-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --profile p2p-fat --no-opt
 RUN wasm-pack build crates/e2ee-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 
 # Stage 4: Build Next.js

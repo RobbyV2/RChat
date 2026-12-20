@@ -268,9 +268,12 @@ printf damaged > "$2"`
 
   test('every build of the wasm modules builds and optimizes the P2P module, which has no JavaScript form', () => {
     const pack =
-      'wasm-pack build crates/p2p-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release'
+      'wasm-pack build crates/p2p-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --profile p2p-fat --no-opt'
     expect(read('package.json')).toContain(`${pack} && `)
     expect(read('Dockerfile')).toContain(`RUN ${pack}\n`)
+    expect(read('Cargo.toml')).toContain(
+      '[profile.p2p-fat]\ninherits = "release"\nlto = "fat"\ncodegen-units = 1\n'
+    )
     expect(OPTIMIZED.rchat_p2p_wasm).toEqual([
       ...OPT_FLAGS,
       '--reorder-functions',
