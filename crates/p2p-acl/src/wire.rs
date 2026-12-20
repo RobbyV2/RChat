@@ -13,6 +13,7 @@ use rchat_p2p_proto::event2::{acl_ev_of, content_ev_of, wire_checks};
 use rchat_p2p_proto::keys::is_key_id;
 use rchat_p2p_proto::purge::read_purge;
 use rchat_p2p_proto::registers::{follow_text, post_mark, valid_announcement};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::binding::{device_cert_ok, genesis_srv};
@@ -73,8 +74,12 @@ pub fn content_event_of(v: &Value) -> ContentEv {
         ap: ids(v.get("ap")),
         cprev: s("cprev"),
         prev: v.get("prev").map(|p| ids(Some(p))),
-        copy: None,
-        follow_edit: None,
+        // The worker's compact load format carries previously authenticated claims.
+        // Raw peer input always passes through content_ev_of, which copies neither field.
+        copy: v.get("copy").and_then(|c| CopyClaim::deserialize(c).ok()),
+        follow_edit: v
+            .get("followEdit")
+            .and_then(|c| EditClaim::deserialize(c).ok()),
         ts: int(&v["ts"]),
         c: v.get("c").and_then(Value::as_object).cloned(),
         ikh: s("ikh"),
@@ -460,8 +465,43 @@ pub fn content_json(m: &ContentEv) -> Value {
     if let Some(k) = &m.ikh {
         v["ikh"] = json!(&**k);
     }
+    if let Some(copy) = &m.copy {
+        v["copy"] = json!(copy);
+    }
+    if let Some(edit) = &m.follow_edit {
+        v["followEdit"] = json!(edit);
+    }
     if let Some(p) = &m.parts {
         v["parts"] = json!(p);
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authenticated_follow_claims_survive_a_compact_restore_and_never_come_from_peer_fields() {
+        let base = json!({"original":"post","room":"src","channel":"news","author":"a","device":"dk","seq":4});
+        let mut copy = base.clone();
+        copy["name"] = json!("Reporter");
+        copy["published"] = json!(100.0);
+        copy["mark"] = json!("publish");
+        let mut edit = base;
+        edit["certified"] = json!(true);
+        edit["edit"] = json!("replacement");
+        for (t, key, claim) in [("fcopy", "copy", copy), ("fedit", "followEdit", edit)] {
+            let mut compact = json!({"id":"held","t":t,"a":"b","dev":"dk","seq":8,"ts":112,"ap":[],"c":{"f":"follow"}});
+            compact[key] = claim.clone();
+            let m = trim_content(content_event_of(&compact));
+            assert_eq!(content_json(&m)[key], claim);
+            assert_eq!(receipt_of(&m), Some(copy_receipt("follow", "post")));
+            let mut raw = json!({"ev":{"t":t},"c":{"f":"follow"}});
+            raw[key] = claim.clone();
+            raw["c"][key] = claim;
+            let from_peer = trim_content(content_ev("held", &raw));
+            assert!(from_peer.copy.is_none() && from_peer.follow_edit.is_none());
+        }
+    }
 }

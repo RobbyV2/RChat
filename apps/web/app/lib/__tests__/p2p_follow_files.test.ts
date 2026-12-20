@@ -4,7 +4,7 @@ import { copyFiles, filesOf } from '../p2p/content'
 import { hashBytes } from '../p2p/hashing'
 import { loadPerms } from './helpers/perms'
 import { Hub, ManualClock } from './p2p_net'
-import { joinWithCode, makeMember, pump, stopMember } from './p2p_server_net'
+import { joinWithCode, makeMember, pump, restart, stopMember } from './p2p_server_net'
 
 beforeAll(() => loadPerms())
 
@@ -41,7 +41,7 @@ test('a reader of the receiving room downloads a copied file that an outsider ca
     hub = new Hub()
   const a = await makeMember(hub, 'Publisher', clock)
   const b = await makeMember(hub, 'Receiver', clock)
-  const reader = await makeMember(hub, 'Reader', clock)
+  let reader = await makeMember(hub, 'Reader', clock)
   const outsider = await makeMember(hub, 'Outsider', clock)
   try {
     const src = await a.servers.create('Harbor notes')
@@ -100,6 +100,15 @@ test('a reader of the receiving room downloads a copied file that an outsider ca
       15_000
     ).catch(() => {})
     expect((await outsider.dms.blobs.record(f.att.h))?.done ?? false).toBe(false)
+    // The compact content sent to the evaluator on restart must carry the signed copy claim.
+    // A reader of the destination has no access to the source to reconstruct it later.
+    stopMember(a)
+    stopMember(b)
+    stopMember(reader)
+    reader = await restart(hub, reader, clock)
+    await pump(clock, () => reader.servers.myMembership(dst) === 'join', 'destination restored')
+    expect((await copy())?.att[0]?.h).toBe(f.att.h)
+    expect(await reader.servers.serve.entitled(outsider.node.ik, f.att.h)).toBe(false)
   } finally {
     stopMember(a)
     stopMember(b)

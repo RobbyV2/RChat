@@ -1,4 +1,5 @@
-import { core } from '../core_load'
+import { answer, core } from '../core_load'
+import { jsonText } from '../canonical'
 import { restoreTimers, type Timing } from './disappear'
 import * as storageOps from './storage'
 import * as receive from './receive'
@@ -8,7 +9,7 @@ import * as transfer from './transfer'
 import * as views from './views'
 import * as searchOps from './search'
 import { restoreSealGaps } from './seals'
-import { quantumRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
+import { RULES_VERSION } from '../acl/rules'
 import type { ContentEv } from '../acl/visibility'
 import {
   applySummary,
@@ -19,7 +20,7 @@ import {
   toStored,
   type Summary,
 } from '../acl/summary'
-import { IMPL, trimContent, type AclItem } from '../acl_room'
+import { IMPL, type AclItem } from '../acl_room'
 import {
   cacheKey,
   countOf,
@@ -35,7 +36,7 @@ import {
 import { serverWire, type RoomRecord, type ServerCache } from '../db'
 import { CARD_KIND, cardRef } from '../../server_about'
 import { evalKey } from '../eval_store'
-import { contentEvOf, headerOk, validate2, type CheckedWire2 } from '../event_v2'
+import { validate2, type CheckedWire2 } from '../event_v2'
 import { cutOut } from '../flows'
 import { cleanName } from '../keys'
 import { roomExtras, sameExtras } from '../../profile_fields'
@@ -83,13 +84,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   const contents: ContentEv[] = []
   const timing = new Map<string, Timing>()
   const check: { id: string; w: CheckedWire2 }[] = []
-  const bodiless: string[] = []
-  // Bodies evicted for space: wanted back only when viewed, after a start too.
-  const evicted: string[] = []
-  const held = new Set<string>()
-  const gaps = new (core().ServerSeals)()
-  const imported: string[] = []
-  const checkedContent = new Set<string>()
+  const scan = new (core().ServerLoad)(r.id, rules)
   const bodies = new Map<string, number>()
   let old = false
   // One record at a time: content goes to the evaluator trimmed to what it reads.
@@ -124,20 +119,14 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       old = true
       break
     }
-    held.add(x.id)
     if (x.layer === 'c' && !x.purged && !x.redacted)
       bodies.set(
         x.sender,
         (bodies.get(x.sender) ?? 0) + storedSize(x.wire) + indexEstimate(x, cx.local.search)
       )
     const w = serverWire(x)
-    const content = w.ev.L === 'c'
-    const unchecked =
-      x.imp || (textOnlyRules(rules) && (content ? x.contentRules !== rules : !x.acl))
     let sound: CheckedWire2 | null = null
-    if (unchecked) {
-      imported.push(x.id)
-      if (content && textOnlyRules(rules)) checkedContent.add(x.id)
+    if (scan.record(x.id, !!x.imp, w.ev.L === 'c', x.contentRules, !!x.acl)) {
       const v = x.id === r.id ? validate2(w, null) : validate2(w, r.id, rules)
       if (!v.ok || v.id !== x.id) {
         bad.push(x.id)
@@ -169,31 +158,14 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
         })
       if (sound) check.push({ id: x.id, w: sound })
       else {
-        // Without its body, it keeps its channel and target (the record's).
-        const m = contentEvOf(x.id, w)
-        if (m.c === null) {
-          bodiless.push(x.id)
-          if (x.evicted) evicted.push(x.id)
-          if (x.chan !== undefined || x.target !== undefined)
-            m.c = {
-              ...(x.chan !== undefined ? { ch: x.chan } : {}),
-              ...(x.target !== undefined ? { target: x.target } : {}),
-              ...(x.thread !== undefined ? { thread: x.thread } : {}),
-            }
-        }
-        gaps.observe(
-          JSON.stringify({
-            id: x.id,
-            dev: m.dev,
-            seq: m.seq,
-            kind: m.t,
-            previous: m.cprev,
-            held: !!m.cprev && held.has(m.cprev),
-            vouched: !!x.vouched,
-            quantum: quantumRules(rules),
-          })
-        )
-        contents.push(trimContent(m))
+        const meta = JSON.stringify({
+          chan,
+          target,
+          thread,
+          vouched: x.vouched,
+          evicted: x.evicted,
+        })
+        contents.push(answer<ContentEv>(scan.compact(x.id, jsonText(w), meta)))
       }
     } else
       acl.push({
@@ -204,20 +176,25 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       })
   }
   await tx.done.catch(() => {})
-  if (old) return legacy()
+  if (old) {
+    scan.free()
+    return legacy()
+  }
   // Dropped events whose header stays: evidence, restored from their records. A
   // record of an event stored whole (a merged import) goes; an imported header must check out.
-  const stale: string[] = []
-  const checked: string[] = []
   for (const d of await cx.db.getAllFromIndex('dropped', 'room', r.id)) {
-    if (held.has(d.id) || (d.imp && d.hdr && !headerOk(d.id, d.hdr, r.id, rules))) {
-      stale.push(d.id)
-      continue
-    }
-    if (d.imp) checked.push(d.id)
+    if (!scan.header(d.id, !!d.imp, d.imp && d.hdr ? jsonText(d.hdr) : undefined)) continue
     if (d.layer === 'a' && d.hdr)
       acl.push({ id: d.id, w: d.hdr, rec: d.acl, hdr: true, order: d.aseq ?? 1e15 })
   }
+  const { stale, checked, imported, bodiless, evicted } = answer<{
+    stale: string[]
+    checked: string[]
+    imported: [string, boolean][]
+    bodiless: string[]
+    evicted: string[]
+  }>(scan.repairs())
+  const gaps = scan.seals()
   if (stale.length || checked.length) {
     const tx = cx.db.transaction('dropped', 'readwrite')
     for (const id of stale) await tx.store.delete(id)
@@ -260,6 +237,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       !sameSummary(cached, rt.sum)
     ) {
       syncPart(rt).sum = before
+      gaps.free()
       return cx.load(r, false)
     }
     await followStore(cx, r.id)
@@ -283,11 +261,11 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
     }
     if (imported.length) {
       const tx = cx.db.transaction('events', 'readwrite')
-      for (const id of imported) {
+      for (const [id, stamp] of imported) {
         const e = await tx.store.get(id)
         if (e) {
           const { imp: _i, ...rest } = e
-          await tx.store.put(checkedContent.has(id) ? { ...rest, contentRules: rules } : rest)
+          await tx.store.put(stamp ? { ...rest, contentRules: rules } : rest)
         }
       }
       await tx.done

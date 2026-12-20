@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::js::{self, Id};
@@ -12,7 +13,7 @@ use crate::visibility::ContentEv;
 
 /// What a delivered copy says about the post it carries, checked against the source's signed
 /// event when the copy was read.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct CopyClaim {
     pub original: Id,
     pub room: Id,
@@ -26,7 +27,7 @@ pub struct CopyClaim {
 }
 
 /// What a delivered edit says about the post it changes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct EditClaim {
     pub original: Id,
     pub room: Id,

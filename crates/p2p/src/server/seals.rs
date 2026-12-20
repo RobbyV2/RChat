@@ -120,7 +120,7 @@ impl Seals {
     }
     /// The room cursor may encounter a covered successor first, or its uncovered
     /// predecessor first. Both orders must leave the same gap after restart.
-    pub fn observe(&mut self, row: Stored) {
+    pub(super) fn observe(&mut self, row: Stored) {
         if row.vouched {
             self.complete(row.dev.clone(), row.id);
         } else if row.quantum {
@@ -170,16 +170,15 @@ impl Seals {
     }
 }
 
-#[derive(Deserialize)]
-pub struct Stored {
-    dev: String,
-    id: String,
-    seq: i64,
-    previous: Option<String>,
-    held: bool,
-    vouched: bool,
-    quantum: bool,
-    kind: String,
+pub(super) struct Stored {
+    pub(super) dev: String,
+    pub(super) id: String,
+    pub(super) seq: i64,
+    pub(super) previous: Option<String>,
+    pub(super) held: bool,
+    pub(super) vouched: bool,
+    pub(super) quantum: bool,
+    pub(super) kind: String,
 }
 
 #[derive(Deserialize)]
