@@ -132,6 +132,7 @@ pub struct Settings {
     pub(crate) chain: Vec<Hop>,
     pub(crate) rules: Vec<Rule>,
     pub(crate) paused: bool,
+    pub(crate) previews: bool,
 }
 
 impl Settings {
@@ -154,6 +155,10 @@ impl Stored {
             .map_or(&[], |settings| settings.chain.as_slice())
     }
 
+    pub fn previews_through_proxy(&self) -> bool {
+        self.0.as_ref().is_ok_and(|s| s.previews)
+    }
+
     pub fn paused(&self) -> bool {
         self.0.as_ref().is_ok_and(|s| s.paused)
     }
@@ -169,6 +174,8 @@ struct Raw {
     rules: Vec<RawRule>,
     #[serde(default)]
     paused: bool,
+    #[serde(default, rename = "previewsThroughProxy")]
+    previews: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -348,6 +355,7 @@ fn parse(raw: &[u8]) -> Result<Settings, Held> {
         pac,
         rules,
         paused,
+        previews,
     } = serde_json::from_slice(raw).map_err(|_| {
         #[derive(Deserialize)]
         struct Version {
@@ -404,6 +412,7 @@ fn parse(raw: &[u8]) -> Result<Settings, Held> {
         chain,
         rules,
         paused,
+        previews,
     })
 }
 
@@ -428,6 +437,7 @@ pub fn parse_settings(raw: Option<&[u8]>) -> Stored {
             chain: vec![],
             rules: vec![],
             paused: false,
+            previews: false,
         }),
         Some(bytes) => parse(bytes),
     })

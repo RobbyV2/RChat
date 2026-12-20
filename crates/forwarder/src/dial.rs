@@ -32,7 +32,7 @@ use tokio_socks::{
 };
 use zeroize::Zeroizing;
 
-pub(crate) trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
+pub trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<S: AsyncRead + AsyncWrite + Send + Unpin> Stream for S {}
 type Socket = Box<dyn Stream>;
 
@@ -62,6 +62,7 @@ pub(crate) struct Dialer {
     secrets: Arc<dyn Secrets>,
     auto: Arc<Automatic>,
     connector: Arc<OnceCell<TlsConnector>>,
+    h2: Arc<OnceCell<TlsConnector>>,
     shadowsocks: Arc<OnceCell<SharedContext>>,
 }
 
@@ -71,6 +72,7 @@ impl Dialer {
             secrets,
             auto: Arc::default(),
             connector: Arc::default(),
+            h2: Arc::default(),
             shadowsocks: Arc::default(),
         }
     }
@@ -86,29 +88,31 @@ impl Dialer {
             .ok_or(Error::Auth)
     }
 
-    async fn tls(&self, host: &Host, socket: Socket) -> Result<Socket, Error> {
+    pub(crate) async fn tls(&self, host: &Host, socket: Socket, h2: bool) -> Result<Socket, Error> {
         let name = match host.literal() {
             Some(ip) => ServerName::IpAddress(ip.into()),
             None => ServerName::try_from(host.as_str().to_owned()).map_err(|_| Error::Refused)?,
         };
-        let connector = self
-            .connector
+        let cache = if h2 { &self.h2 } else { &self.connector };
+        let connector = cache
             .get_or_try_init(|| async {
-                spawn_blocking(|| {
+                spawn_blocking(move || {
                     let mut roots = RootCertStore::empty();
                     roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-                    tls_connector(roots)
+                    tls_connector(roots, h2)
                 })
                 .await
                 .map_err(|_| Error::Unreachable)?
             })
             .await?;
-        Ok(Box::new(
-            connector
-                .connect(name, socket)
-                .await
-                .map_err(|_| Error::Refused)?,
-        ))
+        let tls = connector
+            .connect(name, socket)
+            .await
+            .map_err(|_| Error::Refused)?;
+        if h2 && tls.get_ref().1.alpn_protocol() != Some(b"h2".as_slice()) {
+            return Err(Error::Refused);
+        }
+        Ok(Box::new(tls))
     }
 
     pub async fn open(
@@ -120,6 +124,14 @@ impl Dialer {
         let dest = &route.target().destination;
         let host = dest.host();
         let port = dest.port();
+        let opt_in;
+        let entry = match entry {
+            Entry::Server(outbound) if policy.stored.previews_through_proxy() => {
+                opt_in = outbound.allow_proxy_names();
+                Entry::Server(&opt_in)
+            }
+            entry => entry,
+        };
         let server = matches!(entry, Entry::Server(_));
         let automatic;
         let path = match route.path() {
@@ -208,7 +220,7 @@ impl Dialer {
             stream = match protocol {
                 Protocol::Http { tls } => {
                     if *tls {
-                        stream = self.tls(host, stream).await?;
+                        stream = self.tls(host, stream, false).await?;
                     }
                     let auth = match user {
                         Some(name) => Some((name, self.password(hop).await?)),
@@ -309,12 +321,15 @@ fn address(host: &Host, port: u16) -> TargetAddr<'_> {
     }
 }
 
-fn tls_connector(roots: RootCertStore) -> Result<TlsConnector, Error> {
-    let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+fn tls_connector(roots: RootCertStore, h2: bool) -> Result<TlsConnector, Error> {
+    let mut config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|_| Error::Refused)?
         .with_root_certificates(roots)
         .with_no_client_auth();
+    if h2 {
+        config.alpn_protocols = vec![b"h2".to_vec()];
+    }
     Ok(TlsConnector::from(Arc::new(config)))
 }
 
@@ -426,11 +441,17 @@ mod tests {
             .unwrap();
         let server = TlsAcceptor::from(Arc::new(config));
         let client = Dialer::new(Arc::new(NoSecrets));
-        assert!(client.connector.set(tls_connector(roots).unwrap()).is_ok());
+        assert!(
+            client
+                .connector
+                .set(tls_connector(roots, false).unwrap())
+                .is_ok()
+        );
         for (name, valid) in [("proxy.test", true), ("other.test", false)] {
             let (a, b) = tokio::io::duplex(32768);
             let host = Host::parse(name).unwrap();
-            let (result, _server) = tokio::join!(client.tls(&host, Box::new(a)), server.accept(b));
+            let (result, _server) =
+                tokio::join!(client.tls(&host, Box::new(a), false), server.accept(b));
             assert_eq!(result.is_ok(), valid);
         }
     }
