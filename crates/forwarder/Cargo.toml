@@ -10,7 +10,10 @@ base64 = "0.23"
 boa_engine = { version = "0.22.0", default-features = false }
 futures-util = { version = "0.3", features = ["sink"] }
 getrandom = "0.4"
+http-body-util = "0.1"
 httparse = "1"
+hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 keyring-core = "1.1"
 proxy-watch = { version = "0.4", features = ["pac-native"] }
 rchat-route = { path = "../route" }

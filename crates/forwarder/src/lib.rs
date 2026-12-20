@@ -14,7 +14,7 @@ pub use keychain::{Keychain, KeychainError};
 pub use client::RoutedClient;
 pub use connection::Connection;
 pub use dial::Stream;
-pub use listener::{Endpoint, Principal};
+pub use listener::{Endpoint, Gateway, Principal};
 pub use rchat_route as route;
 use rchat_route::{
     Denied, Entry, Held, Policy, Rerouted, Route, Target,
