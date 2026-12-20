@@ -4,6 +4,8 @@
 mod device;
 mod room;
 mod runtime;
+#[cfg(test)]
+mod tests;
 
 use crate::{
     Author, Channel, Client, Error, Event, Member, Message, Place, PlaceKind, Response, Result,
@@ -254,6 +256,9 @@ impl Identity {
     /// incoming sessions from that identity. Use connect to dial it.
     pub async fn add_contact(&self, code: &str) -> Result<Place> {
         let card = card::decode_card(code).ok_or(Error::Content)?;
+        if card["sig_host"] != self.0.client.peer_origin()?.authority() {
+            return Err(Error::Origin);
+        }
         self.ask(|tx| Request::Contact(card, tx))
             .await
             .map(|info| self.place(info))

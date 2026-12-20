@@ -571,16 +571,31 @@ impl Room {
     }
 
     pub fn export(&self, rows: &mut Vec<(String, Value, Option<Value>)>) {
-        let peer = self.contact.as_ref().map(|card| &card["ik"]);
+        let peer = self.contact.as_ref().and_then(|card| card["ik"].as_str());
         if let Some(card) = &self.contact {
-            rows.push(("contacts".into(),json!({"ik":card["ik"],"certs":card["certs"],"name":card["name"],
-                "state":"mutual","revocations":[],"host":card["sig_host"],"ignored":false,"added":now()}),None));
+            let contact = json!({
+                "ik":card["ik"], "certs":card["certs"], "name":card["name"],
+                "state":"mutual", "revocations":[], "host":card["sig_host"],
+                "ignored":false, "added":now(), "petname":null, "profile":null,
+                "intros":[], "verified":false, "verifiedAt":null, "warning":null,
+                "notice":null, "lastSeen":null,
+            });
+            rows.push(("contacts".into(), contact, None));
         }
-        let mut row = json!({"id":self.info.id,"kind":if peer.is_some(){"dm"}else{"server"},"peer":peer,
-            "name":self.info.name,"heads":self.heads,"count":self.entries.len(),"lastSeq":self.order.len(),
-            "missing":[],"readSeq":0,"unread":0,"pings":0,"created":now(),"bytes":self.bytes});
+        let mut row = json!({
+            "id":self.info.id, "kind":if peer.is_some(){"dm"}else{"server"},
+            "peer":peer.unwrap_or_default(), "name":self.info.name,
+            "heads":self.heads, "count":self.entries.len(), "lastSeq":self.order.len(),
+            "maxDepth":self.heads.iter().map(|h|h.depth).max().unwrap_or(0),
+            "lastTs":self.entries.values().map(|e|e.position.eff_ts).max().unwrap_or(0),
+            "missing":[], "readSeq":0, "unread":0, "pings":0, "full":false,
+            "created":self.order.first().map_or_else(now,|id|self.entries[id].arrived),
+            "bytes":self.bytes,
+        });
         if peer.is_none() {
-            row["server"] = json!({"sum":self.summary});
+            // A different device replays the signed ACL before exposing a room.
+            row["server"] = Value::Null;
+            row["chans"] = json!({});
         }
         rows.push(("rooms".into(), row, None));
         for id in &self.order {
@@ -610,6 +625,16 @@ impl Room {
             }
             if let Some(end) = e.expires {
                 row["disappearAt"] = end.into();
+            }
+            if peer.is_some() {
+                let redacted = self.marks.get(id).into_iter().flatten().any(|mark| {
+                    let op = &self.entries[mark].wire["ev"];
+                    op["type"] == "redact" && op["sender"] == w["ev"]["sender"]
+                });
+                if redacted || !e.live() || e.expires.is_some() {
+                    row["redacted"] = true.into();
+                    row["wire"]["c"] = Value::Null;
+                }
             }
             rows.push(("events".into(), row, None));
         }

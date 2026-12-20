@@ -1,0 +1,122 @@
+use super::{
+    device::{Device, now},
+    room::Room,
+    *,
+};
+use rchat_p2p_native::{
+    EvalPool,
+    core::{node, proto::event1},
+};
+use std::rc::Rc;
+
+#[tokio::test]
+async fn signed_history_rejects_tampering_and_replay_and_keeps_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let policy = limits::registry().local([("acl.workers", 1.)]);
+    let first = Device::start(
+        dir.path().join("first"),
+        Start::Create("First".into()),
+        policy.clone(),
+    )
+    .await
+    .unwrap();
+    let second = Device::start(
+        dir.path().join("second"),
+        Start::Create("Second".into()),
+        policy.clone(),
+    )
+    .await
+    .unwrap();
+    let me = first.ik.id();
+    let other = second.ik.id();
+    let id = node::room_id(&me, &other).unwrap();
+    let mut room = Room::new(&id, &me, &policy, Rc::new(EvalPool::new(&policy).unwrap()));
+    room.set_contact(card::decode_card(&second.public("chat.example").unwrap().card).unwrap())
+        .unwrap();
+    let at = now();
+    let (expected, wire) = event1::build_event(
+        &second.ik,
+        &second.dk,
+        &id,
+        "msg",
+        &json!({"body":"hello"}),
+        &[],
+        0,
+        at,
+    )
+    .unwrap();
+    let mut changed = wire.clone();
+    changed["c"]["body"] = "different".into();
+    assert!(
+        room.ingest(&first, &changed, at, false, false)
+            .await
+            .is_err()
+    );
+    assert!(room.ingest(&first, &wire, at, true, false).await.is_err());
+    for expected_new in [true, false] {
+        let (actual, new) = room.ingest(&first, &wire, at, false, false).await.unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(new, expected_new);
+    }
+    let posts = room.history(&first, &id, None, None).await.unwrap();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].author.username, other);
+    assert!(!posts[0].local);
+    let local = room
+        .sign(&first, "msg", &json!({"body":"reply","reply":expected}))
+        .await
+        .unwrap();
+    assert_eq!(local["ev"]["prev"], json!([expected]));
+    assert_eq!(local["ev"]["depth"], 1);
+    let invalid = room
+        .sign(&first, "edit", &json!({"body":"foreign","target":expected}))
+        .await
+        .unwrap();
+    assert!(
+        room.ingest(&first, &invalid, at, true, false)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn room_member_pages_exclude_nonmembers_and_have_an_exclusive_cursor() {
+    let dir = tempfile::tempdir().unwrap();
+    let policy = limits::registry().local([("acl.workers", 1.)]);
+    let device = Device::start(
+        dir.path().join("members"),
+        Start::Create("Reader".into()),
+        policy.clone(),
+    )
+    .await
+    .unwrap();
+    let me = device.ik.id();
+    let mut room = Room::new(
+        "room",
+        &me,
+        &policy,
+        Rc::new(EvalPool::new(&policy).unwrap()),
+    );
+    room.summary["members"][&me] = json!({"m":"join"});
+    for n in 0..50 {
+        room.summary["members"][format!("user{n}")] = json!({"m":"join"});
+    }
+    room.summary["members"]["banned"] = json!({"m":"ban"});
+    let first = room.members(&device, None, |_| false).unwrap();
+    assert_eq!(first.value.len(), 50);
+    let last = room.members(&device, first.next_cursor, |_| false).unwrap();
+    assert_eq!(last.value.len(), 1);
+    assert!(last.next_cursor.is_none());
+    assert!(
+        first
+            .value
+            .iter()
+            .all(|person| person.author != last.value[0].author)
+    );
+    assert!(
+        room.members(&device, Some("banned".into()), |_| false)
+            .is_err()
+    );
+    room.summary["members"][&me]["m"] = "leave".into();
+    assert!(room.members(&device, None, |_| false).is_err());
+}
