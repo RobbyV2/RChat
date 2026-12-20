@@ -217,6 +217,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("dms", "seal_since {INT}"),
     ("messages", "grams {INTS}"),
     ("reports", "sealed {BYTES}"),
+    ("reports", "application_id TEXT"),
     ("report_events", "detail_sealed {BYTES}"),
     ("webhook_deliveries", "payload_sealed {BYTES}"),
     ("users", "bio_sealed {BYTES}"),
@@ -514,7 +515,10 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 141: durable gathered automation cards.
 /// 142: application join budgets and webhook ownership.
 /// 143: cached client metadata, adopted keys and used client assertions.
-pub const SCHEMA_VERSION: i64 = 143;
+/// 144: application requests for permission to ask for site administration.
+/// 145: per-server automation counters and their bounded rate windows.
+/// 146: application report identifiers.
+pub const SCHEMA_VERSION: i64 = 146;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

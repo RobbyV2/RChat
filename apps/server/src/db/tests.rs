@@ -1197,6 +1197,36 @@ async fn server_profiles_upgrade_keeps_servers_and_adds_the_mode() {
 }
 
 #[tokio::test]
+async fn automation_counters_upgrade_creates_bounded_store_and_is_idempotent() {
+    on_each_database("automation_counters_upgrade", |url| async move {
+        let db = open(Some(&url)).await.expect("open");
+        sqlx::query("DROP TABLE automation_counters")
+            .execute(&db)
+            .await
+            .expect("drop current counters");
+        sqlx::query("UPDATE settings SET value = '144' WHERE key = 'schema_version'")
+            .execute(&db)
+            .await
+            .expect("old schema");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open(Some(&url)).await.expect("reopen");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM automation_counters").await, round);
+            if round == 0 {
+                sqlx::query("INSERT INTO automation_counters(server,name,target,value,window_hits,recent_jobs,updated_at) VALUES('rchat','xp','alice',2,'[]','[]',1)")
+                    .execute(&db)
+                    .await
+                    .expect("counter row");
+            }
+            assert_eq!(count(&db, "SELECT value FROM automation_counters WHERE server='rchat' AND name='xp' AND target='alice'").await, 2);
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn the_reset_profiles_permission_reaches_kick_holders_once() {
     on_each_database("manage_profiles_upgrade", |url| async move {
         let db = open(Some(&url)).await.unwrap();
