@@ -190,6 +190,7 @@ export function PostComposer({
             ch,
             sender: actor.id,
             body: readOf({ title: post.title, body, poll: request }),
+            poll: !!request,
             mentions: [],
             attachments: 0,
             reply: false,

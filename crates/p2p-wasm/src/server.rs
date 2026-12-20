@@ -1,8 +1,21 @@
 //! One room's local state and storage choices. Keep checked wires opaque so resuming a
 //! held delivery cannot reconstruct or drop any fields in the host's original object.
-use rchat_p2p::server::{bans, devices, receive, storage, transfer};
+use rchat_p2p::server::{bans, devices, guard, receive, storage, transfer};
 use serde_json::{from_str, to_string};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(js_name=serverGuardText)]
+pub fn guard_text(message: &str) -> Result<String, JsError> {
+    Ok(guard::text(&from_str(message)?))
+}
+
+#[wasm_bindgen(js_name=serverGuardEvent)]
+pub fn guard_event(draft: &str, facts: &str) -> Result<String, JsError> {
+    Ok(to_string(&guard::event(
+        &from_str(draft)?,
+        &from_str(facts)?,
+    ))?)
+}
 
 #[wasm_bindgen]
 #[derive(Default)]
