@@ -152,11 +152,59 @@ of every row must be true.
 
 ## Automation load
 
-`automations.ts` creates temporary message automations, sends a burst through the normal REST API,
-and waits for each automation's run count. It reports send latency, queue completion, throughput and
-the slowest automation. The defaults exercise 1,000 messages with one automation. Set
-`AUTOMATION_SERVER`, `AUTOMATION_USER`, `AUTOMATION_MESSAGES`, `AUTOMATION_AUTOMATIONS`,
-`AUTOMATION_SENDERS`, `AUTOMATION_CONC` or `AUTOMATION_TIMEOUT` to size the run.
+Use a disposable instance. Messages stay in the database. The script deletes each rule and
+role it creates, including after failed setup, and exits unsuccessfully if cleanup fails.
+The seeded owner is `u00000`. The default senders are `u01000` through `u01199`.
+
+For the queue run, set `AUTOMATION_RUNS_PER_MINUTE=100000` on the test servers so the
+per-rule limit covers the burst. Start both on one Postgres and one Redis or Valkey, with
+`PEERJS_BUILTIN=false`. Set `BASE` to the first address and list both in `BASES`. The
+throughput calculation starts at the first send and ends when every rule has recorded
+the expected count. The per-copy number is the average over the listed copies. The script
+also checks the outcomes still available in the run history.
+
+```sh
+BASES="$BASE,http://127.0.0.1:3413" bun scripts/load/automations.ts
+AUTOMATION_PHASE=guards bun scripts/load/automations.ts
+AUTOMATION_PHASE=press bun scripts/load/automations.ts
+docker exec -i rchat-load-pg psql -U postgres < scripts/load/waiting.sql
+AUTOMATION_PHASE=waiting bun scripts/load/automations.ts
+cargo run --locked --release -p rchat-automation --example guards
+```
+
+The guard run compares the same traffic before and after enabling 25 rules. A blocked
+probe on each copy confirms that the rules are active. The panel run presses one role
+button. The waiting-list run follows the cursor to the end and checks for 10,000 distinct
+pending members. Apply the waiting-list seed once after the normal seed.
+
+Choose `queue` (default), `guards`, `press` or `waiting` with `AUTOMATION_PHASE`.
+Set `AUTOMATION_SERVER` and `AUTOMATION_USER` for the server and owner number.
+`AUTOMATION_MESSAGES` sets the number of sends or presses. `AUTOMATION_SENDERS` sets
+the number of accounts. `AUTOMATION_CONC` bounds in-flight requests, `AUTOMATION_RATE`
+sets requests per second (0 for a burst), `AUTOMATION_AUTOMATIONS` sets the number of
+message rules for the queue and `AUTOMATION_TIMEOUT` sets the queue or panel wait in ms.
+
+### Measurements
+
+Local Postgres 16, loopback, optimized server without link-time optimization, proof of
+work off, 5,000 members and one channel without prior history. The waiting-list fixture
+added another 10,000 members. The two-copy run shared Valkey 8. Other builds were running.
+The last column gives the one, five and fifteen minute load averages.
+
+| Work                                   | Result                                                   | Load              |
+| -------------------------------------- | -------------------------------------------------------- | ----------------- |
+| 1,000 messages, no guards              | 1,000/s issued, 457/s completed, p99 1,258 ms            | 11.04 14.49 14.91 |
+| 1,000 messages, 25 guards              | 1,000/s issued, 369/s completed, p99 1,749 ms, up 491 ms | 12.15 14.66 14.96 |
+| 500 presses, 200 accounts              | 500/s issued, 175/s completed, p99 1,963 ms              | 12.32 14.61 14.94 |
+| 10,000 pending members, 200 pages      | p50 68.6 ms, p99 106.2 ms per page                       | 11.30 14.27 14.82 |
+| 1,000 queue jobs, two copies           | 8.42 s to drain, 118.7 jobs/s, average 59.4 per copy     | 11.19 14.20 14.80 |
+| 25 guards, 5,000 keywords, 50 patterns | slowest accepted full scan p99 458 µs                    | 13.63 10.36 12.24 |
+
+The requests all succeeded. Each paced burst lasted one second, with responses still
+arriving afterward. The p99 difference includes queueing and database work. The separate
+scan benchmark timed 480 scans per pattern family over the 4,000-character corpus.
+Four families passed at save time. The word-boundary family exceeded the calibrated
+300 µs budget and was rejected.
 
 ## Encryption
 
