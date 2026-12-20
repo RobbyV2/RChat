@@ -647,8 +647,7 @@ async fn application_admin_cannot_change_proof_of_work() {
         .await;
         assert_eq!(
             direct
-                .err()
-                .expect("token reached the proof-of-work writer")
+                .expect_err("token reached the proof-of-work writer")
                 .status(),
             StatusCode::FORBIDDEN
         );
