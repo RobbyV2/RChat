@@ -8,6 +8,7 @@
 mod call;
 mod gateway;
 mod http;
+mod pace;
 mod session;
 mod storage;
 pub use session::{SecondFactor, SignedIn};

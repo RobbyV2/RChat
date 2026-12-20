@@ -99,6 +99,7 @@ impl ClientBuilder {
             gateway,
             authorization: RwLock::new(authorization),
             ended: tokio::sync::watch::Sender::new(false),
+            pace: Default::default(),
             managed: false,
             data: self.data,
             clock: self.clock,
@@ -125,6 +126,7 @@ struct Instance {
     authorization: RwLock<Option<HeaderValue>>,
     ended: tokio::sync::watch::Sender<bool>,
     managed: bool,
+    pace: crate::pace::Pace,
     data: Option<PathBuf>,
     clock: Clock,
     offsets: Mutex<Vec<i64>>,
@@ -168,6 +170,7 @@ impl Client {
             trust: self.0.trust.new_session(),
             authorization: RwLock::new(Some(bearer(token)?)),
             ended: tokio::sync::watch::Sender::new(false),
+            pace: Default::default(),
             managed: true,
             clock: self.0.clock.clone(),
             data: self.0.data.clone(),
@@ -267,12 +270,11 @@ impl Client {
         body: Payload,
     ) -> Result<Response<Vec<u8>>> {
         let request = self.prepare(method, parts, query, headers, body)?;
-        let response = if parts.first() == Some(&"pow") {
-            self.exchange(request).await?
-        } else {
-            self.trust().send(self, parts, request).await?
-        };
-        Self::response(response).await
+        self.0.pace.request(self, parts, request).await
+    }
+
+    pub(crate) fn is_ended(&self) -> bool {
+        *self.0.ended.borrow()
     }
 
     pub(crate) fn prepare(
