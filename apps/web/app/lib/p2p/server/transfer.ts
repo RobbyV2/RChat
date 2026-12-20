@@ -2,15 +2,12 @@ import { author as readAuthor, roleMetaContent, separatorContent } from './wire_
 import { isRecord } from '../../bytes'
 import { parseP2pMemberList } from '../../member_list'
 import { genesisBundle, ownerKey } from '../acl/binding'
-import { lockState, RESET_FIELDS } from '../../profile_reset'
 import {
-  adminRules,
   carriedBits,
   carriedRule,
   knownRules,
   RULES_VERSION,
   timedBans,
-  timeouts,
   type AclContent,
 } from '../acl/rules'
 import { emptySummary, type MemberSum, type RoleSum, type Summary } from '../acl/summary'
@@ -297,43 +294,38 @@ export interface CarryMemberRegister {
   has: (cur: Summary, ik: string) => boolean
 }
 
+const memberRegister = (
+  type: 'profile_reset' | 'timeout' | 'admin',
+  before: (was: Carried, ik: string) => unknown,
+  current: (m: MemberSum) => unknown
+): CarryMemberRegister => ({
+  type,
+  has: (s, ik) => !!s.members[ik] && current(s.members[ik]) !== undefined,
+  content: (was, ik, old, cur, at) => {
+    const m = old.members[ik]
+    const value = before(was, ik)
+    if (!m || value === undefined) return null
+    const state = { before: value, current: current(m), rules: cur.rules, reason: m.timeoutReason }
+    return answer(core().serverCarryMember(type, ik, JSON.stringify(state), at))
+  },
+})
+
 export const CARRY_MEMBER_REGISTERS: readonly CarryMemberRegister[] = [
-  {
-    // The parts a moderator cleared, with the lock while it runs.
-    type: 'profile_reset',
-    content: (was, ik, old, _cur, at) => {
-      const reset = was.resets?.[ik]
-      if (!reset || !old.members[ik]?.reset) return null
-      const locked = lockState(reset.lock?.until, Math.floor(at / 1000)).locked
-      const held = locked ? (reset.lock?.fields ?? []) : []
-      const fields = RESET_FIELDS.filter(f => reset.hide.includes(f) || held.includes(f))
-      if (!fields.length) return null
-      return { to: ik, fields, ...(locked ? { until: reset.lock?.until } : {}) }
-    },
-    has: (cur, ik) => !!cur.members[ik]?.reset,
-  },
-  {
-    // A timeout still running, in a copy whose rules read timeouts.
-    type: 'timeout',
-    content: (was, ik, old, cur, at) => {
-      const until = was.timeouts?.[ik]
-      const now = old.members[ik]
-      if (!timeouts(cur.rules) || until === undefined || until <= at) return null
-      if (now?.timeoutUntil !== until) return null
-      return { to: ik, until, ...(now.timeoutReason ? { reason: now.timeoutReason } : {}) }
-    },
-    has: (cur, ik) => cur.members[ik]?.timeoutUntil !== undefined,
-  },
-  {
-    // An admin who still is one, in a copy whose rules have admins.
-    type: 'admin',
-    content: (was, ik, old, cur) => {
-      const a = was.admins?.[ik]
-      if (!a || !adminRules(cur.rules) || !old.members[ik]?.admin) return null
-      return { to: ik, on: true, bits: a.bits, ...(a.adm ? { adm: true } : {}) }
-    },
-    has: (cur, ik) => cur.members[ik]?.admin !== undefined,
-  },
+  memberRegister(
+    'profile_reset',
+    (s, ik) => s.resets?.[ik],
+    m => m.reset
+  ),
+  memberRegister(
+    'timeout',
+    (s, ik) => s.timeouts?.[ik],
+    m => m.timeoutUntil
+  ),
+  memberRegister(
+    'admin',
+    (s, ik) => s.admins?.[ik],
+    m => m.admin
+  ),
 ]
 
 // What a carried ban keeps of the old one: its reason, and its end in a copy whose rules read it.
@@ -646,7 +638,12 @@ export async function carryOver(cx: ServerCtx, to: string) {
   const save = async (patch: Partial<Carry>) => {
     carry = { ...carry, ...patch }
     if (!patch.why) delete carry.why
-    await cx.updateRoom(to, cur => ({ ...cur, carry }))
+    // A member may have joined while a transfer step was in flight. Keep the
+    // receipts written by giveRoles since the previous step, including across restarts.
+    await cx.updateRoom(to, cur => ({
+      ...cur,
+      carry: cur.carry?.given ? { ...carry, given: cur.carry.given } : carry,
+    }))
     cx.changed(to)
   }
   try {
@@ -1154,37 +1151,66 @@ export async function giveRoles(cx: ServerCtx, room: string) {
   const old = await carriedOf(cx, c.from, c.up)
   if (!old) return
   const given = new Set(c.given ?? [])
-  // What the old copy says now: a role taken away concurrently with the transfer isn't given
-  // back.
-  const now = cx.sumOf(c.from)
-  for (const [ik, held] of Object.entries(old.holds))
-    for (const r of held) {
-      const key = `${ik}\n${r}`
-      if (given.has(key)) continue
-      if (!now.members[ik]?.roles.includes(r)) continue
-      const cur = cx.sumOf(room)
+  // The emitter calls make under the destination room and device locks, after loading
+  // the final signing plan. Both copies can have changed while the write was queued.
+  const give = async (
+    ik: string,
+    key: string,
+    type: string,
+    content: (cur: Summary, carry: Carry) => Record<string, unknown> | null | undefined
+  ) => {
+    if (given.has(key)) return
+    const read = () => {
       const carry = cx.rooms.get(room)?.carry
-      const role = carry?.roles[r]
-      if (cur.members[ik]?.m !== 'join') break
-      if (!carry || !role || !cur.roles[role] || carry.given?.includes(key)) continue
-      given.add(key)
-      if (!cur.members[ik]?.roles.includes(role))
-        await cx.emit(room, 'assign', () => ({ to: ik, role }))
-      await cx.updateRoom(room, x =>
-        x.carry ? { ...x, carry: { ...x.carry, given: [...(x.carry.given ?? []), key] } } : x
+      const cur = cx.sumOf(room)
+      if (
+        !carry ||
+        carry.from !== c.from ||
+        carry.up !== c.up ||
+        carry.given?.includes(key) ||
+        cur.owners[0] !== cx.me ||
+        cur.members[ik]?.m !== 'join'
       )
+        return undefined
+      return content(cur, carry)
     }
+    const initial = read()
+    if (initial === undefined) return
+    // null means the step is already satisfied. undefined means it isn't eligible yet.
+    if (initial) {
+      const changed = new Error('Transfer changed')
+      try {
+        await cx.emit(room, type, () => {
+          const latest = read()
+          if (!latest) throw changed
+          return latest
+        })
+      } catch (e) {
+        if (e !== changed) throw e
+        if (read() === undefined) return
+      }
+    }
+    await cx.updateRoom(room, x => {
+      const carry = x.carry
+      if (!carry || carry.from !== c.from || carry.up !== c.up || carry.given?.includes(key))
+        return x
+      return { ...x, carry: { ...carry, given: [...(carry.given ?? []), key] } }
+    })
+    given.add(key)
+  }
+  for (const [ik, held] of Object.entries(old.holds))
+    for (const r of held)
+      await give(ik, `${ik}\n${r}`, 'assign', (cur, carry) => {
+        const role = carry.roles[r]
+        if (!role || !cur.roles[role] || !cx.sumOf(c.from).members[ik]?.roles.includes(r))
+          return undefined
+        return cur.members[ik].roles.includes(role) ? null : { to: ik, role }
+      })
   for (const reg of CARRY_MEMBER_REGISTERS)
     for (const ik of old.members) {
-      const key = `\n${reg.type}\n${ik}`
-      const cur = cx.sumOf(room)
-      if (given.has(key) || ik === cx.me || cur.members[ik]?.m !== 'join') continue
-      if (cx.rooms.get(room)?.carry?.given?.includes(key)) continue
-      given.add(key)
-      const content = reg.has(cur, ik) ? null : reg.content(old, ik, now, cur, cx.clock.now())
-      if (content) await cx.emit(room, reg.type, () => content)
-      await cx.updateRoom(room, x =>
-        x.carry ? { ...x, carry: { ...x.carry, given: [...(x.carry.given ?? []), key] } } : x
+      if (ik === cx.me) continue
+      await give(ik, `\n${reg.type}\n${ik}`, reg.type, cur =>
+        reg.has(cur, ik) ? null : reg.content(old, ik, cx.sumOf(c.from), cur, cx.clock.now())
       )
     }
 }

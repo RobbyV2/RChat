@@ -53,6 +53,16 @@ pub fn carry_ack(state: &str, now: f64) -> Result<String, JsError> {
     ))?)
 }
 
+#[wasm_bindgen(js_name=serverCarryMember)]
+pub fn carry_member(kind: &str, ik: &str, state: &str, now: f64) -> Result<String, JsError> {
+    Ok(to_string(&transfer::member(
+        kind,
+        ik,
+        &from_str(state)?,
+        now,
+    ))?)
+}
+
 #[wasm_bindgen]
 impl ServerQueue {
     #[wasm_bindgen(constructor)]

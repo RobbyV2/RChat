@@ -515,6 +515,7 @@ export interface P2pModule {
   serverMigrated(owners: string, records: string): string
   serverMigrationDiff(expected: string, actual: string): string
   serverCarryAck(state: string, now: number): string
+  serverCarryMember(kind: string, ik: string, state: string, now: number): string
   ServerReplay: new () => ServerReplay
   serverUnbanWait(mine: boolean, random: number): number
   ServerBanDeadlines: new () => ServerBanDeadlines
