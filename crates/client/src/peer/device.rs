@@ -242,18 +242,24 @@ impl Device {
             .map_err(storage_error)
     }
     pub fn export(&self, pass: Secret<String>, mut rows: Vec<Row>, answer: Reply<Value>) {
-        for original in &self.rows {
-            if !rows.iter().any(|(table, v, _)| {
-                table == &original.0
-                    && match table.as_str() {
-                        "contacts" => v["ik"] == original.1["ik"],
-                        "events" | "rooms" => v["id"] == original.1["id"],
-                        _ => false,
-                    }
-            }) {
-                rows.push(original.clone());
-            }
+        // A native edit supersedes the matching imported row. Keep opaque
+        // transfer data without rescanning the entire transcript per event.
+        fn key(row: &Row) -> Option<(&str, &str)> {
+            let field = match row.0.as_str() {
+                "contacts" => "ik",
+                "rooms" | "events" => "id",
+                _ => return None,
+            };
+            Some((&row.0, row.1[field].as_str()?))
         }
+        let updated: std::collections::HashSet<_> = rows.iter().filter_map(key).collect();
+        let preserved: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|original| key(original).is_none_or(|key| !updated.contains(&key)))
+            .cloned()
+            .collect();
+        rows.extend(preserved);
         tokio::task::spawn_blocking(move || {
             let _ = answer.send(export(pass, rows));
         });

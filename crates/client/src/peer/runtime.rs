@@ -114,7 +114,9 @@ impl Node {
     ) -> Result<(Self, mpsc::Receiver<LinkInput>, Public)> {
         let limits = config.limits.clone();
         let device = Device::start(path, mode, limits.clone()).await?;
-        let public = device.public(config.instance.host_str().ok_or(Error::Origin)?)?;
+        // Browser contact codes use location.host, including a non-default
+        // port. The client has already rejected credentials in the origin.
+        let public = device.public(config.instance.authority())?;
         let (peer, events) = Peer::connect(config, &device.dk)
             .await
             .map_err(|_| Error::Transport)?;

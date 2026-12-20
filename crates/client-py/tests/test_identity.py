@@ -4,6 +4,8 @@ import asyncio
 import base64
 import json
 import secrets
+import zlib
+from urllib.parse import urlsplit
 
 import pytest
 import rchat
@@ -50,6 +52,8 @@ async def test_device_lifetime_and_transfer(site, tmp_path):
     me = await client.create_identity("Keeper", interface=LOCAL)
     assert isinstance(me, rchat.Identity)
     assert me.card.startswith("rcp1.")
+    card = zlib.decompress(base64.urlsafe_b64decode(me.card[5:] + "==="), -15)
+    assert json.loads(card)["sig_host"] == urlsplit(site).netloc
     with pytest.raises(rchat.ApiError):
         await client.open_identity(interface=LOCAL)
     with pytest.raises(rchat.ApiError):
@@ -91,6 +95,22 @@ async def test_browser_pair_transfer(site, tmp_path):
     me = await client.pair_identity(dump, interface=LOCAL)
     assert me.id == row["cert"]["ik"]
     assert me.device_id != row["cert"]["dk"]
+    records = [
+        item for item in map(json.loads, fixture["lines"]) if isinstance(item, list)
+    ]
+    dm_id = next(
+        r["id"] for table, r, *_ in records if table == "rooms" and r["kind"] == "dm"
+    )
+    expected = {
+        r["id"]
+        for table, r, *_ in records
+        if table == "events"
+        and r["room"] == dm_id
+        and r["type"] == "msg"
+        and not r["redacted"]
+    }
+    restored = await me.room(dm_id)
+    assert {post.id for post in await restored.channels[0].history()} == expected
     await client.close()
 
 
