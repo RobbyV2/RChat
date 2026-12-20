@@ -153,7 +153,7 @@ impl CheckpointFetch {
     }
 }
 
-use rchat_p2p::server::{command, emit, seals};
+use rchat_p2p::server::{command, emit, load, seals};
 use serde_json::json;
 
 #[wasm_bindgen(js_name=serverRefusal)]
@@ -263,10 +263,6 @@ impl ServerSeals {
     pub fn complete(&mut self, dev: String, id: String) {
         self.0.complete(dev, id);
     }
-    pub fn observe(&mut self, row: &str) -> Result<(), JsError> {
-        self.0.observe(from_str(row)?);
-        Ok(())
-    }
     pub fn restore(&mut self) -> Result<String, JsError> {
         Ok(to_string(&self.0.restore())?)
     }
@@ -317,5 +313,39 @@ impl ServerSection {
     }
     pub fn update(&mut self, rows: &str) -> Result<String, JsError> {
         Ok(to_string(&self.0.update(from_str(rows)?))?)
+    }
+}
+
+#[wasm_bindgen]
+pub struct ServerLoad(load::Load);
+#[wasm_bindgen]
+impl ServerLoad {
+    #[wasm_bindgen(constructor)]
+    pub fn new(room: String, rules: f64) -> ServerLoad {
+        Self(load::Load::new(room, rules as i64))
+    }
+    pub fn record(
+        &mut self,
+        id: String,
+        imported: bool,
+        content: bool,
+        under: Option<f64>,
+        admitted: bool,
+    ) -> bool {
+        self.0.record(id, imported, content, under, admitted)
+    }
+    pub fn header(&mut self, id: String, imported: bool, header: Option<String>) -> bool {
+        let parsed = header.map(|s| from_str(&s).unwrap_or(serde_json::Value::Null));
+        self.0.header(id, imported, parsed.as_ref())
+    }
+    pub fn compact(&mut self, id: String, wire: &str, metadata: &str) -> Result<String, JsError> {
+        let w = from_str(wire).unwrap_or(serde_json::Value::Null);
+        Ok(self.0.compact(id, &w, from_str(metadata)?).to_string())
+    }
+    pub fn repairs(&self) -> Result<String, JsError> {
+        Ok(to_string(&self.0.repairs)?)
+    }
+    pub fn seals(self) -> ServerSeals {
+        ServerSeals(self.0.seals)
     }
 }

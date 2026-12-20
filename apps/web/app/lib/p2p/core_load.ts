@@ -337,12 +337,26 @@ export interface ServerSeals {
   gap(dev: string, id: string, seq: number): void
   covered(dev: string, id: string): number | undefined
   complete(dev: string, id: string): void
-  observe(row: string): void
   restore(): string
   owed(): boolean
   resume(): void
   clear(): void
   owe(kind: string, after: number): 'now' | 'soon' | 'timer' | 'none'
+  free(): void
+}
+
+interface ServerLoad {
+  record(
+    id: string,
+    imported: boolean,
+    content: boolean,
+    under: number | undefined,
+    admitted: boolean
+  ): boolean
+  header(id: string, imported: boolean, header?: string): boolean
+  compact(id: string, wire: string, metadata: string): string
+  repairs(): string
+  seals(): ServerSeals
   free(): void
 }
 
@@ -367,6 +381,7 @@ export interface P2pModule {
   ServerRoster: new () => ServerRoster
   ServerSection: new () => ServerSection
   ServerSeals: new () => ServerSeals
+  ServerLoad: new (room: string, rules: number) => ServerLoad
   ServerOrder: new (parents: string, device: string | undefined, kinds: string) => ServerOrder
   serverRefusal(
     kind: string,
