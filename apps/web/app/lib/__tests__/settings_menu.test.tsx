@@ -83,11 +83,21 @@ const current = (html: string) =>
   [...html.matchAll(/data-settings-section="([a-z0-9]+)" aria-current="page"/g)].map(m => m[1])
 
 describe('settings nav', () => {
+  test('existing grants stay manageable when a site turns off new sign-ins', () => {
+    signedIn({ kind: 'settings', section: 'applications' })
+    seed({ settings: { ...initial.settings, oauth_provider: false } })
+    const html = renderToStaticMarkup(<SettingsMenu />)
+    expect(current(html)).toEqual(['applications'])
+    expect(html).toContain('Sign-in for other services is turned off on this site.')
+    expect(html).toContain('user_applications')
+    expect(entries(guest({ kind: 'settings' }))).not.toContain('applications')
+  })
   test('a signed-in account with P2P on lists every entry, Profile first', () => {
     expect(entries(signedIn({ kind: 'settings' }))).toEqual([
       'profile',
       'security',
       'privacy',
+      'applications',
       'general',
       'display',
       'notifications',

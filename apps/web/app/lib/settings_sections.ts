@@ -13,6 +13,7 @@ const SLOT_WORDS = SLOTS.map(s => s.label.toLowerCase())
 export type SettingsSection =
   | 'profile'
   | 'security'
+  | 'applications'
   | 'general'
   | 'display'
   | 'notifications'
@@ -43,6 +44,7 @@ export type SettingsFocus =
 export const SECTION_LABELS: Record<SettingsSection, string> = {
   profile: 'Profile',
   security: 'Security',
+  applications: 'Connected applications',
   general: 'General',
   display: 'Display',
   notifications: 'Notifications',
@@ -59,6 +61,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
 export const SECTION_GROUPS: Record<SettingsSection, string> = {
   profile: 'Your account',
   security: 'Your account',
+  applications: 'Your account',
   privacy: 'Your account',
   general: 'App settings',
   display: 'App settings',
@@ -76,13 +79,16 @@ export const settingsSections = ({
   signedIn,
   p2p,
   desktop = false,
+  applications = false,
 }: {
   signedIn: boolean
   p2p: boolean
   desktop?: boolean
+  applications?: boolean
 }): SettingsSection[] => [
   'profile',
   ...(signedIn ? (['security', 'privacy'] as const) : []),
+  ...(signedIn && applications ? (['applications'] as const) : []),
   'general',
   'display',
   'notifications',
@@ -175,6 +181,15 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'approve a sign-in',
         'device code',
       ],
+    },
+  ],
+  applications: [
+    {
+      id: 'user_applications',
+      label: 'Connected applications',
+      line: 'Review access, see activity or remove an application from this account.',
+      keywords: ['apps', 'oauth', 'grants', 'activity', 'permissions', 'revoke access', 'sign out'],
+      account: true,
     },
   ],
   privacy: [

@@ -1,6 +1,8 @@
+import { grantLabels, type GrantAction } from '../identity/grants'
 import { hasAuthenticator } from '../identity/protections'
 import {
   Bell,
+  Blocks,
   BookOpen,
   CircleUserRound,
   Command,
@@ -49,6 +51,7 @@ const filterNow = (s: RChatState) =>
 export const shownSections = (s: RChatState, acct: AccountSession, identity?: P2pApp | null) =>
   settingsSections({
     signedIn: signedIn(s),
+    applications: s.settings.oauth_provider !== undefined,
     desktop: desktopInfo() !== null && inShell(),
     p2p:
       (s.settings.p2p && !!identity?.useP2p.getState().account) ||
@@ -59,13 +62,19 @@ const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
   profile: ['account', 'avatar', 'password', 'instance'],
   general: ['shortcuts', 'keybinds', 'keyboard', 'voice', 'video', 'connection'],
   p2p: ['peer-to-peer', 'contacts'],
+  applications: ['oauth', 'grants', 'permissions', 'activity', 'apps'],
   security: ['sessions', 'devices', 'sign out', 'logged in', 'IP address'],
   desktop: ['updates', 'start on login', 'tray', 'Streamer mode programs', 'AppImage'],
   information: ['help', 'documentation'],
 }
 
 const section = (id: SettingsSection, title: string, icon: LucideIcon): Action => ({
-  id: id === 'security' ? 'security.open' : `settings_${id}`,
+  id:
+    id === 'applications'
+      ? 'apps.connected'
+      : id === 'security'
+        ? 'security.open'
+        : `settings_${id}`,
   title,
   scope: 'global',
   group: 'settings',
@@ -121,7 +130,20 @@ const tokenActions: Action[] = (
   },
 }))
 
+const grantActions: Action[] = (Object.keys(grantLabels) as GrantAction[]).map(action => ({
+  id: 'grant.' + action,
+  title: grantLabels[action],
+  scope: 'global',
+  secret: true,
+  danger: action === 'remove' || action === 'sign_out',
+  targets: ['application_grant'],
+  available: ({ s, target }) => signedIn(s) && target.kind === 'application_grant',
+  run: ({ target }) => {
+    if (target.kind === 'application_grant') target.select(action)
+  },
+}))
 export const settingsActions: Action[] = [
+  ...grantActions,
   ...tokenActions,
   {
     id: 'devices.approve_sign_in',
@@ -411,6 +433,7 @@ export const settingsActions: Action[] = [
   section('profile', 'Settings: Profile', UserRound),
   section('security', 'Open security settings', MonitorSmartphone),
   ...securityActions,
+  section('applications', 'Open connected applications', Blocks),
   section('general', 'Settings: General', SlidersHorizontal),
   section('notifications', 'Settings: Notifications', Bell),
   section('desktop', 'Settings: Desktop app', MonitorCog),

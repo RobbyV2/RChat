@@ -89,6 +89,8 @@ test('the actions marked as danger', () => {
     'rail_sign_out',
     'block',
     'unfriend',
+    'grant.sign_out',
+    'grant.remove',
     'token.rotate',
     'token.revoke',
     'tokens.revoke_all',

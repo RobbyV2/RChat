@@ -28,6 +28,7 @@ import { errorText } from '../lib/slices/ctx'
 import { ProtectionBanner } from './protection_banner'
 import { SecondProof } from './settings/security/code_field'
 import { ModeratorReminders } from './server_safety'
+import { ConnectedApps } from './settings/connected_apps'
 import { PersonalTokens } from './settings/security/tokens'
 import { FactorSettings } from './settings/security/two_factor'
 import { BackupPhrase } from './settings/security/phrase'
@@ -52,6 +53,7 @@ import {
   Globe,
   Info as InfoIcon,
   Network,
+  Blocks,
   Pencil,
   RefreshCw,
   ShieldCheck,
@@ -1471,6 +1473,7 @@ function InformationSection() {
 const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   profile: UserRound,
   security: ShieldCheck,
+  applications: Blocks,
   privacy: ShieldCheck,
   general: SlidersHorizontal,
   display: Monitor,
@@ -1551,6 +1554,12 @@ function SectionBody({ section }: { section: SettingsSection }) {
       return <DesktopSection />
     case 'security':
       return <SecuritySection />
+    case 'applications':
+      return (
+        <PageRow id="user_applications">
+          <ConnectedApps />
+        </PageRow>
+      )
     case 'privacy':
       return (
         <Stack as="section" gap="lg">
@@ -1610,7 +1619,8 @@ function Menu() {
   const p2pOn = useP2p(s => s.account !== null)
   const kept = useStore(s => !s.settings.p2p && account.identities.offlineData().length > 0)
   const desktop = desktopInfo() !== null && inShell()
-  const shown = settingsSections({ signedIn, p2p: p2pOn || kept, desktop })
+  const applications = useStore(s => s.settings.oauth_provider !== undefined)
+  const shown = settingsSections({ signedIn, p2p: p2pOn || kept, desktop, applications })
   const asked = useStore(s =>
     s.activeDialog?.kind === 'settings' ? (s.activeDialog.section ?? null) : null
   )

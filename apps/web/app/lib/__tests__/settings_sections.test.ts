@@ -13,6 +13,12 @@ const GUEST = { signedIn: false, p2p: false }
 const P2P_OFF = { signedIn: true, p2p: false }
 
 describe('settingsSections', () => {
+  test('applications require support and a signed-in account', () => {
+    expect(settingsSections({ ...SIGNED_IN, applications: true })).toContain('applications')
+    expect(settingsSections({ ...GUEST, applications: true })).not.toContain('applications')
+    expect(settingsSections(SIGNED_IN)).not.toContain('applications')
+    expect(SECTION_GROUPS.applications).toBe('Your account')
+  })
   test('a signed-in account with P2P lists every entry, Profile first', () => {
     expect(settingsSections(SIGNED_IN)).toEqual([
       'profile',
