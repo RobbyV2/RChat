@@ -1,5 +1,6 @@
 //! The webview shares the same live route table as the shell and the app's server.
 pub mod commands;
+pub mod ice;
 use crate::lock;
 use rchat_forwarder::{Endpoint, Forwarder, Principal, relay::RelayPool};
 use std::sync::{Arc, Mutex};
@@ -46,7 +47,9 @@ pub fn init(app: &AppHandle, forwarder: &Forwarder) -> tauri::Result<()> {
     }
     commands::events(app, forwarder);
     app.manage(page);
-    app.manage(RelayPool::new(forwarder.clone()));
+    let pool = RelayPool::new(forwarder.clone());
+    ice::events(app, &pool);
+    app.manage(pool);
     Ok(())
 }
 

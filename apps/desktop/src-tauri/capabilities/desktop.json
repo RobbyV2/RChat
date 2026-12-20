@@ -25,6 +25,7 @@
     "allow-network-state",
     "allow-network-save",
     "allow-network-pause",
+    "allow-network-ice",
     "allow-pow-solve",
     "allow-pow-cancel",
     "allow-copy-text",
