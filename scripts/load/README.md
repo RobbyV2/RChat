@@ -51,6 +51,7 @@ bun scripts/load/count.ts
 bun scripts/load/perms.ts
 bun scripts/load/mem.ts
 bun scripts/load/client.ts
+bun scripts/load/automations.ts
 ```
 
 Run `mem.ts` against a freshly started server. `PHASES` with `presence` or `send` must have `storm` before them.
@@ -148,6 +149,14 @@ or the time is over. Use it for indexes that Postgres builds after the start.
 Statements in the check file end with `;` at the end of a line, optionally followed by a `--` comment.
 More than one statement per line is rejected. Each must return at least one row, and the first column
 of every row must be true.
+
+## Automation load
+
+`automations.ts` creates temporary message automations, sends a burst through the normal REST API,
+and waits for each automation's run count. It reports send latency, queue completion, throughput and
+the slowest automation. The defaults exercise 1,000 messages with one automation. Set
+`AUTOMATION_SERVER`, `AUTOMATION_USER`, `AUTOMATION_MESSAGES`, `AUTOMATION_AUTOMATIONS`,
+`AUTOMATION_SENDERS`, `AUTOMATION_CONC` or `AUTOMATION_TIMEOUT` to size the run.
 
 ## Encryption
 
