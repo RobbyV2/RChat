@@ -1,5 +1,6 @@
 import { REPORT_NOTE_MAX, REPORT_STATUSES, type ReportStatus } from '../../reports'
 import { b64u, bytesOf, randomBytes } from '../canonical'
+import { answer as decode, core } from '../core_load'
 import { serverWire, type ReportRecord } from '../db'
 import type { WireV2 } from '../event_v2'
 import type { Message } from '../frames'
@@ -23,12 +24,7 @@ export type ReportAbout =
   { kind: 'message'; id: string; ch: string } | { kind: 'member'; ik: string } | { kind: 'server' }
 
 const REASON_MAX = 32
-const QUEUE_MS = 7 * 86_400_000
-const QUEUE_MAX = 50
-const KEPT_MAX = 500
 const PER_SESSION = 20
-// Open reports one member may have in a moderator's inbox for a room.
-const OPEN_PER_REPORTER = 10
 const QUEUE_META = 'reports_queue'
 
 interface Sent {
@@ -60,18 +56,37 @@ const takes = (cx: ServerCtx, r: Pick<Sent, 'room' | 'about'>, ik: string) => {
   return r.about.kind !== 'message' || canView(chanFactsOf(s), ik, r.about.ch)
 }
 
-const readQueue = async (cx: ServerCtx): Promise<Sent[]> => {
-  const raw = await cx.db.get('meta', QUEUE_META).catch(() => null)
-  return Array.isArray(raw) ? (raw as Sent[]) : []
+// The core returns indices so the exact original evidence and note stay on this device.
+const pending = (raw: unknown, sent: string[], now: number, append?: Sent) => {
+  const queue: Sent[] = Array.isArray(raw) ? [...raw] : []
+  if (append) queue.push(append)
+  const keep = decode<number[]>(
+    core().serverReportsPending(
+      JSON.stringify(queue.map(r => [r.id, r.at])),
+      JSON.stringify(sent),
+      now
+    )
+  )
+  return keep.map(i => queue[i])
 }
 
-const writeQueue = (cx: ServerCtx, q: Sent[]) =>
-  cx.db.put('meta', q.slice(-QUEUE_MAX), QUEUE_META).catch(() => {})
+const readQueue = async (cx: ServerCtx) =>
+  pending(await cx.db.get('meta', QUEUE_META), [], cx.clock.now())
+
+// Remove only successful deliveries from the latest queue. No network call is made
+// between reading and writing it, and reports from other rooms share this transaction.
+async function updateQueue(cx: ServerCtx, sent: string[], append?: Sent) {
+  const tx = cx.db.transaction('meta', 'readwrite')
+  const raw = await tx.store.get(QUEUE_META)
+  const q = pending(raw, sent, cx.clock.now(), append)
+  if (append || (Array.isArray(raw) && raw.length !== q.length)) await tx.store.put(q, QUEUE_META)
+  await tx.done
+}
 
 // Sends `r` over `s`; whether it was taken.
 const offer = async (cx: ServerCtx, s: Session, r: Sent) => {
   const reply = await cx.request(s, wireOf(r))
-  return reply?.t === 'greported' && reply.id === r.id && reply.ok === true
+  return reply?.t === 'greported' && reply.room === r.room && reply.id === r.id && reply.ok === true
 }
 
 // Sends `r` to the members who take it and are online; how many took it.
@@ -105,7 +120,8 @@ export async function report(
     throw new ServerError("You can't report yourself")
   if (about.kind === 'message') {
     const rec = await cx.db.get('events', about.id)
-    if (!rec || rec.room !== room) throw new ServerError('That message is gone')
+    if (!rec || rec.room !== room || rec.chan !== about.ch)
+      throw new ServerError('That message is gone')
     if (rec.sender === cx.me) throw new ServerError("You can't report yourself")
   }
   const r: Sent = {
@@ -117,7 +133,7 @@ export async function report(
     at: cx.clock.now(),
   }
   const took = await deliver(cx, r)
-  if (!took) await writeQueue(cx, [...(await readQueue(cx)), r])
+  if (!took) await updateQueue(cx, [], r)
   cx.reportsChanged(room)
   return took
 }
@@ -126,14 +142,16 @@ export async function report(
 export async function retryReports(cx: ServerCtx, s: Session) {
   const ik = s.remote?.ik
   if (!ik) return
-  const now = cx.clock.now()
-  const q = (await readQueue(cx)).filter(r => now - r.at < QUEUE_MS)
-  const left: Sent[] = []
-  for (const r of q)
-    if (!(cx.myMembership(r.room) === 'join' && takes(cx, r, ik) && (await offer(cx, s, r))))
-      left.push(r)
-  await writeQueue(cx, left)
-  if (left.length !== q.length) for (const r of q) cx.reportsChanged(r.room)
+  const sent: string[] = []
+  const changed = new Set<string>()
+  for (const r of await readQueue(cx)) {
+    if (cx.myMembership(r.room) === 'join' && takes(cx, r, ik) && (await offer(cx, s, r))) {
+      sent.push(r.id)
+      changed.add(r.room)
+    }
+  }
+  await updateQueue(cx, sent)
+  for (const room of changed) cx.reportsChanged(room)
 }
 
 // The reports this device still tries to deliver in `room`.
@@ -187,19 +205,13 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
   const st = cx.sumOf(room)
   if (cx.myMembership(room) !== 'join' || !takes(cx, { room, about }, cx.me)) return answer(false)
   if (membershipOf(st, r.ik) !== 'join') return s.strike(unentitled('report'))
-  if (await cx.db.get('reports', id).catch(() => undefined)) return answer(true)
+  if (about.kind === 'member' && about.ik === r.ik) return answer(false)
   // The evidence is our own copy of the message, admitted here; without it we can't take it yet.
   let ev: WireV2 | undefined
   if (about.kind === 'message') {
     const held = await cx.db.get('events', about.id).catch(() => undefined)
-    if (!held || held.room !== room || held.chan !== about.ch || held.sender === r.ik)
-      return answer(false)
-    ev = serverWire(held)
+    if (held?.room === room && held.chan === about.ch && held.sender !== r.ik) ev = serverWire(held)
   }
-  const open = (await cx.db.getAllFromIndex('reports', 'from', r.ik)).filter(
-    x => x.room === room && (x.status === 'open' || x.status === 'in_review')
-  )
-  if (open.length >= OPEN_PER_REPORTER) return answer(false)
   const rec: ReportRecord = {
     id,
     room,
@@ -212,8 +224,8 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
     ...(ev ? { ev } : {}),
     status: 'open',
   }
-  await cx.db.put('reports', rec)
-  await trim(cx, room)
+  const result = await keepReport(cx, rec).catch(() => 'refused')
+  if (result !== 'added') return answer(result === 'duplicate')
   answer(true)
   cx.reportsChanged(room)
   void runEvents(cx, room, look =>
@@ -221,26 +233,21 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
   ).catch(() => {})
 }
 
-// Past `KEPT_MAX` in a room: the oldest closed reports go first, then the oldest of whoever
-// sent the most.
-const trim = async (cx: ServerCtx, room: string) => {
-  const kept = await cx.db.getAllFromIndex('reports', 'room', room)
-  let over = kept.length - KEPT_MAX
-  if (over <= 0) return
-  const closed = kept
-    .filter(r => r.status === 'resolved' || r.status === 'dismissed')
-    .sort((a, b) => a.at - b.at)
-  const gone = new Set(closed.slice(0, over).map(r => r.id))
-  over -= gone.size
-  while (over > 0) {
-    const by = new Map<string, ReportRecord[]>()
-    for (const r of kept) if (!gone.has(r.id)) by.set(r.from, [...(by.get(r.from) ?? []), r])
-    const most = [...by.values()].sort((a, b) => b.length - a.length)[0]
-    if (!most) break
-    gone.add(most.sort((a, b) => a.at - b.at)[0].id)
-    over -= 1
-  }
-  for (const id of gone) await cx.db.delete('reports', id)
+// Check duplicates and the per-reporter limit against the inbox we commit. A second
+// copy only acknowledges the first in that same room and from that same reporter.
+async function keepReport(cx: ServerCtx, rec: ReportRecord) {
+  const tx = cx.db.transaction('reports', 'readwrite')
+  const old = await tx.store.get(rec.id)
+  if (old) return old.room === rec.room && old.from === rec.from ? 'duplicate' : 'refused'
+  if (rec.about.kind === 'message' && !rec.ev) return 'refused'
+  const kept = await tx.store.index('room').getAll(rec.room)
+  const rows = kept.map(({ id, from, at, status }) => ({ id, from, at, status }))
+  const remove = decode<string[] | null>(core().serverReportsAdmit(JSON.stringify(rows), rec.from))
+  if (!remove) return 'refused'
+  for (const id of remove) await tx.store.delete(id)
+  await tx.store.add(rec)
+  await tx.done
+  return 'added'
 }
 
 // The reports this device keeps of `room`, the newest first.
@@ -251,8 +258,10 @@ export async function reportsOf(cx: ServerCtx, room: string): Promise<ReportReco
 
 export async function setReportStatus(cx: ServerCtx, id: string, status: ReportStatus) {
   if (!REPORT_STATUSES.includes(status)) throw new ServerError('Unknown status')
-  const rec = await cx.db.get('reports', id)
+  const tx = cx.db.transaction('reports', 'readwrite')
+  const rec = await tx.store.get(id)
   if (!rec) throw new ServerError('That report is gone')
-  await cx.db.put('reports', { ...rec, status })
+  await tx.store.put({ ...rec, status })
+  await tx.done
   cx.reportsChanged(rec.room)
 }

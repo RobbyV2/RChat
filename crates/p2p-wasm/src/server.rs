@@ -689,3 +689,42 @@ pub fn held_members(rows: &str) -> Result<String, JsError> {
 pub fn accepts_answers(raw: &str, questions: usize, choices: usize) -> bool {
     from_str(raw).is_ok_and(|answers| admission::accepts(&answers, questions, choices))
 }
+
+use rchat_p2p::server::{moderation, reports};
+
+#[wasm_bindgen(js_name=serverReportsPending)]
+pub fn reports_pending(queue: &str, sent: &str, now: f64) -> Result<String, JsError> {
+    Ok(to_string(&reports::pending(
+        from_str(queue)?,
+        &from_str(sent)?,
+        now,
+    ))?)
+}
+
+#[wasm_bindgen(js_name=serverReportsAdmit)]
+pub fn reports_admit(rows: &str, from: &str) -> Result<String, JsError> {
+    Ok(to_string(&reports::admit(from_str(rows)?, from))?)
+}
+
+#[wasm_bindgen(js_name=serverLogged)]
+pub fn logged(kind: &str, version: Option<f64>) -> bool {
+    moderation::logged(kind, version.map(|v| v as i64))
+}
+
+#[wasm_bindgen(js_name=serverRoleHistory)]
+pub fn role_history(events: &str, page: &str) -> Result<String, JsError> {
+    Ok(to_string(&moderation::history(
+        from_str(events)?,
+        from_str(page)?,
+    ))?)
+}
+
+#[wasm_bindgen(js_name=serverPurgeFields)]
+pub fn purge_fields(raw: &str, composing: bool) -> Option<String> {
+    to_string(&moderation::purge_fields(from_str(raw).ok()?, composing)?).ok()
+}
+
+#[wasm_bindgen(js_name=serverPurgeAuthors)]
+pub fn purge_authors(senders: &str, max: usize) -> Result<String, JsError> {
+    Ok(to_string(&moderation::authors(from_str(senders)?, max))?)
+}

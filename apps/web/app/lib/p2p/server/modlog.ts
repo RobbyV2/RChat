@@ -1,5 +1,6 @@
 import type { LogEvent } from '../../audit_format'
-import { assignBit, timeouts } from '../acl/rules'
+import { assignBit } from '../acl/rules'
+import { answer, core } from '../core_load'
 import type { Summary } from '../acl/summary'
 import { mayRun, mayRunHere, needsOf, selfService } from '../automation_runner'
 import { viaOf } from '../automation_via'
@@ -14,35 +15,6 @@ import { purgeLog } from './purges'
 // Every member reads it.
 
 export const LOG_PAGE = 50
-
-// What the log lists: invites, removals and bans, roles and who holds them, channels and their
-// rules, categories, settings, paused invites, invite codes and moves to a new copy, and timeouts
-// in rooms whose rules read them. A member's own joining, leaving, profile and devices are left out.
-const LOGGED = new Set([
-  'add',
-  'uninvite',
-  'kick',
-  'ban',
-  'unban',
-  'role_create',
-  'role_move',
-  'role_bits',
-  'role_del',
-  'role_meta',
-  'assign',
-  'revoke',
-  'admin',
-  'channel',
-  'chperm',
-  'category',
-  'chcat',
-  'settings',
-  'joins',
-  'code',
-  'code_revoke',
-  'upgrade',
-  'migrate',
-])
 
 export interface LogPage {
   events: LogEvent[]
@@ -59,7 +31,7 @@ const contentOf = (r: EventRecord) => {
 
 // The room's role events in admission order: where each role stood after each of them, and
 // each role's last name.
-async function roleHistory(cx: ServerCtx, room: string) {
+async function roleHistory(cx: ServerCtx, room: string, page: LogEvent[]) {
   const of = (type: string) =>
     cx.db.getAllFromIndex(
       'events',
@@ -69,30 +41,21 @@ async function roleHistory(cx: ServerCtx, room: string) {
   const recs = (await Promise.all(['role_create', 'role_move', 'role_del', 'role_meta'].map(of)))
     .flat()
     .filter((r): r is EventRecord & { aseq: number } => r.aseq !== undefined)
-    .sort((x, y) => x.aseq - y.aseq)
-  const pos = new Map<string, number>()
-  const names: Record<string, string> = {}
-  const orders = new Map<string, { before: string[]; after: string[] }>()
-  const order = () =>
-    [...pos].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? 1 : -1)).map(([id]) => id)
-  for (const r of recs) {
-    const c = contentOf(r)
-    const role = typeof c.role === 'string' ? c.role : null
-    const at = typeof c.pos === 'number' ? c.pos : null
-    if (r.type === 'role_create') {
-      if (at !== null) pos.set(r.id, at)
-      if (typeof c.name === 'string') names[r.id] = c.name
-    } else if (r.type === 'role_meta') {
-      if (role && typeof c.name === 'string') names[role] = c.name
-    } else if (r.type === 'role_del') {
-      if (role) pos.delete(role)
-    } else if (role && at !== null && pos.has(role)) {
-      const before = order()
-      pos.set(role, at)
-      orders.set(r.id, { before, after: order() })
-    }
-  }
-  return { names, orders }
+    .map(r => {
+      const c = contentOf(r)
+      return {
+        id: r.id,
+        kind: r.type,
+        seq: r.aseq,
+        role: typeof c.role === 'string' ? c.role : undefined,
+        name: typeof c.name === 'string' ? c.name.toWellFormed() : undefined,
+        pos: Number.isSafeInteger(c.pos) ? c.pos : undefined,
+      }
+    })
+  const moves = page.filter(e => e.t === 'role_move').map(e => e.id)
+  return answer<{ names: LogPage['roleNames']; orders: Record<string, LogEvent['order']> }>(
+    core().serverRoleHistory(JSON.stringify(recs), JSON.stringify(moves))
+  )
 }
 
 // A page of the log: the events admitted before admission number `before` (null: the newest).
@@ -102,6 +65,7 @@ export async function moderationLog(
   before: number | null,
   limit = LOG_PAGE
 ): Promise<LogPage> {
+  if (!Number.isSafeInteger(limit) || limit <= 0) return { events: [], next: null, roleNames: {} }
   const range = IDBKeyRange.bound(
     [room, -Infinity],
     [room, before ?? Infinity],
@@ -109,12 +73,12 @@ export async function moderationLog(
     before !== null
   )
   const events: LogEvent[] = []
-  const timed = timeouts(cx.sumOf(room).rules)
+  const rules = cx.sumOf(room).rules ?? undefined
   let next: number | null = null
   let cursor = await cx.db.transaction('events').store.index('room_aseq').openCursor(range, 'prev')
   while (cursor) {
     const r = cursor.value
-    if ((LOGGED.has(r.type) || (timed && r.type === 'timeout')) && r.aseq !== undefined) {
+    if (r.aseq !== undefined && core().serverLogged(r.type, rules)) {
       if (events.length === limit) {
         next = events[events.length - 1].aseq
         break
@@ -134,7 +98,7 @@ export async function moderationLog(
     events.splice(at < 0 ? events.length : at, 0, p)
   }
   const autos = await automationsOf(cx, room, events)
-  const { names, orders } = await roleHistory(cx, room)
+  const { names, orders } = await roleHistory(cx, room, events)
   const acl = events.filter(e => e.t !== 'purge')
   const counts = acl.length
     ? await cx.host.counted(
@@ -145,7 +109,7 @@ export async function moderationLog(
   const undone = new Set(acl.filter((_, i) => counts[i] === false).map(e => e.id))
   return {
     events: events.map(e => {
-      const order = orders.get(e.id)
+      const order = orders[e.id]
       const auto = autos.get(e.id)
       return {
         ...e,

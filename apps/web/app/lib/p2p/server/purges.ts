@@ -1,4 +1,5 @@
 import * as views from './views'
+import { answer, core } from '../core_load'
 import type { LogEvent } from '../../audit_format'
 import { isRecord } from '../../bytes'
 import { mayDelete } from '../acl/rules'
@@ -152,9 +153,9 @@ export async function purgeLog(
       return h?.why === 'redacted' && h.by === r.id
     })
     if (!gone.length) continue
-    const byAuthor = new Map<string, number>()
-    for (const x of gone) byAuthor.set(x.sender, (byAuthor.get(x.sender) ?? 0) + 1)
-    const authors = [...byAuthor].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    const counts = answer<{ authors: string[]; count: number; more_authors: number }>(
+      core().serverPurgeAuthors(JSON.stringify(gone.map(r => r.sender)), PURGE_AUTHORS)
+    )
     out.push({
       id: r.id,
       t: 'purge',
@@ -165,10 +166,8 @@ export async function purgeLog(
         ch,
         ...(p.thread ? { thread: p.thread } : {}),
         ...(isRecord(w.c) && isRecord(w.c.via) ? { via: w.c.via } : {}),
-        count: gone.length,
+        ...counts,
         more: cut || !!p.range,
-        authors: authors.slice(0, PURGE_AUTHORS).map(([ik]) => ik),
-        more_authors: Math.max(0, authors.length - PURGE_AUTHORS),
       },
     })
   }

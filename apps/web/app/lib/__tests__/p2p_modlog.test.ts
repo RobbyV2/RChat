@@ -22,6 +22,21 @@ const two = async () => {
 }
 
 describe('the moderation log', () => {
+  test('retains a deleted role name and the order on each side of a move', async () => {
+    const { a, room } = await two()
+    const roles = a.servers.roles
+    const top = await roles.createRole(room, { name: 'Top', color: null, bits: 0 })
+    const next = await roles.createRole(room, { name: 'Next', color: null, bits: 0 })
+    await roles.moveRole(room, next, a.servers.sumOf(room).roles[top].pos + 2)
+    await roles.editRole(room, next, { name: 'New top' })
+    await roles.deleteRole(room, next)
+    const first = await a.servers.modlog.moderationLog(room, null, 2)
+    expect(first.roleNames[next]).toBe('New top')
+    const second = await a.servers.modlog.moderationLog(room, first.next, 2)
+    expect(second.events[0].order).toEqual({ before: [top, next], after: [next, top] })
+    expect((await a.servers.modlog.moderationLog(room, null, 0)).events).toEqual([])
+  }, 120_000)
+
   test('lists changes with their reasons, newest first, a page at a time, to every member', async () => {
     const { clock, a, b, room } = await two()
     const bob = b.node.ik
