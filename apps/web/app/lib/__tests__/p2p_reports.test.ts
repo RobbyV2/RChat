@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { formFor, hostedItem, openCount, p2pForms, reasonsOf, type ReportStatus } from '../reports'
 import type { ReportRow } from '../api/gen'
+import { b64u, randomBytes } from '../p2p/canonical'
+import { onReport, retryReports } from '../p2p/server/reports'
+import type { ServerCtx } from '../p2p/server/context'
+import type { Session } from '../p2p/session'
+import type { Message } from '../p2p/frames'
 import { loadPerms, wasmBuild } from './helpers/perms'
 import {
   Hub,
@@ -122,6 +127,82 @@ describe('reports in a room', () => {
     expect(kept.length).toBe(10)
     await a.servers.reports.setReportStatus(kept[0].id, 'dismissed')
     expect(await b.servers.reports.report(room, about, 'spam', '')).toBe(1)
+  }, 120_000)
+
+  test('parallel reports share the open limit and acknowledge only records they keep', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const owner = await makeMember(hub, 'Alice', clock)
+    const reporter = await makeMember(hub, 'Bob', clock)
+    const room = await owner.servers.create('Club')
+    await joinWithCode(clock, owner, room, reporter)
+    const cx = owner.servers as unknown as ServerCtx
+    const replies: Message[] = []
+    const session = {
+      remote: { ik: reporter.node.ik },
+      send: async (m: Message) => {
+        replies.push(m)
+      },
+    } as unknown as Session
+    const report = (id: string) =>
+      onReport(
+        cx,
+        {
+          t: 'greport',
+          room,
+          id,
+          reason: 'spam',
+          about: { kind: 'server' },
+        },
+        session
+      )
+    const id = () => b64u(randomBytes(16))
+    await Promise.all(Array.from({ length: 12 }, () => report(id())))
+    const kept = await owner.servers.reports.reportsOf(room)
+    expect(kept.length).toBe(10)
+    expect(
+      replies
+        .filter(m => m.ok)
+        .map(m => m.id)
+        .sort()
+    ).toEqual(kept.map(r => r.id).sort())
+    await report(kept[0].id)
+    expect(replies.at(-1)?.ok).toBe(true)
+    expect((await owner.servers.reports.reportsOf(room)).length).toBe(10)
+  }, 120_000)
+
+  test('reports added while an earlier report is being delivered stay queued', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const owner = await makeMember(hub, 'Alice', clock)
+    const reporter = await makeMember(hub, 'Bob', clock)
+    const room = await owner.servers.create('Club')
+    await joinWithCode(clock, owner, room, reporter)
+    const cx = reporter.servers as unknown as ServerCtx
+    const peers = cx.joinedOthers
+    cx.joinedOthers = () => []
+    const { reports } = reporter.servers
+    const send = (note: string) => reports.report(room, { kind: 'server' }, 'spam', note)
+    await Promise.all([send('first'), send('second')])
+    expect(await reports.queued(room)).toBe(2)
+    const session = { remote: { ik: owner.node.ik } } as unknown as Session
+    const request = cx.request
+    let added = false
+    try {
+      cx.request = async (_s, msg) => {
+        if (!added) {
+          added = true
+          await send('third')
+        }
+        return { t: 'greported', room, id: msg.id, ok: true }
+      }
+      await retryReports(cx, session)
+      expect(added).toBe(true)
+      expect(await reports.queued(room)).toBe(1)
+    } finally {
+      cx.request = request
+      cx.joinedOthers = peers
+    }
   }, 120_000)
 
   test('a report nobody online takes waits, and goes to the owner once they are back', async () => {

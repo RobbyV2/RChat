@@ -460,6 +460,12 @@ interface ServerRoleWrite {
 }
 
 export interface P2pModule {
+  serverReportsPending(rows: string, sent: string, now: number): string
+  serverReportsAdmit(rows: string, from: string): string
+  serverLogged(kind: string, rules?: number): boolean
+  serverRoleHistory(events: string, page: string): string
+  serverPurgeFields(raw: string, composing: boolean): string | undefined
+  serverPurgeAuthors(senders: string, max: number): string
   serverMemberPlan(roster: string, gate: string): string
   serverWaiting(roster: string, role: string): string
   serverAdmissionBatch(): number

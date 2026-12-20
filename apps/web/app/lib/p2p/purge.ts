@@ -64,26 +64,15 @@ export const readPurge = (c: unknown): Purge | null => {
 // The fields of a purge as they are signed, from a request. Throws on one that can't be read
 // back.
 export const purgeBody = (req: PurgeReq): Record<string, unknown> => {
-  const c: Record<string, unknown> = {}
-  if (req.thread !== undefined) c.thread = req.thread
-  if (req.ids !== undefined) c.ids = req.ids
-  if (req.range !== undefined) {
-    const range: Record<string, unknown> = { to: req.range.to }
-    if (req.range.from !== undefined) range.from = req.range.from
-    if (req.range.by !== undefined) range.by = req.range.by
-    c.range = range
-  }
-  if (req.except?.length) c.except = req.except
-  if (!readPurge(c)) throw new Error('Choose messages to delete')
-  return c
+  const body = core().serverPurgeFields(JSON.stringify(req), true)
+  if (body === undefined) throw new Error('Choose messages to delete')
+  return answer(body)
 }
 
-// The purge fields of a content, kept as they are when they read as a purge.
+// Keep the fields of a signed purge as received, including future range fields.
 export const purgeFields = (c: Record<string, unknown>): Record<string, unknown> => {
-  if (!readPurge(c)) return {}
-  const out: Record<string, unknown> = {}
-  for (const k of ['thread', 'ids', 'range', 'except']) if (c[k] !== undefined) out[k] = c[k]
-  return out
+  const body = core().serverPurgeFields(jsonText(c), false)
+  return body === undefined ? {} : answer(body)
 }
 
 export interface PurgeTarget {
