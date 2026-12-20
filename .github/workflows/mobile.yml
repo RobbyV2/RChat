@@ -169,6 +169,9 @@ jobs:
       - name: Install Android emulator tools
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-35' \
             'system-images;android-35;google_apis;x86_64'
           echo "no" | avdmanager create avd --force --name rchat-ci \
@@ -177,6 +180,7 @@ jobs:
         shell: bash
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
           python3 -B scripts/rig/proxies/test_android_apk.py
           apk=$(python3 -B scripts/rig/proxies/android_apk.py dist)
           # Hosted runners have KVM but the runner account may need access.
