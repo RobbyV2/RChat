@@ -345,6 +345,25 @@ export interface ServerSeals {
   free(): void
 }
 
+export interface ServerGuests {
+  apply(room: string, frame: string, via: string, now: number): boolean
+  state(room: string, g: string, now: number): string
+  channel(room: string, ch: string, now: number): string
+  count(room: string, ch: string, now: number): number
+  all(room: string, now: number): string
+  vias(room: string, ch: string, now: number): string
+  forget(room: string, guest?: string): void
+  prune(now: number): string
+  free(): void
+}
+
+export interface ServerNotices {
+  keep(id: string, notice: unknown): boolean
+  dismiss(id: string): boolean
+  rows(): import('./server/notices').LocalNotice[]
+  free(): void
+}
+
 export interface ServerTimers {
   record(row: string): void
   restore(timers: string, receipts: string, now: number): string
@@ -441,6 +460,9 @@ interface ServerRoleWrite {
 }
 
 export interface P2pModule {
+  ServerGuests: new (ttl: number) => ServerGuests
+  ServerNotices: new () => ServerNotices
+  serverGuestStatus(rows: string, now: number, voice: boolean): string
   serverInviteParse(text: string, link: boolean): string | undefined
   serverInviteEncode(raw: string, link: boolean): string | undefined
   serverInviteHash(secret: string): string | undefined

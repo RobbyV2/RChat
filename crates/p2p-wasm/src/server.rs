@@ -585,3 +585,76 @@ impl ServerTimers {
         Ok(())
     }
 }
+
+use rchat_p2p::server::{guests, notices};
+
+#[wasm_bindgen(js_name=serverGuestStatus)]
+pub fn guest_status(rows: &str, now: f64, voice: bool) -> Result<String, JsError> {
+    Ok(to_string(&guests::active(
+        &from_str::<Vec<_>>(rows)?,
+        now,
+        voice,
+    ))?)
+}
+
+#[wasm_bindgen]
+pub struct ServerGuests(guests::Roster);
+
+#[wasm_bindgen]
+impl ServerGuests {
+    #[wasm_bindgen(constructor)]
+    pub fn new(ttl: f64) -> ServerGuests {
+        Self(guests::Roster::new(ttl))
+    }
+    pub fn apply(
+        &mut self,
+        room: String,
+        frame: &str,
+        via: String,
+        now: f64,
+    ) -> Result<bool, JsError> {
+        Ok(self.0.apply(room, from_str(frame)?, via, now))
+    }
+    pub fn state(&self, room: &str, guest: &str, now: f64) -> Result<String, JsError> {
+        Ok(to_string(&self.0.state(room, guest, now))?)
+    }
+    pub fn channel(&self, room: &str, ch: &str, now: f64) -> Result<String, JsError> {
+        Ok(to_string(&self.0.channel(room, ch, now))?)
+    }
+    pub fn count(&self, room: &str, ch: &str, now: f64) -> usize {
+        self.0.count(room, ch, now)
+    }
+    pub fn all(&self, room: &str, now: f64) -> Result<String, JsError> {
+        Ok(to_string(&self.0.all(room, now).collect::<Vec<_>>())?)
+    }
+    pub fn vias(&self, room: &str, ch: &str, now: f64) -> Result<String, JsError> {
+        Ok(to_string(&self.0.vias(room, ch, now))?)
+    }
+    pub fn forget(&mut self, room: &str, guest: Option<String>) {
+        self.0.forget(room, guest.as_deref());
+    }
+    pub fn prune(&mut self, now: f64) -> Result<String, JsError> {
+        Ok(to_string(&self.0.prune(now))?)
+    }
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerNotices(notices::Notices<JsValue>);
+
+#[wasm_bindgen]
+impl ServerNotices {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerNotices {
+        Self::default()
+    }
+    pub fn keep(&mut self, id: String, row: JsValue) -> bool {
+        self.0.keep(id, row)
+    }
+    pub fn dismiss(&mut self, id: &str) -> bool {
+        self.0.dismiss(id)
+    }
+    pub fn rows(&self) -> Vec<JsValue> {
+        self.0.rows().cloned().collect()
+    }
+}

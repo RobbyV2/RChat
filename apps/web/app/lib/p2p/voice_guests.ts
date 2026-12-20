@@ -1,3 +1,4 @@
+import { answer, core, type ServerGuests } from './core_load'
 import { isRecord } from '../bytes'
 import { isGuestName } from '../guest_voice'
 import { isGuestId } from './guest_mod'
@@ -67,91 +68,42 @@ export interface GuestState {
 
 // Who of the guests bridges seat is in which voice channel of each room, as far as we heard.
 export class GuestRoster {
-  private rooms = new Map<string, Map<string, GuestState>>()
+  private readonly seats: ServerGuests
 
-  constructor(private ttl: number) {}
+  constructor(ttl: number) {
+    this.seats = new (core().ServerGuests)(ttl)
+  }
 
-  // Takes a frame of bridge `via`: true when it changed what we had. A frame of another bridge
-  // about a guest that one seats, or an older one, changes nothing.
   apply(room: string, f: GuestFrame, via: string, now: number): boolean {
-    let map = this.rooms.get(room)
-    const cur = map?.get(f.g)
-    const fresh = !!cur && now - cur.at <= this.ttl
-    if (cur && fresh && cur.via !== via) return false
-    if (cur && cur.via === via && f.n <= cur.n) return false
-    if (!f.on) {
-      if (!cur) return false
-      map?.delete(f.g)
-      if (!map?.size) this.rooms.delete(room)
-      return true
-    }
-    if (!map) {
-      map = new Map()
-      this.rooms.set(room, map)
-    }
-    const stays = !!cur && fresh && cur.ch === f.ch
-    map.set(f.g, {
-      ch: f.ch,
-      n: f.n,
-      at: now,
-      since: stays ? cur.since : now,
-      via,
-      hushed: f.h === true,
-    })
-    return true
+    return this.seats.apply(room, JSON.stringify(f), via, now)
   }
 
   state(room: string, g: string, now: number): GuestState | null {
-    const s = this.rooms.get(room)?.get(g)
-    return s && now - s.at <= this.ttl ? s : null
+    return answer(this.seats.state(room, g, now))
   }
 
-  // The guests in a channel, longest there first.
   in(room: string, ch: string, now: number): string[] {
-    return [...(this.rooms.get(room) ?? [])]
-      .filter(([, s]) => s.ch === ch && now - s.at <= this.ttl)
-      .sort(([a, x], [b, y]) => x.since - y.since || (a < b ? -1 : 1))
-      .map(([g]) => g)
+    return answer(this.seats.channel(room, ch, now))
   }
 
   count(room: string, ch: string, now: number) {
-    return this.in(room, ch, now).length
+    return this.seats.count(room, ch, now)
   }
 
-  // Every guest of the room with its channel.
   all(room: string, now: number): [string, GuestState][] {
-    return [...(this.rooms.get(room) ?? [])].filter(([, s]) => now - s.at <= this.ttl)
+    return answer(this.seats.all(room, now))
   }
 
-  // The bridges of the guests in a channel.
   vias(room: string, ch: string, now: number): Set<string> {
-    const out = new Set<string>()
-    for (const [, s] of this.rooms.get(room) ?? [])
-      if (s.ch === ch && now - s.at <= this.ttl) out.add(s.via)
-    return out
+    return new Set(answer<string[]>(this.seats.vias(room, ch, now)))
   }
 
   forget(room: string, g?: string) {
-    if (g === undefined) return void this.rooms.delete(room)
-    const map = this.rooms.get(room)
-    map?.delete(g)
-    if (map && !map.size) this.rooms.delete(room)
+    this.seats.forget(room, g)
   }
 
-  // Forgets what we haven't heard of within the time to live; the rooms that changed.
   prune(now: number): string[] {
-    const out: string[] = []
-    for (const [room, map] of this.rooms) {
-      let gone = false
-      for (const [g, s] of map)
-        if (now - s.at > this.ttl) {
-          map.delete(g)
-          gone = true
-        }
-      if (!map.size) this.rooms.delete(room)
-      if (gone) out.push(room)
-    }
-    return out
+    return answer(this.seats.prune(now))
   }
 }
 
