@@ -29,7 +29,7 @@ In a channel message, type `@` to choose a person or role. The channel’s **Men
 
 ## Calls and files
 
-P2P DMs and P2P servers have voice and video calls and file attachments, all between devices. A file stays on the sender's device and moves straight to recipients who open the file, in 1 MiB blocks verified by hash. Members you connect with can see your IP address unless you use relay only (Settings → General → Connection helpers).
+P2P DMs and P2P servers have voice and video calls and file attachments, all between devices. A file stays on the sender's device and moves straight to recipients who open the file, in 1 MiB blocks verified by hash. Members you connect with can see your IP address unless you require a relay in **Settings → General → Voice and P2P**. If you use a browser proxy, enable **I use a proxy** in **Settings → Network** to require TCP or TLS relays across accounts.
 
 While someone fetches a file you sent, the file card reads **Sending to 1 person** (or the number of people) with progress. The status clears when recipients finish downloading, cancel or disconnect.
 

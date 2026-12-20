@@ -1,3 +1,4 @@
+import { noCandidates, requireIce, routeIce, webProxy } from './net/browser'
 import type { InstanceConnection } from './instances'
 import type { IceCache } from './ice'
 import { SpeakingDetector } from './vad'
@@ -307,8 +308,10 @@ export class RtcManager {
   constructor(opts: RtcOptions) {
     this.signaler = 'signaler' in opts ? opts.signaler : wsSignaler(opts.send)
     // A sealed call's links are made so their frames can be transformed.
-    this.ice = user =>
-      this.sealed(user) ? { ...opts.ice(user), ...frameConfig() } : opts.ice(user)
+    this.ice = user => {
+      const config = routeIce(opts.ice(user)) ?? noCandidates()
+      return this.sealed(user) ? { ...config, ...frameConfig() } : config
+    }
     this.mediaFor = opts.mediaFor
     this.gate = opts.gate
     this.micFrom = opts.mic
@@ -364,6 +367,7 @@ export class RtcManager {
 
   // `links`: how the call's links seal their media.
   async join(me: string, target: RtcTarget, muted = false, links: CallLinks | null = null) {
+    if (webProxy.read()) requireIce(this.ice(me))
     this.leave()
     this.setLinks(links)
     const gen = this.gen

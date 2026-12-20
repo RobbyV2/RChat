@@ -43,4 +43,4 @@ The sender's tab strips photo details from a P2P attachment before hashing and a
 
 ## Connections and privacy
 
-A direct WebRTC connection shows each side the other's IP address. With connection helpers off, devices connect only directly. With a relay (the instance's built-in relay, or your own TURN servers), media and files may pass through the relay, still encrypted. Settings → General → Connection helpers chooses between direct and relayed connections.
+A direct WebRTC connection shows each side the other's IP address. With connection helpers off, automatic connections need a direct path. Enabling **I use a proxy** under **Settings → Network** blocks direct connections and requires a TCP or TLS relay. With a relay (the instance's built-in relay, or your own TURN servers), media and files may pass through the relay, still encrypted. You can choose a relay under **Settings → General → Voice and P2P**.

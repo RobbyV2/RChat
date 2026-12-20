@@ -49,13 +49,23 @@ Audio and video go between browsers over WebRTC. The instance relays signaling t
 
 The signal icon beside **Voice Connected** compares the current round trip with the call's baseline: four bars within 70 ms, three within 160 ms, two within 300 ms, one beyond. Select the icon for ping, jitter, packet loss, media route (direct, relayed or media server), a chart of the last 30 readings and, in a group, each person's ping. The app reads these metrics from the call's WebRTC connections every 2 seconds and never sends them anywhere.
 
-Settings → General → Connection helpers controls call routing:
+In **Settings → General → Voice and P2P**, choose how calls connect.
 
-- Use connection helpers: lets calls and P2P files connect across networks through the STUN servers and relay the instance offers. Helpers see your IP address, and what passes through them stays encrypted. Without helpers, devices connect only directly, which works on one network.
-- Use relay only for P2P: sends everything through a TURN relay. Others then see only the relay's address, and calls may have more delay. Requires an instance relay or your own TURN server.
-- Your relays: your own STUN or TURN servers. Each side uses their own relays, and the app asks before connecting through an unknown peer relay.
+- **Use connection helpers** lets calls and P2P files connect across networks through the STUN servers and relay the instance offers. Helpers see your IP address, and what passes through them stays encrypted. Turning off helpers limits automatic connections to direct paths when available.
+- **Use relay only for P2P** sends traffic through a TURN relay. Other participants see the relay’s address. Calls may have more delay. You need an instance relay or your own TURN server.
+- **Your relays** lets you add your own STUN or TURN servers. Each side uses their own relays, and the app asks before connecting through an unknown peer relay.
 
-A direct connection shows both sides the other's IP address. A peer can always skip relays, and relay only is the one setting that hides your address.
+Direct connections reveal your IP address to other participants. To keep it private, require a relay on your own device, even when the other person uses one.
+
+## Using a proxy in a browser
+
+Set up your proxy in your browser or operating system. In **Settings → Network**, turn on **I use a proxy**, then choose **Apply and reload**. This reloads all RChat tabs for this site and ends ongoing calls and transfers. The choice applies to every account in this browser on this site.
+
+With this setting on, calls and P2P links require a TURN relay over TLS or TCP. They stay offline if there is no compatible relay. A UDP-only relay cannot carry these connections.
+
+Your browser decides whether WebRTC uses the proxy. In Chrome or Edge, choose **Disable non-proxied UDP** for WebRTC. In Firefox, set `media.peerconnection.ice.proxy_only` to `true`.
+
+Choose **Check** to show the IP address the instance sees for your web requests. WebRTC can use a different path. Choose **Hide address** to dismiss the result.
 
 ## Instance options
 

@@ -65,6 +65,7 @@ import {
 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { limitsOf } from '../lib/instance_limits'
+import { webProxy } from '../lib/net/browser'
 import { iceOffer } from '../lib/ice'
 import { ownTurn } from '../lib/relays'
 import { RelaySection } from './relay_settings'
@@ -116,6 +117,7 @@ import { useMotionAllowed } from '../lib/motion/use_motion'
 import { NotificationsSection } from './notify_settings'
 import { ConfigSyncSection } from './config_sync'
 import { DocsEntry } from './docs_entry'
+import { NetworkSettings } from './network_settings'
 import { DesktopSection } from './desktop_settings'
 import { BlockedUsersSection } from './blocking'
 import { PaletteSettingsSection } from './palette_settings'
@@ -1098,14 +1100,16 @@ function ConnectionSection() {
   const { label } = useInstanceLabel()
   const named = <Name of={instanceName(label)} />
   const offer = iceOffer(info)
+  const proxied = webProxy.read()
   const relayUsable = (info?.turn === true || own) && on && signedIn
   return (
     <PageRow id="user_connection">
       <PageHeading>Voice and P2P</PageHeading>
       <SettingNotes>
         <p className="text-xs text-on-surface-variant">
-          Calls, voice and P2P files connect you straight to the other person, so they can see your
-          IP address. Relay only sends everything through the relay instead.
+          {proxied
+            ? 'The browser proxy setting in Network requires a TCP or TLS relay for calls and P2P links.'
+            : 'Direct calls and P2P transfers show your IP address to the other person. Relay only sends traffic through a relay instead.'}
         </p>
       </SettingNotes>
       <SettingSwitch label="Use connection helpers" value={on} onChange={setOn} />
@@ -1113,7 +1117,9 @@ function ConnectionSection() {
         <p className="text-xs text-on-surface-variant">
           {offer.length
             ? `Offered here: ${offer.join(', ')}.`
-            : 'None: direct connections only, same network.'}
+            : proxied
+              ? 'No relay is available here.'
+              : 'None: direct connections only, same network.'}
         </p>
         {offer.length > 0 && (
           <p className="text-xs text-on-surface-variant">
@@ -1124,13 +1130,21 @@ function ConnectionSection() {
       </SettingNotes>
       <SettingSwitch
         label="Use relay only for P2P (hides your IP)"
-        value={relay && relayUsable}
+        value={proxied || (relay && relayUsable)}
         onChange={setRelay}
-        disabled={!relayUsable}
+        disabled={proxied || !relayUsable}
       />
       <SettingNotes>
         <p className="text-xs text-on-surface-variant">
-          {relayUsable ? (
+          {proxied ? (
+            !on ? (
+              'Enable connection helpers to use automatic relays.'
+            ) : !signedIn ? (
+              'Sign in to use an instance relay.'
+            ) : (
+              'Direct connections are off for every account in this browser.'
+            )
+          ) : relayUsable ? (
             info?.turn === true ? (
               'Others see the relay, not you. Calls may have more delay.'
             ) : (
@@ -1479,6 +1493,7 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   display: Monitor,
   notifications: Bell,
   desktop: MonitorCog,
+  network: Globe,
   palette: Command,
   command_log: History,
   sync: RefreshCw,
@@ -1550,6 +1565,8 @@ function SectionBody({ section }: { section: SettingsSection }) {
           <NotificationsSection />
         </PageRow>
       )
+    case 'network':
+      return <NetworkSettings />
     case 'desktop':
       return <DesktopSection />
     case 'security':
