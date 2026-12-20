@@ -1,0 +1,10 @@
+# Replace the UUID here and in the credentials file path on the host.
+tunnel: 00000000-0000-0000-0000-000000000000
+credentials-file: /run/secrets/tunnel
+ingress:
+  - hostname: chat.example.com
+    path: '^/(_rchat|api/(v[0-9]+/)?internal)(/|$)'
+    service: http_status:404
+  - hostname: chat.example.com
+    service: http://rchat:3000
+  - service: http_status:404

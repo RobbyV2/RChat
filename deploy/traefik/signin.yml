@@ -1,0 +1,18 @@
+# Optional. Mount this file only after configuring Authelia and a dedicated shared secret.
+http:
+  routers:
+    rchat-signin:
+      rule: 'Host(`chat.example.com`) && Path(`/forward-auth`)'
+      priority: 40
+      middlewares: [strip-identity, identify, attest]
+      service: rchat
+  middlewares:
+    identify:
+      forwardAuth:
+        address: http://authelia:9091/api/authz/forward-auth
+        authRequestHeaders: [Cookie, User-Agent, Accept, Accept-Language]
+        authResponseHeaders: [Remote-User, Remote-Name, Remote-Groups]
+    attest:
+      headers:
+        customRequestHeaders:
+          X-RChat-Proxy-Secret: '{{ env "FORWARD_AUTH_SECRET" }}'

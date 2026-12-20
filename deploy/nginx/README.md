@@ -1,0 +1,12 @@
+# Proxy sign-in with nginx and oauth2-proxy
+
+Put nginx in front of a single RChat backend. Serve the site over HTTPS and keep the two upstreams private. The example sends only the sign-in page at `/forward-auth` through the identity check. Apps, widgets, webhooks, discovery and WebSockets use the normal backend.
+
+1. Set `server_name`, the listener and the upstream addresses in [auth_request.conf](auth_request.conf). Include it inside nginx's `http` block. Copy [common.conf](common.conf) and [strip.conf](strip.conf) to `/etc/nginx/rchat/`.
+2. Create a private `/etc/nginx/rchat/secret.conf` containing `proxy_set_header X-RChat-Proxy-Secret "REPLACE_ME";`. Replace the placeholder with a fresh random value, for example the output of `openssl rand -hex 32`. Store the same value alone in the file that RChat reads through `FORWARD_AUTH_SECRET_FILE`.
+3. Configure oauth2-proxy for your identity provider with `--reverse-proxy`, `--set-xauthrequest` and its callback at `https://chat.example.com/oauth2/callback`. Require a stable user identifier. Exclude `/forward-auth` from every anonymous or bypass rule.
+4. Set `PUBLIC_URL=https://chat.example.com`, `FORWARD_AUTH=on`, `FORWARD_AUTH_PRESET=oauth2-proxy`, `CLIENT_IP_HEADER=x-real-ip` and both `TRUSTED_PROXIES` and `FORWARD_AUTH_PEERS` to nginx's address as seen by RChat. Leave `TRUST_PROXY` off. To sign out of the proxy too, set `FORWARD_AUTH_LOGOUT_URL=https://chat.example.com/oauth2/sign_out`.
+5. For automatic enrollment, set `FORWARD_AUTH_AUTO_CREATE=on` and allow open or SSO registration. On an empty site, either register the administrator locally first or set `FORWARD_AUTH_FIRST_SUBJECT` to the administrator's exact upstream subject. The first account administers the site.
+6. Check the configuration with `nginx -t`, reload nginx and restart RChat. Open the hosted login page and choose the proxy. In the admin Network check, verify the client address, trusted peer, HTTPS origin and proxy preset. Check that `/api/v1/ready` returns JSON without a proxy login.
+
+The common include removes headers used by other presets. The sign-in location replaces each configured identity field with the checker's reply. Missing values are cleared. The other locations remove those fields and the shared secret. If you override a header name, update both locations. Keep these includes at location level because nginx inherits a parent's proxy headers only when the child sets none.

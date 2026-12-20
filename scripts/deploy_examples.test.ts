@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import routes from '../deploy/routes.json'
+import presets from '../assets/forward_auth_presets.json'
 import '../deploy/captcha/server.test'
 
 const read = (file: string) => readFileSync(join(import.meta.dir, '..', 'deploy', file), 'utf8')
@@ -134,4 +135,184 @@ test('Traefik sends the challenge and form to the CAPTCHA service and bypasses i
   expect(direct.priority).toBeGreaterThan(http.routers['rchat-pages'].priority)
   expect(http.routers.verify.service).toBe('captcha')
   expect(http.routers['rchat-pages'].middlewares).toEqual(['show-challenge', 'check'])
+})
+
+test('nginx obtains identity from its internal check only on the exact sign-in route', () => {
+  const conf = read('nginx/auth_request.conf')
+  const signIn = conf.split('location = /forward-auth {')[1].split('}')[0]
+  const common = read('nginx/common.conf'),
+    strip = read('nginx/strip.conf')
+  expect(signIn).toContain('auth_request /oauth2/auth;')
+  expect(signIn).toContain('include /etc/nginx/rchat/secret.conf;')
+  expect(conf.match(/secret\.conf/g)).toHaveLength(1)
+  expect(conf.match(/include \/etc\/nginx\/rchat\/strip.conf;/g)).toHaveLength(2)
+  expect(conf).toContain('proxy_pass_request_headers off;')
+  expect(strip).toContain('proxy_set_header X-RChat-Proxy-Secret "";')
+  expect(registry).toContain('FORWARD_AUTH_SECRET_HEADER=X-RChat-Proxy-Secret')
+  for (const [name, preset] of Object.entries(presets)) {
+    for (const [field, header] of Object.entries(preset)) {
+      if (field === 'separator') continue
+      const clear = 'proxy_set_header ' + header + ' "";'
+      expect(common + strip).toContain(clear)
+      if (name === 'oauth2-proxy') {
+        const variable = signIn.split('proxy_set_header ' + header + ' ')[1].split(';')[0]
+        expect(signIn).toContain(
+          'auth_request_set ' +
+            variable +
+            ' $upstream_http_' +
+            header.toLowerCase().replaceAll('-', '_') +
+            ';'
+        )
+      } else expect(common).toContain(clear)
+    }
+  }
+})
+
+const identity = new Set([
+  ...Object.values(presets).flatMap(preset =>
+    Object.entries(preset)
+      .filter(([key]) => key !== 'separator')
+      .map(([, header]) => header)
+  ),
+  'X-RChat-Proxy-Secret',
+])
+const copied = [
+  ...new Set([
+    presets.authelia.subject,
+    presets.authelia.user,
+    presets.authelia.name,
+    presets.authelia.groups,
+  ]),
+]
+
+test('Traefik checks only pages and authenticates only the exact sign-in route', () => {
+  type Router = { rule: string; priority: number; middlewares: string[]; service: string }
+  const { http } = parse('traefik/dynamic.yml') as {
+    http: {
+      routers: Record<string, Router>
+      middlewares: {
+        'strip-identity': { headers: { customRequestHeaders: Record<string, string> } }
+        'check-page': { forwardAuth: { address: string } }
+      }
+      services: { rchat: { loadBalancer: { healthCheck: { path: string } } } }
+    }
+  }
+  const api = http.routers['rchat-api']
+  const pages = http.routers['rchat-pages']
+  const rules = [...api.rule.matchAll(/PathRegexp\(`([^`]+)`\)/g)]
+  checkRoutes(rules[0][1], rules[1][1])
+  expect(api.rule).toContain('!PathRegexp')
+  expect(pages.rule).toContain('!PathRegexp(`' + rules[1][1] + '`)')
+  expect(api.priority).toBeGreaterThan(pages.priority)
+  expect(api.middlewares).toEqual(['strip-identity'])
+  expect(pages.middlewares).toEqual(['strip-identity', 'check-page'])
+  expect(http.middlewares['check-page'].forwardAuth.address).toEndWith(
+    '/.within.website/x/cmd/anubis/api/check'
+  )
+  expect(http.services.rchat.loadBalancer.healthCheck.path).toBe('/api/v1/ready')
+  for (const field of identity)
+    expect(http.middlewares['strip-identity'].headers.customRequestHeaders[field]).toBe('')
+  const { http: signin } = parse('traefik/signin.yml') as {
+    http: {
+      routers: Record<string, Router>
+      middlewares: {
+        identify: { forwardAuth: { authResponseHeaders: string[] } }
+        attest: { headers: { customRequestHeaders: Record<string, string> } }
+      }
+    }
+  }
+  const entry = signin.routers['rchat-signin']
+  expect(entry.rule).toEndWith('&& Path(`/forward-auth`)')
+  expect(entry.priority).toBeGreaterThan(api.priority)
+  expect(entry.middlewares).toEqual(['strip-identity', 'identify', 'attest'])
+  expect(signin.middlewares.identify.forwardAuth.authResponseHeaders).toEqual(copied)
+  expect(signin.middlewares.attest.headers.customRequestHeaders['X-RChat-Proxy-Secret']).toContain(
+    'env "FORWARD_AUTH_SECRET"'
+  )
+})
+
+test('Caddy clears identity before routing and copies only verified fields on sign-in', () => {
+  const config = read('caddy/Caddyfile'),
+    signin = read('caddy/signin.caddy')
+  const rule = (name: string) => config.match(new RegExp('@' + name + ' path_regexp (\\S+)'))![1]
+  checkRoutes(rule('clients'), rule('private'))
+  const before = config.split('handle @clients')[0]
+  for (const name of identity) expect(before).toContain('request_header -' + name + '\n')
+  expect(config).toContain('health_uri /api/v1/ready')
+  expect(config).not.toMatch(/lb_health_uri|flush_interval|\{env.FORWARD_AUTH_SECRET\}/)
+  expect(config.indexOf('import /etc/caddy/optional/')).toBeGreaterThan(
+    config.indexOf('handle @clients')
+  )
+  expect(signin).toStartWith('handle /forward-auth {')
+  expect(signin).toContain('forward_auth authelia:9091')
+  expect(signin).toContain('copy_headers ' + copied.join(' '))
+  expect(
+    signin.indexOf('request_header X-RChat-Proxy-Secret {env.FORWARD_AUTH_SECRET}')
+  ).toBeGreaterThan(signin.indexOf('copy_headers'))
+  const [major, minor, patch] = read('caddy/compose.yml')
+    .match(/image: caddy:(\d+)\.(\d+)\.(\d+)/)!
+    .slice(1)
+    .map(Number)
+  expect(major * 1000000 + minor * 1000 + patch).toBeGreaterThanOrEqual(2011002)
+})
+
+test('Cloudflare blocks private paths before the tunnel origin and excludes clients from its WAF challenge', () => {
+  const { ingress } = parse('cloudflare/tunnel.yml') as {
+    ingress: { path?: string; service: string }[]
+  }
+  expect(ingress.map(route => route.service)).toEqual([
+    'http_status:404',
+    'http://rchat:3000',
+    'http_status:404',
+  ])
+  const rules = [
+    ...read('cloudflare/README.md').matchAll(/not http.request.uri.path matches r"([^"]+)"/g),
+  ]
+  checkRoutes(rules[0][1], rules[1][1])
+  checkRoutes(rules[0][1], ingress[0].path!)
+  const script = read('cloudflare/trusted-proxies.sh')
+  for (const family of ['v4', 'v6'])
+    expect(script).toContain('https://www.cloudflare.com/ips-' + family)
+  expect(script).toContain('TRUSTED_PROXIES=')
+})
+
+test('only the configured proxy reports the client address', () => {
+  for (const [service, folder, file, header] of [
+    ['traefik', 'traefik', 'compose.yml', 'x-forwarded-for'],
+    ['caddy', 'caddy', 'compose.yml', 'x-real-ip'],
+    ['cloudflared', 'cloudflare', 'compose.tunnel.yml', 'cf-connecting-ip'],
+  ]) {
+    const { services } = parse(folder + '/' + file) as {
+      services: Record<
+        string,
+        {
+          ports?: string[]
+          environment: Record<string, string>
+          networks: { default: { ipv4_address: string } }
+        }
+      >
+    }
+    expect(services.rchat.ports).toBeUndefined()
+    const env = services.rchat.environment
+    expect(env.TRUSTED_PROXIES).toBe(services[service].networks.default.ipv4_address)
+    expect(env.CLIENT_IP_HEADER).toBe(header)
+    for (const name of Object.keys(env))
+      expect(registry).toMatch(new RegExp('^(# )?' + name + '=', 'm'))
+    expect(read(folder + '/README.md')).toContain('Network check')
+  }
+})
+
+test('HAProxy sends PROXY v2 on backend checks and supports long lived connections', () => {
+  const config = read('haproxy/haproxy.cfg')
+  expect(config).toContain('timeout tunnel 1h')
+  expect(config).toContain('check send-proxy-v2')
+  expect(config).toContain('http-check send meth GET uri /api/v1/ready')
+  expect(config).toContain('http-check expect status 200')
+  const blocked = new RegExp(config.match(/deny_status 404 if \{ path_reg (\S+)/)![1])
+  for (const path of clients) expect(blocked.test(path), path).toBe(false)
+  for (const path of privatePaths) expect(blocked.test(path), path).toBe(true)
+  for (const name of ['PROXY_PROTOCOL', 'PROXY_PROTOCOL_PEERS', 'CLIENT_IP_HEADER']) {
+    expect(registry).toContain(name + '=')
+    expect(read('haproxy/README.md')).toContain(name + '=')
+  }
 })

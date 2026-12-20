@@ -1,0 +1,10 @@
+entryPoints:
+  web:
+    address: ":8080"
+    # Replace with only the ranges of the load balancer in front of Traefik.
+    forwardedHeaders:
+      trustedIPs: ["192.0.2.10/32"]
+providers:
+  file:
+    directory: /etc/traefik/routes
+    watch: true
