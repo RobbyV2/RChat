@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import {
+  Cpu,
   Flag,
   KeyRound,
   LayoutDashboard,
@@ -15,6 +16,8 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
+import { powRow, powSearch } from '../../lib/admin_pow'
+import { PowSection } from './pow'
 import { BRAND_ROWS } from '../../lib/admin_brand'
 import { adminRow, featureSearchRows } from '../../lib/admin_rows'
 import { useStore } from '../../lib/store'
@@ -41,6 +44,7 @@ const SECTIONS: Record<AdminSection, { label: string; icon: LucideIcon }> = {
   branding: { label: 'Branding', icon: Palette },
   users: { label: 'Users', icon: Users },
   security: { label: 'Security', icon: ShieldCheck },
+  pow: { label: 'Proof of work', icon: Cpu },
   servers: { label: 'Servers', icon: Server },
   audit: { label: 'Audit log', icon: ScrollText },
   reports: { label: 'Reports', icon: Flag },
@@ -66,6 +70,7 @@ function Page() {
       branding: () => <BrandingSection />,
       users: () => (item === null ? <UsersSection /> : <UserPage key={item} username={item} />),
       security: () => <SecuritySection />,
+      pow: () => <PowSection />,
       servers: () => (item === null ? <ServersSection /> : <ServerPage key={item} name={item} />),
       audit: () => <AuditSection />,
       reports: () => (item === null ? <ReportsSection /> : <ReportPage key={item} id={item} />),
@@ -139,7 +144,7 @@ function Page() {
                 : id === 'config'
                   ? [
                       ...(config?.controls ?? [])
-                        .filter(c => !adminRow(c.key))
+                        .filter(c => !adminRow(c.key) && !powRow(c.key))
                         .map(c => ({
                           section: 'config',
                           group: 'Settings',
@@ -179,7 +184,9 @@ function Page() {
                             line: 'Removes one message for everyone, by its id.',
                           },
                         ]
-                      : undefined,
+                      : id === 'pow'
+                        ? powSearch
+                        : undefined,
       render: body[id],
     }))
   }, [item, config])

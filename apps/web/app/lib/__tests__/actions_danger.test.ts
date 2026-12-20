@@ -109,6 +109,7 @@ test('the actions marked as danger', () => {
     'member_transfer_admin',
     'friend_remove',
     'member_block',
+    'admin.pow_rotate',
     'admin.reset_two_factor',
     'admin_ban_site_wide',
     'admin_delete_account',

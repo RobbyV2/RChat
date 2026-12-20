@@ -56,6 +56,7 @@ test('the page lists every section and shows the open one', () => {
     'Features',
     'Users',
     'Security',
+    'Proof of work',
     'Servers',
     'Audit log',
     'Reports',
@@ -166,8 +167,12 @@ test('someone who is not the site admin gets nothing, and the page module is not
 })
 
 test('only the site admin has the palette command that opens the page', () => {
-  const security = () =>
-    paletteCommands(paletteCtx(useStore.getState())).some(r => r.id === 'admin.security')
+  const siteActions = ['admin.security', 'admin.pow', 'admin.network_check', 'admin.pow_rotate']
+  const visibleActions = () =>
+    paletteCommands(paletteCtx(useStore.getState()))
+      .map(r => r.id)
+      .filter(id => siteActions.includes(id))
+      .sort()
   const open = actionById('open_site_admin')
   expect(open?.scope).toBe('admin')
   const listed = () =>
@@ -179,7 +184,7 @@ test('only the site admin has the palette command that opens the page', () => {
   ]) {
     useStore.setState(who)
     expect(listed()).toBe(false)
-    expect(security()).toBe(false)
+    expect(visibleActions()).toEqual([])
   }
   useStore.setState({
     token: Secret.of('tok'),
@@ -187,5 +192,5 @@ test('only the site admin has the palette command that opens the page', () => {
     guest: false,
   })
   expect(listed()).toBe(true)
-  expect(security()).toBe(true)
+  expect(visibleActions()).toEqual(siteActions.sort())
 })
