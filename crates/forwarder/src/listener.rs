@@ -24,15 +24,28 @@ use tokio::{
 use zeroize::Zeroizing;
 
 pub enum Principal {
-    Webview { own_ports: Vec<u16> },
-    Shell { own_ports: Vec<u16> },
-    Account { tag: Tag, own_ports: Vec<u16> },
+    #[cfg(windows)]
+    WebView2 {
+        admit: fn(std::net::SocketAddr, std::net::SocketAddr) -> bool,
+    },
+    Webview {
+        own_ports: Vec<u16>,
+    },
+    Shell {
+        own_ports: Vec<u16>,
+    },
+    Account {
+        tag: Tag,
+        own_ports: Vec<u16>,
+    },
     Engine(Engine),
 }
 
 impl Principal {
     fn entry(&self) -> Entry<'_> {
         match self {
+            #[cfg(windows)]
+            Self::WebView2 { .. } => Entry::Webview { own_ports: &[] },
             Self::Webview { own_ports } | Self::Shell { own_ports } => Entry::Webview { own_ports },
             Self::Account { tag, own_ports } => Entry::Account { tag, own_ports },
             Self::Engine(engine) => Entry::Engine(*engine),
@@ -110,10 +123,21 @@ impl Local {
         let _ = socket.set_nodelay(true);
         let mut input = BufReader::new(socket);
         let handshake = async {
-            if matches!(self.principal, Principal::Webview { .. }) {
-                self.http(&mut input).await
-            } else {
-                self.socks(&mut input).await
+            match self.principal {
+                Principal::Webview { .. } => self.http(&mut input, true).await,
+                #[cfg(windows)]
+                Principal::WebView2 { admit } => {
+                    let client = input.get_ref().peer_addr()?;
+                    let proxy = input.get_ref().local_addr()?;
+                    if !tokio::task::spawn_blocking(move || admit(client, proxy))
+                        .await
+                        .unwrap_or(false)
+                    {
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                    self.http(&mut input, false).await
+                }
+                _ => self.socks(&mut input).await,
             }
         };
         if let Ok(Ok(mut conn)) = timeout(Duration::from_secs(30), handshake).await {
@@ -121,7 +145,7 @@ impl Local {
         }
     }
 
-    async fn http(&self, input: &mut Input) -> io::Result<super::Connection> {
+    async fn http(&self, input: &mut Input, challenge: bool) -> io::Result<super::Connection> {
         let data = headers(input).await?;
         let mut fields = [httparse::EMPTY_HEADER; 64];
         let mut request = httparse::Request::new(&mut fields);
@@ -137,21 +161,23 @@ impl Local {
                 .await?;
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut auth = request
-            .headers
-            .iter()
-            .filter(|h| h.name.eq_ignore_ascii_case("Proxy-Authorization"));
-        let token = basic(USER, self.token.expose_secret());
-        if !auth
-            .next()
-            .and_then(|h| h.value.strip_prefix(b"Basic "))
-            .is_some_and(|v| bool::from(token.as_bytes().ct_eq(v)))
-            || auth.next().is_some()
-        {
-            input.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"RChat\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").await?;
-            return Err(io::ErrorKind::PermissionDenied.into());
+        if challenge {
+            let mut auth = request
+                .headers
+                .iter()
+                .filter(|h| h.name.eq_ignore_ascii_case("Proxy-Authorization"));
+            let token = basic(USER, self.token.expose_secret());
+            if !auth
+                .next()
+                .and_then(|h| h.value.strip_prefix(b"Basic "))
+                .is_some_and(|v| bool::from(token.as_bytes().ct_eq(v)))
+                || auth.next().is_some()
+            {
+                input.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"RChat\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").await?;
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            drop(token);
         }
-        drop(token);
         let dest = request
             .path
             .and_then(|s| s.rsplit_once(':'))

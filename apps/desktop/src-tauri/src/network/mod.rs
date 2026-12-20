@@ -25,9 +25,13 @@ impl Page {
 
     async fn prepare(&self, forwarder: &Forwarder) -> std::io::Result<()> {
         if self.current().is_none() {
-            let endpoint = forwarder
-                .listen(Principal::Webview { own_ports: vec![] })
-                .await?;
+            #[cfg(windows)]
+            let principal = Principal::WebView2 {
+                admit: rchat_desktop_core::network::webview_peer,
+            };
+            #[cfg(not(windows))]
+            let principal = Principal::Webview { own_ports: vec![] };
+            let endpoint = forwarder.listen(principal).await?;
             lock(&self.0).get_or_insert_with(|| Arc::new(endpoint));
         }
         Ok(())
