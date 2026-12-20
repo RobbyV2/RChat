@@ -36,7 +36,7 @@ describe('log cards on the net', () => {
       trigger: { type: 'message_sent' },
       conditions: [{ type: 'keywords', list: ['help'] }],
       actions: [
-        { aid: 'a', type: 'alert', channel: modlog, text: 'Someone asks: {member}' },
+        { aid: 'a', type: 'alert', channel: modlog, text: '2 entries\nSomeone asks: {member}' },
         { aid: 'l', type: 'log', channel: modlog },
       ],
     })
@@ -55,10 +55,13 @@ describe('log cards on the net', () => {
         .sort()
     await pump(clock, async () => (await cards()).length === 2, 'the cards are posted', 1_000)
     expect(await cards()).toEqual([
+      '2 entries\nSomeone asks: Cora\n\nMessage sent · Cora · in #general',
       'Message sent · Cora · in #general',
-      'Someone asks: Cora\n\nMessage sent · Cora · in #general',
     ])
     const first = await a.servers.loadChannel(room, modlog, { limit: 10_000 })
+    const alertBefore = first.messages.find(m => m.body.includes('Someone asks:'))
+    expect(alertBefore).not.toBeUndefined()
+    expect((await a.servers.presses.panelOf(room, alertBefore!.id))?.components).toHaveLength(1)
     await c.servers.messages.send(room, { ch, body: 'help again' })
     await pump(
       clock,
@@ -69,6 +72,10 @@ describe('log cards on the net', () => {
     expect((await cards()).length).toBe(2)
     const shown = await a.servers.loadChannel(room, modlog, { limit: 10_000 })
     expect(shown.messages.map(m => m.id)).toEqual(first.messages.map(m => m.id))
+    expect((await a.servers.presses.panelOf(room, alertBefore!.id))?.components).toEqual([])
+    expect(await a.servers.press(room, alertBefore!.id, 'mod-delete')).toMatchObject({
+      kind: 'missing',
+    })
     const runs = await p2pAutomations(a.servers, room).runs(saved.ok.id)
     const gathered = runs.flatMap(run => run.gathered ?? [])
     expect(gathered).toHaveLength(2)

@@ -242,6 +242,15 @@ async fn append(
     let Some(message) = added.message else {
         return Ok(false);
     };
+    // A gathered card can contain several targets. Its first moderation component
+    // would otherwise continue to act on only the first event while the body shows
+    // more than one. Remove controls once the card has gathered a second entry.
+    if added.count > 1 {
+        sqlx::query("UPDATE automation_posts SET components = NULL WHERE message_id = $1")
+            .bind(message)
+            .execute(&mut *tx)
+            .await?;
+    }
     let Some((Some(Scope::Channel(ch)), author, mut opened)) =
         stored_parts(crate::db::ring(&state.db), &mut tx, message).await?
     else {

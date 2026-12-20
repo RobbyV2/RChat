@@ -26,10 +26,11 @@ import { orderedDeps } from './chain_order'
 import { chanFactsOf, memberOf, permsOf, rankOf, roleRank } from '../state'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
-import { believedDoc, slotField } from './post_runs'
+import { believedDoc, postActions, slotField } from './post_runs'
 import { redact, send } from './messages'
 import * as rolesOps from './roles'
 import { assignRole, revokeRole } from './roles'
+import { cardHasSingleEntry, cardSlot } from './card_posts'
 import { ServerError } from './types'
 import { managesHere, take, type Taken, type Turn } from './runner'
 
@@ -131,8 +132,7 @@ export async function postPanel(cx: ServerCtx, room: string, doc: string) {
 
 type Moderation = { action: 'unban' | 'let_in' | 'delete_message' | 'timeout'; target: string }
 
-const moderationOf = (c: Record<string, unknown>, cid: string): Moderation | null => {
-  const rows = c.components
+const moderationOf = (rows: unknown, cid: string): Moderation | null => {
   if (!Array.isArray(rows)) return null
   for (const row of rows) {
     if (!Array.isArray(row)) continue
@@ -172,26 +172,43 @@ async function moderate(cx: ServerCtx, room: string, action: Moderation): Promis
   }
 }
 
-const alertAction = (aimed: Aimed): boolean => {
-  const actions = aimed.doc.doc.body.actions
-  return (
-    Array.isArray(actions) &&
-    actions.some(a => isRecord(a) && a.aid === aimed.aid && a.type === 'alert')
-  )
-}
-
-// The components of the runner post `target`, as the doc it was posted for holds them, and the
-// roles this device's member holds; null for a post that isn't one this device believes.
-export async function panelOf(cx: ServerCtx, room: string, target: string) {
+// A gathered slot ends in an effect id, never an action id. Resolve the
+// signed alert controls the same way for display and for every press.
+async function resolvePost(cx: ServerCtx, room: string, target: string) {
   const t = await cx.db.get('events', target)
   if (!shownPost(t, room)) return null
   const s = cx.sumOf(room)
-  const aimed = aimedAt(s, await roomDocs(cx, room), t)
+  const docs = await roomDocs(cx, room)
+  const aimed = aimedAt(s, docs, t)
   if (!aimed) return null
-  const raw = alertAction(aimed) ? contentOf(t).components : undefined
+  const content = contentOf(t)
+  const doc = aimed.doc.doc
+  const gathered = !!slotField(content)?.startsWith(doc.id + ':card:')
+  const alert =
+    Array.isArray(content.components) &&
+    content.components.length > 0 &&
+    postActions(doc.body).some(
+      a => a.kind === 'alert' && a.channel === t.chan && (gathered || a.aid === aimed.aid)
+    )
+  const slot = gathered && alert ? cardSlot(t) : null
+  const active =
+    alert && (!gathered || (slot && (await cardHasSingleEntry(cx, t, slot, docs, doc.id))))
   return {
-    components: raw ?? postComponents(aimed.doc.doc.body, aimed.aid),
+    t,
+    aimed,
+    gathered,
     held: heldBy(s, cx.me),
+    controls: active ? content.components : undefined,
+  }
+}
+
+export async function panelOf(cx: ServerCtx, room: string, target: string) {
+  const post = await resolvePost(cx, room, target)
+  if (!post) return null
+  const { aimed, gathered, held, controls } = post
+  return {
+    components: controls ?? (gathered ? [] : postComponents(aimed.doc.doc.body, aimed.aid)),
+    held,
   }
 }
 
@@ -219,14 +236,13 @@ export async function press(
   cid: string,
   values: string[] = []
 ): Promise<Pressing> {
-  const t = await cx.db.get('events', target)
-  if (!shownPost(t, room)) return { kind: 'missing' }
-  const s = cx.sumOf(room)
-  const aimed = aimedAt(s, await roomDocs(cx, room), t)
-  if (!aimed) return { kind: 'missing' }
-  const custom = alertAction(aimed) ? moderationOf(contentOf(t), cid) : null
+  const post = await resolvePost(cx, room, target)
+  if (!post) return { kind: 'missing' }
+  const { t, aimed, gathered, held, controls } = post
+  const custom = moderationOf(controls, cid)
   if (custom) return moderate(cx, room, custom)
-  const got = componentPress(aimed.doc.doc.body, aimed.aid, cid, values, heldBy(s, cx.me))
+  if (gathered) return { kind: 'missing' }
+  const got = componentPress(aimed.doc.doc.body, aimed.aid, cid, values, held)
   const ch = t.chan as string
   switch (got.pressed.kind) {
     case 'roles': {

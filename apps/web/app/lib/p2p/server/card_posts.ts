@@ -1,4 +1,4 @@
-import { gatherCard } from '../../automation'
+import { gatherCard, moderationComponents } from '../../automation'
 import { isRecord } from '../../bytes'
 import { b64u, canonicalBytes } from '../canonical'
 import { LIMITS } from '../content'
@@ -10,7 +10,6 @@ import type { ServerCtx } from './context'
 import { edit, send } from './messages'
 import { believedDoc, slotField, type PostRun } from './post_runs'
 import type { Carried } from './runner'
-import type { AutoEvent } from '../../automation'
 
 // The minute, an opaque target and an opaque effect name are sufficient to find
 // an earlier entry. The event key may contain private command arguments.
@@ -23,49 +22,34 @@ export interface CardRef {
   cap: number
 }
 
-const moderationComponents = (ev: AutoEvent): unknown[][] => {
-  const row: unknown[] = []
-  const member = ev.member?.name
-  const button = (cid: string, label: string, action: string, target: string, style: string) => ({
-    type: 'button',
-    cid,
-    label,
-    style,
-    do: 'moderation',
-    action,
-    target,
-  })
-  if (ev.kind === 'member_left' && ev.banned && member)
-    row.push(button('mod-unban', 'Unban', 'unban', member, 'primary'))
-  if (
-    (ev.kind === 'member_joined' || ev.kind === 'member_admitted') &&
-    member &&
-    ev.member?.gate === 1
-  )
-    row.push(button('mod-let-in', 'Let in', 'let_in', member, 'primary'))
-  if ((ev.kind === 'message_sent' || ev.kind === 'message_edited') && ev.message)
-    row.push(button('mod-delete', 'Delete message', 'delete_message', ev.message, 'danger'))
-  if (
-    (ev.kind === 'member_joined' || ev.kind === 'member_admitted' || ev.kind === 'member_left') &&
-    member
-  )
-    row.push(button('mod-timeout', 'Time out', 'timeout', member, 'danger'))
-  return row.length ? [row] : []
-}
-
 export const cardSlot = (record: EventRecord) => {
   const raw = serverWire(record).c
   const slot = isRecord(raw) ? slotField(raw) : null
-  const fields = slot?.match(/^([^:]+:card:(-?\d+):([\w-]{22}|-)):([\w-]{22})$/)
+  const fields =
+    slot?.match(/^([^:]+:card:(-?\d+):([\w-]{22}|-)):(\d+):([\w-]{22})$/) ??
+    slot?.match(/^([^:]+:card:(-?\d+):([\w-]{22}|-)):([\w-]{22})$/)
   if (!fields || !isRecord(raw) || typeof raw.body !== 'string') return null
+  const counted = fields.length === 6
+  const count = counted ? Number(fields[4]) : 1
+  if (!Number.isSafeInteger(count) || count < 1) return null
   return {
     key: fields[1],
     minute: Number(fields[2]),
     target: fields[3],
-    id: fields[4],
+    id: counted ? fields[5] : fields[4],
+    count,
     body: raw.body,
   }
 }
+
+type CardSlot = NonNullable<ReturnType<typeof cardSlot>>
+
+const cardEdit = (root: EventRecord, record: EventRecord) =>
+  record.type === 'edit' &&
+  record.room === root.room &&
+  record.chan === root.chan &&
+  record.sender === root.sender &&
+  record.target === root.id
 
 // Serialise one device's runs in this room without holding the signing lock.
 const pending = new WeakMap<ServerCtx, Map<string, Promise<Carried>>>()
@@ -123,7 +107,7 @@ async function existing(cx: ServerCtx, room: string, docs: Docs, r: PostRun, ch:
     const edits = await cx.db.getAllFromIndex('events', 'room_target', [room, root.id])
     edits.sort((a, b) => (a.sortKey < b.sortKey ? -1 : 1))
     for (const e of edits) {
-      if (e.type !== 'edit' || e.sender !== root.sender || e.chan !== ch) continue
+      if (!cardEdit(root, e)) continue
       const next = cardSlot(e)
       if (next?.key !== slot.key) continue
       entries.add(next.id)
@@ -145,6 +129,44 @@ export async function cardDone(
   const id = await effect(room, r, aid)
   const { cards } = await existing(cx, room, docs, r, ch)
   for (const card of cards.values()) if (card.entries.has(id)) return true
+  return false
+}
+
+// A button identifies one event. A new effect in an edit, or a continuation
+// signed by another runner, retires the original buttons.
+export async function cardHasSingleEntry(
+  cx: ServerCtx,
+  root: EventRecord,
+  slot: CardSlot,
+  docs: Docs,
+  automation: string
+): Promise<boolean> {
+  if (slot.count !== 1 || !root.chan) return false
+  const { room, chan } = root
+  const edits = await cx.db.getAllFromIndex('events', 'room_target', [room, root.id])
+  for (const edit of edits) {
+    if (!cardEdit(root, edit)) continue
+    const current = cardSlot(edit)
+    if (current?.key !== slot.key || current.count !== 1 || current.id !== slot.id) return false
+  }
+
+  const range = IDBKeyRange.bound([room, chan, root.sortKey], [room, chan, '\uffff'])
+  const tx = cx.db.transaction('events')
+  let cursor = await tx.store.index('room_chan_sort').openCursor(range, 'prev')
+  const s = cx.sumOf(room)
+  for (let seen = 0; cursor && seen < 256; seen++) {
+    const record = cursor.value as EventRecord
+    if (record.id === root.id) return true
+    if (
+      record.type === 'msg' &&
+      !record.redacted &&
+      !record.purged &&
+      cardSlot(record)?.key === slot.key &&
+      believedDoc(s, docs, record)?.doc.id === automation
+    )
+      return false
+    cursor = await cursor.continue()
+  }
   return false
 }
 
@@ -177,14 +199,17 @@ async function append(
   const count = (prev?.entries.size ?? 0) + 1
   const next = gatherCard(made, known, prev?.body ?? '', count, item, LIMITS.body)
   const key = prefix + bucket
-  const auto = { via: r.doc, slot: key + ':' + id }
-  const components = alert ? moderationComponents(r.event) : undefined
+  const auto = { via: r.doc, slot: key + ':' + count + ':' + id }
+  // Controls are safe only while this card contains its first event. A second
+  // event makes the gathered body multi-target, so clear controls on the root
+  // or continuation and let panelOf reject stale presses on older roots.
+  const components = count === 1 && alert ? moderationComponents(r.event) : []
   // One writer edits its own card. On handover, the next writer signs a
   // continuation. Readers show the most recent root for that minute and target.
   if (prev?.root.sender === cx.me) {
     await edit(cx, room, prev.root.id, next.text, undefined, undefined, auto, components)
   } else {
-    await send(cx, room, { ch, body: next.text, auto, ...(components ? { components } : {}) })
+    await send(cx, room, { ch, body: next.text, auto, components })
   }
   r.gathered?.push({ key, count, cap: next.ids, id: r.event.message ?? id })
   return 'done'

@@ -504,6 +504,15 @@ pub fn automation_card(input: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The buttons for one alert, with the member or message that each one targets.
+#[wasm_bindgen]
+pub fn automation_moderation(input: &str) -> String {
+    let rows = read::<rchat_automation::eval::Event>(input)
+        .map(|event| rchat_automation::card::moderation_components(&event))
+        .unwrap_or_default();
+    write(&rows)
+}
+
 /// The minute, item and run-history limits of a peer card.
 #[wasm_bindgen]
 pub fn automation_gather(

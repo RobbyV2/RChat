@@ -77,6 +77,7 @@ export interface AutomationModule {
   automation_component_press(input: string): string
   automation_command_args(input: string): string
   automation_post_components(input: string): string
+  automation_moderation(input: string): string
   automation_card(input: string): string
   automation_gather(
     made: number,
@@ -264,6 +265,9 @@ export const commandArgs = (body: unknown, args: Record<string, string>): Comman
 // message's text: P2P cards never carry it.
 export const card = (event: AutoEvent, channel: string | null) =>
   rules().automation_card(JSON.stringify({ event, channel }))
+
+export const moderationComponents = (event: AutoEvent): unknown[][] =>
+  jsonOr(rules().automation_moderation(JSON.stringify(event)), arr(arr(anything)), [])
 
 const gatheredShape = obj({ summary: bool, ids: num(), text: str() })
 
