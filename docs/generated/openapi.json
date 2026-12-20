@@ -58,7 +58,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/.well-known/rchat": {
@@ -103,7 +106,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/_rchat/metrics": {
@@ -134,7 +140,10 @@
           {
             "metrics": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/announcements": {
@@ -172,7 +181,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/announcements/{id}/dismiss": {
@@ -239,7 +258,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/auth/login": {
@@ -345,7 +374,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/logout": {
@@ -423,7 +455,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/move": {
@@ -509,7 +544,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/oidc/client-consent": {
@@ -578,7 +616,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/oidc/exchange": {
@@ -657,7 +698,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/oidc/exchange/confirmation": {
@@ -736,7 +780,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/oidc/{provider}/backchannel_logout": {
@@ -807,7 +854,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/oidc/{provider}/callback": {
@@ -885,7 +935,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/oidc/{provider}/start": {
@@ -975,7 +1028,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/recovery": {
@@ -1081,7 +1137,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/recovery/challenge": {
@@ -1167,7 +1226,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/register": {
@@ -1263,7 +1325,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/auth/second_factor": {
@@ -1356,6 +1421,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       }
     },
@@ -1412,7 +1480,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/avatars/{id}/{size}": {
@@ -1507,7 +1578,17 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "profile"
+            ],
+            "permissions": [
+              "profile"
+            ]
+          }
+        }
       }
     },
     "/api/v1/avatars/{id}/{size}/animated": {
@@ -1592,7 +1673,17 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "profile"
+            ],
+            "permissions": [
+              "profile"
+            ]
+          }
+        }
       }
     },
     "/api/v1/blocks": {
@@ -1710,7 +1801,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -1816,7 +1917,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/blocks/usernames": {
@@ -1876,7 +1987,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/blocks/{username}": {
@@ -1963,7 +2084,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/brand": {
@@ -2008,7 +2139,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/bridge": {
@@ -2075,7 +2209,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/bridge/join": {
@@ -2173,7 +2310,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/bridge/publications/{room}": {
@@ -2251,7 +2391,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/categories/{id}": {
@@ -2354,7 +2497,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -2470,7 +2623,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/categories/{id}/perms": {
@@ -2595,7 +2758,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       },
       "put": {
         "tags": [
@@ -2721,7 +2894,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/categories/{id}/perms/{subject}": {
@@ -2843,7 +3026,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}": {
@@ -2951,7 +3144,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -3077,7 +3280,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/features": {
@@ -3205,7 +3418,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/follow": {
@@ -3333,7 +3556,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/followers": {
@@ -3435,7 +3670,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/followers/{follow_id}": {
@@ -3553,7 +3798,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/follows": {
@@ -3655,7 +3910,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/guest-messages": {
@@ -3706,6 +3971,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       },
       "post": {
@@ -3789,6 +4057,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       }
     },
@@ -3859,7 +4130,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/messages": {
@@ -4005,7 +4286,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -4131,7 +4422,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "encrypted_channel": {
+            "data": [
+              "channel_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/perms": {
@@ -4266,7 +4577,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       },
       "put": {
         "tags": [
@@ -4392,7 +4713,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/perms/sync": {
@@ -4530,7 +4861,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/perms/{subject}": {
@@ -4652,7 +4993,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/pins": {
@@ -4745,7 +5096,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/threads": {
@@ -4870,7 +5231,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/ticket": {
@@ -4949,7 +5320,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/ticket/claim": {
@@ -5057,7 +5438,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/ticket/close": {
@@ -5175,7 +5566,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/ticket/people/{username}": {
@@ -5292,7 +5693,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -5407,7 +5818,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/ticket/reopen": {
@@ -5515,7 +5936,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/config_shares": {
@@ -5575,7 +6006,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -5671,7 +6105,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/config_shares/{id}": {
@@ -5740,7 +6177,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -5835,7 +6275,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/dms": {
@@ -6000,7 +6443,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -6121,7 +6574,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/dms/{id}/close": {
@@ -6224,7 +6687,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/dms/{id}/e2ee_group": {
@@ -6342,7 +6815,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/dms/{id}/messages": {
@@ -6487,7 +6970,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -6623,7 +7116,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/dms/{id}/pins": {
@@ -6715,7 +7228,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/dms/{id}/seal": {
@@ -6843,7 +7366,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/dms/{id}/threads": {
@@ -6967,7 +7493,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/backup": {
@@ -7034,7 +7570,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "put": {
         "tags": [
@@ -7140,7 +7679,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -7246,7 +7788,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/backup/items": {
@@ -7360,7 +7905,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "put": {
         "tags": [
@@ -7466,7 +8014,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/devices": {
@@ -7574,7 +8125,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/devices/{id}": {
@@ -7681,7 +8235,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/devices/{id}/approval": {
@@ -7759,7 +8316,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/devices/{id}/approve": {
@@ -7866,7 +8426,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/devices/{id}/bind": {
@@ -7944,7 +8507,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -8049,7 +8615,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/devices/{id}/keypackages": {
@@ -8156,7 +8725,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/devices/{id}/revoke": {
@@ -8263,7 +8842,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/devices/{id}/share": {
@@ -8341,7 +8923,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}": {
@@ -8429,7 +9014,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       },
       "put": {
         "tags": [
@@ -8544,7 +9139,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/commit": {
@@ -8671,7 +9269,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/external_commit": {
@@ -8798,7 +9406,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/group_info": {
@@ -8900,7 +9518,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/handshakes": {
@@ -9024,7 +9652,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/leave": {
@@ -9121,7 +9759,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/members": {
@@ -9221,7 +9869,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/problem": {
@@ -9328,7 +9986,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/rejoin": {
@@ -9425,7 +10093,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/self_update": {
@@ -9532,7 +10210,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/groups/{gid}/tree": {
@@ -9645,7 +10333,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/me": {
@@ -9712,7 +10410,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/me/account": {
@@ -9810,7 +10511,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/me/identity": {
@@ -9928,7 +10632,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/e2ee/users/{username}/devices": {
@@ -10028,7 +10735,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/welcomes": {
@@ -10120,7 +10837,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/e2ee/welcomes/{id}": {
@@ -10218,7 +10945,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/follows/{id}": {
@@ -10326,7 +11063,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -10452,7 +11199,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/friends": {
@@ -10582,7 +11341,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/friends/requests": {
@@ -10699,7 +11468,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -10815,7 +11594,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/friends/requests/{username}": {
@@ -10902,7 +11691,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/friends/requests/{username}/accept": {
@@ -10999,7 +11798,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/friends/requests/{username}/deny": {
@@ -11086,7 +11895,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/friends/seen": {
@@ -11184,7 +12003,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/friends/summary": {
@@ -11241,7 +12070,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/gifs/file": {
@@ -11371,7 +12210,25 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/gifs/search": {
@@ -11471,7 +12328,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/gifs/trending": {
@@ -11552,7 +12427,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/health": {
@@ -11577,7 +12470,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/identity/assertion": {
@@ -11685,7 +12581,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/identity/p2p_binding": {
@@ -11803,7 +12702,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/inbox": {
@@ -11949,7 +12851,33 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          },
+          "friends": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/inbox/read": {
@@ -12057,7 +12985,33 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          },
+          "friends": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/inbox/read_all": {
@@ -12155,7 +13109,33 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          },
+          "friends": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/instance": {
@@ -12200,7 +13180,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/invite_codes/{code}": {
@@ -12301,7 +13284,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/invites/{name}": {
@@ -12423,7 +13416,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/invites/{name}/metadata": {
@@ -12529,7 +13532,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/link_previews": {
@@ -12640,7 +13653,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/link_previews/image": {
@@ -12721,7 +13752,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me": {
@@ -12778,7 +13827,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -12885,7 +13944,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/avatar": {
@@ -13051,7 +14120,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -13127,7 +14206,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/delete": {
@@ -13245,7 +14334,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -13321,7 +14413,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/media_cookie": {
@@ -13399,7 +14494,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/notices": {
@@ -13484,7 +14582,18 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "security": "never"
+        }
       }
     },
     "/api/v1/me/notices/seen": {
@@ -13572,7 +14681,18 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "security": "never"
+        }
       }
     },
     "/api/v1/me/p2p_backup": {
@@ -13642,7 +14762,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/p2p_backup/{ik}": {
@@ -13754,7 +14877,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "put": {
         "tags": [
@@ -13915,7 +15041,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -14040,7 +15169,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/p2p_backup/{ik}/versions": {
@@ -14131,7 +15263,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/p2p_backup/{ik}/versions/{version}": {
@@ -14253,7 +15388,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -14388,7 +15526,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/p2p_identity": {
@@ -14458,7 +15599,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/p2p_identity/{ik}": {
@@ -14546,7 +15690,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "put": {
         "tags": [
@@ -14681,7 +15828,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -14806,7 +15956,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/password": {
@@ -14925,7 +16078,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/presence": {
@@ -14982,7 +16138,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/privacy": {
@@ -15039,7 +16205,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -15135,7 +16311,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/protections": {
@@ -15192,7 +16378,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/push/mobile": {
@@ -15290,7 +16479,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/push/rules": {
@@ -15337,7 +16529,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       },
       "put": {
         "tags": [
@@ -15423,7 +16625,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account"
+            ],
+            "permissions": [
+              "account"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/push/subscriptions": {
@@ -15473,7 +16685,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -15569,7 +16784,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/push/subscriptions/{id}": {
@@ -15656,7 +16874,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/push/wakes/{device}": {
@@ -15773,7 +16994,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/push/wakes/{device}/{target}": {
@@ -15869,7 +17093,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/recovery": {
@@ -15926,7 +17153,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "put": {
         "tags": [
@@ -16042,7 +17272,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -16148,7 +17381,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/reminders": {
@@ -16219,7 +17455,33 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -16315,7 +17577,33 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "default": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/reminders/{id}": {
@@ -16413,7 +17701,33 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "default": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -16519,7 +17833,33 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "default": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/scheduled": {
@@ -16638,7 +17978,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -16754,7 +18112,45 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          },
+          "encrypted_channel": {
+            "data": [
+              "channel_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.send"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/scheduled/{id}": {
@@ -16867,7 +18263,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -16993,7 +18407,45 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          },
+          "encrypted_channel": {
+            "data": [
+              "channel_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.send"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/scheduled/{id}/send": {
@@ -17111,7 +18563,45 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          },
+          "encrypted_channel": {
+            "data": [
+              "channel_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.send"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/servers": {
@@ -17232,7 +18722,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "memberships"
+            ],
+            "permissions": [
+              "servers"
+            ]
+          }
+        }
       }
     },
     "/api/v1/me/sessions": {
@@ -17303,7 +18803,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/sessions/notice": {
@@ -17350,7 +18853,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/sessions/notice/dismiss": {
@@ -17428,7 +18934,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/sessions/sign_out_others": {
@@ -17506,7 +19015,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/sessions/{id}": {
@@ -17603,7 +19115,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/sso": {
@@ -17646,7 +19161,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/sso/ticket": {
@@ -17717,7 +19235,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -17789,7 +19310,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/sso/{provider}": {
@@ -17872,7 +19396,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/trusted_devices": {
@@ -17932,7 +19459,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -18008,7 +19538,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/trusted_devices/{id}": {
@@ -18095,7 +19628,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/two_factor": {
@@ -18152,7 +19688,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -18248,7 +19787,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/two_factor/recovery_codes": {
@@ -18346,7 +19888,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/me/two_factor/totp": {
@@ -18444,7 +19989,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -18550,7 +20098,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/media": {
@@ -18741,7 +20292,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "upload"
+            ],
+            "permissions": [
+              "files"
+            ]
+          }
+        }
       }
     },
     "/api/v1/media/{id}": {
@@ -18878,7 +20439,45 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          },
+          "encrypted_channel": {
+            "data": [
+              "channel_messages",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "messages.read",
+              "encrypted.read"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_messages",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "dms.read",
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/bulk_delete": {
@@ -18986,7 +20585,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "dm": {
+            "data": [
+              "moderation",
+              "direct_post"
+            ],
+            "permissions": [
+              "moderation",
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/bulk_delete/jobs": {
@@ -19046,7 +20665,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "dm": {
+            "data": [
+              "moderation",
+              "direct_post"
+            ],
+            "permissions": [
+              "moderation",
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/bulk_delete/jobs/{id}": {
@@ -19149,7 +20788,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "dm": {
+            "data": [
+              "moderation",
+              "direct_post"
+            ],
+            "permissions": [
+              "moderation",
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/locations": {
@@ -19251,7 +20910,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}": {
@@ -19364,7 +21041,34 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "other_channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "other_dm": "never",
+          "own_channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "own_dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -19500,7 +21204,47 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "encrypted_own_channel": {
+            "data": [
+              "channel_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.send"
+            ]
+          },
+          "encrypted_own_dm": {
+            "data": [
+              "direct_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.send"
+            ]
+          },
+          "other_channel": "never",
+          "other_dm": "never",
+          "own_channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "own_dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/annotations": {
@@ -19604,7 +21348,29 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "encrypted_channel": {
+            "data": [
+              "channel_messages",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "messages.read",
+              "encrypted.read"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_messages",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "dms.read",
+              "encrypted.read"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -19730,7 +21496,29 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "encrypted_channel": {
+            "data": [
+              "channel_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.send"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/annotations/{aid}": {
@@ -19838,7 +21626,29 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "encrypted_channel": {
+            "data": [
+              "channel_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.send"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/components/{cid}": {
@@ -19965,7 +21775,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/embeds/{ord}": {
@@ -20102,7 +21930,34 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "other_channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "other_dm": "never",
+          "own_channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "own_dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/embeds/{ord}/image": {
@@ -20216,7 +22071,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/forward_plain": {
@@ -20334,7 +22207,29 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/location": {
@@ -20433,7 +22328,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/media": {
@@ -20541,7 +22454,34 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "other_channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "other_dm": "never",
+          "own_channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "own_dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/pause-guest": {
@@ -20612,7 +22552,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/pin": {
@@ -20730,7 +22680,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -20841,7 +22809,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/publish": {
@@ -20949,7 +22935,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_messages",
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.read",
+              "messages.send"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -21055,7 +23053,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_messages",
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.read",
+              "messages.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/reactions/{emoji}": {
@@ -21171,7 +23181,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       },
       "put": {
         "tags": [
@@ -21286,7 +23314,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -21391,7 +23437,34 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "other_channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "other_dm": "never",
+          "own_channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "own_dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/rich_embeds/{index}": {
@@ -21542,7 +23615,34 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "other_channel": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "other_dm": "never",
+          "own_channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "own_dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/messages/{id}/thread": {
@@ -21688,7 +23788,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -21814,7 +23932,45 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          },
+          "encrypted_channel": {
+            "data": [
+              "channel_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "messages.send",
+              "encrypted.send"
+            ]
+          },
+          "encrypted_dm": {
+            "data": [
+              "direct_post",
+              "encrypted_post"
+            ],
+            "permissions": [
+              "dms.send",
+              "encrypted.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/move/claims": {
@@ -21903,7 +24059,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/move/grants": {
@@ -22001,7 +24160,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/move/grants/{id}": {
@@ -22098,7 +24260,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/move/relay": {
@@ -22156,7 +24321,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/move/slots": {
@@ -22232,7 +24400,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/hooks": {
@@ -22302,7 +24473,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -22398,7 +24572,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/hooks/{id}": {
@@ -22501,7 +24678,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/hooks/{id}/posts": {
@@ -22593,7 +24773,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/hooks/{id}/posts/ack": {
@@ -22701,7 +24884,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/hooks/{id}/token": {
@@ -22804,7 +24990,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/hooks/{id}/{token}": {
@@ -22918,7 +25107,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/ice": {
@@ -22975,7 +25167,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "calls"
+            ],
+            "permissions": [
+              "calls"
+            ]
+          }
+        }
       }
     },
     "/api/v1/p2p/listing_search": {
@@ -23056,7 +25258,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/listings": {
@@ -23126,7 +25331,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/listings/{room}": {
@@ -23233,7 +25441,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -23328,7 +25539,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/out_hooks": {
@@ -23395,7 +25609,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -23501,7 +25718,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/out_hooks/{id}": {
@@ -23604,7 +25824,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "patch": {
         "tags": [
@@ -23710,7 +25933,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/out_hooks/{id}/deliveries": {
@@ -23802,7 +26028,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/out_hooks/{id}/events": {
@@ -23920,7 +26149,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/out_hooks/{id}/secret": {
@@ -24023,7 +26255,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/out_hooks/{id}/test": {
@@ -24136,7 +26371,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/p2p/pipe": {
@@ -24224,7 +26462,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/places/channels": {
@@ -24316,7 +26557,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/places/dms": {
@@ -24407,7 +26658,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/places/locations": {
@@ -24509,7 +26770,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/polls/{id}": {
@@ -24599,7 +26878,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/polls/{id}/close": {
@@ -24707,7 +27004,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/polls/{id}/options": {
@@ -24825,7 +27140,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/polls/{id}/reopen": {
@@ -24933,7 +27266,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/polls/{id}/vote": {
@@ -25051,7 +27402,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -25157,7 +27526,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/polls/{id}/voters": {
@@ -25307,7 +27694,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/pow/challenge": {
@@ -25396,7 +27801,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/pow/pass": {
@@ -25475,7 +27883,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/pow/status": {
@@ -25533,7 +27944,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/pow/token": {
@@ -25622,7 +28036,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/push/config": {
@@ -25654,6 +28071,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       }
     },
@@ -25730,6 +28150,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       }
     },
@@ -25838,7 +28261,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/read/batch": {
@@ -25936,7 +28377,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/read/unread": {
@@ -26044,7 +28503,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/ready": {
@@ -26079,7 +28556,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/report_forms": {
@@ -26155,6 +28635,24 @@
                 }
               }
             }
+          }
+        },
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
           }
         }
       }
@@ -26274,7 +28772,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/reports/open": {
@@ -26366,7 +28882,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_post"
+            ],
+            "permissions": [
+              "dms.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/reports/{id}": {
@@ -26445,7 +28979,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "encrypted_evidence": {
+            "data": [
+              "moderation",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "moderation",
+              "encrypted.read"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -26571,7 +29125,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/reports/{id}/escalate": {
@@ -26699,7 +29263,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/reports/{id}/events": {
@@ -26811,7 +29385,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/reports/{id}/notes": {
@@ -26939,7 +29523,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/rooms/{publication}": {
@@ -27018,7 +29612,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/rooms/{publication}/channels/{channel}/guest-messages": {
@@ -27094,6 +29691,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       },
       "post": {
@@ -27213,6 +29813,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       }
     },
@@ -27310,7 +29913,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/seal_jobs": {
@@ -27401,7 +30007,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -27527,7 +30136,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/seal_jobs/{id}": {
@@ -27606,7 +30218,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/search": {
@@ -27898,7 +30513,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/separators/{id}": {
@@ -28001,7 +30634,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -28117,7 +30760,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/server_search": {
@@ -28203,7 +30856,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers": {
@@ -28331,7 +30994,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}": {
@@ -28432,7 +31105,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -28537,7 +31220,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -28672,7 +31365,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/admins": {
@@ -28804,7 +31507,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/admins/{username}": {
@@ -28920,7 +31633,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/admins/{username}/perms": {
@@ -29081,7 +31804,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/audit": {
@@ -29277,7 +32010,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/automations": {
@@ -29365,7 +32108,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -29490,7 +32243,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/automations/paused": {
@@ -29617,7 +32390,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/automations/test": {
@@ -29744,7 +32537,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/automations/{id}": {
@@ -29842,7 +32655,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -29957,7 +32780,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -30092,7 +32935,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/automations/{id}/post": {
@@ -30209,7 +33072,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/automations/{id}/runs": {
@@ -30333,7 +33216,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/automations/{id}/takeover": {
@@ -30450,7 +33345,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/available": {
@@ -30528,7 +33443,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/bans": {
@@ -30675,7 +33600,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -30800,7 +33735,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/bans/{username}": {
@@ -30916,7 +33861,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/categories": {
@@ -31043,7 +33998,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/channels": {
@@ -31170,7 +34135,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/commands": {
@@ -31258,7 +34233,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/commands/{command}/run": {
@@ -31384,7 +34369,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "channel_post"
+            ],
+            "permissions": [
+              "messages.send"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/everyone": {
@@ -31526,7 +34521,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/features": {
@@ -31653,7 +34658,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/guest_access": {
@@ -31786,7 +34801,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/servers/{name}/icon": {
@@ -31971,7 +34989,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -32076,7 +35104,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/interacted": {
@@ -32246,7 +35284,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/invite": {
@@ -32341,7 +35389,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -32446,7 +35504,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -32551,7 +35619,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/invite/code": {
@@ -32678,7 +35756,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -32783,7 +35871,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/invites/pause": {
@@ -32910,7 +36008,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -33015,7 +36123,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/join": {
@@ -33149,7 +36267,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/kick": {
@@ -33281,7 +36409,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/layout": {
@@ -33418,7 +36556,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/leave": {
@@ -33515,7 +36663,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/location": {
@@ -33584,7 +36742,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/members": {
@@ -33812,7 +36980,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/members/search": {
@@ -34028,7 +37206,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/members/{username}/profile/lock": {
@@ -34144,7 +37332,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/members/{username}/profile/reset": {
@@ -34280,7 +37478,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/mentions": {
@@ -34428,7 +37636,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/moderators_without_two_factor": {
@@ -34519,7 +37737,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/onboarding": {
@@ -34632,7 +37860,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       },
       "put": {
         "tags": [
@@ -34757,7 +37995,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/onboarding/answers": {
@@ -34884,7 +38132,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/onboarding/check": {
@@ -34991,7 +38249,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/onboarding/reprompt": {
@@ -35115,7 +38383,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/onboarding/rules": {
@@ -35252,7 +38530,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/outgoing_webhooks": {
@@ -35340,7 +38628,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -35455,7 +38753,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/outgoing_webhooks/{id}": {
@@ -35572,7 +38882,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -35707,7 +39029,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/outgoing_webhooks/{id}/deliveries": {
@@ -35808,7 +39142,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/outgoing_webhooks/{id}/secret": {
@@ -35946,7 +39292,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/outgoing_webhooks/{id}/test": {
@@ -36063,7 +39421,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/passwords": {
@@ -36180,7 +39550,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -36305,7 +39685,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/passwords/revoke": {
@@ -36422,7 +39812,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/passwords/{id}": {
@@ -36539,7 +39939,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/presence": {
@@ -36666,7 +40076,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account",
+              "server"
+            ],
+            "permissions": [
+              "account",
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/profile": {
@@ -36754,7 +40176,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -36859,7 +40291,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account",
+              "server"
+            ],
+            "permissions": [
+              "account",
+              "servers.read"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -36984,7 +40428,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account",
+              "server"
+            ],
+            "permissions": [
+              "account",
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/profile/avatar": {
@@ -37169,7 +40625,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account",
+              "server"
+            ],
+            "permissions": [
+              "account",
+              "servers.read"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -37274,7 +40742,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "account",
+              "server"
+            ],
+            "permissions": [
+              "account",
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/report_mutes": {
@@ -37395,7 +40875,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/report_mutes/{username}": {
@@ -37511,7 +41001,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -37625,7 +41125,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/reports": {
@@ -37878,7 +41388,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "encrypted_evidence": {
+            "data": [
+              "moderation",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "moderation",
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/reports/export": {
@@ -38136,7 +41666,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "encrypted_evidence": {
+            "data": [
+              "moderation",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "moderation",
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/reports/groups": {
@@ -38389,7 +41939,27 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          },
+          "encrypted_evidence": {
+            "data": [
+              "moderation",
+              "encrypted_content"
+            ],
+            "permissions": [
+              "moderation",
+              "encrypted.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/reports/open": {
@@ -38477,7 +42047,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/reports/resolve": {
@@ -38604,7 +42184,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/role_memory": {
@@ -38731,7 +42321,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/roles": {
@@ -38858,7 +42458,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/roles/display_order": {
@@ -38995,7 +42605,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -39135,7 +42755,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/roles/order": {
@@ -39272,7 +42902,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/roles/order/confirm": {
@@ -39414,7 +43054,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/roles/{id}": {
@@ -39536,7 +43186,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -39681,7 +43341,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/roles/{id}/assign": {
@@ -39833,7 +43503,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/roles/{id}/assign/{username}": {
@@ -39964,7 +43644,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/separators": {
@@ -40091,7 +43781,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/system_messages": {
@@ -40179,7 +43879,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -40309,7 +44019,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/tickets": {
@@ -40412,7 +44132,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/timeouts/{username}": {
@@ -40548,7 +44278,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -40662,7 +44402,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/transfer_admin": {
@@ -40789,7 +44539,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/upload_expiry": {
@@ -40877,7 +44637,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       },
       "put": {
         "tags": [
@@ -41002,7 +44772,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/voice/{guest}/disconnect": {
@@ -41118,7 +44898,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/voice/{guest}/mute": {
@@ -41234,7 +45024,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -41348,7 +45148,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/waiting": {
@@ -41476,7 +45286,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/waiting/{username}/admit": {
@@ -41609,7 +45429,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/waiting/{username}/hold": {
@@ -41742,7 +45572,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/webhooks": {
@@ -41833,7 +45673,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -41948,7 +45798,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/webhooks/{id}": {
@@ -42065,7 +45925,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -42190,7 +46060,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/webhooks/{id}/token": {
@@ -42307,7 +46187,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/widgets": {
@@ -42397,7 +46287,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       },
       "post": {
         "tags": [
@@ -42472,7 +46372,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/servers/{name}/widgets/{id}": {
@@ -42558,7 +46468,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
       }
     },
     "/api/v1/settings": {
@@ -42603,7 +46523,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/sfu/ws": {
@@ -42641,7 +46564,19 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "calls",
+              "live_updates"
+            ],
+            "permissions": [
+              "calls",
+              "realtime"
+            ]
+          }
+        }
       }
     },
     "/api/v1/unreads": {
@@ -42722,7 +46657,33 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          },
+          "friends": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/unreads/{scope}": {
@@ -42824,7 +46785,25 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/users/search": {
@@ -42987,7 +46966,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/users/{username}/card": {
@@ -43110,7 +47099,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/users/{username}/friendship": {
@@ -43178,7 +47177,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       },
       "delete": {
         "tags": [
@@ -43263,7 +47272,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "friends"
+            ],
+            "permissions": [
+              "friends"
+            ]
+          }
+        }
       }
     },
     "/api/v1/users/{username}/profile": {
@@ -43378,7 +47397,17 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "server"
+            ],
+            "permissions": [
+              "servers.read"
+            ]
+          }
+        }
       }
     },
     "/api/v1/webhooks/{id}/{token}": {
@@ -43453,7 +47482,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -43598,7 +47630,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/webhooks/{id}/{token}/messages/{message_id}": {
@@ -43694,7 +47729,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "patch": {
         "tags": [
@@ -43805,7 +47843,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/widgets/{id}/framing": {
@@ -43851,6 +47892,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       }
     },
@@ -43926,6 +47970,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       }
     },
@@ -44031,7 +48078,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/widgets/{id}/messages": {
@@ -44115,7 +48165,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/widgets/{id}/room": {
@@ -44170,7 +48223,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/widgets/{id}/session": {
@@ -44245,6 +48301,9 @@
               }
             }
           }
+        },
+        "x-rchat-scope": {
+          "default": "never"
         }
       }
     },
@@ -44315,7 +48374,10 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/ws": {
@@ -44363,7 +48425,17 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "live_updates"
+            ],
+            "permissions": [
+              "realtime"
+            ]
+          }
+        }
       }
     },
     "/brand/{file}": {
@@ -44443,7 +48515,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/peerjs": {
@@ -44498,7 +48573,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/peerjs/peerjs": {
@@ -44580,7 +48658,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/peerjs/{key}/challenge": {
@@ -44646,7 +48727,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/peerjs/{key}/id": {
@@ -44712,7 +48796,10 @@
         },
         "security": [
           {}
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/scim/v2/Groups": {
@@ -44781,7 +48868,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -44818,7 +48908,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/scim/v2/Groups/{id}": {
@@ -44867,7 +48960,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "put": {
         "tags": [
@@ -44915,7 +49011,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -44953,7 +49052,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "patch": {
         "tags": [
@@ -45001,7 +49103,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/scim/v2/ResourceTypes": {
@@ -45024,7 +49129,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/scim/v2/Schemas": {
@@ -45047,7 +49155,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/scim/v2/ServiceProviderConfig": {
@@ -45070,7 +49181,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/scim/v2/Users": {
@@ -45130,7 +49244,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "post": {
         "tags": [
@@ -45167,7 +49284,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/scim/v2/Users/{id}": {
@@ -45207,7 +49327,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "put": {
         "tags": [
@@ -45255,7 +49378,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "delete": {
         "tags": [
@@ -45293,7 +49419,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       },
       "patch": {
         "tags": [
@@ -45341,7 +49470,10 @@
           {
             "scim": []
           }
-        ]
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     }
   },

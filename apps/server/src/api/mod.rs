@@ -51,6 +51,7 @@ pub(crate) mod metrics;
 pub mod names;
 pub mod network_caps;
 pub mod notices;
+pub mod oauth;
 pub mod oidc;
 pub(crate) mod onboarding;
 pub mod openapi;

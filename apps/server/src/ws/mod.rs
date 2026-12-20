@@ -25,6 +25,7 @@ mod protocol;
 mod repost;
 mod rewrite;
 mod room_voice;
+pub mod scope_map;
 mod trust;
 mod typing;
 mod widget_socket;
