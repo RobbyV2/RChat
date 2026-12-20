@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-A P2P identity is an Ed25519 key pair stored in the browser. The identity belongs to no instance: an instance relays signaling and can vouch for the identity, without ever holding the private keys. The formats are in `apps/web/app/lib/p2p/keys.ts`, `chain.ts`, `card.ts` and `safety.ts`.
+A P2P identity uses an Ed25519 key pair stored on the device. An instance can relay signaling and vouch for the identity without holding the private keys. The Rust modules `keys.rs`, `chain.rs` and `card.rs` in `crates/p2p-proto/src` define the formats. The key chain also determines the safety number.
 
 ## Keys
 
@@ -25,7 +25,7 @@ Both travel in the hybrid handshake ([Rooms](/docs/p2p/rooms/)). A device pins e
 
 Key chains are signed hybrid throughout. Records name keys by their Ed25519 ids and carry the hybrid keys a verifier checks against: the creation record `ikh`, `rkh` and `pkh`, a chain record `pkh` (and `rkh` on a reset), and v2 certificates and profiles their primary's `pkh`, which must match the chain's. A `{cr, chain}` holds at most 9 records and 144 KiB of canonical JSON.
 
-Every signature covers a domain tag and the canonical JSON of the record. A signature made for one kind of record never verifies as another. Canonical JSON is the RFC 8785 subset in `canonical.ts`: keys sorted by UTF-16 code units, no whitespace, integers only within 2^53 - 1, and strings in NFC. Records that break these rules are refused.
+Every signature covers a domain tag and the canonical JSON of the record. A signature made for one kind of record never verifies as another. Canonical JSON is the RFC 8785 subset in `crates/p2p-proto/src/canonical.rs`: keys sorted by UTF-16 code units, no whitespace, integers only within 2^53 - 1, and strings in NFC. Records that break these rules are refused.
 
 | Tag                                                                                                 | Signed record                                                                                     |
 | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

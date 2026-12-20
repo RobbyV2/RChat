@@ -9,7 +9,7 @@ P2P files never touch the instance. They stay in the sender's browser and move s
 
 ## In P2P DMs and P2P servers
 
-A file is split into 1 MiB blocks and named by a root hash over the block hashes (`blobs.ts`). The message carrying the file signs the root hash. Blocks move over a separate encrypted pipe per session (`rcp1b`), opened when a file moves, so transfers never hold up chat. Every block is verified against the block hash before storing. Downloads can fetch blocks from several holders at once and resume after a disconnect or reload.
+A file is split into 1 MiB blocks and named by a root hash over the block hashes (`crates/p2p-proto/src/hashing.rs`). The shared transfer code lives in `crates/p2p/src/files`. The message carrying the file signs the root hash. Blocks move over a separate encrypted pipe per session (`rcp1b`), opened when a file moves, so transfers never hold up chat. Every block is verified against the block hash before storing. Downloads can fetch blocks from several holders at once and resume after a disconnect or reload.
 
 Before a file is hashed, the sending device strips photo details from JPEG, PNG, WebP, GIF, HEIF, AVIF and JPEG XL files (`photo_details.ts`). The device runs `crates/media-strip` (also used on instance uploads), built as a separate module fetched when the first file is attached. The root hash covers the cleaned bytes. A photo that the module cannot read is refused with a message on the file. With Settings → Privacy → Keep photo details on, files go out as they are.
 
