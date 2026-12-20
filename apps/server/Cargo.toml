@@ -63,6 +63,7 @@ rchat-pow = { path = "../../crates/pow", default-features = false, features = [
   "policy",
 ] }
 rchat-settings = { path = "../../crates/settings" }
+rchat-turn-stream = { path = "../../crates/turn-stream" }
 rchat-wire = { path = "../../crates/wire", features = ["schema", "cli", "pacing"] }
 rchat-e2ee = { path = "../../crates/e2ee" }
 rchat-identity = { path = "../../crates/identity", features = ["jose"] }
