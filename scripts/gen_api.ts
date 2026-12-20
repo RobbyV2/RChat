@@ -4,21 +4,13 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { BASE, REF, endpoints, success, isNode, nodes, type Json, type Node } from './api_schema'
+import { generateClients, clientOutputs } from './gen_clients'
 import { MASKS } from '../apps/web/app/lib/api/masks'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const DOCUMENT = join(root, 'assets', 'openapi.json')
 export const OUTPUT = join(root, 'apps', 'web', 'app', 'lib', 'api', 'gen.ts')
-
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
-type Node = { [key: string]: Json }
-
-const isNode = (x: Json | undefined): x is Node =>
-  typeof x === 'object' && x !== null && !Array.isArray(x)
-
-const nodes = (x: Json | undefined): Node[] => (Array.isArray(x) ? x.filter(isNode) : [])
-
-const REF = '#/components/schemas/'
 
 // The schemas that take client-only fields from `apps/web/app/lib/api/extend.ts`.
 export const EXTENDED = [
@@ -287,9 +279,6 @@ const objectDecoder = (schema: Node): string => {
   return `obj({ ${fields.join(', ')} })`
 }
 
-const METHODS = ['get', 'post', 'put', 'patch', 'delete']
-const BASE = '/api/v1'
-
 const bodyType = (operation: Node): string => {
   const content =
     isNode(operation.requestBody) && isNode(operation.requestBody.content)
@@ -314,14 +303,7 @@ const paramsType = (operation: Node, where: string): string => {
 }
 
 const okOf = (operation: Node): { type: string; decoder: string; paged: boolean } => {
-  const responses = isNode(operation.responses) ? operation.responses : {}
-  const ok = [responses['200'], responses['201']].find(isNode)
-  const content = ok && isNode(ok.content) ? ok.content : {}
-  const json = isNode(content['application/json']) ? content['application/json'] : null
-  const paged =
-    !!ok &&
-    isNode(ok.headers) &&
-    Object.keys(ok.headers).some(h => h.toLowerCase() === 'x-next-cursor')
+  const { json, paged } = success(operation)
   if (!json || !isNode(json.schema)) return { type: 'never', decoder: 'null', paged: false }
   received = true
   try {
@@ -333,26 +315,20 @@ const okOf = (operation: Node): { type: string; decoder: string; paged: boolean 
 
 // One entry per operation under the versioned base, keyed by its `operationId`.
 const operations = (doc: Json): string[] => {
-  const paths = isNode(doc) && isNode(doc.paths) ? doc.paths : {}
   const out: [string, string][] = []
-  for (const [path, item] of Object.entries(paths)) {
-    if (!path.startsWith(`${BASE}/`) || !isNode(item)) continue
-    for (const method of METHODS) {
-      const operation = item[method]
-      if (!isNode(operation) || typeof operation.operationId !== 'string') continue
-      const { type, decoder, paged } = okOf(operation)
-      const generics = [
-        paramsType(operation, 'path'),
-        paramsType(operation, 'query'),
-        bodyType(operation),
-        type,
-        String(paged),
-      ]
-      out.push([
-        operation.operationId,
-        `  ${key(operation.operationId)}: op<${generics.join(', ')}>({ method: '${method.toUpperCase()}', path: '${path.slice(BASE.length)}', ok: ${decoder}, paged: ${paged} }),`,
-      ])
-    }
+  for (const { path, method, operation, id } of endpoints(doc)) {
+    const { type, decoder, paged } = okOf(operation)
+    const generics = [
+      paramsType(operation, 'path'),
+      paramsType(operation, 'query'),
+      bodyType(operation),
+      type,
+      String(paged),
+    ]
+    out.push([
+      id,
+      `  ${key(id)}: op<${generics.join(', ')}>({ method: '${method.toUpperCase()}', path: '${path.slice(BASE.length)}', ok: ${decoder}, paged: ${paged} }),`,
+    ])
   }
   return out.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, line]) => line)
 }
@@ -487,6 +463,9 @@ export const generate = (doc: Json): string => {
 }
 
 if (import.meta.main) {
-  writeFileSync(OUTPUT, generate(JSON.parse(readFileSync(DOCUMENT, 'utf8')) as Json))
-  console.log(`wrote ${OUTPUT}`)
+  const doc = JSON.parse(readFileSync(DOCUMENT, 'utf8')) as Json
+  writeFileSync(OUTPUT, generate(doc))
+  const clients = generateClients(doc)
+  for (const kind of ['rust', 'python'] as const) writeFileSync(clientOutputs[kind], clients[kind])
+  console.log(`wrote ${OUTPUT}, ${clientOutputs.rust} and ${clientOutputs.python}`)
 }

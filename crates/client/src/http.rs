@@ -1,3 +1,4 @@
+use crate::call::Payload;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -151,28 +152,31 @@ impl Client {
         body: Option<&Value>,
     ) -> Result<Response<T>> {
         let body = body
-            .map(serde_json::to_vec)
-            .transpose()
-            .map_err(|_| Error::Encode)?;
-        let reply = self.send(method, parts, query, body).await?;
-        let bytes = if reply.value.is_empty() {
-            b"null"
-        } else {
-            reply.value.as_slice()
-        };
-        let value = serde_json::from_slice(bytes).map_err(|_| Error::Decode)?;
+            .map(Payload::json)
+            .transpose()?
+            .unwrap_or(Payload::Empty);
+        let reply = self
+            .send(
+                method,
+                parts,
+                query,
+                reqwest::header::HeaderMap::new(),
+                body,
+            )
+            .await?;
         Ok(Response {
-            value,
+            value: crate::call::json(reply.value)?,
             next_cursor: reply.next_cursor,
         })
     }
 
-    async fn send(
+    pub(crate) async fn send(
         &self,
         method: Method,
         parts: &[&str],
         query: &[(&str, &str)],
-        body: Option<Vec<u8>>,
+        headers: reqwest::header::HeaderMap,
+        body: Payload,
     ) -> Result<Response<Vec<u8>>> {
         if parts.is_empty() {
             return Err(Error::Path);
@@ -195,9 +199,14 @@ impl Client {
         {
             request = request.header(AUTHORIZATION, header);
         }
-        if let Some(bytes) = body {
-            request = request.header(CONTENT_TYPE, "application/json").body(bytes);
+        request = match body {
+            Payload::Empty => request,
+            Payload::Bytes(content_type, bytes) => {
+                request.header(CONTENT_TYPE, content_type).body(bytes)
+            }
+            Payload::Form(form) => request.multipart(form),
         }
+        .headers(headers);
         let mut response = request.send().await.map_err(|_| Error::Transport)?;
         let headers = response.headers();
         if let Some(sample) = headers

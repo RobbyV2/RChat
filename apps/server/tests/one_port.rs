@@ -233,3 +233,68 @@ async fn rust_client_reads_the_instance_and_understands_a_refusal() {
         Some("username")
     );
 }
+
+#[tokio::test]
+async fn rust_client_follows_member_cursors_to_the_last_page() {
+    use futures_util::TryStreamExt;
+    use rchat_client::{
+        Client, Secret,
+        api::{ListMembersParams, RegisterReq},
+    };
+    use serde_json::json;
+
+    let server = start(
+        "client-paging",
+        &[
+            ("FEATURE_POW", "off"),
+            ("FEATURE_ONBOARDING", "off"),
+            ("AUTH_REGISTRATION", "open"),
+        ],
+    );
+    let port = open(&server).listeners[0];
+    let origin = format!("http://127.0.0.1:{port}");
+    let client = Client::builder(&origin).build().expect("client");
+    let mut first = None;
+    for name in ["linus", "martin", "polly"] {
+        let body: RegisterReq = serde_json::from_value(
+            json!({"username":name,"password":"client-test-example","avatar_kind":"identicon"}),
+        )
+        .expect("registration");
+        let signed = client
+            .api()
+            .register(&body)
+            .send()
+            .await
+            .expect("registered")
+            .value;
+        if first.is_none() {
+            first = Some(Secret::new(signed.token));
+        }
+    }
+    let signed = Client::builder(&origin)
+        .token(first.unwrap())
+        .build()
+        .expect("signed in");
+    let query = ListMembersParams {
+        limit: Some(1),
+        ..Default::default()
+    };
+    let pages: Vec<_> = signed
+        .api()
+        .list_members("rchat", &query)
+        .pages()
+        .try_collect()
+        .await
+        .expect("read pages");
+    assert!(pages.len() >= 3);
+    let mut users = HashSet::new();
+    for page in pages {
+        assert_eq!(page.len(), 1);
+        assert!(users.insert(page[0].user.username.clone()));
+    }
+    assert!(
+        ["linus", "martin", "polly"]
+            .iter()
+            .all(|name| users.contains(*name))
+    );
+}
