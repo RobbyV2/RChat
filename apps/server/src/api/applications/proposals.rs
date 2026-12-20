@@ -23,6 +23,9 @@ pub(super) enum Command {
     Icon { png: Option<String> },
     Invite { uid: i64, role: ApplicationRole },
     Remove { uid: i64 },
+    Seat { server: String },
+    Endorse { server: String },
+    WithdrawEndorse { server: String },
     Delete,
 }
 
@@ -54,6 +57,9 @@ impl Command {
                     Change::StaffRemove
                 }
             }
+            Self::Seat { .. } => Change::ServerSeatAdd,
+            Self::Endorse { .. } => Change::EndorseRequest,
+            Self::WithdrawEndorse { .. } => Change::EndorseWithdraw,
             Self::Delete => Change::Delete,
         })
     }
@@ -307,6 +313,12 @@ impl Decision<'_> {
                         .bind(uid).bind(id).execute(&mut *conn).await?;
                 }
             }
+            Command::Seat { server } | Command::Endorse { server } => {
+                servers::ask(conn, id, server, actor, change, now).await?;
+            }
+            Command::WithdrawEndorse { server } => {
+                servers::withdraw(conn, id, server, actor).await?;
+            }
             Command::Delete => changes::delete(conn, id, now).await?,
         }
         let revision = if change == Change::Leave && row.try_get::<String, _>("role")? != "owner" {
@@ -320,7 +332,12 @@ impl Decision<'_> {
             id,
             actor,
             label(change),
-            json!({"target":command.target()}),
+            match command {
+                Command::Seat { server }
+                | Command::Endorse { server }
+                | Command::WithdrawEndorse { server } => json!({"server":server}),
+                _ => json!({"target":command.target()}),
+            },
             now,
         )
         .await?;
@@ -357,13 +374,14 @@ pub(super) async fn submit(
     id: &str,
     command: Command,
 ) -> Result<Private<ApplicationOutcome>, ApiError> {
-    enabled(state).await?;
+    let settings = enabled(state).await?;
     let mut tx = transaction(state, session).await?;
     let actor = session.user.uid;
     let row = acquire(&mut tx, id, actor).await?;
     let now = state.clock.unix();
     let members = members::roster(&mut tx, id).await?;
-    let app = Application::new(&members);
+    let managers = servers::managers(&mut tx, &members, &settings).await?;
+    let app = Application::with_managers(&members, &managers);
     let change = command.classify(actor, &members)?;
     let status = if owners::kind_of(change) == Kind::Agreement {
         app.propose(actor, change, now, 0, command.target())

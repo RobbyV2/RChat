@@ -131,6 +131,10 @@ crate::stored::text_enum! {
         SeparatorCreate = "channel.separator_create",
         SeparatorUpdate = "channel.separator_update",
         SeparatorDelete = "channel.separator_delete",
+        AppEndorsed = "app.endorsed",
+        AppEndorsementWithdrawn = "app.endorsement_withdrawn",
+        AppSeatAdded = "app.seat_added",
+        AppSeatRemoved = "app.seat_removed",
         ServerUpdate = "server.update",
         ServerModTotp = "server.mod_totp",
         ServerFeatures = "server.features",
@@ -192,6 +196,7 @@ crate::stored::text_enum! {
 /// Action groups, the part of an action name before the dot.
 pub const GROUPS: &[&str] = &[
     "member", "role", "channel", "server", "access", "message", "webhook", "follow", "report",
+    "app",
 ];
 
 impl Action {

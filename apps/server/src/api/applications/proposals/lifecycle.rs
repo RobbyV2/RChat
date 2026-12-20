@@ -1,6 +1,7 @@
 //! Daily deadlines are checked with the normal database sweep. A separate
 //! transaction per application keeps unrelated applications available to edit.
 use super::*;
+use crate::api::SettingsExt as _;
 use rchat_identity::owners::Orphan;
 
 pub(crate) async fn sweep(state: &AppState) -> Result<(), ApiError> {
@@ -25,6 +26,7 @@ pub(crate) async fn sweep(state: &AppState) -> Result<(), ApiError> {
 }
 
 async fn tick(state: &AppState, id: &str, now: i64) -> Result<(), ApiError> {
+    let settings = Settings::cached(&state.db).await;
     let mut tx = db::begin_write(&state.db).await?;
     let Some(row)=sqlx::query("UPDATE applications SET rev=rev WHERE id=$1 AND kind='oauth' AND deleted_at IS NULL RETURNING *")
         .bind(id).fetch_optional(&mut *tx).await? else {return Ok(());};
@@ -51,7 +53,8 @@ async fn tick(state: &AppState, id: &str, now: i64) -> Result<(), ApiError> {
             .await?;
         touched = true;
     }
-    let app = Application::new(&people);
+    let managers = servers::managers(&mut tx, &people, &settings).await?;
+    let app = Application::with_managers(&people, &managers);
     let orphaned_at = row.try_get("orphaned_at")?;
     let paused_by: Option<String> = row.try_get("paused_by")?;
     let cutoff = now - rchat_identity::cimd::UNADOPTED_DAYS * 86400;
@@ -139,7 +142,10 @@ async fn tick(state: &AppState, id: &str, now: i64) -> Result<(), ApiError> {
             continue;
         };
         let mut effects = Effects::default();
-        if p.settle(&mut tx, &row, now, None, &mut effects).await? != Status::Open {
+        if p.settle(&mut tx, &row, now, None, &mut effects, &settings)
+            .await?
+            != Status::Open
+        {
             effects.finish(tx, state, id).await?;
         } else {
             tx.commit().await?;

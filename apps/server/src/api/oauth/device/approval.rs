@@ -199,8 +199,9 @@ pub(crate) async fn review_device(
     let scopes = &review.request.scopes;
     let (application, optional_scopes, selected_scopes) = if let Some(ref client) = review.client {
         let rules = requests::permission_rules(client);
-        let Json(card) =
-            applications::application_card(State(state), Path(client.id.clone())).await?;
+        let Json(mut card) =
+            applications::application_card(State(state.clone()), Path(client.id.clone())).await?;
+        card.with_servers(&state, &session.user).await?;
         (
             Some(card),
             scopes

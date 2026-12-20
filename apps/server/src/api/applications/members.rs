@@ -30,7 +30,8 @@ pub(super) async fn roster(
 ) -> Result<Vec<ApplicationMember>, ApiError> {
     let rows = sqlx::query("SELECT uid,role,state,seat,inactive_since FROM application_members WHERE app_id=$1 ORDER BY uid")
         .bind(id).fetch_all(&mut *conn).await?;
-    rows.into_iter()
+    let mut members = rows
+        .into_iter()
         .map(|row| {
             let role = match row.try_get::<String, _>("role")?.as_str() {
                 "owner" => Role::Owner,
@@ -54,7 +55,17 @@ pub(super) async fn roster(
                 inactive_since: row.try_get("inactive_since")?,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    let server: Option<String> = sqlx::query_scalar(
+        "SELECT server FROM application_seats WHERE app_id=$1 AND accepted_at IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(server) = server {
+        members.push(owners::server_seat(&server));
+    }
+    Ok(members)
 }
 
 pub(crate) async fn ownership_limit(

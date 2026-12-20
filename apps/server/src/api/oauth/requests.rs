@@ -133,7 +133,7 @@ pub(crate) async fn authorization_request(
 ) -> Result<Private<AuthorizationRequest>, ApiError> {
     let issuer = client::issuer(&state, &headers).await?;
     let (request, client) = load(&state, &handle, &issuer).await?;
-    let Json(application) =
+    let Json(mut application) =
         applications::application_card(State(state.clone()), Path(client.id.clone())).await?;
     let is_admin = auth
         .as_ref()
@@ -142,6 +142,7 @@ pub(crate) async fn authorization_request(
     let mut selected_servers = Vec::new();
     let mut covered = false;
     if let Ok(AuthedSession(session)) = auth {
+        application.with_servers(&state, &session.user).await?;
         let now = state.clock.unix();
         let mut conn = state.db.acquire().await?;
         reauthenticate = needs_proof(

@@ -12891,6 +12891,7 @@ async fn application_registry_upgrades_from_135_twice() {
     on_each_database("application_registry_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE application_seat_votes",
             "DROP TABLE application_votes",
             "DROP TABLE application_proposals",
             "DROP TABLE application_removals",
@@ -12899,6 +12900,8 @@ async fn application_registry_upgrades_from_135_twice() {
             "DROP TABLE application_icons",
             "DROP TABLE application_audit",
             "DROP TABLE application_name_keys",
+            "DROP TABLE application_endorsements",
+            "DROP TABLE application_seats",
             "DROP TABLE applications",
             "UPDATE settings SET value = '135' WHERE key = 'schema_version'",
         ] {
@@ -13142,4 +13145,33 @@ async fn application_reports_upgrade_from_145_twice() {
             close(&db).await;
         }
     }).await;
+}
+
+#[tokio::test]
+async fn application_seats_upgrade_from_146_twice() {
+    on_each_database("application_seats_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE application_seats",
+            "DROP TABLE application_endorsements",
+            "DROP TABLE application_seat_votes",
+            "UPDATE settings SET value='146' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            for sql in [
+                "SELECT COUNT(*) FROM application_seats",
+                "SELECT COUNT(*) FROM application_endorsements",
+                "SELECT COUNT(*) FROM application_seat_votes",
+            ] {
+                assert_eq!(count(&db, sql).await, 0);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
 }

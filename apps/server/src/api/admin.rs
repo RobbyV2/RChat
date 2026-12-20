@@ -2125,6 +2125,7 @@ pub(crate) async fn remove_server_in(
         .execute(&mut **tx)
         .await?;
     }
+    crate::api::applications::servers::remove_server(tx, name, at).await?;
     crate::api::policy::move_creator_roles(tx, name, None).await?;
     crate::api::policy::move_default_server(tx, name, None).await?;
     let builtin_gone = name == crate::db::BUILTIN_SERVER
