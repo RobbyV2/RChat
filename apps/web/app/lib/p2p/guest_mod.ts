@@ -1,3 +1,5 @@
+import { answer, core } from './core_load'
+import { jsonText } from './canonical'
 import { registerKept, registerRead } from './register_read'
 
 // Moderation of a room's guests: the `guest_mod` register, one per guest id (`g`), says until
@@ -8,8 +10,6 @@ import { registerKept, registerRead } from './register_read'
 
 export const GUEST_MODS_KEPT = 500
 export const GUEST_PAUSE_MS = 10 * 60_000
-export const GUEST_VOICE_OUT_MS = 10 * 60_000
-export const GUEST_MUTE_MS = 24 * 60 * 60_000
 
 export interface GuestMod {
   g: string
@@ -47,43 +47,24 @@ export function keptGuestMods<T extends Fields>(
   return registerKept('guest_mod', values)
 }
 
-// Until when guest `g`'s text is paused in the room; 0 when it is not.
-export const guestPausedUntil = (
-  mods: Record<string, Fields> | undefined | null,
-  g: string,
-  now: number
-) => {
-  const until = guestModOf(mods?.[g])?.chat_until ?? 0
-  return until > now ? until : 0
-}
-
-// The guests of the room whose text is paused now, until when.
-export const pausedGuests = (mods: Record<string, Fields> | undefined | null, now: number) =>
-  Object.values(mods ?? {}).flatMap(c => {
-    const m = guestModOf(c)
-    return m && (m.chat_until ?? 0) > now ? [{ g: m.g, until: m.chat_until as number }] : []
-  })
+type Mods = Record<string, Fields> | undefined | null
+type TextPause = { g: string; until: number }
+type VoiceAction = { g: string; out?: number; muted?: number }
 
 export const GUEST_MOD_CANT_TEXT = 'Needs the Timeout members permission'
 export const GUEST_MOD_CANT_KICK = 'Needs the Kick permission'
 
-// Until when guest `g` stays out of the room's voice, and until when it is muted there; 0 when
-// it is not.
-export const guestVoiceOut = (
-  mods: Record<string, Fields> | undefined | null,
-  g: string,
-  now: number
-) => {
-  const until = guestModOf(mods?.[g])?.voice_until ?? 0
-  return until > now ? until : 0
-}
+const active = <T>(rows: Fields[], now: number, voice: boolean) =>
+  rows.length ? answer<T[]>(core().serverGuestStatus(jsonText(rows), now, voice)) : []
 
-// The guests of the room kept out of voice or muted there now, until when.
-export const voiceModded = (mods: Record<string, Fields> | undefined | null, now: number) =>
-  Object.values(mods ?? {}).flatMap(c => {
-    const m = guestModOf(c)
-    if (!m) return []
-    const out = (m.voice_until ?? 0) > now ? m.voice_until : undefined
-    const muted = (m.muted_until ?? 0) > now ? m.muted_until : undefined
-    return out || muted ? [{ g: m.g, ...(out ? { out } : {}), ...(muted ? { muted } : {}) }] : []
-  })
+export const guestPausedUntil = (mods: Mods, g: string, now: number) =>
+  mods?.[g] ? (active<TextPause>([mods[g]], now, false)[0]?.until ?? 0) : 0
+
+export const pausedGuests = (mods: Mods, now: number) =>
+  active<TextPause>(Object.values(mods ?? {}), now, false)
+
+export const guestVoiceOut = (mods: Mods, g: string, now: number) =>
+  mods?.[g] ? (active<VoiceAction>([mods[g]], now, true)[0]?.out ?? 0) : 0
+
+export const voiceModded = (mods: Mods, now: number) =>
+  active<VoiceAction>(Object.values(mods ?? {}), now, true)

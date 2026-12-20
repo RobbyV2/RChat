@@ -18,6 +18,8 @@ pub struct Facts {
     rules: Option<i64>,
     perms: u32,
     owner: bool,
+    #[serde(default)]
+    joined: bool,
     admins: bool,
     name_max: usize,
     voice_max: Option<i64>,
@@ -27,8 +29,22 @@ pub struct Facts {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GuestAction {
+    Pause,
+    Mute,
+    Unmute,
+    Disconnect,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Command {
+    Guest {
+        g: String,
+        action: GuestAction,
+        now: i64,
+    },
     SetName {
         name: String,
         color: Option<i64>,
@@ -88,6 +104,9 @@ pub enum Command {
 #[serde(rename_all = "camelCase")]
 pub enum Refusal {
     Permission,
+    UnknownGuest,
+    GuestTimeout,
+    GuestKick,
     FileKeep,
     VisitorsFull,
     Announcement,
@@ -286,6 +305,19 @@ impl Command {
         let can = |bits: u32| facts.perms & bits != 0;
         let manager = facts.owner || can(rules::automation_manager_bits(facts.rules));
         let allowed = match &self {
+            Guest { g, action, .. } => {
+                if !registers::is_guest_id(Some(&Value::String(g.clone()))) {
+                    return Err(Refusal::UnknownGuest);
+                }
+                let (bit, refusal) = match action {
+                    GuestAction::Disconnect => (rules::KICK, Refusal::GuestKick),
+                    _ => (rules::TIMEOUT, Refusal::GuestTimeout),
+                };
+                if !facts.joined || !(facts.owner || can(bit)) {
+                    return Err(refusal);
+                }
+                true
+            }
             SetChannelIntake { .. } | SetAnnouncement { .. } => {
                 can(rules::CHANNELS)
                     && facts
@@ -305,6 +337,17 @@ impl Command {
         }
         let mut old = facts.current.take().unwrap_or_default();
         let (kind, body) = match self {
+            Guest { g, action, now } => {
+                let (field, until) = match action {
+                    GuestAction::Pause => ("chat_until", now.saturating_add(600_000)),
+                    GuestAction::Mute => ("muted_until", now.saturating_add(86_400_000)),
+                    GuestAction::Unmute => ("muted_until", 0),
+                    GuestAction::Disconnect => ("voice_until", now.saturating_add(600_000)),
+                };
+                old.insert("g".into(), g.into());
+                old.insert(field.into(), until.into());
+                ("guest_mod", old.into())
+            }
             SetName { name, color } => {
                 let mut next = settings(&old);
                 next.insert("name".into(), facts.name(&name));
@@ -388,12 +431,29 @@ mod tests {
                 rules: Some(6),
                 perms,
                 owner: false,
+                joined: true,
                 admins: false,
                 name_max: 5,
                 voice_max: Some(12),
                 current: current.as_object().cloned(),
                 channel: channel.as_object().cloned(),
             })
+    }
+
+    #[test]
+    fn guest_actions_preserve_other_moderation_and_require_the_specific_permission() {
+        let cmd = json!({"op":"guest","g":"abcdef0123456789","action":"disconnect","now":100});
+        let old = json!({"muted_until":5000,"extra":1});
+        assert_eq!(
+            resolve(cmd.clone(), rules::TIMEOUT, old.clone(), Value::Null).unwrap_err(),
+            Refusal::GuestKick
+        );
+        let out = resolve(cmd, rules::KICK, old, Value::Null).unwrap();
+        assert_eq!(out.kind, "guest_mod");
+        assert_eq!(
+            out.body,
+            json!({"g":"abcdef0123456789","voice_until":600100,"muted_until":5000,"extra":1})
+        );
     }
 
     #[test]

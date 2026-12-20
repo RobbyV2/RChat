@@ -9,12 +9,14 @@ import type { IntakeChange } from '../channel_follows'
 import { answer, core } from '../core_load'
 import { FILE_KEEP_TEXT } from '../file_expiry'
 import { CANT_TEXT } from '../flows'
+import { GUEST_MOD_CANT_KICK, GUEST_MOD_CANT_TEXT } from '../guest_mod'
 import { permsOf, type HistoryVis, type SystemContent } from '../state'
 import { VISITORS_FULL_TEXT, type VisitorsChange } from '../visitors'
 import type { ServerCtx } from './context'
 import { ServerError, type ChannelPatch, type PeerChannelKind } from './types'
 
 type Command =
+  | { op: 'guest'; g: string; action: 'pause' | 'mute' | 'unmute' | 'disconnect'; now: number }
   | { op: 'setName'; name: string; color?: number | null }
   | { op: 'setSystem'; system: SystemContent }
   | { op: 'setHistory'; history: HistoryVis }
@@ -42,6 +44,9 @@ type Command =
 
 const messages = {
   permission: CANT_TEXT,
+  unknownGuest: 'Unknown guest',
+  guestKick: GUEST_MOD_CANT_KICK,
+  guestTimeout: GUEST_MOD_CANT_TEXT,
   fileKeep: FILE_KEEP_TEXT,
   visitorsFull: VISITORS_FULL_TEXT,
   announcement: 'Invalid announcement settings',
@@ -70,6 +75,7 @@ export function command(
       rules: s.rules,
       perms: permsOf(s, cx.me),
       owner: s.owners.includes(cx.me),
+      joined: s.members[cx.me]?.m === 'join',
       admins: s.members[cx.me]?.admin?.adm === true,
       nameMax: cx.local.server.nameMax,
       voiceMax:

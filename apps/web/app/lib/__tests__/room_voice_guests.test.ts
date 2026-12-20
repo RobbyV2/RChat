@@ -79,6 +79,17 @@ describe('the frames and lists of guests in voice', () => {
     expect(r.count(ROOM, 'a', 70_001)).toBe(0)
   })
 
+  test('a delayed seat cannot bring back a guest after a newer departure', () => {
+    const r = new GuestRoster(60_000)
+    const frame = { t: 'gvguest', room: ROOM, ch: 'a', g: G, on: true, n: 3 } as const
+    expect(r.apply(ROOM, frame, 'bridge', 10)).toBe(true)
+    expect(r.apply(ROOM, { ...frame, on: false, n: 5 }, 'bridge', 11)).toBe(true)
+    expect(r.apply(ROOM, { ...frame, n: 4 }, 'bridge', 12)).toBe(false)
+    expect(r.state(ROOM, G, 13)).toBeNull()
+    expect(r.apply(ROOM, { ...frame, n: 6 }, 'bridge', 14)).toBe(true)
+    expect(r.state(ROOM, G, 14)?.since).toBe(14)
+  })
+
   test('a leg with a guest goes through the relay only when there is one', () => {
     const relayed = { iceServers: [{ urls: ['turn:relay.example:3478'] }] }
     expect(guestLeg(relayed)).toEqual({ ...relayed, iceTransportPolicy: 'relay' })
