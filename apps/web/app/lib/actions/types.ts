@@ -214,6 +214,11 @@ export type Target =
       now(): boolean
       select(action: 'edit' | 'rotate' | 'revoke' | 'all'): void
     }
+  | {
+      kind: 'application_grant'
+      now(): boolean
+      select(action: import('../identity/grants').GrantAction): void
+    }
   | { kind: 'remembered_device'; now(): boolean; forget(): void; forgetAll(): void }
   | { kind: 'account_session'; now(): boolean; signOut(): void; signOutOthers?: () => void }
 
