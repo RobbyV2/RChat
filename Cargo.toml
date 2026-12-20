@@ -46,6 +46,7 @@ members = [
   "crates/settings",
   "crates/stores",
   "crates/wasm",
+  "crates/wire",
 ]
 default-members = ["apps/server", "apps/desktop/core"]
 

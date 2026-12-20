@@ -43,7 +43,7 @@ describe('realtime events page', () => {
   })
 
   test('lists every frame a client sends, and only those', () => {
-    const frames = variants(read('apps/server/src/ws/protocol.rs'), 'ClientMsg')
+    const frames = variants(read('crates/wire/src/client.rs'), 'ClientMsg')
     const table = listed('Frames the client sends', 0)
     expect(frames).toContain('auth')
     expect(frames.filter(f => !table.has(f))).toEqual([])

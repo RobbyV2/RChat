@@ -1,7 +1,5 @@
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-
 use crate::api::access::perms::held;
 use crate::api::access::{
     Proof, ws_channel_now, ws_server_open, ws_voice_rights, ws_voice_silenced, ws_voice_viewable,
@@ -59,22 +57,8 @@ impl Layer {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum CallPhase {
-    Ringing,
-    Active,
-    Ended,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum CallKind {
-    Rtc,
-    P2p,
-}
-
-pub(crate) const P2P_IDS_CAP: usize = 256;
+pub(crate) use rchat_wire::P2P_IDS_CAP;
+pub use rchat_wire::{CallKind, CallPhase, PURGE_CHUNK};
 const P2P_ID_MAX: usize = 128;
 const P2P_WHO_CAP: usize = 64;
 const P2P_WHO_EVERY: Duration = Duration::from_secs(2);
@@ -92,7 +76,6 @@ pub(crate) const SIGNAL_MAX: usize = 20 * 1024;
 const MSG_RATE: f64 = 50.0;
 const MSG_BURST: f64 = 200.0;
 pub(crate) const VOICE_ROOM_MAX: usize = rchat_settings::items::VOICE_ROOM_MAX.default() as usize;
-pub const PURGE_CHUNK: usize = 500;
 const PING_EVERY: Duration = Duration::from_secs(30);
 const SILENT_LIMIT: Duration = Duration::from_secs(90);
 const REAUTH_RETRY: Duration = Duration::from_secs(2);

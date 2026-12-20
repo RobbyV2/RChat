@@ -7181,6 +7181,7 @@ dependencies = [
  "rchat-reports",
  "rchat-settings",
  "rchat-wasm",
+ "rchat-wire",
  "redis",
  "regex",
  "reqwest 0.12.28",
@@ -7283,6 +7284,15 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-test",
  "web-sys",
+]
+
+[[package]]
+name = "rchat-wire"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "utoipa",
 ]
 
 [[package]]

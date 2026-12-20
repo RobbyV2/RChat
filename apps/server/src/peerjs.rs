@@ -10,7 +10,7 @@ use axum::http::{Extensions, HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
@@ -18,8 +18,10 @@ use tokio::time::Instant;
 use crate::limits::bucket::{Policy, Single};
 use crate::server::client_ip::ClientIp;
 
-/// The key every client uses (the PeerJS default).
-pub const KEY: &str = "peerjs";
+pub use rchat_wire::peerjs::KEY;
+use rchat_wire::peerjs::{
+    ANSWER, CANDIDATE, EXPIRE, HEARTBEAT, Incoming, LEAVE, OFFER, PIPE, Relayed,
+};
 pub const DEFAULT_PEERS_PER_IP: usize =
     rchat_settings::items::PEERJS_PEERS_PER_IP.default() as usize;
 pub const DEFAULT_CONCURRENT_LIMIT: usize =
@@ -63,15 +65,6 @@ const NEEDS_PROOF: &str = "This id needs proof of its device key";
 const LIMIT_REACHED: &str = "Server has reached its concurrent user limit";
 const TURNED_OFF: &str = "P2P is turned off on this instance";
 
-const HEARTBEAT: &str = "HEARTBEAT";
-const OFFER: &str = "OFFER";
-const ANSWER: &str = "ANSWER";
-const CANDIDATE: &str = "CANDIDATE";
-const LEAVE: &str = "LEAVE";
-const EXPIRE: &str = "EXPIRE";
-/// Asks a peer to open a pipe to `src` through this instance. Clients that do not know it ignore it.
-const PIPE: &str = "PIPE";
-
 fn error(msg: &str) -> String {
     format!(r#"{{"type":"ERROR","payload":{{"msg":"{msg}"}}}}"#)
 }
@@ -107,24 +100,6 @@ impl Default for Settings {
             stale: Duration::from_secs(15),
         }
     }
-}
-
-#[derive(Deserialize)]
-struct Incoming {
-    #[serde(rename = "type")]
-    kind: String,
-    dst: Option<String>,
-    payload: Option<Value>,
-}
-
-#[derive(Serialize)]
-struct Relayed<'a> {
-    #[serde(rename = "type")]
-    kind: &'a str,
-    src: &'a str,
-    dst: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    payload: Option<&'a Value>,
 }
 
 /// A client address (an IPv6 /64 as one) and the bytes queued for its connections.

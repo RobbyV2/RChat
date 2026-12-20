@@ -1,0 +1,94 @@
+use std::{collections::BTreeSet, path::Path};
+
+use rchat_wire::{ClientMsg, peerjs};
+use serde_json::{Value, json};
+
+fn schemas() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/openapi.json");
+    let bytes = std::fs::read(path).expect("published document");
+    let mut doc = serde_json::from_slice::<Value>(&bytes).expect("OpenAPI");
+    doc["components"]["schemas"].take()
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn the_wire_schemas_match_the_api() {
+    use rchat_wire::*;
+    use utoipa::OpenApi;
+
+    #[derive(OpenApi)]
+    #[openapi(components(schemas(CallKind, CallPhase, ClientMsg, RefusedRequest, RelaySet)))]
+    struct Messages;
+
+    let api = schemas();
+    let doc = serde_json::to_value(Messages::openapi()).unwrap();
+    let found = doc["components"]["schemas"].as_object().unwrap();
+    assert_eq!(found.len(), SCHEMAS.len());
+    for &name in SCHEMAS {
+        assert_eq!(found.get(name).unwrap(), &api[name], "{name}");
+    }
+}
+
+#[test]
+fn every_client_frame_keeps_its_fields() {
+    let api = schemas();
+    let mut expected = api["ClientMsg"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["properties"]["type"]["enum"][0].as_str().unwrap())
+        .collect::<BTreeSet<_>>();
+    let frames = [
+        json!({"type":"auth","token":"session","caps":["e2ee1"],"trust":"token"}),
+        json!({"type":"trust","trust":"token"}),
+        json!({"type":"viewing","server":null}),
+        json!({"type":"subscribe","servers":["s"],"grants":{"s":"grant"}}),
+        json!({"type":"voice_join","channel_id":42,"muted":false,"deafened":true}),
+        json!({"type":"voice_leave"}),
+        json!({"type":"voice_audio","muted":true,"deafened":false,"camera":true,"screen":true}),
+        json!({"type":"call_start","attempt_id":3,"dm_id":4,"p2p":true,"video":false,"peer_id":"p","relays":["h"]}),
+        json!({"type":"p2p_hosting","peer_id":"p","ids":["a"],"relays":{"a":["h"]},"relay_sets":[{"hosts":["h"],"ids":["a"]}]}),
+        json!({"type":"p2p_who","hosters":["alice"]}),
+        json!({"type":"p2p_peer","message_id":2,"peer_id":"p"}),
+        json!({"type":"call_accept","attempt_id":3,"dm_id":4,"peer_id":null,"relays":[]}),
+        json!({"type":"call_decline","dm_id":4}),
+        json!({"type":"call_leave","dm_id":4}),
+        json!({"type":"rtc_signal","to":"p","channel_id":42,"dm_id":null,"payload":{"s":"x"}}),
+        json!({"type":"typing","scope":"server"}),
+        json!({"type":"typing_stop","scope":"server"}),
+        json!({"type":"room_follow","publications":["room"]}),
+        json!({"type":"room_voice_join","publication":"room","channel":"ch"}),
+        json!({"type":"room_voice_leave"}),
+        json!({"type":"room_rtc","to":"p","payload":{"id":2}}),
+        json!({"type":"e2ee_verify","to":"p","device":"d","txn":"t","payload":{"id":1}}),
+        json!({"type":"e2ee_call","scope":"dm","payload":{"id":3}}),
+    ];
+    for frame in frames {
+        assert!(expected.remove(frame["type"].as_str().unwrap()));
+        let parsed = serde_json::from_value::<ClientMsg>(frame.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), frame);
+    }
+    assert!(expected.is_empty(), "{expected:?}");
+}
+
+#[test]
+fn signaling_uses_the_authenticated_sender() {
+    let frame = json!({"type":"OFFER","src":"ignored","dst":"alice","payload":{"id":1}});
+    let request: peerjs::Incoming = serde_json::from_value(frame).unwrap();
+    assert_eq!(request.kind, peerjs::OFFER);
+    assert!(serde_json::to_value(&request).unwrap().get("src").is_none());
+    let message = peerjs::Relayed {
+        kind: request.kind.as_str(),
+        src: "bob",
+        dst: request.dst.as_deref().unwrap(),
+        payload: request.payload.as_ref(),
+    };
+    let wire = serde_json::to_string(&message).unwrap();
+    assert_eq!(
+        wire,
+        r#"{"type":"OFFER","src":"bob","dst":"alice","payload":{"id":1}}"#
+    );
+    let received: peerjs::Relayed = serde_json::from_str(&wire).unwrap();
+    assert_eq!(received.src, "bob");
+    assert_eq!(received.payload, request.payload);
+}
