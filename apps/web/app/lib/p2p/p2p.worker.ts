@@ -1,8 +1,6 @@
-import type { AdmitOpts } from './acl/admit'
-import type { AclRoom } from './acl_room'
 import { cryptoModule, ready as cryptoReady } from '../crypto/load'
 import { loadPermissionRules, rulesBase } from '../perms_load'
-import { p2pModule, ready as coreReady } from './core_load'
+import { core, p2pModule, ready as coreReady, type AclRoomsCore } from './core_load'
 import { hashBlob } from './hashing'
 import { runKdfJob, type KdfJob } from './kdf_job'
 import { serveAcl, type HostRequest } from './resolve_host'
@@ -10,21 +8,13 @@ import { time } from '../platform/time'
 import { pageLink } from '../e2ee/device_host'
 import { engine, serve, webEngineDeps, type Engine } from '../e2ee/engine'
 import { isFrameJob, onTransform, runFrameJob, type TransformEvent } from '../sfu/e2ee.worker'
-import { runSigJob, type SigJob } from './keys'
-import {
-  poolSize,
-  verifyPool,
-  type Verified,
-  type VerifyPool,
-  type VerifyWorker,
-} from './verify_pool'
 
 // The P2P worker, off the main thread. One script for every job, so the bundler gives every
 // instance the same bootstrap URL (two worker scripts behind one bootstrap URL can get each
 // other's code in Chromium).
 // - Hashing attachments, so a large file never blocks the UI. In: `{id, file}`; out:
 //   `{id, progress: [done, total]}`, then `{id, ok: Hashed}` or `{id, err}`.
-// - The ACL evaluator of P2P servers (resolve_host.ts): an AclRoom per room, kept between
+// - The ACL evaluator of P2P servers (resolve_host.ts): the module's rooms, kept between
 //   requests, with the account's limits (`{op: 'local'}`, first). In: `{id, op, room, ...}`.
 // - The passphrase key where WebAssembly can't make it (kdf_job.ts). In: `{id, kdf}`.
 // - The MLS engine of the device's encryption, in the worker of the tab that owns it
@@ -33,8 +23,6 @@ import {
 //   in `{e2ee: {told: {id, ok, value | error, status}}}`; its news: out `{e2ee: {event}}`.
 // - Call frame transforms (sfu/e2ee.worker.ts): `rtctransform` events, or `{sframe, readable,
 //   writable, port}` where only Chromium's older encoded streams exist.
-// - Signature checks of a batch (verify_pool.ts), for the ACL evaluator, which runs them across
-//   copies of this worker. In: `{verify: {id, jobs, base}}`; out: `{verified: {id, ok}}`.
 
 interface HashJob {
   id: number
@@ -52,17 +40,7 @@ const post = (m: unknown) =>
 let rules: Promise<void> = Promise.reject(new Error('no permission rules'))
 rules.catch(() => {})
 const RULES_FAILED = 'The permission rules could not load'
-const rooms = new Map<string, AclRoom>()
-const opts: Partial<AdmitOpts> = {}
-// The evaluator's pool of signature checkers, copies of this worker made when a batch needs them.
-let pool: VerifyPool | null = null
-const cores = () => (self as unknown as { navigator?: { hardwareConcurrency?: number } }).navigator
-const poolFor = (base: string) =>
-  verifyPool(
-    () => new Worker((self as unknown as { location: Location }).location.href) as VerifyWorker,
-    poolSize(cores()?.hardwareConcurrency),
-    base
-  )
+let rooms: AclRoomsCore | null = null
 
 const hash = ({ id, file }: HashJob) => {
   let last = 0
@@ -85,22 +63,9 @@ const page = pageLink(post)
 const scope = self as unknown as { onrtctransform: ((e: TransformEvent) => void) | null }
 scope.onrtctransform = onTransform
 
-type VerifyJob = { verify: { id: number; jobs: SigJob[]; base?: string } }
-
-self.onmessage = (
-  e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unknown } | VerifyJob>
-) => {
+self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unknown }>) => {
   const m = e.data
-  if ('verify' in m) {
-    const { id, jobs, base } = m.verify
-    void Promise.all([
-      cryptoReady(base === undefined ? undefined : cryptoModule(base)),
-      coreReady(p2pModule(base ?? rulesBase())),
-    ]).then(
-      () => post({ verified: { id, ok: jobs.map(runSigJob) } } satisfies Verified),
-      (err: unknown) => post({ verified: { id, err: String(err) } } satisfies Verified)
-    )
-  } else if (isFrameJob(m)) {
+  if (isFrameJob(m)) {
     if (m.readable && m.writable) runFrameJob(m, { readable: m.readable, writable: m.writable })
   } else if ('e2ee' in m) {
     if (!page.told(m.e2ee)) serve((mls ??= engine({ ...webEngineDeps(), page })), m, post)
@@ -111,11 +76,9 @@ self.onmessage = (
       coreReady(p2pModule(m.base)),
     ]).then(() => {})
     rules.catch(() => post({ id: 0, err: RULES_FAILED }))
-    pool?.end()
-    pool = typeof Worker === 'undefined' ? null : poolFor(m.base)
   } else if ('op' in m)
     void rules.then(
-      () => serveAcl(rooms, m, post, opts, pool),
+      () => serveAcl((rooms ??= new (core().AclRooms)()), m, post),
       () => post({ id: m.id, err: RULES_FAILED })
     )
   else if ('kdf' in m) void runKdfJob(m, post)

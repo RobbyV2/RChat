@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { EventRecord } from '../p2p/db'
 import type { Wire } from '../p2p/event_v1'
-import type { AclRoom } from '../p2p/acl_room'
 import { LocalHost } from '../p2p/resolve_host'
 import {
   deliver,
@@ -117,13 +116,16 @@ describe('batched P2P summaries', () => {
   test('one delta per batch of ACL events', async () => {
     const { clock, b, c, room, wires } = await world()
     const acl = wires.filter(w => (w.ev as unknown as { L: string }).L === 'a')
+    // The deltas the room works out: asked for, or sent with an ACL verdict.
     const counted = (m: Member) => {
-      const r = (m.servers as unknown as { host: LocalHost }).host.rooms.get(room) as AclRoom
+      const host = (m.servers as unknown as { host: LocalHost }).host as unknown as {
+        dispatch: (q: { op: string; room?: string; later?: boolean }) => Promise<unknown>
+      }
       const calls = { n: 0 }
-      const delta = r.delta.bind(r)
-      r.delta = () => {
-        calls.n++
-        return delta()
+      const dispatch = host.dispatch.bind(host)
+      host.dispatch = q => {
+        if (q.room === room && (q.op === 'delta' || (q.op === 'acl' && !q.later))) calls.n++
+        return dispatch(q)
       }
       return calls
     }

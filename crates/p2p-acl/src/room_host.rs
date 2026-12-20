@@ -55,6 +55,27 @@ fn strings(v: Option<&Value>) -> Map<String, String> {
         .unwrap_or_default()
 }
 
+/// The account's evaluator limits as the page sends them (`{acl: {...}, cache: {...}}`, the
+/// device limits' names), fitted to their ranges; the rest at their defaults.
+pub fn limits_of(v: &Value) -> EvalLimits {
+    let mut named: Vec<(String, f64)> = Vec::new();
+    for group in ["acl", "cache"] {
+        for (k, x) in v
+            .get(group)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(n) = x.as_f64() {
+                named.push((format!("{group}.{k}"), n));
+            }
+        }
+    }
+    let local =
+        rchat_p2p_proto::limits::registry().local(named.iter().map(|(k, n)| (k.as_str(), *n)));
+    EvalLimits::of(&local)
+}
+
 impl Rooms {
     fn room(&mut self, room: &str) -> &mut AclRoom {
         if !self.rooms.contains_key(room) {
@@ -302,6 +323,14 @@ impl Rooms {
             }
             "drop" => {
                 self.rooms.shift_remove(room);
+                Value::Null
+            }
+            "sets" => match self.rooms.get(room) {
+                Some(r) => r.sets(),
+                None => Value::Null,
+            },
+            "local" => {
+                self.set_local(limits_of(&m["local"]));
                 Value::Null
             }
             _ => return Err(format!("unknown request {op}")),

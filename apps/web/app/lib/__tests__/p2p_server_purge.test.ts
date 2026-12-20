@@ -3,12 +3,12 @@ import { RULES_VERSION } from '../p2p/acl/rules'
 import { describe, expect, test } from 'bun:test'
 import { signDeviceCert2 } from '../p2p/acl/binding'
 import { P } from '../p2p/acl/rules'
-import type { AclRoom } from '../p2p/acl_room'
 import { buildEvent2, SEAL, signRevocation6, type ChainFields, type WireV2 } from '../p2p/event_v2'
 import { type Wire } from '../p2p/event_v1'
 import { serverWire } from '../p2p/db'
 import { keyId, newKeyPair, type KeyPair } from '../p2p/keys'
-import type { LocalHost } from '../p2p/resolve_host'
+import type { EvalSets, LocalHost } from '../p2p/resolve_host'
+import { canonicalSummary } from '../p2p/acl/summary'
 import { LOCAL, type Local } from '../p2p/limits'
 import { oldestBodies } from '../p2p/dag'
 import { hashBytes } from '../p2p/hashing'
@@ -56,7 +56,7 @@ const contentOf = async (m: Member, room: string) => {
   return r.count - (r.acount ?? 0)
 }
 const evaluator = (m: Member, room: string) =>
-  (m.servers as unknown as { host: LocalHost }).host.rooms.get(room) as AclRoom
+  (m.servers as unknown as { host: LocalHost }).host.request<EvalSets>({ op: 'sets', room })
 const membershipAt = (m: Member, room: string, ik: string) =>
   m.servers.sumOf(room).members[ik]?.m ?? null
 
@@ -209,9 +209,9 @@ describe('orphan drops in storage', () => {
     expect((await o.store.room(room))!.missing).not.toContain(msgs[1])
     expect((await o.store.room(room))!.count).toBe(count - relays.length - msgs.length + 1)
     // Stored void events: none of the relays, within the pool bound.
-    const S = evaluator(o, room).r.state()
+    const X = new Set((await evaluator(o, room)).X)
     const voidStored = (await o.store.db.getAll('events')).filter(
-      r => r.room === room && S.X.has(r.id)
+      r => r.room === room && X.has(r.id)
     )
     expect(voidStored.length).toBe(0)
     // Delivered again with nothing citing them: taken as had, not stored, and no longer a gap.
@@ -237,12 +237,12 @@ describe('orphan drops in storage', () => {
     expect(await droppedRec(o, relays[1].id)).toBeUndefined()
     expect((await stored(o, relays[1].id))?.wire.c).toEqual(relays[1].wire.c)
     // A cold start: the dropped headers are evidence again; the same state over what is stored.
-    const before = JSON.stringify(evaluator(o, room).summary())
+    const before = canonicalSummary(o.servers.sumOf(room))
     const gone = new Set(relays.filter(r => r.id !== relays[1].id).map(r => r.id))
     const held = (x: Iterable<string>) => [...x].filter(id => !gone.has(id)).sort()
-    const sets = (s: ReturnType<AclRoom['r']['state']>) =>
+    const sets = (s: EvalSets) =>
       JSON.stringify([held(s.X), [...s.F].sort(), held(s.eff), held(s.void)])
-    const live = sets(evaluator(o, room).r.state())
+    const live = sets(await evaluator(o, room))
     // Imported dropped records (a transfer file) are checked at the next start: one naming an
     // event stored whole goes, one whose header doesn't check out goes, a good one is kept.
     const goodId = hdrIds.find(id => id !== relays[1].id)!
@@ -261,8 +261,8 @@ describe('orphan drops in storage', () => {
     await o.store.db.put('dropped', { ...good, id: fake, imp: true })
     stopMember(o)
     const again = await restart(hub, o, clock)
-    expect(JSON.stringify(evaluator(again, room).summary())).toBe(before)
-    expect(sets(evaluator(again, room).r.state())).toBe(live)
+    expect(canonicalSummary(again.servers.sumOf(room))).toBe(before)
+    expect(sets(await evaluator(again, room))).toBe(live)
     expect(membershipAt(again, room, y.a)).toBe('leave')
     expect(await bodies(again, room, ch)).toEqual(['w 1', 'w 2'])
     expect([await droppedRec(again, wJoin), await droppedRec(again, fake)]).toEqual([
@@ -298,18 +298,20 @@ describe('proofs', () => {
       expect(await deliver(o, room, mark.wire, clock.now())).toBe('new')
       if (x !== unsigned) forked.push(x)
     }
-    const F = () => evaluator(o, room).r.state().F
+    const F = async () => new Map((await evaluator(o, room)).F)
     const proofs = async () =>
       (await o.store.db.getAll('events')).filter(r => r.room === room && r.type === 'proof')
-    expect(forked.map(x => F().get(x.dev))).toEqual([undefined, undefined])
+    const f0 = await F()
+    expect(forked.map(x => f0.get(x.dev))).toEqual([undefined, undefined])
     await pump(clock, async () => (await proofs()).length === 1, 'one proof', 2_000)
     expect((await proofs())[0].sender).toBe(o.node.ik)
     await clock.advance(20 * 60_000)
     expect((await proofs()).length).toBe(1)
     clock.t += 60 * 60_000
     await pump(clock, async () => (await proofs()).length === 2, 'the second', 2_000)
-    expect(forked.map(x => F().get(x.dev))).toEqual([1, 1])
-    expect(F().get(unsigned.dev)).toBeUndefined()
+    const f1 = await F()
+    expect(forked.map(x => f1.get(x.dev))).toEqual([1, 1])
+    expect(f1.get(unsigned.dev)).toBeUndefined()
     // Nothing left to prove: no more proofs, whatever the time.
     clock.t += 2 * 60 * 60_000
     await clock.advance(60_000)

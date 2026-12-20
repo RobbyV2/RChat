@@ -53,6 +53,9 @@ describe('server views', () => {
   test('the member list of an owner, a moderator and three members', async () => {
     const { members, room, mod } = await world()
     const [a, b] = members
+    // The member list can arrive in a single delta after a reload, in any key order.
+    const summary = b.servers.sumOf(room)
+    summary.members = Object.fromEntries(Object.entries(summary.members).reverse())
     const roles = { [mod]: 'Moderator' }
     const base = { m: 'join' as const, online: true, contact: false, waits: false, myInvite: false }
     const plain = { ...base, unban: false, roles: [], top: null, joined: true }

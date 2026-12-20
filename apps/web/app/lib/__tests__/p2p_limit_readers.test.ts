@@ -45,8 +45,6 @@ describe('P2P limit readers', () => {
       'new TabLeader(lim)',
       'new Dms(deps.local)',
       'new Servers(deps.local)',
-      'new LocalHost(opts.local)',
-      'new WorkerHost(limits)',
       'new ContactClaims(lim)',
       'parse(lim)',
       'pastFit(fit)',

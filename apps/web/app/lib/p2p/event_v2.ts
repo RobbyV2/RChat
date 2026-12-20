@@ -292,7 +292,7 @@ export const sigJobs = (id: string, w: WireV2): SigJob[] =>
     sig: fromB64u(j.sig),
   }))
 
-// validate2 of a batch, its signatures checked at once by `verify` (verify_pool.ts), which answers
+// validate2 of a batch, its signatures checked at once by `verify`, which answers
 // each job in order.
 export async function validateMany(
   items: readonly { raw: unknown; srv: string | null; rules?: number }[],

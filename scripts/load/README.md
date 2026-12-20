@@ -137,4 +137,4 @@ The encryption benches, the budget and the delivery service load are in `scripts
 bun scripts/load/crypto/bench.ts 1000 --json "$HOME/rchat-load/crypto.json"
 ```
 
-It times each signature, key exchange and sealing step of the crypto module in its WebAssembly and JavaScript builds, then the signature checks of a batch of P2P events (the size given; a fifth of them control events) in one thread and across the verify pool with 1 to 4 workers. Run it after `bun run build:wasm`.
+Run this after `bun run build:wasm`. It times signature, key exchange and sealing operations in the WebAssembly and JavaScript builds. It also checks a signed P2P batch event by event and through the Rust room engine. One fifth of the events are control events.

@@ -1,5 +1,5 @@
 // The crypto module's timings in bun: each operation in the WebAssembly and JavaScript builds,
-// and the signature checks of a P2P batch here and across the verify pool with 1 to 4 workers.
+// and the wire checks for the same signed events individually and in the Rust room engine.
 // Run after `bun run build:wasm`: bun scripts/load/crypto/bench.ts [batch size] [--json <file>]
 import { writeFileSync } from 'node:fs'
 import {
@@ -11,14 +11,12 @@ import {
 } from '../../../apps/web/app/lib/crypto/load'
 import { SUITE } from '../../../apps/web/app/lib/crypto/suite'
 import { cryptoJs, cryptoWasm } from '../../../apps/web/app/lib/__tests__/helpers/crypto'
-import {
-  hybridSign,
-  newKeyPair,
-  runSigJob,
-  sign,
-  type SigJob,
-} from '../../../apps/web/app/lib/p2p/keys'
-import { verifyPool, type VerifyWorker } from '../../../apps/web/app/lib/p2p/verify_pool'
+import { ensureP2pCore } from '../../../apps/web/app/lib/__tests__/helpers/p2p_core'
+import { ensurePerms } from '../../../apps/web/app/lib/__tests__/helpers/perms'
+import { ServerWorld } from '../../../apps/web/app/lib/__tests__/p2p_server_world'
+import { RULES_VERSION } from '../../../apps/web/app/lib/p2p/acl/rules'
+import { buildEvent2, validate2 } from '../../../apps/web/app/lib/p2p/event_v2'
+import { LocalHost } from '../../../apps/web/app/lib/p2p/resolve_host'
 import { load } from '../lib'
 
 const args = process.argv.slice(2)
@@ -39,8 +37,9 @@ const time = (fn: () => unknown, ms = 400) => {
 
 const ops = (mod: CryptoModule) => {
   const msg = new Uint8Array(200).fill(7)
-  const ed = newKeyPair()
-  const edSig = sign(ed.sk, msg)
+  const ed = new mod.Signer(SUITE.c1, new Uint8Array(32).fill(1))
+  const ek = ed.publicKey()
+  const edSig = ed.sign(msg)
   const seed = new Uint8Array(32).fill(3)
   const signer = new mod.Signer(SUITE.h1, seed)
   const hk = signer.publicKey()
@@ -49,15 +48,18 @@ const ops = (mod: CryptoModule) => {
   const kp = kem.publicKey()
   const sent = mod.encapsulate(kp)
   const sealed = mod.hpkeSeal(kp, msg, msg, msg)
+  if (mod.verifyCofactored(ek, msg, edSig) || mod.verify(hk, msg, hs))
+    throw new Error('The crypto module rejected its own signature')
   const out = {
-    'ed25519 verify': time(() => runSigJob({ kind: 'ed25519', key: ed.pk, msg, sig: edSig })),
-    'h1 verify': time(() => runSigJob({ kind: 'h1', key: hk, msg, sig: hs })),
+    'ed25519 verify': time(() => mod.verifyCofactored(ek, msg, edSig)),
+    'h1 verify': time(() => mod.verify(hk, msg, hs)),
     'h1 sign': time(() => signer.sign(msg)),
     'x-wing encapsulate': time(() => mod.encapsulate(kp)),
     'x-wing decapsulate': time(() => kem.decapsulate(sent.subarray(32))),
     'hpke seal 200 B': time(() => mod.hpkeSeal(kp, msg, msg, msg)),
     'hpke open 200 B': time(() => kem.hpkeOpen(msg, msg, sealed)),
   }
+  ed.free()
   signer.free()
   kem.free()
   return out
@@ -77,42 +79,45 @@ for (const [name, build] of [
 // A P2P batch: a fifth control events (Ed25519 and hybrid), the rest messages (Ed25519).
 if (loaded()) unload()
 await ready(cryptoWasm)
-const jobs: SigJob[] = []
-const ed = newKeyPair()
-const seed = new Uint8Array(32).fill(5)
-const signer = new (roles().Signer)(SUITE.h1, seed)
-const hk = signer.publicKey()
-for (let i = 0; i < size; i++) {
-  const msg = new Uint8Array(64).fill(i % 251)
-  jobs.push({ kind: 'ed25519', key: ed.pk, msg, sig: sign(ed.sk, msg) })
-  if (i % 5 === 0) jobs.push({ kind: 'h1', key: hk, msg, sig: hybridSign(seed, msg) })
-}
-signer.free()
-const batch: Record<string, number> = {}
-const want = jobs.map(runSigJob)
-const t0 = performance.now()
-jobs.map(runSigJob)
-batch.here = performance.now() - t0
-for (const n of [1, 2, 3, 4]) {
-  const pool = verifyPool(
-    () => new Worker(new URL('./verify_worker.ts', import.meta.url)) as unknown as VerifyWorker,
-    n + 1
-  )
-  // The first batch starts the workers and loads the module in each.
-  await pool.verify(jobs)
-  const t = performance.now()
-  const got = await pool.verify(jobs)
-  batch[`${n} worker${n > 1 ? 's' : ''}`] = performance.now() - t
-  if (got.some((ok, i) => ok !== want[i])) throw new Error('the pool disagrees')
-  pool.end()
-}
+await Promise.all([ensurePerms(), ensureP2pCore()])
+const room = ServerWorld.create('owner', { rules: RULES_VERSION })
+const ch = room.channel('owner')
+const author = room.who('owner')
+const wires = Array.from({ length: size }, (_, i) => {
+  const control = i % 5 === 0
+  return buildEvent2(
+    author,
+    room.srv,
+    control ? 'mark' : 'msg',
+    control ? 'a' : 'c',
+    control ? {} : { ch, body: 'hello' },
+    { seq: i + 2, ap: [room.srv] },
+    room.now + i,
+    RULES_VERSION
+  ).wire
+})
+const host = new LocalHost()
+await host.load(room.srv, room.acl, room.contents)
+const oneByOne = () => wires.map(w => validate2(w, room.srv, RULES_VERSION))
+const together = () => host.check(room.srv, wires)
+oneByOne()
+await together()
+const start = performance.now()
+const want = oneByOne()
+const middle = performance.now()
+const got = await together()
+const batch = { individual: middle - start, room: performance.now() - middle }
+if (!got || got.length !== size || want.some((v, i) => !v.ok || !got[i].ok || got[i].id !== v.id))
+  throw new Error('The room and individual checks must accept the same signed events')
+host.drop(room.srv)
+const signatures = size + wires.filter(w => w.isig).length
 console.log(`bun ${Bun.version}, ${load()}`)
 for (const [name, r] of Object.entries(results)) {
   console.log(`\n${name}`)
   for (const [op, ms] of Object.entries(r))
     console.log(`  ${op.padEnd(22)} ${(ms * 1000).toFixed(0)} us`)
 }
-console.log(`\nbatch of ${size} events (${jobs.length} signatures)`)
+console.log(`\nbatch of ${size} events (${signatures} signatures)`)
 for (const [k, ms] of Object.entries(batch)) console.log(`  ${k.padEnd(10)} ${ms.toFixed(0)} ms`)
 if (json)
   writeFileSync(json, JSON.stringify({ runtime: `bun ${Bun.version}`, results, batch, size }))

@@ -159,7 +159,7 @@ export const verifyHybrid = (
 export const verifyHybridSig = (dkh: Uint8Array, msg: Uint8Array, sig: Uint8Array) =>
   core().verifyHybridSig(dkh, msg, sig)
 
-// One signature check, as a batch carries it to wherever it runs (verify_pool.ts): an Ed25519
+// One signature check, as a batch carries it to wherever it runs: an Ed25519
 // key, or a hybrid key with its suite id.
 export interface SigJob {
   kind: 'ed25519' | 'h1'
