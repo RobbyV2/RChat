@@ -5,6 +5,7 @@ pub mod blocks;
 pub mod bulk;
 pub mod metadata;
 pub mod pictures;
+pub mod service;
 
 use rchat_content::expiry::{CUSTOM_MAX, CUSTOM_MIN};
 

@@ -489,7 +489,23 @@ interface ServerRoleWrite {
   free(): void
 }
 
-export interface BulkPipeCore {
+export interface BulkServiceCore {
+  enqueue(h: string, block: number, max: number): 'queued' | 'duplicate' | 'busy'
+  begin(): string | undefined
+  active(): boolean
+  release(): void
+  revoke(h: string): number | undefined
+  cancel(h: string, block: number): boolean
+  control(): number
+  beginControl(max: number): boolean
+  endControl(): void
+  excessive(cancel: boolean, now: number, period: number, free: number): boolean
+  strike(now: number, period: number, count: number): number
+  granted(h: string, now: number, grace: number): void
+  recent(h: string, now: number): boolean
+}
+
+export interface BulkPipeCore extends BulkServiceCore {
   free(): void
   start(epoch: number): Bytes | undefined
   handshake(wire: Uint8Array): number | undefined

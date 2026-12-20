@@ -789,6 +789,70 @@ describe('bulk transfers', () => {
     expect(a.node.readySessions(b.node.ik).length).toBeGreaterThan(0)
   }, 60_000)
 
+  test('a block index outside the wire range cannot wrap into a real request', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await node(hub, 'Alice', clock)
+    const b = await node(hub, 'Bob', clock)
+    await befriend(a, b)
+    const data = bytes(256, 32)
+    const att = await attOf(data)
+    let checks = 0
+    const ba = blobsOn(a, clock, {
+      entitled: async () => {
+        checks += 1
+        return true
+      },
+    })
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
+    const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
+    expect(await bb.availability(att.h)).toBe(1)
+    checks = 0
+    const theirs = ba.pipes.find(l => l.ik === b.node.ik)!
+    const link = bb.pipes[0]
+    await link.send({ t: 'blob_get', h: att.h, block: 2 ** 32 })
+    await eventually(async () => checks > 0 || theirs.strikes > 0, 'request processed')
+    expect(checks).toBe(0)
+    expect(theirs.strikes).toBe(1)
+    expect(link.strikes).toBe(0)
+  })
+
+  test('revocation during the access check invalidates the in-flight block, even if the file stays', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await node(hub, 'Alice', clock)
+    const b = await node(hub, 'Bob', clock)
+    await befriend(a, b)
+    const data = bytes(4096, 89)
+    const att = await attOf(data)
+    let pause = false
+    let resume: (() => void) | undefined
+    const ba = blobsOn(a, clock, {
+      entitled: async () => {
+        if (pause)
+          await new Promise<void>(resolve => {
+            resume = resolve
+          })
+        return true
+      },
+    })
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
+    const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
+    expect(await bb.availability(att.h)).toBe(1)
+    pause = true
+    await bb.download(att)
+    await eventually(async () => !!resume, 'access check')
+    ba.revoke(att.h)
+    pause = false
+    resume!()
+    await eventually(async () => bb.view(att.h, att.size).state !== 'downloading', 'request ended')
+    expect((await bb.record(att.h))?.have).toBe(0)
+    clean(ba, bb)
+    bb.kick()
+    await eventually(async () => !!(await bb.record(att.h))?.done, 'new request after revocation')
+    expect(same(await contentsOf(await bb.file(att.h)), data)).toBe(true)
+  })
+
   test('block requests past the window are refused with a strike', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
@@ -967,7 +1031,7 @@ describe('bulk transfers', () => {
     expect((await bb.record(att.h))?.hashed).toBe(false)
   })
 
-  test('a replacement download takes over when the cancelled request still awaits metadata', async () => {
+  test('a new download takes over while a cancelled request awaits metadata', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
     const a = await node(hub, 'Alice', clock)
