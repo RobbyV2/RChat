@@ -40,6 +40,12 @@ enum Command {
         #[arg(value_enum)]
         shell: Shell,
     },
+    /// Check configuration, database, keys, local ports, disk space and storage.
+    Doctor {
+        /// Print each check and its result as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Show settings and their sources. Secret values are redacted.
     Config {
         /// Print a JSON array.
@@ -130,6 +136,11 @@ async fn command_line() -> anyhow::Result<std::process::ExitCode> {
         Some(Command::Version { json }) => println!("{}", version(json)),
         Some(Command::Completions { shell }) => {
             std::io::stdout().lock().write_all(&completions(shell))?;
+        }
+        Some(Command::Doctor { json }) => {
+            let (text, code) = rchat_server::config::doctor::report(&overrides, json).await?;
+            println!("{text}");
+            return Ok(std::process::ExitCode::from(code));
         }
         Some(Command::Config { json, action }) => {
             use rchat_server::config::effective::{self, ConfigCommand};
@@ -377,6 +388,18 @@ mod tests {
     }
 
     #[test]
+    fn doctor_takes_an_optional_json_flag() {
+        assert!(matches!(
+            parsed(&["doctor"]).unwrap().command,
+            Some(Command::Doctor { json: false })
+        ));
+        assert!(matches!(
+            parsed(&["doctor", "--json"]).unwrap().command,
+            Some(Command::Doctor { json: true })
+        ));
+    }
+
+    #[test]
     fn config_prints_all_settings_or_describes_one() {
         assert!(parsed(&["config"]).is_ok());
         assert!(parsed(&["config", "--json"]).is_ok());
@@ -507,7 +530,8 @@ mod tests {
                 | Command::Completions { .. }
                 | Command::Signup { .. }
                 | Command::Audit { .. }
-                | Command::Config { .. },
+                | Command::Config { .. }
+                | Command::Doctor { .. },
             ))
             | Ok(Some(Command::User { action: _ }))
             | Ok(Some(Command::Db { action: _ }))
@@ -615,7 +639,8 @@ mod tests {
                 | Command::Completions { .. }
                 | Command::Signup { .. }
                 | Command::Audit { .. }
-                | Command::Config { .. },
+                | Command::Config { .. }
+                | Command::Doctor { .. },
             ))
             | Ok(Some(Command::User { action: _ }))
             | Ok(Some(Command::Keys { action: _ }))

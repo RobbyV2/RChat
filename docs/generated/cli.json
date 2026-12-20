@@ -91,6 +91,23 @@
       "usage": "server completions <SHELL>"
     },
     {
+      "about": "Check configuration, database, keys, local ports, disk space and storage",
+      "args": [
+        {
+          "help": "Print each check and its result as JSON",
+          "id": "json",
+          "long": "json",
+          "positional": false,
+          "required": false,
+          "short": null,
+          "value": null
+        }
+      ],
+      "commands": [],
+      "name": "doctor",
+      "usage": "server doctor [OPTIONS]"
+    },
+    {
       "about": "Show settings and their sources. Secret values are redacted",
       "args": [
         {
