@@ -283,6 +283,17 @@ const serverSettings =
     await settle(page)
   }
 
+const presetBuilder =
+  (preset: string): Scene =>
+  async (page, s, f) => {
+    await serverSettings('automations')(page, s, f)
+    const section = page.locator('[data-automations-section]:visible').first()
+    await section.getByRole('button', { name: 'Presets' }).click()
+    await page.locator(`[data-preset="${preset}"]`).getByRole('button', { name: 'Set up' }).click()
+    await page.locator('[data-automation-builder]:visible').first().waitFor({ timeout: 15000 })
+    await settle(page)
+  }
+
 // A server the owner has joined and not finished joining: its banner, or its steps.
 const gate =
   (steps: boolean): Scene =>
@@ -1086,10 +1097,9 @@ const SCENES: Record<string, Scene> = {
   },
   settings: settings(),
   ...Object.fromEntries(
-    ['general', 'notifications', 'privacy', 'palette', 'sync', 'p2p'].map(section => [
-      `settings-${section}`,
-      settings(section),
-    ])
+    ['general', 'notifications', 'privacy', 'palette', 'command_log', 'sync', 'p2p'].map(
+      section => [`settings-${section}`, settings(section)]
+    )
   ),
   inbox: async (page, s, f) => {
     await channel(page, s, f)
@@ -1169,6 +1179,8 @@ const SCENES: Record<string, Scene> = {
     await page.locator('[data-automation-presets]:visible').first().waitFor({ timeout: 15000 })
     await settle(page)
   },
+  'automation-giveaway': presetBuilder('giveaway'),
+  'automation-staff-safety': presetBuilder('staff_safety'),
   'add-server': async (page, s, f) => {
     await channel(page, s, f)
     await openMenu(page)

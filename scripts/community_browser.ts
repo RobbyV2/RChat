@@ -2,7 +2,8 @@
 // own accounts; the first becomes the site admin) and Playwright Chromium installed. Walks the
 // community features with three accounts and two P2P identities, on a desktop and a phone, in the
 // dark and light themes. Covers system reactions, message deadlines, onboarding with a waiting room and approval, a word filter and a log
-// card, a role panel, a server command, tickets, reminders, and an automation that a P2P member's
+// card, a role panel, command history, welcome and channel picks, widget joins, XP, giveaways,
+// staff safety, tickets, reminders, and an automation that a P2P member's
 // device runs. Fails on a missed step, a page error or a page wider than its screen.
 // CHECKS=a,b runs only those checks. SHOTS=<dir> keeps a screenshot of each step.
 // CHECKS=p2p_content also needs a running local bridge, WIDGET_BRIDGE=on, GUEST_CHAT_ENABLED=on
@@ -15,6 +16,8 @@
 import { chromium, firefox, type Locator, type Page } from 'playwright-core'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
 const PASSWORD = 'community-check-password-9'
@@ -100,6 +103,7 @@ async function signIn(user: User, size: Size, theme: Theme) {
     hasTouch: phone,
     isMobile: phone && !FIREFOX,
     colorScheme: theme,
+    deviceScaleFactor: FIREFOX ? (theme === 'dark' ? 1.5 : 1.25) : 1,
     serviceWorkers: 'block',
   })
   await ctx.addInitScript(theme => localStorage.setItem('rchat_theme', theme), theme)
@@ -723,6 +727,217 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await close(page)
   },
 
+  welcome: async () => {
+    const { n, general } = await server('guide')
+    const art = await api('POST', `/servers/${n}/channels`, { name: 'art' }, alice.token)
+    const path = `/servers/${n}/onboarding`
+    await api(
+      'PUT',
+      path,
+      {
+        enabled: true,
+        default_channels: [general],
+        welcome: {
+          message: 'Welcome to the studio',
+          recommended: [{ channel: general, text: 'Start here' }],
+          todos: [{ id: 'intro', kind: 'custom', text: 'Prepare an introduction' }],
+        },
+      },
+      alice.token
+    )
+    await api('POST', `/servers/${n}/join`, {}, bob.token)
+    const progress = async () => (await api('GET', path, undefined, bob.token)).me
+    const page = await at(bob, 'phone', 'light', n, general)
+    const guide = page.locator('[data-server-guide]:visible')
+    await guide.waitFor({ timeout: 60000 })
+    must(await sees(guide, 'Welcome to the studio'), 'the welcome guide opens')
+    await guide.getByRole('checkbox', { name: 'Prepare an introduction' }).click()
+    must(
+      await until(async () => {
+        const me = await progress()
+        return me.welcome_seen_at && me.todos.includes('intro')
+      }),
+      'the welcome and completed item persisted'
+    )
+    await looked(page, 'welcome-phone-light')
+    await guide.getByRole('button', { name: 'Channels and roles' }).click()
+    const browse = page.locator('[data-browse-channels]:visible')
+    const artRow = browse.getByRole('checkbox', { name: '#art', exact: true })
+    const all = browse.getByRole('switch', { name: 'Show all channels' })
+    must(!(await artRow.isChecked()), 'only the default channel was selected')
+    await artRow.click()
+    must(await until(async () => (await progress()).picked.includes(art.id)), 'added art')
+    await all.click()
+    must(await until(async () => (await progress()).mode === 'all'), 'showing every channel')
+    await all.click()
+    must(
+      await until(async () => (await progress()).mode === 'picked' && (await artRow.isEnabled())),
+      'using saved choices'
+    )
+    must(await artRow.isChecked(), 'showing all channels preserved the selection')
+    await looked(page, 'curation-phone-light')
+    await artRow.click()
+    must(await until(async () => !(await progress()).picked.includes(art.id)), 'removed art')
+    await browse.getByRole('button', { name: 'Done', exact: true }).click()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await composer(page).waitFor()
+    must(!(await guide.isVisible()) && !(await progress()).welcome_due, 'welcome shown once')
+    await close(page)
+  },
+
+  widget: async () => {
+    const { n, general } = await server('widget')
+    await api('PATCH', `/servers/${n}`, { public_read: true }, alice.token)
+    await api(
+      'PUT',
+      `/servers/${n}/onboarding`,
+      {
+        enabled: true,
+        rules: { items: [{ id: 'kind', text: 'Be kind' }] },
+        questions: [
+          {
+            id: 'topic',
+            title: 'Pick a subject',
+            kind: 'single',
+            required: true,
+            when: 'before',
+            options: [
+              { id: 'art', label: 'Art' },
+              { id: 'music', label: 'Music' },
+            ],
+          },
+        ],
+      },
+      alice.token
+    )
+    // Serve only the embedding page from a second origin. The iframe and its requests use
+    // the real instance and the widget's configured allowlist.
+    let src = ''
+    const host = createServer((_request, response) => {
+      response.setHeader('Content-Type', 'text/html')
+      response.end(`<iframe width="390" height="760" src="${src}"></iframe>`)
+    })
+    host.listen(0, '127.0.0.1')
+    await once(host, 'listening')
+    try {
+      const address = host.address()
+      must(!!address && typeof address !== 'string', 'the third-party host is running')
+      const hostName = new URL(BASE).hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+      const parent = `http://${hostName}:${address.port}`
+      const widget = await api(
+        'POST',
+        `/servers/${n}/widgets`,
+        {
+          channel_id: general,
+          mode: 'public_chat',
+          enabled: true,
+          composer: true,
+          origins: [parent],
+        },
+        alice.token
+      )
+      const page = await browser.newPage({ serviceWorkers: 'block' })
+      page.on('pageerror', e => errors.push(e.message))
+      src = new URL(`/widget/?id=${widget.id}`, BASE).href
+      await page.goto(parent + '/')
+      const frame = page.frameLocator('iframe')
+      await frame.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await frame.getByLabel('Username').fill(bob.username)
+      await frame.getByLabel('Password').fill(PASSWORD)
+      await frame.getByRole('button', { name: 'Sign in to widget' }).click()
+      await frame.getByRole('button', { name: 'Quick join' }).click()
+      const steps = frame.locator('[data-widget-steps]')
+      const join = steps.getByRole('button', { name: 'Join server' })
+      must(await join.isDisabled(), 'joining requires answers')
+      await steps.getByRole('checkbox', { name: /read the rules and agree/ }).check()
+      must(await join.isDisabled(), 'agreement alone is insufficient')
+      await steps.getByRole('radio', { name: 'Art' }).check()
+      await looked(page, 'widget-join')
+      await join.click()
+      must(
+        await until(async () => {
+          const { me } = await api('GET', `/servers/${n}/onboarding`, undefined, bob.token)
+          return me?.state === 'in' && me.answers.topic.includes('art')
+        }),
+        'the widget submitted the answers and admitted the member'
+      )
+      await close(page)
+    } finally {
+      host.close()
+    }
+  },
+
+  leaderboard: async () => {
+    const { n, general } = await server('levels', bob)
+    await automation(n, {
+      name: 'Levels',
+      trigger: { type: 'message_sent', channels: 'all' },
+      actions: [{ aid: 'earn', type: 'counter_add', name: 'xp', amount: { fixed: 25 } }],
+    })
+    const page = await at(bob, 'desktop', 'dark', n, general)
+    await send(page, 'Hello everyone')
+    const ranked = async () =>
+      (await api('GET', `/servers/${n}/leaderboard`, undefined, alice.token)).entries
+    must(await until(async () => (await ranked())[0]?.username === bob.username), 'Bob earned XP')
+    await page
+      .locator(`[data-server-rail] [aria-label*="${n}"]:visible`)
+      .first()
+      .click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Leaderboard', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Leaderboard' })
+    const board = dialog.getByRole('list', { name: 'Ranked members' })
+    must(await sees(board, '25 XP'), 'the leaderboard shows the earned XP')
+    const hide = dialog.getByRole('checkbox', { name: 'Hide me' })
+    await hide.click()
+    must(await sees(dialog, 'Only you see this rank'), 'own rank remains visible')
+    must(!(await ranked()).length, 'the owner can no longer see Bob')
+    await looked(page, 'leaderboard-desktop-dark')
+    await hide.click()
+    must(await sees(board, '25 XP'), 'showing the rank again')
+    await close(page)
+  },
+
+  safety: async () => {
+    const { n, general } = await server('safety', carol)
+    const mod = await role(n, 'Channel managers', 1)
+    await api(
+      'POST',
+      `/servers/${n}/roles/${mod.id}/assign`,
+      { username: carol.username },
+      alice.token
+    )
+    await automation(n, {
+      name: 'Staff safety',
+      options: { locked: true },
+      trigger: { type: 'staff_action_rate', actions: ['channel_delete'], count: 1, minutes: 2 },
+      actions: [{ aid: 'hold', type: 'quarantine', reason: 'Too many actions' }],
+    })
+    for (const name of ['one', 'two']) {
+      const channel = await api('POST', `/servers/${n}/channels`, { name }, alice.token)
+      await api('DELETE', `/channels/${channel.id}`, undefined, carol.token)
+    }
+    const owner = await at(alice, 'desktop', 'light', n, general)
+    await serverSettings(owner, 'onboarding')
+    const row = owner.locator(`[data-waiting="${carol.username}"]:visible`).first()
+    await row.waitFor({ timeout: 60000 })
+    await looked(owner, 'staff-safety-desktop-light')
+    await row.getByRole('button', { name: 'Restore', exact: true }).click()
+    must(
+      await until(async () => {
+        const [member] = await api(
+          'GET',
+          `/servers/${n}/members?usernames=${carol.username}`,
+          undefined,
+          alice.token
+        )
+        return member?.role_ids.includes(mod.id)
+      }),
+      'restore returned the saved role'
+    )
+    await row.waitFor({ state: 'hidden' })
+    await close(owner)
+  },
+
   filters: async () => {
     const { n, general } = await server('filters', bob)
     const log = await api('POST', `/servers/${n}/channels`, { name: 'mod-log' }, alice.token)
@@ -764,6 +979,64 @@ const CHECKS: Record<string, () => Promise<void>> = {
     const owner = await at(alice, 'desktop', 'dark', n, log.id)
     must(await sees(owner, 'the plan for Friday', 60000), 'the log card quotes the message')
     await looked(owner, 'filters-log-desktop-dark')
+    await close(owner)
+  },
+
+  giveaway: async () => {
+    const { n, general } = await server('giveaway', bob, carol)
+    const endsAt = Math.floor(Date.now() / 1000) + 3600
+    const made = await automation(n, {
+      name: 'Giveaway',
+      trigger: { type: 'component', panel: 'giveaway' },
+      actions: [{ aid: 'draw', type: 'post_giveaway' }],
+      kit: { kit: 'giveaway', prize: 'A scarf', winners: 1, ends_at: endsAt, channel: general },
+    })
+    await api('POST', `/servers/${n}/automations/${made.id}/post`, {}, alice.token)
+    const page = await at(bob, 'phone', 'dark', n, general)
+    const card = page.locator('[data-giveaway]:visible').first()
+    await card.waitFor({ timeout: 60000 })
+    const button = (inCard: Locator, name: string) =>
+      inCard.getByRole('button', { name, exact: true })
+    const post = (await messages(general, alice.token)).find(m => m.content.includes('A scarf'))
+    must(!!post, 'giveaway post exists')
+    const state = () => api('GET', `/messages/${post.id}/giveaway`, undefined, bob.token)
+    must(!(await button(card, 'End now').count()), 'members cannot end the draw')
+    await button(card, 'Enter').click()
+    await button(card, 'Leave').waitFor()
+    must((await state()).entered, 'Bob entered')
+    await button(card, 'Leave').click()
+    await button(card, 'Enter').waitFor()
+    must(!(await state()).entered, 'Bob withdrew')
+    await button(card, 'Enter').click()
+    await button(card, 'Leave').waitFor()
+    await api('POST', `/messages/${post.id}/components/giveaway_enter`, { values: [] }, carol.token)
+    must((await state()).count === 2, 'both entrants were counted')
+    await looked(page, 'giveaway-phone-dark')
+
+    const owner = await at(alice, 'desktop', 'light', n, general)
+    const ownerCard = owner.locator('[data-giveaway]:visible').first()
+    const draw = async (round: number) => {
+      await button(ownerCard, round === 1 ? 'End now' : 'Reroll').click()
+      must(await until(async () => (await state()).round === round), `draw ${round} ran`)
+      const result = await state()
+      must(result.closed && /^[a-f0-9]{64}$/.test(result.seed), 'draw closed with a seed')
+      const [winner] = result.winners
+      must(
+        result.winners.length === 1 && [bob.username, carol.username].includes(winner),
+        'one of the two entrants won'
+      )
+      for (const row of [ownerCard, card]) {
+        must(await sees(row, `Draw ${round}`), `draw ${round} reached the original card`)
+        must(await sees(row, winner), 'card shows the winner')
+        must((await row.locator('code').textContent()) === result.seed, 'card shows the draw seed')
+      }
+      must(!(await button(card, 'Reroll').count()), 'members cannot reroll')
+      return winner
+    }
+    const winner = await draw(1)
+    must((await draw(2)) !== winner, 'reroll excluded the first winner')
+    await looked(owner, 'giveaway-owner-desktop-light')
+    await close(page)
     await close(owner)
   },
 
@@ -844,6 +1117,39 @@ const CHECKS: Record<string, () => Promise<void>> = {
       'the command posts'
     )
     await looked(page, 'command-answer-desktop-light')
+    await page.locator('[data-palette-input]:visible').first().fill('Command log')
+    await page.locator('[data-palette-item$="command_log.open"]:visible').first().click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.waitFor()
+    const log = settings.getByLabel('Search the command log')
+    await log.fill('thanks')
+    const entry = settings.getByRole('button', { name: /thanks/i }).first()
+    await entry.waitFor()
+    await settings.getByRole('radio', { name: 'Errors', exact: true }).click()
+    must(await sees(settings, 'No matching entries.'), 'the success is filtered out of errors')
+    await settings.getByRole('radio', { name: 'Replies', exact: true }).click()
+    await entry.click()
+    must(await sees(settings, 'Thanks sent to'), 'the local reply was recorded')
+    await settings.getByRole('button', { name: 'Run again' }).waitFor()
+    await looked(page, 'command-log-desktop-light')
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      settings.getByRole('button', { name: 'Export JSON' }).click(),
+    ])
+    const saved = JSON.parse(await readFile(await file.path(), 'utf8'))
+    await file.delete()
+    must(
+      saved.entries.some(
+        (row: { via: string; title: string }) => row.via === 'server' && row.title === 'thanks'
+      ),
+      'the exported log contains the server command'
+    )
+    await settings.getByRole('button', { name: 'Clear all' }).click()
+    await page
+      .getByRole('dialog', { name: 'Clear command log?' })
+      .getByRole('button', { name: 'Clear all' })
+      .click()
+    must(await sees(settings, 'No commands recorded.'), 'the cleared log is empty')
     await close(page)
   },
 
@@ -946,6 +1252,7 @@ const CHECKS: Record<string, () => Promise<void>> = {
       .or(page.getByRole('option', { name: 'In 20 minutes' }))
       .first()
     await when.click()
+    await page.getByRole('textbox', { name: 'Note (optional)' }).press('Enter')
     must(await sees(page, "I'll remind you in 20 minutes"), 'told when')
     await close(page)
     const phone = await at(bob, 'phone', 'light', n, general)
