@@ -53,7 +53,9 @@ impl Site {
     }
 
     // The internal receiver of an auth subrequest must never be a protected
-    // host, including a host assigned to another application.
+    // host, including a host assigned to another application. db::reader
+    // reads the local SQLite WAL without queuing on its single writer.
+    // PostgreSQL uses its primary pool, never a replica.
     async fn lookup(
         state: &AppState,
         host: &str,
@@ -64,7 +66,7 @@ impl Site {
         }
         let row=sqlx::query("SELECT a.id,a.proxy,a.rev,a.paused_at FROM proxy_hosts h JOIN applications a ON a.id=h.app_id WHERE h.host=$1 AND a.kind='proxy' AND a.deleted_at IS NULL
             AND NOT EXISTS(SELECT 1 FROM proxy_hosts p WHERE p.host=$2)")
-            .bind(host).bind(internal).fetch_optional(&state.db).await?;
+            .bind(host).bind(internal).fetch_optional(&db::reader(&state.db)).await?;
         let Some(row) = row else { return Ok(None) };
         let settings = ProxyDefinition::from_row(&row)?;
         if !settings.configured(&state.proxy) || !settings.hosts.iter().any(|h| h == host) {
@@ -106,7 +108,7 @@ pub(super) async fn effect(
         .filter(|site| site.app.id == request.client_id && site.rev == request.rev)
         .ok_or_else(pending::expired)?;
     let result = access::groups(
-        &mut *state.db.acquire().await?,
+        &mut *db::reader(&state.db).acquire().await?,
         &site,
         user.uid,
         &user.username,
