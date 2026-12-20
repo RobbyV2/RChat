@@ -22,6 +22,7 @@ export type FieldKind =
   | 'words'
   | 'choice'
   | 'than'
+  | 'amount'
   | 'days'
   | 'clock'
   | 'schedule'
@@ -158,6 +159,16 @@ export const TRIGGERS: readonly Spec[] = [
     label: 'A button or menu is used',
     fields: [field('panel', 'Button or menu id', 'text')],
     fresh: { panel: '' },
+  },
+  {
+    type: 'counter_reached',
+    label: 'A counter reaches a target',
+    fields: [
+      field('counter', 'Counter', 'text'),
+      field('value', 'Target', 'number'),
+      field('levels', 'Use XP level thresholds', 'bool'),
+    ],
+    fresh: { counter: 'xp', value: 100 },
   },
   {
     type: 'join_rate',
@@ -339,6 +350,12 @@ export const CONDITIONS: readonly Spec[] = [
     label: 'Has reactions',
     fields: [field('emoji', 'Emoji', 'text'), field('at_least', 'At least', 'number')],
     fresh: { emoji: '', at_least: 3 },
+  },
+  {
+    type: 'counter',
+    label: 'A member’s counter',
+    fields: [field('name', 'Counter', 'text'), field('at_least', 'At least', 'number')],
+    fresh: { name: 'xp', at_least: 100 },
   },
   {
     type: 'chance',
@@ -535,6 +552,20 @@ export const ACTIONS: readonly Spec[] = [
     fields: [field('minutes', 'For (minutes)', 'number')],
     fresh: { minutes: 60 },
     group: 'moderation',
+  },
+  {
+    type: 'counter_add',
+    label: 'Add to a counter',
+    fields: [field('name', 'Counter', 'text'), field('amount', 'Amount', 'amount')],
+    fresh: { name: 'xp', amount: { fixed: 1 } },
+    group: 'messages',
+  },
+  {
+    type: 'counter_set',
+    label: 'Set a counter',
+    fields: [field('name', 'Counter', 'text'), field('value', 'Value', 'number')],
+    fresh: { name: 'xp', value: 0 },
+    group: 'messages',
   },
   {
     type: 'rename_channel',
@@ -885,6 +916,12 @@ export const sampleEvent = (
   if ((kind === 'role_added' || kind === 'role_removed') && s.role !== null)
     event.role = wireId(s.role)
   if (kind === 'component' && typeof trigger.panel === 'string') event.component = trigger.panel
+  if (kind === 'counter_reached') {
+    const value = trigger.levels ? 100 : Number(trigger.value)
+    event.counter = trigger.counter
+    event.counter_before = value - 1
+    event.counter_value = value
+  }
   if (kind === 'join_rate')
     event.joins = {
       count: typeof trigger.joins === 'number' ? trigger.joins : 0,

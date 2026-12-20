@@ -680,6 +680,54 @@ function FieldEditor({
           </Select>
         </Labelled>
       )
+    case 'amount': {
+      const a = isRec(v) ? v : {}
+      const range = isRec(a.random) ? a.random : null
+      return (
+        <Row gap="xs" wrap>
+          <Select
+            label="Amount"
+            value={range ? 'random' : 'fixed'}
+            disabled={off}
+            onChange={e =>
+              set(e.target.value === 'random' ? { random: { min: 1, max: 10 } } : { fixed: 1 })
+            }
+          >
+            <option value="fixed">Fixed</option>
+            <option value="random">Random</option>
+          </Select>
+          {range ? (
+            <>
+              <TextField
+                label="Minimum"
+                type="number"
+                maxWidth={28}
+                value={num(range.min)}
+                disabled={off}
+                onChange={e => set({ random: { ...range, min: Number(e.target.value) } })}
+              />
+              <TextField
+                label="Maximum"
+                type="number"
+                maxWidth={28}
+                value={num(range.max)}
+                disabled={off}
+                onChange={e => set({ random: { ...range, max: Number(e.target.value) } })}
+              />
+            </>
+          ) : (
+            <TextField
+              label="Value"
+              type="number"
+              maxWidth={28}
+              value={num(a.fixed)}
+              disabled={off}
+              onChange={e => set({ fixed: Number(e.target.value) })}
+            />
+          )}
+        </Row>
+      )
+    }
     case 'than': {
       const t = isRec(v) ? v : {}
       const side = 'over' in t ? 'over' : 'under'
