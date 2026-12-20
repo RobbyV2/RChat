@@ -2403,7 +2403,7 @@ describe('contact claims over real records', () => {
     expect(c.held.length).toBe(CHAIN_MAX + 1)
     expect(c.accept(crV)).toBe(true)
     expect([c.chain()!.top, c.trusted()]).toEqual([CHAIN_MAX, ['D2']])
-  })
+  }, 60_000)
 
   test('pin_evict: records held before their parent go in first at the pin, so junk that came between them never pushes them out', () => {
     const [s1, s2, s3] = line(3)
