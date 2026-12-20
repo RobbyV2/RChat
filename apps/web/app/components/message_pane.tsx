@@ -530,9 +530,13 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
       {view?.kind === 'channel' && channel?.kind === 'text' && !shut && (
         <TicketBar channel={String(channel.id)} restricted={!!channel.restrict_view} />
       )}
-      {view?.kind === 'channel' && channel?.kind === 'text' && !shut && !guest && (
-        <ServerCommands channel={String(channel.id)} server={view.server} />
-      )}
+      {view?.kind === 'channel' &&
+        channel?.kind === 'text' &&
+        !shut &&
+        !guest &&
+        (!detail?.gate || detail.gate.state === 'in') && (
+          <ServerCommands channel={String(channel.id)} server={view.server} />
+        )}
       {dm && <DmTrustBanner dm={dm} />}
       {shut && view?.kind === 'channel' ? (
         <StaffShut channel={view.channelId} />
