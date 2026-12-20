@@ -108,7 +108,10 @@ async fn staff_safety_counts_only_eligible_events_and_restores_a_full_admin_in_o
         crate::db::NewUser::plain("erin").add(db).await;
         add_member(db, "club", "erin", 1, Perm::ManageAdmins as i64, 1).await;
         assert!(
-            restore("erin").await.is_err(),
+            tokio::time::timeout(std::time::Duration::from_secs(10), restore("erin"))
+                .await
+                .expect("checks the grant within the restore transaction")
+                .is_err(),
             "restoring a full admin needs all rights"
         );
         assert_eq!(int(db, standing).await, 200);

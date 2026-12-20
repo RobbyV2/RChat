@@ -431,9 +431,15 @@ pub(crate) async fn restore_quarantine(
             roles.push(id);
         }
     }
-    if access.lite().creator.as_deref() != Some(&user.username) {
-        access.require_grant(db, grant).await?;
+    let creator =
+        sqlx::query_scalar::<_, Option<String>>("SELECT creator FROM servers WHERE name = $1")
+            .bind(server)
+            .fetch_one(&mut *tx)
+            .await?;
+    if creator.as_deref() != Some(&user.username) {
+        edit.require_grant(grant).await?;
     }
+    let tx = edit.conn();
     sqlx::query("UPDATE members SET is_admin = $3, perms = $4 WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(&target)

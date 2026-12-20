@@ -214,6 +214,25 @@ impl<'a, B: Bit> LockedGrant<'a, B> {
         &mut self.tx
     }
 
+    pub(crate) async fn require_grant(&mut self, perms: i64) -> Result<(), ApiError> {
+        let server = if self.access.needs_server_bits(perms) {
+            let name = self.server();
+            let everyone = super::rules::server_everyone(&mut *self.tx, name).await?;
+            let standing = super::rules::standing_in(
+                &mut self.tx,
+                name,
+                Some(self.viewer),
+                super::VISITOR_CAPS,
+                &self.settings,
+            )
+            .await?;
+            rchat_perms::eval::server_bits(&standing.who, everyone, &HOSTED)
+        } else {
+            0
+        };
+        self.access.check_grant(self.bits, server, perms)
+    }
+
     /// A server card can only link channels the editor sees without instance
     /// powers. A single channel edit may separately prove a staff confirmation.
     pub(crate) async fn plain_channel_rights(&mut self) -> Result<super::ChannelRights, ApiError> {

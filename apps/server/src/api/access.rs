@@ -2302,8 +2302,20 @@ impl ServerAccess {
 
     pub async fn require_grant(&self, db: &Db, perms: i64) -> Result<(), ApiError> {
         let mine = self.perms(db).await?;
-        let base = (perms & perms::EVERYONE_BITS) as Mask;
-        let held = base == 0 || self.site_admin() || base & !self.server_bits(db).await? == 0;
+        let server = if self.needs_server_bits(perms) {
+            self.server_bits(db).await?
+        } else {
+            0
+        };
+        self.check_grant(mine, server, perms)
+    }
+
+    fn needs_server_bits(&self, perms: i64) -> bool {
+        perms & perms::EVERYONE_BITS != 0 && !self.site_admin()
+    }
+
+    fn check_grant(&self, mine: i64, server: Mask, perms: i64) -> Result<(), ApiError> {
+        let held = self.site_admin() || (perms & perms::EVERYONE_BITS) as Mask & !server == 0;
         match held && can_grant(mine, self.site_admin(), perms) {
             true => Ok(()),
             false => Err(ApiError::perm(
