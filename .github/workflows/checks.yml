@@ -289,7 +289,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: |
-          cargo build --locked --release --bin rchat-cli
+          cargo build --locked --release -p rchat-cli
           cargo test --locked -p rchat-client --features e2ee --test cli_approval --test application_device --no-run 2>&1 | tee "$RUNNER_TEMP/e2ee-tests.log"
           export RCHAT_CLI_BIN="$PWD/target/release/rchat-cli"
           export RCHAT_CLI_FIXTURE_BIN="$(sed -n 's/.*Executable tests\/cli_approval.rs (\(.*\))/\1/p' "$RUNNER_TEMP/e2ee-tests.log" | head -1)"
