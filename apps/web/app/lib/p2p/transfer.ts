@@ -4,7 +4,14 @@ import { isShortId } from './state'
 import { isRecord } from '../bytes'
 import { argon2id } from '../crypto/kdf'
 import { ready } from '../crypto/load'
-import { ready as coreReady } from './core_load'
+import {
+  answer,
+  core,
+  ready as coreReady,
+  loaded as coreLoaded,
+  type MoveFrameCore,
+  type MoveFileCore,
+} from './core_load'
 import { rulesBase } from '../perms_load'
 import type { KdfJob, KdfReply } from './kdf_job'
 import {
@@ -18,17 +25,7 @@ import {
   randomBytes,
   utf8,
 } from './canonical'
-import {
-  isKeyId,
-  keyId,
-  newKeyPair,
-  publicOf,
-  signCert,
-  signRevocation,
-  verifyCert,
-  verifyProfile,
-  type KeyPair,
-} from './keys'
+import { isKeyId, keyId, newKeyPair, verifyProfile, type KeyPair } from './keys'
 import {
   mergeCerts,
   mergeContact,
@@ -74,13 +71,13 @@ import { claimedId2 } from './event_v2'
 import { fingerprint } from './keys'
 import { hashPages, partRange, readBlock } from './blobs'
 import { sealsFile, storedPart } from './sealed_files'
-import { BLOCK, blobRootOf, blockCount, digest } from './hashing'
+import { BLOCK, blockCount, digest } from './hashing'
 import { LOCAL, type Local } from './limits'
 import { DEVICE_META } from './sealed_db'
 import { NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
 import { IV_BYTES, SALT_BYTES, type Kdf, type P2pSection } from './section'
 import { time } from '../platform/time'
-import { anything, jsonObject, jsonOr, parseJson } from '../schema'
+import { anything, parseJson } from '../schema'
 
 // Moving P2P to another device: every store except the excluded ones is dumped
 // as JSON lines, deflated, and sealed with AES-256-GCM under a key from Argon2id over a
@@ -245,7 +242,14 @@ export const passStrength = (
 export const passAad = (tag: string, kdf: Kdf, salt: string) =>
   utf8(`${tag}${canonical({ v: 1, kdf, salt })}`)
 
-const aad = (kdf: Kdf, salt: string) => passAad(AAD_TAG, kdf, salt)
+const aad = (kdf: Kdf, salt: string) => {
+  // The standalone passphrase helpers also open a section before a device has
+  // loaded P2P, including where WebAssembly is unavailable.
+  if (!coreLoaded()) return passAad(AAD_TAG, kdf, salt)
+  const bytes = core().moveSectionAad(JSON.stringify(kdf), salt)
+  if (!bytes) throw new TransferError(DAMAGED_DUMP)
+  return bytes
+}
 
 // The worker could not be started; the page does the work itself.
 class NoWorker extends Error {}
@@ -328,9 +332,13 @@ export const passwordKey = (
     : onPage(password, salt, kdf, watch)
 
 const deriveRaw = async (pass: string, salt: Uint8Array, kdf: Kdf, watch?: KdfWatch) => {
-  const password = utf8(nfc(pass))
   if (watch?.signal?.aborted) throw new Cancelled()
-  return passwordKey(password, salt, kdf, watch)
+  const password = utf8(nfc(pass))
+  try {
+    return await passwordKey(password, salt, kdf, watch)
+  } finally {
+    password.fill(0)
+  }
 }
 
 const aesKey = (raw: Uint8Array) =>
@@ -353,11 +361,30 @@ export const passKey = async (pass: string, salt: Uint8Array, kdf: Kdf, watch?: 
 }
 
 // The key for the files that follow a dump: from the same passphrase key, with its own salt.
-const filesKeyOf = (raw: Uint8Array, salt: Uint8Array) => {
+const filesKeyOf = async (raw: Uint8Array, salt: Uint8Array) => {
   const k = hkdf('sha256', raw, salt, utf8(FILES_INFO), 32)
-  const key = aesKey(k)
-  k.fill(0)
-  return key
+  try {
+    return await aesKey(k)
+  } finally {
+    k.fill(0)
+  }
+}
+
+const sectionKeys = async (
+  pass: string,
+  salt: string,
+  kdf: Kdf,
+  filesSalt?: Uint8Array,
+  watch?: KdfWatch
+) => {
+  const raw = await deriveRaw(pass, fromB64u(salt), kdf, watch)
+  try {
+    const key = await aesKey(raw)
+    const files = filesSalt ? await filesKeyOf(raw, filesSalt) : null
+    return { key, files }
+  } finally {
+    raw.fill(0)
+  }
 }
 
 // Where the key of a transfer comes from: a passphrase the person types, stretched with `kdf`,
@@ -421,10 +448,7 @@ const sealWith = async (
 ) => {
   const salt = b64u(randomBytes(SALT_BYTES))
   const iv = randomBytes(IV_BYTES)
-  const raw = await deriveRaw(pass, fromB64u(salt), kdf, watch)
-  const key = await aesKey(raw)
-  const files = filesSalt ? await filesKeyOf(raw, filesSalt) : null
-  raw.fill(0)
+  const { key, files } = await sectionKeys(pass, salt, kdf, filesSalt, watch)
   const ct = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad(kdf, salt) as BufferSource },
     key,
@@ -477,17 +501,12 @@ const openWith = async (
   } catch {
     throw new TransferError(DAMAGED_DUMP)
   }
-  let key: CryptoKey
-  let files: CryptoKey | null = null
-  try {
-    const raw = await deriveRaw(pass, fromB64u(sec.salt), sec.kdf, watch)
-    key = await aesKey(raw)
-    if (filesSalt) files = await filesKeyOf(raw, filesSalt)
-    raw.fill(0)
-  } catch (e) {
-    // Mostly Argon2 failing to get its memory on a small device.
-    throw e instanceof TransferError ? e : new TransferError(HEAVY_KDF)
-  }
+  const { key, files } = await sectionKeys(pass, sec.salt, sec.kdf, filesSalt, watch).catch(
+    (e: unknown) => {
+      // Mostly Argon2 failing to get its memory on a small device.
+      throw e instanceof TransferError ? e : new TransferError(HEAVY_KDF)
+    }
+  )
   try {
     const plain = new Uint8Array(
       await crypto.subtle.decrypt(
@@ -613,8 +632,6 @@ export const readStores = async (db: P2pDatabase, skip: ReadonlySet<string> = ne
   return out
 }
 
-const HEADER = 'p2p-dump'
-
 export const dumpBytes = async (
   db: P2pDatabase,
   now = time().now(),
@@ -647,11 +664,12 @@ export const dumpBytes = async (
   if (!self) throw new TransferError('No P2P identity here')
   if (self.moved || !hasSecrets(self)) throw new TransferError(MOVED_EXPORT)
   const id = opts.id ?? b64u(randomBytes(16))
+  let buf = core().moveDumpHeader(id, now)
+  if (!buf) throw new TransferError(DAMAGED_DUMP)
   const cs = new CompressionStream('deflate-raw')
   const result = new Response(cs.readable).arrayBuffer()
   const w = cs.writable.getWriter()
   const enc = new TextEncoder()
-  let buf = `${JSON.stringify({ rchat: HEADER, v: 1, id, schema: dbVersion(), at: now })}\n`
   for (const [name, rows] of stores)
     for (const r of rows) {
       const value = await unblob(r.value)
@@ -667,25 +685,23 @@ export const dumpBytes = async (
   return new Uint8Array(await result)
 }
 
-const isKeyPair = (x: unknown): x is KeyPair =>
-  isRecord(x) &&
-  x.pk instanceof Uint8Array &&
-  x.sk instanceof Uint8Array &&
-  x.pk.length === 32 &&
-  x.sk.length === 32 &&
-  equalBytes(publicOf(x.sk), x.pk)
+const hasKeys = (x: unknown): x is KeyPair =>
+  isRecord(x) && x.pk instanceof Uint8Array && x.sk instanceof Uint8Array
 
 export const isSelf = (x: unknown): x is SelfRecord => {
-  if (!isRecord(x) || x.id !== 'me' || !isKeyPair(x.ik) || !isKeyPair(x.dk)) return false
-  const ik = keyId(x.ik.pk)
-  return (
-    verifyCert(x.cert, ik) &&
-    x.cert.dk === keyId(x.dk.pk) &&
-    Array.isArray(x.certs) &&
-    Array.isArray(x.revocations) &&
-    verifyProfile(x.profile, ik) &&
-    Number.isSafeInteger(x.created)
-  )
+  if (!isRecord(x) || !hasKeys(x.ik) || !hasKeys(x.dk)) return false
+  const facts = {
+    id: x.id,
+    ik: keyId(x.ik.pk),
+    dk: keyId(x.dk.pk),
+    created: x.created,
+    moved: x.moved,
+    cert: x.cert,
+    certs: x.certs,
+    revocations: x.revocations,
+    profile: x.profile,
+  }
+  return core().validMoveIdentity(x.ik.sk, x.dk.sk, JSON.stringify(facts))
 }
 
 // A DM row holds a v1 event of its room; a server row a v2 event of its server (its genesis is
@@ -741,8 +757,6 @@ const cleanContact = (c: Contact, lim: TransferLimits['contacts']): Contact => {
     profile: c.profile && verifyProfile(c.profile, c.ik) ? c.profile : null,
   }
 }
-
-const isHash = (x: unknown) => typeof x === 'string' && isEventId(x)
 
 const isOutboxRow = (x: unknown): x is OutboxRecord =>
   isRecord(x) && typeof x.id === 'string' && Array.isArray(x.deliveredTo)
@@ -833,34 +847,13 @@ export const parseDump = async (bytes: Uint8Array, lim: TransferLimits = LOCAL):
     .stream()
     .pipeThrough(new DecompressionStream('deflate-raw'))
     .getReader()
-  const dec = new TextDecoder('utf-8', { fatal: true })
+  const decoder = new (core().MoveDump)(max)
   const stores = new Map<string, Row[]>()
-  let header: { id: string; schema: number; at: number } | null = null
-  let size = 0
-  // Text of the line so far, in pieces: each new piece is searched once, so a long line costs
-  // what it weighs, not its length times the number of pieces.
-  let parts: string[] = []
+  let header: string | undefined
   const line = (text: string) => {
     const read = parseJson(text, anything, revive)
     if (!read.ok) throw damaged()
     const x = read.value
-    if (!header) {
-      if (!isRecord(x) || x.rchat !== HEADER) throw damaged()
-      if (typeof x.v === 'number' && x.v > 1) throw new TransferError(NEWER_DUMP)
-      if (Number.isSafeInteger(x.schema) && (x.schema as number) > dbVersion())
-        throw new TransferError(NEWER_DUMP)
-      if (
-        x.v !== 1 ||
-        typeof x.id !== 'string' ||
-        x.id.length < 16 ||
-        x.id.length > 64 ||
-        !Number.isSafeInteger(x.schema) ||
-        !Number.isSafeInteger(x.at)
-      )
-        throw damaged()
-      header = { id: x.id, schema: x.schema as number, at: x.at as number }
-      return
-    }
     if (!Array.isArray(x) || (x.length !== 2 && x.length !== 3) || typeof x[0] !== 'string')
       throw damaged()
     const rows = stores.get(x[0]) ?? []
@@ -871,35 +864,34 @@ export const parseDump = async (bytes: Uint8Array, lim: TransferLimits = LOCAL):
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
-      size += value.length
-      if (size > max) {
-        void reader.cancel().catch(() => {})
-        throw damaged()
-      }
-      const text = dec.decode(value, { stream: true })
+      const text = decoder.chunk(value)
+      if (text === undefined) throw decoder.newer() ? new TransferError(NEWER_DUMP) : damaged()
+      // Rust returns only whole, UTF-8 checked lines. Reconstruct Blob and byte
+      // values at the IndexedDB boundary, one row at a time.
       let at = 0
-      for (let nl = text.indexOf('\n'); nl >= 0; nl = text.indexOf('\n', at)) {
-        parts.push(text.slice(at, nl))
-        line(parts.join(''))
-        parts = []
+      while (at < text.length) {
+        const nl = text.indexOf('\n', at)
+        if (nl < 0) throw damaged()
+        line(text.slice(at, nl))
         at = nl + 1
       }
-      if (at < text.length) parts.push(text.slice(at))
     }
-    const tail = dec.decode()
-    if (tail) parts.push(tail)
+    header = decoder.finish()
   } catch (e) {
     throw e instanceof TransferError ? e : damaged()
+  } finally {
+    decoder.free()
+    void reader.cancel().catch(() => {})
   }
-  if (parts.join('') !== '' || !header) throw damaged()
+  if (!header) throw damaged()
   const selfRows = stores.get('self') ?? []
   const self = selfRows[0]?.value
   if (selfRows.length === 1 && isRecord(self) && self.moved) throw new TransferError(MOVED_DUMP)
   if (selfRows.length !== 1 || !isSelf(self)) throw damaged()
   let skipped = 0
   for (const [name, rows] of stores) {
+    if (!Object.hasOwn(ROW_CHECKS, name)) continue
     const ok = ROW_CHECKS[name]
-    if (!ok) continue
     const kept = rows.filter(r => ok(r.value, lim))
     skipped += rows.length - kept.length
     stores.set(
@@ -911,7 +903,7 @@ export const parseDump = async (bytes: Uint8Array, lim: TransferLimits = LOCAL):
           : kept
     )
   }
-  const { id, schema, at } = header as { id: string; schema: number; at: number }
+  const { id, schema, at } = answer<Pick<Dump, 'id' | 'schema' | 'at'>>(header)
   return { id, schema, at, self, stores, skipped }
 }
 
@@ -1039,18 +1031,26 @@ export const moveSelf = (
   importId?: string,
   lim: TransferLimits = LOCAL
 ): SelfRecord => {
-  const ik = keyId(old.ik.pk)
   const dk = newKeyPair()
-  const cert = signCert(old.ik, dk.pk, at, label)
-  const rev = signRevocation(old.ik, keyId(old.dk.pk), at, keyId(dk.pk))
-  const revocations = mergeRevocations(old.revocations, [rev], ik, lim.contacts)
-  const certs = mergeCerts([cert], old.certs, ik, revocations, lim.contacts)
+  const facts = {
+    ik: keyId(old.ik.pk),
+    dk: keyId(old.dk.pk),
+    certs: old.certs,
+    revocations: old.revocations,
+  }
+  const next = core().rotateMoveDevice(
+    old.ik.sk,
+    dk.pk,
+    JSON.stringify(facts),
+    at,
+    label,
+    lim.contacts.certsKept
+  )
+  if (!next) throw new TransferError(DAMAGED_DUMP)
   return {
     ...old,
     dk,
-    cert,
-    certs,
-    revocations,
+    ...answer<Pick<SelfRecord, 'cert' | 'certs' | 'revocations'>>(next),
     suffix: 0,
     moved: null,
     moving: null,
@@ -1424,8 +1424,6 @@ export const applyImport = async (
 
 export const FILES_MAGIC = 'RCHATFILES1\n'
 const FILES_INFO = 'rchat-p2p files1'
-const FILES_AAD = 'rchat-p2p-files1\0'
-const FRAME_LAST = 0x8000_0000
 // One block, its kind byte and the tag.
 export const FILES_FRAME_MAX = BLOCK + 1 + 16
 
@@ -1452,20 +1450,11 @@ export interface FilesResult {
   complete: boolean
 }
 
-const u64 = (n: number) => {
-  const out = new Uint8Array(8)
-  new DataView(out.buffer).setBigUint64(0, BigInt(n))
-  return out
-}
-
-const frameIv = (n: number) => {
-  const iv = new Uint8Array(12)
-  iv.set(u64(n), 4)
-  return iv
-}
-
-const frameAad = (id: string, n: number, last: boolean) =>
-  concat(utf8(`${FILES_AAD}${id}\0`), u64(n), new Uint8Array([last ? 1 : 0]))
+const frameParams = (frame: MoveFrameCore, id: string) => ({
+  name: 'AES-GCM',
+  iv: frame.nonce(),
+  additionalData: frame.aad(id),
+})
 
 // One frame of the files part: its length word (with the last flag), then the sealed kind byte
 // and body.
@@ -1476,23 +1465,17 @@ export const sealFilesFrame = async (
   body: Uint8Array,
   last = false
 ) => {
-  const pt = new Uint8Array(1 + body.length)
-  pt[0] = kind
-  pt.set(body, 1)
-  const ct = new Uint8Array(
-    await crypto.subtle.encrypt(
-      {
-        name: 'AES-GCM',
-        iv: frameIv(n) as BufferSource,
-        additionalData: frameAad(fk.id, n, last) as BufferSource,
-      },
-      fk.key,
-      pt as BufferSource
-    )
-  )
-  const head = new Uint8Array(4)
-  new DataView(head.buffer).setUint32(0, (ct.length | (last ? FRAME_LAST : 0)) >>> 0)
-  return concat(head, ct)
+  const frame = core().moveFrame(BigInt(n), body.length, last)
+  if (!frame) throw new TransferError(DAMAGED_DUMP)
+  try {
+    const pt = new Uint8Array(1 + body.length)
+    pt[0] = kind
+    pt.set(body, 1)
+    const ct = await crypto.subtle.encrypt(frameParams(frame, fk.id), fk.key, pt)
+    return concat(frame.header(), new Uint8Array(ct))
+  } finally {
+    frame.free()
+  }
 }
 
 // Writes every complete file after the config text, one block in memory at a time. `write`
@@ -1509,7 +1492,9 @@ export const writeFiles = async (
   let n = 0
   const frame = async (kind: number, body: Uint8Array, last = false) =>
     write(await sealFilesFrame(fk, n++, kind, body, last))
-  await write(utf8(`${FILES_MAGIC}${JSON.stringify({ v: 1, id: fk.id, salt: fk.salt })}\n`))
+  const header = core().moveFilesHeader(fk.id, fk.salt)
+  if (!header) throw new TransferError(DAMAGED_DUMP)
+  await write(header)
   for (const { h } of files) {
     const rec = await db.get('blobs', h)
     if (!rec?.done) continue
@@ -1540,34 +1525,64 @@ export const writeFiles = async (
 
 // Reads exactly `n` bytes at a time from a stream, copying each byte once.
 class ByteReader {
-  private chunks: Uint8Array[] = []
-  private have = 0
-  private ended = false
+  private rest: Uint8Array = new Uint8Array(0)
 
   constructor(private reader: ReadableStreamDefaultReader<Uint8Array>) {}
 
   async read(n: number): Promise<Uint8Array | null> {
-    while (this.have < n && !this.ended) {
-      const { done, value } = await this.reader.read()
-      if (done) this.ended = true
-      else if (value.length) {
-        this.chunks.push(value)
-        this.have += value.length
-      }
-    }
-    if (this.have < n) return null
     const out = new Uint8Array(n)
     let at = 0
     while (at < n) {
-      const c = this.chunks[0]
-      const take = Math.min(c.length, n - at)
-      out.set(c.subarray(0, take), at)
+      if (!this.rest.length) {
+        const part = await this.reader.read()
+        if (part.done) return null
+        this.rest = part.value
+      }
+      const take = Math.min(this.rest.length, n - at)
+      out.set(this.rest.subarray(0, take), at)
       at += take
-      if (take === c.length) this.chunks.shift()
-      else this.chunks[0] = c.subarray(take)
+      this.rest = this.rest.subarray(take)
     }
-    this.have -= n
     return out
+  }
+
+  async header(max: number): Promise<FilesHead | null> {
+    const magic = await this.read(FILES_MAGIC.length)
+    if (!magic || new TextDecoder().decode(magic) !== FILES_MAGIC) return null
+    // The bound includes the newline, both for a file preview and a paired stream.
+    const line = new Uint8Array(max)
+    for (let i = 0; i < line.length; i += 1) {
+      const b = await this.read(1)
+      if (!b) return null
+      if (b[0] === 0x0a) {
+        await coreReady()
+        const parsed = core().parseMoveHeader(line.subarray(0, i))
+        if (!parsed) return null
+        const { id, salt } = answer<FilesHead>(parsed)
+        return { id, salt }
+      }
+      line[i] = b[0]
+    }
+    return null
+  }
+
+  async frame(n: number, fk: FilesKey) {
+    const head = await this.read(4)
+    if (!head) return null
+    const frame = core().parseMoveFrame(BigInt(n), head)
+    if (!frame) return null
+    try {
+      const ct = await this.read(frame.size())
+      if (!ct) return null
+      const bytes = await crypto.subtle
+        .decrypt(frameParams(frame, fk.id), fk.key, ct as BufferSource)
+        .catch(() => null)
+      if (!bytes) return null
+      const plain = new Uint8Array(bytes)
+      return { kind: plain[0], body: plain.subarray(1), last: frame.last() }
+    } finally {
+      frame.free()
+    }
   }
 
   cancel() {
@@ -1581,53 +1596,26 @@ export const filesHead = async (
   t: Pick<Tl, 'headMax'> = LOCAL.transfer
 ): Promise<FilesHead | null> => {
   if (trailer.size < FILES_MAGIC.length) return null
-  const head = new Uint8Array(await trailer.slice(0, FILES_MAGIC.length + t.headMax).arrayBuffer())
-  const text = new TextDecoder().decode(head)
-  if (!text.startsWith(FILES_MAGIC)) return null
-  const nl = text.indexOf('\n', FILES_MAGIC.length)
-  if (nl < 0) return null
+  const r = new ByteReader(
+    trailer
+      .slice(0, FILES_MAGIC.length + t.headMax)
+      .stream()
+      .getReader()
+  )
   try {
-    const x = jsonOr(text.slice(FILES_MAGIC.length, nl), jsonObject, null)
-    if (
-      isRecord(x) &&
-      x.v === 1 &&
-      typeof x.id === 'string' &&
-      x.id.length >= 16 &&
-      x.id.length <= 64 &&
-      bytesOf(x.salt, SALT_BYTES)
-    )
-      return { id: x.id, salt: x.salt as string }
-  } catch {
-    // Not a header.
+    return await r.header(t.headMax)
+  } finally {
+    r.cancel()
   }
-  return null
 }
 
-interface Incoming {
-  h: string
-  size: number
-  own: boolean
-  created: number
-  lastUsed: number
-  count: number
-  next: number
-  hashes: Uint8Array
+type FileMeta = Pick<BlobRecord, 'h' | 'size' | 'own' | 'created' | 'lastUsed'>
+interface Incoming extends FileMeta {
+  file: MoveFileCore
   type: string
-  // Already complete here: the bytes are read and checked, not stored again.
+  // A concurrent download or existing local copy owns its own blocks.
   had: boolean
 }
-
-// Largest file an import takes (`transfer.fileSizeMax`: its hash list is held while it streams
-// in).
-const isFileMeta = (x: unknown, t: Pick<Tl, 'fileSizeMax'>) =>
-  isRecord(x) &&
-  isHash(x.h) &&
-  Number.isSafeInteger(x.size) &&
-  (x.size as number) >= 0 &&
-  (x.size as number) <= t.fileSizeMax &&
-  typeof x.own === 'boolean' &&
-  Number.isSafeInteger(x.created) &&
-  Number.isSafeInteger(x.lastUsed)
 
 // Reads the files part of a `.rchat` file into the database, one block at a time. Every block is
 // checked against the hashes it adds up to and the file's root, and its type is sniffed here; a
@@ -1648,23 +1636,18 @@ export const importFiles = async (
   let cur: Incoming | null = null
   let n = 0
   let done = 0
-  const drop = async (x: Incoming) => {
-    if (!x.had) await db.delete('blob_parts', partRange(x.h)).catch(() => {})
-    out.skipped += 1
-  }
-  const finish = async (x: Incoming) => {
-    if (x.had) return
-    if (blobRootOf(x.size, x.hashes) !== x.h) return drop(x)
+  const finish = async (x: Incoming, hashes: Uint8Array) => {
     const tx = db.transaction(['blobs', 'blob_hashes'], 'readwrite')
+    tx.done.catch(() => {})
     const now = await tx.objectStore('blobs').get(x.h)
-    if (!now?.done) {
+    if (!now) {
       await tx.objectStore('blob_hashes').delete(partRange(x.h))
-      for (const p of hashPages(x.h, x.hashes)) await tx.objectStore('blob_hashes').put(p)
+      for (const p of hashPages(x.h, hashes)) await tx.objectStore('blob_hashes').put(p)
       const rec: BlobRecord = {
         h: x.h,
         size: x.size,
         hashed: true,
-        have: x.count,
+        have: hashes.length / 32,
         done: true,
         type: x.type,
         own: x.own,
@@ -1675,119 +1658,88 @@ export const importFiles = async (
       await tx.objectStore('blobs').put(rec)
     }
     await tx.done
-    out.files += 1
+    if (!now) out.files += 1
+  }
+  // Drop unverified bytes even when a stream, storage request or progress callback throws.
+  const closeFile = async (x: Incoming, commit = false) => {
+    let keep = false
+    try {
+      const hashes = commit && x.file.verified()
+      if (hashes) {
+        if (!x.had) await finish(x, hashes)
+        keep = true
+      }
+    } finally {
+      x.file.free()
+      if (!keep) {
+        out.skipped += 1
+        if (!x.had) {
+          const tx = db.transaction(['blobs', 'blob_parts'], 'readwrite')
+          tx.done.catch(() => {})
+          if (!(await tx.objectStore('blobs').get(x.h)))
+            await tx.objectStore('blob_parts').delete(partRange(x.h))
+          await tx.done
+        }
+      }
+    }
   }
   try {
-    const magic = await r.read(FILES_MAGIC.length)
-    if (!magic || new TextDecoder().decode(magic) !== FILES_MAGIC) return out
-    // The header line, byte by byte (it is short).
-    for (let i = 0; ; i += 1) {
-      const b = await r.read(1)
-      if (!b || i > t.headMax) return out
-      if (b[0] === 0x0a) break
-    }
+    const header = await r.header(t.headMax)
+    if (!header || header.id !== fk.id || header.salt !== fk.salt) return out
     for (;;) {
-      const head = await r.read(4)
-      if (!head) break
-      const word = new DataView(head.buffer).getUint32(0)
-      const last = (word & FRAME_LAST) !== 0
-      const len = word & ~FRAME_LAST
-      if (len < 17 || len > FILES_FRAME_MAX) break
-      const ct = await r.read(len)
-      if (!ct) break
-      let pt: Uint8Array
-      try {
-        pt = new Uint8Array(
-          await crypto.subtle.decrypt(
-            {
-              name: 'AES-GCM',
-              iv: frameIv(n) as BufferSource,
-              additionalData: frameAad(fk.id, n, last) as BufferSource,
-            },
-            fk.key,
-            ct as BufferSource
-          )
-        )
-      } catch {
-        break
-      }
-      n += 1
-      const kind = pt[0]
-      const body = pt.subarray(1)
+      const frame = await r.frame(n++, fk)
+      if (!frame) break
+      const { kind, body, last } = frame
       if (kind === F_END) {
         out.complete = last && body.length === 0
         break
       }
       if (last) break
-      if (kind === F_FILE) {
-        if (cur) await drop(cur)
+      if (kind === F_FILE || kind === F_DROP) {
+        const prev = cur
         cur = null
-        let meta: unknown
-        try {
-          meta = jsonOr(new TextDecoder().decode(body), jsonObject, null)
-        } catch {
-          meta = null
-        }
-        if (!isFileMeta(meta, t)) {
+        if (prev) await closeFile(prev)
+        if (kind === F_DROP) continue
+        const file = core().parseMoveFile(body, t.fileSizeMax)
+        if (!file) {
           out.skipped += 1
           continue
         }
-        const m = meta as {
-          h: string
-          size: number
-          own: boolean
-          created: number
-          lastUsed: number
-        }
-        const count = blockCount(m.size)
-        // Already here, or being downloaded (that download keeps its own blocks): left alone.
-        const had = !!(await db.get('blobs', m.h))
-        cur = {
-          ...m,
-          count,
-          next: 0,
-          hashes: new Uint8Array(count * 32),
-          type: NEUTRAL_TYPE,
-          had,
-        }
-        if (count === 0) {
-          await finish(cur)
+        const meta = answer<FileMeta>(file.meta())
+        cur = { ...meta, file, type: NEUTRAL_TYPE, had: true }
+        cur.had = !!(await db.get('blobs', meta.h))
+      } else if (kind === F_BLOCK && cur) {
+        const x: Incoming = cur
+        const index = x.file.index()
+        if (!x.file.append(body.length, await digest(body))) {
           cur = null
+          await closeFile(x)
+          continue
         }
+        if (index === 0) x.type = safeType(body.subarray(0, SNIFF_BYTES))
+        if (!x.had) {
+          const part = await storedPart(db, x.h, index, body, await sealsFile(db, x.h))
+          const tx = db.transaction(['blobs', 'blob_parts'], 'readwrite')
+          tx.done.catch(() => {})
+          x.had = !!(await tx.objectStore('blobs').get(x.h))
+          if (!x.had) await tx.objectStore('blob_parts').put(part)
+          await tx.done
+        }
+        done += body.length
+        progress?.(done)
+      } else {
+        // Authenticated future frame or a block for an entry we skipped.
         continue
       }
-      if (kind === F_DROP) {
-        if (cur) await drop(cur)
+      if (cur.file.complete()) {
+        const x: Incoming = cur
         cur = null
-        continue
-      }
-      // A frame kind from a newer version, or a block of a file that was skipped: passed over.
-      // Frames are authenticated and in order, so nothing after it is lost.
-      if (kind !== F_BLOCK || !cur) continue
-      const x: Incoming = cur
-      if (body.length !== Math.min(BLOCK, x.size - x.next * BLOCK)) {
-        await drop(x)
-        cur = null
-        continue
-      }
-      x.hashes.set(await digest(body), x.next * 32)
-      if (x.next === 0) x.type = safeType(body.subarray(0, SNIFF_BYTES))
-      if (!x.had)
-        await db.put(
-          'blob_parts',
-          await storedPart(db, x.h, x.next, body, await sealsFile(db, x.h))
-        )
-      x.next += 1
-      done += body.length
-      progress?.(done)
-      if (x.next === x.count) {
-        await finish(x)
-        cur = null
+        await closeFile(x, true)
       }
     }
   } finally {
     r.cancel()
+    if (cur) await closeFile(cur)
   }
-  if (cur) await drop(cur)
   return out
 }

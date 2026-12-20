@@ -8,9 +8,11 @@
 // CHECKS=p2p_content also needs a running local bridge, WIDGET_BRIDGE=on, GUEST_CHAT_ENABLED=on
 // and OUTGOING_WEBHOOKS=true. It creates a hook for poll closures but sends no deliveries.
 // CHECKS=p2p_storage checks both devices' stored rows before and after a reload.
+// CHECKS=p2p_move exports an encrypted identity with a file into a fresh browser profile.
 // BROWSER=firefox runs these checks in Playwright Firefox.
 import { chromium, firefox, type Locator, type Page } from 'playwright-core'
 import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
 const PASSWORD = 'community-check-password-9'
@@ -167,6 +169,107 @@ const automation = async (n: string, body: unknown) => {
 const KICK = 4
 
 const CHECKS: Record<string, () => Promise<void>> = {
+  p2p_move: async () => {
+    const original = await signIn(alice, 'desktop', 'dark')
+    const peer = await signIn(bob, 'desktop', 'light')
+    const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).first()
+    const room = 'Move' + RUN
+    const file = 'attachment-' + RUN + '.bin'
+    const bytes = Buffer.alloc(3 * 1024 * 1024, 36)
+    const pass = 'moving this test identity ' + RUN
+    await turnOnP2p(original, 'Alice')
+    await turnOnP2p(peer, 'Bob')
+    await p2pRoom(original, peer, room)
+    await send(peer, 'Before the move')
+    must(await sees(original, 'Before the move'), 'the original has room history')
+    await original.locator('[data-p2p-channel-pane] input[type=file]').first().setInputFiles({
+      name: file,
+      mimeType: 'application/octet-stream',
+      buffer: bytes,
+    })
+    const field = composer(original)
+    await field.fill('An attachment')
+    must(
+      await until(
+        async () => {
+          if (await field.inputValue()) await field.press('Enter')
+          return !(await field.inputValue())
+        },
+        30000,
+        600
+      ),
+      'the attachment was sent'
+    )
+    const row = (p: Page) => p.locator('[data-p2p-file]', { hasText: file }).first()
+    await row(peer).waitFor()
+
+    // Exercise the browser download path, avoiding a native save dialog under automation.
+    await original.evaluate(() => Reflect.deleteProperty(window, 'showSaveFilePicker'))
+    await button(original, 'Settings').click()
+    await original.locator('[data-settings-section="sync"]:visible').first().click()
+    await original.getByLabel('Include P2P identity and history').check()
+    await original.getByLabel('Passphrase', { exact: true }).fill(pass)
+    await original.getByLabel('Passphrase again').fill(pass)
+    await original.getByLabel('Include downloaded attachments').check()
+    await button(original, 'Create export').click()
+    await button(original, 'Download file').waitFor({ timeout: 90000 })
+    await looked(original, 'p2p-move-export')
+    const [download] = await Promise.all([
+      original.waitForEvent('download'),
+      button(original, 'Download file').click(),
+    ])
+    const archive = await readFile(await download.path())
+    await download.delete()
+    must(
+      archive.length > bytes.length && archive.includes('RCHATFILES1'),
+      'the export carries files'
+    )
+    await close(original)
+
+    const destination = await signIn(alice, 'phone', 'light')
+    const off = button(destination, 'Turn on P2P')
+    await openP2p(destination, off)
+    await off.click()
+    await button(destination, 'I trust this app').click()
+    await destination.getByRole('textbox', { name: 'Identity name', exact: true }).fill('Alice')
+    await button(destination, 'Continue').click()
+    const [picker] = await Promise.all([
+      destination.waitForEvent('filechooser'),
+      button(destination, 'Import a .rchat file').click(),
+    ])
+    await picker.setFiles({
+      name: 'identity.rchat',
+      mimeType: 'application/octet-stream',
+      buffer: archive,
+    })
+    const phrase = destination.getByLabel('Passphrase for the P2P data', { exact: true })
+    await phrase.fill(pass + ' wrong')
+    await button(destination, 'Unlock').click()
+    must(await sees(destination, 'Wrong passphrase', 90000), 'wrong passphrase rejected')
+    await phrase.fill(pass)
+    await button(destination, 'Unlock').click()
+    must(await sees(destination, 'browser takes over', 90000), 'the fresh profile takes over')
+    await looked(destination, 'p2p-move-preview')
+    await button(destination, 'Import').click()
+    const tile = destination.locator('[aria-label*="' + room + '"]:visible').first()
+    await openP2p(destination, tile)
+    await tile.click()
+    must(await sees(destination, 'Before the move'), 'room history restored')
+    const [saved] = await Promise.all([
+      destination.waitForEvent('download'),
+      row(destination).getByRole('button', { name: /^Save/ }).first().click(),
+    ])
+    const copy = await readFile(await saved.path())
+    await saved.delete()
+    must(copy.equals(bytes), 'saved attachment matches every byte')
+    await send(destination, 'After the move')
+    must(await sees(peer, 'After the move', 60000), 'peer receives a new message')
+    await send(peer, 'Welcome back')
+    must(await sees(destination, 'Welcome back', 60000), 'the moved identity receives a reply')
+    await looked(destination, 'p2p-move-room')
+    await close(destination)
+    await close(peer)
+  },
   p2p_storage: async () => {
     const A = await signIn(alice, 'desktop', 'light')
     const B = await signIn(bob, 'phone', 'dark')
@@ -885,6 +988,7 @@ try {
   for (const [name, run] of Object.entries(CHECKS)) {
     if (name === 'p2p_content' && !ONLY.includes(name)) continue
     if (name === 'p2p_storage' && !ONLY.includes(name)) continue
+    if (name === 'p2p_move' && !ONLY.includes(name)) continue
     if (ONLY.length && !ONLY.includes(name)) continue
     const before = errors.length
     try {

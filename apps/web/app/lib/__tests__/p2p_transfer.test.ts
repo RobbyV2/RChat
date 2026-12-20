@@ -537,6 +537,16 @@ describe('dump and encryption', () => {
     ).toBe(NEWER_DUMP)
     const { a } = await scene()
     const real = await dumpBytes(a.store.db)
+    const text = await new Response(
+      new Blob([real as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+    ).text()
+    expect(await msg(parseDump(await pack(text.slice(0, -1))))).toBe(DAMAGED_DUMP)
+    const lines = text.split('\n')
+    const head = JSON.parse(lines[0]) as { schema: number; at: number }
+    for (const patch of [{ schema: 0 }, { at: -1 }]) {
+      lines[0] = JSON.stringify({ ...head, ...patch })
+      expect(await msg(parseDump(await pack(lines.join('\n'))))).toBe(DAMAGED_DUMP)
+    }
     const small = { ...LOCAL, transfer: { ...LOCAL.transfer, dumpMax: 100 } }
     expect(await msg(parseDump(real, small))).toBe(DAMAGED_DUMP)
   }, 60_000)
@@ -864,6 +874,27 @@ describe('moving safely', () => {
     expect(withoutSecrets(await selfOf(a.store)).dk.pk.length).toBe(32)
   }, 60_000)
 
+  test('moving ignores device revocations another identity signed', async () => {
+    const { a } = await scene()
+    const original = await selfOf(a.store)
+    const other = newKeyPair()
+    const unrelated = signRevocation(other, keyId(original.dk.pk), 1234, keyId(newKeyPair().pk))
+    const bytes = await rewrite(await dumpBytes(a.store.db), row =>
+      row[0] === 'self' ? ['self', { ...(row[1] as object), revocations: [unrelated] }] : row
+    )
+    const target = await fresh()
+    try {
+      await applyImport(target.db, await parseDump(bytes), 'new')
+      const moved = await selfOf(target)
+      expect(moved.revocations).toHaveLength(1)
+      expect(moved.revocations[0]?.ik).toBe(keyId(original.ik.pk))
+      expect(moved.revocations[0]?.successor).toBe(keyId(moved.dk.pk))
+      expect(moved.cert.dk).toBe(keyId(moved.dk.pk))
+    } finally {
+      target.close()
+    }
+  })
+
   test('the same file never makes a second device in a browser that has it', async () => {
     const { a } = await scene()
     const dump = await unlockP2p(await exportP2p(a.store.db, PASS, KDF), PASS)
@@ -1166,6 +1197,160 @@ describe('a transfer under a pairing key', () => {
     expect(res.complete).toBe(false)
     cut.close()
   }, 60_000)
+
+  test('the stream header must match the pairing, even when the frames do', async () => {
+    const { a } = await scene()
+    const out = await exportUnder(a.store.db, { from: 'pairing', raw: RAW }, true)
+    if (out.from !== 'pairing' || !out.files) throw new Error('a pairing export with files')
+    const parts: Uint8Array[] = []
+    await writeFiles(a.store.db, out.files, async part => {
+      parts.push(part)
+    })
+    const head = { v: 1, id: out.id, salt: out.files.salt }
+    const key = await pairingFilesKeyFor(RAW, head)
+    const trailer = (x: unknown) =>
+      new Blob([`${FILES_MAGIC}${JSON.stringify(x)}\n`, ...(parts.slice(1) as BlobPart[])])
+    const target = await fresh()
+    try {
+      for (const invalid of [
+        { ...head, id: 'another-export-id' },
+        { ...head, salt: b64u(new Uint8Array(16)) },
+        { ...head, v: 2 },
+        null,
+      ]) {
+        expect(await importFiles(target.db, trailer(invalid), key)).toEqual({
+          files: 0,
+          skipped: 0,
+          complete: false,
+        })
+        expect(await target.db.count('blob_parts')).toBe(0)
+      }
+      const extra = trailer({ ...head, future: true })
+      const bytes = new Uint8Array(await extra.arrayBuffer())
+      let i = 0
+      const fragmented = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (i < bytes.length) {
+            controller.enqueue(bytes.subarray(i, i + 1))
+            i += 1
+          } else controller.close()
+        },
+      })
+      expect(await importFiles(target.db, fragmented, key)).toEqual({
+        files: 1,
+        skipped: 0,
+        complete: true,
+      })
+    } finally {
+      target.close()
+    }
+  })
+
+  test('a reader error or a cancelled progress callback discards the partial file', async () => {
+    const { a } = await scene()
+    const out = await exportUnder(a.store.db, { from: 'pairing', raw: RAW }, true)
+    if (out.from !== 'pairing' || !out.files) throw new Error('a pairing export with files')
+    const key = out.files
+    const header = new TextEncoder().encode(
+      `${FILES_MAGIC}${JSON.stringify({ v: 1, id: key.id, salt: key.salt })}\n`
+    )
+    const data = new Uint8Array(BLOCK + 1)
+    const { h } = await hashBytes(data)
+    const meta = { h, size: data.length, own: true, created: 1, lastUsed: 2 }
+    const head = await sealFilesFrame(
+      key,
+      0,
+      F_FILE,
+      new TextEncoder().encode(JSON.stringify(meta))
+    )
+    const first = await sealFilesFrame(key, 1, F_BLOCK, data.subarray(0, BLOCK))
+    const second = await sealFilesFrame(key, 2, F_BLOCK, data.subarray(BLOCK))
+    for (const cancelAfter of [0, BLOCK, data.length]) {
+      const target = await fresh()
+      try {
+        let staged = 0
+        const parts = cancelAfter ? [header, head, first, second] : [header, head, first]
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            async pull(controller) {
+              const part = parts.shift()
+              if (part) controller.enqueue(part)
+              else {
+                staged = await target.db.count('blob_parts')
+                controller.error(new Error('interrupted'))
+              }
+            },
+          },
+          { highWaterMark: 0 }
+        )
+        const progress = (done: number) => {
+          if (done === cancelAfter) throw new Error('interrupted')
+        }
+        await expect(importFiles(target.db, stream, key, progress)).rejects.toThrow('interrupted')
+        if (!cancelAfter) expect(staged).toBe(1)
+        expect(await target.db.count('blob_parts')).toBe(0)
+        expect(await target.db.count('blobs')).toBe(0)
+      } finally {
+        target.close()
+      }
+    }
+  })
+
+  test('a download begun after a file header keeps its record and sealed blocks', async () => {
+    const { a } = await scene()
+    const out = await exportUnder(a.store.db, { from: 'pairing', raw: RAW }, true)
+    if (out.from !== 'pairing' || !out.files) throw new Error('a pairing export with files')
+    const [rec] = await a.store.db.getAll('blobs')
+    const parts: Uint8Array[] = []
+    await writeFiles(a.store.db, out.files, async part => {
+      parts.push(part)
+    })
+    const pending = {
+      h: rec.h,
+      size: rec.size,
+      type: null,
+      own: false,
+      wanted: true,
+      have: 1,
+      done: false,
+      hashed: true,
+      created: 44,
+      lastUsed: 55,
+    }
+    const target = await fresh()
+    try {
+      let i = 0
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            if (i === 2) {
+              await target.db.put('blobs', pending)
+              await target.db.put('blob_parts', {
+                h: rec.h,
+                block: 0,
+                data: new Blob(['local copy']),
+                sealed: true,
+              })
+            }
+            if (i < parts.length) controller.enqueue(parts[i++])
+            else controller.close()
+          },
+        },
+        { highWaterMark: 0 }
+      )
+      expect(await importFiles(target.db, stream, out.files)).toEqual({
+        files: 0,
+        skipped: 0,
+        complete: true,
+      })
+      expect(await target.db.get('blobs', rec.h)).toEqual(pending)
+      const part = await target.db.get('blob_parts', [rec.h, 0])
+      expect(part?.sealed).toBe(true)
+      expect(await part?.data.text()).toBe('local copy')
+    } finally {
+      target.close()
+    }
+  })
 
   test('a passphrase source gives the same section a file export does', async () => {
     const { a } = await scene()

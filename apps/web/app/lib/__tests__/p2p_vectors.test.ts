@@ -8,7 +8,17 @@ import { fromB64u } from '../p2p/canonical'
 import { dbVersion, P2pStore, type EventRecord } from '../p2p/db'
 import { inflateRaw } from '../p2p/inflate'
 import { LOCAL } from '../p2p/limits'
-import { kdfBounds, open, summarize, unlockP2p, type P2pSection } from '../p2p/transfer'
+import {
+  filesHead,
+  importFiles,
+  kdfBounds,
+  open,
+  summarize,
+  unlockP2p,
+  unlockP2pWithFiles,
+  writeFiles,
+  type P2pSection,
+} from '../p2p/transfer'
 import { isRecord } from '../bytes'
 import { recordedDiagnostics } from './helpers/logs'
 import { aclVectors } from './p2p_vectors_acl'
@@ -205,6 +215,8 @@ describe('the stored records of assets/p2p/records.json', () => {
       pass: string
       kdf: { m: number; t: number; p: number }
       section: P2pSection
+      files: string
+      files_key: { id: string; salt: string }
       lines: string[]
       opened: { id: string; summary: unknown; stores: Record<string, number> }
       refused: Record<string, string>
@@ -213,7 +225,23 @@ describe('the stored records of assets/p2p/records.json', () => {
     const plain = await open(move.section, move.pass, kdfBounds(lim.transfer))
     const text = new TextDecoder().decode(inflateRaw(plain, 64 * 1024 * 1024))
     expect(text.split('\n').filter(Boolean)).toEqual(move.lines)
-    const dump = await unlockP2p(move.section, move.pass, lim)
+    const trailer = new Blob([fromB64u(move.files) as BlobPart])
+    expect(await filesHead(trailer)).toEqual(move.files_key)
+    const { dump, files } = await unlockP2pWithFiles(move.section, move.pass, move.files_key, lim)
+    const target = await P2pStore.create(`vectors-move-${Math.random()}`)
+    try {
+      const result = await importFiles(target.db, trailer, files)
+      expect(result.complete).toBe(true)
+      expect(result.skipped).toBe(0)
+      expect(result.files).toBeGreaterThan(0)
+      const parts: Uint8Array[] = []
+      await writeFiles(target.db, files, async part => {
+        parts.push(part)
+      })
+      expect(Buffer.concat(parts).toString('base64url') === move.files).toBe(true)
+    } finally {
+      target.close()
+    }
     expect(dump.id).toBe(move.opened.id)
     expect(JSON.parse(JSON.stringify(summarize(dump)))).toEqual(move.opened.summary)
     expect(Object.fromEntries([...dump.stores].map(([n, rows]) => [n, rows.length]))).toEqual(
