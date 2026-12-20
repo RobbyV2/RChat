@@ -1492,9 +1492,6 @@ impl Caps {
 /// patterns in one doc than one condition may hold, timeouts under rules that have none, and a
 /// doc over the size of one event.
 fn p2p(check: &mut Check, a: &Automation, rules: i64) {
-    if matches!(a.trigger, Trigger::StaffActionRate { .. }) {
-        check.add("trigger", Reason::NotAllowed);
-    }
     for (i, c) in flatten(&a.conditions).into_iter().enumerate() {
         if let Condition::Keywords {
             profanity_preset: true,
@@ -1518,9 +1515,7 @@ fn p2p(check: &mut Check, a: &Automation, rules: i64) {
         check.add("conditions", Reason::TooMany);
     }
     for (i, x) in a.actions.iter().enumerate() {
-        if matches!(x.kind, ActionKind::Quarantine { .. })
-            || (matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS)
-        {
+        if matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS {
             check.add(&format!("actions.{i}"), Reason::NotAllowed);
         }
     }
@@ -1631,9 +1626,19 @@ pub fn needs(a: &Automation) -> Needs {
 
 /// The actions whose needs `owner_bits` don't cover.
 pub fn check_needs(a: &Automation, owner_bits: Mask) -> Vec<Problem> {
+    check_needs_at(a, owner_bits, false)
+}
+
+/// A peer quarantine revokes roles. The runner separately proves authority over
+/// the target's rank and any explicit admin appointment before signing.
+pub fn check_needs_at(a: &Automation, owner_bits: Mask, peer: bool) -> Vec<Problem> {
     let mut check = Check::default();
     for (i, x) in a.actions.iter().enumerate() {
-        if !needs_of(&x.kind).met_by(owner_bits) {
+        let needs = match (&x.kind, peer) {
+            (ActionKind::Quarantine { .. }, true) => Needs(KICK | ASSIGN_ROLES),
+            _ => needs_of(&x.kind),
+        };
+        if !needs.met_by(owner_bits) {
             check.add(&format!("actions.{i}"), Reason::MissingPermission);
         }
     }
@@ -1658,7 +1663,11 @@ pub fn check_save(a: &Automation, at: Saving<'_>, refs: &Refs) -> Result<Compile
     };
     let mut problems = compiled.as_ref().err().cloned().unwrap_or_default();
     problems.extend(check_refs(a, refs));
-    problems.extend(check_needs(a, refs.owner_bits));
+    problems.extend(check_needs_at(
+        a,
+        refs.owner_bits,
+        matches!(at, Saving::P2p { .. }),
+    ));
     match (compiled, problems.is_empty()) {
         (Ok(compiled), true) => Ok(compiled),
         (_, _) => Err(problems),
@@ -6538,14 +6547,14 @@ mod tests {
     }
 
     #[test]
-    fn only_hosted_safety_rules_can_quarantine() {
+    fn only_safety_rules_can_quarantine_on_either_side() {
         let mut body = serde_json::json!({
             "name":"Safety", "trigger":{"type":"staff_action_rate", "actions":["member.ban"],"count":3,"minutes":5},
             "actions":[{"aid":"q","type":"quarantine"}],
         });
         let (hosted, p2p) = refused(body.clone());
         assert!(hosted.is_empty());
-        assert_eq!(p2p, ["trigger", "actions.0"]);
+        assert!(p2p.is_empty());
         body["trigger"] = serde_json::json!({"type":"message_sent"});
         assert_eq!(refused(body).0, ["actions.0"]);
     }

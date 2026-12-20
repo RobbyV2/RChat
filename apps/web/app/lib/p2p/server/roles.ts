@@ -95,14 +95,26 @@ export function memberRoleNow(
   to: string,
   role: string,
   hold: boolean,
-  reason?: string
+  reason?: string,
+  via?: Via
 ) {
   return changeNow(
     cx,
     room,
     hold ? { op: 'revoke', to, role } : { op: 'assign', to, role, grandfather: false },
-    reason
+    reason,
+    via
   )
+}
+
+export function adminNow(
+  cx: ServerCtx,
+  room: string,
+  to: string,
+  admin: AdminFact | null,
+  via?: Via
+) {
+  return changeNow(cx, room, { op: 'admin', to, admin }, undefined, via)
 }
 
 // A new role goes to the bottom of the list.

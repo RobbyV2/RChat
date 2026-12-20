@@ -1,6 +1,8 @@
 //! Staff safety's guard rails: what its counter counts, who may change locked automations, and
 //! the quarantine snapshot.
 
+pub mod peer;
+
 use crate::onboarding::Gate;
 use serde::{Deserialize, Serialize};
 

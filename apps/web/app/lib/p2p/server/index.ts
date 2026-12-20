@@ -330,6 +330,7 @@ export class Servers {
     'holdMember',
     'letIn',
     'letInAll',
+    'restore',
     'myAdmission',
     'waitingList',
   ])

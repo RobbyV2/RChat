@@ -3,10 +3,20 @@ import { isRecord } from '../../bytes'
 import { assignBit, canView, MESSAGES, mayDelete, timeouts } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import { mayRun, needsOf, type Standing } from '../automation_runner'
-import { chanFactsOf, memberOf, membershipOf, permsOf, rankOf, roleRank, timedOut } from '../state'
+import {
+  adminActsOf,
+  isOwner,
+  chanFactsOf,
+  memberOf,
+  membershipOf,
+  permsOf,
+  rankOf,
+  roleRank,
+  timedOut,
+} from '../state'
 import type { ServerCtx } from './context'
 import { redact } from './messages'
-import { ban, kick, revokeRole, timeout } from './roles'
+import { adminNow, memberRoleNow, ban, kick, revokeRole, timeout } from './roles'
 import { carry, type Carried } from './runner'
 
 // The moderation actions of an automation doc as a runner carries them out on an event: within
@@ -17,7 +27,7 @@ import { carry, type Carried } from './runner'
 // that it ends at once, and the runners lift it (`undo_runs.ts`).
 
 export type ModKind =
-  'kick' | 'ban' | 'timeout' | 'hold' | 'strip_roles' | 'delete_message' | 'block'
+  'kick' | 'ban' | 'timeout' | 'hold' | 'quarantine' | 'strip_roles' | 'delete_message' | 'block'
 
 export interface ModAction {
   aid: string
@@ -59,6 +69,7 @@ export interface ModRun {
   event: AutoEvent
   // The onboarding Member role: a hold takes it.
   memberRole: string | null
+  staffOp?: string
   // Who wrote the event's message.
   writer?: string
 }
@@ -131,6 +142,22 @@ export const mayCarry = (r: ModRun, a: ModAction): boolean => {
       return ranks && joined && timeouts(r.s.rules)
     case 'hold':
       return ranks && joined && !!r.memberRole
+    case 'quarantine': {
+      const member = memberOf(r.s, target)
+      return !!(
+        r.staffOp &&
+        r.event.kind === 'staff_action_rate' &&
+        ranks &&
+        joined &&
+        isOwner(r.s, r.author) &&
+        !isOwner(r.s, target) &&
+        target !== r.me &&
+        r.memberRole &&
+        member?.roles.includes(r.memberRole) &&
+        member.roles.every(role => mayTake(r, target, role)) &&
+        (!member.admin || [r.me, r.author].every(ik => adminActsOf(r.s, ik, target).revoke))
+      )
+    }
     case 'strip_roles':
       return ranks && joined
     case 'kick':
@@ -159,6 +186,7 @@ export async function effectOf(cx: ServerCtx, r: ModRun, room: string, a: ModAct
         : membershipOf(r.s, target) === 'ban'
     case 'timeout':
       return (r.s.members[target]?.timeoutUntil ?? -Infinity) > cx.clock.now()
+    case 'quarantine':
     case 'hold':
       return !r.memberRole || !holds(r, target, r.memberRole)
     case 'strip_roles':
@@ -204,6 +232,21 @@ export async function carryOut(
       case 'hold':
         await revokeRole(cx, room, target, r.memberRole as string, reason, doc)
         break
+      case 'quarantine': {
+        const gate = r.memberRole
+        const source = r.staffOp
+        if (!gate || !source) return 'refused'
+        return await cx.locked(room, async (): Promise<Carried> => {
+          const now = { ...r, s: cx.sumOf(room), now: cx.clock.now() }
+          if (!mayCarry(now, a)) return 'refused'
+          const via = { auto: doc, quarantine: source }
+          if (memberOf(now.s, target)?.admin) await adminNow(cx, room, target, null, via)
+          for (const role of strippable(now, target))
+            await memberRoleNow(cx, room, target, role, true, reason, via)
+          await memberRoleNow(cx, room, target, gate, true, reason, via)
+          return 'done'
+        })
+      }
       case 'strip_roles':
         for (const role of strippable(r, target))
           await revokeRole(cx, room, target, role, undefined, doc)

@@ -28,6 +28,7 @@ import { readPurge } from '../purge'
 import { readOf } from '../rule_guard'
 import { isOwner, memberOf, permsOf } from '../state'
 import { assembled, memberRole, waits } from './admission'
+import { staffEvents } from './staff_safety'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { carryKit, kitActions, kitDone, type KitRun, mayCarryKit } from './kit_runs'
@@ -473,6 +474,7 @@ export const turnOf = (
     now: cx.clock.now(),
     event: e.event,
     memberRole: facts.memberRole,
+    staffOp: e.event.kind === 'staff_action_rate' ? e.key.split('\n')[1] : undefined,
     writer: facts.writer,
   })
   const tz = str(doc.doc.body.tz)
@@ -802,6 +804,13 @@ export async function runEvents(
   const look = await lookupOf(cx, room, docs, recs)
   const taken: Promise<Taken[]>[] = []
   const fresh = await events(look)
+  for (const { id, by, ...event } of await staffEvents(cx, room, docs, recs)) {
+    if (isOwner(look.s, by)) continue
+    fresh.push({
+      key: `staff_action_rate\n${id}`,
+      event: { kind: 'staff_action_rate', by, ...event, member: memberFacts(look, by) },
+    })
+  }
   const batch = await withCounters(cx, room, docs, look, fresh, recs)
   const rateDocs = docs.autos.filter(
     a => isRecord(a.doc.body.trigger) && a.doc.body.trigger.type === 'join_rate'

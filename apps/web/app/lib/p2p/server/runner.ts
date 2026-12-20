@@ -258,9 +258,8 @@ export const carry = (kind: string): Carry => {
     case 'ban':
     case 'hold':
     case 'strip_roles':
-      return 'moderation'
     case 'quarantine':
-      return 'not_built'
+      return 'moderation'
     case 'add_role':
     case 'remove_role':
     case 'toggle_role':

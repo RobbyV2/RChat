@@ -143,6 +143,9 @@ export interface Docs {
 }
 
 // Whether an automation may be changed only by the room's owners (`options.locked`).
+export const safetyRule = (body: Record<string, unknown>) =>
+  isRecord(body.trigger) && body.trigger.type === 'staff_action_rate'
+
 export const lockedDoc = (doc: AutoDoc) =>
   !doc.gone && isRecord(doc.body.options) && doc.body.options.locked === true
 
@@ -201,11 +204,12 @@ export const resolveDocs = (
       const doc = parseAuto(e.content)
       if (!doc) continue
       const was = autos.get(doc.id)
-      if (was && lockedDoc(was.doc) && !owns(e.author)) continue
+      if (was && (lockedDoc(was.doc) || safetyRule(was.doc.body)) && !owns(e.author)) continue
       if (doc.gone) {
         autos.set(doc.id, { ...held, doc })
         continue
       }
+      if (safetyRule(doc.body) && !owns(e.author)) continue
       const read = validateP2p(doc.body, rules)
       if (!('ok' in read)) continue
       const next = { ...doc, body: read.ok }

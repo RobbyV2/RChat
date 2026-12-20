@@ -265,6 +265,32 @@ describe('doc resolution', () => {
     expect(names(back, staff('dave', 'mallory'))).toEqual(['w:again@e3'])
   })
 
+  test('even an unlocked staff safety rule can only be written, replaced or removed by an owner', () => {
+    const safety = auto('w', {
+      body: {
+        name: 'Staff safety',
+        trigger: { type: 'staff_action_rate', actions: ['kick'], count: 1, minutes: 2 },
+        actions: [{ aid: 'a1', type: 'quarantine' }],
+      },
+    })
+    const read = (events: DocEvent[]) =>
+      resolveUnder(
+        events,
+        () => true,
+        who => who === 'olga',
+        6
+      ).autos.map(a => a.event)
+    const events = [
+      ev('e1', [], 'dave', safety),
+      ev('e2', ['e1'], 'olga', safety),
+      ev('e3', ['e2'], 'dave', named('replaced')),
+      ev('e4', ['e3'], 'dave', { id: 'w', v: 1, gone: true }),
+    ]
+    expect(read(events.slice(0, 1))).toEqual([])
+    for (const p of perms(events)) expect(read(p)).toEqual(['e2'])
+    expect(read([...events, ev('e5', ['e4'], 'olga', named('changed'))])).toEqual(['e5'])
+  })
+
   test('a locked automation counts only from an owner, and only an owner replaces or removes it', () => {
     const locked = (name: string) =>
       auto('w', { body: { ...welcome, name, options: { locked: true } } })

@@ -380,9 +380,7 @@ export function AutomationBuilder({
     (row && triggerOf(row.body).type === 'staff_action_rate')
   const locked = options.locked === true || row?.locked === true || safety
   const editable = manages && (!locked || locks) && !busy
-  const triggers = TRIGGERS.filter(
-    t => t.type !== 'staff_action_rate' || safety || (at.side === 'hosted' && locks)
-  )
+  const triggers = TRIGGERS.filter(t => t.type !== 'staff_action_rate' || safety || locks)
   const conditions = recsOf(draft.conditions)
   const actions = recsOf(draft.actions)
   const needsWebhook = actions.some(a => a.type === 'webhook_out')
@@ -702,6 +700,8 @@ export function AutomationBuilder({
       {at.side === 'p2p' && (
         <p className="text-xs text-on-surface-variant">
           Members of this server can read its automations.
+          {safety &&
+            ' Quarantine needs the Member role in Onboarding. The runner must outrank the moderator and be able to remove their roles and any admin permissions.'}
         </p>
       )}
       <FieldError message={error} />

@@ -25,6 +25,7 @@ import { anything, int, obj, str } from '../../schema'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { memberRoleNow } from './roles'
+import { snapshots, restoreNow } from './staff_safety'
 import { take, type Turn } from './runner'
 import { ServerAuthorityDenied, ServerError } from './types'
 
@@ -298,6 +299,7 @@ const keepWaiting = async (cx: ServerCtx, room: string, w: Waiting) => {
 }
 
 export interface WaitingRow {
+  quarantined?: boolean
   ik: string
   state: 'pending' | 'held'
   joinedAt: number | null
@@ -330,12 +332,14 @@ export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingR
   const ids = waitingIds(s, role)
   if (!ids.length) return []
   const holds = await heldMembers(cx, room, role)
+  const quarantine = holds.size ? await snapshots(cx, room, role) : null
   for (const ik of ids) {
     const w = kept.get(ik) ?? null
     const held = holds.has(ik)
     rows.push({
       ik,
       state: held ? 'held' : 'pending',
+      ...(held && quarantine?.[ik] ? { quarantined: true } : {}),
       joinedAt: memberOf(s, ik)?.joinTs ?? null,
       missing: held ? ['held'] : (missingFor(config, s, ik, w, now) ?? []).map(m => String(m.kind)),
       answers: w?.answers ?? {},
@@ -348,6 +352,7 @@ export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingR
 // Manual approval can lift a hold. Batch approval must preserve later holds.
 type Decision =
   | { kind: 'letIn' }
+  | { kind: 'restore' }
   | { kind: 'batch'; role: string; before: number }
   | { kind: 'hold'; reason?: string }
 
@@ -363,6 +368,12 @@ const decideMember = (cx: ServerCtx, room: string, ik: string, change: Decision)
       return true
     }
     if (!stillWaiting(s, role, ik)) return false
+    if (change.kind === 'restore') {
+      await restoreNow(cx, room, ik, role)
+      return true
+    }
+    if (change.kind === 'letIn' && (await snapshots(cx, room, role))[ik])
+      throw new ServerError('Use Restore to release a quarantine')
     if (
       change.kind === 'batch' &&
       (role !== change.role ||
@@ -373,6 +384,10 @@ const decideMember = (cx: ServerCtx, room: string, ik: string, change: Decision)
     await memberRoleNow(cx, room, ik, role, false)
     return true
   })
+
+export async function restore(cx: ServerCtx, room: string, ik: string) {
+  await decideMember(cx, room, ik, { kind: 'restore' })
+}
 
 export async function letIn(cx: ServerCtx, room: string, ik: string) {
   await decideMember(cx, room, ik, { kind: 'letIn' })
