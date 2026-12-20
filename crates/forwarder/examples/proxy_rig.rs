@@ -7,6 +7,7 @@ use secrecy::SecretString;
 use serde_json::json;
 use std::{io, sync::Arc};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::time::{Duration, Instant, sleep_until};
 
 struct Fixture(SecretString);
 
@@ -52,12 +53,47 @@ async fn main() {
         .connect(Entry::Webview { own_ports: &[] }, dest)
         .await
         .unwrap();
-    let mut data = vec![0; 131073];
+    // The optional load run offers 125,000 bytes every 20 ms in each direction.
+    // Pace writes independently of replies so the stream can have more than
+    // one block in flight even when the proxy buffers data.
+    let load = std::env::var("RCHAT_RIG_LOAD").as_deref() == Ok("1");
+    let (length, rounds) = if load { (125000, 250_u64) } else { (131073, 1) };
+    let mut data = vec![0; length];
     getrandom::fill(&mut data).unwrap();
     let mut reply = vec![0; data.len()];
     let (mut read, mut write) = tokio::io::split(&mut stream);
-    let (sent, received) = tokio::join!(write.write_all(&data), read.read_exact(&mut reply));
-    sent.unwrap();
-    assert_eq!(received.unwrap(), data.len());
-    assert!(data == reply);
+    let mut sent = Vec::with_capacity(rounds as usize);
+    let mut received = Vec::with_capacity(rounds as usize);
+    let mut expected = data.clone();
+    let started = Instant::now();
+    let send = async {
+        for round in 1..=rounds {
+            data[..8].copy_from_slice(&round.to_be_bytes());
+            sent.push(Instant::now());
+            write.write_all(&data).await.unwrap();
+            if load {
+                sleep_until(started + Duration::from_millis(round * 20)).await;
+            }
+        }
+    };
+    let receive = async {
+        for round in 1..=rounds {
+            expected[..8].copy_from_slice(&round.to_be_bytes());
+            assert_eq!(read.read_exact(&mut reply).await.unwrap(), length);
+            assert!(expected == reply);
+            received.push(Instant::now());
+        }
+    };
+    tokio::join!(send, receive);
+    if load {
+        let seconds = started.elapsed().as_secs_f64();
+        let rate = (length * 8) as f64 * rounds as f64 / seconds / 1e6;
+        let mut latency: Vec<_> = sent.into_iter().zip(received).map(|(a, b)| b - a).collect();
+        latency.sort_unstable();
+        println!(
+            "seconds={seconds:.3} mbit_each_way={rate:.2} echo_p50={:?} echo_p95={:?}",
+            latency[latency.len() / 2],
+            latency[latency.len() * 95 / 100]
+        );
+    }
 }

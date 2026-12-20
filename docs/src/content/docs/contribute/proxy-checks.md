@@ -21,7 +21,17 @@ RCHAT_DESKTOP_BUILD_IMAGE=rchat-proxy-smoke:local RCHAT_TEST_EMBEDDED=1 \
 
 The app and two temporary instances share an isolated network namespace with only loopback. A separate observer reads IP headers and port pairs. The test distinguishes fixture setup, the SOCKS5 hop and the app by their source addresses. It fails on direct instance traffic, DNS, direct STUN, unexpected UDP or a dropped capture packet.
 
-Both instances must report the proxy address. The direct account exception and the identity on the same instance must produce different call policies. Proxied peers must receive separate local TURN listeners, gather only relay candidates and exchange data. Holding traffic during the transfer must close both relays. Restart the app with the saved hold, then resume and exchange data again. The script checks the embedded instance on each page load.
+Both instances must report the proxy address. The webview signs in, uploads a file, attaches it to a message and verifies the downloaded bytes. The direct account exception and the identity on the same instance must produce different call policies. Proxied peers must receive separate local TURN listeners, gather only relay candidates and exchange data. Holding traffic during the transfer must close both relays. Restart the app with the saved hold, then resume and exchange data again. The script checks the embedded instance on each page load.
+
+## Forwarder load tests
+
+Run these on Linux with Docker Compose. The first test offers 50 Mbit/s in each direction for five seconds per route. It reports throughput, echo latency, forwarder CPU and host load. The second test keeps 1,000 authenticated loopback tunnels open for ten minutes, compares every echoed block, reports memory every minute and checks that pausing closes every tunnel. Allow at least 4,096 open file descriptors for the second test.
+
+```sh
+cargo build --locked --release -p rchat-forwarder --example proxy_rig
+scripts/rig/proxies/test.sh target/release/examples/proxy_rig --load
+cargo bench --locked -p rchat-forwarder --bench loopback -- --soak
+```
 
 ## Release builds on each platform
 
