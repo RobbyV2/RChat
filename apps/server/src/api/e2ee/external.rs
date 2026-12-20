@@ -113,7 +113,7 @@ pub(crate) async fn external_commit(
             after,
         });
     }
-    let (_, mut view) = Views::shared().load(db, &gid).await?;
+    let mut view = super::groups::commit_view(db, &gid, req.epoch).await?;
     let leaves = view.leaves().map_err(|_| invalid())?;
     let checked = view.check_commit(&commit).map_err(|_| invalid())?;
     let staged = checked.staged.clone();

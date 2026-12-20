@@ -173,21 +173,26 @@ impl Views {
             .ok()
             .and_then(|m| m.get(&key).cloned())
             .filter(|(at, _)| *at == epoch);
-        let blob = match held {
-            Some((_, blob)) => blob,
+        let cached = held.is_some();
+        let (epoch, blob) = match held {
+            Some(pair) => pair,
             None => {
                 let row = sqlx::query("SELECT epoch, public_state FROM e2ee_groups WHERE id = $1")
                     .bind(gid)
                     .fetch_one(db)
                     .await?;
                 let (epoch, blob): (i64, Vec<u8>) = (row.try_get(0)?, row.try_get(1)?);
-                let blob = Arc::new(blob);
-                self.keep(key, epoch, blob.clone());
-                blob
+                (epoch, Arc::new(blob))
             }
         };
         match View::load(&blob) {
-            Ok(view) => Ok(Loaded::View(epoch, Box::new(view))),
+            Ok(view) if i64::try_from(view.epoch()).ok() == Some(epoch) => {
+                if !cached {
+                    self.keep(key, epoch, blob);
+                }
+                Ok(Loaded::View(epoch, Box::new(view)))
+            }
+            Ok(_) => Err(invalid_state()),
             Err(rchat_e2ee::Error::OlderSuite) => {
                 self.forget(db, gid);
                 close(db, gid).await?;
@@ -220,22 +225,14 @@ impl Views {
         }
     }
 
-    /// The group's view at `epoch` with the proposals logged for that epoch up to the handshake
-    /// `after` stored in it, so any copy checks a commit as the one that issued them.
-    pub async fn proposals_at(
-        &self,
+    /// Replay the proposals logged for the loaded view through the requested handshake.
+    pub async fn include_proposals(
         db: &Db,
         gid: &str,
-        epoch: i64,
+        view: &mut View,
         after: i64,
-    ) -> Result<View, ApiError> {
-        let (at, mut view) = self.load(db, gid).await?;
-        if at != epoch {
-            return Err(ApiError::conflict(
-                axum::http::StatusCode::CONFLICT,
-                "Stale epoch",
-            ));
-        }
+    ) -> Result<(), ApiError> {
+        let epoch = i64::try_from(view.epoch()).map_err(|_| invalid_state())?;
         let rows: Vec<Vec<u8>> = sqlx::query_scalar(
             "SELECT data FROM e2ee_handshakes WHERE group_id = $1 AND epoch = $2 AND kind = 'proposal' AND id <= $3 ORDER BY id",
         )
@@ -247,6 +244,6 @@ impl Views {
         for data in rows {
             view.store_proposal(&data).map_err(|_| invalid_state())?;
         }
-        Ok(view)
+        Ok(())
     }
 }
