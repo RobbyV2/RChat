@@ -299,7 +299,7 @@ describe('the shape', () => {
 
   test('the kinds and the shared fields are the ones the errors of the server have', () => {
     const source = readFileSync(
-      fileURLToPath(new URL('../../../../server/src/api/error.rs', import.meta.url)),
+      fileURLToPath(new URL('../../../../../crates/wire/src/error.rs', import.meta.url)),
       'utf8'
     )
     const body = (name: string) =>

@@ -17,7 +17,14 @@ fn the_wire_schemas_match_the_api() {
     use utoipa::OpenApi;
 
     #[derive(OpenApi)]
-    #[openapi(components(schemas(CallKind, CallPhase, ClientMsg, RefusedRequest, RelaySet)))]
+    #[openapi(components(schemas(
+        ApiErrorBody,
+        CallKind,
+        CallPhase,
+        ClientMsg,
+        RefusedRequest,
+        RelaySet
+    )))]
     struct Messages;
 
     let api = schemas();
@@ -91,4 +98,17 @@ fn signaling_uses_the_authenticated_sender() {
     let received: peerjs::Relayed = serde_json::from_str(&wire).unwrap();
     assert_eq!(received.src, "bob");
     assert_eq!(received.payload, request.payload);
+}
+
+#[test]
+fn refusals_preserve_their_details_and_denials_can_omit_a_reason() {
+    for value in [
+        json!({"error": "Server not found"}),
+        json!({"error": "Wait", "reason": {"kind": "rate", "retry_after": 27}}),
+        json!({"error": "Check", "reason": {"kind": "invalid", "problems":[{"path":"name","reason":"too_long"}]}}),
+        json!({"error": "Sign in", "second_factor":{"pending":"p","expires_at":42,"methods":["totp"],"tries_left":2}}),
+    ] {
+        let parsed = serde_json::from_value::<rchat_wire::ApiErrorBody>(value.clone()).unwrap();
+        assert_eq!(value, serde_json::to_value(parsed).unwrap());
+    }
 }
