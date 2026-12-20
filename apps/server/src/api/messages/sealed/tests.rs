@@ -514,6 +514,12 @@ async fn sealed_search_plans_use_indexes() {
                     "{walk}"
                 );
                 assert!(!walk.contains("SCAN p"), "{walk}");
+                let (heads, successors) = walk.split_once("RECURSIVE STEP").expect("posting walk");
+                assert!(
+                    heads.matches("USE TEMP B-TREE FOR ORDER BY").count() <= 2,
+                    "{heads}"
+                );
+                assert!(!successors.contains("TEMP B-TREE"), "{successors}");
                 vec![]
             }
             false => {
