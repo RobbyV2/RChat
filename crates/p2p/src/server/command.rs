@@ -76,14 +76,7 @@ pub enum Command {
     SetRoleMemory {
         memory: bool,
     },
-    AddChannel {
-        id: String,
-        name: String,
-        kind: String,
-        pos: i64,
-        restrict: bool,
-        forums: bool,
-    },
+    AddChannel(NewChannel),
     EditChannel {
         ch: String,
         patch: Content,
@@ -111,6 +104,33 @@ pub enum Refusal {
 pub struct Write {
     pub kind: &'static str,
     pub body: Value,
+}
+
+#[derive(Deserialize)]
+pub struct NewChannel {
+    pub id: String,
+    name: String,
+    kind: String,
+    pos: i64,
+    pub restrict: bool,
+    forums: bool,
+}
+
+impl NewChannel {
+    pub fn write(self, max: usize) -> Result<Write, Refusal> {
+        if self.kind == "forum" && !self.forums {
+            return Err(Refusal::Permission);
+        }
+        let name = trim(&self.name).chars().take(max).collect::<String>();
+        let mut body = json!({"id":self.id,"name":name,"kind":self.kind,"pos":self.pos});
+        if self.restrict {
+            body["restrict_view"] = true.into();
+        }
+        Ok(Write {
+            kind: "channel",
+            body,
+        })
+    }
 }
 
 fn fields(src: &Content, keep: &[&str]) -> Content {
@@ -275,7 +295,7 @@ impl Command {
             SetChannelFeatures { .. } => can(rules::CHANNELS) && facts.channel().is_some(),
             SetAutomationsPaused { .. } => manager,
             SetRoleMemory { .. } => manager && (facts.owner || facts.admins),
-            AddChannel { kind, forums, .. } => kind != "forum" || *forums,
+            AddChannel(_) => true,
             // The evaluator decides these writes in the event's causal state.
             SetName { .. } | SetHistory { .. } | SetSystem { .. } | EditChannel { .. } => true,
             _ => can(rules::SERVER),
@@ -350,21 +370,7 @@ impl Command {
                 old.insert("memory".into(), memory.into());
                 ("auto_state", old.into())
             }
-            AddChannel {
-                id,
-                name,
-                kind,
-                pos,
-                restrict,
-                ..
-            } => {
-                let mut channel =
-                    json!({"id":id, "name":facts.name(&name), "kind":kind, "pos":pos});
-                if restrict {
-                    channel["restrict_view"] = true.into();
-                }
-                ("channel", channel)
-            }
+            AddChannel(channel) => return channel.write(facts.name_max),
             EditChannel { ch, patch, via } => ("channel", facts.edit(ch, patch, via)?),
         };
         Ok(Write { kind, body })

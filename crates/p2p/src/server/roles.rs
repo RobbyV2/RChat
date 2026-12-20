@@ -152,7 +152,7 @@ pub enum Refusal {
     Mention,
 }
 
-fn reason(value: String) -> Option<String> {
+pub(super) fn reason(value: String) -> Option<String> {
     let clean: String = value
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

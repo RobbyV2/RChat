@@ -460,3 +460,13 @@ pub fn layout(request: &str, state: &str) -> Result<String, JsError> {
     let state: rchat_p2p::server::layout::Layout = from_str(state)?;
     Ok(to_string(&state.resolve(from_str(request)?))?)
 }
+
+#[wasm_bindgen(js_name=serverPermissions)]
+pub fn permissions(request: Option<String>, facts: &str) -> Result<String, JsError> {
+    let state: rchat_p2p::server::permissions::Facts = from_str(facts)?;
+    Ok(if let Some(request) = request {
+        to_string(&state.plan(from_str(&request)?))?
+    } else {
+        to_string(&state.widened())?
+    })
+}
