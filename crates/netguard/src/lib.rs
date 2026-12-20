@@ -301,6 +301,19 @@ impl Outbound {
         matches!(self.kind, Kind::Configured)
     }
 
+    /// Device opt-in for guarded names when the chosen proxy cannot resolve
+    /// them separately. Literal, port and own-host exclusions are unchanged.
+    pub fn allow_proxy_names(&self) -> Self {
+        let mut copy = self.clone();
+        if let Kind::Restricted {
+            allow_remote_name, ..
+        } = &mut copy.kind
+        {
+            *allow_remote_name = true;
+        }
+        copy
+    }
+
     pub fn resolve(&self, proxied: bool, lookups: &mut impl Lookups) -> Result<Checked, Refusal> {
         let host = self.dest.host();
         let addrs = match host.literal() {

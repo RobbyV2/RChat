@@ -131,6 +131,54 @@ async fn guarded_server_names_and_private_literals_are_refused_before_the_hop() 
 }
 
 #[tokio::test]
+async fn device_opt_in_forwards_a_guarded_name_and_revocation_closes_the_stream() {
+    let (listener, port) = local().await;
+    let f = forwarder(chain(port));
+    let outbound = Guard::default().guarded(target()).unwrap();
+    assert_eq!(
+        f.server(&outbound).await.unwrap_err(),
+        ProxyState::PreviewsOff
+    );
+    f.update(policy(
+        &json!({"v":1,"mode":"chain","previewsThroughProxy":true,"chain":[
+            {"kind":"http","id":"testonly","host":"127.0.0.1","port":port,"tls":false,"user":"unit"}
+        ]})
+        .to_string(),
+    ));
+    let reply = async {
+        let mut proxy = BufReader::new(listener.accept().await.unwrap().0);
+        assert!(
+            headers(&mut proxy)
+                .await
+                .unwrap()
+                .starts_with(b"CONNECT echo.invalid:443 ")
+        );
+        proxy.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        proxy
+    };
+    let (socket, mut proxy) = timeout(Duration::from_secs(3), async {
+        tokio::join!(f.server_transport(&outbound, false, false), reply)
+    })
+    .await
+    .unwrap();
+    let mut socket = socket.unwrap();
+    assert_eq!(f.update(chain(port)).close.len(), 1);
+    assert_eq!(
+        timeout(Duration::from_secs(2), proxy.read(&mut [0]))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+    assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
+    assert_eq!(
+        f.server(&outbound).await.unwrap_err(),
+        ProxyState::PreviewsOff
+    );
+    no_socket(listener).await;
+}
+
+#[tokio::test]
 async fn loopback_and_server_can_only_reach_their_own_configured_port() {
     let (listener, port) = local().await;
     let f = forwarder(direct());

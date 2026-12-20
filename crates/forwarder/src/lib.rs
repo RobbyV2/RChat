@@ -12,6 +12,7 @@ pub use keychain::{Keychain, KeychainError};
 
 pub use client::RoutedClient;
 pub use connection::Connection;
+pub use dial::Stream;
 pub use listener::{Endpoint, Principal};
 pub use rchat_route as route;
 use rchat_route::{
@@ -65,6 +66,7 @@ pub trait Secrets: Send + Sync + 'static {
 }
 
 struct Active {
+    server: bool,
     route: Route,
     stop: CancellationToken,
 }
@@ -123,7 +125,14 @@ impl Forwarder {
             .iter()
             .map(|(&id, a)| (id, a.route.clone()))
             .collect();
-        let changes = reroute(&table.policy, &next, &routes);
+        let mut changes = reroute(&table.policy, &next, &routes);
+        if table.policy.stored.previews_through_proxy() && !next.stored.previews_through_proxy() {
+            for (&id, a) in &table.active {
+                if a.server && !a.route.udp() && !changes.close.contains(&id) {
+                    changes.close.push(id);
+                }
+            }
+        }
         for id in &changes.close {
             if let Some(active) = table.active.remove(id) {
                 active.stop.cancel();
@@ -136,7 +145,11 @@ impl Forwarder {
         changes
     }
 
-    fn register(&self, route: &Route) -> Result<(Policy, Lease, CancellationToken), ProxyState> {
+    fn register(
+        &self,
+        route: &Route,
+        server: bool,
+    ) -> Result<(Policy, Lease, CancellationToken), ProxyState> {
         let mut table = self.table.lock().unwrap();
         if &route.remake(&table.policy) != route || table.active.len() >= 4096 {
             return Err(ProxyState::Refused);
@@ -150,6 +163,7 @@ impl Forwarder {
         table.active.insert(
             id,
             Active {
+                server,
                 route: route.clone(),
                 stop: stop.clone(),
             },
@@ -167,6 +181,22 @@ impl Forwarder {
     pub async fn server(&self, outbound: &Outbound) -> Result<Connection, ProxyState> {
         self.connect(Entry::Server(outbound), outbound.destination().clone())
             .await
+    }
+
+    pub async fn server_transport(
+        &self,
+        outbound: &Outbound,
+        tls: bool,
+        http2: bool,
+    ) -> Result<Box<dyn Stream>, ProxyState> {
+        let socket = Box::new(self.server(outbound).await?);
+        if tls {
+            self.dialer
+                .tls(outbound.destination().host(), socket, http2)
+                .await
+        } else {
+            Ok(socket)
+        }
     }
 
     pub async fn connect(
@@ -207,7 +237,7 @@ impl Forwarder {
     }
 
     async fn open(&self, entry: Entry<'_>, route: &Route) -> Result<Connection, ProxyState> {
-        let (policy, lease, stop) = self.register(route)?;
+        let (policy, lease, stop) = self.register(route, matches!(entry, Entry::Server(_)))?;
         let dial = self.dialer.open(&policy, entry, route);
         let mut socket = tokio::select! {
             biased;
