@@ -285,3 +285,36 @@ impl ServerSeals {
         self.0.owe(kind, after).to_owned()
     }
 }
+
+use rchat_p2p::server::views;
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerRoster(views::Roster);
+#[wasm_bindgen]
+impl ServerRoster {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerRoster {
+        Self::default()
+    }
+    pub fn apply(&mut self, changes: &str) -> Result<String, JsError> {
+        self.0.apply(from_str(changes)?);
+        Ok(to_string(&self.0.page(0, false))?)
+    }
+    pub fn page(&self, cursor: usize, full: bool) -> Result<String, JsError> {
+        Ok(to_string(&self.0.page(cursor, full))?)
+    }
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerSection(views::Section);
+#[wasm_bindgen]
+impl ServerSection {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerSection {
+        Self::default()
+    }
+    pub fn update(&mut self, rows: &str) -> Result<String, JsError> {
+        Ok(to_string(&self.0.update(from_str(rows)?))?)
+    }
+}

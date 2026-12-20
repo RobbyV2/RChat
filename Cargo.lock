@@ -6943,6 +6943,7 @@ dependencies = [
  "rchat-crypto",
  "rchat-p2p-acl",
  "rchat-p2p-proto",
+ "rchat-perms",
  "serde",
  "serde_json",
  "unicode-normalization",
