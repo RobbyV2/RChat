@@ -15,6 +15,13 @@ import { Masked, Dialog, FieldError, sectionCls } from '../ui'
 import { Row, Stack } from '../layout'
 import { Customize } from './customize'
 
+const taskLabel = (kind: string | undefined, channel?: string) => {
+  if (kind === 'pick_roles') return 'Pick roles'
+  if (kind === 'read_channel') return `Read #${channel}`
+  if (kind === 'post_in') return `Send a message in #${channel}`
+  return 'Mark as done'
+}
+
 export function GuidePanel({ at, data }: { at: OnboardingAt; data: GuideState }) {
   const page = useLive(at.guide.page)
   const list = useFeature(channels)
@@ -38,7 +45,7 @@ export function Welcome({
   open,
   onClose,
 }: {
-  at: OnboardingAt
+  at: Pick<OnboardingAt, 'textChannels'> & { guide: Pick<OnboardingAt['guide'], 'open' | 'update'> }
   data: GuideState
   open: (id: string) => void
   onClose: () => void
@@ -50,7 +57,9 @@ export function Welcome({
   const welcome = config.welcome
   const visible = new Map(at.textChannels().map(ch => [ch.id, ch.name]))
   const recommendations = (welcome?.recommended ?? []).filter(r => visible.has(String(r.channel)))
-  const tasks = welcome?.todos ?? []
+  const tasks = (welcome?.todos ?? []).filter(
+    t => (t.kind !== 'read_channel' && t.kind !== 'post_in') || visible.has(String(t.channel))
+  )
   useEffect(() => {
     if (first) void run(() => at.guide.update({ seen: true }))
   }, [at, first, run])
@@ -82,7 +91,8 @@ export function Welcome({
           {tasks.map(task => {
             const id = task.id ?? ''
             const done = progress.todos.includes(id)
-            const label = <Masked text={task.text ?? ''} />
+            const ch = String(task.channel)
+            const label = <Masked text={task.text || taskLabel(task.kind, visible.get(ch))} />
             if (done)
               return (
                 <Row key={id} gap="sm">
@@ -97,12 +107,11 @@ export function Welcome({
                 </Button>
               )
             if (task.kind === 'read_channel' || task.kind === 'post_in') {
-              const ch = String(task.channel)
-              return visible.has(ch) ? (
+              return (
                 <Button key={id} align="start" icon={Hash} onClick={() => open(ch)}>
                   {label}
                 </Button>
-              ) : null
+              )
             }
             return (
               <CheckRow

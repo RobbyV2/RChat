@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { OnboardingConfig, OnboardingState, WaitingMember } from '../lib/automation_source'
 import type { Problem } from '../lib/automation'
@@ -17,18 +17,11 @@ import { Row, Stack, Surface } from './layout'
 import { FieldError, sectionCls } from './ui'
 import { notAName } from '../lib/label'
 import { useAction } from './loaded'
+import { ChannelPicks, freshId, GuideEditor } from './onboarding_join/editor'
 
 type Question = NonNullable<OnboardingConfig['questions']>[number]
 type Choice = NonNullable<Question['options']>[number]
 type Rule = NonNullable<NonNullable<OnboardingConfig['rules']>['items']>[number]
-
-// A short id for a new rule, question or choice, unique in its list.
-const freshId = (prefix: string, taken: { id?: string }[]) => {
-  for (let n = taken.length + 1; ; n++) {
-    const id = `${prefix}${n}`
-    if (!taken.some(t => t.id === id)) return id
-  }
-}
 
 const problemLine = (p: Problem) => `${p.path || 'setup'}: ${p.reason.replaceAll('_', ' ')}`
 
@@ -42,23 +35,47 @@ export function OnboardingSection({ place }: { place: OnboardingPlace }) {
   const moderates = useLive(at.moderates)
   const [state, setState] = useState<OnboardingState | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
+  const request = useRef(0)
   const load = useCallback(() => {
+    const id = ++request.current
     setFailed(null)
-    at.source.load().then(setState, (e: unknown) => setFailed(errorText(e)))
-  }, [at])
-  useEffect(load, [load, revision])
-  if (failed)
-    return (
-      <Row gap="sm">
-        <p className="text-sm text-on-surface-variant">Couldn&apos;t load the onboarding.</p>
-        <Button onClick={load}>Retry</Button>
-      </Row>
+    at.source.load().then(
+      next => {
+        if (id === request.current) setState(next)
+      },
+      (e: unknown) => {
+        if (id === request.current) setFailed(errorText(e))
+      }
     )
-  if (!state) return <p className="text-sm text-on-surface-variant">Loading…</p>
+  }, [at])
+  useEffect(() => {
+    load()
+    return () => {
+      request.current++
+    }
+  }, [load, revision])
+  const retry = failed && (
+    <Row gap="sm">
+      <p className="text-sm text-on-surface-variant">Couldn&apos;t load the onboarding.</p>
+      <Button onClick={load}>Retry</Button>
+    </Row>
+  )
+  if (!state) return retry || <p className="text-sm text-on-surface-variant">Loading…</p>
   return (
     <Stack gap="2xl" data-onboarding-section>
       {moderates && <WaitingSection at={at} />}
-      <Editor key={state.version} at={at} state={state} manages={manages} onSaved={setState} />
+      {retry}
+      <Editor
+        key={place.id}
+        at={at}
+        state={state}
+        manages={manages}
+        onSaved={next => {
+          request.current++
+          setState(next)
+          setFailed(null)
+        }}
+      />
     </Stack>
   )
 }
@@ -74,7 +91,10 @@ function Editor({
   manages: boolean
   onSaved: (s: OnboardingState) => void
 }) {
-  const [draft, setDraft] = useState<OnboardingConfig>(state.config)
+  // A live update should refresh a clean editor without replacing another manager's draft.
+  const [edits, setEdits] = useState<Pick<OnboardingState, 'config' | 'version'> | null>(null)
+  const draft = edits?.config ?? state.config
+  const conflict = edits !== null && edits.version !== state.version
   const { busy, error, run: runAction } = useAction()
   const [problems, setProblems] = useState<Problem[]>([])
   const [done, setDone] = useState<string | null>(null)
@@ -84,7 +104,13 @@ function Editor({
   const p2p = at.side === 'p2p'
   const roles = at.roles()
   const channels = at.textChannels()
-  const set = (patch: Partial<OnboardingConfig>) => setDraft(d => ({ ...d, ...patch }))
+  const set = (patch: Partial<OnboardingConfig>) => {
+    setDone(null)
+    setEdits(old => ({
+      version: old ? old.version : state.version,
+      config: { ...(old?.config ?? state.config), ...patch },
+    }))
+  }
   const req = draft.requirements ?? {}
   const rules = draft.rules ?? { version: 0, intro: '', items: [] }
   const items: Rule[] = rules.items ?? []
@@ -103,14 +129,14 @@ function Editor({
       }
       setProblems([])
       onSaved(saved.ok)
-      setDraft(saved.ok.config)
+      setEdits(null)
       setDone('Saved.')
     })
   const askAgain = () =>
     run(async () => {
       const next = await at.source.reprompt(hold)
       onSaved(next)
-      setDraft(next.config)
+      setEdits(null)
       setDone('Everyone is asked to agree to the rules again.')
     })
   const setQuestion = (i: number, patch: Partial<Question>) =>
@@ -343,7 +369,7 @@ function Editor({
           </Button>
           {state.rulesVersion > 0 && items.length > 0 && (
             <>
-              <Button disabled={locked} onClick={askAgain}>
+              <Button disabled={locked || edits !== null} onClick={askAgain}>
                 Ask everyone to agree again
               </Button>
               {!p2p && (
@@ -413,41 +439,49 @@ function Editor({
               />
             </Row>
             {(q.options ?? []).map((o, k) => (
-              <Row key={o.id} gap="sm" wrap>
-                <TextField
-                  label={notAName(`Answer ${k + 1}`)}
-                  labelShown={false}
-                  value={o.label ?? ''}
+              <Stack key={o.id} gap="xs">
+                <Row gap="sm" wrap>
+                  <TextField
+                    label={notAName(`Answer ${k + 1}`)}
+                    labelShown={false}
+                    value={o.label ?? ''}
+                    disabled={locked}
+                    onChange={e => setChoice(i, k, { label: e.target.value })}
+                  />
+                  <Select
+                    minWidth={36}
+                    maxWidth={48}
+                    label="Role it gives"
+                    labelShown={false}
+                    value={o.roles?.[0] === undefined ? '' : String(o.roles[0])}
+                    disabled={locked}
+                    onChange={e =>
+                      setChoice(i, k, { roles: e.target.value ? [at.wireId(e.target.value)] : [] })
+                    }
+                  >
+                    <option value="">No role</option>
+                    {roles.map(r => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <IconButton
+                    icon={Trash2}
+                    label="Remove answer"
+                    disabled={locked}
+                    onClick={() =>
+                      setQuestion(i, { options: (q.options ?? []).filter((_, j) => j !== k) })
+                    }
+                  />
+                </Row>
+                <ChannelPicks
+                  at={at}
                   disabled={locked}
-                  onChange={e => setChoice(i, k, { label: e.target.value })}
+                  picked={o.channels}
+                  change={channels => setChoice(i, k, { channels })}
                 />
-                <Select
-                  minWidth={36}
-                  maxWidth={48}
-                  label="Role it gives"
-                  labelShown={false}
-                  value={o.roles?.[0] === undefined ? '' : String(o.roles[0])}
-                  disabled={locked}
-                  onChange={e =>
-                    setChoice(i, k, { roles: e.target.value ? [at.wireId(e.target.value)] : [] })
-                  }
-                >
-                  <option value="">No role</option>
-                  {roles.map(r => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </Select>
-                <IconButton
-                  icon={Trash2}
-                  label="Remove answer"
-                  disabled={locked}
-                  onClick={() =>
-                    setQuestion(i, { options: (q.options ?? []).filter((_, j) => j !== k) })
-                  }
-                />
-              </Row>
+              </Stack>
             ))}
             <Row gap="sm">
               <Button
@@ -491,18 +525,7 @@ function Editor({
           </Button>
         </Row>
       </Stack>
-      <Stack gap="sm">
-        <p className={sectionCls}>Welcome</p>
-        <TextArea
-          label="Welcome message"
-          labelShown={false}
-          rows={3}
-          value={draft.welcome?.message ?? ''}
-          disabled={locked}
-          placeholder="What new members read once they are in"
-          onChange={e => set({ welcome: { ...(draft.welcome ?? {}), message: e.target.value } })}
-        />
-      </Stack>
+      <GuideEditor at={at} config={draft} disabled={locked} change={set} />
       <SettingNotes gap="2xs">
         <p className="text-xs text-on-surface-variant">
           {p2p
@@ -523,9 +546,34 @@ function Editor({
           </span>
         )}
       </SettingNotes>
+      {manages && conflict && (
+        <Stack gap="sm">
+          <p role="status" className="text-sm text-on-surface-variant">
+            Another manager saved changes. Your draft is still here. Saving it will replace their
+            changes.
+          </p>
+          <Row gap="sm" wrap>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setProblems([])
+                setEdits(null)
+              }}
+            >
+              Load their changes
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={() => setEdits({ version: state.version, config: draft })}
+            >
+              Keep my draft
+            </Button>
+          </Row>
+        </Stack>
+      )}
       {manages && (
         <Row gap="sm" justify="end">
-          <Button variant="filled" busy={busy} onClick={save}>
+          <Button variant="filled" busy={busy} disabled={conflict} onClick={save}>
             Save
           </Button>
         </Row>
