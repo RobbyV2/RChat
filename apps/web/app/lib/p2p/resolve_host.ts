@@ -23,7 +23,7 @@ import type { CheckedWire2 } from './event_v2'
 import type { StoredEval } from './eval_store'
 import type { CpRefusal } from './acl/checkpoint'
 import type { Signed, Verified, Verify } from './acl_room_checkpoint'
-import { answer, core, type AclRoomsCore } from './core_load'
+import { answer, core, postWithCore, type AclRoomsCore } from './core_load'
 
 // Where the ACL evaluator of P2P servers runs: the rooms of the P2P module (one per room, with its
 // index, evaluation and caches). In the browser a Web Worker keeps them, so an evaluation never
@@ -212,7 +212,7 @@ export type HostRequest =
   | { id: number; op: 'local'; local: EvalLimits }
   // Where the worker loads the shared permission rules from (sent before anything else). A
   // failed load replies `{id: 0, err}`.
-  | { id: number; op: 'rules'; base: string }
+  | { id: number; op: 'rules'; base: string; compiled?: WebAssembly.Module }
 
 export type HostReply = { id: number; ok: unknown } | { id: number; err: string }
 
@@ -462,7 +462,7 @@ export class WorkerHost extends HostBase {
     this.worker = make()
     this.worker.onmessage = e => this.reply(e.data as HostReply)
     this.worker.onerror = () => this.fallBack()
-    this.worker.postMessage({ id: 0, op: 'rules', base: rulesBase() } satisfies HostRequest)
+    postWithCore(this.worker, { id: 0, op: 'rules', base: rulesBase() } satisfies HostRequest)
     if (limits) this.worker.postMessage({ id: 0, op: 'local', local: limits } satisfies HostRequest)
   }
 

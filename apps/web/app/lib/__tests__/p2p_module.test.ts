@@ -1,10 +1,21 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { appModule } from '../api/assets'
 import { UNAVAILABLE } from '../capabilities'
-import { core, loaded, NO_P2P, P2P_MODULE, p2pModule, ready, unload } from '../p2p/core_load'
+import {
+  core,
+  loaded,
+  NO_P2P,
+  P2P_MODULE,
+  p2pModule,
+  postWithCore,
+  ready,
+  unload,
+} from '../p2p/core_load'
 import { fit } from '../p2p/limits'
 import { p2pWasm } from './helpers/p2p_core'
-import { built } from './helpers/perms'
+import { built, WASM } from './helpers/perms'
 
 // Every other test file has the core loaded (helpers/p2p_preload.ts), so this one starts each
 // test without it and leaves it loaded.
@@ -41,6 +52,52 @@ describe('the P2P core is its own module', () => {
     expect(loaded()).toBe(false)
     await ready(p2pWasm)
     expect(loaded()).toBe(true)
+  })
+
+  test('the first job shares compiled code only with a worker of the same build', async () => {
+    const base = pathToFileURL(WASM).href
+    const module = await WebAssembly.compile(
+      new Uint8Array(readFileSync(built(P2P_MODULE + '_bg.wasm')))
+    )
+    await ready(p2pModule(base, undefined, module))
+    const seen: unknown[] = []
+    const worker = { postMessage: (request: unknown) => void seen.push(request) }
+    postWithCore(worker, { base: '/other', id: 0 })
+    postWithCore(worker, { base, id: 1 })
+    postWithCore(worker, { base, id: 2 })
+    expect(seen).toEqual([
+      { base: '/other', id: 0 },
+      { base, id: 1, compiled: module },
+      { base, id: 2 },
+    ])
+    const legacy = {
+      postMessage(request: unknown) {
+        if (request && typeof request === 'object' && 'compiled' in request)
+          throw new DOMException('unsupported', 'DataCloneError')
+        seen.push(request)
+      },
+    }
+    postWithCore(legacy, { base, id: 3 })
+    expect(seen.at(-1)).toEqual({ base, id: 3 })
+    unload()
+    postWithCore({ ...worker }, { base, id: 4 })
+    expect(seen.at(-1)).toEqual({ base, id: 4 })
+  })
+
+  test('the app can compile a streamed or generically served module, and retries failed loads', async () => {
+    const original = globalThis.fetch
+    const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])
+    try {
+      globalThis.fetch = (async () => new Response(null, { status: 404 })) as typeof fetch
+      await expect(appModule('/wasm/core.wasm')).rejects.toThrow('did not load')
+      for (const type of ['application/wasm', 'application/octet-stream']) {
+        globalThis.fetch = (async () =>
+          new Response(bytes, { headers: { 'Content-Type': type } })) as typeof fetch
+        expect((await appModule('/wasm/core.wasm')) instanceof WebAssembly.Module).toBe(true)
+      }
+    } finally {
+      globalThis.fetch = original
+    }
   })
 
   test('the module cuts a limit as the registry does', async () => {

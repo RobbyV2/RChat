@@ -43,6 +43,7 @@ import type { Outgoing } from '../server/types'
 import { runtimeLimits } from '../user_limits'
 import { LOCAL, type Local } from '../limits'
 import type { P2pDialog } from './store'
+import { publishViews, readerViews } from './reader'
 import type { IdentityScope, P2pParts } from './scope'
 import { loaded } from '../../perms'
 import { loaded as cryptoLoaded, ready as cryptoReady } from '../../crypto/load'
@@ -234,7 +235,10 @@ export function createAccountPart(
     stopReader()
   }
 
+  let publishing: ReturnType<typeof publishViews> | null = null
   const stopReader = () => {
+    publishing?.stop()
+    publishing = null
     state.reader?.store.close()
     put.reader(null)
     state.data?.close()
@@ -307,8 +311,8 @@ export function createAccountPart(
     }
   }
 
-  // Another tab runs P2P: this one opens the database to show what is stored, and reloads when
-  // the leader says something changed.
+  // A reader follows the holder's snapshots and patches. Keep the local read path for a
+  // previous-version leader, a frozen tab or a browser with no BroadcastChannel.
   const read = async (username: string, live: () => boolean) => {
     try {
       const s = await P2pStore.open(dbFor(username), () => {
@@ -319,19 +323,36 @@ export function createAccountPart(
       if (!live() || !self) return s.close()
       stopReader()
       put.limits(state.identityLimits(username))
-      put.reader({ store: s, me: keyId(self.ik.pk) })
+      const me = keyId(self.ik.pk)
+      put.reader({ store: s, me })
+      const current = () => live() && state.reader?.store === s
       const ch = dataChannel(username)
-      const rooms = parts.dms.refreshRooms()
-      // Apply broadcasts after the initial snapshot and in arrival order.
-      let roomUpdates = rooms.catch(() => {})
+      const views = readerViews(useP2p, me)
+      let seeded: () => void = () => {}
+      const snapshot = new Promise<void>(resolve => {
+        seeded = resolve
+      })
+      let roomUpdates = Promise.resolve()
       if (ch) {
         ch.onmessage = e => {
+          if (!current()) return
           const msg = e.data as {
+            viewsAvailable?: unknown
+            view?: unknown
             room?: unknown
             call?: unknown
             badges?: unknown
             inbox?: unknown
           } | null
+          if (msg?.viewsAvailable === me) return ch.postMessage({ ask: 'view', me })
+          if (msg && 'view' in msg) {
+            roomUpdates = roomUpdates
+              .then(() => {
+                if (current() && views.receive(msg.view)) seeded()
+              })
+              .catch(() => {})
+            return
+          }
           if (msg && 'call' in msg)
             return useP2p.setState({ callElsewhere: parts.calls.elsewhereCall(msg.call) })
           if (msg && 'inbox' in msg) return useP2p.setState(st => ({ pingLog: st.pingLog + 1 }))
@@ -349,34 +370,47 @@ export function createAccountPart(
           if (typeof room !== 'string') return
           roomUpdates = roomUpdates
             .then(async () => {
-              if (state.reader?.store === s) await parts.dms.refreshRoom(room)
+              if (!current()) return
+              if (views.live) {
+                const { chat, pins, thread } = useP2p.getState()
+                if (chat?.room !== room && pins?.room !== room && thread?.room !== room) return
+              } else {
+                const contacts = await readContacts(s)
+                if (!current()) return
+                useP2p.setState(contacts)
+              }
+              await parts.dms.refreshRoom(room)
             })
             .catch(() => {})
-          void readContacts(s).then(
-            got => state.reader?.store === s && useP2p.setState(got),
-            () => {}
-          )
         }
         put.data(ch)
         ch.postMessage({ ask: 'call' })
+        ch.postMessage({ ask: 'view', me })
+        await Promise.race([snapshot, pause(400)])
       }
-      const { contacts, quantum } = await readContacts(s)
-      if (!live() || state.reader?.store !== s) return
+      if (!current()) return
+      if (!views.live) {
+        // A late snapshot must win over the fallback reads.
+        roomUpdates = roomUpdates.then(async () => {
+          if (!current() || views.live) return
+          const contacts = await readContacts(s)
+          if (!current()) return
+          useP2p.setState({ name: self.profile.name, ...contacts })
+          await parts.dms.refreshRooms()
+        })
+        await roomUpdates
+        if (!current()) return
+      }
       useP2p.setState({
         reader: true,
-        me: state.reader!.me,
-        contacts,
-        quantum,
-        ik: state.reader!.me,
-        name: self.profile.name,
-        fingerprint: fingerprint(state.reader!.me),
+        me,
+        ik: me,
+        fingerprint: fingerprint(me),
         badge: self.badge ?? null,
       })
       const slots = await readSlots(s)
       if (!live() || state.reader?.store !== s) return
       parts.badge.mirrorBadges(Object.fromEntries(slots))
-      await rooms
-      if (!live() || state.reader?.store !== s) return
       useP2p.setState({ countsLoaded: {} })
       const chat = useP2p.getState().chat
       if (chat) await parts.dms.loadChat(chat.room, chat.peer)
@@ -830,11 +864,15 @@ export function createAccountPart(
       c.onRing(v => parts.calls.ringing(v))
       d.blobs.onChange(h => parts.attachments.scheduleFile(h))
       put.data(dataChannel(username))
-      if (state.data)
+      if (state.data) {
+        publishing = publishViews(useP2p, state.data, n.ik)
         state.data.onmessage = e => {
-          if ((e.data as { ask?: unknown } | null)?.ask === 'call' && state.calls === c)
-            parts.calls.publishCall(c)
+          if (state.calls !== c) return
+          const msg = e.data as { ask?: unknown; me?: unknown } | null
+          if (msg?.ask === 'call') parts.calls.publishCall(c)
+          if (msg?.ask === 'view' && msg.me === n.ik) publishing?.request()
         }
+      }
       d.onChange(room => {
         state.data?.postMessage({ room })
         parts.calls.scheduleRefresh(room)

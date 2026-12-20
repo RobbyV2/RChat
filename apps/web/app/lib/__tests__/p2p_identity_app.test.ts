@@ -1,3 +1,6 @@
+import { createStore } from 'zustand'
+import { readerViews } from '../p2p/app/reader'
+import { initialPeerState } from '../p2p/app/store'
 import { peerStorage } from '../client/keys'
 import type { IdentityOptions } from '../p2p/identity_scope'
 import { expect, test } from 'bun:test'
@@ -671,6 +674,123 @@ test('over a slow link a removed identity keeps its data until the owner has its
       peerStorage(bob.conn, 'retire-slow-owner').scoped(owner.p2pKey('retire-slow-owner'))
     )
     await Promise.all(dbs.map(db => removeP2pDb(db)))
+  }
+}, 60_000)
+
+test('a reader drops malformed patches, foreign identities and retired holders', () => {
+  const store = createStore(initialPeerState)
+  const views = readerViews(store, 'me')
+  const fields = {
+    name: 'Alice',
+    contacts: [],
+    pic: null,
+    replyPreference: null,
+    presence: {},
+    quantum: {},
+  }
+  const room = {
+    id: 'dm',
+    peer: 'peer',
+    seq: 1,
+    unread: 1,
+    pings: 0,
+    lastTs: 1,
+    count: 1,
+    bytes: 1,
+    full: false,
+    fullWhy: undefined,
+    peerFull: false,
+    gap: false,
+  }
+  const first = {
+    me: 'me',
+    stream: 'first',
+    full: true,
+    fields,
+    rooms: [['dm', room]],
+    servers: [],
+  }
+  expect(views.receive({ ...first, me: 'other' })).toBe(false)
+  expect(views.receive({ ...first, full: false })).toBe(false)
+  expect(views.live).toBe(false)
+  expect(views.receive(first)).toBe(true)
+  expect(store.getState().rooms.dm).toEqual(room)
+  const patch = {
+    me: 'me',
+    stream: 'first',
+    full: false,
+    fields: { name: 'Bob', drafts: { theirs: 'private' } },
+  }
+  expect(views.receive({ ...patch, rooms: [['other', room]] })).toBe(false)
+  expect(views.receive({ ...patch, rooms: [null] })).toBe(false)
+  expect(views.receive({ ...patch, fields: { contacts: 'bad' } })).toBe(false)
+  expect(store.getState().name).toBe('Alice')
+  expect(views.receive({ ...patch, rooms: [['dm', null]] })).toBe(true)
+  expect(store.getState().rooms).toEqual({})
+  expect(store.getState().name).toBe('Bob')
+  expect(store.getState().drafts).toEqual({})
+  expect(views.receive({ ...first, stream: 'second', fields: { ...fields, name: 'Eve' } })).toBe(
+    true
+  )
+  expect(views.receive(first)).toBe(false)
+  expect(views.receive(patch)).toBe(false)
+  expect(store.getState().name).toBe('Eve')
+})
+
+test('reader tabs mirror live profile changes without fetching contacts or changing local drafts', async () => {
+  const user = 'mirror-tabs'
+  const origin = 'https://identity-mirror-tabs.test'
+  const first = testAccount(user, origin)
+  const second = testAccount(user, origin)
+  for (const a of [first, second]) a.discovery.done()
+  const hub = new Hub()
+  const locks = new FakeLocks()
+  const buses = new Map<string, () => ChannelLike>()
+  const channel = (name: string) => {
+    if (!buses.has(name)) buses.set(name, bus())
+    return buses.get(name)!()
+  }
+  const tabs = {
+    transport: () => hub.transport(),
+    leaderDeps: () => ({ ...webLeaderDeps(), locks, channel }),
+  }
+  const one = createP2pApp(first, 'main', tabs)
+  const two = createP2pApp(second, 'main', tabs)
+  const db = one.dbFor(user)
+  try {
+    await one.p2pAccount(user)
+    await one.p2p.enable('Alice')
+    await waitFor(() => one.node?.status === 'online', 'leader')
+    one.p2pDm.setDraft('leader', 'private')
+    await two.p2pAccount(user)
+    await waitFor(() => !!two.useP2p.getState().countsLoaded, 'reader')
+    const me = one.node!.ik
+    expect(two.useP2p.getState().me).toBe(me)
+    expect(two.useP2p.getState().reader).toBe(true)
+    expect(two.useP2p.getState().drafts).toEqual({})
+    two.p2pDm.setDraft('reader', 'keep')
+    const store = two.reader!.store
+    let reads = 0
+    const original = store.contacts.bind(store)
+    store.contacts = async () => {
+      reads++
+      return original()
+    }
+    await one.p2p.setName('Renamed')
+    await waitFor(() => two.useP2p.getState().name === 'Renamed', 'profile patch', 3000)
+    expect(reads).toBe(0)
+    expect(two.useP2p.getState().drafts).toEqual({ reader: 'keep' })
+    expect(await two.p2p.runHere(user)).toBe(true)
+    await waitFor(() => one.useP2p.getState().reader, 'former leader reads')
+    expect(two.node?.ik).toBe(me)
+    await two.p2p.setName('Changed again')
+    await waitFor(() => one.useP2p.getState().name === 'Changed again', 'new leader patch', 3000)
+    expect(one.useP2p.getState().drafts).toEqual({ leader: 'private' })
+  } finally {
+    await two.dispose()
+    await one.dispose()
+    memoryStorage.removeItem(peerStorage(first.conn, user).scoped(one.p2pKey(user)))
+    await removeP2pDb(db)
   }
 }, 60_000)
 

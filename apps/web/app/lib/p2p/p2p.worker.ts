@@ -29,6 +29,7 @@ interface HashJob {
   file: Blob
   // Where the built modules are served, as the page knows it.
   base?: string
+  compiled?: WebAssembly.Module
 }
 
 const post = (m: unknown) =>
@@ -73,7 +74,7 @@ self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unkno
     rules = Promise.all([
       loadPermissionRules(m.base),
       cryptoReady(cryptoModule(m.base)),
-      coreReady(p2pModule(m.base)),
+      coreReady(p2pModule(m.base, undefined, m.compiled)),
     ]).then(() => {})
     rules.catch(() => post({ id: 0, err: RULES_FAILED }))
   } else if ('op' in m)
@@ -85,7 +86,7 @@ self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unkno
   else
     void Promise.all([
       cryptoReady(m.base === undefined ? undefined : cryptoModule(m.base)),
-      coreReady(p2pModule(m.base ?? rulesBase())),
+      coreReady(p2pModule(m.base ?? rulesBase(), undefined, m.compiled)),
     ]).then(
       () => hash(m),
       () => post({ id: m.id, err: "Couldn't read the file" })
