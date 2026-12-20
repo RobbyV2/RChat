@@ -45,6 +45,45 @@ fn configured_expiries_and_presets() {
 }
 
 #[tokio::test]
+async fn read_only_tokens_can_pay_for_reads_without_gaining_write_access() {
+    use crate::api::trust::testing::{Who, general, get, send, serve, turn_on};
+
+    for (state, temp) in each_db("token_proof").await {
+        let app = app(&state);
+        let session = register(&app, "alice").await;
+        let issued = ok_body(
+            &app,
+            "POST",
+            LIST,
+            &session,
+            json!({
+                "name": "Reader", "level": "read", "scopes": ["account"],
+                "servers": [], "never": true, "reauth": {"password": "pw"}
+            }),
+        )
+        .await;
+        turn_on(&state).await;
+        let served = serve(&state).await;
+        let reader = Who::account("203.0.113.51", issued["secret"].as_str().unwrap());
+        let unpaid = get(&served, &reader, "/me").await;
+        assert_eq!(unpaid.status, 429);
+        assert_eq!(unpaid.header("x-trust-required"), Some("general"));
+        let proof = general(&served, &reader).await;
+        let paid = reader.with(&proof);
+        let profile = get(&served, &paid, "/me").await;
+        assert_eq!(profile.status, 200, "{}", profile.body);
+        assert_eq!(profile.body["username"], "alice");
+        let denied = send(&served, &paid, "PATCH", "/me", Some(json!({}))).await;
+        assert_eq!(denied.status, 403);
+        assert_eq!(denied.body["error"], "insufficient_scope");
+        let owner = Who::account(reader.from, &session).with(&proof);
+        assert_eq!(get(&served, &owner, "/me").await.status, 429);
+        drop(served);
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn session_creates_edits_rotates_and_revokes_own_tokens() {
     for (state, temp) in each_db("token_manager").await {
         let state = state.with_clock(crate::clock::Clock::fixed(NOW));
