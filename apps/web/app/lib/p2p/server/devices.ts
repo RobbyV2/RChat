@@ -3,11 +3,12 @@ import * as messagesOps from './messages'
 import * as storage from './storage'
 import * as transfer from './transfer'
 import type { Disowned, Reapply } from '../acl_room'
-import { banOver, endsTimeout, timeouts } from '../acl/rules'
+import { endsTimeout } from '../acl/rules'
+import { answer, core } from '../core_load'
 import { getEvents } from '../dag'
 import { serverWire, type EventRecord } from '../db'
 import { ownRevocation, ownRotation, RESIGN_CONTENT } from '../event_v2'
-import { CANT_TEXT, effectHolds, signedAgain } from '../flows'
+import { CANT_TEXT, effectHolds } from '../flows'
 import { keyId } from '../keys'
 import { memberOf } from '../state'
 import type { ServerCtx } from './context'
@@ -38,14 +39,13 @@ export async function reapplyAll(cx: ServerCtx, room: string) {
 }
 
 // A timed ban or a timeout whose end has passed: not made again.
-const ended = (cx: ServerCtx, room: string, r: Reapply) => {
-  const rules = cx.sumOf(room).rules
-  const c = r.c as Record<string, unknown>
-  if (r.t === 'ban') return banOver(rules, c, cx.clock.now())
-  return (
-    r.t === 'timeout' && timeouts(rules) && typeof c.until === 'number' && c.until <= cx.clock.now()
+const ended = (cx: ServerCtx, room: string, r: Reapply) =>
+  core().serverDenyEnded(
+    r.t,
+    JSON.stringify(r.c),
+    cx.sumOf(room).rules ?? undefined,
+    cx.clock.now()
   )
-}
 
 // Our denies to apply again; in a new copy, our kicks and bans in the old one
 // that its upgrade didn't have in its past too (not carried over).
@@ -134,14 +134,18 @@ export async function resignable(cx: ServerCtx, room: string, dev: string) {
     room,
     own.map(r => r.id)
   )
-  const s = cx.sumOf(room)
-  return own.filter((r, i) => {
-    if (!counts[i]) return false
-    if (r.layer === 'c') return true
-    const w = serverWire(r)
-    const c = (w.c ?? {}) as Record<string, unknown>
-    return effectHolds(r.type, c, r.id, cx.me, s, w.ev.ts, cx.clock.now())
-  })
+  const view = new (core().ServerEffects)(JSON.stringify(cx.sumOf(room)))
+  try {
+    return own.filter((r, i) => {
+      if (!counts[i]) return false
+      if (r.layer === 'c') return true
+      const w = serverWire(r)
+      const c = (w.c ?? {}) as Record<string, unknown>
+      return effectHolds(r.type, c, r.id, cx.me, view, w.ev.ts, cx.clock.now())
+    })
+  } finally {
+    view.free()
+  }
 }
 
 // What a lost or stolen device `dk` did after it stopped being ours at `t`, per server:
@@ -270,37 +274,41 @@ export async function disownDevice(cx: ServerCtx, dk: string, t: number) {
 // Returns how many messages slow mode kept from being sent again.
 export async function resign(cx: ServerCtx, room: string, recs: EventRecord[]) {
   let unsent = 0
-  const ids = new Map<string, string>()
   const sorted = [...recs].sort((a, b) => (a.dseq ?? 0) - (b.dseq ?? 0))
   const stopped = await cx.host.stopped(
     room,
     sorted.map(r => r.id)
   )
-  for (const [i, r] of sorted.entries()) {
-    if (!stopped[i]) continue
-    const w = serverWire(r)
-    if (!w.c) continue
-    if (
-      w.ev.L !== 'c' &&
-      effectHolds(w.ev.t, w.c, r.id, cx.me, cx.sumOf(room), w.ev.ts, cx.clock.now())
-    )
-      continue
-    const c = signedAgain(w.c, ids)
-    const content = w.ev.L === 'c'
-    const to = !content && typeof c.to === 'string' ? c.to : undefined
-    const seen = ['kick', 'ban', 'revoke'].includes(w.ev.t)
-    // A message goes through the slow-mode check: one it would hide isn't sent.
-    const id = await (
-      content
-        ? messagesOps.content(cx, room, w.ev.t, c)
-        : cx.emit(room, w.ev.t, plan => (seen ? { ...c, seen: plan.seen ?? {} } : c), { to })
-    ).catch((e: unknown) => {
-      if (content && e instanceof Error && e.message.startsWith('Slow mode')) unsent += 1
-      return null
-    })
-    if (id) ids.set(r.id, id)
+  const replay = new (core().ServerReplay)()
+  try {
+    for (const [i, r] of sorted.entries()) {
+      if (!stopped[i]) continue
+      const w = serverWire(r)
+      if (!w.c) continue
+      if (
+        w.ev.L !== 'c' &&
+        effectHolds(w.ev.t, w.c, r.id, cx.me, cx.sumOf(room), w.ev.ts, cx.clock.now())
+      )
+        continue
+      const c = answer<Record<string, unknown>>(replay.rewrite(JSON.stringify(w.c)))
+      const content = w.ev.L === 'c'
+      const to = !content && typeof c.to === 'string' ? c.to : undefined
+      const seen = ['kick', 'ban', 'revoke'].includes(w.ev.t)
+      // A message goes through the slow-mode check: one it would hide isn't sent.
+      const id = await (
+        content
+          ? messagesOps.content(cx, room, w.ev.t, c)
+          : cx.emit(room, w.ev.t, plan => (seen ? { ...c, seen: plan.seen ?? {} } : c), { to })
+      ).catch((e: unknown) => {
+        if (content && e instanceof Error && e.message.startsWith('Slow mode')) unsent += 1
+        return null
+      })
+      if (id) replay.renamed(r.id, id)
+    }
+    return unsent
+  } finally {
+    replay.free()
   }
-  return unsent
 }
 
 // Recovery: a rotation signed with the identity key, which is the recovery key on rules 2, in

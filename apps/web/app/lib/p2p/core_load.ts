@@ -459,6 +459,17 @@ export interface ServerLinks {
   free(): void
 }
 
+export interface ServerEffects {
+  holds(kind: string, content: string, id: string, me: string, ts: number, now: number): boolean
+  free(): void
+}
+
+export interface ServerReplay {
+  renamed(old: string, next: string): void
+  rewrite(content: string): string
+  free(): void
+}
+
 export interface ServerBanDeadlines {
   sync(rows: string): string
   free(): void
@@ -492,6 +503,9 @@ export interface P2pModule {
   serverInviteHash(secret: string): string | undefined
   ServerInvites: new () => ServerInvites
   ServerRoleWrite: new (request: string, facts: string) => ServerRoleWrite
+  serverDenyEnded(kind: string, body: string, version: number | undefined, now: number): boolean
+  ServerEffects: new (summary: string) => ServerEffects
+  ServerReplay: new () => ServerReplay
   serverUnbanWait(mine: boolean, random: number): number
   ServerBanDeadlines: new () => ServerBanDeadlines
   serverSupportsTimeout(version?: number): boolean

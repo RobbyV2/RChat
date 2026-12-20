@@ -1,5 +1,5 @@
-import { EVERYONE, timeoutEnd, timeoutEnds } from './acl/rules'
-import { ROLE_LOOKS, type Summary } from './acl/summary'
+import { answer, core, type ServerEffects } from './core_load'
+import type { Summary } from './acl/summary'
 import type { Local } from './limits'
 import { time } from '../platform/time'
 
@@ -239,145 +239,33 @@ export const carryWaitText = (why: string | undefined) =>
 // Whether the effect of our ACL event `id` (type `t`, content `c`, time `ts`) holds in `s` at
 // `now`: what signing it again would bring back after a lost device's removal. Cut or superseded
 // changes don't hold; types the summary can't show are never signed again.
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
-
 export const effectHolds = (
   t: string,
   c: Record<string, unknown>,
   id: string,
   me: string,
-  s: Summary,
+  s: Summary | ServerEffects,
   ts: number,
   now = time().now()
 ): boolean => {
-  const to = typeof c.to === 'string' ? s.members[c.to] : undefined
-  const role = typeof c.role === 'string' ? c.role : ''
-  switch (t) {
-    case 'code':
-      return !!s.codes[id]
-    case 'code_revoke':
-      return typeof c.code === 'string' && !s.codes[c.code]
-    case 'add':
-      return (
-        !!to &&
-        ((to.m === 'invite' && !!to.adds?.includes(id)) || (to.m === 'join' && to.via === me))
-      )
-    case 'kick':
-    case 'ban':
-    case 'uninvite':
-      return !!to && to.rem === id
-    case 'unban':
-      return !!to && to.m !== 'ban'
-    case 'timeout': {
-      if (!to) return false
-      const until = to.timeoutUntil
-      return timeoutEnds({ ts, c })
-        ? until === undefined || until <= now
-        : until === timeoutEnd({ ts, c })
-    }
-    case 'admin':
-      return c.on === true
-        ? to?.admin?.bits === c.bits && to?.admin?.adm === (c.adm === true)
-        : !!to && !to.admin
-    case 'assign':
-      return !!to && to.roles.includes(role)
-    case 'revoke':
-      return !!to && !to.roles.includes(role)
-    case 'role_create':
-      return !!s.roles[id]
-    case 'role_del':
-      return !s.roles[role]
-    case 'role_move':
-      return s.roles[role]?.pos === c.pos
-    case 'role_bits': {
-      const bits = role === EVERYONE ? s.everyone : s.roles[role]?.bits
-      return bits !== undefined && typeof c.bit === 'number' && ((bits & c.bit) !== 0) === !!c.on
-    }
-    case 'channel':
-      return typeof c.id === 'string' && same(s.channels[c.id], c)
-    case 'chperm': {
-      if (typeof c.ch !== 'string' || typeof c.subj !== 'string') return false
-      const o = s.overwrites?.[c.ch]?.[c.subj] ?? { allow: 0, deny: 0 }
-      return o.allow === (c.allow ?? 0) && o.deny === (c.deny ?? 0)
-    }
-    case 'role_meta': {
-      const r = s.roles[role]
-      return (
-        !!r &&
-        (c.name === undefined || r.name === c.name) &&
-        (c.color === undefined || r.color === c.color) &&
-        (typeof c.ment !== 'boolean' || (r.ment === true) === c.ment) &&
-        ROLE_LOOKS.every(k => c[k] === undefined || same(r[k], c[k]))
-      )
-    }
-    case 'category': {
-      const k = typeof c.id === 'string' ? s.categories?.[c.id] : undefined
-      return c.gone === true
-        ? !k
-        : !!k && k.name === c.name && k.pos === c.pos && same(k.style ?? k.extra?.style, c.style)
-    }
-    case 'chcat': {
-      const k = typeof c.ch === 'string' ? s.chcats?.[c.ch] : undefined
-      return !!k && k.cat === (c.cat ?? null) && k.sync === c.sync
-    }
-    case 'chsep': {
-      const k = typeof c.id === 'string' ? s.separators?.[c.id] : undefined
-      return c.gone === true
-        ? !k
-        : !!k &&
-            k.label === c.label &&
-            k.pos === c.pos &&
-            k.cat === (c.cat ?? null) &&
-            same(k.style ?? k.extra?.style, c.style)
-    }
-    case 'settings':
-      return same(s.settings, c)
-    case 'profile_mode':
-      return (s.profiles ?? 'all') === c.mode
-    case 'profile_reset':
-      return !!to && to.reset?.last === id
-    case 'about':
-      return same(s.about, c)
-    case 'store':
-      return same(s.store, c)
-    case 'member_list':
-      return same(s.memberList, c)
-    case 'colors':
-      return same(s.colors, c)
-    case 'features':
-      return same(s.features, c)
-    case 'join_mode':
-      return same(s.joinMode, c)
-    case 'joins':
-      return same(s.joins, c)
-    case 'files':
-      return same(s.files, c)
-    case 'auto_state':
-      return same(s.autoState, c)
-    case 'hook':
-      return typeof c.id === 'string' && (c.gone ? !s.hooks[c.id] : same(s.hooks[c.id], c))
-    case 'visitors':
-      return same(s.visitors, c)
-    case 'hook_out':
-      return typeof c.id === 'string' && (c.gone ? !s.hooksOut[c.id] : same(s.hooksOut[c.id], c))
-    case 'frame':
-      return typeof c.id === 'string' && (c.gone ? !s.frames[c.id] : same(s.frames[c.id], c))
-    case 'guest_mod':
-      return typeof c.g === 'string' && same(s.guestMods[c.g], c)
-    case 'profile':
-      return same(s.members[me]?.profile, c)
-    default:
-      return false
+  const view = 'holds' in s ? s : new (core().ServerEffects)(JSON.stringify(s))
+  try {
+    return view.holds(t, JSON.stringify(c), id, me, ts, now)
+  } finally {
+    if (view !== s) view.free()
   }
 }
 
-// An event's content signed again from a new key: the ids it names that were signed
-// again too (its target, reply, thread root, role or code) mapped to their new ones.
+// Only the event references of a change follow the ids made by the new device.
 export const signedAgain = (c: Record<string, unknown>, ids: ReadonlyMap<string, string>) => {
-  const out: Record<string, unknown> = { ...c }
-  for (const k of ['target', 'reply', 'thread', 'role', 'code'])
-    if (typeof out[k] === 'string') out[k] = ids.get(out[k] as string) ?? out[k]
-  return out
+  if (!ids.size) return { ...c }
+  const replay = new (core().ServerReplay)()
+  try {
+    for (const [old, next] of ids) replay.renamed(old, next)
+    return answer<Record<string, unknown>>(replay.rewrite(JSON.stringify(c)))
+  } finally {
+    replay.free()
+  }
 }
 
 // ----- Roles -----
