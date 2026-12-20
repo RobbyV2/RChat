@@ -159,6 +159,10 @@
     "bus": "{\"type\":\"friend_request_removed\",\"username\":\"s\",\"other\":\"s\"}",
     "client": "{\"type\":\"friend_request_removed\",\"username\":\"s\",\"other\":\"s\"}"
   },
+  "grants_changed": {
+    "bus": "{\"type\":\"grants_changed\",\"username\":\"s\"}",
+    "client": "{\"type\":\"grants_changed\",\"username\":\"s\"}"
+  },
   "group_pings_seen": {
     "bus": "{\"type\":\"group_pings_seen\",\"username\":\"s\",\"scope\":\"s\",\"message_ids\":[1]}",
     "client": "{\"type\":\"group_pings_seen\",\"username\":\"s\",\"scope\":\"s\",\"message_ids\":[1]}"

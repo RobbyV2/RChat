@@ -505,7 +505,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 136: application registration, owners, decisions, client secrets and audit.
 /// 137: signed OpenID tokens and versioned pairwise subjects.
 /// 138: provider sessions, code replay tracking and profile update times.
-pub const SCHEMA_VERSION: i64 = 138;
+/// 139: connected application activity and daily read and write counts.
+pub const SCHEMA_VERSION: i64 = 139;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

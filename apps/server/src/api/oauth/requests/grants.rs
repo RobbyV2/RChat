@@ -119,6 +119,7 @@ pub(super) async fn store(
             .execute(&mut *conn)
             .await?;
         }
+        crate::api::grants::narrow_tokens(conn, old.id, &scopes).await?;
         sqlx::query("UPDATE grants SET scopes=$1,servers=$2,joins=$3,hosts=$4,app_rev=$5,updated_at=$6,last_used_at=$6 WHERE id=$7")
             .bind(scopes).bind(servers).bind(joins).bind(serde_json::to_string(&hosts).map_err(ApiError::internal)?)
             .bind(client.identity_rev).bind(now).bind(old.id).execute(conn).await?;

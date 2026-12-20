@@ -2,7 +2,7 @@
 //! this server until the redirect URI has been verified for this client.
 pub(crate) mod params;
 #[cfg(test)]
-pub(super) mod tests;
+pub(in crate::api) mod tests;
 
 use super::client::{self, Client, Fields, Problem, private};
 use crate::{

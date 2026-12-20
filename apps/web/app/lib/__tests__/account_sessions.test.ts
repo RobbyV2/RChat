@@ -11,6 +11,19 @@ const start = useStore.getState()
 beforeAll(registerAppActions)
 afterEach(() => useStore.setState(start, true))
 
+test("only the signed-in account's grant changes refresh connected applications", () => {
+  useStore.setState({ me: me('alice'), guest: false, grantsRevision: 0 })
+  const receive = (username: string) =>
+    useStore.getState().applyWsEvent({ type: 'grants_changed', username })
+  receive('bob')
+  expect(useStore.getState().grantsRevision).toBe(0)
+  receive('alice')
+  expect(useStore.getState().grantsRevision).toBe(1)
+  useStore.setState({ me: null, guest: true })
+  receive('alice')
+  expect(useStore.getState().grantsRevision).toBe(1)
+})
+
 test("only the signed-in account's session changes invalidate its session list", () => {
   useStore.setState({ me: me('alice'), guest: false, sessionsRevision: 0 })
   const receive = (username: string) =>

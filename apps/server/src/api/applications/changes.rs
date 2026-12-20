@@ -309,6 +309,7 @@ async fn narrow_grants(
             if result.rows_affected() != 1 {
                 return Err(conflict("A grant changed. Try again"));
             }
+            crate::api::grants::narrow_tokens(conn, grant, &reduced).await?;
         }
     }
     Ok(())

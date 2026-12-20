@@ -176,6 +176,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::SettingsChanged { .. } => Audience::Routed,
         WsEvent::BrandChanged { .. } => Audience::Routed,
         WsEvent::ApplicationChanged { .. }
+        | WsEvent::GrantsChanged { .. }
         | WsEvent::SessionsChanged { .. }
         | WsEvent::TwoFactorChanged { .. }
         | WsEvent::ProtectionsChanged { .. }

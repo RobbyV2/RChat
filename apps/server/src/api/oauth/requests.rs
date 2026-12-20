@@ -460,6 +460,7 @@ pub(crate) async fn decide_authorization(
     };
     let code = authorize::put(&mut tx, &sealer, Kind::Code, uid, &client.id, &data, now).await?;
     tx.commit().await?;
+    crate::api::grants::changed(&state, &session.user.username);
     Ok(private(AuthorizationResult {
         redirect_to: request.back(Ok(&code)),
     }))
