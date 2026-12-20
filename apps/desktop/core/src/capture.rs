@@ -1,11 +1,13 @@
 //! Streamer mode follows selected executable names on this computer.
 
 use serde::{Deserialize, Deserializer, Serialize, de};
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 use std::collections::BTreeMap;
 use std::fmt;
 
 const MAX_PROGRAMS: usize = 32;
 const MAX_NAME: usize = 96;
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 const MAX_CHOICES: usize = 256;
 
 #[derive(Serialize)]
@@ -154,6 +156,7 @@ pub struct Choices {
     limited: bool,
 }
 
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 fn choices(names: impl IntoIterator<Item = String>) -> Choices {
     let mut listed = BTreeMap::new();
     let mut limited = false;

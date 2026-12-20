@@ -5,7 +5,7 @@ import { useStore } from 'zustand'
 import { openActionMenu } from '../lib/actions/menu'
 import { useAccount } from '../lib/client/react'
 import { unnamed } from '../lib/label'
-import { networkStatus, setPaused } from '../lib/platform/network_status'
+import { dismissNetworkNotice, networkStatus, setPaused } from '../lib/platform/network_status'
 import type { ProxyEvent } from '../lib/platform/network'
 import { Banner, BannerAction } from './banner'
 import { Covered } from './covered'
@@ -23,6 +23,8 @@ function explanation(issue: ProxyEvent) {
   switch (issue.kind) {
     case 'held':
       return held[issue.why]
+    case 'androidShared':
+      return 'Other apps on this phone can reach your proxy through this app while it runs.'
     case 'auth':
       return "The proxy didn't accept the user name or password."
     case 'refused':
@@ -65,14 +67,18 @@ export function NetworkNotice({
     <Banner
       role={paused ? 'status' : 'alert'}
       icon={ShieldAlert}
-      tone={paused || issue.kind === 'previewsOff' ? 'notice' : 'danger'}
+      tone={
+        paused || issue.kind === 'androidShared' || issue.kind === 'previewsOff'
+          ? 'notice'
+          : 'danger'
+      }
       data={{ 'data-network-notice': issue.kind }}
       menu={networkMenu}
       dismiss={
         issue.kind === 'blocked' || issue.kind === 'previewsOff'
           ? {
               label: unnamed('Dismiss network notice'),
-              run: () => networkStatus.setState({ issue: null }),
+              run: dismissNetworkNotice,
             }
           : undefined
       }
@@ -102,13 +108,11 @@ export function NetworkBanner({ recover }: { recover?: () => void }) {
       open={
         recover ??
         (() =>
-          account.store
-            .getState()
-            .openDialog({
-              kind: 'settings',
-              section: 'network',
-              focus: issue.kind === 'blocked' ? 'proxy_exception' : undefined,
-            }))
+          account.store.getState().openDialog({
+            kind: 'settings',
+            section: 'network',
+            focus: issue.kind === 'blocked' ? 'proxy_exception' : undefined,
+          }))
       }
       resume={() =>
         void setPaused(false).catch(() =>

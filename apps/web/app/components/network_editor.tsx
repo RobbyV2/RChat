@@ -122,7 +122,25 @@ export function NetworkEditor({ state, initial }: { state: NetworkState; initial
               {saved.paused ? 'Resume' : 'Hold all traffic now'}
             </Button>
           </Row>
-          {state.systemOnly && <p className="text-sm text-on-surface-variant">{unavailable()}</p>}
+          {state.systemOnly && (
+            <p className="text-sm text-on-surface-variant">
+              {unavailable()}{' '}
+              {shellInfo()?.os === 'macos'
+                ? 'Not available on this version of macOS'
+                : shellInfo()?.os === 'ios'
+                  ? 'Not available on this version of iOS'
+                  : 'Not available with this Android System WebView'}
+            </p>
+          )}
+          {shellInfo()?.os === 'android' &&
+            !state.systemOnly &&
+            (state.androidShared ||
+              draft.mode !== 'direct' ||
+              draft.rules.some(rule => rule.use !== 'direct')) && (
+              <p className="text-sm text-on-surface-variant">
+                Other apps on this phone can reach your proxy through this app while it runs.
+              </p>
+            )}
           {windows && (
             <p className="text-sm text-on-surface-variant">
               Saving restarts the app to apply this proxy.
@@ -133,7 +151,11 @@ export function NetworkEditor({ state, initial }: { state: NetworkState; initial
             value={draft.mode}
             onChange={e => {
               const mode = e.target.value as ProxySettings['mode']
-              change({ mode, pac: mode === 'pac' ? draft.pac : null })
+              change({
+                mode,
+                pac: mode === 'pac' ? draft.pac : null,
+                ...(state.systemOnly ? { rules: [], paused: false } : {}),
+              })
             }}
           >
             <option value="direct">No proxy</option>

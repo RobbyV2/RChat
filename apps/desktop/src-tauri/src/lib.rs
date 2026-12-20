@@ -268,7 +268,9 @@ fn present(w: &WebviewWindow) {
 
 fn show_main(app: &AppHandle) {
     if let Some(window) = main_window(app) {
-        return present(&window);
+        present(&window);
+        #[cfg(desktop)]
+        return;
     }
     // Server-only login starts without loading accounts. A second launch, a tray action or
     // a link can all ask for the first window. Build once, outside the window event callback.
@@ -854,17 +856,28 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             "img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'none'"
         );
         let routes = app.state::<rchat_forwarder::Forwarder>().inner().clone();
-        if routes.policy().platform == rchat_forwarder::route::Platform::SystemOnly {
-            builder.on_web_resource_request(move |_, response| {
-                if routes.policy().held().is_some() {
+        builder.on_web_resource_request(move |_, response| {
+            use tauri::http::header::CONTENT_TYPE;
+            if response
+                .headers()
+                .get(CONTENT_TYPE)
+                .is_some_and(|v| v.as_bytes().starts_with(b"text/html"))
+            {
+                let policy = routes.policy();
+                if policy.proxy_set() {
+                    response
+                        .headers_mut()
+                        .insert("x-dns-prefetch-control", HeaderValue::from_static("off"));
+                }
+                if policy.platform == rchat_forwarder::route::Platform::SystemOnly
+                    && policy.held().is_some()
+                {
                     response
                         .headers_mut()
                         .append(CONTENT_SECURITY_POLICY, HeaderValue::from_static(RECOVERY));
                 }
-            })
-        } else {
-            builder
-        }
+            }
+        })
     };
     #[cfg(windows)]
     let builder = {
