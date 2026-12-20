@@ -3,12 +3,14 @@
 #![forbid(unsafe_code)]
 
 mod auto;
+mod client;
 mod connection;
 mod dial;
 mod keychain;
 mod listener;
 pub use keychain::{Keychain, KeychainError};
 
+pub use client::RoutedClient;
 pub use connection::Connection;
 pub use listener::{Endpoint, Principal};
 pub use rchat_route as route;

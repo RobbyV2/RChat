@@ -400,14 +400,25 @@ async fn instance_id(client: &reqwest::Client, origin: &str) -> Result<Option<St
 }
 
 // Whether the instance at `theirs` is the one at `own`.
-async fn same_instance(own: &str, theirs: &str) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .timeout(PROBE)
-        .build()
-        .map_err(|e| format!("Can't test the address: {e}"))?;
+async fn same_instance(
+    own: &str,
+    theirs: &str,
+    builder: reqwest::ClientBuilder,
+) -> Result<String, String> {
+    let probe = |builder: reqwest::ClientBuilder| {
+        builder
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(PROBE)
+            .build()
+            .map_err(|e| format!("Can't test the address: {e}"))
+    };
+    // The first URL is made from the bound local listener. Only the second
+    // belongs to the user and follows the shell's route, including DNS.
+    let local = probe(reqwest::Client::builder().no_proxy())?;
+    let client = probe(builder)?;
     let host = theirs.split_once("://").map_or(theirs, |(_, host)| host);
     let unreachable = || format!("Can't reach {host}");
-    let ours = instance_id(&client, own)
+    let ours = instance_id(&local, own)
         .await
         .ok()
         .flatten()
@@ -618,14 +629,18 @@ impl Supervisor {
     }
 
     // Whether an HTTPS address leads to this server.
-    pub fn test_address(&self, address: &str) -> Result<String, String> {
+    pub fn test_address(
+        &self,
+        address: &str,
+        client: reqwest::ClientBuilder,
+    ) -> Result<String, String> {
         let own = lock(&self.inner.live)
             .server
             .as_ref()
             .map(|s| env::own_origin(s.addr))
             .ok_or(NOT_RUNNING)?;
         let theirs = env::https_origin(address)?;
-        wait(same_instance(&own, &theirs))
+        wait(same_instance(&own, &theirs, client))
     }
 }
 
@@ -1216,9 +1231,10 @@ mod tests {
         assert_eq!(health, UP);
         let closed = free_port();
         assert_eq!(
-            bench
-                .supervisor
-                .test_address(&format!("https://127.0.0.1:{closed}")),
+            bench.supervisor.test_address(
+                &format!("https://127.0.0.1:{closed}"),
+                reqwest::Client::builder().no_proxy()
+            ),
             Err(format!("Can't reach 127.0.0.1:{closed}"))
         );
     }
@@ -1340,15 +1356,27 @@ mod tests {
     fn an_address_is_tested_against_this_server() {
         let bench = Bench::new("supervisor address");
         assert_eq!(
-            bench.supervisor.test_address("https://chat.example.com"),
+            bench.supervisor.test_address(
+                "https://chat.example.com",
+                reqwest::Client::builder().no_proxy()
+            ),
             Err("Start the server first.".to_string())
         );
         bench.start();
         assert_eq!(
-            bench.supervisor.test_address("http://chat.example.com"),
+            bench.supervisor.test_address(
+                "http://chat.example.com",
+                reqwest::Client::builder().no_proxy()
+            ),
             Err("Enter an address like https://chat.example.com".to_string())
         );
-        let probe = |theirs: &str| wait(same_instance(&bench.origin(), theirs));
+        let probe = |theirs: &str| {
+            wait(same_instance(
+                &bench.origin(),
+                theirs,
+                reqwest::Client::builder().no_proxy(),
+            ))
+        };
         assert_eq!(
             probe(&bench.origin()),
             Ok("This address leads to your server.".to_string())

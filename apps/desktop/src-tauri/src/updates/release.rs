@@ -3,11 +3,12 @@
 use crate::integration::installation::{Installation, installation};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rchat_desktop_core::settings::Channel;
+use rchat_forwarder::{Forwarder, RoutedClient};
 use semver::Version;
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
@@ -118,12 +119,14 @@ fn allowed_redirect(url: &Url) -> bool {
 }
 
 async fn fetch(
+    routed: &RoutedClient,
     url: &str,
     limit: usize,
     timeout: Duration,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> Result<Vec<u8>, &'static str> {
-    let client = reqwest::Client::builder()
+    let client = routed
+        .apply(reqwest::Client::builder())
         .https_only(true)
         .referer(false)
         .redirect(reqwest::redirect::Policy::custom(|next| {
@@ -174,6 +177,8 @@ pub(super) struct Offer {
     tag: String,
     #[serde(skip)]
     package: Arc<Update>,
+    #[serde(skip)]
+    routed: RoutedClient,
 }
 
 pub(super) async fn check(
@@ -181,7 +186,13 @@ pub(super) async fn check(
     installer: Installer,
     channel: Channel,
 ) -> Result<Option<Offer>, &'static str> {
+    let routed = app
+        .state::<Forwarder>()
+        .client(None, vec![])
+        .await
+        .map_err(|_| NETWORK)?;
     let bytes = fetch(
+        &routed,
         channel.endpoint(),
         MANIFEST_LIMIT,
         Duration::from_secs(30),
@@ -217,8 +228,10 @@ pub(super) async fn check(
         "version": version,
         "platforms": { (target.clone()): { "url": asset, "signature": signature } },
     });
+    let client = routed.clone();
     let updater = app
         .updater_builder()
+        .configure_client(move |builder| client.apply(builder))
         .target(target)
         .build()
         .map_err(|_| INVALID)?;
@@ -230,6 +243,7 @@ pub(super) async fn check(
         version: version.into(),
         tag,
         package: Arc::new(package),
+        routed,
     }))
 }
 
@@ -277,6 +291,7 @@ impl Offer {
         progress: impl FnMut(u64, Option<u64>),
     ) -> Result<Vec<u8>, &'static str> {
         fetch(
+            &self.routed,
             self.package.download_url.as_str(),
             PACKAGE_LIMIT,
             Duration::from_secs(1200),
