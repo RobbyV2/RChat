@@ -4,7 +4,7 @@ import { ManualTime } from '../clock'
 import { deadlineList } from '../deadline_list'
 import { postTimer, validTimerSetting } from '../message_timer'
 import { b64u, randomBytes } from '../p2p/canonical'
-import { expiresMs } from '../p2p/disappear'
+import { expiresMs, mayKeepCopy } from '../p2p/disappear'
 import { readPings } from '../p2p/ping_log'
 import { blockCount, hashBytes } from '../p2p/hashing'
 import { dumpBytes, filesSize, parseDump } from '../p2p/transfer'
@@ -205,6 +205,23 @@ describe('message timers', () => {
       expect(await deliver(a, room, entry.wire, clock.now())).toBe('new')
     for (const entry of [root, reply, edit])
       expect((await a.store.event(entry.id))?.disappearAt).toBe(clock.now() + 280_000)
+  }, 60_000)
+
+  test('a durable copy waits for the post and its thread root, even before a timer propagates', async () => {
+    const { a, room, ch } = await solo()
+    const rootId = await a.servers.messages.send(room, { ch, body: 'root' })
+    const root = (await a.store.event(rootId))!
+    const reply = { ...root, id: 'reply', thread: root.id }
+    const edit = { ...root, id: 'edit', target: reply.id }
+    const rows = new Map<string, EventRecord>([[reply.id, reply]])
+    const get = async (id: string) => rows.get(id)
+    expect(await mayKeepCopy(edit, get)).toBe(false)
+    rows.set(root.id, { ...root, disappearAt: Number.MAX_SAFE_INTEGER })
+    expect(await mayKeepCopy(edit, get)).toBe(false)
+    rows.set(root.id, { ...root, room: 'another' })
+    expect(await mayKeepCopy(edit, get)).toBe(false)
+    rows.set(root.id, root)
+    expect(await mayKeepCopy(edit, get)).toBe(true)
   }, 60_000)
 
   test('a transfer omits timed bodies and files but keeps an independent use of the same file', async () => {

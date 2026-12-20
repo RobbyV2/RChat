@@ -28,5 +28,29 @@ pub fn shorten(deadline: Option<f64>, until: Option<f64>) -> Option<f64> {
     until.filter(|time| deadline.is_none_or(|old| old > *time))
 }
 
+/// A durable copy must follow an edit to its post and a reply to its
+/// thread root. Never walk more than those two edges, even on a cycle.
+/// The host reads just the requested dependency, or withholds on a miss.
+pub fn copy_step(
+    relation: &str,
+    same_room: bool,
+    timed: bool,
+    expired: bool,
+    follow_edit: bool,
+    target: bool,
+    thread: bool,
+) -> &'static str {
+    if !same_room || timed || expired {
+        return "omit";
+    }
+    match relation {
+        "event" if target => "target",
+        "event" if follow_edit => "omit",
+        "event" | "target" if thread => "thread",
+        "event" | "target" | "thread" => "keep",
+        _ => "omit",
+    }
+}
+
 #[cfg(test)]
 mod tests;

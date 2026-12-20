@@ -655,10 +655,14 @@ export const dumpBytes = async (
     omitted.add(e.id)
     row.value = { ...stripped(e), purged: true, expired: true }
   }
-  if (omitted.size)
+  // A sealed event this browser could not read also leaves no pending send.
+  if (stores.has('outbox'))
     stores.set(
       'outbox',
-      (stores.get('outbox') ?? []).filter(r => !omitted.has((r.value as OutboxRecord).id))
+      (stores.get('outbox') ?? []).filter(r => {
+        const { id } = r.value as OutboxRecord
+        return byId.has(id) && !omitted.has(id)
+      })
     )
   const self = stores.get('self')?.[0]?.value as SelfRecord | undefined
   if (!self) throw new TransferError('No P2P identity here')

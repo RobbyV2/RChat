@@ -108,6 +108,28 @@ pub fn shorten(deadline: Option<f64>, until: Option<f64>) -> Option<f64> {
     history::shorten(deadline, until)
 }
 
+#[wasm_bindgen(js_name = historyCopyStep)]
+pub fn copy_step(
+    relation: &str,
+    same_room: bool,
+    timed: bool,
+    expired: bool,
+    follow_edit: bool,
+    target: bool,
+    thread: bool,
+) -> String {
+    history::copy_step(
+        relation,
+        same_room,
+        timed,
+        expired,
+        follow_edit,
+        target,
+        thread,
+    )
+    .into()
+}
+
 #[wasm_bindgen(js_name = shareLive)]
 pub fn live(rows: &str, now: f64, hour_ms: f64, hours: f64) -> Result<String, JsError> {
     Ok(to_string(&shares::live(
