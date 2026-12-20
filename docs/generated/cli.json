@@ -40,6 +40,13 @@
   ],
   "commands": [
     {
+      "about": "Run the widget bridge as a P2P member of published servers",
+      "args": [],
+      "commands": [],
+      "name": "bridge",
+      "usage": "server bridge"
+    },
+    {
       "about": "Check whether the local server is responding",
       "args": [
         {

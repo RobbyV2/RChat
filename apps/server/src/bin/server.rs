@@ -22,6 +22,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Run the widget bridge as a P2P member of published servers.
+    Bridge,
     /// Check whether the local server is responding.
     Health {
         /// Also check the database, realtime connections and shutdown state.
@@ -134,6 +136,10 @@ async fn command_line() -> anyhow::Result<std::process::ExitCode> {
     let Cli { overrides, command } = Cli::parse();
     let config = || load_config(&overrides);
     match command {
+        Some(Command::Bridge) => {
+            use rchat_p2p_native::bridge;
+            bridge::run(bridge::Config::read(process_env)?, shutdown_signal()).await?;
+        }
         Some(Command::Health { ready }) => {
             rchat_server::server::probe::health(&config()?, ready).await?;
             println!("{}", if ready { "Ready" } else { "Healthy" });
@@ -332,6 +338,15 @@ mod tests {
             writeln!(manual, ".fi").unwrap();
             command_help(cmd, manual);
         }
+    }
+
+    #[test]
+    fn bridge_is_a_separate_process_command() {
+        assert!(matches!(
+            parsed(&["bridge"]).unwrap().command,
+            Some(Command::Bridge)
+        ));
+        assert!(parsed(&["bridge", "--secret", "value"]).is_err());
     }
 
     #[test]
@@ -535,7 +550,8 @@ mod tests {
         let action = |args: &[&str]| match parsed(args).map(|cli| cli.command) {
             Ok(Some(Command::Keys { action })) => Some(action),
             Ok(Some(
-                Command::Health { .. }
+                Command::Bridge
+                | Command::Health { .. }
                 | Command::Version { .. }
                 | Command::Completions { .. }
                 | Command::Signup { .. }
@@ -662,7 +678,8 @@ mod tests {
         let action = |args: &[&str]| match parsed(args).map(|cli| cli.command) {
             Ok(Some(Command::Db { action })) => Some(action),
             Ok(Some(
-                Command::Health { .. }
+                Command::Bridge
+                | Command::Health { .. }
                 | Command::Version { .. }
                 | Command::Completions { .. }
                 | Command::Signup { .. }

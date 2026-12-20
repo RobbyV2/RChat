@@ -125,7 +125,7 @@ pub(super) async fn import(target: &IdentityStorage, source: &Path) -> Result<()
         (Table::Codes, "SELECT key,value FROM S_codes"),
         (
             Table::Meta,
-            "SELECT key,value FROM S_meta WHERE key='Ɛ-bridge_rooms' OR key LIKE 'Ɛ-chain2%'",
+            "SELECT key,value FROM S_meta WHERE key='Ɛ-bridge_rooms' OR key LIKE 'Ɛ-chain2%' OR key LIKE 'Ɛ-summ%'",
         ),
     ] {
         let mut rows = sqlx::query(sql).fetch(&mut db);
@@ -136,6 +136,16 @@ pub(super) async fn import(target: &IdentityStorage, source: &Path) -> Result<()
                 .ok_or_else(invalid)?
                 .replace("^^", "^");
             let value = revive(record.try_get::<&str, _>(1).map_err(local)?).ok_or_else(invalid)?;
+            // Only reconnect hints are needed from split legacy summaries.
+            // Permissions and membership are reconstructed from verified events.
+            let value = if table == Table::Meta && key.starts_with("summ\n") {
+                if value["m"] != "join" {
+                    continue;
+                }
+                json!({"devs":value["devs"]})
+            } else {
+                value
+            };
             batch.push(write(target, table, &key, &value).await?);
             if batch.len() >= 32 {
                 target.store.write(std::mem::take(&mut batch)).await?;

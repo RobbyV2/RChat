@@ -7204,6 +7204,7 @@ dependencies = [
  "rchat-media-strip",
  "rchat-netguard",
  "rchat-notify",
+ "rchat-p2p-native",
  "rchat-p2p-proto",
  "rchat-perms",
  "rchat-place",

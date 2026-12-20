@@ -186,6 +186,7 @@ impl Member {
         read(&self.storage, &row).await.map(Some)
     }
 
+    #[cfg(test)]
     pub async fn all(&self, table: Table) -> Result<Vec<Value>, Local> {
         let mut values = vec![];
         for row in self.storage.store.scan(Scan::all(table)).await? {
@@ -203,5 +204,54 @@ impl Member {
             changes.push(write(&self.storage, table, key, value).await?);
         }
         self.storage.store.write(changes).await
+    }
+}
+
+// Numbered rows make replay independent of event timestamps and peer clocks.
+// Keep the signing watermark across an explicit leave to prevent signing twice
+// at the same sequence if the room is published again later.
+pub(super) fn event_key(room: &str, seq: usize) -> String {
+    format!("bridge_event\n{room}\n{seq:016x}")
+}
+
+impl Member {
+    pub(super) async fn hints(&self, room: &str) -> Result<Vec<Value>, Local> {
+        use std::ops::Bound::Included;
+        let mut scan = Scan::all(Table::Meta);
+        scan.range = (
+            Included(Key::text(&format!("summ\n{room}\n"))),
+            Included(Key::text(&format!("summ\n{room}\n\u{ffff}"))),
+        );
+        let mut hints = vec![];
+        for row in self.storage.store.scan(scan).await? {
+            hints.push(read(&self.storage, &row).await?);
+        }
+        Ok(hints)
+    }
+
+    pub(super) async fn events(&self, room: &str) -> Result<Vec<Value>, Local> {
+        use std::ops::Bound::Included;
+        let mut scan = Scan::all(Table::Meta);
+        scan.range = (
+            Included(Key::text(&event_key(room, 0))),
+            Included(Key::text(&event_key(room, usize::MAX))),
+        );
+        let mut events = vec![];
+        for row in self.storage.store.scan(scan).await? {
+            if row.key() != &Key::text(&event_key(room, events.len())) {
+                return Err(invalid());
+            }
+            events.push(read(&self.storage, &row).await?);
+        }
+        Ok(events)
+    }
+
+    pub async fn forget(&self, room: &str, count: usize, kept: &Value) -> Result<(), Local> {
+        let mut writes: Vec<_> = (0..count)
+            .map(|seq| Write::Delete((Table::Meta, Key::text(&event_key(room, seq)))))
+            .collect();
+        writes.push(Write::Delete((Table::Rooms, Key::text(room))));
+        writes.push(write(&self.storage, Table::Meta, "bridge_rooms", kept).await?);
+        self.storage.store.write(writes).await
     }
 }
