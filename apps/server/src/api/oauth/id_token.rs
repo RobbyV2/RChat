@@ -53,17 +53,28 @@ async fn memberships(
     Ok(result)
 }
 
-pub(super) async fn claims(
+pub(super) struct Identity {
+    pub sub: String,
+    pub avatar: String,
+    pub profile: Option<Profile>,
+    pub groups: Option<Vec<String>>,
+    pub rchat_servers: Option<Vec<ServerClaim>>,
+}
+
+pub(super) async fn identity(
     conn: &mut AnyConnection,
     keys: &Snapshot,
-    proof: &Proof<'_>,
+    issuer: &str,
+    client_id: &str,
+    grant_id: i64,
+    scopes: &[String],
     now: i64,
-) -> Result<(IdToken, String), Problem> {
+) -> Result<Identity, Problem> {
     let row=sqlx::query("SELECT u.uid,u.username,u.display_name,COALESCE(u.profile_updated_at,u.created_at) AS updated_at,
         a.subject_group,a.subject_key_v,g.servers FROM users u JOIN grants g ON g.uid=u.uid JOIN applications a ON a.id=g.app_id
         WHERE g.id=$1 AND g.app_id=$2 AND g.kind='application' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>$3)
         AND u.suspended_at IS NULL AND u.password_hash<>'!purging' AND a.paused_at IS NULL AND a.deleted_at IS NULL")
-        .bind(proof.grant_id).bind(proof.client_id).bind(now).fetch_optional(&mut *conn).await?
+        .bind(grant_id).bind(client_id).bind(now).fetch_optional(&mut *conn).await?
         .ok_or_else(super::token::invalid_grant)?;
     let uid = row.try_get("uid")?;
     let username: String = row.try_get("username")?;
@@ -74,20 +85,17 @@ pub(super) async fn claims(
         subject::subject_of(&keys.pairwise, version, &group, uid).ok_or_else(Problem::server)?;
     let avatar =
         subject::avatar_key(&keys.pairwise, version, &group, uid).ok_or_else(Problem::server)?;
-    let has = |name: &str| proof.scopes.iter().any(|s| s == name);
+    let has = |name: &str| scopes.iter().any(|s| s == name);
     let profile = if has("profile") {
         let updated_at: i64 = row.try_get("updated_at")?;
-        let host = url::Url::parse(proof.issuer)
+        let host = url::Url::parse(issuer)
             .ok()
             .and_then(|u| u.host_str().map(str::to_owned))
             .ok_or_else(Problem::server)?;
         Some(Profile {
             preferred_username: username.clone(),
             name: row.try_get("display_name")?,
-            picture: format!(
-                "{}/api/v1/avatars/{avatar}.png?v={updated_at}",
-                proof.issuer
-            ),
+            picture: format!("{}/api/v1/avatars/{avatar}.png?v={updated_at}", issuer),
             updated_at,
             rchat_instance: host,
         })
@@ -115,6 +123,37 @@ pub(super) async fn claims(
             .collect::<Vec<_>>();
         scopes::group_values(&picked)
     });
+    Ok(Identity {
+        sub,
+        avatar,
+        profile,
+        groups,
+        rchat_servers,
+    })
+}
+
+pub(super) async fn claims(
+    conn: &mut AnyConnection,
+    keys: &Snapshot,
+    proof: &Proof<'_>,
+    now: i64,
+) -> Result<(IdToken, String), Problem> {
+    let Identity {
+        sub,
+        avatar,
+        profile,
+        groups,
+        rchat_servers,
+    } = identity(
+        conn,
+        keys,
+        proof.issuer,
+        proof.client_id,
+        proof.grant_id,
+        proof.scopes,
+        now,
+    )
+    .await?;
     let acr = match signin::acr_of(proof.amr) {
         signin::ACR_2 if proof.provider_mfa => signin::ACR_2_PROVIDER,
         value => value,

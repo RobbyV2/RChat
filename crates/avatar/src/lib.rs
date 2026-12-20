@@ -257,6 +257,68 @@ pub fn encode(bytes: &[u8], crop: Option<Crop>) -> Result<Encoded, Refused> {
     }
 }
 
+/// Render the static profile image advertised to an OpenID client. An upload
+/// supplies the existing 128px still, including for animated pictures. With no
+/// upload, use the same mirrored 5 by 5 identicon and hue as the web client.
+pub fn profile_png(
+    still: Option<&[u8]>,
+    username: &str,
+    solid: bool,
+    color: Option<&str>,
+) -> Result<Vec<u8>, Refused> {
+    let side = SIZES[1];
+    if let Some(bytes) = still {
+        let picture = decoded(bytes)?;
+        if picture.dimensions() != (side, side) {
+            return Err(Refused::NotImage);
+        }
+        return file(&picture, Mime::Png).ok_or(Refused::NotImage);
+    }
+    let bg = color
+        .and_then(|c| c.strip_prefix('#'))
+        .filter(|s| s.len() == 6)
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .map(|n| {
+            let [_, r, g, b] = n.to_be_bytes();
+            [r, g, b, 255]
+        })
+        .unwrap_or(if solid {
+            [103, 80, 164, 255]
+        } else {
+            [0, 0, 0, 0]
+        });
+    let hash = username.encode_utf16().fold(5u32, |acc, unit| {
+        (acc ^ u32::from(unit)).wrapping_mul((-5i32) as u32)
+    }) >> 2;
+    let hue = f64::from((hash % 9) * 40);
+    let channel = |n: f64| {
+        let k = (n + hue / 30.) % 12.;
+        ((0.45 - 0.95 * 0.45 * (k - 3.).min(9. - k).clamp(-1., 1.)) * 255.).round() as u8
+    };
+    let mut ink = [channel(0.), channel(8.), channel(4.), 255];
+    if bg[3] > 0 {
+        let luma = |[r, g, b, _]: [u8; 4]| {
+            0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b)
+        };
+        if (luma(bg) - luma(ink)).abs() < 80. {
+            ink = if luma(bg) < 128. {
+                [255; 4]
+            } else {
+                [0, 0, 0, 255]
+            };
+        }
+    }
+    let picture = RgbaImage::from_fn(side, side, |x, y| {
+        let cell = |px: u32| px.checked_sub(24).map(|off| off / 16).filter(|n| *n < 5);
+        let on = match (cell(x), cell(y)) {
+            (Some(x), Some(y)) if !solid => hash & (1 << (x.min(4 - x) * 5 + y)) != 0,
+            _ => false,
+        };
+        image::Rgba(if on { ink } else { bg })
+    });
+    file(&picture, Mime::Png).ok_or(Refused::NotImage)
+}
+
 /// Images for tests of the code that takes pictures.
 pub mod samples {
     use image::{Rgba, RgbaImage};
@@ -317,6 +379,23 @@ mod tests {
         image::load_from_memory(bytes)
             .expect("decodes")
             .into_rgba8()
+    }
+
+    #[test]
+    fn openid_picture_is_always_a_static_png() {
+        let encoded = encode(&png(&halves(120, 80)), None).unwrap();
+        let still = &encoded.files()[1];
+        let photo = profile_png(Some(still), "alice", false, None).unwrap();
+        assert_eq!(image::guess_format(&photo).unwrap(), ImageFormat::Png);
+        assert_eq!(opened(&photo), opened(still));
+        assert!(profile_png(Some(&encoded.files()[0]), "alice", false, None).is_err());
+        let solid = opened(&profile_png(None, "alice", true, Some("#102030")).unwrap());
+        assert!(solid.pixels().all(|pixel| pixel.0 == [16, 32, 48, 255]));
+        let avatar = opened(&profile_png(None, "alice", false, None).unwrap());
+        assert_eq!(avatar.dimensions(), (128, 128));
+        assert_eq!(imageops::flip_horizontal(&avatar), avatar);
+        assert!(avatar.pixels().any(|p| p.0[3] == 255));
+        assert!(avatar.pixels().any(|p| p.0[3] == 0));
     }
 
     #[test]

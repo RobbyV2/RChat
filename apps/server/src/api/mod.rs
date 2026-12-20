@@ -3460,6 +3460,7 @@ fn api_routes(
 ) -> Router<AppState> {
     Router::new()
         .route("/me", get(auth::me).patch(auth::patch_me))
+        .route("/avatars/{file}", get(oauth::userinfo::provider_avatar))
         .route("/avatars/{id}/{size}", get(avatars::get_avatar))
         .route("/avatars/{id}/{size}/animated", get(avatars::get_animated))
         .route("/push/config", get(push::config))

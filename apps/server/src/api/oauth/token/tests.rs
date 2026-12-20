@@ -239,3 +239,14 @@ async fn only_offline_access_survives_sign_out() {
         temp.done(state).await;
     }
 }
+
+pub(in crate::api::oauth) async fn signed_in(
+    state: &AppState,
+) -> (Router, String, String, String, Value) {
+    keys::initialize(state, None, None).await.unwrap();
+    let (http, session, id, secret) = setup(state, false).await;
+    let code = request(&http, &id, &session, false).await;
+    let tokens = post(&http, &id, &secret, &exchange(&code)).await;
+    assert_eq!(tokens["token_type"], "Bearer");
+    (http, session, id, secret, tokens)
+}

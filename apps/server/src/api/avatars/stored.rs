@@ -68,7 +68,7 @@ pub(super) async fn insert(
 
 /// The file `at` (an index of `PICTURES`) of the picture `id` and the picture's content type.
 /// `None` when there is no such picture or file, or its record does not open.
-pub(super) async fn file(
+pub(crate) async fn file(
     db: &Db,
     id: &str,
     at: usize,

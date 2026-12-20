@@ -77,7 +77,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         e2ee_compliance: _,
         backup_phrase: _,
         two_factor: _,
-        oauth_provider: _,
+        oauth_provider,
         application_registration: _,
         personal_tokens: _,
         personal_tokens_never_expire: _,
@@ -172,6 +172,13 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         state.sso.auth_info(password_login, registration),
         &state.limits,
     );
+    if oauth_provider && let Some(url) = &state.instance.public_url {
+        let issuer = url.origin().ascii_serialization();
+        info.oauth = Some(crate::instance::OAuthInfo {
+            metadata_url: format!("{issuer}/.well-known/openid-configuration"),
+            issuer,
+        });
+    }
     if let Some(proxy) = &state.sso.config.forward {
         info.trust.forward_auth = true;
         info.trust.forward_name = Some(proxy.name.clone());
@@ -571,12 +578,25 @@ pub(crate) fn oauth_routes(
         .route_layer(strict)
         .route("/oauth/par", post(push_authorization))
         .route("/oauth/token", post(super::oauth::token::oauth_token))
+        .route(
+            "/oauth/userinfo",
+            get(super::oauth::userinfo::user_info).post(super::oauth::userinfo::user_info_form),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024))
 }
 
 pub fn well_known_routes() -> Router<AppState> {
+    use super::oauth::discovery::{authorization_server, openid_configuration};
     Router::new()
         .route("/.well-known/rchat", get(well_known))
+        .route(
+            "/.well-known/openid-configuration",
+            get(openid_configuration),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(authorization_server),
+        )
         .route("/.well-known/jwks.json", get(jwks))
         .route("/oauth/jwks", get(super::oauth::keys::oauth_jwks))
 }

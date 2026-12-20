@@ -39,6 +39,7 @@ const EXEMPT: readonly (readonly [string, RegExp])[] = [
   ['GET', /^\/settings$/],
   ['GET', /^\/openapi\.json$/],
   ['GET', /^\/applications\/[^/]+\/icon$/],
+  ['GET', /^\/avatars\/[^/]+$/],
   ['GET', /^\/avatars\/[^/]+\/[^/]+$/],
   ['GET', /^\/avatars\/[^/]+\/[^/]+\/animated$/],
   ['GET', /^\/auth\/oidc\/[^/]+\/callback$/],

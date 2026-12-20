@@ -1925,6 +1925,7 @@ export interface InstanceInfo {
   limits: Limits
   mark_url: string | null
   name: string
+  oauth: OAuthInfo | null
   peerjs_url?: string
   public_url: string
   sfu: boolean
@@ -2616,6 +2617,11 @@ export interface NotifyRule {
   muteUntil?: NotifyMuteUntil | null
   suppressEveryone?: boolean
   suppressRoles?: boolean
+}
+
+export interface OAuthInfo {
+  issuer: string
+  metadata_url: string
 }
 
 export interface OAuthProblem {
@@ -6114,6 +6120,7 @@ export interface Decoded {
   NotifyLevel: NotifyLevel
   NotifyMuteUntil: NotifyMuteUntil
   NotifyRule: NotifyRule
+  OAuthInfo: OAuthInfo
   OAuthProblem: OAuthProblem
   OkResp: OkResp
   OnboardingChoice: OnboardingChoice
@@ -6751,7 +6758,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   IndexStatus: ref((): Schema<IndexStatus> => obj({ name: str(), percent: orNull(int()), size_mib: int(), state: str() }) as Schema<IndexStatus>),
   InstanceAuditEntry: ref((): Schema<InstanceAuditEntry> => obj({ action: str(), actor: orNull(str()), at: int(), detail: anything, id: int(), target: orNull(str()) }) as Schema<InstanceAuditEntry>),
   InstanceFx: ref((): Schema<InstanceFx> => obj({ seasons: ref(() => decode.AllowedSeasons) }) as Schema<InstanceFx>),
-  InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: ref(() => decode.AuthInfo), e2ee: bool, e2ee_ds_key: orNull(str()), features: ref(() => decode.Features), fx: opt(ref(() => decode.InstanceFx)), host: str(), ice: ref(() => decode.Ice), id: str(), instance_url: str(), jwks_uri: str(), limits: ref(() => decode.Limits), mark_url: orNull(str()), name: str(), peerjs_url: opt(str()), public_url: str(), sfu: bool, software: str(), trust: opt(ref(() => decode.TrustInfo)), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
+  InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: ref(() => decode.AuthInfo), e2ee: bool, e2ee_ds_key: orNull(str()), features: ref(() => decode.Features), fx: opt(ref(() => decode.InstanceFx)), host: str(), ice: ref(() => decode.Ice), id: str(), instance_url: str(), jwks_uri: str(), limits: ref(() => decode.Limits), mark_url: orNull(str()), name: str(), oauth: orNull(ref(() => decode.OAuthInfo)), peerjs_url: opt(str()), public_url: str(), sfu: bool, software: str(), trust: opt(ref(() => decode.TrustInfo)), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
   Invite: ref((): Schema<Invite> => obj({ card: opt(ref(() => decode.InviteCard)), channel: orNull(ref(() => decode.Landing)), guests_only: opt(bool), inviter: orNull(ref(() => decode.UserRef)), member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(ref(() => decode.Message)), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: ref(() => decode.ServerSummaryLite), status: ref(() => decode.InviteStatus) }) as Schema<Invite>),
   InviteApplicationMember: ref((): Schema<InviteApplicationMember> => obj({ role: ref(() => decode.ApplicationRole), username: str() }) as Schema<InviteApplicationMember>),
   InviteCard: ref((): Schema<InviteCard> => ref(() => decode.PreviewLayout) as Schema<InviteCard>),
@@ -6852,6 +6859,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NotifyLevel: ref((): Schema<NotifyLevel> => choice('all', 'mentions', 'nothing') as Schema<NotifyLevel>),
   NotifyMuteUntil: ref((): Schema<NotifyMuteUntil> => union(choice('forever'), num()) as Schema<NotifyMuteUntil>),
   NotifyRule: ref((): Schema<NotifyRule> => obj({ level: opt(nullable(ref(() => decode.NotifyLevel))), muteUntil: opt(nullable(ref(() => decode.NotifyMuteUntil))), suppressEveryone: opt(bool), suppressRoles: opt(bool) }) as Schema<NotifyRule>),
+  OAuthInfo: ref((): Schema<OAuthInfo> => obj({ issuer: str(), metadata_url: str() }) as Schema<OAuthInfo>),
   OAuthProblem: ref((): Schema<OAuthProblem> => obj({ error: str(), error_description: str() }) as Schema<OAuthProblem>),
   OkResp: ref((): Schema<OkResp> => obj({ ok: bool }) as Schema<OkResp>),
   OnboardingChoice: ref((): Schema<OnboardingChoice> => obj({ channels: opt(arr(ref(() => decode.PlaceId))), description: opt(str()), emoji: opt(nullable(str())), id: opt(str()), label: opt(str()), roles: opt(arr(ref(() => decode.PlaceId))) }) as Schema<OnboardingChoice>),
@@ -7675,6 +7683,7 @@ export const ops = {
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),
   prove_device: op<{ name: string }, never, DeviceProof, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/pow', ok: ref(() => decode.MyOnboarding), paged: false }),
+  provider_avatar: op<{ file: string }, { v?: number | null }, never, never, false>({ method: 'GET', path: '/avatars/{file}', ok: null, paged: false }),
   publish_message: op<{ id: number }, never, never, Published, false>({ method: 'POST', path: '/messages/{id}/publish', ok: ref(() => decode.Published), paged: false }),
   push_config: op<never, never, never, PushConfig, false>({ method: 'GET', path: '/push/config', ok: ref(() => decode.PushConfig), paged: false }),
   push_out_events: op<{ id: number }, never, P2pOutEvents, P2pOutQueued, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/events', ok: ref(() => decode.P2pOutQueued), paged: false }),
