@@ -24,6 +24,7 @@ import type { P2pNode, Presence, Quantum, SasView, Status } from '../node'
 import type { Calls, CallView } from '../calls'
 import type { LetIn, SearchHit, ServerView, Servers } from '../server'
 import type { IdentityScope } from './scope'
+import type { readerPages } from './reader_pages'
 import type { DeviceSchedule } from '../scheduled'
 import type { ScheduledItem } from '../../scheduled'
 import { anything, arr, bool, choice, lit, obj, opt, jsonOr } from '../../schema'
@@ -89,6 +90,7 @@ export interface RoomSummary {
   peer: string
   // Arrival number of the newest stored event: it moves only when stored content changes.
   seq: number
+  readSeq?: number
   unread: number
   // With the pings on its thread replies, which `threads` counts per thread root.
   pings: number
@@ -618,8 +620,10 @@ export function createStorePart(scope: IdentityScope) {
 
   let currentGen = 0
 
-  // Follower tabs read the database without running a node; the leader tells them what changed.
-  let currentReader: { store: P2pStore; me: string } | null = null
+  // The holder supplies views. Keep the store for legacy holders, local
+  // operations (such as export), and recovery when the holder is frozen.
+  type Reader = { store: P2pStore; me: string; pages?: ReturnType<typeof readerPages> }
+  let currentReader: Reader | null = null
 
   let currentData: {
     postMessage: (m: unknown) => void
@@ -669,7 +673,7 @@ export function createStorePart(scope: IdentityScope) {
     gen: (x: number) => {
       currentGen = x
     },
-    reader: (x: { store: P2pStore; me: string } | null) => {
+    reader: (x: Reader | null) => {
       currentReader = x
     },
     data: (

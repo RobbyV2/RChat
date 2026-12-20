@@ -27,7 +27,8 @@ import { followSiteSeal, vaultOf } from '../sealed_db'
 import { BadgeKeeper, Badges, peersCanCheck, readSlots } from '../badge'
 import { fingerprint, keyId } from '../keys'
 import type { AddResult } from '../contacts'
-import { dmRoomId, Dms } from '../dm'
+import { dmRoomId, Dms, loadDmThread, loadMessages, loadPins } from '../dm'
+import { expired } from '../disappear'
 import { PingLog } from '../ping_log'
 import { freeSpace, storageSpace } from '../files'
 import { deviceKeys, pausesHidden } from '../../platform'
@@ -44,6 +45,7 @@ import { runtimeLimits } from '../user_limits'
 import { LOCAL, type Local } from '../limits'
 import type { P2pDialog } from './store'
 import { publishViews, readerViews } from './reader'
+import { readerPages, serveReaderPage, type ReaderPage, type ReaderQuery } from './reader_pages'
 import type { IdentityScope, P2pParts } from './scope'
 import { loaded } from '../../perms'
 import { loaded as cryptoLoaded, ready as cryptoReady } from '../../crypto/load'
@@ -239,6 +241,7 @@ export function createAccountPart(
   const stopReader = () => {
     publishing?.stop()
     publishing = null
+    state.reader?.pages?.follow(null)
     state.reader?.store.close()
     put.reader(null)
     state.data?.close()
@@ -324,10 +327,13 @@ export function createAccountPart(
       stopReader()
       put.limits(state.identityLimits(username))
       const me = keyId(self.ik.pk)
-      put.reader({ store: s, me })
-      const current = () => live() && state.reader?.store === s
       const ch = dataChannel(username)
-      const views = readerViews(useP2p, me)
+      const views = readerViews(useP2p, me, ch)
+      const pages = readerPages(me, ch, (room, channel) =>
+        parts.viewing.peerVisible(useP2p.getState(), room, channel)
+      )
+      put.reader({ store: s, me, pages })
+      const current = () => live() && state.reader?.store === s
       let seeded: () => void = () => {}
       const snapshot = new Promise<void>(resolve => {
         seeded = resolve
@@ -339,16 +345,32 @@ export function createAccountPart(
           const msg = e.data as {
             viewsAvailable?: unknown
             view?: unknown
+            page?: unknown
             room?: unknown
             call?: unknown
             badges?: unknown
             inbox?: unknown
           } | null
-          if (msg?.viewsAvailable === me) return ch.postMessage({ ask: 'view', me })
+          if (!msg || typeof msg !== 'object') return
+          if (msg.viewsAvailable === me) return ch.postMessage({ ask: 'view', me })
+          if (msg && 'page' in msg) return pages.receive(msg.page)
           if (msg && 'view' in msg) {
             roomUpdates = roomUpdates
               .then(() => {
-                if (current() && views.receive(msg.view)) seeded()
+                if (!current()) return
+                const before = useP2p.getState()
+                if (!views.receive(msg.view)) return
+                pages.follow(views.pageStream)
+                seeded()
+                if (!pages.active || !before.reader) return
+                const after = useP2p.getState()
+                const room = after.chat?.room
+                if (
+                  room &&
+                  (before.rooms[room] !== after.rooms[room] ||
+                    before.servers[room] !== after.servers[room])
+                )
+                  parts.calls.scheduleRefresh(room)
               })
               .catch(() => {})
             return
@@ -367,10 +389,10 @@ export function createAccountPart(
               () => {}
             )
           const room = msg?.room
-          if (typeof room !== 'string') return
+          if (typeof room !== 'string' || pages.active) return
           roomUpdates = roomUpdates
             .then(async () => {
-              if (!current()) return
+              if (!current() || pages.active) return
               if (views.live) {
                 const { chat, pins, thread } = useP2p.getState()
                 if (chat?.room !== room && pins?.room !== room && thread?.room !== room) return
@@ -865,12 +887,53 @@ export function createAccountPart(
       d.blobs.onChange(h => parts.attachments.scheduleFile(h))
       put.data(dataChannel(username))
       if (state.data) {
-        publishing = publishViews(useP2p, state.data, n.ik)
-        state.data.onmessage = e => {
+        const channel = state.data
+        const publisher = publishViews(useP2p, channel, n.ik)
+        publishing = publisher
+        const loadPage = async (q: ReaderQuery): Promise<ReaderPage | null> => {
+          const { room, ch, kind, opts } = q
+          const st = useP2p.getState()
+          if (!st.countsLoaded || st.reader || st.me !== n.ik) return null
+          if (ch) {
+            const visible = () => parts.viewing.peerVisible(useP2p.getState(), room, ch)
+            if (!visible()) return null
+            if (kind === 'thread' && (await s.event(q.root))?.chan !== ch) return null
+            const page =
+              kind === 'thread'
+                ? await sv.loadThread(room, q.root, opts)
+                : kind === 'pins'
+                  ? { messages: await sv.views.loadPins(room, ch), more: false }
+                  : await sv.loadChannel(room, ch, opts)
+            return visible() ? page : null
+          }
+          const peer = st.rooms[room]?.peer
+          if (!peer || dmRoomId(n.ik, peer) !== room) return null
+          const limits = state.limits
+          if (kind === 'thread') {
+            const event = await s.event(q.root)
+            if (!event || expired(event, time().now())) return null
+            return loadDmThread(s.db, room, q.root, n.ik, peer, opts, limits)
+          }
+          if (kind === 'pins')
+            return { messages: await loadPins(s.db, room, n.ik, peer, limits), more: false }
+          const page = await loadMessages(s.db, room, n.ik, peer, opts, limits)
+          const missed = parts.calls.readMissed(await s.meta(parts.calls.missedKey(room)))
+          return { ...page, missed }
+        }
+        channel.onmessage = e => {
           if (state.calls !== c) return
           const msg = e.data as { ask?: unknown; me?: unknown } | null
           if (msg?.ask === 'call') parts.calls.publishCall(c)
           if (msg?.ask === 'view' && msg.me === n.ik) publishing?.request()
+          if (msg?.ask === 'page')
+            void serveReaderPage(
+              msg,
+              n.ik,
+              publisher.stream,
+              channel,
+              loadPage,
+              () => publishing === publisher && state.node === n
+            )
         }
       }
       d.onChange(room => {
