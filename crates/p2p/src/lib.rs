@@ -6,6 +6,7 @@
 pub mod dm;
 pub mod history;
 pub mod host;
+pub mod inbox;
 pub mod node;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;

@@ -124,6 +124,16 @@ for (const [name, build] of [
       expect(sealed).toEqual(peer)
     })
 
+    test('inbox suppression and muted counters work with either rules build', async () => {
+      const rules = await build()
+      expect(rules.notify_inbox(2, 'role', false, true)).toBe(false)
+      expect(rules.notify_inbox(2, 'everyone,role', false, true)).toBe(true)
+      expect(rules.notify_inbox(2, '', false, false)).toBe(false)
+      expect(rules.notify_inbox(3, undefined, false, false)).toBe(false)
+      // A muted channel badges its listable pings but has no unread dot.
+      expect([...rules.notify_totals(Float64Array.of(6, 7, 3, 1, 1))]).toEqual([3, 0, 0])
+    })
+
     test('the rounds and winner shown on a ranked poll', async () => {
       const rules = await build()
       for (const { options, ballots, rounds, winner } of cases.polls) {

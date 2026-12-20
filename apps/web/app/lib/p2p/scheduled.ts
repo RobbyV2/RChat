@@ -4,21 +4,29 @@
 
 import { embedsProblem, readEmbeds } from '../rich_embeds'
 import type { RichEmbed } from '../types'
-import { isLate, scheduleProblem, SEND_FAILED, settleWait } from '../scheduled'
-import { b64u, bytesOf, randomBytes } from './canonical'
-import { type Attachment, isAttachment, isEventId, LIMITS as EV } from './content'
+import {
+  MISSED_MS,
+  scheduleProblem,
+  SEND_FAILED,
+  DEFER_MAX_MS,
+  WAITING_SLOW,
+  SLOW_FAILED,
+} from '../scheduled'
+import { b64u, randomBytes } from './canonical'
+import { type Attachment, isEventId } from './content'
 import type { P2pDatabase, ScheduledRecord } from './db'
 import { bodyTooLong, DmError, TOO_LONG_TEXT } from './dm'
 import { ServerError, SlowModeError } from './server/types'
 import { ScheduledRows } from './scheduled_rows'
 import { realClock, type Clock } from './session'
-import { anything, arr, guarded, num, obj, str } from '../schema'
+import { answer, core } from './core_load'
+import { storedText } from './store_adapter'
+import { isRecord } from '../bytes'
 
 export const SCHEDULED_ID_LEN = 16
 
-// How often due rows are looked at besides the timer, and the longest timer the browser keeps.
+// How often due rows are looked at besides the timer.
 export const CHECK_MS = 60_000
-const TIMER_MAX = 2 ** 31 - 1
 
 export interface DraftTarget {
   room: string
@@ -26,72 +34,75 @@ export interface DraftTarget {
   thread: string | null
 }
 
-const PART = /^[^/#\s]+$/
-
-// A draft key: "{room}", "{room}#{root}", "{room}/{channel}" or "{room}/{channel}#{root}".
+// A draft names a room and, optionally, its channel and thread.
 export const parseDraftKey = (key: string): DraftTarget | null => {
-  const [place, thread, extra] = key.split('#')
-  if (extra !== undefined || (thread !== undefined && !PART.test(thread))) return null
-  const [room, ch, more] = place.split('/')
-  if (more !== undefined || !PART.test(room) || (ch !== undefined && !PART.test(ch))) return null
-  return { room, ch: ch ?? null, thread: thread ?? null }
+  const target = core().draftTarget(key)
+  return target ? answer<DraftTarget>(target) : null
 }
 
-const isScheduledId = (x: unknown): x is string =>
-  typeof x === 'string' && bytesOf(x, SCHEDULED_ID_LEN) !== null
-const isDraftKey = (x: unknown): x is string => typeof x === 'string' && !!parseDraftKey(x)
-const isBody = (x: unknown): x is string => typeof x === 'string' && !bodyTooLong(x)
-// Embeds that all read: a list where one doesn't is not a row to send.
-const isEmbeds = (x: unknown): x is unknown[] =>
-  Array.isArray(x) && readEmbeds(x).length === x.length
-
-const scheduledRow = obj({
-  id: guarded(isScheduledId, 'a scheduled id'),
-  key: guarded(isDraftKey, 'a draft key'),
-  body: guarded(isBody, 'a message body'),
-  att: arr(guarded(isAttachment, 'an attachment'), { max: EV.att }).optional(),
-  emb: guarded(isEmbeds, 'embeds').optional(),
-  reply: guarded(isEventId, 'an event id').optional(),
-  quiet: anything.optional(),
-  at: num(),
-  next: num(),
-  created: num(),
-  state: guarded(
-    (x: unknown): x is ScheduledRecord['state'] =>
-      x === 'waiting' || x === 'sending' || x === 'failed' || x === 'missed',
-    'a state'
-  ),
-  claim: str().optional(),
-  claimedAt: num().optional(),
-  error: str().optional(),
-})
-
-// A stored row, checked field by field; null for one that can't be trusted, which is never
-// sent. Unknown fields are left out.
+// Decode cards with the composer codec. The core refuses malformed stored messages,
+// including any row whose attachments or target cannot be read in full.
 export const readScheduled = (x: unknown): ScheduledRecord | null => {
-  const read = scheduledRow.parse(x)
-  if (!read.ok) return null
-  const r = read.value
-  const att = r.att ?? []
-  const emb = readEmbeds(r.emb)
-  if (!r.body.trim() && !att.length && !emb.length) return null
-  return {
-    id: r.id,
-    key: r.key,
-    body: r.body,
-    ...(r.reply !== undefined ? { reply: r.reply } : {}),
-    ...(r.reply !== undefined && r.quiet === true ? { quiet: true as const } : {}),
-    ...(att.length ? { att } : {}),
-    ...(emb.length ? { emb } : {}),
-    at: r.at,
-    next: r.next,
-    created: r.created,
-    state: r.state,
-    ...(r.claim !== undefined ? { claim: r.claim } : {}),
-    ...(r.claimedAt !== undefined ? { claimedAt: r.claimedAt } : {}),
-    ...(r.error !== undefined ? { error: r.error } : {}),
-  }
+  if (!isRecord(x)) return null
+  const {
+    id,
+    key,
+    body,
+    reply,
+    quiet,
+    att,
+    emb,
+    at,
+    next,
+    created,
+    state,
+    claim,
+    claimedAt,
+    error,
+  } = x
+  const cards = readEmbeds(emb)
+  if (emb !== undefined && (!Array.isArray(emb) || cards.length !== emb.length)) return null
+  const row = core().readScheduled(
+    storedText({
+      id,
+      key,
+      body,
+      reply,
+      quiet,
+      att,
+      emb: cards,
+      at,
+      next,
+      created,
+      state,
+      claim,
+      claimedAt,
+      error,
+    })
+  )
+  return row ? answer<ScheduledRecord>(row) : null
 }
+
+type Action =
+  | { op: 'edit'; body: string }
+  | { op: 'removeReply' | 'missed' }
+  | { op: 'reschedule'; at: number }
+  | { op: 'claim'; claim: string; now: number; forced: boolean }
+  | {
+      op: 'refused'
+      forced: boolean
+      now: number
+      error: string
+      waitMs?: number
+      note: string
+      slowError: string
+      maxMs: number
+    }
+
+const transition = (row: ScheduledRecord, action: Action) =>
+  answer<ScheduledRecord | null>(
+    core().changeScheduled(JSON.stringify(row), JSON.stringify(action))
+  )
 
 // Why a message can't be scheduled as given.
 export class ScheduleError extends Error {}
@@ -113,11 +124,6 @@ export interface ScheduleDeps {
   sentSince: (key: string, body: string, since: number, emb?: RichEmbed[]) => Promise<boolean>
   // The rows changed.
   onChange: () => void
-}
-
-const settled = (r: ScheduledRecord): ScheduledRecord => {
-  const { claim: _claim, claimedAt: _at, ...rest } = r
-  return rest
 }
 
 // The schedule of one identity on this device. Only the tab that runs the node starts one.
@@ -207,32 +213,20 @@ export class DeviceSchedule {
   // A draft with files or cards may keep blank text.
   async edit(id: string, body: string) {
     if (bodyTooLong(body)) throw new ScheduleError(TOO_LONG_TEXT)
-    const done = await this.change(id, r =>
-      r.state === 'sending' || (!body.trim() && !r.att?.length && !r.emb?.length)
-        ? null
-        : { ...r, body }
-    )
+    const done = await this.change(id, r => transition(r, { op: 'edit', body }))
     if (!done && !body.trim()) throw new ScheduleError('Type a message first')
     return done
   }
 
   removeReply(id: string) {
-    return this.change(id, r => {
-      if (r.state === 'sending') return null
-      const { reply: _reply, quiet: _quiet, ...rest } = r
-      return rest
-    })
+    return this.change(id, r => transition(r, { op: 'removeReply' }))
   }
 
   // A failed or missed one waits again.
   reschedule(id: string, at: number) {
     const problem = scheduleProblem(at, this.clock.now())
     if (problem) throw new ScheduleError(problem)
-    return this.change(id, r => {
-      if (r.state === 'sending') return null
-      const { error: _error, ...rest } = settled(r)
-      return { ...rest, at, next: at, state: 'waiting' }
-    })
+    return this.change(id, r => transition(r, { op: 'reschedule', at }))
   }
 
   remove(id: string) {
@@ -280,9 +274,11 @@ export class DeviceSchedule {
     this.clock.clear(this.timer)
     this.timer = null
     if (this.stopped) return
-    const next = Math.min(...this.rows.filter(r => r.state === 'waiting').map(r => r.next))
-    if (!Number.isFinite(next)) return
-    const wait = Math.min(Math.max(0, next - this.clock.now()), TIMER_MAX)
+    const wait = core().scheduledWake(
+      JSON.stringify(this.rows.map(r => [r.state, r.next])),
+      this.clock.now()
+    )
+    if (wait === undefined) return
     this.timer = this.clock.set(() => this.poke(), wait)
   }
 
@@ -302,7 +298,7 @@ export class DeviceSchedule {
         .sentSince(r.key, r.body, r.claimedAt ?? r.created, r.emb)
         .catch(() => false)
       if (sent) await this.store.delete(r.id)
-      else await this.store.put({ ...settled(r), state: 'missed' })
+      else await this.store.put(transition(r, { op: 'missed' })!)
     }
     await this.store.reseal()
   }
@@ -316,9 +312,10 @@ export class DeviceSchedule {
     let changed = due.length !== this.rows.filter(r => r.next <= now).length
     for (const r of due) {
       if (this.stopped) break
-      if (r.state !== 'waiting') continue
-      if (isLate(r.next, this.clock.now())) {
-        await this.store.put({ ...settled(r), state: 'missed' })
+      const action = core().scheduledDue(r.state, r.next, this.clock.now(), MISSED_MS)
+      if (!action) continue
+      if (action === 'missed') {
+        await this.store.put(transition(r, { op: 'missed' })!)
         changed = true
         continue
       }
@@ -333,9 +330,9 @@ export class DeviceSchedule {
     const claim = b64u(randomBytes(SCHEDULED_ID_LEN))
     const at = this.clock.now()
     const r = await this.store.get(id)
-    const ok = r !== null && (r.state === 'waiting' || (forced && r.state !== 'sending'))
-    if (ok) await this.store.put({ ...r, state: 'sending', claim, claimedAt: at })
-    if (!r || !ok) return r?.state === 'sending' ? 'It is being sent' : null
+    const claimed = r ? transition(r, { op: 'claim', claim, now: at, forced }) : null
+    if (!claimed || !r) return r?.state === 'sending' ? 'It is being sent' : null
+    await this.store.put(claimed)
     let error: string | null = null
     try {
       await this.deps.post(r.key, r.body, r.reply, r.att, r.emb, r.quiet)
@@ -343,23 +340,20 @@ export class DeviceSchedule {
     } catch (e) {
       error = e instanceof Error ? e.message : SEND_FAILED
       const now = this.clock.now()
-      const back = forced && r.state === 'waiting'
-      const next: ScheduledRecord = back ? settled(r) : this.refused(r, e, now)
+      const next = transition(r, {
+        op: 'refused',
+        forced,
+        now,
+        error: e instanceof DmError || e instanceof ServerError ? e.message : SEND_FAILED,
+        waitMs: e instanceof SlowModeError ? e.waitMs : undefined,
+        maxMs: DEFER_MAX_MS,
+        note: WAITING_SLOW,
+        slowError: SLOW_FAILED,
+      })
       await this.settle(id, claim, next)
     }
     await this.refresh()
     return error
-  }
-
-  private refused(r: ScheduledRecord, e: unknown, now: number): ScheduledRecord {
-    const base = settled(r)
-    if (e instanceof SlowModeError) {
-      const s = settleWait(r.at, now, e.waitMs)
-      if (s.kind === 'defer') return { ...base, state: 'waiting', next: s.next, error: s.note }
-      if (s.kind === 'fail') return { ...base, state: 'failed', error: s.error }
-    }
-    const error = e instanceof DmError || e instanceof ServerError ? e.message : SEND_FAILED
-    return { ...base, state: 'failed', error }
   }
 
   // Deletes a sent row or writes `next`, while the claim is ours.

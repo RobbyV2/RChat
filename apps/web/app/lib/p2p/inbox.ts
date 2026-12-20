@@ -1,14 +1,8 @@
+import { storedText } from './store_adapter'
 import { answer, core } from './core_load'
-import {
-  DM_PLACE,
-  P2P_INBOX,
-  peerEntryKey,
-  type InboxEntry,
-  type InboxPlace,
-  type InboxView,
-} from '../inbox'
-import type { GroupKind, InboxFilter } from '../types'
-import { addressedGroups, readGroups, type PeerGroups } from './group_mentions'
+import { P2P_INBOX, peerEntryKey, type InboxEntry, type InboxPlace, type InboxView } from '../inbox'
+import type { GroupKind } from '../types'
+import { addressedGroups, type PeerGroups } from './group_mentions'
 import { channelCounts, dmCounts } from './counts'
 import type { RoomRecord } from './db'
 import type { Membership } from './state'
@@ -69,57 +63,10 @@ export type InboxLimits = Local['inbox']
 export { P2P_INBOX, peerEntryKey, peerInboxId } from '../inbox'
 export const P2P_DM_LABEL = 'P2P direct message'
 
-const KINDS: readonly P2pPingKind[] = ['mention', 'reply', 'reaction', 'everyone', 'here', 'role']
-
-const text = (x: unknown, max = 200) =>
-  typeof x === 'string' && x.length > 0 && x.length <= max ? x : null
-const num = (x: unknown) => (Number.isSafeInteger(x) && (x as number) >= 0 ? (x as number) : null)
-
-// The kind and emoji of a ping, as a row or a box holds them; null when they are not well formed.
 export const whatOf = (x: unknown): PingWhat | null => {
-  if (typeof x !== 'object' || x === null) return null
-  const o = x as Record<string, unknown>
-  if (!KINDS.includes(o.kind as P2pPingKind)) return null
-  const groups = readGroups(o.groups)
-  if (o.groups !== undefined && !groups) return null
-  return {
-    kind: o.kind as P2pPingKind,
-    emoji: o.emoji === null ? null : text(o.emoji, 64),
-    ...(groups ? { groups, ...(o.uncounted === true ? { uncounted: true as const } : {}) } : {}),
-  }
-}
-
-const recOf = (x: unknown): PingRow | null => {
-  if (typeof x !== 'object' || x === null) return null
-  const o = x as Record<string, unknown>
-  const id = text(o.id)
-  const room = text(o.room)
-  const actor = text(o.actor)
-  const at = num(o.at ?? o.ts)
-  const seq = num(o.seq)
-  if (!id || !room || !actor || at === null || seq === null) return null
-  // An invalid channel or thread must not silently retarget a record to a DM or main chat.
-  if (
-    (o.ch != null && !text(o.ch)) ||
-    (o.thread != null && !text(o.thread)) ||
-    (o.target != null && !text(o.target))
-  )
-    return null
-  const base: PingBase = {
-    id,
-    room,
-    ch: o.ch === null ? null : text(o.ch),
-    actor,
-    at,
-    seq,
-    target: o.target === null ? null : text(o.target),
-    seen: o.seen === true,
-    thread: typeof o.thread === 'string' ? text(o.thread) : null,
-  }
-  if (o.box !== undefined)
-    return o.box instanceof Uint8Array && o.box.byteLength <= 8192 ? { ...base, box: o.box } : null
-  const what = whatOf(o)
-  return what && { ...base, ...what }
+  if (!x || typeof x !== 'object') return null
+  const raw = core().pingWhat(storedText(x))
+  return raw ? answer<PingWhat>(raw) : null
 }
 
 // The stored list (`{v: 1, list}`), sealed rows as they are stored; anything unreadable is left
@@ -129,15 +76,41 @@ const logDoc = obj({ v: lit(1), list: arr(anything, { max: RANGES['inbox.pingsKe
 export const parseLog = (x: unknown): PingRow[] => {
   const read = logDoc.parse(x)
   if (!read.ok) return []
-  const seen = new Set<string>()
-  const out: PingRow[] = []
-  for (const item of read.value.list) {
-    const r = recOf(item)
-    if (!r || seen.has(r.id)) continue
-    seen.add(r.id)
-    out.push(r)
-  }
-  return out
+  // Boxes stay in IndexedDB format. Only their length crosses the boundary. Whitelist
+  // the columns before decoding so a stored field cannot masquerade as a sealed box.
+  const boxes = new Map<number, Uint8Array>()
+  const rows = read.value.list.map((item, i) => {
+    if (!item || typeof item !== 'object') return null
+    const {
+      id,
+      room,
+      actor,
+      ch,
+      thread,
+      target,
+      at,
+      ts,
+      seq,
+      seen,
+      kind,
+      groups,
+      emoji,
+      uncounted,
+      box,
+    } = item as Record<string, unknown>
+    const base = { id, room, actor, ch, thread, target, at, ts, seq, seen }
+    if (box === undefined) return { ...base, kind, groups, emoji, uncounted }
+    if (!(box instanceof Uint8Array)) return null
+    boxes.set(i, box)
+    return { ...base, boxLength: box.byteLength }
+  })
+  const valid = answer<[number, PingRec][]>(
+    core().pingLog('[' + rows.map(storedText).join(',') + ']')
+  )
+  return valid.map(([i, row]) => {
+    const box = boxes.get(i)
+    return box ? { ...row, box } : row
+  })
 }
 
 export const logValue = (list: PingRow[]) => ({ v: 1, list })
@@ -186,7 +159,7 @@ export const readSeqs = (rooms: readonly RoomRecord[]) => {
 }
 
 export const pingUnread = (p: PingBase, readSeq: ReadonlyMap<string, number>) =>
-  !p.seen && (!!p.thread || p.seq > (readSeq.get(counterKey(p)) ?? 0))
+  core().pingUnread(p.seen, !!p.thread, p.seq, readSeq.get(counterKey(p)) ?? 0)
 
 // What the inbox needs to know of P2P right now.
 export interface PingWorld {
@@ -221,47 +194,28 @@ export const pingGroups = (p: PingRec, w: Pick<PingWorld, 'servers'>): GroupKind
 // Pings of places still open to the user: a conversation with a contact who isn't blocked, or a
 // channel of a server they are still in. Pings by blocked contacts never show.
 export const pingVisible = (p: PingRec, w: PingWorld) => {
-  if (w.blocked.has(p.actor)) return false
-  if (p.ch === null) {
-    const peer = w.dms.get(p.room)
-    return peer === p.actor && w.contacts.has(peer) && !w.blocked.has(peer)
-  }
+  const peer = w.dms.get(p.room)
   const v = w.servers[p.room]
-  return !!v && v.me === 'join' && v.channels.some(c => c.id === p.ch)
+  return core().pingVisible(
+    p.ch === null,
+    w.blocked.has(p.actor),
+    peer === p.actor,
+    w.contacts.has(p.actor),
+    v?.me === 'join',
+    !!v?.channels.some(c => c.id === p.ch)
+  )
 }
 
-const FILTER_KINDS: Record<InboxFilter, readonly P2pPingKind[]> = {
-  mentions: ['mention', 'everyone', 'here', 'role'],
-  replies: ['reply'],
-  reactions: ['reaction'],
-  friends: [],
-}
-
-// Whether a view lists a ping. P2P DMs are direct messages; a server place (the instance's) has
-// no P2P pings.
 export const pingInView = (p: PingRec, view: InboxView) =>
-  (view.kind === null || FILTER_KINDS[view.kind].includes(p.kind)) &&
-  (view.place === null || (view.place === DM_PLACE && p.ch === null))
+  core().pingInView(p.kind, view.kind ?? undefined, p.ch === null, view.place ?? undefined)
 
-const cursorOf = (p: PingRec) => `${p.at}:${p.id}`
+const orderedRows = (rows: PingRec[]) => JSON.stringify(rows.map(p => [p.at, p.id]))
 
-const parseCursor = (c: string) => {
-  const i = c.indexOf(':')
-  const at = Number(c.slice(0, i))
-  return i > 0 && Number.isSafeInteger(at) ? { at, id: c.slice(i + 1) } : null
-}
-
-// `b` comes after `a` in the list (arrived before it, or at the same time with a lower id).
-const after = (a: Pick<PingRec, 'at' | 'id'>, b: Pick<PingRec, 'at' | 'id'>) =>
-  b.at < a.at || (b.at === a.at && b.id < a.id)
-
-// A page of a list sorted with `newerFirst`, after `cursor`.
 export const pagePings = (sorted: PingRec[], cursor: string | null, size: number) => {
-  const at = cursor === null ? null : parseCursor(cursor)
-  const rest = at ? sorted.filter(p => after(at, p)) : cursor === null ? sorted : []
-  const page = rest.slice(0, size)
-  const last = page[page.length - 1]
-  return { page, next: rest.length > size && last ? cursorOf(last) : null }
+  const [indices, next] = answer<[number[], string | null]>(
+    core().pingPage(orderedRows(sorted), cursor ?? undefined, size)
+  )
+  return { page: indices.map(i => sorted[i]), next }
 }
 
 // "Mark all as read" goes down from the newest ping shown: pings that arrived after it stay
@@ -273,27 +227,43 @@ export const markAllTargets = (
   readSeq: ReadonlyMap<string, number>
 ): PingRec[] => {
   if (!shown.length) return []
-  const top = [...shown].sort(newerFirst)[0]
-  return list.filter(
-    p => pingUnread(p, readSeq) && pingInView(p, view) && (p.id === top.id || after(top, p))
+  const rows = list.map(p => ({
+    at: p.at,
+    id: p.id,
+    kind: p.kind,
+    direct: p.ch === null,
+    seen: p.seen,
+    thread: !!p.thread,
+    seq: p.seq,
+    read: readSeq.get(counterKey(p)) ?? 0,
+  }))
+  const indices = answer<number[]>(
+    core().pingTargets(
+      JSON.stringify(rows),
+      orderedRows(shown),
+      view.kind ?? undefined,
+      view.place ?? undefined
+    )
   )
+  return indices.map(i => list[i])
 }
 
-// How many of the pings sit in each counter (a thread's count in its channel's).
-export const byCounter = (list: readonly PingBase[]): Map<string, number> => {
-  const out = new Map<string, number>()
-  for (const p of list) out.set(counterKey(p), (out.get(counterKey(p)) ?? 0) + 1)
-  return out
+const counters = (keys: string[]) => {
+  const counts = answer<Record<string, number>>(core().pingCounts(JSON.stringify(keys)))
+  // Map iteration follows the first occurrence in the log, including thread counters.
+  return new Map(keys.map(key => [key, counts[key]]))
 }
+export const byCounter = (list: readonly PingBase[]) => counters(list.map(counterKey))
+export const byThreadCounter = (list: readonly PingBase[]) =>
+  counters(list.map(p => (p.thread ? counterKey(p) + '#' + p.thread : counterKey(p))))
 
-// The same per thread too (`{room}/{channel}#{root}`), for taking marked pings off the counters.
-export const byThreadCounter = (list: readonly PingBase[]): Map<string, number> => {
-  const out = new Map<string, number>()
-  for (const p of list) {
-    const k = p.thread ? `${counterKey(p)}#${p.thread}` : counterKey(p)
-    out.set(k, (out.get(k) ?? 0) + 1)
-  }
-  return out
+export function groupDeltas(unread: readonly PingRec[], addressed: ReadonlySet<string>) {
+  const rows = unread
+    .filter(p => p.groups || p.kind === 'everyone')
+    .map(p => [counterKey(p), addressed.has(p.id), !!p.uncounted])
+  return new Map(
+    Object.entries(answer<Record<string, number>>(core().pingDeltas(JSON.stringify(rows))))
+  )
 }
 
 export const pingPlace = (p: PingRec, w: PingWorld): InboxPlace => {

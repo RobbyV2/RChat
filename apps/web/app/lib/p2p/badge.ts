@@ -1,10 +1,11 @@
+import { storedText } from './store_adapter'
 import { AssertionError, claimedExpiry, jwksUrl, type BindingClaims } from '../identity'
 import type { Contact } from './contacts'
 import type { OwnBadge, P2pStore } from './db'
 import { isKeyId } from './keys'
 import { LOCAL, type Local } from './limits'
 import { realClock, type Clock } from './session'
-import { anything, guarded, int, obj, str } from '../schema'
+import { answer, core } from './core_load'
 
 // The account badge: "Confirmed as alice@host". With it on, the instance signs
 // a binding (a JWT) of our identity key to our account, fetched again every day and carried in
@@ -39,10 +40,7 @@ export interface BadgeSlot {
 export type BadgeState = 'confirmed' | 'expired' | 'unchecked'
 
 export const badgeState = (slot: BadgeSlot | undefined, now: number): BadgeState | null => {
-  if (!slot) return null
-  if (slot.ok && slot.ok.exp * 1000 > now) return 'confirmed'
-  if (slot.todo) return 'unchecked'
-  return slot.ok ? 'expired' : null
+  return slot ? (core().badgeState(slot.ok?.exp, !!slot.todo, now) ?? null) : null
 }
 
 export type Verdict =
@@ -67,24 +65,7 @@ export const applyVerdict = (
   v: Verdict,
   now: number
 ): BadgeSlot => {
-  const held = slot.ok?.token === token
-  const todo = slot.todo?.token === token ? null : slot.todo
-  switch (v.kind) {
-    case 'ok': {
-      const { sub, iss, iat, exp } = v.claims
-      // An older binding than the one held changes nothing.
-      if (slot.ok && !held && iat < slot.ok.iat) return { ...slot, todo }
-      return { ik: slot.ik, ok: { token, sub, iss, iat, exp, checked: now }, todo }
-    }
-    case 'unreachable':
-      if (held && slot.ok) return { ...slot, ok: { ...slot.ok, tried: now } }
-      return { ...slot, todo: { token, tried: now } }
-    case 'expired':
-      return { ...slot, todo }
-    case 'bad':
-      // The issuer no longer vouches for the binding held (its key was withdrawn).
-      return { ...slot, ok: held ? null : slot.ok, todo }
-  }
+  return answer<BadgeSlot>(core().badgeVerdict(JSON.stringify(slot), token, JSON.stringify(v), now))
 }
 
 // Members we never connect to see our badge only in our server member event: it is posted again
@@ -102,8 +83,6 @@ export const memberBindingDue = (
   return exp === null || exp * 1000 - now < lim.memberLeftMs
 }
 
-const sameAccount = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 // A contact added before `ik` that was confirmed as the same account: the identity warning goes to
 // `ik`, the newer key (it may be them after a reset, or someone else). Null when `ik` is no contact.
 export const accountTwin = (
@@ -112,51 +91,22 @@ export const accountTwin = (
   ik: string,
   sub: string
 ): string | null => {
-  const me = contacts.find(c => c.ik === ik)
-  if (!me) return null
-  return (
-    contacts.find(c => {
-      const other = slots.get(c.ik)?.ok
-      return (
-        c.ik !== ik &&
-        c.state !== 'blocked' &&
-        !c.ignored &&
-        (c.added < me.added || (c.added === me.added && c.ik < ik)) &&
-        !!other &&
-        sameAccount(other.sub, sub)
-      )
-    })?.ik ?? null
-  )
+  const rows = contacts.map(({ ik, state, ignored, added }) => ({
+    ik,
+    state,
+    ignored,
+    added,
+    sub: slots.get(ik)?.ok?.sub,
+  }))
+  return core().badgeTwin(JSON.stringify(rows), ik, sub) ?? null
 }
 
 const KEY = 'badge:'
 
-const binding = obj({
-  token: str(),
-  sub: str(),
-  iss: str(),
-  iat: int(),
-  exp: int(),
-  checked: int(),
-  tried: int().optional(),
-})
-const waiting = obj({ token: str(), tried: int() })
-// Each half is read on its own: one that is unreadable leaves the other standing.
-const slot = obj({
-  ik: guarded(isKeyId, 'a key id'),
-  ok: anything.optional(),
-  todo: anything.optional(),
-})
-
-// A stored slot, or null when it is unreadable.
-export const parseSlot = (x: unknown): BadgeSlot | null => {
-  const read = slot.parse(x)
-  if (!read.ok) return null
-  const held = binding.parse(read.value.ok)
-  const next = waiting.parse(read.value.todo)
-  const ok: Binding | null = held.ok ? held.value : null
-  const todo = next.ok ? next.value : null
-  return ok || todo ? { ik: read.value.ik, ok, todo } : null
+export function parseSlot(x: unknown): BadgeSlot | null {
+  if (!x || typeof x !== 'object') return null
+  const raw = core().badgeSlot(storedText(x))
+  return raw ? answer<BadgeSlot>(raw) : null
 }
 
 export const readSlots = async (store: P2pStore) => {
@@ -227,11 +177,9 @@ export class Badges {
     if (this.stopped || typeof token !== 'string' || !token || !isKeyId(ik)) return
     if (token.length > this.limits.tokenMax || this.refused.has(token)) return
     const slot = this.slots.get(ik)
-    const now = this.clock.now()
-    // Checked already: someone confirmed as a server member may only now become a contact.
-    if (slot?.ok?.token === token && !this.stale(slot.ok, now)) return void this.warnTwin(ik)
-    if (slot?.todo?.token === token && now - slot.todo.tried < this.limits.retryMs) return
-    void this.check(ik, token)
+    const action = slot ? this.action(slot, this.clock.now(), token) : 'check'
+    if (action === 'warn') void this.warnTwin(ik)
+    if (action === 'check') void this.check(ik, token)
   }
 
   // Confirmed as an account an older contact was confirmed as: the identity warning. The node
@@ -249,24 +197,18 @@ export class Badges {
     for (const token of [slot?.todo?.token, slot?.ok?.token]) if (token) void this.check(ik, token)
   }
 
-  // A day since the issuer confirmed it, and not tried lately. An expired one stays expired.
-  private stale(b: Binding, now: number) {
-    return (
-      b.exp * 1000 > now &&
-      now - b.checked > this.limits.staleMs &&
-      now - (b.tried ?? 0) > this.limits.retryMs
-    )
+  private action(slot: BadgeSlot, now: number, offer?: string) {
+    return core().badgeAction(JSON.stringify(slot), JSON.stringify(this.limits), now, offer)
   }
 
   private tick() {
     if (this.stopped) return
     const now = this.clock.now()
     for (const slot of [...this.slots.values()]) {
-      if (slot.todo && now - slot.todo.tried >= this.limits.retryMs)
-        void this.check(slot.ik, slot.todo.token)
-      else if (slot.ok && this.stale(slot.ok, now)) void this.check(slot.ik, slot.ok.token)
-      else if (!slot.todo && slot.ok && now - slot.ok.exp * 1000 > this.limits.keepExpiredMs)
-        void this.forget(slot.ik)
+      const action = this.action(slot, now)
+      if (action === 'todo' && slot.todo) void this.check(slot.ik, slot.todo.token)
+      else if (action === 'recheck' && slot.ok) void this.check(slot.ik, slot.ok.token)
+      else if (action === 'forget') void this.forget(slot.ik)
     }
     this.timer = this.clock.set(() => this.tick(), this.limits.tickMs)
   }
@@ -396,30 +338,26 @@ export class BadgeKeeper {
 
   // The badge was turned on for another account (the identity moved here): it needs a new
   // opt-in, and our key is never sent to this account's instance.
-  private foreign() {
-    const b = this.deps.node.badge
-    const sub = this.deps.sub()
-    return !!b?.on && !!sub && b.sub.toLowerCase() !== sub.toLowerCase()
+  private action() {
+    const node = this.deps.node
+    return core().ownBadgeAction(
+      JSON.stringify(node.badge),
+      node.ik,
+      this.deps.sub() ?? undefined,
+      this.clock.now(),
+      this.limits.refreshMs
+    )
   }
 
-  // Whether our binding should be fetched now.
   due() {
-    const b = this.deps.node.badge
-    const now = this.clock.now()
-    return (
-      !this.foreign() &&
-      !!b?.on &&
-      (b.token === null ||
-        b.ik !== this.deps.node.ik ||
-        now - b.at >= this.limits.refreshMs ||
-        b.exp * 1000 <= now)
-    )
+    return this.action() === 'refresh'
   }
 
   private tick() {
     if (this.stopped) return
-    if (this.foreign()) void this.disable().catch(() => {})
-    else if (this.due() && this.clock.now() - this.failedAt >= this.limits.retryMs)
+    const action = this.action()
+    if (action === 'disable') void this.disable().catch(() => {})
+    else if (action === 'refresh' && this.clock.now() - this.failedAt >= this.limits.retryMs)
       void this.refresh().catch(() => {})
     this.timer = this.clock.set(() => this.tick(), this.limits.tickMs)
   }
@@ -448,7 +386,7 @@ export class BadgeKeeper {
     this.running ??= (async () => {
       try {
         if (!this.deps.node.badge?.on) return
-        if (this.foreign()) return await this.disable()
+        if (this.action() === 'disable') return await this.disable()
         const next = await this.fetch()
         const cur = this.deps.node.badge
         // Turned off, or a new identity, while the request ran.
