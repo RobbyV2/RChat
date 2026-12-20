@@ -534,3 +534,197 @@ async fn clear_protections_cli() {
         temp.done(state).await;
     }
 }
+
+async fn command(state: &AppState, action: UserCommand) -> Result<String, ApiError> {
+    act(&state.db, &state.limits, &state.sso.config, action).await
+}
+
+#[tokio::test]
+async fn account_pages_name_everyone_without_identifying_staff() {
+    use crate::db::NewUser;
+    for (state, db) in each_db("cli_list").await {
+        let names: Vec<_> = (0..51).map(|n| format!("user{n:02}")).collect();
+        for (i, name) in names.iter().enumerate() {
+            NewUser::plain(name).admin(i == 10).add(&state.db).await;
+        }
+        NewUser::plain("gone")
+            .hash(crate::db::PURGING_HASH)
+            .add(&state.db)
+            .await;
+        let page = |after| command(&state, UserCommand::List { after });
+        assert_eq!(page(None).await.unwrap(), names[..50].join("\n"));
+        assert_eq!(page(Some("User49".into())).await.unwrap(), names[50]);
+        assert!(page(Some(names[50].clone())).await.unwrap().is_empty());
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn console_account_actions_reach_live_sessions_and_use_the_deletion_grace_period() {
+    use super::SessionsCommand;
+    use crate::db::NewUser;
+    for (state, db) in each_db("cli_accounts").await {
+        NewUser::plain("olive").admin(true).add(&state.db).await;
+        NewUser::plain("dana").add(&state.db).await;
+        let change = |action| command(&state, action);
+        for action in [
+            UserCommand::Suspend {
+                name: "olive".into(),
+            },
+            UserCommand::Delete {
+                name: "olive".into(),
+            },
+        ] {
+            let message = change(action).await.unwrap_err().to_string();
+            assert!(!message.to_lowercase().contains("admin"));
+        }
+        for action in [
+            UserCommand::Suspend {
+                name: "Dana".into(),
+            },
+            UserCommand::Sessions {
+                action: SessionsCommand::Revoke {
+                    name: "dana".into(),
+                },
+            },
+            UserCommand::Delete {
+                name: "dana".into(),
+            },
+        ] {
+            sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, 'dana', $2)")
+                .bind(secret_key("session"))
+                .bind(now())
+                .execute(&state.db)
+                .await
+                .unwrap();
+            change(action.clone()).await.unwrap();
+            assert_eq!(count(&state.db, "SELECT COUNT(*) FROM tokens").await, 0);
+            let mut events = state.hub.subscribe();
+            assert_eq!(announce_resets(&state).await.unwrap(), 1);
+            assert!(
+                matches!(events.try_recv().unwrap(), WsEvent::TokensRevoked { username } if username == "dana")
+            );
+            if matches!(action, UserCommand::Suspend { .. }) {
+                assert!(
+                    get_user(&state.db, "dana")
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .suspended_at
+                        .is_some()
+                );
+                change(UserCommand::Unsuspend {
+                    name: "dana".into(),
+                })
+                .await
+                .unwrap();
+                assert!(
+                    get_user(&state.db, "dana")
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .suspended_at
+                        .is_none()
+                );
+            }
+        }
+        let due = crate::api::account_deletion::due(&state.db, "dana")
+            .await
+            .unwrap()
+            .unwrap();
+        let asked = crate::db::accounts::deletion_asked(&state.db, "dana")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(due, asked + crate::api::account_deletion::GRACE_SECS);
+        assert_eq!(
+            count(
+                &state.db,
+                "SELECT COUNT(*) FROM instance_audit WHERE target='dana' AND actor IS NULL"
+            )
+            .await,
+            4
+        );
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn unlocking_clears_only_the_accounts_own_sign_in_rows() {
+    use crate::api::{auth, names};
+    for (state, db) in each_db("cli_unlock").await {
+        for name in ["a_b", "axb", "a_bx"] {
+            crate::db::NewUser::plain(name).add(&state.db).await;
+            let user = get_user(&state.db, name).await.unwrap().unwrap();
+            let keys = names::pace_keys(Some(&user), name);
+            auth::throttle_sign_in(&state.db, &keys, now())
+                .await
+                .unwrap();
+        }
+        command(&state, UserCommand::Unlock { name: "A_B".into() })
+            .await
+            .unwrap();
+        let rows: Vec<String> = sqlx::query_scalar("SELECT username FROM login_attempts")
+            .fetch_all(&state.db)
+            .await
+            .unwrap();
+        for name in ["a_b", "axb", "a_bx"] {
+            let user = get_user(&state.db, name).await.unwrap().unwrap();
+            for key in names::pace_keys(Some(&user), name) {
+                assert_eq!(rows.contains(&key), name != "a_b");
+                assert_eq!(rows.contains(&format!("{key}\n-")), name != "a_b");
+            }
+        }
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn signup_uses_the_live_controls_and_only_records_changes() {
+    use crate::api::{Settings, admin::set_registration, features::Registration};
+    for (state, db) in each_db("cli_signup").await {
+        for mode in [
+            Registration::Closed,
+            Registration::Closed,
+            Registration::Sso,
+            Registration::Open,
+        ] {
+            set_registration(&state.db, &state.sso.config, mode)
+                .await
+                .unwrap();
+            assert_eq!(Settings::cached(&state.db).await.registration, mode);
+        }
+        let rows: Vec<String> = sqlx::query_scalar("SELECT detail FROM instance_audit WHERE actor IS NULL AND action = 'settings.change' AND target = 'registration' ORDER BY id")
+            .fetch_all(&state.db).await.unwrap();
+        let changes: Vec<Value> = rows
+            .iter()
+            .map(|row| serde_json::from_str(row).unwrap())
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                json!({"by":"cli","key":"registration","from":"open","to":"closed"}),
+                json!({"by":"cli","key":"registration","from":"closed","to":"sso"}),
+                json!({"by":"cli","key":"registration","from":"sso","to":"open"}),
+            ]
+        );
+        db.done(state).await;
+    }
+    let (state, path) = crate::api::test_util::temp_state_env(
+        "cli_signup_pinned",
+        &[
+            ("AUTH_REGISTRATION", "closed"),
+            ("SETTINGS_PINNED", "AUTH_REGISTRATION"),
+        ],
+    )
+    .await;
+    let error = set_registration(&state.db, &state.sso.config, Registration::Open)
+        .await
+        .unwrap_err();
+    assert!(error.error().contains("AUTH_REGISTRATION"));
+    assert_eq!(
+        Settings::load(&state.db).await.registration,
+        Registration::Closed
+    );
+    done(state, path).await;
+}

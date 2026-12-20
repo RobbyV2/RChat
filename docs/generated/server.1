@@ -60,6 +60,69 @@ Print help
 \&Options:
 \&  \-h, \-\-help  Print help
 .fi
+.SS "server config"
+.nf
+\&Show settings and their sources. Secret values are redacted
+\&
+\&Usage: server config [OPTIONS] [COMMAND]
+\&
+\&Commands:
+\&  explain  Describe a setting, its default and allowed values without loading the configuration
+\&  help     Print this message or the help of the given subcommand(s)
+\&
+\&Options:
+\&      \-\-json  Print a JSON array
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server config explain"
+.nf
+\&Describe a setting, its default and allowed values without loading the configuration
+\&
+\&Usage: server config explain <NAME>
+\&
+\&Arguments:
+\&  <NAME>
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server audit"
+.nf
+\&Read the instance and server audit logs
+\&
+\&Usage: server audit <COMMAND>
+\&
+\&Commands:
+\&  export  Write the instance and server audit logs as JSON lines
+\&  help    Print this message or the help of the given subcommand(s)
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server audit export"
+.nf
+\&Write the instance and server audit logs as JSON lines
+\&
+\&Usage: server audit export [OPTIONS] \-\-since <SINCE> \-\-until <UNTIL>
+\&
+\&Options:
+\&      \-\-since <SINCE>    Start at this UTC date, RFC 3339 time or Unix second, inclusive
+\&      \-\-until <UNTIL>    Stop before this UTC date, RFC 3339 time or Unix second
+\&      \-\-server <SERVER>  Export only this server's entries
+\&  \-h, \-\-help             Print help
+.fi
+.SS "server signup"
+.nf
+\&Set sign\-up to open, closed or single sign\-on only
+\&
+\&Usage: server signup <MODE>
+\&
+\&Arguments:
+\&  <MODE>  [possible values: open, sso, closed]
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
 .SS "server user"
 .nf
 \&Manage accounts in the instance's database. Works while the server runs
@@ -67,11 +130,100 @@ Print help
 \&Usage: server user <COMMAND>
 \&
 \&Commands:
+\&  list               List up to 50 usernames in order, one per line
+\&  suspend            Prevent sign\-in and end all sessions
+\&  unsuspend          Allow sign\-in again
+\&  delete             Schedule deletion in 14 days. Signing in again cancels it
+\&  sessions           Manage account sessions
+\&  unlock             Clear the sign\-in and recovery attempt limits for this account
 \&  create             Create an account with a temporary password. The first account administers the site
 \&  reset\-password     Give an account a new temporary password and end its sessions
 \&  protections        Show the protections required for this account and any deadlines
 \&  clear\-protections  Clear authenticator codes, recovery codes and remembered devices
 \&  help               Print this message or the help of the given subcommand(s)
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user list"
+.nf
+\&List up to 50 usernames in order, one per line
+\&
+\&Usage: server user list [OPTIONS]
+\&
+\&Options:
+\&      \-\-after <AFTER>  Continue after the last username on the previous page
+\&  \-h, \-\-help           Print help
+.fi
+.SS "server user suspend"
+.nf
+\&Prevent sign\-in and end all sessions
+\&
+\&Usage: server user suspend <NAME>
+\&
+\&Arguments:
+\&  <NAME>
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user unsuspend"
+.nf
+\&Allow sign\-in again
+\&
+\&Usage: server user unsuspend <NAME>
+\&
+\&Arguments:
+\&  <NAME>
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user delete"
+.nf
+\&Schedule deletion in 14 days. Signing in again cancels it
+\&
+\&Usage: server user delete <NAME>
+\&
+\&Arguments:
+\&  <NAME>
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user sessions"
+.nf
+\&Manage account sessions
+\&
+\&Usage: server user sessions <COMMAND>
+\&
+\&Commands:
+\&  revoke  End every session of the account
+\&  help    Print this message or the help of the given subcommand(s)
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user sessions revoke"
+.nf
+\&End every session of the account
+\&
+\&Usage: server user sessions revoke <NAME>
+\&
+\&Arguments:
+\&  <NAME>
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user unlock"
+.nf
+\&Clear the sign\-in and recovery attempt limits for this account
+\&
+\&Usage: server user unlock <NAME>
+\&
+\&Arguments:
+\&  <NAME>
 \&
 \&Options:
 \&  \-h, \-\-help  Print help

@@ -7,7 +7,7 @@ use utoipa::ToSchema;
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check_at};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, ok, unauthorized};
 use crate::db::{Db, PURGING_HASH, User, accounts};
-use crate::sso::Sso;
+use crate::sso::config::SsoConfig;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -39,7 +39,7 @@ fn refusal() -> ApiError {
 /// provider that creates accounts manages it.
 pub(crate) async fn refused(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    sso: &Sso,
+    sso: &SsoConfig,
     user: &User,
 ) -> sqlx::Result<bool> {
     if user.staff().is_some() {
@@ -62,18 +62,12 @@ pub(crate) async fn refused(
 }
 
 /// Whether the provider `id` creates accounts here, at sign-in or through its directory.
-fn provisions(sso: &Sso, id: &str) -> bool {
+fn provisions(sso: &SsoConfig, id: &str) -> bool {
     let directory = sso
-        .config
         .scim
         .as_ref()
         .is_some_and(|scim| scim.provider.as_deref() == Some(id));
-    directory
-        || sso
-            .config
-            .providers
-            .iter()
-            .any(|p| p.id == id && p.auto_create)
+    directory || sso.providers.iter().any(|p| p.id == id && p.auto_create)
 }
 
 /// Calls off the deletion the account `key` asked for. `false` when none was waiting.
@@ -128,25 +122,34 @@ pub(crate) async fn request_at(
         created_at: _,
     } = session;
     let mut tx = state.db.begin().await?;
+    super::two_factor::requirements::hold_site_admins(&mut tx).await?;
     let held = accounts::hold_password(&mut tx, &user.username, &user.password_hash).await?;
     if held != 1 {
         return Err(unauthorized());
     }
-    if refused(&mut tx, &state.sso, &user).await? {
-        return Err(refusal());
-    }
-    accounts::ask_deletion(&mut tx, &user.username, t).await?;
-    let asked = accounts::deletion_asked(&mut *tx, &user.username)
-        .await?
-        .ok_or(sqlx::Error::RowNotFound)?;
-    accounts::end_all_sessions(&mut tx, &user.username).await?;
+    let delete_at = schedule(&mut tx, &state.sso.config, &user, t).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username,
     });
-    Ok(Json(DeletionPending {
-        delete_at: asked.saturating_add(GRACE_SECS),
-    }))
+    Ok(Json(DeletionPending { delete_at }))
+}
+
+pub(crate) async fn schedule(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    sso: &SsoConfig,
+    user: &User,
+    t: i64,
+) -> Result<i64, ApiError> {
+    if refused(tx, sso, user).await? {
+        return Err(refusal());
+    }
+    accounts::ask_deletion(tx, &user.username, t).await?;
+    let asked = accounts::deletion_asked(&mut **tx, &user.username)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
+    accounts::end_all_sessions(tx, &user.username).await?;
+    Ok(asked.saturating_add(GRACE_SECS))
 }
 
 /// Keep your account

@@ -91,9 +91,214 @@
       "usage": "server completions <SHELL>"
     },
     {
+      "about": "Show settings and their sources. Secret values are redacted",
+      "args": [
+        {
+          "help": "Print a JSON array",
+          "id": "json",
+          "long": "json",
+          "positional": false,
+          "required": false,
+          "short": null,
+          "value": null
+        }
+      ],
+      "commands": [
+        {
+          "about": "Describe a setting, its default and allowed values without loading the configuration",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            }
+          ],
+          "commands": [],
+          "name": "explain",
+          "usage": "server config explain <NAME>"
+        }
+      ],
+      "name": "config",
+      "usage": "server config [OPTIONS] [COMMAND]"
+    },
+    {
+      "about": "Read the instance and server audit logs",
+      "args": [],
+      "commands": [
+        {
+          "about": "Write the instance and server audit logs as JSON lines",
+          "args": [
+            {
+              "help": "Start at this UTC date, RFC 3339 time or Unix second, inclusive",
+              "id": "since",
+              "long": "since",
+              "positional": false,
+              "required": true,
+              "short": null,
+              "value": "SINCE"
+            },
+            {
+              "help": "Stop before this UTC date, RFC 3339 time or Unix second",
+              "id": "until",
+              "long": "until",
+              "positional": false,
+              "required": true,
+              "short": null,
+              "value": "UNTIL"
+            },
+            {
+              "help": "Export only this server's entries",
+              "id": "server",
+              "long": "server",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "SERVER"
+            }
+          ],
+          "commands": [],
+          "name": "export",
+          "usage": "server audit export [OPTIONS] --since <SINCE> --until <UNTIL>"
+        }
+      ],
+      "name": "audit",
+      "usage": "server audit <COMMAND>"
+    },
+    {
+      "about": "Set sign-up to open, closed or single sign-on only",
+      "args": [
+        {
+          "help": null,
+          "id": "mode",
+          "long": null,
+          "positional": true,
+          "required": true,
+          "short": null,
+          "value": "MODE"
+        }
+      ],
+      "commands": [],
+      "name": "signup",
+      "usage": "server signup <MODE>"
+    },
+    {
       "about": "Manage accounts in the instance's database. Works while the server runs",
       "args": [],
       "commands": [
+        {
+          "about": "List up to 50 usernames in order, one per line",
+          "args": [
+            {
+              "help": "Continue after the last username on the previous page",
+              "id": "after",
+              "long": "after",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "AFTER"
+            }
+          ],
+          "commands": [],
+          "name": "list",
+          "usage": "server user list [OPTIONS]"
+        },
+        {
+          "about": "Prevent sign-in and end all sessions",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            }
+          ],
+          "commands": [],
+          "name": "suspend",
+          "usage": "server user suspend <NAME>"
+        },
+        {
+          "about": "Allow sign-in again",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            }
+          ],
+          "commands": [],
+          "name": "unsuspend",
+          "usage": "server user unsuspend <NAME>"
+        },
+        {
+          "about": "Schedule deletion in 14 days. Signing in again cancels it",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            }
+          ],
+          "commands": [],
+          "name": "delete",
+          "usage": "server user delete <NAME>"
+        },
+        {
+          "about": "Manage account sessions",
+          "args": [],
+          "commands": [
+            {
+              "about": "End every session of the account",
+              "args": [
+                {
+                  "help": null,
+                  "id": "name",
+                  "long": null,
+                  "positional": true,
+                  "required": true,
+                  "short": null,
+                  "value": "NAME"
+                }
+              ],
+              "commands": [],
+              "name": "revoke",
+              "usage": "server user sessions revoke <NAME>"
+            }
+          ],
+          "name": "sessions",
+          "usage": "server user sessions <COMMAND>"
+        },
+        {
+          "about": "Clear the sign-in and recovery attempt limits for this account",
+          "args": [
+            {
+              "help": null,
+              "id": "name",
+              "long": null,
+              "positional": true,
+              "required": true,
+              "short": null,
+              "value": "NAME"
+            }
+          ],
+          "commands": [],
+          "name": "unlock",
+          "usage": "server user unlock <NAME>"
+        },
         {
           "about": "Create an account with a temporary password. The first account administers the site",
           "args": [

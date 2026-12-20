@@ -280,6 +280,11 @@ fn shown(path: &Path) -> String {
 /// dev launcher gives it. A file `parse` refuses sets nothing, and the error names the file,
 /// the line and what is wrong, never a value.
 pub fn load_path(path: &Path) -> anyhow::Result<()> {
+    read_path(path).map(|_| ())
+}
+
+#[allow(clippy::disallowed_methods)]
+fn read_path(path: &Path) -> anyhow::Result<Vec<String>> {
     let file = shown(path);
     let raw =
         std::fs::read(path).map_err(|e| anyhow::anyhow!("{file} can't be read: {}", e.kind()))?;
@@ -289,25 +294,53 @@ pub fn load_path(path: &Path) -> anyhow::Result<()> {
         .filter(|&(i, &b)| !(b == b'\r' && raw.get(i + 1) == Some(&b'\n')))
         .map(|(_, &b)| b)
         .collect();
-    if let Err(Refusal { line, what }) = parse(&text) {
-        anyhow::bail!("{file} line {line}: {what}");
-    }
-    dotenvy::from_read(text.as_slice()).map_err(|_| anyhow::anyhow!("{file} can't be read"))
+    let pairs = parse(&text)
+        .map_err(|Refusal { line, what }| anyhow::anyhow!("{file} line {line}: {what}"))?;
+    let added = pairs
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| std::env::var_os(name).is_none())
+        .collect();
+    dotenvy::from_read(text.as_slice()).map_err(|_| anyhow::anyhow!("{file} can't be read"))?;
+    Ok(added)
 }
 
 /// Loads the first file called `name` in the working directory or a directory above it, if
 /// there is one.
 pub fn load(name: &str) -> anyhow::Result<()> {
+    read(name).map(|_| ())
+}
+
+fn read(name: &str) -> anyhow::Result<Vec<String>> {
     let Ok(here) = std::env::current_dir() else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     match here
         .ancestors()
         .map(|dir| dir.join(name))
         .find(|p| p.is_file())
     {
-        Some(path) => load_path(&path),
-        None => Ok(()),
+        Some(path) => read_path(&path),
+        None => Ok(Vec::new()),
+    }
+}
+
+#[derive(Default)]
+pub struct Sources(std::collections::HashMap<String, &'static str>);
+
+impl Sources {
+    pub fn load() -> anyhow::Result<Self> {
+        let mut sources = Self::default();
+        for file in [".env.local", ".env"] {
+            for name in read(file)? {
+                sources.0.insert(name, file);
+            }
+        }
+        Ok(sources)
+    }
+
+    pub(crate) fn of(&self, name: &str) -> &'static str {
+        self.0.get(name).copied().unwrap_or("env")
     }
 }
 
@@ -591,7 +624,9 @@ P='a\\\\b' # it's
             "loaded",
             "RCHAT_ENV_FILE_TEST_KEPT='from the file'\nRCHAT_ENV_FILE_TEST_NEW='{\"a\": 1}'\n",
         );
-        load_path(&path).expect("loads");
+        let added = read_path(&path).expect("loads");
+        assert_eq!(added, ["RCHAT_ENV_FILE_TEST_NEW"]);
+        assert!(read_path(&path).unwrap().is_empty());
         assert_eq!(
             crate::config::test_env("RCHAT_ENV_FILE_TEST_KEPT").as_deref(),
             Some("from the environment")

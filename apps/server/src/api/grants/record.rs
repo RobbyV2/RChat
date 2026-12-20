@@ -288,13 +288,24 @@ pub(crate) async fn mask_admins(
     own: &str,
     entries: &mut Vec<crate::api::instance_audit::Entry>,
 ) -> sqlx::Result<()> {
-    use rchat_identity::scopes::{AuditRow, audit_for_token};
-    let accounts: Vec<String> =
-        sqlx::query_scalar("SELECT username FROM users WHERE is_site_admin=1")
-            .fetch_all(db)
-            .await?;
-    let admins = accounts.into_iter().collect::<BTreeSet<_>>();
-    entries.retain_mut(|entry| {
+    let mask = AuditMask::load(&mut *db.acquire().await?).await?;
+    entries.retain_mut(|entry| mask.apply(own, entry));
+    Ok(())
+}
+
+pub(crate) struct AuditMask(BTreeSet<String>);
+
+impl AuditMask {
+    pub(crate) async fn load(conn: &mut AnyConnection) -> sqlx::Result<Self> {
+        let accounts: Vec<String> =
+            sqlx::query_scalar("SELECT username FROM users WHERE is_site_admin=1")
+                .fetch_all(conn)
+                .await?;
+        Ok(Self(accounts.into_iter().collect()))
+    }
+
+    pub(crate) fn apply(&self, own: &str, entry: &mut crate::api::instance_audit::Entry) -> bool {
+        use rchat_identity::scopes::{AuditRow, audit_for_token};
         let mut row = AuditRow {
             actor: entry.actor.clone(),
             action: entry.action.clone(),
@@ -304,7 +315,7 @@ pub(crate) async fn mask_admins(
         visit_text(&mut entry.detail, &mut |s| {
             row.detail.insert(row.detail.len().to_string(), s.clone());
         });
-        let Some(mut safe) = audit_for_token(&[row], own, &admins).pop() else {
+        let Some(mut safe) = audit_for_token(&[row], own, &self.0).pop() else {
             return false;
         };
         entry.actor = safe.actor;
@@ -315,8 +326,7 @@ pub(crate) async fn mask_admins(
             index += 1;
         });
         true
-    });
-    Ok(())
+    }
 }
 
 /// Expiration and account deletion both release the application's allowance.

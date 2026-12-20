@@ -13,6 +13,25 @@ use crate::ws::WsEvent;
 /// What `server user` does to accounts from the command line, against the instance's database.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Subcommand)]
 pub enum UserCommand {
+    /// List up to 50 usernames in order, one per line.
+    List {
+        /// Continue after the last username on the previous page.
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// Prevent sign-in and end all sessions.
+    Suspend { name: String },
+    /// Allow sign-in again.
+    Unsuspend { name: String },
+    /// Schedule deletion in 14 days. Signing in again cancels it.
+    Delete { name: String },
+    /// Manage account sessions.
+    Sessions {
+        #[command(subcommand)]
+        action: SessionsCommand,
+    },
+    /// Clear the sign-in and recovery attempt limits for this account.
+    Unlock { name: String },
     /// Create an account with a temporary password. The first account administers the site.
     Create {
         /// The username.
@@ -40,6 +59,28 @@ pub enum UserCommand {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, clap::Subcommand)]
+pub enum SessionsCommand {
+    /// End every session of the account.
+    Revoke { name: String },
+}
+
+mod accounts;
+pub mod audit;
+
+pub async fn signup(
+    config: &AppConfig,
+    mode: super::features::Registration,
+) -> anyhow::Result<String> {
+    with_db(config, Keys::Load, async |db| {
+        super::admin::set_registration(db, &config.sso, mode)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        Ok(format!("Sign-up is {}.", mode.as_str()))
+    })
+    .await
+}
+
 /// Runs `command` against the database of `config` and answers what to print. The schema is
 /// brought up to date; the settings and what the server config recorded about them stay as
 /// they are.
@@ -61,7 +102,16 @@ async fn act(
 ) -> Result<String, ApiError> {
     let settings = Settings::load(db).await;
     let hours = settings.temp_password_hours;
+    use accounts::{Change, change};
     match command {
+        UserCommand::List { after } => accounts::list(db, after.as_deref()).await,
+        UserCommand::Sessions {
+            action: SessionsCommand::Revoke { name },
+        } => change(db, sso, &name, Change::SignOut).await,
+        UserCommand::Suspend { name } => change(db, sso, &name, Change::Suspend).await,
+        UserCommand::Unsuspend { name } => change(db, sso, &name, Change::Unsuspend).await,
+        UserCommand::Unlock { name } => change(db, sso, &name, Change::Unlock).await,
+        UserCommand::Delete { name } => change(db, sso, &name, Change::Delete).await,
         UserCommand::Create { name, display_name } => {
             let Created {
                 username,
@@ -206,7 +256,8 @@ pub async fn announce_resets(state: &AppState) -> sqlx::Result<usize> {
         "SELECT username FROM (
             SELECT username, issued_at FROM temp_passwords WHERE issued_by IS NULL AND issued_at >= $1
             UNION ALL SELECT target, at FROM instance_audit WHERE actor IS NULL
-            AND action = 'user.clear_protections' AND target IS NOT NULL AND at >= $1
+            AND action IN ('user.clear_protections', 'user.sign_out', 'user.suspend', 'user.request_deletion')
+            AND target IS NOT NULL AND at >= $1
         ) changes GROUP BY username ORDER BY MAX(issued_at) DESC, username LIMIT $2",
     )
     .bind(state.clock.unix() - RESET_WINDOW)
