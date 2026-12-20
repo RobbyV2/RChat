@@ -64,6 +64,24 @@ describe('stored ping rows', () => {
     ])
   })
 
+  test('non-JSON fields cannot retarget a ping or hide its valid neighbours', () => {
+    const cycle: Record<string, unknown> = {}
+    cycle.roles = cycle
+    const rows = parseLog({
+      v: 1,
+      list: [
+        { ...ping, ch: Number.NaN },
+        { ...ping, thread: Infinity },
+        { ...ping, actor: 42n },
+        { ...ping, id: '\ud800' },
+        { ...ping, groups: cycle },
+        sealed,
+        ping,
+      ],
+    })
+    expect(rows).toEqual([sealed, ping])
+  })
+
   test('what a box holds reads only as a known kind and a short emoji', () => {
     expect(whatOf({ kind: 'mention', emoji: null })).toEqual({ kind: 'mention', emoji: null })
     expect(whatOf({ kind: 'reaction', emoji: '🦊', extra: 1 })).toEqual({

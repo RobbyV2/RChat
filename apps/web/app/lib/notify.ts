@@ -603,6 +603,46 @@ export const scopeOfKey = (key: string, server: string | null): NotifyScope | nu
   return null
 }
 
+// Both inboxes pass current, addressed groups. A missing group list is a personal ping.
+export function inboxBadge(
+  p: NotifyPrefs,
+  scope: NotifyScope | null,
+  server: NotifyServer | null,
+  groups?: readonly GroupKind[]
+) {
+  if (!loaded()) return false
+  const rule = server === null ? undefined : ownRule(p, serverScopeOf(server))
+  return sharedRules().notify_inbox(
+    scope ? resolvedCode(p, scope, 0) & 3 : LEVEL_CODE.all,
+    groups?.join(','),
+    !!rule?.suppressEveryone,
+    !!rule?.suppressRoles
+  )
+}
+
+export interface BadgePlace {
+  scope: NotifyScope
+  pings: number
+  listed?: number
+  unread?: number
+  mentioned?: boolean
+}
+
+// Summarize each open place once. The bell supplies 'listed', the rail uses the whole badge.
+export function badgeTotals(p: NotifyPrefs, places: BadgePlace[], now: number) {
+  if (!places.length || !loaded()) return { pings: 0, channels: 0, mentioned: false }
+  const rows = new Float64Array(places.length * 5)
+  places.forEach((row, i) => {
+    rows[i * 5] = resolvedCode(p, row.scope, now)
+    rows[i * 5 + 1] = row.pings
+    rows[i * 5 + 2] = row.listed ?? -1
+    rows[i * 5 + 3] = row.unread ?? 0
+    rows[i * 5 + 4] = Number(!!row.mentioned)
+  })
+  const [pings, channels, mentioned] = sharedRules().notify_totals(rows)
+  return { pings, channels, mentioned: !!mentioned }
+}
+
 export const badgeOf = (p: NotifyPrefs, scope: NotifyScope) =>
   loaded() && sharedRules().notify_ping_badge(resolvedCode(p, scope, 0) & 3)
 

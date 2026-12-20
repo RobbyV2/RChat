@@ -6,7 +6,7 @@ import { peerOrigin } from '../inbox/origin'
 import { p2pName } from '../names'
 import { create } from 'zustand'
 import type { InboxAdapter, InboxEntry, InboxView } from '../inbox'
-import { badgeOf, groupKindsShown, type NotifyPrefs } from '../notify'
+import { badgeTotals, inboxBadge, type BadgePlace, type NotifyPrefs } from '../notify'
 import type { AccountSession } from '../client/session'
 import { setGroupCounts, storedView } from './group_counts'
 import type { P2pState } from './app'
@@ -14,6 +14,7 @@ import { type P2pApp } from './app/runtime'
 import { displayName } from './contacts'
 import {
   byCounter,
+  groupDeltas,
   counterKey,
   markAllTargets,
   newerFirst,
@@ -41,9 +42,10 @@ export const worldOf = (st: P2pState, readSeq: ReadonlyMap<string, number>): Pin
 
 // Whether a ping badges: its conversation or channel isn't set to "Nothing".
 export const pingNotifies = (prefs: NotifyPrefs, p: Pick<PingRec, 'room' | 'ch'>) =>
-  badgeOf(
+  inboxBadge(
     prefs,
-    p.ch === null ? { kind: 'p2p', room: p.room } : { kind: 'p2pc', room: p.room, ch: p.ch }
+    p.ch === null ? { kind: 'p2p', room: p.room } : { kind: 'p2pc', room: p.room, ch: p.ch },
+    null
   )
 
 // A room's group pings follow the member's current roles. The All tab includes suppressed
@@ -51,7 +53,7 @@ export const pingNotifies = (prefs: NotifyPrefs, p: Pick<PingRec, 'room' | 'ch'>
 const groupListed = (p: PingRec, w: PingWorld, prefs: NotifyPrefs, unread: boolean) => {
   if (!p.groups && p.kind !== 'everyone' && p.kind !== 'here' && p.kind !== 'role') return true
   const kinds = pingGroups(p, w)
-  return (unread ? groupKindsShown(prefs, { kind: 'p2ps', room: p.room }, kinds) : kinds).length > 0
+  return unread ? inboxBadge(prefs, null, { kind: 'p2ps', room: p.room }, kinds) : kinds.length > 0
 }
 
 // The pings a view lists (before those whose message is gone drop out).
@@ -121,16 +123,7 @@ const listedActivity = async (checked: Checked, app: P2pApp) => {
   })
   const live = rows.filter(p => next.get(p.id)?.ok)
   const addressed = new Set(live.map(p => p.id))
-  const changes = new Map<string, number>()
-  for (const p of unread) {
-    if (!p.groups && p.kind !== 'everyone') continue
-    const delta = Number(addressed.has(p.id)) - Number(!p.uncounted)
-    if (!delta) continue
-    const key = counterKey(p)
-    const n = (changes.get(key) ?? 0) + delta
-    if (n) changes.set(key, n)
-    else changes.delete(key)
-  }
+  const changes = groupDeltas(unread, addressed)
   return {
     checked: next,
     by: byCounter(live),
@@ -176,15 +169,21 @@ export const p2pPingCount = (
   prefs: NotifyPrefs,
   listed: ReadonlyMap<string, number>
 ) => {
-  const counted = (room: string, ch: string | null, pings: number) =>
-    pingNotifies(prefs, { room, ch })
-      ? Math.min(pings, listed.get(counterKey({ room, ch })) ?? 0)
-      : 0
-  let n = 0
-  for (const r of Object.values(st.rooms)) n += counted(r.id, null, r.pings)
+  const places: BadgePlace[] = []
+  for (const r of Object.values(st.rooms))
+    places.push({
+      scope: { kind: 'p2p', room: r.id },
+      pings: r.pings,
+      listed: listed.get(r.id) ?? 0,
+    })
   for (const v of Object.values(st.servers))
-    for (const [ch, c] of Object.entries(v.chans)) n += counted(v.id, ch, c.pings)
-  return n
+    for (const [ch, c] of Object.entries(v.chans))
+      places.push({
+        scope: { kind: 'p2pc', room: v.id, ch },
+        pings: c.pings,
+        listed: listed.get(counterKey({ room: v.id, ch })) ?? 0,
+      })
+  return badgeTotals(prefs, places, 0).pings
 }
 
 const inputsOf = {

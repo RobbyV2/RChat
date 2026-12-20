@@ -1,6 +1,7 @@
 //! Account notification rules shared by the hosted server and clients. Callers supply the
 //! recipient's preferences, an already-visible event and the time in Unix milliseconds.
 
+pub mod inbox;
 mod kinds;
 pub use kinds::{GroupKind, PingKind};
 use serde::{Deserialize, Serialize};

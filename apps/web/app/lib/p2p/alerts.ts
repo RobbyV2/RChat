@@ -1,9 +1,8 @@
 import { pingWords } from '../ping_words'
 import type { AlertInput } from '../notices'
 import {
-  badgeOf,
+  badgeTotals,
   messageAlert,
-  mutedOf,
   pingToast,
   type NotifyPrefs,
   type NotifyScope,
@@ -95,22 +94,32 @@ export const listedPeers = (contacts: Contact[]): ReadonlySet<string> =>
 
 type Counted = { id: string; peer: string; unread: number; pings: number }
 
-const listedRooms = <R extends { peer: string }>(
-  rooms: Record<string, R>,
-  listed: ReadonlySet<string>
-) => Object.values(rooms).filter(r => listed.has(r.peer))
+function dmTotals(
+  rooms: Record<string, Omit<Counted, 'unread'> & { unread?: number }>,
+  prefs: NotifyPrefs,
+  listed: ReadonlySet<string>,
+  now: number,
+  mentions?: ReadonlySet<string>
+) {
+  return badgeTotals(
+    prefs,
+    Object.values(rooms)
+      .filter(r => listed.has(r.peer))
+      .map(r => ({
+        scope: { kind: 'p2p', room: r.id },
+        pings: r.pings,
+        unread: r.unread,
+        mentioned: mentions?.has(r.id),
+      })),
+    now
+  )
+}
 
-// Pings that badge (the P2P tile, the tab title): every listed conversation except those set to
-// "Nothing".
 export const badgePings = (
   rooms: Record<string, Omit<Counted, 'unread'>>,
   prefs: NotifyPrefs,
   listed: ReadonlySet<string>
-) =>
-  listedRooms(rooms, listed).reduce(
-    (n, r) => n + (badgeOf(prefs, { kind: 'p2p', room: r.id }) ? r.pings : 0),
-    0
-  )
+) => dmTotals(rooms, prefs, listed, 0).pings
 
 // Every count below is of the conversations and channels that are still open to us: listed
 // contacts, joined servers, channels that show (not deleted, and we may view them). Others
@@ -122,67 +131,46 @@ type Chans = {
   channels: readonly { id: string }[]
 }
 
-const liveChans = (v: Chans) =>
-  v.me !== 'join' ? [] : Object.entries(v.chans).filter(([ch]) => v.channels.some(x => x.id === ch))
-
-// Pings in a server's channels that badge: channels set to "Nothing" don't.
-export const serverPings = (v: Chans, prefs: NotifyPrefs) =>
-  liveChans(v).reduce(
-    (n, [ch, c]) => n + (badgeOf(prefs, { kind: 'p2pc', room: v.id, ch }) ? c.pings : 0),
-    0
+function serverTotals(v: Chans, prefs: NotifyPrefs, now: number, mentions?: ReadonlySet<string>) {
+  const open = new Set(v.me === 'join' ? v.channels.map(c => c.id) : [])
+  return badgeTotals(
+    prefs,
+    Object.entries(v.chans)
+      .filter(([ch]) => open.has(ch))
+      .map(([ch, c]) => ({
+        scope: { kind: 'p2pc', room: v.id, ch },
+        pings: c.pings,
+        unread: c.unread,
+        mentioned: mentions?.has(v.id + '/' + ch),
+      })),
+    now
   )
+}
 
-// Unread channels of a server that show it (the server and the channel not muted).
+export const serverPings = (v: Chans, prefs: NotifyPrefs) => serverTotals(v, prefs, 0).pings
 export const unreadChannels = (v: Chans, prefs: NotifyPrefs, now = time().now()) =>
-  mutedOf(prefs, { kind: 'p2ps', room: v.id }, now)
-    ? 0
-    : liveChans(v).filter(
-        ([ch, c]) => c.unread > 0 && !mutedOf(prefs, { kind: 'p2pc', room: v.id, ch }, now)
-      ).length
-
+  serverTotals(v, prefs, now).channels
 export const serverUnread = (v: Chans, prefs: NotifyPrefs, now = time().now()) =>
   unreadChannels(v, prefs, now) > 0
-
 export const serverMentioned = (
   v: Chans,
   prefs: NotifyPrefs,
   mentions: ReadonlySet<string>,
   now = time().now()
-) =>
-  mentions.size > 0 &&
-  !mutedOf(prefs, { kind: 'p2ps', room: v.id }, now) &&
-  liveChans(v).some(([ch, c]) => {
-    const scope = { kind: 'p2pc' as const, room: v.id, ch }
-    return (
-      c.pings > 0 &&
-      mentions.has(v.id + '/' + ch) &&
-      badgeOf(prefs, scope) &&
-      !mutedOf(prefs, scope, now)
-    )
-  })
-
+) => mentions.size > 0 && serverTotals(v, prefs, now, mentions).mentioned
 export const dmMentioned = (
   rooms: Record<string, Counted>,
   prefs: NotifyPrefs,
   listed: ReadonlySet<string>,
   mentions: ReadonlySet<string>,
   now = time().now()
-) =>
-  listedRooms(rooms, listed).some(r => {
-    const scope = { kind: 'p2p' as const, room: r.id }
-    return r.pings > 0 && mentions.has(r.id) && badgeOf(prefs, scope) && !mutedOf(prefs, scope, now)
-  })
-
-// Whether listed conversations have unread messages that show it (not muted).
+) => mentions.size > 0 && dmTotals(rooms, prefs, listed, now, mentions).mentioned
 export const dmUnread = (
   rooms: Record<string, Counted>,
   prefs: NotifyPrefs,
   listed: ReadonlySet<string>,
   now = time().now()
-) =>
-  listedRooms(rooms, listed).some(
-    r => r.unread > 0 && !mutedOf(prefs, { kind: 'p2p', room: r.id }, now)
-  )
+) => dmTotals(rooms, prefs, listed, now).channels > 0
 
 export interface P2pUnreadRow {
   v: ServerView
@@ -205,16 +193,14 @@ export const p2pUnread = (
   const listed = listedPeers(st.contacts)
   const servers: P2pUnreadRow[] = Object.values(st.servers)
     .filter(v => v.me === 'join')
-    .map(v => ({ v, pings: serverPings(v, prefs), channels: unreadChannels(v, prefs, now) }))
+    .map(v => {
+      const { pings, channels } = serverTotals(v, prefs, now)
+      return { v, pings, channels }
+    })
     .filter(r => r.pings > 0 || r.channels > 0)
     .sort((a, b) => b.pings - a.pings || a.v.name.localeCompare(b.v.name))
-  return {
-    servers,
-    dms: {
-      pings: badgePings(st.rooms, prefs, listed),
-      unread: dmUnread(st.rooms, prefs, listed, now),
-    },
-  }
+  const dms = dmTotals(st.rooms, prefs, listed, now)
+  return { servers, dms: { pings: dms.pings, unread: dms.channels > 0 } }
 }
 
 // The P2P tile's count: what waits for an answer (message requests, server invites, co-owner and

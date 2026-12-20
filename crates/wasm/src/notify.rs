@@ -105,3 +105,55 @@ pub fn notify_alert(
 pub fn notify_quiet_minute(start: u16, end: u16, minute: u16) -> bool {
     rchat_notify::quiet_minute(start, end, minute)
 }
+
+#[wasm_bindgen]
+pub fn notify_inbox(
+    value: u8,
+    kinds: Option<String>,
+    suppress_everyone: bool,
+    suppress_roles: bool,
+) -> bool {
+    let groups = kinds.as_deref().map(|s| {
+        s.split(',')
+            .filter_map(GroupKind::parse)
+            .collect::<Vec<_>>()
+    });
+    Resolved {
+        level: level(value).unwrap_or(Level::Nothing),
+        muted: false,
+    }
+    .inbox_badge(
+        Rule {
+            suppress_everyone,
+            suppress_roles,
+            ..Rule::default()
+        },
+        groups.as_deref(),
+    )
+}
+
+/// Each place supplies its resolved rule code, pings, visible pings (-1 for unlimited),
+/// unread flag and mention flag. No message content or account preferences cross the boundary.
+#[wasm_bindgen]
+pub fn notify_totals(places: &[f64]) -> Vec<f64> {
+    let mut totals = rchat_notify::inbox::Totals::default();
+    for row in places.as_chunks::<5>().0 {
+        let code = row[0] as u8;
+        let rule = Resolved {
+            level: level(code & 3).unwrap_or(Level::Nothing),
+            muted: code & 4 != 0,
+        };
+        totals.add(
+            rule,
+            row[1] as u64,
+            (row[2] >= 0.).then_some(row[2] as u64),
+            row[3] > 0.,
+            row[4] != 0.,
+        );
+    }
+    vec![
+        totals.pings as f64,
+        totals.unread_places as f64,
+        u8::from(totals.mentioned) as f64,
+    ]
+}

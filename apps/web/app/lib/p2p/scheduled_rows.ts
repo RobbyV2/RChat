@@ -4,6 +4,7 @@
 
 import type { P2pDatabase, ScheduledRecord, SealedScheduled, StoredScheduled } from './db'
 import { parseDraftKey, readScheduled } from './scheduled'
+import { answer, core } from './core_load'
 import { sealingOf } from './sealed_db'
 
 // The store name bound into the device records of scheduled rows.
@@ -43,17 +44,14 @@ export class ScheduledRows {
   // The row as it is stored now: boxed while its room stores its events sealed.
   private async stored(r: ScheduledRecord): Promise<StoredScheduled> {
     const room = roomOf(r.key)
-    const { body, reply, quiet, att, emb, ...rest } = r
-    const box =
-      room === null
-        ? null
-        : await this.sealing?.box(SCHEDULED_STORE, r.id, room, {
-            body,
-            ...(reply !== undefined ? { reply } : {}),
-            ...(quiet !== undefined ? { quiet } : {}),
-            ...(att !== undefined ? { att } : {}),
-            ...(emb !== undefined ? { emb } : {}),
-          })
+    if (room === null || !this.sealing) return r
+    const [rest, payload] = answer<
+      [
+        Omit<SealedScheduled, 'box'>,
+        Pick<ScheduledRecord, 'body' | 'reply' | 'quiet' | 'att' | 'emb'>,
+      ]
+    >(core().scheduledSplit(JSON.stringify(r)))
+    const box = await this.sealing.box(SCHEDULED_STORE, r.id, room, payload)
     return box ? { ...rest, box } : r
   }
 

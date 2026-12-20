@@ -12,7 +12,7 @@ import {
   type InboxEntry,
   type InboxView,
 } from './inbox'
-import { groupKindsShown, pingShown, type NotifyPrefs } from './notify'
+import { inboxBadge, scopeOfKey, type NotifyPrefs } from './notify'
 import { holderSources } from './place/holder'
 import { inboxSource } from './place/inbox_source'
 import { Ended } from './slices/ctx'
@@ -49,10 +49,13 @@ export const untilFor = (base: InboxUntil | undefined, shown: InboxEntry[]): Inb
 // so it agrees with the bell; All lists everything.
 export const itemNotifies = (prefs: NotifyPrefs, item: InboxItem) => {
   if (item.scope === null) return true
-  if (!pingShown(prefs, item.scope, item.server)) return false
-  if (item.source !== 'group') return true
-  const kinds = item.group_kinds?.length ? item.group_kinds : [item.kind as GroupKind]
-  return groupKindsShown(prefs, item.server, kinds).length > 0
+  const groups =
+    item.source === 'group'
+      ? item.group_kinds?.length
+        ? item.group_kinds
+        : [item.kind as GroupKind]
+      : undefined
+  return inboxBadge(prefs, scopeOfKey(item.scope, item.server), item.server, groups)
 }
 
 // Pages read at most per load while the Unread filter leaves them empty.

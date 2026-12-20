@@ -4,6 +4,25 @@ import { unwrap, type IDBPTransaction } from 'idb'
 import { core, answer } from './core_load'
 import type { P2pDatabase, P2pSchema, StoreName } from './db'
 
+// IndexedDB can hold values that JSON cannot represent. Reject one corrupt record at
+// a time. Turning a nonfinite channel id into JSON null would retarget a ping to a DM.
+export function storedText(row: unknown): string {
+  try {
+    return (
+      JSON.stringify(row, (_key, value: unknown) => {
+        if (
+          (typeof value === 'number' && !Number.isFinite(value)) ||
+          (typeof value === 'string' && !value.isWellFormed())
+        )
+          throw new Error('Unreadable stored value')
+        return value
+      }) ?? 'null'
+    )
+  } catch {
+    return 'null'
+  }
+}
+
 type Step =
   | { create: StoreName; path: string | string[] | null }
   | { table: StoreName; index: string; path: string | string[]; multi: boolean }

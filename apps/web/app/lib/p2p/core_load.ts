@@ -568,6 +568,58 @@ export interface P2pModule {
   haveFilter(ids: string): string
   NodeDialer: new () => NodeDialerCore
   OfferGate: new () => OfferGateCore
+  pingWhat(raw: string): string | undefined
+  pingLog(raw: string): string
+  pingUnread(seen: boolean, thread: boolean, seq: number, read: number): boolean
+  pingVisible(
+    direct: boolean,
+    blocked: boolean,
+    peer: boolean,
+    contact: boolean,
+    joined: boolean,
+    channel: boolean
+  ): boolean
+  pingInView(kind: string, filter: string | undefined, direct: boolean, place?: string): boolean
+  pingPage(rows: string, cursor: string | undefined, size: number): string
+  pingTargets(list: string, shown: string, filter?: string, place?: string): string
+  pingCounts(keys: string): string
+  pingDeltas(entries: string): string
+  signedRoles(raw: string): string
+  threadCandidates(pings: string, events: string): string
+  liveThreadPings(rows: string, shown: string): string
+  deadThreadCounts(counts: string, pings: string, live: string): string
+  badgeState(
+    exp: number | undefined,
+    waiting: boolean,
+    now: number
+  ): 'confirmed' | 'unchecked' | 'expired' | undefined
+  badgeSlot(raw: string): string | undefined
+  badgeVerdict(slot: string, token: string, verdict: string, now: number): string
+  badgeTwin(contacts: string, ik: string, sub: string): string | undefined
+  badgeAction(
+    slot: string,
+    limits: string,
+    now: number,
+    offer?: string
+  ): 'warn' | 'check' | 'todo' | 'recheck' | 'forget' | undefined
+  ownBadgeAction(
+    own: string,
+    ik: string,
+    sub: string | undefined,
+    now: number,
+    refreshMs: number
+  ): 'disable' | 'refresh' | undefined
+  draftTarget(key: string): string | undefined
+  readScheduled(raw: string): string | undefined
+  changeScheduled(row: string, action: string): string
+  scheduledWake(rows: string, now: number): number | undefined
+  scheduledDue(
+    state: string,
+    next: number,
+    now: number,
+    late: number
+  ): 'send' | 'missed' | undefined
+  scheduledSplit(row: string): string
   changeCounts(old: string, channel: boolean, change: string): string
   threadPingTotal(threads: string): number
   latestPreview(choices: string): string

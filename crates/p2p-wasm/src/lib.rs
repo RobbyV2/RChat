@@ -4,6 +4,7 @@
 mod dm;
 mod events;
 mod history;
+mod inbox;
 mod links;
 mod node;
 mod proto;

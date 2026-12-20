@@ -1,3 +1,4 @@
+import { answer, core } from './core_load'
 import { sharedRules } from '../perms'
 import { arr, bool, choice, obj, parseJson, str } from '../schema'
 import type { GroupKind } from '../types'
@@ -34,13 +35,6 @@ export type PeerGroupMention = NamedGroup<string>
 const GROUPS = obj({ everyone: bool, here: bool, roles: arr(str(), { max: ROLE_MENTIONS_MAX }) })
 const KINDS = arr(choice('everyone', 'here', 'role'))
 
-export function readGroups(value: unknown): PeerGroups | undefined {
-  if (value === undefined) return
-  const read = GROUPS.parse(value)
-  if (!read.ok || signedRoles(read.value.roles).length !== read.value.roles.length) return
-  return read.value
-}
-
 export const groupTargets = (
   text: string,
   mass: boolean,
@@ -62,13 +56,9 @@ export const groupTargets = (
 
 export function signedRoles(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > ROLE_MENTIONS_MAX) return []
-  return [
-    ...new Set(
-      value.filter(
-        (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
-      )
-    ),
-  ]
+  return answer<string[]>(
+    core().signedRoles(JSON.stringify(value.filter(v => typeof v === 'string' && v.isWellFormed())))
+  )
 }
 
 // The declared group also has to appear in the signed text. Personal mentions keep their
