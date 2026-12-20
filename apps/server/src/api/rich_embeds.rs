@@ -345,7 +345,11 @@ pub(crate) async fn delete_rich_embed(
 ) -> Result<Json<OkResp>, ApiError> {
     let db = &state.db;
     let message = resolve_message(db, id, Some(&user), &Proof::none()).await?;
-    let right = message.delete_right(db).await?;
+    let right = user
+        .removal("delete_rich_embed", &message)?
+        .message()
+        .delete_right(db)
+        .await?;
     let scope = right.message().scope();
     let index = usize::try_from(index)
         .map_err(|_| crate::api::access::missing(crate::api::access::Missing::Embed))?;

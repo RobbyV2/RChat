@@ -285,7 +285,7 @@ fn excerpt(target_kind: &str, snapshot: &Snapshot, answers: &[StoredAnswer]) -> 
     text.unwrap_or_default().chars().take(EXCERPT_MAX).collect()
 }
 
-fn raw(r: &AnyRow, opener: &Opener) -> Result<Raw, ApiError> {
+fn raw(r: &AnyRow, opener: &Opener, scope: &ReportScope) -> Result<Raw, ApiError> {
     let wrong =
         |what: &str, value: &str| ApiError::internal(format!("a report has the {what} {value}"));
     let id: i64 = r.try_get(0)?;
@@ -304,7 +304,17 @@ fn raw(r: &AnyRow, opener: &Opener) -> Result<Raw, ApiError> {
         answers,
         note,
     } = Text::of(opener, id, record.as_deref(), plain);
-    let snapshot: Snapshot = serde_json::from_str(&snapshot).unwrap_or_default();
+    let mut snapshot: Snapshot = serde_json::from_str(&snapshot).unwrap_or_default();
+    // Do this before computing excerpts. Lists, related reports and exports all
+    // derive their text from this same snapshot.
+    if !scope.encrypted_evidence {
+        for message in snapshot.message.iter_mut().chain(&mut snapshot.context) {
+            if message.franked.take().is_some() {
+                message.content.clear();
+                message.file = None;
+            }
+        }
+    }
     let answers: Vec<StoredAnswer> = serde_json::from_str(&answers).unwrap_or_default();
     Ok(Raw {
         row: ReportRow {
@@ -375,7 +385,13 @@ fn page_size(limit: Option<i64>) -> i64 {
     limit.unwrap_or(LIST_PAGE).clamp(1, LIST_PAGE)
 }
 
-async fn rows(db: &Db, clause: Clause, order: &str, limit: i64) -> Result<Vec<Raw>, ApiError> {
+async fn rows(
+    db: &Db,
+    scope: &ReportScope,
+    clause: Clause,
+    order: &str,
+    limit: i64,
+) -> Result<Vec<Raw>, ApiError> {
     let sql = format!(
         "SELECT {COLUMNS} {FROM} WHERE {} ORDER BY {order} LIMIT {limit}",
         clause.sql
@@ -384,7 +400,7 @@ async fn rows(db: &Db, clause: Clause, order: &str, limit: i64) -> Result<Vec<Ra
     let opener = Opener::of_rows(db, &found, SEALED).await?;
     let raws = found
         .iter()
-        .map(|r| raw(r, &opener))
+        .map(|r| raw(r, &opener, scope))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(named(db, raws).await)
 }
@@ -416,7 +432,7 @@ pub(crate) async fn list(
         true => "r.created_at, r.id",
         false => "r.created_at DESC, r.id DESC",
     };
-    let mut found = rows(db, clause, order, limit + 1).await?;
+    let mut found = rows(db, scope, clause, order, limit + 1).await?;
     let more = found.len() as i64 > limit;
     found.truncate(limit as usize);
     let next = match (more, found.last()) {
@@ -441,7 +457,7 @@ async fn newest(
     let expr = key_sql(by, &mut clause, tz)?;
     let key = clause.text(key);
     clause.and(format!("{expr} = {key}"));
-    Ok(rows(db, clause, "r.id DESC", 1).await?.pop())
+    Ok(rows(db, scope, clause, "r.id DESC", 1).await?.pop())
 }
 
 /// The groups `q.by` sorts the reports of `scope` into, those with the most open reports
@@ -611,7 +627,7 @@ async fn one(db: &Db, scope: &ReportScope, id: i64) -> Result<Option<Raw>, ApiEr
     let mut clause = visible(scope);
     let id = clause.int(id);
     clause.and(format!("r.id = {id}"));
-    Ok(rows(db, clause, "r.id", 1).await?.pop())
+    Ok(rows(db, scope, clause, "r.id", 1).await?.pop())
 }
 
 /// The scope of report `id` for `user` to act in, and the report. A report `user` can't read
@@ -722,7 +738,7 @@ pub(crate) async fn detail_in(
             let mut clause = visible(scope);
             let (key, this) = (clause.text(&row.target_key), clause.int(id));
             clause.and(format!("r.target_key = {key} AND r.id <> {this}"));
-            rows(db, clause, "r.created_at DESC, r.id DESC", LIST_PAGE)
+            rows(db, scope, clause, "r.created_at DESC, r.id DESC", LIST_PAGE)
                 .await?
                 .into_iter()
                 .map(|raw| raw.row)
@@ -804,7 +820,7 @@ pub(crate) async fn export(
             clause.and(format!("(r.created_at, r.id) {after} ({at}, {id})"));
         }
         let take = PAGE.min(max - out.len());
-        let found = rows(db, clause, order, take as i64).await?;
+        let found = rows(db, scope, clause, order, take as i64).await?;
         let read = found.len();
         last = found.last().map(|raw| (raw.row.created_at, raw.row.id));
         out.extend(found.into_iter().map(|raw| ExportRow {

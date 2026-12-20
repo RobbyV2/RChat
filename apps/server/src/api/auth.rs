@@ -6,6 +6,7 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
@@ -1216,10 +1217,24 @@ pub(crate) async fn login_at(
 pub(crate) async fn me(
     State(state): State<AppState>,
     crate::api::SetupUser(user): crate::api::SetupUser,
-) -> Result<Json<Me>, ApiError> {
-    Ok(Json(
-        me_payload(&state.db, &user, state.clock.unix()).await?,
-    ))
+) -> Result<Response, ApiError> {
+    if user.principal.grant().is_some() {
+        // Allowlist the profile fields. New session-only data never becomes a
+        // token claim just because it was added to Me.
+        return Ok(Json(serde_json::json!({
+            "username": user.username,
+            "display_name": user.display_name,
+            "avatar_kind": user.avatar_kind,
+            "avatar_color": user.avatar_color,
+            "avatar_image": user.avatar_image,
+            "banner_color": user.banner_color,
+            "bio": crate::crypt::copies::bio_of(&state.db, &user).await?,
+            "appear_offline": user.appear_offline,
+            "reply_preference": user.reply_preference,
+        }))
+        .into_response());
+    }
+    Ok(Json(me_payload(&state.db, &user, state.clock.unix()).await?).into_response())
 }
 
 /// Change the password

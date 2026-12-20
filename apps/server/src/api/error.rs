@@ -419,6 +419,15 @@ impl ApiError {
         )
     }
 
+    /// A grant may not use this operation, independently of the account's own powers.
+    pub(crate) fn insufficient_scope(scope: &str) -> ApiError {
+        ApiError::because(
+            StatusCode::FORBIDDEN,
+            "insufficient_scope",
+            Reason::by(ReasonKind::OffAccount, &format!("scope:{scope}")),
+        )
+    }
+
     /// The account may only finish setup or end sessions.
     pub(crate) fn setup(text: &'static str, control: &str, keys: Vec<String>) -> ApiError {
         let mut reason = Reason::by(ReasonKind::OffAccount, control);
@@ -770,6 +779,7 @@ impl IntoResponse for ApiError {
         let setup = reason.as_ref().and_then(|r| r.setup.clone());
         let second_factor = reason.as_ref().and_then(|r| r.second_factor.clone());
         let asked = second_factor.as_ref().is_some_and(|step| !step.wrong);
+        let insufficient_scope = status == StatusCode::FORBIDDEN && error == "insufficient_scope";
         let body = ApiErrorBody {
             error,
             reason,
@@ -778,6 +788,12 @@ impl IntoResponse for ApiError {
             setup,
         };
         let mut res = (status, axum::Json(body)).into_response();
+        if insufficient_scope {
+            res.headers_mut().insert(
+                header::WWW_AUTHENTICATE,
+                header::HeaderValue::from_static(r#"Bearer error="insufficient_scope""#),
+            );
+        }
         if asked {
             res.extensions_mut().insert(SecondFactorAsked);
         }

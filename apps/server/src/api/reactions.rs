@@ -291,6 +291,7 @@ pub(crate) async fn react_as(
     emoji: &str,
 ) -> Result<Reacted, ApiError> {
     let resolved = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
+    user.principal.at_message("add_reaction", &resolved)?;
     let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
     let right = resolved.react_right(&state.db, &switches).await?;
     let right = match run {
@@ -336,7 +337,10 @@ pub(crate) async fn remove_reaction(
 ) -> Result<Json<OkResp>, ApiError> {
     let emoji = check_emoji(&emoji)?;
     let resolved = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    let target = resolved.reaction_target()?;
+    let target = user
+        .removal("remove_reaction", &resolved)?
+        .message()
+        .reaction_target()?;
     let mut tx = state.db.begin().await?;
     if !store::unreact(&state.db, &mut tx, target, emoji).await? {
         tx.commit().await?;
@@ -366,13 +370,16 @@ pub(crate) async fn list_reactors(
     let emoji = check_emoji(&emoji)?;
     let db = &state.read();
     require_guest_ok(db, user.as_ref()).await?;
-    resolve_message(
+    let message = resolve_message(
         db,
         id,
         user.as_ref(),
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
+    if let Some(viewer) = &user {
+        viewer.principal.at_message("list_reactors", &message)?;
+    }
     let ReactorsQuery { limit } = q;
     let rows = sqlx::query(
         "SELECT r.username FROM reactions r WHERE r.message_id = $1 AND r.emoji = $2 AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = r.username AND pu.password_hash = '!purging') ORDER BY r.created_at, r.username LIMIT $3",

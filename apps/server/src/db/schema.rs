@@ -23,6 +23,15 @@ CREATE INDEX IF NOT EXISTS idx_trusted_devices_expires ON trusted_devices(expire
 CREATE TABLE IF NOT EXISTS protection_grace(uid {INT} NOT NULL, key TEXT NOT NULL, required_since {INT} NOT NULL, grace_until {INT}, notified_at {INT}, PRIMARY KEY(uid, key));
 CREATE INDEX IF NOT EXISTS idx_protection_grace_key ON protection_grace(key, required_since);
 CREATE TABLE IF NOT EXISTS tokens(token TEXT PRIMARY KEY, username TEXT NOT NULL, created_at {INT} NOT NULL, last_used_at {INT} NOT NULL DEFAULT 0, sso_provider TEXT, sso_sid TEXT, sso_two_factor TEXT, session_id TEXT, client_label TEXT, sign_in_method TEXT, first_address TEXT, first_network TEXT, last_address TEXT, last_network TEXT, address_at {INT}, notice_id TEXT, notice_client TEXT, notice_at {INT}, amr TEXT NOT NULL DEFAULT 'pwd', auth_time {INT});
+CREATE TABLE IF NOT EXISTS grants(id {ID}, uid {INT} NOT NULL, app_id TEXT, kind TEXT NOT NULL, name TEXT, scopes TEXT NOT NULL, servers TEXT, joins TEXT, hosts TEXT NOT NULL DEFAULT '[]', level TEXT, register_apps {INT} NOT NULL DEFAULT 0, e2ee_device_id TEXT, app_rev {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, updated_at {INT} NOT NULL, last_used_at {INT}, last_address TEXT, last_network TEXT, address_at {INT}, trust_used {INT}, trust_until {INT}, expires_at {INT}, revoked_at {INT}, ended_reason TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_grants_app ON grants(uid, app_id) WHERE kind = 'application' AND revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_grants_uid ON grants(uid, kind);
+CREATE INDEX IF NOT EXISTS idx_grants_app_id ON grants(app_id) WHERE app_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS grant_tokens(key TEXT PRIMARY KEY, grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, kind TEXT NOT NULL, family TEXT, sid TEXT, scopes TEXT NOT NULL, offline {INT} NOT NULL DEFAULT 0, auth_time {INT}, amr TEXT, successor TEXT, family_started_at {INT}, created_at {INT} NOT NULL, expires_at {INT}, used_at {INT}, revoked_at {INT});
+CREATE INDEX IF NOT EXISTS idx_grant_tokens_grant ON grant_tokens(grant_id, kind);
+CREATE INDEX IF NOT EXISTS idx_grant_tokens_family ON grant_tokens(family) WHERE family IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_grant_tokens_sid ON grant_tokens(sid) WHERE sid IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_grant_tokens_expires ON grant_tokens(expires_at);
 CREATE TABLE IF NOT EXISTS auth_pending(id TEXT PRIMARY KEY, kind TEXT NOT NULL, lookup TEXT, uid {INT}, app_id TEXT, data_sealed {BYTES} NOT NULL, tries {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, expires_at {INT} NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_auth_pending_expires ON auth_pending(expires_at);
 CREATE INDEX IF NOT EXISTS idx_auth_pending_account ON auth_pending(uid, kind);

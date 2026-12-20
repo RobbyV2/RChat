@@ -179,6 +179,21 @@ async fn lookup(
     proof: &Proof<'_>,
     address: PlaceAddress,
 ) -> Result<PlaceLocation, ApiError> {
+    if let Some(viewer) = viewer {
+        let dm = matches!(
+            &address,
+            PlaceAddress::Dm { .. }
+                | PlaceAddress::DmThread { .. }
+                | PlaceAddress::Message {
+                    place: LinkRoom::Dm { .. },
+                    ..
+                }
+        );
+        viewer.principal.require(
+            "place_locations",
+            crate::api::oauth::narrow::place(dm, false),
+        )?;
+    }
     let (room, message) = match address {
         PlaceAddress::Server { server } => {
             let access = resolve_server(db, &server, viewer, proof).await?;

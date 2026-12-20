@@ -63,6 +63,12 @@ pub(crate) async fn reader(
     headers: &HeaderMap,
 ) -> Result<Option<User>, ApiError> {
     if let Some(token) = bearer_token(headers) {
+        if let Some(kind) = crate::api::oauth::principal::kind(token) {
+            let resolved = crate::api::oauth::principal::resolve(state, token, kind)
+                .await?
+                .ok_or_else(crate::api::unauthorized)?;
+            return Ok(Some(resolved.user));
+        }
         return user_for_token(state, token).await;
     }
     let Some(value) = headers

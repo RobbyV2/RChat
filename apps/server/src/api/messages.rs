@@ -2173,7 +2173,7 @@ async fn forwarded(
 ) -> Result<Forwarded, ApiError> {
     let source = allowed(resolve_message(db, id, Some(user), &Proof::none()).await)?
         .ok_or_else(cannot_forward)?;
-    if source.scope().expires_at().is_some() {
+    if !user.principal.media(source.scope()) || source.scope().expires_at().is_some() {
         return Err(cannot_forward());
     }
     let revealed = revealed.filter(|r| r.message_id() == id);
@@ -2991,6 +2991,7 @@ async fn send_carrying(
         }
         SendTo::Thread(id) => {
             root = resolve_message(db, id, Some(user), &Proof::none()).await?;
+            user.principal.at_message("send_thread_message", &root)?;
             match root.reply_home()? {
                 ThreadHome::Channel(channel) => {
                     switches = channel.switches(&settings);
@@ -3136,6 +3137,12 @@ async fn locate_message(
             resolved.scope()
         }
     };
+    if let Some(viewer) = user {
+        viewer.principal.require(
+            "message_locations",
+            crate::api::oauth::narrow::place(scope.dm_id().is_some(), false),
+        )?;
+    }
     location_of(db, scope, expected).await
 }
 
@@ -3275,6 +3282,9 @@ pub(crate) async fn message_lookup(
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
+    if let Some(viewer) = &user {
+        viewer.principal.at_message("message_lookup", &found)?;
+    }
     let shown = match found.channel() {
         Some(channel) => shown_source(db, channel).await?,
         None => None,
@@ -3508,6 +3518,12 @@ pub(crate) async fn send_channel_message(
     Authed(user): Authed,
     Json(req): Json<SendReq>,
 ) -> Result<Json<Message>, ApiError> {
+    let usage = if req.e2ee.is_some() {
+        crate::api::oauth::scope_map::Use::EncryptedChannel
+    } else {
+        crate::api::oauth::scope_map::Use::Default
+    };
+    user.principal.require("send_channel_message", usage)?;
     send_to(&state, &user, SendTo::Channel(id), req, None)
         .await
         .map(Json)
@@ -3537,6 +3553,9 @@ pub(crate) async fn thread_messages(
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
+    if let Some(viewer) = user.as_ref() {
+        viewer.principal.at_message("thread_messages", &root)?;
+    }
     let min_ts = match root.thread_home()? {
         ThreadHome::Channel(channel) => channel.history_floor(db).await?,
         ThreadHome::Dm { id: dm, users: _ } => {
@@ -3630,6 +3649,12 @@ pub(crate) async fn send_dm(
     headers: HeaderMap,
     Json(req): Json<SendReq>,
 ) -> Result<Json<Message>, ApiError> {
+    let usage = if req.e2ee.is_some() {
+        crate::api::oauth::scope_map::Use::EncryptedDm
+    } else {
+        crate::api::oauth::scope_map::Use::Default
+    };
+    user.principal.require("send_dm_message", usage)?;
     match req.e2ee.is_some() {
         true => send_sealed_dm(&state, &user, &headers, id, req).await,
         false => send_to(&state, &user, SendTo::Dm(id), req, None).await,
@@ -3794,7 +3819,11 @@ pub(crate) async fn delete_message(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    let right = message.delete_right(&state.db).await?;
+    let right = user
+        .removal("delete_message", &message)?
+        .message()
+        .delete_right(&state.db)
+        .await?;
     let audit = moderated(&state.db, id, &message, &user, true).await?;
     let scope = message.scope();
     let pinged = pinged_by(&state.db, id).await?;
@@ -4057,6 +4086,7 @@ pub(crate) async fn edit_message(
         e2ee: _,
     } = req;
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
+    let message = user.edit_target(&message, false)?.message();
     if let Some(hidden) = embeds_hidden {
         if content.is_some() || media_alt.is_some() || new_cards.is_some() {
             return Err(ApiError::invalid(
@@ -4064,8 +4094,8 @@ pub(crate) async fn edit_message(
                 "embeds_hidden",
             ));
         }
-        set_preview_visibility(&state, &message, hidden).await?;
-        return edited_for(&state, &user, &message).await;
+        set_preview_visibility(&state, message, hidden).await?;
+        return edited_for(&state, &user, message).await;
     }
     let right = message.edit_right(&state.db).await?;
     let content =
@@ -4226,7 +4256,7 @@ pub(crate) async fn edit_message(
             });
         }
     }
-    edited_for(&state, &user, &message).await
+    edited_for(&state, &user, message).await
 }
 
 async fn set_preview_visibility(
@@ -5798,6 +5828,11 @@ async fn scope_for(
             }
             place.push(format!("c.server IN ({})", ph.join(", ")));
         }
+    }
+    let picks = crate::api::oauth::narrow::Picks::for_user(user);
+    if let Some(condition) = picks.condition("c.server", binds.len() + 1) {
+        place.push(condition);
+        binds.extend(picks.names().map(|server| Bind::S(server.to_owned())));
     }
     Ok(Some(Scope {
         place,

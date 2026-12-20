@@ -576,12 +576,15 @@ pub(crate) async fn serve(
     let switches = Switches::site(&Settings::cached(db).await);
     let previews = switches.part::<AssetPreviews>().ok_or_else(not_found)?;
     let proof = Proof::headers(headers, &state.limits);
-    resolve_message(db, message_id, user.as_ref(), &proof)
+    let message = resolve_message(db, message_id, user.as_ref(), &proof)
         .await
         .map_err(|e| match e.failed() {
             true => e,
             false => not_found(),
         })?;
+    if let Some(viewer) = &user {
+        viewer.principal.at_message("preview_image", &message)?;
+    }
     let (source, kind) = source_of(db, message_id, ord, switches.part::<Gifs>())
         .await?
         .ok_or_else(not_found)?;
