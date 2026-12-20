@@ -48,6 +48,8 @@ AccountSession = TypedDict("AccountSession", {
     "two_factor_by": NotRequired[str | None],
 })
 
+AccountView = Me | GrantProfile
+
 AddOptionReq = TypedDict("AddOptionReq", {
     "emoji": NotRequired[str | None],
     "text": str,
@@ -1920,6 +1922,18 @@ GrantActivity = TypedDict("GrantActivity", {
     "reads": list[GrantReadCount],
     "write_counts": list[GrantWriteCount],
     "writes": list[GrantWrite],
+})
+
+GrantProfile = TypedDict("GrantProfile", {
+    "appear_offline": bool,
+    "avatar_color": NotRequired[str | None],
+    "avatar_image": NotRequired[str | None],
+    "avatar_kind": AvatarKind,
+    "banner_color": NotRequired[str | None],
+    "bio": NotRequired[str | None],
+    "display_name": str,
+    "reply_preference": NotRequired[ReplyPreference | None],
+    "username": str,
 })
 
 GrantReadCount = TypedDict("GrantReadCount", {

@@ -130,10 +130,11 @@ function rustSchema(name: string, s: Node, schemas: Node): string {
   const choices = options(s)
   if (choices.length > 1) {
     const key = tag(choices)
+    const named = choices.every(c => ref(c)) && new Set(choices.map(ref)).size === choices.length
     const variants = choices.map((choice, n) => {
       if (!key) {
         const ty = type(choice, 'rust')
-        return `    Variant${n + 1}(${ref(choice) ? 'Box<' + ty + '>' : ty}),`
+        return `    ${named ? ref(choice) : 'Variant' + (n + 1)}(${ref(choice) ? 'Box<' + ty + '>' : ty}),`
       }
       const value = enumOf(node(node(choice.properties)[key]))[0]
       const fields = fieldsOf(choice, schemas).filter(f => f.key !== key)
