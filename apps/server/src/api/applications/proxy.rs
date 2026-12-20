@@ -659,10 +659,11 @@ mod tests {
                 ok_body(&http, "GET", "/applications", &admin, Value::Null).await,
                 json!([])
             );
-            sqlx::query("UPDATE users SET uid=uid+300 WHERE username='bob'")
+            sqlx::query("DELETE FROM users WHERE username='bob'")
                 .execute(&state.db)
                 .await
                 .unwrap();
+            register(&http, "bob").await;
             let listed = ok_body(&http, "GET", LIST, &admin, Value::Null).await;
             let label = &listed["applications"][0]["accounts"][0];
             assert_eq!(label["uid"], uid);

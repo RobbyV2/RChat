@@ -20,6 +20,7 @@ import {
   presetHeaders,
   ruleSummary,
   snippet,
+  validAddress,
   spellings,
   strippedBy,
   testLine,
@@ -329,4 +330,20 @@ describe('listed accounts are uids the site admin picked', () => {
     const many = Array.from({ length: 600 }, (_, uid) => ({ uid }))
     expect(pickerEntries(many, [])).toHaveLength(500)
   })
+})
+
+test('proxy configuration addresses are hosts with optional ports', () => {
+  for (const address of ['rchat:3000', 'app', '127.0.0.1:8080', 'wiki-internal.example'])
+    expect(validAddress(address)).toBe(true)
+  for (const address of [
+    'app:0',
+    'app:65536',
+    'app\n',
+    '',
+    'http://app',
+    'wiki:8080/path',
+    'wiki site',
+    'wiki..site',
+  ])
+    expect(validAddress(address)).toBe(false)
 })

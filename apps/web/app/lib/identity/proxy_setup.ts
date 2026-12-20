@@ -296,3 +296,13 @@ export const pickerEntries = (entries: readonly RuleEntry[], accounts: readonly 
     const label = entryLabel({ uid }, accounts)
     return { uid, label, deleted: label === DELETED_ACCOUNT }
   })
+
+// Configuration values occupy an unquoted address position in nginx and Caddy.
+export const validAddress = (address: string) => {
+  const match = /^([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(address)
+  if (!match || match[0] !== address || match[1].length > 253) return false
+  if (match[2] && !(Number(match[2]) > 0 && Number(match[2]) <= 65535)) return false
+  return match[1]
+    .split('.')
+    .every(label => label && label.length <= 63 && !label.startsWith('-') && !label.endsWith('-'))
+}

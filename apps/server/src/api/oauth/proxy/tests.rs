@@ -125,6 +125,16 @@ async fn check_login_callback_and_grant_removal() {
             get(&http, uri, WIKI, &flow, peer).await.status(),
             StatusCode::BAD_REQUEST
         );
+        // A long-lived proxy session does not use grant tokens. The weekly
+        // grant-token sweep must leave its session (and cookie) intact.
+        sqlx::query("UPDATE grant_sessions SET created_at=$1")
+            .bind(state.clock.unix() - 8 * 86_400)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        crate::db::sweep_stale_at(&state.db, &state.limits, state.clock.unix())
+            .await
+            .unwrap();
         for kind in ["nginx", "caddy", "traefik", "envoy"] {
             let access = get(&http, &check.replace("caddy", kind), backend, &cookie, peer).await;
             assert_eq!(access.status(), StatusCode::OK);

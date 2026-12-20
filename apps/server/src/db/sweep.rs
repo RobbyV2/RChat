@@ -185,7 +185,9 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
     delete_batched(db,"DELETE FROM grant_activity_days WHERE (grant_id,day,action,place) IN (SELECT grant_id,day,action,place FROM grant_activity_days WHERE day < $1 LIMIT $2)",cutoff.div_euclid(86400)).await?;
     delete_batched(
         db,
-        "DELETE FROM grant_sessions WHERE sid IN (SELECT s.sid FROM grant_sessions s WHERE s.created_at<=$1 AND NOT EXISTS(SELECT 1 FROM grant_tokens t WHERE t.sid=s.sid) LIMIT $2)",
+        "DELETE FROM grant_sessions WHERE sid IN (SELECT s.sid FROM grant_sessions s WHERE s.created_at<=$1 AND NOT EXISTS(SELECT 1 FROM grant_tokens t WHERE t.sid=s.sid)
+         AND NOT EXISTS(SELECT 1 FROM proxy_sessions p WHERE p.sid=s.sid)
+         AND NOT EXISTS(SELECT 1 FROM logout_watches w WHERE w.sid=s.sid) LIMIT $2)",
         t-604800,
     ).await?;
     delete_batched(

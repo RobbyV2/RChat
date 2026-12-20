@@ -17,6 +17,7 @@ import { PageGroups } from '../settings_page'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Dialog, FieldError, Masked, fieldCls } from '../ui'
 import { ControlRows } from './features'
+import { ProxyApps } from './proxy_apps'
 
 const filters = [
   ['', 'All applications'],
@@ -85,6 +86,7 @@ function ApplicationList({ q, filter }: { q: string; filter: string }) {
 }
 
 export function ApplicationsSection() {
+  const supported = useStore(s => s.settings.oauth_provider && s.settings.proxy_apps === 'admins')
   const [filter, setFilter] = useState('')
   const [q, setQuery] = useState('')
   const [search, setSearch] = useState('')
@@ -121,6 +123,7 @@ export function ApplicationsSection() {
           </Button>
         </Row>
       </Stack>
+      {supported && <ProxyApps />}
       <ApplicationList key={JSON.stringify([search, filter])} q={search} filter={filter} />
       <PageGroups
         groups={APPLICATION_CONTROLS.map(key => {
@@ -236,6 +239,15 @@ export function ApplicationReviewPanel({
     setDecision({ change, title, body })
   const openAdmin = useStore(s => s.openAdmin)
   const scopes = [...new Set([...review.scopes, ...review.scopes_off])]
+  if (review.kind === 'proxy')
+    return (
+      <Stack gap="lg">
+        <Button place="self-start" onClick={() => openAdmin('applications')}>
+          Back to applications
+        </Button>
+        <ProxyApps id={app.id} />
+      </Stack>
+    )
   return (
     <Stack gap="lg">
       <Button place="self-start" onClick={() => openAdmin('applications')}>

@@ -160,7 +160,7 @@ fn page(site: Option<&Site>, reason: Page) -> Response {
         .replace('<', "&lt;")
         .replace('>', "&gt;");
     let message = match reason {
-        Page::NotAllowed => format!("You don’t have access to {name}."),
+        Page::NotAllowed => format!("You do not have access to {name}."),
         Page::NotSetUp => "This site is missing its sign-in configuration.".into(),
         Page::Paused => format!("Sign-in to {name} is paused."),
         Page::NeedsTwoFactor => format!(
