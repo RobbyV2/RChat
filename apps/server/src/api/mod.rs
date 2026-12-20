@@ -3530,6 +3530,14 @@ fn api_routes(
             post(applications::restores::restore_application),
         )
         .route(
+            "/oauth/requests/{handle}",
+            get(oauth::requests::authorization_request),
+        )
+        .route(
+            "/oauth/requests/{handle}/decision",
+            post(oauth::requests::decide_authorization),
+        )
+        .route(
             "/applications/{id}/public",
             get(applications::application_card),
         )

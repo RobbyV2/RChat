@@ -550,6 +550,29 @@ pub(crate) async fn ice(
     })
 }
 
+/// Browser navigations use the strict address limit. Direct client requests
+/// count against their own address group and application budgets.
+pub(crate) fn oauth_routes(
+    state: &AppState,
+    key: crate::server::client_ip::ClientIp,
+) -> Router<AppState> {
+    use super::oauth::authorize::{authorize, authorize_form, push_authorization};
+    use crate::limits::http;
+    use axum::routing::post;
+    let strict = http::layer(
+        http::bucket(
+            state.limits.rate_limit_strict_burst,
+            state.limits.rate_limit_strict_per_second,
+        ),
+        key,
+    );
+    Router::new()
+        .route("/oauth/authorize", get(authorize).post(authorize_form))
+        .route_layer(strict)
+        .route("/oauth/par", post(push_authorization))
+        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024))
+}
+
 pub fn well_known_routes() -> Router<AppState> {
     Router::new()
         .route("/.well-known/rchat", get(well_known))

@@ -27014,6 +27014,189 @@
         }
       }
     },
+    "/api/v1/oauth/requests/{handle}": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Read a sign-in request",
+        "description": "The handle identifies one checked request for ten minutes. Pass the selected\naccount's bearer token to check whether that account has already consented.",
+        "operationId": "authorization_request",
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "description": "Authorization handle from the sign-in page",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Application and requested permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request has expired or changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The issuer is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/oauth/requests/{handle}/decision": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Approve or deny an authorization request",
+        "description": "Approval requires a signed-in account and a fresh review of application\nsettings. A successful decision consumes the request. Replace the consent\npage with redirect_to. The authorization code is valid for one minute.",
+        "operationId": "decide_authorization",
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "description": "Single-use authorization request handle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Registered return address with code or denial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expired request or invalid permission choice; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in or confirm the selected account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has reached its application limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/p2p/hooks": {
       "get": {
         "tags": [
@@ -51773,6 +51956,177 @@
         }
       }
     },
+    "/oauth/authorize": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Begin an authorization code request",
+        "description": "Send the registered client and redirect URI, response_type=code, scope\nincluding openid and an S256 PKCE challenge. A pushed request instead\nsupplies client_id and request_uri. The browser continues on the site.",
+        "operationId": "authorize",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Registered application identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_uri",
+            "in": "query",
+            "description": "Single-use pushed request handle",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "description": "Exact registered return address",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "response_type",
+            "in": "query",
+            "description": "Only code is supported",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Space-separated permissions including openid",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "description": "Base64url SHA-256 hash of the PKCE verifier",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "description": "Only S256 is supported",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Opaque state echoed on the return address",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nonce",
+            "in": "query",
+            "description": "Value to bind to an ID token",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Continue to consent or a registered return address"
+          },
+          "400": {
+            "description": "Unknown application, invalid redirect or malformed request"
+          },
+          "404": {
+            "description": "The site does not offer sign-in"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Begin authorization with a form",
+        "description": "The same fields as the authorization query, sent in an application/x-www-form-urlencoded body.",
+        "operationId": "authorize_form",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "Continue to consent or a registered return address"
+          },
+          "400": {
+            "description": "Unknown application, invalid redirect or malformed request"
+          },
+          "404": {
+            "description": "The site does not offer sign-in"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/oauth/jwks": {
       "get": {
         "tags": [
@@ -51808,6 +52162,87 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/oauth/par": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Push an authorization request",
+        "description": "Send the authorization fields directly, with client authentication when\nconfidential. Only the opaque single-use handle travels through the browser.",
+        "operationId": "push_authorization",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Single-use request handle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushedRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid authorization request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Client authentication failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The site does not offer sign-in"
+          },
+          "429": {
+            "description": "Request budget exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
                 }
               }
             }
@@ -54592,6 +55027,167 @@
           "user": {
             "$ref": "#/components/schemas/Me",
             "description": "The signed-in user's account, as returned by `GET /api/v1/me`."
+          }
+        }
+      },
+      "AuthorizationDecision": {
+        "type": "object",
+        "description": "A decision by the account selected on the consent page.",
+        "required": [
+          "approve"
+        ],
+        "properties": {
+          "approve": {
+            "type": "boolean",
+            "description": "True to approve these permissions. False denies the sign-in."
+          },
+          "joins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Servers the application may join on the person's behalf."
+          },
+          "reauth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReAuthBody",
+                "description": "Confirmation for stale or sensitive sign-ins."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remember_account": {
+            "type": "boolean",
+            "description": "Whether this client remembers the selected account locally."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions approved by the person, including all required ones."
+          },
+          "select_account": {
+            "type": "boolean",
+            "description": "A silent request with several eligible accounts needs a selection."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Server keys to which these permissions apply."
+          },
+          "webhook": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WebhookPick",
+                "description": "The chosen channel when granting webhook.incoming."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuthorizationRequest": {
+        "type": "object",
+        "description": "What the issuer can display before a person chooses whether to sign in.",
+        "required": [
+          "application",
+          "redirect_host",
+          "scopes",
+          "optional_scopes",
+          "selected_scopes",
+          "join_servers",
+          "selected_servers",
+          "prompts",
+          "reauthenticate",
+          "covered"
+        ],
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/ApplicationCard",
+            "description": "Display details, including owners, verification and registration date."
+          },
+          "covered": {
+            "type": "boolean",
+            "description": "The selected account has already approved the whole request."
+          },
+          "join_servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Servers suggested for joining on this person's behalf."
+          },
+          "login_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An optional hint to match against local accounts only."
+          },
+          "optional_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions the person may decline individually."
+          },
+          "prompts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Prompt words requested by the application."
+          },
+          "reauthenticate": {
+            "type": "boolean",
+            "description": "Ask for confirmation before approving this request."
+          },
+          "redirect_host": {
+            "type": "string",
+            "description": "Return host or reverse-domain private scheme. No path or query."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Requested permissions, including openid and profile."
+          },
+          "selected_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Initial permission selection, before any edits."
+          },
+          "selected_servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Servers selected in a still-covering grant for this account."
+          }
+        }
+      },
+      "AuthorizationResult": {
+        "type": "object",
+        "description": "A registered return address including state and issuer.",
+        "required": [
+          "redirect_to"
+        ],
+        "properties": {
+          "redirect_to": {
+            "type": "string",
+            "description": "Replace the current page with this address after the decision."
           }
         }
       },
@@ -63796,6 +64392,24 @@
           }
         }
       },
+      "OAuthProblem": {
+        "type": "object",
+        "description": "An OAuth failure. Descriptions are fixed text and never include request values.",
+        "required": [
+          "error",
+          "error_description"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Standard OAuth error code."
+          },
+          "error_description": {
+            "type": "string",
+            "description": "A short explanation in plain ASCII."
+          }
+        }
+      },
       "OkResp": {
         "type": "object",
         "description": "Generic success response.",
@@ -67316,6 +67930,25 @@
           }
         },
         "additionalProperties": false
+      },
+      "PushedRequest": {
+        "type": "object",
+        "description": "Handle for a validated request. Use it once with the same client identifier.",
+        "required": [
+          "request_uri",
+          "expires_in"
+        ],
+        "properties": {
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lifetime of this handle, in seconds."
+          },
+          "request_uri": {
+            "type": "string",
+            "description": "The request_uri argument of the authorization endpoint."
+          }
+        }
       },
       "PutListing": {
         "type": "object",
@@ -74642,6 +75275,26 @@
             "description": "1 to 80 characters, checked like a new name."
           }
         }
+      },
+      "WebhookPick": {
+        "type": "object",
+        "description": "Channel chosen by the person for an incoming webhook.",
+        "required": [
+          "server",
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric channel identifier."
+          },
+          "server": {
+            "type": "string",
+            "description": "Server key of the chosen channel."
+          }
+        },
+        "additionalProperties": false
       },
       "WebhookSecret": {
         "allOf": [

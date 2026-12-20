@@ -213,7 +213,8 @@ operations! {
 
     // Discovery, health, other protocols and public resources use their own credentials or none.
     NEVER => [
-        jwks, well_known, oauth_jwks, scrape, get_brand, get_asset, bridge_card, bridge_join,
+        jwks, well_known, oauth_jwks,
+        authorize, authorize_form, push_authorization, authorization_request, decide_authorization, scrape, get_brand, get_asset, bridge_card, bridge_join,
         bridge_publication, health, ready, instance, network_self, get_settings, about, socket, peerjs_challenge,
         new_id,
     ];

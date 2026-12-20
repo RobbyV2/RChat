@@ -1,6 +1,9 @@
 //! Authorization rules for delegated and personal access tokens.
 
+pub(crate) mod authorize;
+pub(crate) mod client;
 pub mod keys;
 pub(crate) mod narrow;
 pub mod principal;
+pub(crate) mod requests;
 pub mod scope_map;
