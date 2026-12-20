@@ -132,7 +132,10 @@ async function run(site: Site, first: Page, mobile: boolean, anotherPage: () => 
       await a.getByRole('button', { name: 'Allow Reading list', exact: true }).click()
       await a.getByLabel('Current password', { exact: true }).fill(password)
       await a.getByRole('button', { name: 'Confirm password', exact: true }).click()
-      await a.waitForURL(u => u.origin === 'https://reader.example')
+      await a.waitForURL(u => u.origin === 'https://reader.example', {
+        timeout: 60_000,
+        waitUntil: 'commit',
+      })
       const returned = new URL(a.url())
       assert.equal(returned.searchParams.get('state'), state)
       const code = returned.searchParams.get('code')

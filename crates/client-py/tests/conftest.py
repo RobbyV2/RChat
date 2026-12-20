@@ -23,19 +23,21 @@ def site(tmp_path_factory):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     origin = f"http://127.0.0.1:{port}"
+    database = (directory / "site.db").as_posix()
+    database_url = "sqlite://" + database + "?mode=rwc"
     env = {
         key: os.environ[key]
         for key in ("SYSTEMROOT", "PATH", "TEMP", "TMP", "TMPDIR")
         if key in os.environ
     }
     env.update(
-        DATABASE_URL=str(directory / "site.db"),
+        DATABASE_URL=database_url,
         HOST="127.0.0.1",
         HOSTNAME="127.0.0.1",
         SERVER_PORT=str(port),
-            # Keep both port settings on the same disposable listener. Some Windows builds
-            # still consult PORT while constructing their runtime configuration.
-            PORT=str(port),
+        # Keep both port settings on the same disposable listener. Some Windows builds
+        # still consult PORT while constructing their runtime configuration.
+        PORT=str(port),
         APP_MODE="api-only",
         PUBLIC_URL=origin,
         RUST_LOG="error",

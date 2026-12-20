@@ -39,10 +39,14 @@ describe('mobile project patches', () => {
 
   test('the Android activity has a launcher entry', () => {
     const out = launcher(
-      manifest.replace('</application>', '        </activity>\n    </application>')
+      manifest.replace(
+        '</application>',
+        '        <activity>\n        </activity>\n    </application>'
+      )
     )
     expect(out).toContain('<action android:name="android.intent.action.MAIN" />')
     expect(out).toContain('<category android:name="android.intent.category.LAUNCHER" />')
+    expect(out).toContain('android:exported="true"')
   })
 
   test('the app keeps its data out of backups and transfers, once however often it runs', () => {

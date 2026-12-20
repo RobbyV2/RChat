@@ -95,13 +95,22 @@ ${excludes}
 
 // Keep the generated Android package launchable even when the Tauri template changes its
 // default activity filters. The smoke job and normal home-screen launch both use this entry.
-export const launcher = (xml: string) =>
-  insertBlock(xml, 'launcher', '</activity>', [
+export const launcher = (xml: string) => {
+  const withFilter = insertBlock(xml, 'launcher', '</activity>', [
     '<intent-filter>',
     '    <action android:name="android.intent.action.MAIN" />',
     '    <category android:name="android.intent.category.LAUNCHER" />',
     '</intent-filter>',
   ])
+  const at = withFilter.indexOf('<activity')
+  const end = withFilter.indexOf('>', at)
+  if (at < 0 || end < 0) throw new Error('<activity not found')
+  let tag = withFilter.slice(at, end)
+  if (/\bandroid:exported=/.test(tag))
+    tag = tag.replace(/\bandroid:exported="[^"]*"/, 'android:exported="true"')
+  else tag += ' android:exported="true"'
+  return withFilter.slice(0, at) + tag + withFilter.slice(end)
+}
 
 const findFile = (dir: string, name: string): string | null => {
   for (const entry of readdirSync(dir)) {
