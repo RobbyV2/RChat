@@ -50,8 +50,15 @@ impl Page {
     #[cfg(any(windows, target_os = "linux"))]
     pub fn url(&self) -> Option<url::Url> {
         let endpoint = self.current()?;
+        // Wry installs the listener before navigation. The GTK hook supplies
+        // the private credentials, and until then the listener rejects dials.
+        let scheme = if cfg!(target_os = "linux") {
+            "socks5"
+        } else {
+            "http"
+        };
         Some(
-            url::Url::parse(&format!("http://127.0.0.1:{}", endpoint.port()))
+            url::Url::parse(&format!("{scheme}://127.0.0.1:{}", endpoint.port()))
                 .expect("loopback proxy URL"),
         )
     }
@@ -73,7 +80,11 @@ impl Page {
             };
             #[cfg(target_os = "android")]
             let principal = Principal::Android;
-            #[cfg(not(any(windows, target_os = "android")))]
+            // Like the shell, GTK uses an authenticated SOCKS5 entry with
+            // shared webview routing rules. It gets its own listener and key.
+            #[cfg(target_os = "linux")]
+            let principal = Principal::Shell { own_ports: vec![] };
+            #[cfg(not(any(windows, target_os = "android", target_os = "linux")))]
             let principal = Principal::Webview { own_ports: vec![] };
             let endpoint = forwarder.listen(principal).await?;
             lock(&self.0).get_or_insert_with(|| Arc::new(endpoint));
@@ -105,7 +116,9 @@ pub fn attach(window: &WebviewWindow) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     {
         let page = window.state::<Page>().inner().clone();
-        window.with_webview(move |view| linux::attach(&view.inner(), page))?;
+        if page.current().is_some() {
+            window.with_webview(move |view| linux::apply(&view.inner(), &page))?;
+        }
     }
     #[cfg(not(target_os = "linux"))]
     let _ = window;
