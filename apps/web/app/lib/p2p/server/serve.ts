@@ -5,7 +5,6 @@ import type { Wire } from '../event_v1'
 import type { WireV2 } from '../event_v2'
 import { expired } from '../disappear'
 import { filesExpired, parseFileKeep } from '../file_expiry'
-import { cutOut } from '../flows'
 import { historyFor, membershipOf } from '../state'
 import type { Link, Walked } from '../sync'
 import type { ServerCtx } from './context'
@@ -22,7 +21,7 @@ export function gate(cx: ServerCtx, room: string, ik: string): 'all' | 'joined' 
     m !== 'join' &&
     m !== 'invite' &&
     cx.myMembership(room) === 'join' &&
-    (cx.redeeming(room, ik) || cutOut(s, ik, cx.clock.now(), cx.local.misc))
+    (cx.redeeming(room, ik) || cx.cutOut(room, ik))
   return core().serverGate(m ?? '', passage, m === 'join' && historyFor(s, ik) === 'joined')
 }
 

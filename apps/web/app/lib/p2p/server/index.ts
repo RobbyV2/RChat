@@ -16,7 +16,7 @@ import type { EventRecord, IdentRecord, P2pDatabase, RoomRecord } from '../db'
 import type { PageOpts } from '../jump'
 import { FollowDelivery } from './follow_delivery'
 import type { CheckedWire2, WireV2 } from '../event_v2'
-import { CANT_TEXT, cutOut, TOO_OFTEN_TEXT } from '../flows'
+import { CANT_TEXT, TOO_OFTEN_TEXT } from '../flows'
 import type { Message } from '../frames'
 import { Gossip, type LinkKind } from '../gossip'
 import { cleanName, keyId, verifyProfile, liveCerts, type Cert, type Profile } from '../keys'
@@ -665,6 +665,8 @@ export class Servers {
       stopTimers(ctx(this), rt)
       stopSeals(ctx(this), rt)
       rt.queue.clear()
+      rt.routes?.links.free()
+      rt.routes = undefined
     }
     this.voice.leave()
     this.followDelivery.stop()
@@ -804,7 +806,6 @@ export class Servers {
         lock: Promise.resolve(),
         loading: null,
         joinPosted: false,
-        others: null,
         queue: new (core().ServerQueue)(),
         vouch: new Map(),
         vouchedAt: -Infinity,
@@ -913,6 +914,7 @@ export class Servers {
     if (r?.kind === 'server') {
       this.rooms.delete(room)
       this.rt(room)?.queue.clear()
+      this.rt(room)?.routes?.links.free()
       this.rts.delete(room)
       this.host.drop(room)
     }
@@ -953,33 +955,72 @@ export class Servers {
     return !!this.readOnly(room) || this.sumOf(room).upgraded
   }
 
-  // Rooms we sync: joined, invited, or on our way in.
+  // A membership snapshot is shared by all gossip, sync and serving decisions.
+  // During a transfer, the old room and the authenticated carry-over can change
+  // independently of this room. Include both in the cache key.
+  private routes(r: RoomRecord): NonNullable<Rt['routes']> {
+    const rt = this.ensureRt(r.id)
+    const prev = r.prev ? this.rt(r.prev) : null
+    const old = prev?.sum.members
+    const carried = r.prev ? (rt.carriedMembers ?? prev?.carried?.s.members) : undefined
+    const members = rt.sum.members
+    const me = this.me
+    const joining = !!r.joining
+    const legacy = !!r.legacy
+    const cascade = r.cascade
+    const cached = rt.routes
+    if (
+      cached?.members === members &&
+      cached.me === me &&
+      cached.old === old &&
+      cached.carried === carried &&
+      cached.joining === joining &&
+      cached.legacy === legacy &&
+      cached.cascade === cascade
+    )
+      return cached
+    const links = new (core().ServerLinks)(
+      JSON.stringify({
+        me,
+        joining,
+        legacy,
+        cascade,
+        members: Object.entries(members).map(
+          ([ik, { m, rem, by, remT, remTs, via, code, joinTs }]) => ({
+            ik,
+            m,
+            rem,
+            by,
+            remT,
+            remTs,
+            via,
+            code,
+            joinTs,
+          })
+        ),
+        old: Object.entries(old ?? {}).map(([ik, { m }]) => [ik, m]),
+        carried: [...(carried ?? [])],
+      })
+    )
+    cached?.links.free()
+    const next = { links, me, members, old, carried, joining, legacy, cascade }
+    viewPart(rt).routes = next
+    return next
+  }
+
   private activeRooms() {
     const out: string[] = []
-    for (const r of this.rooms.values()) {
-      if (r.legacy) continue
-      const m = this.myMembership(r.id)
-      if (m === 'join' || m === 'invite' || r.joining || this.outForNow(r)) out.push(r.id)
-    }
+    const now = this.clock.now()
+    for (const r of this.rooms.values())
+      if (this.routes(r).links.active(now, this.local.misc.cutMs)) out.push(r.id)
     return out
   }
 
-  // Worked out once per state (gossip asks on every frame).
   private joinedOthers(room: string) {
-    const rt = this.rt(room)
-    if (!rt) return []
-    if (rt.others?.sum === rt.sum) return rt.others.list
-    const list = membersOf(rt.sum)
-      .filter(m => m.m === 'join' && m.ik !== this.me)
-      .map(m => m.ik)
-    // Following a transfer, on our way in: the old copy's members, who may hold the
-    // new one already.
     const r = this.rooms.get(room)
-    if (r?.prev && r.joining && membershipOf(rt.sum, this.me) !== 'join')
-      for (const m of membersOf(this.sumOf(r.prev)))
-        if (m.m === 'join' && m.ik !== this.me && !list.includes(m.ik)) list.push(m.ik)
-    viewPart(rt).others = { sum: rt.sum, list }
-    return list
+    if (!r) return []
+    const routes = this.routes(r)
+    return (routes.others ??= answer<string[]>(routes.links.others()))
   }
 
   /** Current members who may receive a wake for this room. A channel check filters restricted messages. */
@@ -997,51 +1038,13 @@ export class Servers {
     })
   }
 
-  // A joined member of the old copy of a new copy we follow.
-  private oldMember(r: RoomRecord, ik: string) {
-    return !!r.prev && membershipOf(this.sumOf(r.prev), ik) === 'join'
-  }
-
-  // A new copy we joined lately: we may still know few of its members.
-  private settling(r: RoomRecord | undefined) {
-    if (!r?.prev) return false
-    const me = memberOf(this.sumOf(r.id), this.me)
-    return me?.m === 'join' && this.clock.now() - (me.joinTs ?? 0) < this.local.server.settleMs
-  }
-
-  // Who a room links with: its joined members; a new copy we joined lately, the old copy's
-  // members too that we don't know to be in or out here, who may hold it and tell us who is in.
   private linkCandidates(room: string) {
-    const list = this.joinedOthers(room)
     const r = this.rooms.get(room)
-    const rt = this.rt(room)
-    if (!rt || !r?.prev || !this.settling(r)) return list
-    const old = this.sumOf(r.prev)
-    if (rt.candidates?.sum === rt.sum && rt.candidates.old === old) return rt.candidates.list
-    const have = new Set(list)
-    const extra = membersOf(old)
-      .filter(m => m.m === 'join' && m.ik !== this.me && !have.has(m.ik))
-      .filter(m => this.carriedHere(r, m.ik))
-      .filter(m => {
-        const here = membershipOf(rt.sum, m.ik)
-        return here === null || here === 'invite'
-      })
-      .map(m => m.ik)
-    const out = extra.length ? [...list, ...extra] : list
-    viewPart(rt).candidates = { sum: rt.sum, old, list: out }
-    return out
-  }
-
-  // Whether the new copy `r` brings `ik` over: its carry-over names them, or before
-  // that is here, the old copy's members at the upgrade do. False while neither is known.
-  private carriedHere(r: RoomRecord, ik: string) {
-    if (!r.prev || !this.oldMember(r, ik)) return false
-    const named = this.rt(r.id)?.carriedMembers
-    if (named) return named.has(ik)
-    const at = this.rt(r.prev)?.carried
-    if (!at) return false
-    at.set ??= new Set(at.s.members)
-    return at.set.has(ik)
+    if (!r) return []
+    const routes = this.routes(r)
+    if (!routes.links.settling(this.clock.now(), this.local.server.settleMs))
+      return this.joinedOthers(room)
+    return (routes.candidates ??= answer<string[]>(routes.links.candidates()))
   }
 
   // An old copy whose new copy we are in: it keeps a link or two, so members who were
@@ -1057,67 +1060,35 @@ export class Servers {
     return n
   }
 
-  // A member (or invitee) of a server we are in; nothing for one we have left or lost.
   private coMember(ik: string) {
-    for (const room of this.rooms.keys()) {
-      const s = this.sumOf(room)
-      const mine = membershipOf(s, this.me)
-      if (mine !== 'join' && mine !== 'invite') {
-        if (this.may(room, ik) === 'full') return true
-        continue
-      }
-      const m = membershipOf(s, ik)
-      if (m === 'join' || m === 'invite') return true
-    }
+    for (const r of this.rooms.values())
+      if (this.routes(r).links.coMember(ik, !!r.joining && this.gossip.isPreferred(r.id, ik)))
+        return true
     return false
   }
 
-  // Whether we link `room` with `ik`, and what we may serve them there.
+  // Whether we link the room with this peer, and what we may serve there.
   may(room: string, ik: string): LinkKind {
     const r = this.rooms.get(room)
-    if (!r || r.legacy) return false
-    const s = this.sumOf(room)
-    const mine = membershipOf(s, this.me)
-    // On our way in we have no state yet: whoever let us in is who we sync with (or, following a
-    // transfer, any member of the old copy: the new owner links with a few at a time).
-    if (r.joining && mine !== 'join' && (this.isPreferred(room, ik) || this.oldMember(r, ik)))
-      return 'full'
-    const m = membershipOf(s, ik)
-    // Out by a cascade or by someone else's removal, lately: the ACL only, with members, so we
-    // learn of an invite back, or of the removal being undone.
-    if ((mine === 'leave' || mine === 'ban') && !r.joining && this.outForNow(r))
-      return m === 'join' ? 'state' : false
-    if (mine !== 'join' && mine !== 'invite' && !r.joining) return false
-    if (m === 'join') return 'full'
-    if (m === 'invite') return 'state'
-    // A member of the old copy this one doesn't know yet: the state, so who is in
-    // spreads from those who hold it; only one the carry-over names (before it is here, the
-    // upgrade's member list).
-    if (m === null && (mine === 'join' || mine === 'invite') && this.carriedHere(r, ik))
-      return 'state'
-    // Cut out by a cascade: they get the ACL, so they learn it (and of an invite back).
-    if (mine === 'join' && cutOut(s, ik, this.clock.now(), this.local.misc)) return 'state'
-    return mine === 'join' && this.redeeming(room, ik) ? 'state' : false
-  }
-
-  // Out of a room by a cascade (no removal of ours) within the last week.
-  private lostByCascade(r: RoomRecord) {
-    return !!r.cascade && this.clock.now() - r.cascade < this.local.misc.cutMs
-  }
-
-  // Out by a cascade, or by someone else's removal, within the last week.
-  private outForNow(r: RoomRecord) {
-    if (this.lostByCascade(r)) return true
-    const m = memberOf(this.sumOf(r.id), this.me)
+    if (!r) return false
     return (
-      !!m?.rem &&
-      m.by !== this.me &&
-      this.clock.now() - (m.remTs ?? -Infinity) < this.local.misc.cutMs
+      this.routes(r).links.access(
+        ik,
+        !!r.joining && this.gossip.isPreferred(room, ik),
+        !!this.redeemers.get(room)?.has(ik) && this.redeeming(room, ik),
+        this.clock.now(),
+        this.local.misc.cutMs
+      ) ?? false
     )
   }
 
-  private isPreferred(room: string, ik: string) {
-    return this.gossip.isPreferred(room, ik)
+  private cutOut(room: string, ik: string) {
+    const r = this.rooms.get(room)
+    return !!r && this.routes(r).links.cutOut(ik, this.clock.now(), this.local.misc.cutMs)
+  }
+
+  private lostByCascade(r: RoomRecord) {
+    return this.routes(r).links.lost(this.clock.now(), this.local.misc.cutMs)
   }
 
   private prefer(room: string, ik: string) {
