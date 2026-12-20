@@ -18,7 +18,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const V1: &[u8] = b"PROXY ";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Mode {
+pub(crate) enum Mode {
     #[default]
     Off,
     Required,
@@ -64,6 +64,10 @@ impl Config {
         })
     }
 
+    pub(crate) fn mode(&self) -> Mode {
+        self.mode
+    }
+
     fn applies(&self, peer: SocketAddr) -> bool {
         self.mode != Mode::Off && self.peers.iter().any(|range| range.contains(peer.ip()))
     }
@@ -73,12 +77,13 @@ impl Config {
 pub(crate) enum ProxySource {
     Required(IpAddr),
     Optional(IpAddr),
+    Missing(IpAddr),
 }
 
 impl ProxySource {
     pub(crate) fn ip(self) -> IpAddr {
         match self {
-            Self::Required(ip) | Self::Optional(ip) => ip.to_canonical(),
+            Self::Required(ip) | Self::Optional(ip) | Self::Missing(ip) => ip.to_canonical(),
         }
     }
 }
@@ -196,24 +201,19 @@ impl Listener for ProxyListener {
         loop {
             tokio::select! {
                 Some((socket, peer, result)) = self.pending.next(), if !self.pending.is_empty() => {
-                    let ip = match result {
-                        Ok(Some(ip)) => ip,
-                        Ok(None) => {
+                    let source = match result {
+                        Ok(Some(ip)) if self.config.mode == Mode::Required => ProxySource::Required(ip),
+                        Ok(Some(ip)) => ProxySource::Optional(ip),
+                        Ok(None) if self.config.mode == Mode::Optional => {
                             self.missing_header();
-                            if self.config.mode == Mode::Required {continue;}
-                            peer.ip()
+                            ProxySource::Missing(peer.ip())
                         }
-                        Err(_) => {
+                        Ok(None) | Err(_) => {
                             self.missing_header();
                             continue;
                         }
                     };
-                    let source = if self.config.mode == Mode::Required {
-                        ProxySource::Required(ip)
-                    } else {
-                        ProxySource::Optional(ip)
-                    };
-                    return (socket, Connection {peer, source: Some(source)});
+                    return (socket, Connection { peer, source: Some(source) });
                 }
                 (mut socket, peer) = Listener::accept(&mut self.tcp), if self.pending.len() < 256 => {
                     if !self.config.applies(peer) {
@@ -345,7 +345,11 @@ mod tests {
             let info = accepted(&mut listener, &bytes, GET).await;
             assert_eq!(
                 info.source,
-                Some(ProxySource::Optional(ip.parse().unwrap()))
+                Some(if bytes == GET {
+                    ProxySource::Missing(ip.parse().unwrap())
+                } else {
+                    ProxySource::Optional(ip.parse().unwrap())
+                })
             );
             let mut req = Request::builder()
                 .header("x-forwarded-for", "192.0.2.101")

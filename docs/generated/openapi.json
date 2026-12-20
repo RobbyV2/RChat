@@ -24958,6 +24958,54 @@
         }
       }
     },
+    "/api/v1/network/self": {
+      "get": {
+        "tags": [
+          "Instance"
+        ],
+        "summary": "Check your connection address",
+        "description": "Shows the client address and site origin used for this request. Each caller can check\n30 times per minute, including when proof of work is off.",
+        "operationId": "network_self",
+        "responses": {
+          "200": {
+            "description": "The caller's network address and public origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkSelf"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many network checks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/p2p/hooks": {
       "get": {
         "tags": [
@@ -59928,6 +59976,39 @@
             ],
             "format": "int64",
             "description": "When the caller first opened the welcome screen, in Unix seconds."
+          }
+        }
+      },
+      "NetworkSelf": {
+        "type": "object",
+        "description": "The address the site sees for this request.",
+        "required": [
+          "client_address",
+          "family",
+          "via",
+          "scheme",
+          "host"
+        ],
+        "properties": {
+          "client_address": {
+            "type": "string",
+            "description": "The caller's IP address, before rate-limit grouping."
+          },
+          "family": {
+            "type": "string",
+            "description": "Address family, either `ipv4` or `ipv6`."
+          },
+          "host": {
+            "type": "string",
+            "description": "The public host, including any nonstandard port."
+          },
+          "scheme": {
+            "type": "string",
+            "description": "The public URL scheme."
+          },
+          "via": {
+            "type": "string",
+            "description": "How the address was obtained, either `direct` or `trusted_proxy`."
           }
         }
       },

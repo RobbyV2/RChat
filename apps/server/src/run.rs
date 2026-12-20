@@ -509,6 +509,11 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     };
     use axum::serve::ListenerExt;
     let listener = ProxyListener::new(listener, config.proxy_protocol.clone());
+    if config.proxy_trust.network_self_public {
+        tracing::warn!(
+            "NETWORK_SELF_PUBLIC is on. Anyone can read proxy diagnostics at /api/v1/admin/network. Turn this off after setup."
+        );
+    }
     let service = app.into_make_service_with_connect_info::<Connection>();
     let serving = match tls {
         Some((files, cert)) => {

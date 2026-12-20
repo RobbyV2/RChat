@@ -189,6 +189,21 @@ async fn shared_cap(state: &AppState, path: Bootstrap, asker: &Asker) -> Result<
     Ok(())
 }
 
+/// The address check is available even when solving is disabled.
+pub(crate) async fn network_cap(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    let caller = resolve_caller(state, headers).await?;
+    let asker = Asker::of(headers, caller.as_ref());
+    shared_cap(state, Bootstrap::NetworkSelf, &asker).await?;
+    let request = asker.request()?;
+    state
+        .trust
+        .run(state, &[], |trust, now| {
+            trust.bootstrap(Bootstrap::NetworkSelf, &request, now)
+        })
+        .await?
+        .map_err(refused)
+}
+
 /// The caller and the settings of a bootstrap request, counted against the shared caps.
 async fn begin(
     state: &AppState,

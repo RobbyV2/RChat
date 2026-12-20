@@ -220,9 +220,10 @@ pub(crate) fn exempt_network(
     extensions: &Extensions,
     headers: &HeaderMap,
 ) -> bool {
+    use crate::server::proxy_protocol::ProxySource;
     if matches!(
         ClientIp::proxy_source(extensions),
-        Some(crate::server::proxy_protocol::ProxySource::Optional(_))
+        Some(ProxySource::Optional(_) | ProxySource::Missing(_))
     ) {
         return false;
     }

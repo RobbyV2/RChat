@@ -29,6 +29,7 @@ const EXEMPT: readonly (readonly [string, RegExp])[] = [
   ['GET', /^\/brand$/],
   ['GET', /^\/health$/],
   ['GET', /^\/instance$/],
+  ['GET', /^\/network\/self$/],
   ['POST', /^\/pow\/challenge$/],
   ['POST', /^\/pow\/pass$/],
   ['GET', /^\/pow\/status$/],
