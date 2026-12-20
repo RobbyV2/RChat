@@ -23,7 +23,7 @@ An account created by the instance's admin starts with a temporary password, and
 
 When the instance has end-to-end encryption on, each browser you sign in on becomes an encryption device of your account. The first browser creates your account's encryption key at sign-in. Every later browser starts unapproved and shows Approve this device with a code: on an approved device, open Approve a device (from the palette or the alarm banner) and scan the code with the camera, pick an image of the code, or paste the code. Until approved, your approved devices show an alarm naming the new device, with Approve and Revoke.
 
-Settings → Sessions → Encryption devices lists your devices with a key fingerprint. Each device's menu lets you rename or revoke the device (lost or no longer used); revoking a lost device also offers Make a new encryption key. Only approved devices can read keeps new devices out of every conversation until you approve them. Sign out all other sessions, and changing your password, can also remove the other devices' encryption access.
+Settings → Security → Encryption devices lists your devices with a key fingerprint. Each device's menu lets you rename or revoke the device (lost or no longer used); revoking a lost device also offers Make a new encryption key. Only approved devices can read keeps new devices out of every conversation until you approve them. Sign out all other sessions, and changing your password, can also remove the other devices' encryption access.
 
 With a backup phrase set, an approved device offers Back up encryption keys: enter the phrase once and your account's key and encrypted history keys are kept on the server, sealed to the phrase. A new device can then choose Use backup phrase instead of a code and restore your encrypted history. Setting a new phrase re-seals the backup to the new phrase. Without a backup phrase, your encrypted history is only on your devices.
 
@@ -35,7 +35,7 @@ Signing in again in a browser reuses the browser's existing device. Tick Shared 
 
 ## Backup phrase
 
-Settings → Profile → Sign-in sets a backup phrase when the instance allows backup phrases. Signing in with the phrase sets a new password and signs out every other session. Without a backup phrase or a linked sign-in provider, a lost password can only be reset by the instance's admin.
+Save a backup phrase in **Settings → Security** if your site allows it. **Recover with a backup phrase** resets your password and signs out your other sessions. With [two-factor authentication](/docs/use/security/) on, resetting a password with the phrase also takes an authenticator code. Without a backup phrase or a linked sign-in provider, a lost password can only be reset by the instance's admin.
 
 ## Profile
 
@@ -57,7 +57,7 @@ The new device shows a QR code and an 8-character code. The old device scans the
 
 On the old device, choose the accounts and P2P identities to move. Include downloaded attachments is off by default. The new device previews incoming items and confirms before overwriting an existing P2P identity.
 
-Each account's site gives the new device a session listed as Moved from another device under Settings → Sessions. Passwords, session tokens, backup phrases and encryption keys are never sent. An approved old device approves the new device for encrypted messages during the move.
+Each account's site gives the new device a session listed as Moved from another device under Settings → Security. Passwords, session tokens, backup phrases and encryption keys are never sent. An approved old device approves the new device for encrypted messages during the move.
 
 Both devices show each part's size, speed and time left, plus the transfer path: through the site (up to `DEVICE_MOVE_RELAY_MIB`, default 1 GiB, or `DEVICE_MOVE_RELAY_ANON_MIB`, default 64 MiB, when the old device has no account on the site) or direct between your devices (no limit). Pause and Resume work on either device. After a dropped connection or a reload the move resumes from the parts already applied.
 

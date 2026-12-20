@@ -9,7 +9,7 @@ The REST API lives under `/api/v1` on the instance's address. A path under `/api
 
 ## Session tokens
 
-`POST /api/v1/auth/register` creates an account and `POST /api/v1/auth/login` signs in to one. Both take a `username` and exactly one of `password` (any non-empty text) or `words` (the account's 7 words, in the order chosen), and answer with `{token, user}`.
+`POST /api/v1/auth/register` creates an account and `POST /api/v1/auth/login` signs in to one. Both take a `username` and exactly one of `password` (any non-empty text) or `words` (the account's 7 words, in the order chosen), and return `token` and `user` once sign-in is complete.
 
 ```sh
 curl -s https://chat.example.com/api/v1/auth/login \
@@ -25,6 +25,14 @@ Send the token on every request as `Authorization: Bearer <token>`. A token is 6
 - `SESSION_MAX_AGE_SECS` or `SESSION_IDLE_SECS`, when the instance sets them (both are 0, no limit, by default).
 
 Sign-up answers 404 unless `registration` is `open` and `password_login` is on in `GET /api/v1/settings`. With single sign-on set up, `GET /api/v1/auth/oidc/{provider}/start` starts a provider sign-in and `POST /api/v1/auth/oidc/exchange` turns the provider's one-time code into a session token.
+
+## Two-factor sign-in
+
+A 401 response containing `second_factor` asks for another proof. Keep `pending` private and offer only the returned `methods`. Send `POST /api/v1/auth/second_factor` with `username`, `pending` and one proof, such as `code` or `recovery_code`. Use the username from the challenge when present. A successful response contains the session token.
+
+If the person chooses to remember the device, send `remember: true`. Store the returned `device` secret separately for that account and origin. Send it only with a later sign-in to that account.
+
+`GET /api/v1/me` reports outstanding requirements in `protections`. A restricted session can finish account setup and sign out. Other protected requests return 403 with the overdue keys in `setup`. A WebSocket closed with 4403 can reconnect after setup is complete.
 
 ## Login limits
 

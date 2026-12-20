@@ -11,6 +11,8 @@ The server binary manages accounts in the instance's database, reading the serve
 server user create <name>
 server user create <name> --display-name "Dana R."
 server user reset-password <name>
+server user protections <name>
+server user clear-protections <name>
 ```
 
 From source, run `cargo run --bin server -- user create <name>`. In Docker, run `docker exec <container> /app/server user create <name>`. The [command line reference](/docs/reference/command-line/) lists every flag.
@@ -18,6 +20,14 @@ From source, run `cargo run --bin server -- user create <name>`. In Docker, run 
 `user create` makes the account with a temporary password and prints the password once. The new account joins the instance's default servers. The first account of an instance becomes the site admin, even while sign-up is closed (`AUTH_REGISTRATION=closed` or `sso`). An instance without open sign-up gets an admin this way.
 
 `user reset-password` sets a new temporary password on an account and signs out all sessions. A running server closes the account's open connections within about a minute.
+
+## Account recovery
+
+The release archive names the executable `rchat-server`. In the source build and Docker image it is `server`.
+
+Use `user protections <name>` to check required setup and deadlines. After verifying the account owner's identity, use `user clear-protections <name>` to remove the authenticator, recovery codes and remembered devices. This signs out existing sessions and restarts the setup period for any cleared requirement.
+
+`--keep-sessions` leaves existing sessions signed in. `--all` also removes the backup phrase and the account's encrypted key backup header. Check that the owner has an approved device or a separate key export before removing that backup.
 
 ## Temporary passwords
 
