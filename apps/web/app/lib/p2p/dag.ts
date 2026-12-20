@@ -1,3 +1,4 @@
+import { answer, core } from './core_load'
 import { expired, expiresMs, shorten } from './disappear'
 import { FORUMS_ENABLED } from '../forum/rules'
 import type { Admitted, Drops } from './acl_room'
@@ -14,15 +15,7 @@ import {
   withinShare,
   type Share,
 } from './shares'
-import {
-  filesOf,
-  isEventId,
-  LIMITS as EV,
-  replyPings,
-  shownReaction,
-  TARGETED,
-  POLL_EVENTS,
-} from './content'
+import { filesOf, isEventId, replyPings, shownReaction, TARGETED, POLL_EVENTS } from './content'
 import {
   authorizeTarget,
   effTsOf,
@@ -220,8 +213,76 @@ export const storedSize = (w: Wire) => utf8Length(JSON.stringify(w))
 
 const utf8Length = (s: string) => new TextEncoder().encode(s).length
 
-// Heads after `id` (at `depth`) joined: its parents stop being heads; it is one unless a child
-// arrived before it.
+interface Position {
+  effTs: number
+  depth: number
+  sortKey: string
+}
+
+const position = (
+  id: string,
+  sent: number,
+  received: number,
+  own: boolean,
+  parentCount: number,
+  parents: EventRecord[],
+  depth?: number,
+  admission?: number
+) => {
+  const plan = core().historyPosition(
+    JSON.stringify({
+      id,
+      sent,
+      received,
+      own,
+      parentCount,
+      depth,
+      admission,
+      parents: parents.map(({ depth, effTs }) => ({ depth, effTs })),
+    })
+  )
+  return plan === undefined ? null : answer<Position>(plan)
+}
+
+const budget = (
+  counts: [number, number],
+  bytes: [number, number],
+  events: [number, number],
+  space: [number, number],
+  incoming?: number
+): FullWhy | null =>
+  (core().historyFull(JSON.stringify({ counts, bytes, events, space }), incoming) as
+    FullWhy | undefined) ?? null
+
+type Frontier = Pick<RoomRecord, 'heads' | 'missing'>
+
+const frontier = (
+  { heads, missing }: Frontier,
+  id: string,
+  depth: number,
+  prev: string[],
+  known: Set<string>,
+  hasChild: boolean,
+  limits: Pick<DagLimits, 'heads' | 'missing'>,
+  acl = false
+): Frontier =>
+  answer(
+    core().historyFrontier(
+      JSON.stringify({ heads, missing }),
+      JSON.stringify({
+        id,
+        depth,
+        prev,
+        known: [...known],
+        hasChild,
+        maxHeads: limits.heads,
+        maxMissing: limits.missing,
+        acl,
+      })
+    )
+  )
+
+// Heads after an arrival, also used to rebuild a frontier after a history change.
 export const nextHeads = (
   heads: RoomRecord['heads'],
   id: string,
@@ -229,13 +290,11 @@ export const nextHeads = (
   prev: string[],
   hasChild: boolean,
   max: number
-) => {
-  const drop = new Set(prev)
-  const out = heads.filter(h => !drop.has(h.id) && h.id !== id)
-  if (!hasChild) out.push({ id, depth })
-  out.sort((a, b) => b.depth - a.depth || (a.id < b.id ? -1 : 1))
-  return out.slice(0, max)
-}
+) =>
+  frontier({ heads, missing: [] }, id, depth, prev, new Set(prev), hasChild, {
+    heads: max,
+    missing: 0,
+  }).heads
 
 // The stored form of a redacted event: no content, and no files to serve.
 export const stripped = (r: EventRecord): EventRecord => {
@@ -376,12 +435,13 @@ export const insertInto = async (
     if (changedPoll) await meta.put(true, dmPollCheck(rid, changedPoll))
     return { status: 'new', rec, ping: null, unread: false, freed: [], thread: null }
   }
-  const why: FullWhy | null =
-    room.count >= roomCap || total >= totalCap
-      ? 'events'
-      : roomBytes + size > roomMax || totalBytes + size > totalMax
-        ? 'bytes'
-        : null
+  const why = budget(
+    [room.count, total],
+    [roomBytes, totalBytes],
+    [roomCap, totalCap],
+    [roomMax, totalMax],
+    size
+  )
   if (why) {
     if (!room.full || room.fullWhy !== why)
       await tx.objectStore('rooms').put({ ...room, full: true, fullWhy: why })
@@ -392,16 +452,16 @@ export const insertInto = async (
     const r = await events.get(p)
     if (r && r.room === rid) parents.push(r)
   }
-  const deepest = Math.max(-1, ...parents.map(r => r.depth))
-  // With parents we haven't seen, the depth can't be checked exactly. It must stay well below
-  // the limit, or the events after it (ours too) would pass it and be refused everywhere.
-  if (
-    (ev.prev.length === 0 && ev.depth !== 0) ||
-    (parents.length > 0 && ev.depth <= deepest) ||
-    (parents.length === ev.prev.length && ev.prev.length > 0 && ev.depth !== deepest + 1) ||
-    (parents.length < ev.prev.length && ev.depth >= EV.depth / 2)
+  const insertion = position(
+    id,
+    ev.ts,
+    receivedAt,
+    ctx.own === true,
+    ev.prev.length,
+    parents,
+    ev.depth
   )
-    return refuse('depth')
+  if (!insertion) return refuse('depth')
   const tid = targetOf(wire)
   const target = tid ? await events.get(tid) : undefined
   if (target && (target.room !== rid || !authorizeTarget(ev, target.wire))) return refuse('auth')
@@ -409,11 +469,7 @@ export const insertInto = async (
     ev.type === 'msg' && wire.c && 'body' in wire.c
       ? (wire.c as { reply?: string }).reply
       : undefined
-  const effTs = effTsOf(
-    ev.ts,
-    receivedAt,
-    parents.map(r => (ctx.own ? Math.min(r.effTs, receivedAt) : r.effTs))
-  )
+  const { effTs, sortKey } = insertion
   const seq = room.lastSeq + 1
   let stored = wire
   let isRedacted = wire.c === null
@@ -454,7 +510,7 @@ export const insertInto = async (
     wire: stored,
     depth: ev.depth,
     effTs,
-    sortKey: sortKeyOf(effTs, ev.depth, id),
+    sortKey,
     receivedAt,
     seq,
     redacted: isRedacted,
@@ -508,8 +564,6 @@ export const insertInto = async (
   for (const p of ev.prev) await children.put({ parent: p, child: id })
   const hasChild = (await children.count(childRange(id))) > 0
   const known = new Set(parents.map(r => r.id))
-  const missing = room.missing.filter(m => m !== id)
-  for (const p of ev.prev) if (!known.has(p) && !missing.includes(p)) missing.push(p)
   let ping: PingKind | null = null
   let unread = false
   const c = rec.wire.c
@@ -536,8 +590,7 @@ export const insertInto = async (
   }
   const next: RoomRecord = {
     ...room,
-    heads: nextHeads(room.heads, id, ev.depth, ev.prev, hasChild, ctx.lim.heads),
-    missing: missing.slice(-ctx.lim.missing),
+    ...frontier(room, id, ev.depth, ev.prev, known, hasChild, ctx.lim),
     maxDepth: Math.max(room.maxDepth, ev.depth),
     count: room.count + 1,
     lastSeq: seq,
@@ -655,12 +708,13 @@ export const refitFull = async (
     // Unknown rules: every event counts, up to what is stored of such a server.
     const u = !dm && unknown(r)
     const count = u || dm ? r.count : r.count - (r.acount ?? 0)
-    const eventsFull =
-      count >= (u ? caps.unknownEvents : caps.roomCap) || (u ? events : content) >= totalCap
-    const bytesFull =
-      (r.bytes ?? 0) >= (u ? caps.unknownBytes : caps.roomBytes) || bytes >= totalMax
-    if (eventsFull || bytesFull) {
-      const fullWhy: FullWhy = eventsFull ? 'events' : 'bytes'
+    const fullWhy = budget(
+      [count, u ? events : content],
+      [r.bytes ?? 0, bytes],
+      [u ? caps.unknownEvents : caps.roomCap, totalCap],
+      [u ? caps.unknownBytes : caps.roomBytes, totalMax]
+    )
+    if (fullWhy) {
       if (r.fullWhy !== fullWhy) await rooms.put({ ...r, fullWhy })
       continue
     }
@@ -1029,19 +1083,16 @@ const insertServerRow = async (
   const roomBytes = r.bytes ?? 0
   const cc = await contentCounts(meta, r)
   const dag = ctx.lim.dag
-  const full: FullWhy | null = unknown
-    ? r.count >= dag.unknownEvents || total >= dag.serverCap
-      ? 'events'
-      : roomBytes + size > dag.unknownBytes || totalBytes + size > dag.serverBytes
-        ? 'bytes'
-        : null
-    : acl
+  const full =
+    acl && !unknown
       ? null
-      : cc.room >= dag.roomCap || cc.total >= dag.serverCap
-        ? 'events'
-        : roomBytes + size > dag.roomBytes || totalBytes + size > dag.serverBytes
-          ? 'bytes'
-          : null
+      : budget(
+          unknown ? [r.count, total] : [cc.room, cc.total],
+          [roomBytes, totalBytes],
+          [unknown ? dag.unknownEvents : dag.roomCap, dag.serverCap],
+          [unknown ? dag.unknownBytes : dag.roomBytes, dag.serverBytes],
+          size
+        )
   if (full) {
     if (!r.full || r.fullWhy !== full) await putRoom({ ...r, full: true, fullWhy: full })
     return { status: 'full', why: full }
@@ -1061,15 +1112,18 @@ const insertServerRow = async (
     const x = await events.get(p)
     if (x && x.room === room) parents.push(x)
   }
-  const effTs = effTsOf(
+  // The core derives content depth from earlier arrivals. ACL lines use admission order.
+  const { effTs, depth, sortKey } = position(
+    id,
     ev.ts,
     receivedAt,
-    parents.map(x => (ev.a === ctx.me ? Math.min(x.effTs, receivedAt) : x.effTs))
-  )
+    ev.a === ctx.me,
+    prev.length,
+    parents,
+    undefined,
+    acl ? (aseq ?? 0) : undefined
+  )!
   const seq = r.lastSeq + 1
-  // Display order among equal times follows the content parents, and for ACL events (join and
-  // leave lines) their admission order.
-  const depth = acl ? (aseq ?? 0) : 1 + Math.max(-1, ...parents.map(x => x.depth))
   const tid =
     !acl &&
     c &&
@@ -1107,7 +1161,7 @@ const insertServerRow = async (
     wire: stored,
     depth,
     effTs,
-    sortKey: sortKeyOf(effTs, depth, id),
+    sortKey,
     receivedAt: firstSeen,
     seq,
     redacted: isRedacted,
@@ -1199,13 +1253,7 @@ const insertServerRow = async (
   const storedBytes = (gone ? storedSize(stored) : size) + indexed
   // Only a body eviction can free counts.
   if (!acl && !unknown && !isRedacted) await heldAdd(meta, room, ev.a, size + indexed)
-  const next: DevChain = { seq: Math.max(chain?.seq ?? -1, ev.seq) }
-  const keep = (x: string | undefined, mine: boolean) => (mine ? id : x)
-  const later = ev.seq >= (chain?.seq ?? -1)
-  const ap = keep(chain?.aprev, acl && later)
-  const cp = keep(chain?.cprev, !acl && later)
-  if (ap !== undefined) next.aprev = ap
-  if (cp !== undefined) next.cprev = cp
+  const next = answer<DevChain>(core().historyChain(JSON.stringify(chain), id, ev.seq, acl))
   await meta.put(next, ck)
   if (share) {
     const hours = ctx.lim.share
@@ -1214,30 +1262,20 @@ const insertServerRow = async (
     if (share.purges)
       await meta.put(shareAdd(share.purges, receivedAt, size, hours), purgeShareKey(room, ev.a))
   }
-  const missing = r.missing.filter(m => m !== id)
   const known = new Set(parents.map(x => x.id))
   const droppedStore = tx.objectStore('dropped')
-  for (const p of prev)
-    if (!known.has(p) && !missing.includes(p) && !(await droppedStore.get(p))) missing.push(p)
-  let heads = r.heads
+  for (const p of prev) if (!known.has(p) && (await droppedStore.get(p))) known.add(p)
+  let hasChild = false
   if (!acl) {
     const children = tx.objectStore('children')
     for (const p of prev) await children.put({ parent: p, child: id })
-    heads = nextHeads(
-      r.heads,
-      id,
-      depth,
-      prev,
-      (await children.count(childRange(id))) > 0,
-      dag.heads
-    )
+    hasChild = (await children.count(childRange(id))) > 0
   }
   const moved = await moveCounts(
     meta,
     {
       ...r,
-      heads,
-      missing: missing.slice(-dag.missing),
+      ...frontier(r, id, depth, prev, known, hasChild, dag, acl),
       lastSeq: seq,
       lastTs: !acl && ev.t === 'msg' ? Math.max(r.lastTs, effTs) : r.lastTs,
       // ACL events of a server of known rules are stored whatever the room holds.
@@ -1351,31 +1389,40 @@ export const purgeServer = async (
   const mine: string[] = []
   const unavailable = new Set<string>()
   const strip = async (r: EventRecord) => {
-    // The sealed store deliberately ignores writes of an unopened wire. Keep
-    // it out of accounting and the evaluator until the device can open it.
-    if (r.unreadable) {
-      if (expire) {
+    const plan = answer<{
+      rewrite: boolean
+      expire: boolean
+      evict: boolean
+      retainFiles: boolean
+      counted: boolean
+    }>(
+      core().historyRemoval(
+        mode,
+        r.unreadable === true,
+        r.disappearAt !== undefined,
+        r.purged === true
+      )
+    )
+    if (plan.expire) await tx.objectStore('outbox').delete(r.id)
+    if (!plan.rewrite) {
+      if (plan.expire) {
         unavailable.add(r.id)
-        await tx.objectStore('outbox').delete(r.id)
         freed.push(...(r.atts ?? []))
       }
       return
     }
     const next: EventRecord = { ...stripped(r), purged: true }
-    if (mode === 'evict') next.evicted = true
-    // Earlier eviction can keep our upload. Keep its cleanup key until its deadline,
-    // without restoring a live fileKey or allowing a redacted record to serve it.
-    if (!expire && r.disappearAt !== undefined && r.atts) next.atts = r.atts
-    if (expire) {
+    if (plan.evict) next.evicted = true
+    if (plan.retainFiles && r.atts) next.atts = r.atts
+    if (plan.expire) {
       delete next.evicted
       next.expired = true
-      await tx.objectStore('outbox').delete(r.id)
-      if (r.purged) {
-        freed.push(...(r.atts ?? []))
-        await events.put(next)
-        done.push(r.id)
-        return
-      }
+    }
+    if (!plan.counted) {
+      freed.push(...(r.atts ?? []))
+      await events.put(next)
+      done.push(r.id)
+      return
     }
     const gain = storedSize(r.wire) - storedSize(next.wire)
     saved += gain
@@ -1466,25 +1513,50 @@ export const evictionOrder = async (db: P2pDatabase, room: string | null, me: st
   const range = IDBKeyRange.bound(lo, `${lo}\uffff`)
   const keys = (await db.getAllKeys('meta', range)) as string[]
   const vals = await db.getAll('meta', range)
-  const by = new Map<string, { total: number; rooms: { room: string; bytes: number }[] }>()
-  keys.forEach((k, i) => {
-    const [, r, ik] = k.split('\n')
-    const b = typeof vals[i] === 'number' ? (vals[i] as number) : 0
-    if (b <= 0) return
-    const s = by.get(ik) ?? { total: 0, rooms: [] }
-    s.total += b
-    s.rooms.push({ room: r, bytes: b })
-    by.set(ik, s)
-  })
-  const iks = [...by.keys()].sort(
-    (x, y) => Number(x === me) - Number(y === me) || by.get(y)!.total - by.get(x)!.total
+  return answer<[string, string][]>(
+    core().evictionOrder(JSON.stringify(keys), JSON.stringify(vals), me)
+  ).map(([room, ik]) => ({ room, ik }))
+}
+
+type EvictionLimits = Pick<DagLimits, 'oldestBodies' | 'walk' | 'backGraceMs'>
+
+// The two indexes have the same cursor protocol. The core decides which bodies to
+// inspect and when the scan has collected enough. Only the host reads an outbox row.
+const scanBodies = async (
+  db: P2pDatabase,
+  index: 'room_type_sort' | 'room_sender_sort',
+  range: IDBKeyRange,
+  bytes: number,
+  now: number,
+  lim: EvictionLimits,
+  checkDelivery: (sender: string) => boolean
+) => {
+  const tx = db.transaction(['events', 'outbox'])
+  const outbox = tx.objectStore('outbox')
+  const scan = new (core().EvictionScan)(
+    index === 'room_type_sort',
+    bytes,
+    lim.oldestBodies,
+    lim.walk,
+    lim.backGraceMs,
+    now
   )
-  return iks.flatMap(ik =>
-    by
-      .get(ik)!
-      .rooms.sort((x, y) => y.bytes - x.bytes)
-      .map(r => ({ room: r.room, ik }))
-  )
+  try {
+    let cur = await tx.objectStore('events').index(index).openCursor(range)
+    while (cur && scan.more()) {
+      const { id, sortKey, layer, type, back, purged, redacted, sender, wire } = cur.value
+      if (scan.consider(JSON.stringify({ id, sortKey, layer, type, back, purged, redacted }))) {
+        const box = checkDelivery(sender) ? await outbox.get(id) : undefined
+        if (!box || box.deliveredTo.length) scan.take(storedSize(wire))
+      }
+      cur = await cur.continue()
+    }
+    await tx.done
+  } catch (e) {
+    scan.free()
+    throw e
+  }
+  return answer<{ ids: string[]; late: string[]; seen: number; from?: string }>(scan.finish())
 }
 
 // Ballot bodies have lower retention priority than messages. Their signed headers remain in
@@ -1495,32 +1567,19 @@ export async function evictableBallots(
   me: string,
   now: number,
   bytes: number,
-  lim: Pick<DagLimits, 'oldestBodies' | 'walk' | 'backGraceMs'>
+  lim: EvictionLimits
 ) {
-  const tx = db.transaction(['events', 'outbox'])
   const range = IDBKeyRange.bound([room, 'ballot', ''], [room, 'ballot', '￿'])
-  let cur = await tx.objectStore('events').index('room_type_sort').openCursor(range)
-  let size = 0,
-    seen = 0
-  const ids: string[] = []
-  while (cur && size < bytes && ids.length < lim.oldestBodies && seen < lim.walk) {
-    const r = cur.value
-    if (
-      r.layer === 'c' &&
-      !r.purged &&
-      !r.redacted &&
-      (r.back === undefined || now - r.back >= lim.backGraceMs)
-    ) {
-      const box = r.sender === me ? await tx.objectStore('outbox').get(r.id) : undefined
-      if (!box || box.deliveredTo.length > 0) {
-        ids.push(r.id)
-        size += storedSize(r.wire)
-      }
-    }
-    seen++
-    cur = await cur.continue()
-  }
-  return ids
+  const result = await scanBodies(
+    db,
+    'room_type_sort',
+    range,
+    bytes,
+    now,
+    lim,
+    sender => sender === me
+  )
+  return result.ids
 }
 
 // The oldest content bodies of `ik` in `room` (in display order across its devices, on the
@@ -1536,48 +1595,11 @@ export const oldestBodies = async (
   ik: string,
   bytes: number,
   now: number,
-  lim: Pick<DagLimits, 'oldestBodies' | 'walk' | 'backGraceMs'>,
+  lim: EvictionLimits,
   opts: { from?: string; undelivered?: boolean } = {}
 ) => {
-  const max = lim.oldestBodies
-  const ids: string[] = []
-  const late: string[] = []
-  let got = 0
-  let lateGot = 0
-  let seen = 0
-  let first: string | undefined
-  let last: string | undefined
-  const tx = db.transaction(['events', 'outbox'])
-  const outbox = tx.objectStore('outbox')
-  let cursor = await tx
-    .objectStore('events')
-    .index('room_sender_sort')
-    .openCursor(IDBKeyRange.bound([room, ik, opts.from ?? ''], [room, ik, '\uffff']))
-  const enough = (l: string[], n: number) => l.length >= max || (n >= bytes && l.length > 0)
-  while (cursor && !enough(ids, got) && seen < lim.walk) {
-    const r = cursor.value
-    seen += 1
-    last = r.sortKey
-    if (r.layer === 'c' && r.type !== 'purge' && !r.purged && !r.redacted) {
-      first ??= r.sortKey
-      const o = opts.undelivered ? await outbox.get(r.id) : undefined
-      if (o && !o.deliveredTo.length) {
-        cursor = await cursor.continue()
-        continue
-      }
-      if (r.back !== undefined && now - r.back < lim.backGraceMs) {
-        if (!enough(late, lateGot)) {
-          late.push(r.id)
-          lateGot += storedSize(r.wire)
-        }
-      } else {
-        ids.push(r.id)
-        got += storedSize(r.wire)
-      }
-    }
-    cursor = await cursor.continue()
-  }
-  return { ids, late, seen, from: first ?? last }
+  const range = IDBKeyRange.bound([room, ik, opts.from ?? ''], [room, ik, '￿'])
+  return scanBodies(db, 'room_sender_sort', range, bytes, now, lim, () => opts.undelivered === true)
 }
 
 // Recomputes the bytes each sender's content bodies take in a room (a cold start; stored counts
@@ -1642,23 +1664,28 @@ export const ancestorsAmong = async (
   targets: Set<string>,
   limit: number
 ): Promise<Set<string>> => {
-  const found = new Set<string>()
-  if (!targets.size) return found
+  if (!targets.size) return new Set<string>()
   const tx = db.transaction('events')
-  const seen = new Set<string>()
-  const queue = [...from]
-  let steps = 0
-  while (queue.length && steps < limit && found.size < targets.size) {
-    const id = queue.shift() as string
-    if (seen.has(id)) continue
-    seen.add(id)
-    steps += 1
-    if (targets.has(id)) found.add(id)
-    const r = await tx.store.get(id)
-    if (r && r.room === room) for (const p of parentsOf(r)) if (!seen.has(p)) queue.push(p)
+  const walk = new (core().HistoryWalk)(
+    JSON.stringify(from),
+    '[]',
+    JSON.stringify([...targets]),
+    limit,
+    Infinity,
+    Infinity
+  )
+  try {
+    for (let id = walk.request(); id !== undefined; id = walk.request()) {
+      const r = await tx.store.get(id)
+      if (r && r.room === room) walk.visit(id, r.depth, JSON.stringify(parentsOf(r)))
+    }
+    await tx.done
+  } catch (e) {
+    walk.free()
+    throw e
   }
-  await tx.done
-  return found
+  const [ids] = answer<[string[], boolean]>(walk.finish())
+  return new Set(ids)
 }
 
 // What a peer is missing: a walk back from `from` that stops at what it has, newest first, at
@@ -1674,40 +1701,34 @@ export const walkBack = async (
   walk: number
 ): Promise<{ events: EventRecord[]; more: boolean }> => {
   const tx = db.transaction('events')
-  const stop = new Set(have)
-  const seen = new Set<string>()
-  const queue = from.filter(id => !stop.has(id))
-  const out: EventRecord[] = []
-  let size = 0
-  let steps = 0
-  let more = false
-  while (queue.length) {
-    if (out.length >= limit || steps >= walk) {
-      more = true
-      break
+  const walker = new (core().HistoryWalk)(
+    JSON.stringify(from),
+    JSON.stringify(have),
+    'null',
+    walk,
+    limit,
+    bytes
+  )
+  const rows = new Map<string, EventRecord>()
+  try {
+    for (let id = walker.request(); id !== undefined; id = walker.request()) {
+      const r = await tx.store.get(id)
+      if (!r || r.room !== room) continue
+      walker.visit(
+        id,
+        r.depth,
+        JSON.stringify(r.wire.ev.prev ?? []),
+        r.purged ? undefined : JSON.stringify(r.wire).length
+      )
+      if (!r.purged) rows.set(id, r)
     }
-    const id = queue.shift() as string
-    if (seen.has(id)) continue
-    seen.add(id)
-    steps += 1
-    const r = await tx.store.get(id)
-    if (!r || r.room !== room) continue
-    if (r.purged) {
-      for (const p of r.wire.ev.prev) if (!stop.has(p) && !seen.has(p)) queue.push(p)
-      continue
-    }
-    const n = JSON.stringify(r.wire).length
-    if (out.length > 0 && size + n > bytes) {
-      more = true
-      break
-    }
-    size += n
-    out.push(r)
-    for (const p of r.wire.ev.prev) if (!stop.has(p) && !seen.has(p)) queue.push(p)
+    await tx.done
+  } catch (e) {
+    walker.free()
+    throw e
   }
-  await tx.done
-  out.sort((a, b) => a.depth - b.depth || (a.id < b.id ? -1 : 1))
-  return { events: out, more }
+  const [ids, more] = answer<[string[], boolean]>(walker.finish())
+  return { events: ids.map(id => rows.get(id)!), more }
 }
 
 // Stored events by id, in this room only.

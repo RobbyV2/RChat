@@ -1,3 +1,4 @@
+import { answer, core } from './core_load'
 import {
   SEARCH_META,
   SEARCH_STALE,
@@ -33,13 +34,11 @@ export type IndexCut = Pick<SearchLimits, 'word' | 'words' | 'exact'>
 export { matches, words }
 
 // What a row costs in storage, about: its key and value.
-export const rowBytes = (k: SearchKey, v: string) =>
-  16 + k[0].length + new TextEncoder().encode(k[1]).length + k[2].length + v.length
+export const rowBytes = (k: SearchKey, v: string) => core().searchRowBytes(k[0], k[1], k[2], v)
 
 // The part of a sort key a row keeps: time and depth (the message id ends every sort key).
 const skHead = (sk: string, id: string) =>
   sk.endsWith(`.${id}`) ? sk.slice(0, sk.length - id.length - 1) : sk
-const skOf = (head: string, id: string) => `${head}.${id}`
 
 // The words a message shows: its body, or a forward's.
 const textOf = (rec: EventRecord) => {
@@ -74,15 +73,14 @@ export interface EventRead {
 
 // The words a message's rows hold: its body's, then its author's edits' in order, `words` at
 // most, so edits can't grow a message's rows past that.
-const planned = (texts: (string | null)[], cut: Cut) => {
-  const out = new Set<string>()
-  for (const t of texts)
-    for (const w of t ? words(t, cut) : []) {
-      if (out.size >= cut.words) return out
-      out.add(w)
-    }
-  return out
-}
+const planned = (texts: (string | null)[], cut: Cut, held: Set<string> = new Set()) =>
+  answer<string[]>(
+    core().searchPlanned(
+      JSON.stringify(texts.map(t => (t ? words(t, cut) : []))),
+      JSON.stringify([...held]),
+      cut.words
+    )
+  )
 
 // The rows `words` are held as in one kind: words themselves, or keyed rows.
 const rowsFor = (keyed: Keyed | null, room: string, words: Iterable<string>) => {
@@ -201,14 +199,7 @@ export const indexEvent = async (
   }
   const present = new Set<string>()
   for (const w of every) if (await held(st, form, msg.room, msg.id, w)) present.add(w)
-  let left = cut.words - present.size
-  const fresh: string[] = []
-  for (const w of planned([textOf(msg), ...edits.filter(indexable).map(textOf)], cut)) {
-    if (left <= 0) break
-    if (present.has(w)) continue
-    fresh.push(w)
-    left -= 1
-  }
+  const fresh = planned([textOf(msg), ...edits.filter(indexable).map(textOf)], cut, present)
   return putWords(st, msg.room, msg.id, msg.sortKey, fresh, sealed ? form.keyed : null)
 }
 
@@ -422,23 +413,26 @@ export const candidates = async (
     ...every.map(keyed => keyedRange(room, keyed, q)),
   ]
   const tx = db.transaction('search')
-  const sk = new Map<string, string>()
+  const initial: [string, string][] = []
   for (const range of ranges(order[0])) {
     const [keys, heads] = await Promise.all([tx.store.getAllKeys(range), tx.store.getAll(range)])
-    keys.forEach((k, i) => {
-      const s = skOf(heads[i], k[2])
-      if (before === null || s < before) sk.set(k[2], s)
-    })
+    keys.forEach((k, i) => initial.push([k[2], heads[i]]))
   }
-  for (const q of order.slice(1)) {
-    if (!sk.size) break
-    const ids = new Set<string>()
-    for (const range of ranges(q))
-      for (const k of await db.getAllKeys('search', range)) ids.add(k[2])
-    for (const id of [...sk.keys()]) if (!ids.has(id)) sk.delete(id)
+  const found = new (core().SearchCandidates)(JSON.stringify(initial), before ?? undefined)
+  try {
+    for (const q of order.slice(1)) {
+      if (!found.any()) break
+      const ids: string[] = []
+      for (const range of ranges(q))
+        for (const k of await tx.store.getAllKeys(range)) ids.push(k[2])
+      found.intersect(JSON.stringify(ids))
+    }
+    await tx.done
+  } catch (e) {
+    found.free()
+    throw e
   }
-  const list = [...sk]
-    .map(([id, s]) => ({ room, id, sk: s }))
-    .sort((a, b) => (a.sk < b.sk ? 1 : -1))
-  return { list: list.slice(0, max), more: list.length > max }
+  return answer<{ list: { room: string; id: string; sk: string }[]; more: boolean }>(
+    found.finish(room, max)
+  )
 }

@@ -1,24 +1,23 @@
 import type { EventRecord } from './db'
-import { b64u, utf8 } from './canonical'
-import { sha256 } from '../crypto/hash'
-import { expiryOf, isTimer } from '../message_timer'
+import { core } from './core_load'
 
 // A timed delivery keeps only a receipt, so a restart cannot recreate it from
 // the original channel. No sender name, source address, text or media goes in it.
 export const copyReceipt = (follow: string, original: string) =>
-  b64u(sha256(utf8(`rchat-timed-copy\0${follow}\0${original}`)))
+  core().copyReceipt(follow, original)
 
 // A future clock cannot buy more time. A late delivery gets the remainder only.
 export const expiresMs = (sent: number, received: number, seconds: unknown) =>
-  isTimer(seconds) ? expiryOf(sent, seconds * 1000, received) : undefined
+  typeof seconds === 'number' ? core().expiresMs(sent, received, seconds) : undefined
 
 export const expired = (r: Pick<EventRecord, 'disappearAt' | 'expired'>, now: number) =>
-  r.expired === true || (r.disappearAt !== undefined && r.disappearAt <= now)
+  core().historyExpired(r.disappearAt, r.expired === true, now)
 
 // An edit, poll action or reaction goes with the post, a reply with its thread root.
 export function shorten(r: Pick<EventRecord, 'disappearAt'>, until: number | undefined) {
-  if (until === undefined || (r.disappearAt !== undefined && r.disappearAt <= until)) return false
-  r.disappearAt = until
+  const end = core().historyShorten(r.disappearAt, until)
+  if (end === undefined) return false
+  r.disappearAt = end
   return true
 }
 
