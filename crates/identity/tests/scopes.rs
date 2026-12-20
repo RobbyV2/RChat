@@ -3,12 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use rchat_identity::scopes::{
     A_SITE_ADMIN, ACTIVITY_PER_APPLICATION, ACTIVITY_PER_GRANT, ActivityKeep, ApplicationScopes,
     Ask, AuditRow, Diff, FORBIDDEN_CLAIMS, Grant, Level, MediaPlace, Need, Outcome, PersonView,
-    Pick, PickedRoles, Proof, Required, SCOPES, SECURITY_CONTROLS, ServerFact, Servers,
-    TokenAnswer, Use, UsePlace, Visibility, activity_keep, admin_patch_allowed, all_scopes,
-    as_person, audit_for_token, clean_picks, consent_order, covers, default_picks, default_ticked,
-    diff, granted, group_values, is_never, is_optional, media_ok, normalize_ticks, not_offered,
-    per_server, personal_allowed, proof_counts, received, report_evidence_shown, required_for,
-    scope_def, scope_for, scope_token_ok, search_servers, token_route, uniform_404,
+    Pick, PickedRoles, Proof, Required, SCOPES, ServerFact, Servers, TokenAnswer, Use, UsePlace,
+    Visibility, activity_keep, admin_patch_allowed, all_scopes, as_person, audit_for_token,
+    clean_picks, consent_order, covers, default_picks, default_ticked, diff, granted, group_values,
+    is_never, is_optional, media_ok, normalize_ticks, not_offered, per_server, personal_allowed,
+    proof_counts, received, report_evidence_shown, required_for, scope_def, scope_for,
+    scope_token_ok, search_servers, token_route, uniform_404,
 };
 
 fn set(items: &[&str]) -> BTreeSet<String> {
@@ -878,7 +878,7 @@ fn the_audit_shows_other_admins_actions_without_their_names_settings_refuse_secu
         ]
     );
     assert_eq!(A_SITE_ADMIN, "a site admin");
-    assert!(admin_patch_allowed(&["site_name", "max_upload_mb"]));
+    assert!(admin_patch_allowed(&["p2p", "upload_expiry_max_days"]));
     for k in [
         "two_factor",
         "password_login",
@@ -886,17 +886,19 @@ fn the_audit_shows_other_admins_actions_without_their_names_settings_refuse_secu
         "oauth_provider",
         "application_admin_scope",
         "application_encrypted_access",
+        "proxy_apps",
         "device_sign_in",
         "e2ee_compliance",
         "pow",
         "pow_exempt_ranges",
     ] {
-        assert!(!admin_patch_allowed(&["site_name", k]), "{k}");
+        assert!(!admin_patch_allowed(&["p2p", k]), "{k}");
     }
-    assert_eq!(SECURITY_CONTROLS.len(), 24);
-    for k in SECURITY_CONTROLS {
-        assert!(!admin_patch_allowed(&[k]));
-        assert!(!k.contains("app_") && !k.ends_with("_apps"), "{k}");
+    assert!(!admin_patch_allowed(&["unknown"]));
+    for setting in rchat_settings::ALL {
+        if let Some(key) = setting.key {
+            assert_eq!(admin_patch_allowed(&[key]), !setting.security, "{key}");
+        }
     }
     assert!(admin_patch_allowed(&[] as &[&str]));
 }

@@ -132,13 +132,11 @@ pub fn token_route(grant: &BTreeSet<String>, id: &str, usage: Use) -> TokenAnswe
 /// Classify the complete patch before applying any change. Unknown controls are
 /// closed, including controls from a newer or incompatible build.
 pub fn settings_use<S: AsRef<str>>(keys: &[S]) -> Use {
-    let safe = scopes::admin_patch_allowed(keys)
-        && keys.iter().all(|key| {
-            rchat_settings::ALL
-                .iter()
-                .any(|s| s.key == Some(key.as_ref()) && !s.security)
-        });
-    if safe { Use::Default } else { Use::Security }
+    if scopes::admin_patch_allowed(keys) {
+        Use::Default
+    } else {
+        Use::Security
+    }
 }
 
 /// Public documentation and authorization read the same rows. A literal

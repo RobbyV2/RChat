@@ -454,36 +454,13 @@ pub fn is_never(method: &str, path: &str) -> bool {
         .any(|(m, pattern)| (*m == ANY || *m == method) && path_matches(pattern, path))
 }
 
-pub const SECURITY_CONTROLS: [&str; 24] = [
-    "registration",
-    "password_login",
-    "two_factor",
-    "two_factor_remember_days",
-    "protection_totp",
-    "protection_totp_grace_hours",
-    "protection_backup_phrase",
-    "protection_backup_phrase_grace_hours",
-    "password_change",
-    "temp_password_hours",
-    "oauth_provider",
-    "application_registration",
-    "application_registrants",
-    "application_admin_scope",
-    "application_encrypted_access",
-    "proxy_applications",
-    "personal_tokens",
-    "personal_tokens_never_expire",
-    "device_sign_in",
-    "application_metadata_documents",
-    "backup_phrase",
-    "e2ee",
-    "e2ee_compliance",
-    "pow",
-];
-
+/// Delegated administrators may only change registered, non-security settings.
 pub fn admin_patch_allowed<S: AsRef<str>>(keys: &[S]) -> bool {
-    keys.iter()
-        .all(|k| !SECURITY_CONTROLS.contains(&k.as_ref()) && !k.as_ref().starts_with("pow_"))
+    keys.iter().all(|key| {
+        rchat_settings::ALL
+            .iter()
+            .any(|s| s.key == Some(key.as_ref()) && !s.security)
+    })
 }
 
 pub const A_SITE_ADMIN: &str = "a site admin";
