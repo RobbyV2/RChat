@@ -27,7 +27,7 @@ test('openid and profile are always asked once; at most five servers are suggest
     initiateLoginUri: null,
   })
   expect(l.template).toContain('scope=openid+profile+servers&')
-  expect(l.template).toContain('join_servers=a%2Cb%2Cc%2Cd%2Ce&')
+  expect(l.template).toContain('join_servers=a+b+c+d+e&')
   expect(l.share).toBeNull()
   expect(linkTemplate({ ...input, joinServers: [] }).template).not.toContain('join_servers')
 })
@@ -42,4 +42,12 @@ test('Try it fills both placeholders', () => {
   expect(filled).toContain('state=s%20t&')
   expect(filled).toContain('code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&')
   expect(new URL(filled).searchParams.get('state')).toBe('s t')
+})
+
+test('the service start URL preserves existing parameters and supplies one issuer', () => {
+  const { share } = linkTemplate({
+    ...input,
+    initiateLoginUri: input.initiateLoginUri + '?lang=en&iss=old',
+  })
+  expect(share).toBe('https://pixel.example.com/login?lang=en&iss=https%3A%2F%2Fchat.example.com')
 })

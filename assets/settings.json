@@ -5136,6 +5136,15 @@
         "value": "60"
       },
       {
+        "note": "# Hosting limit: distinct automation counter names per server, from 0 to 100."
+      },
+      {
+        "env": "AUTOMATION_COUNTERS_PER_SERVER",
+        "name": "AUTOMATION_COUNTERS_PER_SERVER",
+        "set": false,
+        "value": "10"
+      },
+      {
         "note": "# Hosting limit: shortest time in minutes between runs of a scheduled automation, from 1 to 1440."
       },
       {
@@ -8980,6 +8989,14 @@
       "kind": "number",
       "max": 600,
       "min": 5,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "AUTOMATION_COUNTERS_PER_SERVER",
+      "kind": "number",
+      "max": 100,
+      "min": 0,
       "scope": "start"
     },
     {
