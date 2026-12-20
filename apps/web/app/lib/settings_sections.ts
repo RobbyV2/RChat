@@ -17,6 +17,7 @@ export type SettingsSection =
   | 'general'
   | 'display'
   | 'notifications'
+  | 'network'
   | 'desktop'
   | 'privacy'
   | 'p2p'
@@ -48,6 +49,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   general: 'General',
   display: 'Display',
   notifications: 'Notifications',
+  network: 'Network',
   desktop: 'Desktop app',
   privacy: 'Privacy',
   p2p: 'P2P',
@@ -66,6 +68,7 @@ export const SECTION_GROUPS: Record<SettingsSection, string> = {
   general: 'App settings',
   display: 'App settings',
   notifications: 'App settings',
+  network: 'App settings',
   desktop: 'App settings',
   palette: 'App settings',
   command_log: 'App settings',
@@ -92,6 +95,7 @@ export const settingsSections = ({
   'general',
   'display',
   'notifications',
+  'network',
   ...(desktop ? (['desktop'] as const) : []),
   'palette',
   ...(signedIn ? (['command_log'] as const) : []),
@@ -507,6 +511,20 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['gif', 'animation', 'reduced motion', 'accessibility', 'when pointed at'],
     },
   ],
+  network: [
+    {
+      id: 'user_web_proxy',
+      label: 'I use a proxy',
+      line: 'Use TCP or TLS relays for calls and P2P.',
+      keywords: ['webrtc', 'connection', 'proxy', 'browser', 'relay'],
+    },
+    {
+      id: 'user_network_check',
+      label: 'Your connection',
+      line: 'Check your visible IP address.',
+      keywords: ['network', 'ip address', 'check'],
+    },
+  ],
   notifications: [
     {
       id: 'user_notifications',
@@ -611,6 +629,7 @@ export const settingsRows = (
   }
 ): SearchRow[] =>
   (section === 'desktop' && !desktop ? [] : ROWS[section])
+    .filter(row => !(desktop && row.id === 'user_web_proxy'))
     .filter(r => signedIn || !r.account)
     .filter(r => {
       if (!security) return true

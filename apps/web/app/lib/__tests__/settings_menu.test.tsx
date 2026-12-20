@@ -83,6 +83,18 @@ const current = (html: string) =>
   [...html.matchAll(/data-settings-section="([a-z0-9]+)" aria-current="page"/g)].map(m => m[1])
 
 describe('settings nav', () => {
+  test('network offers proxy help and keeps the address hidden until requested', () => {
+    for (const show of [guest, signedIn]) {
+      const html = show({ kind: 'settings', section: 'network' })
+      expect(current(html)).toEqual(['network'])
+      expect(html).toContain('I use a proxy')
+      expect(html).toContain('media.peerconnection.ice.proxy_only')
+      expect(html).toContain('Disable non-proxied UDP')
+      expect(html).toContain('>Check<')
+      expect(html).not.toContain('Hide address')
+      expect(html).not.toContain('Apply and reload')
+    }
+  })
   test('existing grants stay manageable when a site turns off new sign-ins', () => {
     signedIn({ kind: 'settings', section: 'applications' })
     seed({ settings: { ...initial.settings, oauth_provider: false } })
@@ -101,6 +113,7 @@ describe('settings nav', () => {
       'general',
       'display',
       'notifications',
+      'network',
       'palette',
       'sync',
       'p2p',
@@ -114,6 +127,7 @@ describe('settings nav', () => {
       'general',
       'display',
       'notifications',
+      'network',
       'palette',
       'sync',
       'information',
@@ -142,6 +156,7 @@ describe('where each request to open settings lands', () => {
     ['Change display name', { kind: 'settings', focus: 'display_name' }, 'profile'],
     ['the "settings" id', { kind: 'settings', section: 'settings' }, 'general'],
     ['Settings: General', { kind: 'settings', section: 'general' }, 'general'],
+    ['Settings: Network', { kind: 'settings', section: 'network' }, 'network'],
     ['Settings: Notifications', { kind: 'settings', section: 'notifications' }, 'notifications'],
     ['Settings: Sessions', { kind: 'settings', section: 'sessions' }, 'security'],
     ['Settings: Privacy', { kind: 'settings', section: 'privacy' }, 'privacy'],

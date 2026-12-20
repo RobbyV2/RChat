@@ -4,7 +4,7 @@ import { peerChallenge } from '../api/public'
 import { randomHex } from '../bytes'
 import type { InstanceConnection } from '../instances'
 import type { IceCache } from '../ice'
-import { declaredHosts, hidesIp, unknownHosts, type RelayBook } from '../relays'
+import { AUTO, declaredHosts, hidesIp, unknownHosts, type RelayBook } from '../relays'
 import { LOCAL, type Local } from './limits'
 import { core, type OfferGateCore } from './core_load'
 import { TransportError, type Listener, type OfferGuard, type Transport } from './node'
@@ -58,11 +58,11 @@ export class OfferGate {
   ) {}
 
   offer(src: string, meta: unknown, answer: () => void) {
+    const plan = this.book.resolve(AUTO)
+    if (!plan.ok) return
     const declared = field(meta, 'relays')
     const ask =
-      this.book.prefs.ask &&
-      !hidesIp(this.book.resolve()) &&
-      unknownHosts(declared, this.book.known()).length > 0
+      this.book.prefs.ask && !hidesIp(plan) && unknownHosts(declared, this.book.known()).length > 0
     if (!ask) return answer()
     const hosts = declaredHosts(declared)
     const guard = this.guard()
@@ -319,8 +319,9 @@ export class PeerTransport implements Transport {
   dial(from: string, to: string, kind?: 'bulk'): Promise<Pipe> {
     const peer = this.peer
     if (!peer || peer.destroyed) return Promise.reject(new TransportError('network'))
-    const plan = this.owner.relays.resolve()
-    const relays = plan.ok ? plan.declared : []
+    const plan = this.owner.relays.resolve(AUTO)
+    if (!plan.ok) return Promise.reject(new TransportError('network'))
+    const relays = plan.declared
     const ask = relays.length ? this.offers?.vouch(from, to, relays) : null
     const conn = peer.connect(to, {
       label: kind === 'bulk' ? BULK_LABEL : LABEL,

@@ -1,3 +1,4 @@
+import { noCandidates, requireIce, routeIce, webProxy } from './net/browser'
 import { ask, sendTo } from './asks'
 import type { Cancel } from './clock'
 import { sessionStore, type InstanceConnection } from './instances'
@@ -13,6 +14,7 @@ import { ops } from './api/gen'
 // signed-in users, refreshed at 80% of their lifetime.
 
 export interface IceSource {
+  origin?: () => string
   info: () => InstanceIce | null | undefined
   fetch: () => Promise<IceServers>
   now: () => number
@@ -101,11 +103,15 @@ export class IceCache {
     this.emit()
   }
 
+  origin() {
+    return this.src.origin?.()
+  }
+
   config(): RTCConfiguration {
     const config: RTCConfiguration = { iceServers: this.servers() }
     const policy = this.policy ?? (this.relayActive() ? 'relay' : null)
     if (policy) config.iceTransportPolicy = policy
-    return config
+    return routeIce(config, this.origin()) ?? noCandidates()
   }
 
   helpersOn() {
@@ -128,7 +134,7 @@ export class IceCache {
   // has a TURN relay. Then connections use relayed candidates only, even before the credentials
   // arrive, so they fail rather than show the user's IP address.
   relayActive() {
-    return relayOnly(this.src.info(), this.helpers, this.relay, this.ownTurn)
+    return webProxy.read() || relayOnly(this.src.info(), this.helpers, this.relay, this.ownTurn)
   }
 
   setSignedIn(on: boolean) {
@@ -249,6 +255,7 @@ const forcedPolicy = (): RTCIceTransportPolicy | null => {
 
 export function createIceCache(conn: InstanceConnection) {
   const cache = new IceCache({
+    origin: () => conn.origin,
     info: () => conn.info?.ice,
     fetch: () => sendTo(conn, ask.call(ops.ice, {})),
     now: () => time().now(),
@@ -276,7 +283,7 @@ export const probeRelay = (server: RTCIceServer, timeoutMs = 8000): Promise<bool
   return new Promise(resolve => {
     let pc: RTCPeerConnection
     try {
-      pc = new RTCPeerConnection({ iceServers: [server], iceTransportPolicy: 'relay' })
+      pc = new RTCPeerConnection(requireIce({ iceServers: [server], iceTransportPolicy: 'relay' }))
     } catch {
       resolve(false)
       return
@@ -312,7 +319,7 @@ export const probeAddress = (
 ): Promise<'shown' | 'hidden' | 'unknown'> => {
   let pc: RTCPeerConnection
   try {
-    pc = make(config)
+    pc = make(requireIce(config))
   } catch {
     return Promise.resolve('unknown')
   }
@@ -340,4 +347,4 @@ export const probeAddress = (
 // The one peer connection of a call through the instance's media server: the instance ICE
 // config, with what the call's frame transforms need.
 export const openSfuPeer = (ice: IceCache, extra: RTCConfiguration = {}) =>
-  new RTCPeerConnection({ ...ice.config(), ...extra })
+  new RTCPeerConnection(requireIce({ ...extra, ...ice.config() }, ice.origin()))

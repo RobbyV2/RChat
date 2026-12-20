@@ -31,6 +31,8 @@ import { decode, ops } from './api/gen'
 import { arr, int, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
 import type { Cancel } from './clock'
 import { cleanServers } from './ice'
+import { webProxy } from './net/browser'
+import { loadPermissionRules } from './perms_load'
 import { refusalOf, statusOf } from './api_errors'
 import { slowModeRefusal, slowRefusalWait } from './slowmode'
 import { SLOWMODE_MAX } from './rules'
@@ -584,16 +586,17 @@ export class WidgetConnection {
         throw Error(
           'Microphone access requires a secure connection and permission from the host page.'
         )
-      await this.rtc.join(this.name, { channelId: room.channel_id })
-      // Fetch the instance ICE policy before accepting or sending negotiation frames.
+      if (webProxy.read()) await loadPermissionRules()
       const info = await this.api.discovery()
       const iceServers: RTCIceServer[] = info.ice?.stun?.length ? [{ urls: info.ice.stun }] : []
       if (this.token && info.ice?.turn) {
         const turn = await this.api.call(ops.ice, {})
         iceServers.push(...cleanServers(turn.ice_servers))
       }
-      if (this.socket !== ws || !this.joining || !this.rtc.active()) return
+      if (this.socket !== ws || !this.joining) return
       this.ice = { iceServers }
+      await this.rtc.join(this.name, { channelId: room.channel_id })
+      if (this.socket !== ws || !this.joining || !this.rtc.active()) return
       const audio = { muted: this.userMuted, deafened: false }
       if (!this.signal({ type: 'voice_join', channel_id: room.channel_id, ...audio }))
         throw Error('Voice disconnected.')

@@ -27,6 +27,7 @@ describe('settingsSections', () => {
       'general',
       'display',
       'notifications',
+      'network',
       'palette',
       'command_log',
       'sync',
@@ -41,6 +42,7 @@ describe('settingsSections', () => {
       'general',
       'display',
       'notifications',
+      'network',
       'palette',
       'sync',
       'information',
@@ -55,6 +57,7 @@ describe('settingsSections', () => {
       'general',
       'display',
       'notifications',
+      'network',
       'palette',
       'command_log',
       'sync',
@@ -125,6 +128,7 @@ describe('nav groups', () => {
       'App settings',
       'App settings',
       'App settings',
+      'App settings',
       'Peer-to-peer',
       'About',
     ])
@@ -134,7 +138,11 @@ describe('nav groups', () => {
 test('desktop preferences are available to guests and accounts only in the desktop shell', () => {
   for (const user of [GUEST, SIGNED_IN]) {
     const desktop = settingsSections({ ...user, desktop: true })
-    expect(desktop[desktop.indexOf('notifications') + 1]).toBe('desktop')
+    expect(desktop[desktop.indexOf('network') + 1]).toBe('desktop')
+    const rows = (shell: boolean) =>
+      settingsRows('network', { signedIn: user.signedIn, desktop: shell }).map(row => row.id)
+    expect(rows(false)).toEqual(['user_web_proxy', 'user_network_check'])
+    expect(rows(true)).toEqual(['user_network_check'])
     expect(sectionFor('desktop', undefined, desktop)).toBe('desktop')
     expect(settingsSections(user)).not.toContain('desktop')
     expect(sectionFor('desktop', undefined, settingsSections(user))).not.toBe('desktop')

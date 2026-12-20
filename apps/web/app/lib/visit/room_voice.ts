@@ -83,8 +83,10 @@ export class RoomVoiceSeat {
     const at = { publication, ch }
     this.view.setState({ ...IDLE, at, joining: true })
     try {
+      const config = await this.deps.ice()
+      if (this.view.getState().at !== at) return
+      this.config = config
       await this.rtc.join(name, { p2pRoom: publication, ch }, false)
-      this.config = await this.deps.ice()
       if (this.view.getState().at !== at) return
       if (!this.deps.send({ type: 'room_voice_join', publication, channel: ch }))
         throw new Error(VOICE_LOST)

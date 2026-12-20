@@ -109,6 +109,18 @@ const open = async (
     })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
+    if (hash === 'settings/network' && apiTail(url.pathname) === '/network/self') {
+      configRequests++
+      return route.fulfill({
+        json: {
+          client_address: '2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff',
+          family: 'ipv6',
+          via: 'trusted_proxy',
+          host: 'settings.test',
+          scheme: 'https',
+        },
+      })
+    }
     if (hash === 'tour/phrase' && apiTail(url.pathname) === '/me/recovery')
       return route.fulfill({ json: { set: true, set_at: 1710000000, fresh_session: false } })
     if (push && apiTail(url.pathname) === '/push/config') {
@@ -429,14 +441,30 @@ try {
   // Every dialog fits both screens in both themes.
   for (const viewport of [DESKTOP, PHONE])
     for (const scheme of ['dark', 'light'] as const)
-      for (const hash of ['settings/general', 'server', 'p2p/channels']) {
-        const { page, errors } = await open(browser, hash, { viewport, scheme })
+      for (const hash of ['settings/general', 'settings/network', 'server', 'p2p/channels']) {
+        const { page, errors, configRequests } = await open(browser, hash, { viewport, scheme })
         const box = await page.locator('[role="dialog"]').boundingBox()
         assert(box)
         if (viewport === PHONE) {
           assert.deepEqual([box.x, box.width], [0, PHONE.width])
           assert.equal(Math.round(box.y + box.height), PHONE.height)
         } else assert.equal(box.width, 1120)
+        if (hash === 'settings/network') {
+          const proxy = page.locator('#row-user_web_proxy [role="switch"]')
+          const address = page.getByText('2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff')
+          assert.equal(configRequests(), 0)
+          await proxy.click()
+          assert.equal(await proxy.getAttribute('aria-checked'), 'true')
+          await page.getByRole('button', { name: 'Apply and reload' }).waitFor()
+          await page.getByRole('button', { name: 'Check', exact: true }).click()
+          await address.waitFor()
+          assert.equal(configRequests(), 1)
+          assert.deepEqual(await sticksOut(page), [])
+          await page.getByRole('button', { name: 'Hide address' }).click()
+          await address.waitFor({ state: 'detached' })
+          await page.locator('#row-user_web_proxy').getByRole('button', { name: 'Cancel' }).click()
+          assert.equal(await proxy.getAttribute('aria-checked'), 'false')
+        }
         if (hash === 'p2p/channels') {
           const kind = page.getByRole('combobox', { name: 'New channel type' })
           await kind.selectOption('voice')

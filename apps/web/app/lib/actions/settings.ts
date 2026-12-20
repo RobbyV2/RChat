@@ -9,6 +9,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Globe,
   Info,
   MonitorCog,
   MonitorSmartphone,
@@ -64,6 +65,7 @@ const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
   p2p: ['peer-to-peer', 'contacts'],
   applications: ['oauth', 'grants', 'permissions', 'activity', 'apps'],
   security: ['sessions', 'devices', 'sign out', 'logged in', 'IP address'],
+  network: ['proxy', 'relay', 'IP address', 'WebRTC'],
   desktop: ['updates', 'start on login', 'tray', 'Streamer mode programs', 'AppImage'],
   information: ['help', 'documentation'],
 }
@@ -436,6 +438,7 @@ export const settingsActions: Action[] = [
   section('applications', 'Open connected applications', Blocks),
   section('general', 'Settings: General', SlidersHorizontal),
   section('notifications', 'Settings: Notifications', Bell),
+  section('network', 'Settings: Network', Globe),
   section('desktop', 'Settings: Desktop app', MonitorCog),
   section('privacy', 'Settings: Privacy', ShieldOff),
   section('p2p', 'Settings: P2P', Waypoints),

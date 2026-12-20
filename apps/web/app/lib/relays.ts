@@ -1,3 +1,4 @@
+import { NO_PROXY_RELAY, noCandidates, routeIce } from './net/browser'
 import { probeRelay, type IceCache } from './ice'
 import { device } from './platform'
 import { time } from './platform/time'
@@ -213,6 +214,7 @@ export const hostsOf = (servers: RTCIceServer[], turnOnly = false): string[] => 
 ]
 
 export interface IceInputs {
+  origin?: string
   // The instance's servers, whether or not helpers are on.
   instance: RTCIceServer[]
   helpers: boolean
@@ -239,7 +241,7 @@ export const GONE = 'That relay is no longer in your list'
 // The ICE config for one P2P action. Auto: the instance's servers and ours (when helpers are
 // on), relay only when the user asked for it and some TURN relay exists. Manual: that relay
 // alone with relayed candidates only, so a broken relay fails instead of silently going direct.
-export const resolveIce = (choice: RelayChoice, p: RelayPrefs, x: IceInputs): Resolved => {
+const selectIce = (choice: RelayChoice, p: RelayPrefs, x: IceInputs): Resolved => {
   const instanceHosts = new Set(hostsOf(x.instance))
   if (choice !== AUTO) {
     const relay = manualRelays(p).find(r => r.url === choice)
@@ -276,6 +278,16 @@ export const resolveIce = (choice: RelayChoice, p: RelayPrefs, x: IceInputs): Re
   const policy = x.forced ?? (x.relayOnly && (x.instanceTurn || ownTurn) ? 'relay' : null)
   if (policy) config.iceTransportPolicy = policy
   return { ok: true, config, declared, manual: null }
+}
+
+export const resolveIce = (choice: RelayChoice, p: RelayPrefs, x: IceInputs): Resolved => {
+  const result = selectIce(choice, p, x)
+  if (!result.ok) return result
+  const config = routeIce(result.config, x.origin)
+  if (!config) return { ok: false, error: NO_PROXY_RELAY }
+  if (config === result.config) return result
+  const used = new Set(hostsOf(config.iceServers ?? [], true))
+  return { ...result, config, declared: result.declared.filter(host => used.has(host)) }
 }
 
 // With relayed candidates only, another side's relay never sees the user's IP address, so its
@@ -463,7 +475,7 @@ export class RelayBook {
   // file or call we know, or the broker's default.
   autoConfig(): RTCConfiguration {
     const r = this.resolve(AUTO)
-    return r.ok ? r.config : { iceServers: [], iceTransportPolicy: 'relay' }
+    return r.ok ? r.config : noCandidates()
   }
 
   // Throws when a manual choice is gone or its relay hands out no relayed candidates.
@@ -561,6 +573,7 @@ export class RelayBook {
 }
 
 const iceInputs = (cache: IceCache): IceInputs => ({
+  origin: cache.origin(),
   instance: cache.instanceServers(),
   helpers: cache.helpersOn(),
   relayOnly: cache.relayWanted(),

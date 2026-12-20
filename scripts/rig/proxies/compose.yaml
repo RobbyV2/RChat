@@ -1,0 +1,21 @@
+services:
+  proxies:
+    image: python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+    network_mode: none
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 48
+    mem_limit: 256m
+    tmpfs:
+      - /work:exec,nosuid,nodev,size=96m,mode=1777
+    working_dir: /work
+    volumes:
+      - ./rig.py:/rig.py:ro
+      - ./SHA256SUMS:/SHA256SUMS:ro
+      - ./check.py:/check.py:ro
+      - ${RCHAT_SS_ARCHIVE:?Run test.sh}:/release.tar.xz:ro
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: [python3, -u, /check.py]
