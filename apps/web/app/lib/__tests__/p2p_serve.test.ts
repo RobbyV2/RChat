@@ -1353,6 +1353,7 @@ describe('p2p transfer', () => {
     })
 
     test('an offer held past the wait is refused and frees its slot', async () => {
+      const clock = testClock()
       const { m, x, net } = await hosting()
       x.heldMs = 20
       relayBook.prompt = () => new Promise(() => {})
@@ -1360,6 +1361,7 @@ describe('p2p transfer', () => {
       net.offer('remote', 'c0', { f: 'auto', r: ['their.example'], t })
       net.offer('remote', 'c1', { f: 'auto', r: ['their.example'], t })
       expect(net.sent).toEqual([])
+      clock.advance(20)
       await until(() => net.sent.length === 2)
       expect(net.sent.map(s => [s.payload.connectionId, s.payload.reason])).toEqual([
         ['c0', 'busy'],
