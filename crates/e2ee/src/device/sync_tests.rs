@@ -462,6 +462,9 @@ fn key_packages_are_topped_up_below_half_the_stock_and_the_last_resort_at_two_we
     run(a1.top_up()).unwrap();
     assert_eq!(count(&w), 8);
     w.ds().borrow_mut().packages.insert(me.clone(), Vec::new());
+    run(a1.top_up()).unwrap();
+    assert_eq!(count(&w), 9);
+    w.ds().borrow_mut().packages.insert(me.clone(), Vec::new());
     w.alice.borrow_mut().last_resort_at = Some(w.now - 15 * 86_400);
     run(a1.top_up()).unwrap();
     assert_eq!(count(&w), 9);
@@ -782,4 +785,296 @@ fn call_keys_agree_between_the_devices_of_a_group() {
     assert_eq!(mine[0], theirs[0]);
     assert!(mine[0].is_some());
     assert_eq!(mine[1], None);
+}
+
+use super::api::ReAuth;
+use super::application::{self, Application, ApplicationKeys, Chat, ChatList};
+
+fn application_keys(w: &World) -> ApplicationKeys {
+    ApplicationKeys::of(&w.alice.borrow().devices[1])
+}
+
+fn board() -> Application {
+    Application {
+        id: "abc".to_owned(),
+        name: "Pixel Board".to_owned(),
+    }
+}
+
+fn chat(gid: &str, channels: &[u64]) -> Chat {
+    Chat {
+        group_id: gid.to_owned(),
+        channels: channels.to_vec(),
+    }
+}
+
+fn allow(w: &World, owner: &Device, seq: u32, groups: Vec<Chat>) {
+    let keys = application_keys(w);
+    let approval = run(owner
+        .core()
+        .certify_application(&keys, &board(), seq, groups))
+    .expect("approves");
+    let mut account = w.alice.borrow_mut();
+    let app = &mut account.devices[1];
+    app.state = "active".into();
+    app.cert = Some(approval.cert);
+    app.chat_list = approval.chat_list;
+    assert!(account.approvals.is_empty());
+}
+
+#[test]
+fn a_chat_selection_has_one_unambiguous_byte_encoding() {
+    let device = "de".repeat(16);
+    let mut list = ChatList {
+        seq: 2,
+        at: 3,
+        groups: vec![chat(GID, &[7, 128])],
+    };
+    let mut expected = vec![0, 18];
+    expected.extend_from_slice(b"rchat app chats v1");
+    expected.extend_from_slice(b"\0\x05alice\0\x20dededededededededededededededede");
+    expected.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 32]);
+    expected.extend_from_slice(GID.as_bytes());
+    expected.extend_from_slice(&[0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 128]);
+    assert_eq!(list.bytes("alice", &device).unwrap(), expected);
+    for groups in [
+        vec![chat(GID, &[]), chat(GID, &[1])],
+        vec![chat(GID, &[7]), chat(SPACE, &[7])],
+        vec![chat(GID, &[7, 7])],
+        vec![chat(GID, &[0])],
+        vec![chat("invalid", &[1])],
+        vec![chat(GID, &[1 << 53])],
+    ] {
+        list.groups = groups;
+        assert!(list.bytes("alice", &device).is_err());
+    }
+    list.groups = vec![chat(GID, &[])];
+    list.seq = 0;
+    assert!(list.bytes("alice", &device).is_err());
+}
+
+#[test]
+fn an_application_certificate_binds_the_owner_keys_name_and_chat_selection() {
+    let w = World::new();
+    let owner = w.device(&w.alice, "a1", 1);
+    let pending = w.device(&w.alice, "a2", 2);
+    let keys = application_keys(&w);
+    let pick = || vec![chat(GID, &[1, 2]), chat(SPACE, &[])];
+    assert!(
+        run(pending
+            .core()
+            .certify_application(&keys, &board(), 1, pick()))
+        .is_err()
+    );
+    assert!(run(owner.core().certify_application(&keys, &board(), 1, vec![])).is_err());
+    let mut other = keys.clone();
+    other.history_pub = "bad".to_owned();
+    assert!(
+        run(owner
+            .core()
+            .certify_application(&other, &board(), 1, pick()))
+        .is_err()
+    );
+    allow(&w, &owner, 1, pick());
+    let public = w.alice.borrow().account.as_ref().unwrap().0.clone();
+    let app = w.alice.borrow().devices[1].clone();
+    let checked = |device: &super::api::Device| application::checked("alice", device, &public);
+    let grant = checked(&app).unwrap();
+    assert!(grant.allows(GID, Some(1)));
+    assert!(grant.allows(SPACE, None));
+    assert!(!grant.allows(SPACE, Some(1)));
+    assert!(!grant.allows(GID, None));
+    assert!(!grant.allows(GID, Some(3)));
+    let mut bad = app.clone();
+    bad.cert
+        .as_mut()
+        .unwrap()
+        .app
+        .as_mut()
+        .unwrap()
+        .name
+        .push('!');
+    assert!(checked(&bad).is_none());
+    let mut bad = app.clone();
+    bad.cert.as_mut().unwrap().v = None;
+    assert!(checked(&bad).is_none());
+    let mut bad = app.clone();
+    bad.chat_list.as_mut().unwrap().list.groups[0]
+        .channels
+        .push(9);
+    assert!(checked(&bad).is_none());
+    let mut bad = app.clone();
+    bad.signature_pub = owner.me().signature_pub.clone();
+    assert!(checked(&bad).is_none());
+    let mut bad = app.clone();
+    bad.chat_list = None;
+    assert!(checked(&bad).is_none());
+    assert!(application::checked("bob", &app, &public).is_none());
+    let mut bad = app.clone();
+    bad.state = "revoked".into();
+    assert!(checked(&bad).is_none());
+}
+
+#[test]
+fn an_application_is_recertified_with_its_chat_selection_when_the_account_key_rotates() {
+    let w = World::new();
+    let owner = w.device(&w.alice, "a1", 1);
+    let _app = w.device(&w.alice, "a2", 2);
+    allow(&w, &owner, 7, vec![chat(GID, &[9])]);
+    let prev = w.alice.borrow().devices[1].clone();
+    assert_eq!(
+        run(owner
+            .core()
+            .make_new_key("alice", ReAuth(serde_json::json!({"fresh_session":true}))))
+        .unwrap(),
+        2
+    );
+    let data = w.alice.borrow();
+    let public = &data.account.as_ref().unwrap().0;
+    assert!(application::checked("alice", &prev, public).is_none());
+    let checked = application::checked("alice", &data.devices[1], public).unwrap();
+    assert_eq!(checked.application(), &board());
+    assert_eq!(checked.chats().seq, 8);
+    assert!(checked.allows(GID, Some(9)));
+    assert!(!checked.allows(GID, Some(10)));
+}
+
+#[test]
+fn a_group_rejects_an_application_missing_its_selection_or_listed_elsewhere() {
+    for missing in [false, true] {
+        let w = World::new();
+        let owner = w.device(&w.alice, "a1", 1);
+        let app = w.device(&w.alice, "a2", 2);
+        allow(&w, &owner, 1, vec![chat(SPACE, &[])]);
+        if missing {
+            w.alice.borrow_mut().devices[1].chat_list = None;
+        }
+        w.plan(GID, &["alice", "bob"]);
+        assert_eq!(
+            run(owner.on_create_request(GID, SPACE, "dm", false, false, &creator_id(&owner))),
+            Ok(true)
+        );
+        let r = w
+            .ds()
+            .borrow_mut()
+            .propose_add(GID, &creator_id(&app), w.now);
+        let epoch = owner.status(GID).unwrap().epoch;
+        assert_eq!(
+            run(owner.on_commit_request(GID, epoch, &[r], "add", &creator_id(&owner))),
+            Ok(false)
+        );
+        assert_eq!(run(owner.core().members(GID)).unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn a_sender_checks_every_application_leaf_and_keeps_newer_selections_across_restarts() {
+    let w = World::new();
+    let owner = w.device(&w.alice, "a1", 1);
+    let app = w.device(&w.alice, "a2", 2);
+    let mem = Rc::new(Mem::default());
+    let bob = w.device_on(&w.bob, "b1", 3, mem.clone());
+    allow(&w, &owner, 1, vec![chat(GID, &[])]);
+    w.dm(&owner, &[&app, &bob]);
+    assert!(bob.hooks().events.borrow().iter().any(|event| {
+        matches!(event, Event::Holds { holds, .. }
+            if holds.dm_applications.contains(&(creator_id(&app), board().name))
+                && holds.dm_unapproved.contains(&creator_id(&app)))
+    }));
+    let keys = application_keys(&w);
+    let public = codec::unb64u(&keys.signature_pub).unwrap();
+    let signer = super::content::Signer {
+        public: &public,
+        username: "alice",
+        device: &keys.device_id,
+    };
+    assert_eq!(bob.core().signing_application(&signer), Some(board()));
+    for other in [
+        super::content::Signer {
+            username: "bob",
+            ..signer
+        },
+        super::content::Signer {
+            device: &creator_id(&owner),
+            ..signer
+        },
+        super::content::Signer {
+            public: &[0; 32],
+            ..signer
+        },
+    ] {
+        assert_eq!(bob.core().signing_application(&other), None);
+    }
+    let accepted = |d: &Device, scope: &str| {
+        run(d
+            .core()
+            .seal_content(GID, scope, &inner(d, 0, "test"), 1, 0))
+        .unwrap()
+        .is_some()
+    };
+    assert!(accepted(&bob, "d:7"));
+    assert!(!accepted(&bob, "c:10"));
+    let signed = || {
+        let s = w.alice.borrow();
+        application::checked("alice", &s.devices[1], &s.account.as_ref().unwrap().0).unwrap()
+    };
+    let first = signed();
+    allow(&w, &owner, 2, vec![chat(SPACE, &[])]);
+    run(bob.directory_changed("alice")).unwrap();
+    assert!(!accepted(&bob, "d:7"));
+    assert!(run(bob.core().remember_application(signed())).unwrap());
+    assert!(!accepted(&bob, "d:7"));
+    drop(bob);
+    let again = w.device_on(&w.bob, "b1", 4, mem);
+    assert_eq!(again.core().signing_application(&signer), Some(board()));
+    assert!(!run(again.core().remember_application(first)).unwrap());
+    assert!(!accepted(&again, "d:7"));
+    allow(&w, &owner, 2, vec![chat(GID, &[])]);
+    assert!(!run(again.core().remember_application(signed())).unwrap());
+    assert!(!accepted(&again, "d:7"));
+    allow(&w, &owner, 3, vec![chat(GID, &[])]);
+    run(again.directory_changed("alice")).unwrap();
+    assert!(accepted(&again, "d:7"));
+    w.alice.borrow_mut().devices[1].chat_list = None;
+    run(again.directory_changed("alice")).unwrap();
+    assert!(!accepted(&again, "d:7"));
+}
+
+#[test]
+fn an_application_checks_its_owner_without_receiving_the_account_key() {
+    use super::host::Net;
+    let w = World::new();
+    let owner = w.device(&w.alice, "a1", 1);
+    let mem = Rc::new(Mem::default());
+    let app = w.device_on(&w.alice, "a2", 2, mem.clone());
+    let directory = || run(owner.core().host().net().directory("alice")).unwrap();
+    let selection = |core: &Core<SimHost>, dir: &Directory| {
+        run(core.application_chats(&board().id, dir)).unwrap()
+    };
+    assert!(selection(app.core(), &directory()).is_none());
+    allow(&w, &owner, 1, vec![chat(GID, &[])]);
+    let first = directory();
+    assert!(
+        run(app.core().application_chats("other", &first))
+            .unwrap()
+            .is_none()
+    );
+    assert!(selection(owner.core(), &first).is_none());
+    assert_eq!(selection(app.core(), &first).unwrap().seq, 1);
+    assert!(run(app.core().identity()).unwrap().is_none());
+    allow(&w, &owner, 2, vec![chat(SPACE, &[])]);
+    assert_eq!(selection(app.core(), &directory()).unwrap().seq, 2);
+    drop(app);
+    let host = SimHost::with_mem(&w.alice, "a2", 3, mem);
+    let again = run(Core::start(host, false)).unwrap();
+    assert!(selection(&again, &first).is_none());
+    assert_eq!(
+        selection(&again, &directory()).unwrap().groups[0].group_id,
+        SPACE
+    );
+    let mut changed = directory();
+    changed.devices[1].history_pub = changed.devices[0].history_pub.clone();
+    assert!(selection(&again, &changed).is_none());
+    w.alice.borrow_mut().devices[1].state = "revoked".into();
+    assert!(selection(&again, &directory()).is_none());
 }

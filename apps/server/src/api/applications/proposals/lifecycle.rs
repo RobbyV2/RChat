@@ -90,6 +90,7 @@ async fn tick(state: &AppState, id: &str, now: i64) -> Result<(), ApiError> {
         }
         Orphan::Paused if paused_by.is_none() => {
             effects.recheck(&mut tx, id).await?;
+            crate::e2ee::application::disable(&mut tx, Some(id), None, now).await?;
             sqlx::query("UPDATE applications SET paused_at=$1,paused_by='orphan' WHERE id=$2")
                 .bind(now)
                 .bind(id)

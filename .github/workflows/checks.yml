@@ -282,3 +282,25 @@ jobs:
           cd apps/web
           RCHAT_LEGACY_BRIDGE="$RUNNER_TEMP/legacy-bridge/main.js" bun test ./app/lib/__tests__/bridge_native.test.ts
           bun test ./app/lib/__tests__/bridge_native.test.ts
+      - name: Check encrypted application access in the CLI and browser
+        timeout-minutes: 30
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          cargo build --locked --release --bin rchat-cli
+          cargo test --locked -p rchat-client --features e2ee --test cli_approval --test application_device --no-run 2>&1 | tee "$RUNNER_TEMP/e2ee-tests.log"
+          export RCHAT_CLI_BIN="$PWD/target/release/rchat-cli"
+          export RCHAT_CLI_FIXTURE_BIN="$(sed -n 's/.*Executable tests\/cli_approval.rs (\(.*\))/\1/p' "$RUNNER_TEMP/e2ee-tests.log" | head -1)"
+          export RCHAT_APPLICATION_BIN="$(sed -n 's/.*Executable tests\/application_device.rs (\(.*\))/\1/p' "$RUNNER_TEMP/e2ee-tests.log" | head -1)"
+          test -x "$RCHAT_CLI_BIN" && test -x "$RCHAT_CLI_FIXTURE_BIN" && test -x "$RCHAT_APPLICATION_BIN"
+          export RCHAT_SERVER="$PWD/target/release/server"
+          bun scripts/identity/encrypted_cli.ts
+          node node_modules/playwright-core/cli.js install --only-shell chromium
+          export RCHAT_WEB_PORT=$(bun -e 'import { freePort } from "./scripts/identity/instance.ts"; console.log(await freePort())')
+          (cd apps/web && exec node ../../node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$RCHAT_WEB_PORT") &
+          web=$!
+          trap 'kill "$web" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$RCHAT_WEB_PORT/login/" -o /dev/null
+          bun scripts/identity/encrypted_application.ts

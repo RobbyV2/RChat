@@ -975,6 +975,7 @@ impl SettingsExt for Settings {
             two_factor: feature(Feature::TwoFactor),
             oauth_provider: feature(Feature::OAuthProvider),
             application_admin_scope: feature(Feature::ApplicationAdminScope),
+            application_encrypted_access: feature(Feature::ApplicationEncryptedAccess),
             application_metadata_documents: feature(Feature::ApplicationMetadataDocuments),
             device_sign_in: policy::DeviceSignIn::from_text(&stored(policy::DeviceSignIn::KEY))
                 .unwrap_or_default(),
@@ -2186,6 +2187,18 @@ fn api_routes(
         )
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
         .route("/e2ee/me", get(e2ee::devices::get_me))
+        .route(
+            "/e2ee/application_state",
+            get(e2ee::devices::application_state),
+        )
+        .route(
+            "/e2ee/application_devices",
+            post(e2ee::applications::register),
+        )
+        .route(
+            "/e2ee/application_devices/{grant}",
+            get(e2ee::applications::get).put(e2ee::applications::update),
+        )
         .route("/e2ee/backup", get(e2ee::backup::get_backup))
         .route("/e2ee/backup/items", get(e2ee::backup::list_items))
         .route("/e2ee/me/account", put(e2ee::devices::put_account))

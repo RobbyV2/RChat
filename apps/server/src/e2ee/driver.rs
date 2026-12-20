@@ -31,25 +31,35 @@ pub enum Change<'a> {
 
 /// The devices group `gid` should hold; `None` for groups the driver doesn't steer. A group
 /// declared with the compliance member holds its live device too.
-async fn target(db: &Db, gid: &str) -> sqlx::Result<Option<HashSet<String>>> {
+pub(crate) async fn target(
+    db: &mut AnyConnection,
+    gid: &str,
+    now: i64,
+) -> sqlx::Result<Option<HashSet<String>>> {
     let pair = sqlx::query("SELECT d.user_a, d.user_b, g.compliance FROM e2ee_groups g JOIN e2ee_spaces s ON s.id = g.space_id JOIN dms d ON d.id = s.dm_id WHERE g.id = $1 AND g.audience = 'dm'")
         .bind(gid)
-        .fetch_optional(db)
+        .fetch_optional(&mut *db)
         .await?;
     let Some(pair) = pair else {
         return Ok(None);
     };
     let (a, b): (String, String) = (pair.try_get(0)?, pair.try_get(1)?);
     let compliance = pair.try_get::<i64, _>(2)? != 0;
-    let mut rows: Vec<String> = sqlx::query_scalar("SELECT d.id FROM e2ee_devices d LEFT JOIN e2ee_accounts a ON a.username = d.username WHERE d.username IN ($1, $2) AND d.kind = 'device' AND d.state <> 'revoked' AND NOT (d.state = 'pending' AND COALESCE(a.approved_only, 0) <> 0) AND NOT EXISTS(SELECT 1 FROM e2ee_left l WHERE l.group_id = $3 AND l.device_id = d.id)")
+    let devices: Vec<(String,i64)> = sqlx::query_as("SELECT d.id, d.cert_versions FROM e2ee_devices d LEFT JOIN e2ee_accounts a ON a.username = d.username WHERE d.username IN ($1, $2) AND d.kind = 'device' AND d.app_id IS NULL AND d.state <> 'revoked' AND NOT (d.state = 'pending' AND COALESCE(a.approved_only, 0) <> 0) AND NOT EXISTS(SELECT 1 FROM e2ee_left l WHERE l.group_id = $3 AND l.device_id = d.id)")
         .bind(&a)
         .bind(&b)
         .bind(gid)
-        .fetch_all(db)
+        .fetch_all(&mut *db)
         .await?;
+    let compatible = devices.iter().all(|(_, version)| *version >= 2);
+    let mut rows: Vec<String> = devices.into_iter().map(|(id, _)| id).collect();
+    if compatible && sqlx::query("SELECT 1 FROM e2ee_leaves l LEFT JOIN e2ee_devices d ON d.id=l.device_id WHERE l.group_id=$1 AND l.kind='device' AND COALESCE(d.cert_versions,1)<2 LIMIT 1")
+        .bind(gid).fetch_optional(&mut *db).await?.is_none() {
+        rows.extend(super::application::dm_devices(db,gid,now).await?);
+    }
     if compliance {
         let member: Option<String> = sqlx::query_scalar("SELECT id FROM e2ee_devices WHERE kind = 'compliance' AND state = 'active' ORDER BY created_at DESC, id LIMIT 1")
-            .fetch_optional(db)
+            .fetch_optional(&mut *db)
             .await?;
         rows.extend(member);
     }
@@ -70,7 +80,7 @@ async fn groups_of(db: &Db, user: &str) -> sqlx::Result<Vec<String>> {
 /// fall due one batch period after the group's last.
 async fn diff(state: &AppState, gid: &str, now: i64) -> Result<(), ApiError> {
     let db = &state.db;
-    let Some(target) = target(db, gid).await? else {
+    let Some(target) = target(&mut *db.acquire().await?, gid, now).await? else {
         return Ok(());
     };
     let leaves: Vec<(String, String)> = sqlx::query_as(
@@ -86,13 +96,11 @@ async fn diff(state: &AppState, gid: &str, now: i64) -> Result<(), ApiError> {
             .await?
             .into_iter()
             .collect();
-    let pending: HashSet<String> =
-        sqlx::query_scalar("SELECT device_id FROM e2ee_pending WHERE group_id = $1")
+    let pending: Vec<(String, String)> =
+        sqlx::query_as("SELECT device_id, op FROM e2ee_pending WHERE group_id = $1")
             .bind(gid)
             .fetch_all(db)
-            .await?
-            .into_iter()
-            .collect();
+            .await?;
     let held: HashSet<&str> = leaves.iter().map(|(d, _)| d.as_str()).collect();
     let housekeeping_at: i64 =
         sqlx::query_scalar("SELECT last_housekeeping_at FROM e2ee_groups WHERE id = $1")
@@ -101,8 +109,20 @@ async fn diff(state: &AppState, gid: &str, now: i64) -> Result<(), ApiError> {
             .await?;
     let batch = i64::from(state.limits.e2ee_remove_batch_secs);
     let mut tx = db.begin().await?;
+    let mut outstanding = HashSet::new();
+    for (device, op) in pending {
+        if op == "add" && !target.contains(&device) {
+            sqlx::query("DELETE FROM e2ee_pending WHERE group_id=$1 AND device_id=$2 AND op='add'")
+                .bind(gid)
+                .bind(device)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            outstanding.insert(device);
+        }
+    }
     for device in &target {
-        if !held.contains(device.as_str()) && !pending.contains(device) {
+        if !held.contains(device.as_str()) && !outstanding.contains(device) {
             sqlx::query("INSERT INTO e2ee_pending(group_id, device_id, op, urgent, reason, due_at, created_at) VALUES($1, $2, 'add', 1, 'roster', $3, $3) ON CONFLICT(group_id, device_id) DO NOTHING")
                 .bind(gid)
                 .bind(device)
@@ -112,7 +132,7 @@ async fn diff(state: &AppState, gid: &str, now: i64) -> Result<(), ApiError> {
         }
     }
     for (device, reason) in &leaves {
-        if target.contains(device) || pending.contains(device) {
+        if target.contains(device) || outstanding.contains(device) {
             continue;
         }
         let reason = match left.contains(device) {
@@ -138,10 +158,6 @@ async fn diff(state: &AppState, gid: &str, now: i64) -> Result<(), ApiError> {
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("DELETE FROM e2ee_pending WHERE group_id = $1 AND op = 'add' AND proposal_ref IS NULL AND device_id NOT IN (SELECT id FROM e2ee_devices WHERE kind IN ('device', 'compliance') AND state <> 'revoked')")
-        .bind(gid)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     Ok(())
 }

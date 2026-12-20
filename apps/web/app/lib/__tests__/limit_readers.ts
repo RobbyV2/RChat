@@ -13,6 +13,7 @@ import ts from '@typescript/typescript6'
 
 const APP = fileURLToPath(new URL('../../', import.meta.url))
 const LIMITS_FILE = join(APP, 'lib/p2p/limits.ts')
+const DEFAULTS_FILE = join(APP, 'lib/p2p/limits.gen.ts')
 
 export interface Site {
   file: string
@@ -133,7 +134,8 @@ export const scanLimits = (fixture?: Record<string, string>): LimitScan => {
   const program = ts.createProgram(files, options, host)
   const checker = program.getTypeChecker()
   const lf = program.getSourceFile(LIMITS_FILE)
-  if (!lf) throw new Error('limits.ts not in the program')
+  const df = program.getSourceFile(DEFAULTS_FILE)
+  if (!lf || !df) throw new Error('P2P limits and generated defaults must be in the program')
 
   // The registry's names, by the declaration of each key in DEFAULTS.
   const names = new Map<ts.Node, string>()
@@ -150,13 +152,14 @@ export const scanLimits = (fixture?: Record<string, string>): LimitScan => {
           if (!ts.isPropertyAssignment(s) || !ts.isObjectLiteralExpression(s.initializer)) continue
           for (const k of s.initializer.properties)
             if (ts.isPropertyAssignment(k))
-              names.set(k, `${s.name.getText(lf)}.${k.name.getText(lf)}`)
+              names.set(k, `${s.name.getText(df)}.${k.name.getText(df)}`)
         }
     }
     n.forEachChild(decls)
   }
   decls(lf)
-  if (!local || !names.size) throw new Error('LOCAL or DEFAULTS not found in limits.ts')
+  decls(df)
+  if (!local || !names.size) throw new Error('LOCAL or generated DEFAULTS not found')
   const keys = new Set([...names.values()].map(n => n.split('.')[1]))
 
   const nameOf = (sym: ts.Symbol | undefined) => {

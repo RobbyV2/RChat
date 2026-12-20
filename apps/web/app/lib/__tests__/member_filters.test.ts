@@ -25,7 +25,8 @@ import {
   type MemberFilters,
   type MemberRow,
 } from '../member_filters'
-import { buildSummary, type Summary } from '../p2p/acl/summary'
+import { type Summary } from '../p2p/acl/summary'
+import { buildSummary } from '../p2p/acl/summary_oracle'
 import type { RoomRecord } from '../p2p/db'
 import { LOCAL } from '../p2p/limits'
 import { P, PROFILES } from '../p2p/acl/rules'

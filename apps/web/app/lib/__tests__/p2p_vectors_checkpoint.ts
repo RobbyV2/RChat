@@ -13,7 +13,8 @@ import {
   type Transfer,
 } from '../p2p/acl/checkpoint'
 import type { AclEv } from '../p2p/acl/rules'
-import { buildSummary, canonicalSummary } from '../p2p/acl/summary'
+import { canonicalSummary } from '../p2p/acl/summary'
+import { buildSummary } from '../p2p/acl/summary_oracle'
 import { IMPL } from '../p2p/acl_room'
 import { restoreForm } from '../p2p/acl_room_checkpoint'
 import { keyId, publicOf } from '../p2p/keys'

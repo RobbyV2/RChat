@@ -4,6 +4,7 @@
 //! same stored records.
 
 pub mod api;
+pub mod application;
 pub mod approve;
 pub mod content;
 pub mod core;

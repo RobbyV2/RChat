@@ -678,3 +678,200 @@ async fn application_admin_cannot_change_proof_of_work() {
         temp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn encrypted_dm_pages_pins_and_threads_keep_only_metadata_for_basic_grants() {
+    for (state, temp) in each_db("encrypted_grant_messages").await {
+        let db = &state.db;
+        for name in ["alice", "bob"] {
+            NewUser::plain(name).add(db).await;
+        }
+        let dm: i64 = sqlx::query_scalar(
+            "INSERT INTO dms(user_a,user_b) VALUES ('alice','bob') RETURNING id",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        let mut root = None;
+        for at in [3i64, 4] {
+            let id:i64=sqlx::query_scalar("INSERT INTO messages(dm_id,thread_root_id,author,content,created_at,pinned_at,media_id,media_filename,media_mime,media_size,e2ee) VALUES($1,$2,'bob',$3,$4,5,'encrypted-file','file','application/octet-stream',512,1) RETURNING id")
+                .bind(dm).bind(root).bind(crate::e2ee::content::PLACEHOLDER).bind(at).fetch_one(db).await.unwrap();
+            sqlx::query("INSERT INTO e2ee_bodies(message_id,group_id,epoch,sender_leaf,device_id,timer,env,frank) VALUES($1,$2,1,0,$3,0,$4,'commitment')")
+                .bind(id).bind("ab".repeat(16)).bind("cd".repeat(16)).bind(vec![1u8,2,3]).execute(db).await.unwrap();
+            root.get_or_insert(id);
+        }
+        let root = root.unwrap();
+        let routes = routes(&state);
+        for who in [Some("reader"), None] {
+            let token = grant(&state, "alice", who, "dms.read").await;
+            for path in [
+                format!("/dms/{dm}/messages"),
+                format!("/dms/{dm}/pins"),
+                format!("/dms/{dm}/threads"),
+                format!("/messages/{root}/thread"),
+            ] {
+                let (status, _, body) = ask(&routes, "GET", &path, &token).await;
+                assert_eq!(status, StatusCode::OK, "{path}: {body}");
+                let messages: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(messages.as_array().unwrap().len(), 1);
+                let row = &messages[0];
+                let message = row.get("root").unwrap_or(row);
+                assert_eq!(message["content"], crate::e2ee::content::PLACEHOLDER);
+                assert!(message["media"].is_null() && message["e2ee"].is_null());
+                assert!(message["annotations"].is_null());
+                assert!(!body.contains("encrypted-file") && !body.contains("commitment"));
+            }
+        }
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn application_sessions_read_only_selected_dms_since_joining_and_lose_access_on_disable() {
+    encrypted_grant("application_encrypted_grant", false).await;
+}
+
+#[tokio::test]
+async fn activity_after_idle_expiry_cannot_restore_encrypted_permissions() {
+    encrypted_grant("application_idle", true).await;
+}
+
+async fn encrypted_grant(name: &str, idle: bool) {
+    for (state, temp) in each_db(name).await {
+        let db = &state.db;
+        for name in ["alice", "bob"] {
+            NewUser::plain(name).add(db).await;
+        }
+        crate::api::test_util::site_sets(
+            &state,
+            serde_json::json!({"e2ee":true,"application_encrypted_access":true}),
+        )
+        .await;
+        let token = grant(
+            &state,
+            "alice",
+            Some("board"),
+            "dms.read encrypted.read encrypted.send",
+        )
+        .await;
+        let dm: i64 =
+            sqlx::query_scalar("INSERT INTO dms(user_a,user_b) VALUES('alice','bob') RETURNING id")
+                .fetch_one(db)
+                .await
+                .unwrap();
+        let now = state.clock.unix();
+        let device = "aa".repeat(16);
+        let gid = "ab".repeat(16);
+        let grant_id: i64 = sqlx::query_scalar("UPDATE grants SET e2ee_device_id=$1, created_at=$2, updated_at=$2 WHERE app_id='board' RETURNING id")
+            .bind(&device).bind(now).fetch_one(db).await.unwrap();
+        sqlx::query("INSERT INTO e2ee_spaces(id,dm_id,generation,state,created_by,created_at,updated_at) VALUES('space',$1,1,'on','alice',1,1)")
+            .bind(dm).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO e2ee_groups(id,space_id,audience,state,epoch,leaves,last_epoch_at,created_at) VALUES($1,'space','dm','live',2,1,1,1)")
+            .bind(&gid).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO e2ee_devices(id,username,signature_pub,history_pub,cert,state,created_at,last_seen_at,app_grant,app_id,cert_version,cert_versions) VALUES($1,'alice','sign','history','{}','active',1,1,$2,'board',2,2)")
+            .bind(&device).bind(grant_id).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO e2ee_app_chats(device_id,grant_id,seq,list,sig,at,updated_at) VALUES($1,$2,1,$3,'sig',1,1)")
+            .bind(&device).bind(grant_id).bind(vec![1u8]).execute(db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO e2ee_app_device_groups(device_id,group_id,added_at) VALUES($1,$2,1)",
+        )
+        .bind(&device)
+        .bind(&gid)
+        .execute(db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO e2ee_leaves(group_id,leaf,device_id,username,kind,added_epoch) VALUES($1,0,$2,'alice','device',2)")
+            .bind(&gid).bind(&device).execute(db).await.unwrap();
+        for epoch in [1i64, 2] {
+            let id: i64 = sqlx::query_scalar("INSERT INTO messages(dm_id,author,content,created_at,e2ee) VALUES($1,'bob',$2,$3,1) RETURNING id")
+                .bind(dm).bind(crate::e2ee::content::PLACEHOLDER).bind(epoch).fetch_one(db).await.unwrap();
+            sqlx::query("INSERT INTO e2ee_bodies(message_id,group_id,epoch,sender_leaf,device_id,timer,env,frank) VALUES($1,$2,$3,1,'bob',0,$4,$5)")
+                .bind(id).bind(&gid).bind(epoch).bind(vec![1u8,2,3]).bind(format!("commitment-{epoch}")).execute(db).await.unwrap();
+        }
+        let app = routes(&state);
+        let path = format!("/dms/{dm}/messages");
+        let (status, _, body) = ask(&app, "GET", &path, &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            !body.contains("commitment-1") && body.contains("commitment-2"),
+            "{body}"
+        );
+        let (status, _, body) = ask(&app, "GET", &format!("/e2ee/groups/{gid}"), &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, _, body) = ask(&app, "GET", "/e2ee/application_state", &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({
+                "id":device,"state":"active","keypackages":0,"last_resort_at":null
+            })
+        );
+        assert_eq!(
+            ask(&app, "GET", "/e2ee/me", &token).await.0,
+            StatusCode::FORBIDDEN
+        );
+        sqlx::query("UPDATE e2ee_app_device_groups SET state='waiting'")
+            .execute(db)
+            .await
+            .unwrap();
+        let (status, _, body) = ask(&app, "GET", &path, &token).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!body.contains("commitment-"));
+        assert_eq!(
+            ask(&app, "GET", "/e2ee/application_state", &token).await.0,
+            StatusCode::FORBIDDEN
+        );
+        sqlx::query("UPDATE e2ee_app_device_groups SET state='listed'")
+            .execute(db)
+            .await
+            .unwrap();
+        if idle {
+            let cutoff = now - rchat_identity::application_device::UNUSED_GRANT_DAYS * 86400;
+            sqlx::query("UPDATE grants SET created_at=$1,last_used_at=$1 WHERE id=$2")
+                .bind(cutoff)
+                .bind(grant_id)
+                .execute(db)
+                .await
+                .unwrap();
+            assert_eq!(
+                ask(&app, "GET", "/e2ee/application_state", &token).await.0,
+                StatusCode::FORBIDDEN
+            );
+            assert_eq!(
+                ask(&app, "GET", "/e2ee/application_state", &token).await.0,
+                StatusCode::FORBIDDEN
+            );
+        } else {
+            crate::api::test_util::site_sets(
+                &state,
+                serde_json::json!({"application_encrypted_access":false}),
+            )
+            .await;
+        }
+        let result: (String, String, Option<String>, String, String, i64) = sqlx::query_as(
+            "SELECT d.state,d.revoked_reason,g.e2ee_device_id,g.scopes,t.scopes,p.urgent FROM e2ee_devices d
+             JOIN grants g ON g.id=d.app_grant JOIN grant_tokens t ON t.grant_id=g.id
+             JOIN e2ee_pending p ON p.device_id=d.id WHERE d.id=$1 AND p.op='remove'")
+            .bind(&device).fetch_one(db).await.unwrap();
+        assert_eq!(
+            result,
+            (
+                "revoked".into(),
+                "retired".into(),
+                None,
+                "dms.read".into(),
+                "dms.read".into(),
+                1
+            )
+        );
+        crate::api::test_util::site_sets(
+            &state,
+            serde_json::json!({"application_encrypted_access":true}),
+        )
+        .await;
+        let (status, _, body) = ask(&app, "GET", &path, &token).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!body.contains("commitment-"));
+        temp.done(state).await;
+    }
+}

@@ -575,7 +575,9 @@ function AccountList({
 export function ManageAccounts() {
   return (
     <Stack as="section" gap="sm" aria-label="Accounts on this device">
-      <h3 className="text-sm font-semibold">Accounts on this device</h3>
+      <p role="heading" aria-level={3} className="text-sm font-semibold">
+        Accounts on this device
+      </p>
       <AccountList manage />
     </Stack>
   )

@@ -346,9 +346,26 @@ describe('the settings dialog', () => {
   test('keyboard shortcuts are a General row and are absent from About and help', () => {
     const general = signedIn({ kind: 'settings', focus: 'shortcuts' })
     expect(general).toContain('id="row-user_shortcuts"')
+    expect(general.match(/>Toggle mute</g)).toHaveLength(1)
+    expect(general.indexOf('id="row-user_shortcuts"')).toBeLessThan(
+      general.indexOf('>Toggle mute<')
+    )
     const information = signedIn({ kind: 'settings', section: 'information' })
     expect(information).not.toContain('id="row-user_info_shortcuts"')
     expect(information).not.toContain('Keyboard shortcuts')
+  })
+
+  test('without the effects provider the settings list has no empty effects groups', () => {
+    const general = signedIn({ kind: 'settings', section: 'general' })
+    for (const id of ['user_style', 'user_fun']) {
+      expect(general).not.toContain(`id="row-${id}"`)
+      expect(general).not.toContain(`data-settings-part="${id}"`)
+      expect(
+        settingsRows('general', { signedIn: true, desktop: false, funEffects: true }).map(
+          row => row.id
+        )
+      ).toContain(id)
+    }
   })
 
   test('the open section lists its parts in the nav', () => {
@@ -366,7 +383,11 @@ describe('the settings dialog', () => {
     const missing: string[] = []
     for (const section of sections) {
       const html = open({ kind: 'settings', section })
-      for (const row of settingsRows(section, { signedIn: signed, desktop: false }))
+      for (const row of settingsRows(section, {
+        signedIn: signed,
+        desktop: false,
+        funEffects: false,
+      }))
         if (!html.includes(`id="row-${row.id}"`)) missing.push(`${section}/${row.id}`)
     }
     expect(missing).toEqual([])
@@ -385,7 +406,11 @@ describe('the settings dialog', () => {
     const extra: string[] = []
     for (const section of sections) {
       const html = open({ kind: 'settings', section })
-      const rows = settingsRows(section, { signedIn: signed, desktop: false }).map(r => r.id)
+      const rows = settingsRows(section, {
+        signedIn: signed,
+        desktop: false,
+        funEffects: false,
+      }).map(r => r.id)
       for (const [, id] of html.matchAll(/id="row-([^"]+)"/g))
         if (!rows.includes(id)) extra.push(`${section}/${id}`)
     }

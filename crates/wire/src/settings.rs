@@ -341,6 +341,9 @@ pub struct Settings {
     /// Approved applications can ask for permission to manage this site.
     #[serde(default)]
     pub application_admin_scope: bool,
+    /// People can grant applications access to selected encrypted chats.
+    #[serde(default)]
+    pub application_encrypted_access: bool,
     /// Allow local accounts to adopt client metadata from HTTPS addresses.
     #[serde(default)]
     pub application_metadata_documents: bool,
@@ -656,6 +659,7 @@ impl Settings {
         two_factor: false,
         oauth_provider: false,
         application_admin_scope: false,
+        application_encrypted_access: false,
         application_metadata_documents: false,
         application_registration: ServerCreation::Nobody,
         device_sign_in: DeviceSignIn::Off,
@@ -768,6 +772,7 @@ impl Settings {
             two_factor,
             oauth_provider,
             application_admin_scope,
+            application_encrypted_access,
             application_metadata_documents,
             personal_tokens,
             personal_tokens_never_expire,

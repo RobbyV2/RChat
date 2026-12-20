@@ -141,17 +141,25 @@ pub(in crate::api::oauth) async fn issue(
         None
     };
     let now = now.max(state.clock.unix());
-    let scope: Option<String> = sqlx::query_scalar(
-        "SELECT scopes FROM grants WHERE id=$1 AND uid=$2 AND app_id=$3 AND revoked_at IS NULL",
+    let grant: Option<(String,Option<String>)> = sqlx::query_as(
+        "SELECT scopes,e2ee_device_id FROM grants WHERE id=$1 AND uid=$2 AND app_id=$3 AND revoked_at IS NULL",
     )
     .bind(code.grant_id)
     .bind(uid)
     .bind(&client.id)
     .fetch_optional(&mut *tx)
     .await?;
-    let scope = scope.ok_or_else(invalid_grant)?;
-    if !code
+    let (scope, device) = grant.ok_or_else(invalid_grant)?;
+    // A review may still be pending. A later approval on another device
+    // authorizes only this consent's refresh credential.
+    let approved = device.is_some() && device == code.encrypted_device;
+    let scopes: Vec<_> = code
         .scopes
+        .iter()
+        .filter(|s| approved || !matches!(s.as_str(), "encrypted.read" | "encrypted.send"))
+        .cloned()
+        .collect();
+    if !scopes
         .iter()
         .all(|s| client.allows(s) && scope.split_ascii_whitespace().any(|g| g == s))
     {
@@ -182,7 +190,7 @@ pub(in crate::api::oauth) async fn issue(
             issuer,
             client_id: &client.id,
             grant_id: code.grant_id,
-            scopes: &code.scopes,
+            scopes: &scopes,
             sid: &code.sid,
             auth_time: code.auth_time,
             amr: &code.amr,

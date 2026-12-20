@@ -410,6 +410,19 @@ impl<H: Host, K: Hooks> Sync<H, K> {
             && ds.is_some_and(|ds| senders.len() == 1 && senders[0] == ds)
     }
 
+    fn commit_leaves(&self, staged: &Staged, before: &[MemberLeaf]) -> Vec<PolicyLeaf> {
+        let mut leaves = changed_leaves(staged, before);
+        for member in before {
+            if self.core.knows_application(&member.device_id)
+                && !staged.removed.contains(&member.index)
+                && !leaves.iter().any(|leaf| leaf.device == member.device_id)
+            {
+                leaves.push(leaf_of(member));
+            }
+        }
+        leaves
+    }
+
     async fn verdict(&self, gid: &str, leaves: &[PolicyLeaf]) -> Done<Verdict> {
         let v = self.view_of(gid, false).await?;
         let Ok((group, _)) = self.core.binding(gid).await else {
@@ -417,6 +430,7 @@ impl<H: Host, K: Hooks> Sync<H, K> {
         };
         let dm = v.dm_id.map(|_| v.dm_users.clone());
         let ctx = PolicyCtx {
+            gid,
             group: &group,
             dm_participants: dm.as_deref(),
             server_public_now: false,
@@ -425,7 +439,7 @@ impl<H: Host, K: Hooks> Sync<H, K> {
             self_device: &self.me.device,
             self_key: &self.me.signature_pub,
         };
-        Ok(check_leaves(leaves, &ctx, |u| self.directory(u)).await)
+        Ok(check_leaves(&self.core, leaves, &ctx, |u| self.directory(u)).await)
     }
 
     async fn pause(&self, gid: &str, epoch: u64, rule: Rule) {
@@ -475,7 +489,10 @@ impl<H: Host, K: Hooks> Sync<H, K> {
                     }
                     StageOut::Commit { staged, leaves } => (staged, leaves),
                 };
-                match self.verdict(gid, &changed_leaves(&staged, &leaves)).await? {
+                match self
+                    .verdict(gid, &self.commit_leaves(&staged, &leaves))
+                    .await?
+                {
                     Verdict::Stop(rule) => {
                         self.core.discard(gid).await?;
                         self.pause(gid, epoch, rule).await;
@@ -693,7 +710,10 @@ impl<H: Host, K: Hooks> Sync<H, K> {
                 staged,
             } = made;
             let before = self.core.members(gid).await?;
-            match self.verdict(gid, &changed_leaves(&staged, &before)).await? {
+            match self
+                .verdict(gid, &self.commit_leaves(&staged, &before))
+                .await?
+            {
                 Verdict::Stop(rule) => {
                     self.core.discard(gid).await?;
                     self.report(gid, "policy", epoch, Some(format!("rule {}", rule as u8)))
@@ -745,13 +765,20 @@ impl<H: Host, K: Hooks> Sync<H, K> {
 
     /// Takes up the groups the device kept, and learns which DM each belongs to.
     pub async fn start(&self) -> Done<()> {
+        self.core.invalidate_applications(None);
         let kept = self.core.groups().await?;
         for m in &kept {
             self.track(&m.gid, m.epoch, m.after, m.at, m.own_at);
         }
         for m in &kept {
             let _ = self.view_of(&m.gid, false).await;
+            let _ = self.refresh_applications(&m.gid, None).await;
         }
+        // Servers without application support need only the ordinary device.
+        let _ = self
+            .net()
+            .announce_certificates(&self.me.device, super::application::VERSION)
+            .await;
         Ok(())
     }
 
@@ -860,14 +887,70 @@ impl<H: Host, K: Hooks> Sync<H, K> {
 
     pub async fn on_key_packages_low(&self, device: &str, count: u32) -> Done<()> {
         match self.own(device) {
-            true => self.top_up_from(count, None).await,
+            true => self.top_up_from(count, false).await,
             false => Ok(()),
         }
     }
 
-    /// The account's directory entry changed: read it again next time.
-    pub fn directory_changed(&self, username: &str) {
+    // Directory changes do not advance the MLS epoch. Recheck existing application
+    // leaves before sending again, while still accepting their security removal.
+    async fn refresh_applications(&self, gid: &str, username: Option<&str>) -> Done<()> {
+        let Some(group) = self.tracked(gid) else {
+            return Ok(());
+        };
+        let members = self.core.members(gid).await?;
+        let applications: Vec<_> = members
+            .iter()
+            .filter(|m| {
+                self.core.knows_application(&m.device_id)
+                    && username.is_none_or(|u| u == m.username)
+            })
+            .map(leaf_of)
+            .collect();
+        if applications.is_empty() {
+            return Ok(());
+        }
+        match self.verdict(gid, &applications).await? {
+            Verdict::Stop(rule) => {
+                let own: Vec<_> = applications
+                    .into_iter()
+                    .filter(|l| l.username == self.me.username)
+                    .collect();
+                if !own.is_empty() {
+                    self.hooks.emit(Event::Holds {
+                        gid: gid.to_owned(),
+                        holds: Holds {
+                            own_unapproved: own,
+                            ..Holds::default()
+                        },
+                    });
+                }
+                self.report(
+                    gid,
+                    "policy",
+                    group.epoch,
+                    Some(format!("rule {}", rule as u8)),
+                )
+                .await;
+            }
+            Verdict::Ok(holds) => self.hooks.emit(Event::Holds {
+                gid: gid.to_owned(),
+                holds,
+            }),
+        }
+        Ok(())
+    }
+
+    /// Immediately invalidate cached selections for this account.
+    pub async fn directory_changed(&self, username: &str) -> Done<()> {
+        self.core.invalidate_applications(Some(username));
         self.st.borrow_mut().dirs.remove(username);
+        let groups: Vec<_> = self.st.borrow().groups.keys().cloned().collect();
+        for gid in groups {
+            self.queued(&gid, self.refresh_applications(&gid, Some(username)))
+                .await?;
+        }
+        Ok(())
     }
 
     /// Joins `gid` again; `false` when the delivery service no longer wants this device in it.
@@ -877,6 +960,8 @@ impl<H: Host, K: Hooks> Sync<H, K> {
 
     /// Walks every group's log, most recently active first, then the Welcome queue.
     pub async fn catch_up(&self) -> Done<()> {
+        self.core.invalidate_applications(None);
+        self.st.borrow_mut().dirs.clear();
         let mut order: Vec<(String, u64, u64)> = self
             .st
             .borrow()
@@ -893,7 +978,12 @@ impl<H: Host, K: Hooks> Sync<H, K> {
                 break;
             }
             self.set_state(gid, GroupState::CatchingUp);
-            let _ = self.queued(gid, self.catch_up_group(gid)).await;
+            let _ = self
+                .queued(gid, async {
+                    self.catch_up_group(gid).await?;
+                    self.refresh_applications(gid, None).await
+                })
+                .await;
             if self
                 .tracked(gid)
                 .is_some_and(|g| g.state == GroupState::CatchingUp)
@@ -914,16 +1004,20 @@ impl<H: Host, K: Hooks> Sync<H, K> {
     pub async fn top_up(&self) -> Done<()> {
         let me = self.net().me().await?;
         match me.device.filter(|d| self.own(&d.id)) {
-            Some(d) => self.top_up_from(d.keypackages, d.last_resort_at).await,
+            Some(d) => {
+                let renew = d.keypackages < self.hooks.site().keypackages_per_device
+                    && d.last_resort_at
+                        .is_none_or(|at| self.secs().saturating_sub(at) >= LAST_RESORT_SECS);
+                self.top_up_from(d.keypackages, renew).await
+            }
             None => Ok(()),
         }
     }
 
-    async fn top_up_from(&self, usable: u32, last_resort_at: Option<u64>) -> Done<()> {
+    async fn top_up_from(&self, usable: u32, resort: bool) -> Done<()> {
         let site = self.hooks.site();
         let (stock, days) = (site.keypackages_per_device, site.keypackage_days);
         let now = self.secs();
-        let resort = last_resort_at.is_some_and(|at| now.saturating_sub(at) >= LAST_RESORT_SECS);
         let mut need = match u64::from(usable) * 2 < u64::from(stock) {
             true => stock - usable,
             false => 0,

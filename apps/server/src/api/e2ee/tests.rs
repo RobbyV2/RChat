@@ -584,7 +584,7 @@ async fn keypackages_are_checked_capped_and_warned_about() {
             upload_keypackages(
                 State(state.clone()),
                 super::E2eeOn(()),
-                crate::api::reauth::AuthedSession(session(&state, "finn", "t1", 0)),
+                Authed(session(&state, "finn", "t1", 0).user),
                 Path(id),
                 Json(KeyPackagesUp {
                     keypackages: packages,

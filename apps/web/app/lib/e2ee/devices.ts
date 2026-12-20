@@ -3,6 +3,7 @@
 // owns the device (`mls_client.ts`).
 import type { Device, Directory } from '../api/gen'
 import { sha256 } from '../crypto/hash'
+import { lit, obj, str } from '../schema'
 import { hex, unb64u } from './bytes'
 
 // `renewed`: this storage held a device made before the account keys became hybrid, and a new
@@ -31,6 +32,17 @@ export interface Alarm {
   // Unix seconds.
   at: number
   device?: string
+}
+
+const APP_CERT = obj({
+  v: lit(2),
+  app: obj({ id: str({ min: 1 }), name: str({ min: 1 }) }),
+})
+
+// Only a version 2 certificate names an application. The device label can change.
+export const applicationOf = (d: Device) => {
+  const cert = APP_CERT.parse(d.cert)
+  return cert.ok ? cert.value.app : null
 }
 
 export type Revoked = 'revoked' | 'needs_reauth'

@@ -1526,7 +1526,7 @@ describe('account chips', () => {
   test('a chip on its own is a button the keyboard reaches; inside another control it is a mark', () => {
     p2pState({
       enabled: true,
-      badges: { [ALICE]: { ik: ALICE, ok: null, todo: { token: 't', tried: 0 } } },
+      badges: { [ALICE]: { ik: ALICE, ok: null, todo: { tried: 0 } } },
     })
     const html = render(<AccountChip ik={ALICE} pressable />)
     expect(html).toContain('data-account-badge="unchecked"')
@@ -1624,7 +1624,7 @@ describe('our own badge in other tabs', () => {
   test('the leading tab tells the others when our own badge changes, and only then', () => {
     const sent: unknown[] = []
     const post = (m: unknown) => void sent.push(m)
-    const badge = { token: 't1', sub: 'alice', exp: 1, iat: 0 } as unknown as OwnBadge
+    const badge = { confirmed: true, on: true, ik: ALICE, sub: 'alice', exp: 1, at: 0 }
     tellBadge(null, null, post)
     expect(sent).toEqual([])
     tellBadge(null, badge, post)
@@ -1656,11 +1656,18 @@ describe('our own badge in other tabs', () => {
     useP2p.setState({ badge: null })
     await mirrorFrom(n, post)
     expect(sent).toEqual([])
-    badge = { token: 't1', sub: 'alice', exp: 1, iat: 0 } as unknown as OwnBadge
+    badge = { token: 't1', on: true, ik: ALICE, sub: 'alice', exp: 1, at: 0 }
     await mirrorFrom(n, post)
     await mirrorFrom(n, post)
     expect(sent).toEqual([{ badges: true }])
-    expect(useP2p.getState().badge).toEqual(badge)
+    expect(useP2p.getState().badge).toEqual({
+      confirmed: true,
+      on: true,
+      ik: ALICE,
+      sub: 'alice',
+      exp: 1,
+      at: 0,
+    })
     badge = null
     await mirrorFrom(n, post)
     expect(sent).toEqual([{ badges: true }, { badges: true }])

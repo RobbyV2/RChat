@@ -217,6 +217,7 @@ export type Target =
     }
   | {
       kind: 'application_grant'
+      encrypted: boolean
       now(): boolean
       select(action: import('../identity/grants').GrantAction): void
     }

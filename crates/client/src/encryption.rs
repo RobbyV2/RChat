@@ -1,5 +1,9 @@
-//! A signed-in session's encryption device. Storage, group changes and
+//! Account and application encryption devices. Storage, group changes and
 //! message operations are serialized on one device thread.
+mod application;
+pub use application::Application;
+mod approval;
+pub use approval::{ApplicationReview, ChatChoice};
 mod files;
 mod host;
 mod network;
@@ -16,13 +20,35 @@ pub struct Approval {
     pub qr: Secret<String>,
 }
 
+enum Start {
+    Session {
+        username: String,
+        label: Option<String>,
+        proof: Option<api::ReAuthBody>,
+    },
+    Application(Application),
+}
+
 struct Started {
     id: String,
     approval: Option<Approval>,
 }
 
+enum GroupAction {
+    Joined,
+    Rotate,
+    Resync,
+}
+
 enum Request {
+    Group(i64, GroupAction, oneshot::Sender<Result<bool>>),
     Check(oneshot::Sender<Result<bool>>),
+    Review(String, oneshot::Sender<Result<ApplicationReview>>),
+    SaveReview(
+        Box<ApplicationReview>,
+        Vec<usize>,
+        oneshot::Sender<Result<()>>,
+    ),
     Approve(Secret<String>, oneshot::Sender<Result<()>>),
     Seal(i64, String, oneshot::Sender<Result<Option<api::E2eeSend>>>),
     Open(
@@ -51,12 +77,34 @@ impl Client {
         label: &str,
         confirmation: Option<api::ReAuthBody>,
     ) -> Result<Device> {
+        self.session_device(Some(label.to_owned()), confirmation)
+            .await
+    }
+
+    /// Resume an approved device. Never enroll, replace or rebind a device here.
+    pub async fn approved_encryption(&self) -> Result<Device> {
+        self.session_device(None, None).await
+    }
+
+    async fn session_device(
+        &self,
+        label: Option<String>,
+        confirmation: Option<api::ReAuthBody>,
+    ) -> Result<Device> {
         if !self.managed() {
             return Err(Error::Credential);
         }
         self.data_dir().ok_or(Error::Storage)?;
         let username = self.account().await?.username.clone();
-        let label = label.to_owned();
+        self.start_device(Start::Session {
+            username,
+            label,
+            proof: confirmation,
+        })
+        .await
+    }
+
+    async fn start_device(&self, mode: Start) -> Result<Device> {
         let client = self.clone();
         let (tx, rx) = mpsc::channel(16);
         let (start, ready) = oneshot::channel();
@@ -71,7 +119,7 @@ impl Client {
                     rt.block_on(async {
                         tokio::select! {
                             _ = client.ended() => (),
-                            _ = worker::run(&client, username, label, confirmation, rx, start) => (),
+                            _ = worker::run(&client, mode, rx, start) => (),
                         }
                     });
                 }
@@ -103,7 +151,7 @@ impl Device {
         &self,
         make: impl FnOnce(oneshot::Sender<Result<T>>) -> Request,
     ) -> Result<T> {
-        if !self.client.managed() {
+        if self.client.is_ended() {
             return Err(Error::Credential);
         }
         let (reply, result) = oneshot::channel();
@@ -116,6 +164,9 @@ impl Device {
 
     /// Confirm a QR payload received directly from your other device.
     pub async fn approve(&self, qr: Secret<String>) -> Result<()> {
+        if !self.client.managed() {
+            return Err(Error::Credential);
+        }
         self.request(|reply| Request::Approve(qr, reply)).await
     }
 
@@ -133,16 +184,58 @@ impl Device {
         let _ = self.closed.await;
     }
 
-    fn check(&self, client: &Client) -> Result<()> {
-        if !self.client.same_session(client) || !self.client.managed() {
+    pub(crate) fn check(&self, client: &Client) -> Result<()> {
+        if !self.client.same_session(client) || self.client.is_ended() {
             return Err(Error::Credential);
         }
         Ok(())
     }
 
-    pub(crate) async fn seal(&self, client: &Client, dm: i64, text: &str) -> Result<api::E2eeSend> {
-        self.check(client)?;
-        client.validate(text).await?;
+    /// Read a direct message from a typed API response using this device.
+    pub async fn decrypt_dm(&self, message: &wire::Message) -> Result<String> {
+        self.open(&self.client, message).await
+    }
+
+    /// Send to an existing DM by id without opening a new conversation.
+    pub async fn send_dm(&self, dm: i64, text: &str) -> Result<wire::Message> {
+        let sealed = self.seal(dm, text).await?;
+        let body = api::SendReq {
+            e2ee: Some(Some(sealed)),
+            ..crate::Channel::body(String::new(), None)
+        };
+        let message = self
+            .client
+            .api()
+            .send_dm_message(dm, &body)
+            .send()
+            .await?
+            .value;
+        if message.dm_id != Some(dm) || message.channel_id.is_some() || message.e2ee.is_none() {
+            return Err(Error::Encrypted);
+        }
+        Ok(message)
+    }
+
+    /// Catch up with pending invitations and check whether this device has joined.
+    pub async fn joined_dm(&self, dm: i64) -> Result<bool> {
+        self.request(|reply| Request::Group(dm, GroupAction::Joined, reply))
+            .await
+    }
+
+    /// Ask the instance for an update slot and rotate this device's group keys.
+    pub async fn rotate_dm(&self, dm: i64) -> Result<bool> {
+        self.request(|reply| Request::Group(dm, GroupAction::Rotate, reply))
+            .await
+    }
+
+    /// Rejoin a DM with the current state if the local handshake log has a gap.
+    pub async fn resync_dm(&self, dm: i64) -> Result<bool> {
+        self.request(|reply| Request::Group(dm, GroupAction::Resync, reply))
+            .await
+    }
+
+    async fn seal(&self, dm: i64, text: &str) -> Result<api::E2eeSend> {
+        self.client.validate(text).await?;
         tokio::time::timeout(Duration::from_secs(60), async {
             loop {
                 if let Some(body) = self

@@ -1,3 +1,4 @@
+import { KEYS_RECORDS } from './acl/constants.gen'
 import { isRecord } from '../bytes'
 import { jsonText } from './canonical'
 import { answer, core, type ChainRead } from './core_load'
@@ -16,10 +17,7 @@ import type { KeyPair } from './keys'
 // where the chain holds that hybrid key for the primary.
 // The P2P module reads and writes all of them.
 
-export const CHAIN_MAX = 8
-export const KEEP_MAX = 8
-export const KEYS_RECORDS = CHAIN_MAX + 1
-export const KEYS_BYTES = 144 * 1024
+export { CHAIN_MAX, KEEP_MAX, KEYS_RECORDS, KEYS_BYTES } from './acl/constants.gen'
 
 export const TAG2 = {
   create: 'rchat-p2p-create1\0',

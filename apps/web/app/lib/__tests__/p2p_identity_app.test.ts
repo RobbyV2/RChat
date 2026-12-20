@@ -1,6 +1,11 @@
 import { createStore } from 'zustand'
-import { publishViews, readerViews } from '../p2p/app/reader'
+import { publishViews, readerSnapshot, readerViews } from '../p2p/app/reader'
 import { readerPages, serveReaderPage } from '../p2p/app/reader_pages'
+import { inboxQuery, previewsOf, snapshotOf } from '../p2p/app/reader_inbox'
+import { linkQuery, originOf } from '../p2p/app/reader_links'
+import { textHash } from '../forward_pill'
+import { keyId, newKeyPair } from '../p2p/keys'
+import { createP2pInbox } from '../p2p/inbox_source'
 import { initialPeerState } from '../p2p/app/store'
 import { peerStorage } from '../client/keys'
 import type { IdentityOptions } from '../p2p/identity_scope'
@@ -393,8 +398,8 @@ test('a previous reader finishing startup leaves the new account’s older chat 
     resume.resolve()
     await drain()
     // Drain the same IndexedDB queue a misplaced loadChat would use.
-    await app.reader!.store.rooms()
-    await app.reader!.store.meta('missed:older-page')
+    await app.reader!.store!.rooms()
+    await app.reader!.store!.meta('missed:older-page')
     expect(app.useP2p.getState().chat).toBe(chat)
   } finally {
     resume.resolve()
@@ -714,7 +719,12 @@ test('a reader drops malformed patches, foreign identities and retired holders',
   expect(views.receive({ ...first, me: 'other' })).toBe(false)
   expect(views.receive({ ...first, full: false })).toBe(false)
   expect(views.live).toBe(false)
+  expect(views.receive({ ...first, badge: null })).toBe(false)
+  expect(
+    views.receive({ ...first, badge: null, badges: [['a', { ik: 'b', ok: null, todo: null }]] })
+  ).toBe(false)
   expect(views.receive(first)).toBe(true)
+  expect(views.badges).toBe(false)
   expect(store.getState().rooms.dm).toEqual(room)
   const patch = {
     me: 'me',
@@ -763,6 +773,7 @@ test('a missed view patch asks for a snapshot and ignores old, duplicate and out
     holder.setState({ me: 'me', countsLoaded: {}, name: 'Alice' })
     publisher.request()
     expect(views.receive(sent[0])).toBe(true)
+    expect(views.badges).toBe(true)
     holder.setState({ name: 'Bob' })
     holder.setState({ presence: {} })
     expect(views.receive(sent[2])).toBe(false)
@@ -782,6 +793,96 @@ test('a missed view patch asks for a snapshot and ignores old, duplicate and out
     publisher.stop()
   }
 })
+
+test('a fresh reader accepts only the requested full snapshot and falls back on a closed channel', async () => {
+  const holder = createStore(initialPeerState)
+  const me = keyId(newKeyPair().pk)
+  holder.setState({ me, countsLoaded: {}, name: 'Alice' })
+  let request: unknown
+  const channel: ChannelLike = {
+    onmessage: null,
+    close() {},
+    postMessage: m => {
+      request = m
+    },
+  }
+  const seed = readerSnapshot(channel)
+  const { id } = request as { id: string }
+  expect(request).toEqual({ ask: 'snapshot', id })
+  const publisher = publishViews(
+    holder,
+    {
+      ...channel,
+      postMessage: data => channel.onmessage?.({ data: structuredClone(data) }),
+    },
+    me
+  )
+  try {
+    publisher.request()
+    publisher.request('invalid')
+    publisher.request('wrong-request-id')
+    holder.setState({ name: 'Fresh' })
+    publisher.request(id)
+    const view = await seed
+    expect(view?.full).toBe(true)
+    expect(view?.me).toBe(me)
+    expect(view?.fields.name).toBe('Fresh')
+    expect(view?.request).toBe(id)
+    expect(channel.onmessage).toBeNull()
+    channel.postMessage = () => {
+      throw new Error('closed')
+    }
+    expect(await readerSnapshot(channel)).toBeNull()
+    expect(channel.onmessage).toBeNull()
+  } finally {
+    publisher.stop()
+  }
+})
+
+test('a suspended holder permits local reads until it announces the live view again', async () => {
+  const user = 'suspended-holder'
+  const origin = 'https://identity-suspended.test'
+  const first = testAccount(user, origin)
+  const second = testAccount(user, origin)
+  for (const a of [first, second]) a.discovery.done()
+  const hub = new Hub()
+  const locks = new FakeLocks()
+  const buses = new Map<string, () => ChannelLike>()
+  const channel = (name: string) => {
+    if (!buses.has(name)) buses.set(name, bus())
+    return buses.get(name)!()
+  }
+  const tabs = {
+    transport: () => hub.transport(),
+    leaderDeps: () => ({ ...webLeaderDeps(), locks, channel }),
+  }
+  const one = createP2pApp(first, 'main', tabs)
+  const two = createP2pApp(second, 'main', tabs)
+  try {
+    await one.p2pAccount(user)
+    await one.p2p.enable('Alice')
+    await waitFor(() => one.node?.status === 'online', 'holder')
+    const messages = one.data!
+    const onmessage = messages.onmessage
+    messages.onmessage = null
+    await two.p2pAccount(user)
+    await waitFor(() => !!two.useP2p.getState().countsLoaded, 'stored profile')
+    expect(two.useP2p.getState().name).toBe('Alice')
+    expect(two.useP2p.getState().me).toBe(one.node!.ik)
+    expect(two.reader!.pages!.active).toBe(false)
+    expect(two.reader!.store?.name).toBe(two.dbFor(user))
+    messages.onmessage = onmessage
+    messages.postMessage({ viewsAvailable: one.node!.ik })
+    await waitFor(() => !!two.reader?.pages?.active, 'live view')
+    await one.p2p.setName('Returned')
+    await waitFor(() => two.useP2p.getState().name === 'Returned', 'live profile')
+  } finally {
+    await two.dispose()
+    await one.dispose()
+    memoryStorage.removeItem(peerStorage(first.conn, user).scoped(one.p2pKey(user)))
+    await removeP2pDb(one.dbFor(user))
+  }
+}, 60_000)
 
 test('reader pages ignore other holders, stop on handoff and refuse invalid or unbounded queries', async () => {
   const sent: unknown[] = []
@@ -817,6 +918,8 @@ test('reader pages ignore other holders, stop on handoff and refuse invalid or u
   await serve({ ...req, query: { ...query, opts: { limit: 1e9 } } })
   await serve({ ...req, query: { ...query, room: 1 } })
   await serve({ ...req, query: { ...query, kind: 'thread' } })
+  await serve({ ...req, query: { ...query, kind: 'around', id: 1 } })
+  await serve({ ...req, query: { ...query, kind: 'unread', seq: -1 } })
   await serve({ ...req, stream: 'other' })
   await serve({ ...req, me: 'them' })
   expect(calls).toBe(0)
@@ -839,6 +942,76 @@ test('reader pages ignore other holders, stop on handoff and refuse invalid or u
     throw new Error('closed')
   }
   expect(await pages.read(query)).toBeUndefined()
+})
+
+test('reader inbox pages reject invalid records, oversized batches and bodies for counts', () => {
+  expect(inboxQuery({ kind: 'previews', ids: Array(49).fill('event'), text: true })).toBeNull()
+  expect(inboxQuery({ kind: 'previews', ids: [42], text: false })).toBeNull()
+  expect(snapshotOf({ list: [{}], readSeq: new Map() })).toBeUndefined()
+  expect(snapshotOf({ list: [], readSeq: new Map([['dm', -1]]) })).toBeUndefined()
+  const body = { content: 'hello', media: null, mediaSpoiler: false }
+  expect(previewsOf([body], 1, false)).toBeUndefined()
+  expect(previewsOf([true], 1, true)).toBeUndefined()
+  expect(previewsOf([body], 2, true)).toBeUndefined()
+  expect(previewsOf([true], 1, false)).toEqual([true])
+})
+
+test('reader link lookups are scoped to the current holder, event and title request', async () => {
+  const sent: unknown[] = []
+  const channel: ChannelLike = { onmessage: null, close() {}, postMessage: m => sent.push(m) }
+  const pages = readerPages('me', channel, () => false)
+  const id = textHash('a')
+  const other = textHash('b')
+  pages.follow('old')
+  expect(pages.origin(id, true)).toBeUndefined()
+  pages.follow('new', true, true)
+  const change = { me: 'me', stream: 'new', changed: [id] }
+  expect(pages.changed(change)).toEqual([id])
+  expect(pages.changed({ ...change, stream: 'old' })).toBeUndefined()
+  expect(pages.changed({ ...change, me: 'them' })).toBeUndefined()
+  expect(pages.changed({ ...change, changed: [0] })).toBeUndefined()
+  expect(pages.changed({ ...change, changed: Array(129).fill(id) })).toBeUndefined()
+  expect(linkQuery({ kind: 'link', id, room: null, ch: 'hidden' })).toBeNull()
+  expect(linkQuery({ kind: 'origin', id: 'invalid', title: true })).toBeNull()
+  expect(await pages.link('server', 'hidden', id)).toBeNull()
+  expect(sent).toHaveLength(0)
+  const at = {
+    room: 'dm',
+    ch: null,
+    sender: 'them',
+    ts: [1],
+    texts: [id],
+    atts: [],
+    threadTitle: 'a',
+  }
+  const raw = { at, watch: [id] }
+  expect(originOf(raw, other, true)).toBeUndefined()
+  expect(originOf(raw, id, false)).toBeUndefined()
+  expect(originOf(raw, id, true)).toEqual(raw)
+  const pending = pages.origin(id, true)
+  pages.follow('next')
+  expect(await pending).toBeNull()
+})
+
+test('reader file status matches hash and size and carries no stored bytes or picture scopes', async () => {
+  const sent: unknown[] = []
+  const channel: ChannelLike = { onmessage: null, close() {}, postMessage: m => sent.push(m) }
+  const pages = readerPages('me', channel, () => true)
+  const h = textHash('file')
+  pages.follow('old', true, true)
+  expect(pages.file(h, 3)).toBeUndefined()
+  expect(pages.read({ kind: 'threads', room: 'room' })).toBeUndefined()
+  pages.follow('current', true, true, true)
+  expect(await pages.file('invalid', 3)).toBeNull()
+  expect(await pages.file(h, -1)).toBeNull()
+  expect(sent).toHaveLength(0)
+  const pending = pages.file(h, 3)
+  const request = sent[0] as { id: string; stream: string; me: string }
+  const stored = { h, size: 3, done: true, own: true, type: 'image/png' } as const
+  pages.receive({ ...request, page: { ...stored, size: 5, own: false } })
+  pages.receive({ ...request, page: { ...stored, h: textHash('different') } })
+  pages.receive({ ...request, page: { ...stored, file: new Blob(), pic: ['identity'] } })
+  expect(await pending).toEqual(stored)
 })
 
 test('a reader loads its own conversation, pins and channel from the holder without reading its database', async () => {
@@ -880,16 +1053,13 @@ test('a reader loads its own conversation, pins and channel from the holder with
     const view = two.useP2p.getState
     await waitFor(() => !!view().countsLoaded && !!view().servers[server], 'reader snapshot')
     expect(two.reader?.pages?.active).toBe(true)
-    const store = two.reader!.store
-    const db = store.db
-    let reads = 0
-    Object.defineProperty(store, 'db', {
-      configurable: true,
-      get() {
-        reads++
-        return db
-      },
-    })
+    expect(two.reader!.store).toBeNull()
+    const before = P2pStore.open
+    let opens = 0
+    P2pStore.open = (...args) => {
+      opens++
+      return before(...args)
+    }
     try {
       await two.p2pDm.openDm(sender.node!.ik)
       expect(view().chat?.messages.map(m => m.body)).toContain('First message')
@@ -905,11 +1075,14 @@ test('a reader loads its own conversation, pins and channel from the holder with
       const loading = two.loadChat(dm, sender.node!.ik, true)
       await waitFor(() => !!delayed, 'held page')
       data.postMessage = post
-      await sender.p2pDm.post(dm, 'Fresh page')
+      const fresh = await sender.p2pDm.post(dm, 'Fresh page')
       await waitFor(() => !!view().chat?.messages.some(m => m.body === 'Fresh page'), 'new page')
       post(delayed)
       await loading
       expect(view().chat?.messages.some(m => m.body === 'Fresh page')).toBe(true)
+      const firstSeq = view().chat!.messages.find(m => m.id === id)!.seq
+      two.useP2p.setState(st => ({ chat: { ...st.chat!, readSeq: firstSeq } }))
+      expect((await two.p2pDm.firstUnread())?.id).toBe(fresh)
       await two.p2pDm.openPins()
       await sender.p2pDm.pin(id, true, true)
       await sender.p2pDm.post(dm, 'Second message')
@@ -920,20 +1093,122 @@ test('a reader loads its own conversation, pins and channel from the holder with
       await waitFor(() => !!view().pins?.list?.some(m => m.id === id), 'pins patch')
       await two.p2pThread.open(id)
       expect(view().thread?.head?.body).toBe('First message')
-      await sender.p2pDm.post(dm + '#' + id, 'Reply')
+      const reply = await sender.p2pDm.post(dm + '#' + id, 'Reply')
       await waitFor(() => !!view().thread?.messages.some(m => m.body === 'Reply'), 'thread patch')
+      two.p2pThread.close()
+      expect((await two.p2pThread.list()).some(t => t.root.id === id)).toBe(true)
+      const file = { h: textHash('file'), size: 3 }
+      await one.store!.db.put('blobs', {
+        ...file,
+        done: true,
+        own: true,
+        type: 'image/png',
+        file: new Blob(['abc']),
+        hashed: true,
+        have: 1,
+        wanted: false,
+        created: 1,
+        lastUsed: 1,
+      })
+      two.p2pFiles.watch(file)
+      await waitFor(() => view().files[file.h]?.state === 'done', 'stored attachment')
+      expect(view().files[file.h]).toMatchObject({ type: 'image/png', own: true, total: 3 })
+      await two.p2pDm.jumpTo(reply)
+      expect(view().thread?.root).toBe(id)
+      expect(view().focus?.id).toBe(reply)
+      two.useP2p.setState(st => ({ thread: { ...st.thread!, messages: [] } }))
+      await two.p2pThread.jumpTo(reply)
+      expect(view().thread?.messages.some(m => m.id === reply)).toBe(true)
+      two.p2pThread.close()
+      // Simulate a jump beyond the loaded page. The holder still has the row.
+      two.useP2p.setState(st => ({ chat: { ...st.chat!, messages: [] } }))
+      await two.p2pDm.jumpTo(id)
+      expect(view().chat?.messages.some(m => m.id === id)).toBe(true)
+      expect(view().focus?.id).toBe(id)
       expect(await two.p2pServer.open(server, ch)).toBe(true)
-      await sender.p2pDm.post(server + '/' + ch, 'In the channel')
+      const postId = await sender.p2pDm.post(server + '/' + ch, 'In the channel')
       await waitFor(
         () => !!view().chat?.messages.some(m => m.body === 'In the channel'),
         'channel patch'
       )
       expect(view().chat?.messages.some(m => m.id === id)).toBe(false)
-      expect(reads).toBe(0)
+      two.useP2p.setState(st => ({ chat: { ...st.chat!, messages: [] } }))
+      await two.p2pDm.jumpTo(postId)
+      expect(view().chat?.messages.some(m => m.id === postId)).toBe(true)
+      await two.p2pDm.jumpTo(reply)
+      expect(view().focus?.id).toBe(postId)
+      expect(view().thread).toBeNull()
+      expect((await two.p2pRecent(dm, null))?.some(m => m.id === id)).toBe(true)
+      expect((await two.p2pRecent(server, ch))?.some(m => m.id === postId)).toBe(true)
+      expect((await two.messageAtLink(null, null, id))?.body).toBe('First message')
+      expect((await two.messageAtLink(server, ch, postId))?.body).toBe('In the channel')
+      expect(await two.messageAtLink(server, ch, id)).toBeUndefined()
+      expect(await two.messageAtLink(null, null, postId)).toBeUndefined()
+      expect((await two.locateEvent(id))?.texts).toEqual([textHash('First message')])
+      expect((await two.locateEvent(id, true))?.threadTitle).toBe('First message')
+      expect((await two.locateEvent(postId, true))?.threadTitle).toBe('In the channel')
+      const direct = sender.dms!
+      const conversation = await direct.room(dm)
+      expect((await two.locateEvent(fresh, true))?.threadTitle).toBe('Fresh page')
+      await direct.edit(conversation, fresh, 'Edited message')
+      await waitFor(() => two.eventPlace(fresh)?.threadTitle === 'Edited message', 'title updated')
+      await direct.redact(conversation, fresh)
+      await waitFor(() => two.eventPlace(fresh) === null, 'redaction dropped the original')
+      expect(await two.messageAtLink(null, null, fresh)).toBeUndefined()
+      const mentionId = await sender.p2pDm.post(server + '/' + ch, 'hey @Alice')
+      await waitFor(() => !!view().servers[server].chans[ch]?.pings, 'channel mention')
+      const snap = await two.p2pPings.read()
+      const mention = snap!.list.find(p => p.id === mentionId)!
+      expect(mention.kind).toBe('mention')
+      const badge = await two.p2pPings.display([mention], false)
+      expect(await two.p2pPings.alive(mention, badge)).toBe(true)
+      expect(await two.p2pPings.text(mention, badge)).toBeNull()
+      const preview = await two.p2pPings.display([mention])
+      expect((await two.p2pPings.text(mention, preview))?.content).toBe('hey @Alice')
+      expect(await two.p2pPings.text({ ...mention }, preview)).toBeNull()
+      expect(two.p2pPings.canPreview(mention)).toBe(true)
+      const get = second.identities.get
+      second.identities.get = () => two
+      try {
+        const adapter = createP2pInbox(two)
+        const page = await adapter.load({ kind: 'mentions', place: null, unread: false }, null)
+        const entry = page.entries.find(e => e.message === mentionId)!
+        expect(entry.content).toBe('hey @Alice')
+        expect(adapter.origin?.(entry)).toBeNull()
+      } finally {
+        second.identities.get = get
+      }
+      const servers = view().servers
+      two.useP2p.setState({ servers: {} })
+      expect(two.eventPlace(postId)).toBeNull()
+      expect(await two.messageAtLink(server, ch, postId)).toBeUndefined()
+      expect(await two.p2pPings.text(mention, preview)).toBeNull()
+      expect(await two.p2pPings.alive(mention, badge)).toBe(false)
+      expect(two.p2pPings.canPreview(mention)).toBe(false)
+      two.useP2p.setState({ servers })
+      expect(opens).toBe(0)
+      expect(two.reader!.store).toBeNull()
+      // A holder that goes to sleep after startup can fail several page
+      // requests together. They share one open and can still read the DM.
+      const outgoing = two.data!
+      const sendPage = outgoing.postMessage
+      outgoing.postMessage = () => {
+        throw new Error('channel unavailable')
+      }
+      try {
+        const [rows, pings] = await Promise.all([two.p2pRecent(dm, null), two.p2pPings.read()])
+        expect(rows?.some(m => m.id === id)).toBe(true)
+        expect(pings?.list.some(p => p.id === mentionId)).toBe(true)
+        expect(opens).toBe(1)
+      } finally {
+        outgoing.postMessage = sendPage
+      }
     } finally {
-      Object.defineProperty(store, 'db', { value: db, configurable: true })
+      P2pStore.open = before
     }
+    const fallback = two.reader!.store!
     expect(await two.p2p.runHere(user)).toBe(true)
+    expect(fallback.closed).toBe(true)
     await waitFor(() => one.useP2p.getState().reader, 'handed over')
     expect(two.node).not.toBeNull()
     await one.p2pDm.openDm(sender.node!.ik)
@@ -973,25 +1248,91 @@ test('reader tabs mirror live profile changes without fetching contacts or chang
     await one.p2p.enable('Alice')
     await waitFor(() => one.node?.status === 'online', 'leader')
     one.p2pDm.setDraft('leader', 'private')
-    await two.p2pAccount(user)
-    await waitFor(() => !!two.useP2p.getState().countsLoaded, 'reader')
+    const open = P2pStore.open
+    let signingRecords = 0
+    P2pStore.open = async (...args) => {
+      const store = await open(...args)
+      if (store && store.name === two.dbFor(user)) {
+        const self = store.self.bind(store)
+        store.self = () => {
+          signingRecords++
+          return self()
+        }
+      }
+      return store
+    }
+    try {
+      await two.p2pAccount(user)
+      await waitFor(() => !!two.useP2p.getState().countsLoaded, 'reader')
+    } finally {
+      P2pStore.open = open
+    }
+    expect(signingRecords).toBe(0)
     const me = one.node!.ik
     expect(two.useP2p.getState().me).toBe(me)
     expect(two.useP2p.getState().reader).toBe(true)
     expect(two.useP2p.getState().drafts).toEqual({})
     two.p2pDm.setDraft('reader', 'keep')
-    const store = two.reader!.store
-    let reads = 0
-    const original = store.contacts.bind(store)
-    store.contacts = async () => {
-      reads++
-      return original()
+    expect(two.reader!.store).toBeNull()
+    const before = P2pStore.open
+    let opens = 0
+    P2pStore.open = (...args) => {
+      opens++
+      return before(...args)
     }
-    await one.p2p.setName('Renamed')
-    await waitFor(() => two.useP2p.getState().name === 'Renamed', 'profile patch', 3000)
-    expect(reads).toBe(0)
+    try {
+      await one.p2p.setName('Renamed')
+      await waitFor(() => two.useP2p.getState().name === 'Renamed', 'profile patch', 3000)
+      const now = Date.now()
+      const exp = Math.floor(now / 1000) + 60
+      const own = { on: true, ik: me, token: 'own-proof', sub: 'alice@home', at: now, exp }
+      await one.node!.setBadge(own)
+      await waitFor(() => !!two.useP2p.getState().badge?.confirmed, 'own confirmation')
+      expect(two.useP2p.getState().badge).toEqual({
+        on: true,
+        ik: me,
+        confirmed: true,
+        sub: own.sub,
+        at: now,
+        exp,
+      })
+      const ok = { token: 'peer-proof', sub: 'bob@home', checked: now, exp, iss: 'home', iat: now }
+      const todo = { token: 'pending-proof', tried: now }
+      one.data!.postMessage({ badges: true })
+      one.mirrorBadges({ bob: { ik: 'bob', ok, todo } })
+      await waitFor(() => !!two.useP2p.getState().badges.bob, 'peer confirmation')
+      expect(two.useP2p.getState().badges.bob).toEqual({
+        ik: 'bob',
+        ok: { sub: ok.sub, checked: now, exp },
+        todo: { tried: now },
+      })
+      await one.node!.setBadge(null)
+      one.mirrorBadges({})
+      await waitFor(
+        () => !two.useP2p.getState().badges.bob && !two.useP2p.getState().badge,
+        'badges cleared'
+      )
+      expect(opens).toBe(0)
+      expect(two.reader!.store).toBeNull()
+    } finally {
+      P2pStore.open = before
+    }
     expect(two.useP2p.getState().drafts).toEqual({ reader: 'keep' })
-    expect(await two.p2p.runHere(user)).toBe(true)
+    // A local file read that completes after handoff must close its stale
+    // handle and cannot become the new holder's database.
+    const late = Promise.withResolvers<P2pStore | null>()
+    const pending = await before(two.dbFor(user))
+    expect(pending).not.toBeNull()
+    P2pStore.open = () => late.promise
+    const opening = two.readDb()
+    P2pStore.open = before
+    try {
+      expect(await two.p2p.runHere(user)).toBe(true)
+    } finally {
+      late.resolve(pending)
+    }
+    expect(await opening).toBeNull()
+    expect(pending?.closed).toBe(true)
     await waitFor(() => one.useP2p.getState().reader, 'former leader reads')
     expect(two.node?.ik).toBe(me)
     await two.p2p.setName('Changed again')

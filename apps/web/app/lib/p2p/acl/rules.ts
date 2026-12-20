@@ -1,3 +1,21 @@
+import {
+  P,
+  ALL,
+  PROFILES,
+  CHANGE_PROFILE,
+  EVERYONE,
+  RULES_VERSION,
+  RULES_TEXT_ONLY,
+  RULES_NEXT,
+  RULES_POLLS,
+  RULES_HISTORY,
+  RULES_ADMINS,
+  RULES_QUANTUM,
+  BAN_REASON_MAX,
+  BAN_PURGE_H_MAX,
+  TIMEOUT_MAX_MS,
+  NONCE_LEN,
+} from './constants.gen'
 import { validAnnouncement } from '../announcements'
 import { validIntake } from '../channel_follows'
 import { isRecord } from '../../bytes'
@@ -42,19 +60,26 @@ export const gt = (a: Rank, b: Rank) => cmp(a, b) > 0
 export const minR = (a: Rank, b: Rank) => (cmp(a, b) <= 0 ? a : b)
 export const rkey = (r: Rank) => `${r[0]}/${r[1]}`
 
-export const P = {
-  ManageChannels: 1,
-  ManageMessages: 2,
-  Kick: 4,
-  ManageServer: 8,
-  ManageRoles: 16,
-  Ban: 32,
-  Invite: 64,
-  MentionEveryone: 128,
-  ViewChannel: 256,
-  SendMessages: 512,
-  TimeoutMembers: 16777216,
-} as const
+export {
+  P,
+  ALL,
+  PROFILES,
+  CHANGE_PROFILE,
+  EVERYONE,
+  RULES_VERSION,
+  RULES_TEXT_ONLY,
+  RULES_NEXT,
+  RULES_POLLS,
+  RULES_HISTORY,
+  RULES_ADMINS,
+  RULES_QUANTUM,
+  BAN_REASON_MAX,
+  BAN_PURGE_H_MAX,
+  TIMEOUT_MAX_MS,
+  NONCE_LEN,
+}
+export { MODBITS } from './constants.gen'
+
 export const KICK = P.Kick
 export const BAN = P.Ban
 export const ROLES = P.ManageRoles
@@ -65,31 +90,7 @@ export const MESSAGES = P.ManageMessages
 export const MENTION = P.MentionEveryone
 export const SEND = P.SendMessages
 export const VIEW = P.ViewChannel
-// Reset server profiles: read from rules RULES_NEXT on. Up to rules 4, Kick stands in for it.
-export const PROFILES = 8388608
 export const TIMEOUT = P.TimeoutMembers
-// Change server profile: read from rules RULES_NEXT on. Before, every member may.
-export const CHANGE_PROFILE = 4194304
-export const ALL = 0x7fffffff
-export const MODBITS = KICK | BAN | ROLES | CHANNELS | SERVER | MESSAGES
-export const EVERYONE = 'everyone'
-export const RULES_VERSION = 6
-// The rules version text-only channels come with.
-export const RULES_TEXT_ONLY = 4
-// The rules version from which channel permissions follow the hosted semantics, and bans,
-// timeouts and profiles have permissions and terms of their own.
-export const RULES_NEXT = 5
-// The rules version from which a poll needs Create polls.
-export const RULES_POLLS = 6
-// The rules version from which reading a channel's earlier messages is a permission of its own.
-export const RULES_HISTORY = 6
-// The rules version from which a room has admins (`admin`), a closed room takes in nobody new
-// (`join_mode`), and reports, webhooks and automations are managed by their own permission.
-export const RULES_ADMINS = 6
-// The rules version from which control events after the genesis carry the identity's hybrid
-// signature (event_v2.ts), and a room pins each identity at the first hybrid key it sees for it
-// (acl/admit.ts).
-export const RULES_QUANTUM = 6
 export const quantumRules = (rules: unknown): boolean =>
   typeof rules === 'number' && rules >= RULES_QUANTUM
 export const knownRules = (rules: unknown) =>
@@ -1419,8 +1420,6 @@ const REQUIRED: Record<string, string[]> = {
   proof: ['x', 'y'],
 }
 
-export const BAN_REASON_MAX = 300
-export const BAN_PURGE_H_MAX = 168
 // Whether a room of these rules reads the end, reason and wipe window of a ban.
 export const timedBans = atNext
 
@@ -1505,8 +1504,6 @@ export function banWipes(
   return ts === undefined || ts >= from
 }
 
-// The longest a timeout lasts from its own time: 28 days, as on hosted servers.
-export const TIMEOUT_MAX_MS = 28 * 86_400_000
 // When a timeout ends: its `until`, at most 28 days after its own time.
 export const timeoutEnd = (e: { ts: number; c: Record<string, unknown> }) =>
   Math.min(e.c.until as number, e.ts + TIMEOUT_MAX_MS)
@@ -1520,9 +1517,6 @@ export const endsTimeout = (t: string, e: { ts: number; c: Record<string, unknow
   t === 'timeout' && timeoutEnds(e)
 // The reason a timeout gives, read at display.
 export const timeoutReason = (c: Record<string, unknown>) => reasonOf(c)
-
-// A genesis nonce: 16 random bytes, b64u.
-export const NONCE_LEN = 16
 
 // The fields an ACL type reads have their types; fields a newer version adds are kept, unread. A
 // genesis of another rules version needs only an integer `rules` (shown read-only).

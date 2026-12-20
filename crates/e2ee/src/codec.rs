@@ -95,7 +95,7 @@ const IDENTITY_TAG: &[u8] = b"rchat1";
 /// The username of guests and of the compliance member.
 pub const NO_USERNAME: &str = "-";
 
-fn device_id_ok(id: &[u8]) -> bool {
+pub(crate) fn device_id_ok(id: &[u8]) -> bool {
     id.len() == 32 && id.iter().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
 }
 

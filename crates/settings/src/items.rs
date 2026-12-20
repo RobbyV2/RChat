@@ -278,6 +278,7 @@ settings! {
     FEATURE_TWO_FACTOR: Switch = switch(true).live("two_factor").security();
     FEATURE_OAUTH_PROVIDER: Switch = switch(true).live("oauth_provider").security();
     APP_ADMIN_SCOPE: Switch = switch(false).live("application_admin_scope").security();
+    APP_ENCRYPTED_ACCESS: Switch = switch(false).live("application_encrypted_access").security();
     APP_METADATA_DOCUMENTS: Switch = switch(false).live("application_metadata_documents").security();
     PROXY_APPS: Choice = choice(&["admins", "off"], "admins").live("proxy_apps").security();
     DEVICE_SIGN_IN: Choice = choice(&["on", "not_admins", "off"], "on").live("device_sign_in").security();

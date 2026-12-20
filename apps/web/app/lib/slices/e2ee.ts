@@ -5,6 +5,10 @@ import { sendTo } from '../asks'
 import type {
   Annotation,
   Device,
+  DeviceCert,
+  EncryptionApplication,
+  EncryptionApplicationKeys,
+  EncryptionChat,
   Directory,
   DmSummary,
   E2eeSend,
@@ -305,6 +309,12 @@ export interface E2eeActions {
   // Reads a scanned code: a pending device of this account the directory lists with that key.
   e2eeCheckScan(q: ApproveQr): Promise<Checked>
   e2eeApprove(q: ApproveQr): Promise<'approved' | 'mismatch' | 'not_pending'>
+  e2eeCertifyApplication(
+    keys: EncryptionApplicationKeys,
+    app: EncryptionApplication,
+    seq: number,
+    groups: EncryptionChat[]
+  ): Promise<DeviceCert>
   // Revokes another device of the account, signed with the account's key when this device
   // holds it, else with `reauth`.
   e2eeRevoke(deviceId: string, reason: 'lost' | 'retired', reauth?: ReAuthBody): Promise<Revoked>
@@ -429,6 +439,7 @@ export const dmViewOf = (s: RChatState, dm: DmSummary, file = false): DmView => 
   const gid = e.dms[dm.id]
   const holds = gid ? e.holds[gid] : undefined
   const unacked = holds?.dmUnapproved.find(d => !rec?.acked_devices.includes(d))
+  const unackedApplication = holds?.dmApplications?.find(app => app.device === unacked)
   const blocked = !!rec && !!devices?.live.some(d => rec.blocked_devices.includes(d))
   const verified = !!rec && stateOf(rec, rec.first_aek) === 'verified'
   return {
@@ -439,6 +450,7 @@ export const dmViewOf = (s: RChatState, dm: DmSummary, file = false): DmView => 
     paused: !!gid && e.groups[gid]?.state === 'paused',
     keyChanged: !!rec && stateOf(rec, rec.first_aek) === 'changed' && !e.confirmed[dm.id],
     ...(unacked ? { unackedDevice: unacked } : {}),
+    ...(unackedApplication ? { unackedApplication } : {}),
     blocked,
     unverified: e.prefs.verifiedOnly && (!verified || (devices?.pending.length ?? 0) > 0),
     file,
@@ -458,6 +470,30 @@ export const dmDelivery = (s: RChatState, dm: DmSummary, peerFile = false) =>
   dm.is_self || s.guest
     ? { send: 'plain' as const }
     : dmSendOf(s, dm, dmLockOf(s, dm.id).encrypt, peerFile)
+
+// Acknowledging one device must never approve a second application or a changed account key.
+export async function confirmHeldSend(
+  account: Pick<AccountSession, 'store'>,
+  hold: HeldSend,
+  device?: string
+) {
+  const get = account.store.getState
+  try {
+    if (hold.reason === 'new_device' && device)
+      await get().e2eeConfirm(hold.dm, { username: hold.peer, id: device })
+    if (hold.reason === 'key_changed') await get().e2eeConfirm(hold.dm)
+    const s = get()
+    const dm = s.dms.find(d => d.id === hold.dm && d.other.username === hold.peer)
+    if (!dm || !s.me) return hold.kept?.()
+    const next = dmSendOf(s, dm, true)
+    if ('hold' in next && !(next.hold === 'unverified' && hold.reason === 'unverified'))
+      return s.e2eeHold({ ...hold, reason: next.hold })
+    hold.encrypted?.()
+  } catch (error) {
+    hold.kept?.()
+    get().setError(errorText(error))
+  }
+}
 
 // An open DM needs a directory read before its first encrypted group can deliver device events.
 export function watchDmPeer(
@@ -669,6 +705,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     putIdentity: a => ask(e2eeApi.putIdentity(a[0] as Parameters<typeof e2eeApi.putIdentity>[0])),
     registerDevice: a =>
       ask(e2eeApi.registerDevice(a[0] as Parameters<typeof e2eeApi.registerDevice>[0])),
+    announceCertificates: a =>
+      none(ask(e2eeApi.rename(text(a[0]), { cert_versions: Number(a[1]) }))),
     bindChallenge: a => ask(e2eeApi.bindChallenge(text(a[0]))),
     bind: a => none(ask(e2eeApi.bind(text(a[0]), a[1] as Body<typeof e2eeApi.bind>))),
     directory: a => directory(text(a[0])),
@@ -1510,6 +1548,15 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       await readOwn(r.mls, r.username).catch(() => {})
       return out
     },
+    e2eeCertifyApplication: async (keys, app, seq, groups) => {
+      const r = running
+      const e = get().e2ee
+      if (!r || !e.holdsKey || e.device?.state !== 'active' || e.device.id !== r.device)
+        throw new Error(NOT_SET_UP)
+      const signed = await r.mls.certifyApplication(keys, app, seq, groups)
+      if (r !== running) throw new Error(NOT_SET_UP)
+      return signed
+    },
     e2eeRevoke: async (deviceId, reason, reauth) => {
       const r = running
       if (!r) return 'needs_reauth'
@@ -1991,8 +2038,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2eeIntro: i => patch(e => ({ ...e, intro: i })),
     e2eeIntroSeen: () => saveModes(m => ({ ...m, told: true })),
     e2eeConfirm: async (dm, device) => {
-      patch(e => ({ ...e, confirmed: { ...e.confirmed, [dm]: true } }))
       if (device) await running?.book.ack(device.username, device.id)
+      else patch(e => ({ ...e, confirmed: { ...e.confirmed, [dm]: true } }))
     },
     e2eeDowngraded: dm =>
       patch(e => (e.downgraded[dm] ? e : { ...e, downgraded: { ...e.downgraded, [dm]: true } })),

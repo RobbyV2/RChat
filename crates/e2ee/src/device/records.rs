@@ -30,6 +30,8 @@ impl<'de> Deserialize<'de> for One {
 /// Names of the meta store's records.
 pub mod meta {
     pub const DEVICE: &str = "device";
+    pub const APPLICATIONS: &str = "application chats";
+    pub const APPLICATION_OWNER: &str = "application owner";
     pub const IDENTITY: &str = "identity";
     pub const MARKS: &str = "marks";
     pub const BACKUP: &str = "backup";

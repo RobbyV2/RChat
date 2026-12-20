@@ -286,6 +286,8 @@ pub type Answer<T> = Result<T, NetError>;
 /// The instance's encryption routes for devices.
 pub trait Net {
     fn me(&self) -> impl Future<Output = Answer<api::E2eeMe>>;
+    /// The highest application certificate version this device can verify.
+    fn announce_certificates(&self, id: &str, version: u8) -> impl Future<Output = Answer<()>>;
     fn put_identity(
         &self,
         body: &api::IdentityPut,

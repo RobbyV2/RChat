@@ -73,6 +73,7 @@ import type { FeatureChoices } from '../../features/state'
 import { parseRoomJoin, type JoinMode } from '../../join_modes'
 import type { LetIn } from '../server'
 import type { P2pState, P2pThread } from './store'
+import type { ReaderPage } from './reader_pages'
 import { deadlineList } from '../../deadline_list'
 import { expired } from '../disappear'
 import { sealEarlier } from '../seal_earlier'
@@ -327,7 +328,6 @@ export function createServersPart(
 
   // A page of a thread: a server channel's, or a conversation's.
   const threadPage = async (t: P2pThread, opts: { before?: string; limit?: number }) => {
-    const s = parts.dms.dbNow()
     const me = parts.dms.meNow()
     const peer = useP2p.getState().rooms[t.room]?.peer ?? useP2p.getState().chat?.peer
     const remote = state.reader?.pages?.read({
@@ -342,6 +342,7 @@ export function createServersPart(
       if (page !== undefined) return page && { ...page, root: page.root ?? null }
     }
     if (t.ch) return state.servers ? state.servers.loadThread(t.room, t.root, opts) : null
+    const s = await parts.dms.readDb()
     return s && me && peer ? loadDmThread(s.db, t.room, t.root, me, peer, opts, state.limits) : null
   }
 
@@ -372,18 +373,66 @@ export function createServersPart(
     }
   }
 
+  const readerThread = (
+    room: string,
+    ch: string | null,
+    root: string,
+    page: ReaderPage,
+    at?: string
+  ) => {
+    const chat = useP2p.getState().chat
+    if (chat?.room !== room || (chat.ch ?? null) !== ch || (page.root && page.root.id !== root))
+      return
+    const thread = {
+      room,
+      ch,
+      root,
+      head: page.root ?? null,
+      messages: page.messages,
+      more: page.more,
+      loading: false,
+    }
+    threadRevision++
+    useP2p.setState(st => ({
+      panel: 'thread',
+      threads: null,
+      thread,
+      search: emptySearch(),
+      ...(at ? { focus: { room: threadKey(thread), id: at, n: (st.focus?.n ?? 0) + 1 } } : {}),
+    }))
+  }
+
   const p2pThread = {
     // Opens the thread of a top-level message of the open channel or conversation (at one of
     // its replies).
     async open(root: string, at?: string) {
       const st = useP2p.getState()
       const chat = st.chat
-      const s = parts.dms.dbNow()
-      if (!chat || !s) return
+      if (!chat) return
       let channel = chat.ch ?? null
+      const pages = state.reader?.pages
+      if (pages?.active && (at || !chat.messages.some(m => m.id === root))) {
+        const current = parts.dms.currentSession()
+        const place = { room: chat.room, ch: chat.ch }
+        if (at) {
+          const around = await pages.read({ ...place, kind: 'around', id: at })
+          if (!current()) return
+          if (around?.thread === root) return readerThread(chat.room, channel, root, around, at)
+        }
+        const page = await pages.read({
+          ...place,
+          kind: 'thread',
+          root,
+          opts: { limit: state.limits.dm.page },
+        })
+        if (!current() || page === null) return
+        if (page) return readerThread(chat.room, channel, root, page)
+      }
       // The holder checks the root and expiry for a row already in the
       // reader's window. A jump can point into another channel.
       if (!state.reader?.pages?.active || !chat.messages.some(m => m.id === root)) {
+        const s = await parts.dms.readDb()
+        if (!s) return
         const rec = await s.event(root).catch(() => undefined)
         if (
           !rec ||
@@ -453,7 +502,22 @@ export function createServersPart(
       if (!t) return
       if (id === t.root) return parts.dms.p2pDm.jumpTo(id)
       if (!t.messages.some(m => m.id === id)) {
-        const s = parts.dms.dbNow()
+        const current = parts.dms.currentSession()
+        const remote = await state.reader?.pages?.read({
+          kind: 'around',
+          room: t.room,
+          ch: t.ch ?? undefined,
+          id,
+        })
+        if (!current()) return
+        if (remote !== undefined) {
+          const now = useP2p.getState().thread
+          if (now?.room !== t.room || now.root !== t.root) return
+          if (remote?.thread !== t.root) return loadThread()
+          return readerThread(t.room, t.ch, t.root, remote, id)
+        }
+        const s = await parts.dms.readDb()
+        if (!current()) return
         const me = parts.dms.meNow()
         const peer = useP2p.getState().rooms[t.room]?.peer ?? useP2p.getState().chat?.peer
         const around = await (
@@ -506,9 +570,8 @@ export function createServersPart(
     }): Promise<{ root: P2pMessage; last: string; pinged: boolean }[]> {
       const snapshot = useP2p.getState()
       const chat = at ? { ...at, peer: snapshot.rooms[at.room]?.peer } : snapshot.chat
-      const s = parts.dms.dbNow()
       const me = parts.dms.meNow()
-      if (!chat || !s || !me) return []
+      if (!chat || !me) return []
       if (
         at &&
         (at.ch
@@ -518,6 +581,16 @@ export function createServersPart(
           : !snapshot.rooms[at.room])
       )
         return []
+      const current = parts.dms.currentSession()
+      const remote = await state.reader?.pages?.read({
+        kind: 'threads',
+        room: chat.room,
+        ch: chat.ch ?? undefined,
+      })
+      if (!current()) return []
+      if (remote !== undefined) return remote?.threads ?? []
+      const s = await parts.dms.readDb()
+      if (!s || !current()) return []
       const all = chat.ch
         ? ((await state.servers?.views.listThreads(chat.room, chat.ch)) ?? [])
         : chat.peer
@@ -1580,6 +1653,7 @@ export function createServersPart(
   })
   return {
     readerView,
+    readerThread,
     refreshServers,
     refreshServer,
     scheduleServer,

@@ -1335,7 +1335,7 @@ export class Servers {
   private emitNow(
     room: string,
     t: string,
-    make: (plan: Plan, signedMs: number) => Record<string, unknown>,
+    make: emitter.BuildContent,
     opts: EmitOpts = {}
   ): Promise<string> {
     return emitter.emitNow(ctx(this), room, t, make, opts)

@@ -1,17 +1,8 @@
+import { signedBytes } from './records'
+import { CHECKPOINT_TAG } from './constants.gen'
 import { sha256, sha256Parts } from '../../crypto/hash'
 import { b64u, fromB64u, utf8 } from '../canonical'
-import {
-  hybridKeyOf,
-  hybridSign,
-  identityTexts,
-  isHybridSig,
-  isKeyId,
-  pinDigest,
-  sign,
-  verify,
-  verifyHybridSig,
-  type KeyPair,
-} from '../keys'
+import { hybridKeyOf, isHybridSig, isKeyId, pinDigest, verify, verifyHybridSig } from '../keys'
 import type { AclState } from './cache'
 import type { EvalResult, RSet } from './facts'
 import { bitsIn, CB, ordRank, ordsIn, packedResult, type Bits, type Packed } from './packed'
@@ -27,7 +18,7 @@ import { quantumRules, rkey, type Cls, type Owner, type Rank, type Rec } from '.
 // own packing depends on its admission order and is never compared). Ids travel as positions in
 // the id order of C(frontier), as deltas.
 
-export const CHECKPOINT_TAG = 'rchat-p2p-checkpoint2\0'
+export { CHECKPOINT_TAG }
 
 // St(e) packed against the frontier state: the positions of B(e) whose membership in each set
 // differs from the frontier state's (deltas), and St(e)'s fork maps.
@@ -77,20 +68,7 @@ export interface Checkpoint {
 
 export type CheckpointBody = Omit<Checkpoint, 'sig' | 'isig' | 'ikh'>
 
-// A checkpoint signed by the owner's device, and from rules 6 by the owner's identity.
-export const signCheckpoint = (
-  c: CheckpointBody,
-  author: { ik: KeyPair; dk: KeyPair },
-  rules: unknown
-): Checkpoint => {
-  const bytes = signedBytes(c)
-  const cp: Checkpoint = { ...c, sig: b64u(sign(author.dk.sk, bytes)) }
-  if (quantumRules(rules)) {
-    cp.isig = b64u(hybridSign(author.ik.sk, bytes))
-    cp.ikh = identityTexts(author.ik).h
-  }
-  return cp
-}
+export { signCheckpoint, signedBytes } from './records'
 
 // An event's admission record without its admission state. Infinite ranks travel as +-2^53.
 export interface CpRecord {
@@ -185,25 +163,6 @@ export const recsDigest = (
 export const frontDigest = (f: CpFront) => digest(JSON.stringify(f))
 export const hdrsDigest = (ids: readonly string[]) => digest(JSON.stringify([...ids].sort()))
 export const sumDigest = (canonical: string) => digest(canonical)
-
-// The bytes signed: the tag, then the content in a fixed order.
-export const signedBytes = (c: CheckpointBody) =>
-  utf8(
-    CHECKPOINT_TAG +
-      JSON.stringify([
-        c.v,
-        c.srv,
-        c.frontier,
-        c.count,
-        c.recs,
-        c.front,
-        c.hdrs,
-        c.sum,
-        c.impl,
-        c.signer,
-        c.dev,
-      ])
-  )
 
 // Positions set in `a` and not in `b` or the other way round, among the indices `set` holds.
 function diffBits(set: Bits, a: Bits, b: Bits, len: number, pos: Int32Array, out: number[]) {

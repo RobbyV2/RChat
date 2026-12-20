@@ -351,6 +351,7 @@ pub(crate) async fn admin_moderate_application(
     let mut notice = None;
     match &decision {
         ModerateApplication::Pause => {
+            crate::e2ee::application::disable(&mut tx, Some(&id), None, now).await?;
             sqlx::query("UPDATE applications SET paused_at=$1,paused_by='site' WHERE id=$2")
                 .bind(now)
                 .bind(&id)

@@ -193,7 +193,7 @@ function BadgeSetting() {
   const ik = useP2p(s => s.ik)
   const ask = useStore(s => s.askConfirm)
   const on = !!badge?.on
-  const live = on && !!badge?.token && badge.ik === ik
+  const live = on && !!badge?.confirmed && badge.ik === ik
   const tail = !on && badge && badge.exp * 1000 > time().now() ? badge.exp * 1000 : null
   const change = (next: boolean) =>
     next
@@ -205,7 +205,7 @@ function BadgeSetting() {
         })
       : ask({
           title: 'Turn off your account badge?',
-          body: badgeOffBody(badge?.token ? badge.exp * 1000 : null),
+          body: badgeOffBody(badge?.confirmed ? badge.exp * 1000 : null),
           confirm: 'Turn off',
           action: () => void p2pBadge.disable(),
         })

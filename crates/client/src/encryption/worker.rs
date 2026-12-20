@@ -1,5 +1,5 @@
 use super::{
-    Approval, Request, Started,
+    Application, Approval, GroupAction, Request, Start, Started,
     files::Files,
     host::{Confirmation, Driver, Native, discovery},
     network::Network,
@@ -24,9 +24,9 @@ use rchat_e2ee::{
 use std::{rc::Rc, time::Duration};
 use tokio::sync::{mpsc, oneshot};
 
-type Engine = Sync<Native, Driver>;
+pub(super) type Engine = Sync<Native, Driver>;
 
-fn failed(e: Fail) -> Error {
+pub(super) fn failed(e: Fail) -> Error {
     match e {
         Fail::Refused(401 | 403) => Error::Credential,
         Fail::Stored => Error::Storage,
@@ -44,7 +44,7 @@ fn network(e: NetError) -> Error {
 async fn setup(
     client: &Client,
     username: String,
-    label: &str,
+    label: Option<&str>,
     proof: Option<api::ReAuthBody>,
 ) -> Result<(Engine, Started)> {
     let site = discovery(client).await?;
@@ -58,30 +58,35 @@ async fn setup(
         Core::start(
             Native {
                 files,
-                net: Network(client.clone()),
+                net: Network(client.clone(), None),
             },
             true,
         )
         .await
         .map_err(failed)?,
     );
-    let setup = SetUp {
-        username: &username,
-        label,
-        shared: false,
-        limits: Limits {
-            keypackages_per_device: site.keypackages_per_device,
-            keypackage_days: site.keypackage_days,
-        },
-    };
-    let outcome = core
-        .set_up(setup, proof.map(Confirmation).as_ref())
-        .await
-        .map_err(failed)?;
-    if matches!(outcome, Setup::First { .. }) {
+    if let Some(label) = label {
+        let setup = SetUp {
+            username: &username,
+            label,
+            shared: false,
+            limits: Limits {
+                keypackages_per_device: site.keypackages_per_device,
+                keypackage_days: site.keypackage_days,
+            },
+        };
+        let outcome = core
+            .set_up(setup, proof.map(Confirmation).as_ref())
+            .await
+            .map_err(failed)?;
+        if matches!(outcome, Setup::First { .. }) {
+            return Err(Error::Credential);
+        }
+    }
+    let device = core.device().map_err(failed)?.ok_or(Error::Credential)?;
+    if device.username != username || device.shared {
         return Err(Error::Credential);
     }
-    let device = core.device().map_err(failed)?.ok_or(Error::Encrypted)?;
     let me = Me {
         username,
         device: device.id.clone(),
@@ -94,6 +99,8 @@ async fn setup(
     let sync = Sync::new(core.clone(), hooks, me);
     let approval = if active(&sync).await? {
         None
+    } else if label.is_none() {
+        return Err(Error::Credential);
     } else {
         let code = core.ask().await.map_err(failed)?;
         let payload = ApproveQr {
@@ -117,7 +124,42 @@ async fn setup(
     ))
 }
 
-async fn active(sync: &Engine) -> Result<bool> {
+async fn setup_application(client: &Client, app: Application) -> Result<(Engine, Started)> {
+    let core = Rc::new(app.core(client).await?);
+    let device = core.device().map_err(failed)?.ok_or(Error::Credential)?;
+    if device.username != app.username || device.shared {
+        return Err(Error::Credential);
+    }
+    let me = Me {
+        username: device.username,
+        device: device.id.clone(),
+        signature_pub: device.signature_pub,
+    };
+    let hooks = Driver {
+        core: core.clone(),
+        site: discovery(client).await?.into(),
+    };
+    let sync = Sync::new(core, hooks, me);
+    if !active(&sync).await? {
+        return Err(Error::Credential);
+    }
+    sync.start().await.map_err(failed)?;
+    sync.top_up().await.map_err(failed)?;
+    sync.catch_up().await.map_err(failed)?;
+    Ok((
+        sync,
+        Started {
+            id: device.id,
+            approval: None,
+        },
+    ))
+}
+
+pub(super) async fn active(sync: &Engine) -> Result<bool> {
+    authorized(sync, None).await
+}
+
+async fn authorized(sync: &Engine, group: Option<&str>) -> Result<bool> {
     let me = sync.me();
     let core = sync.core();
     let state = core.host().net.me().await.map_err(network)?;
@@ -125,6 +167,31 @@ async fn active(sync: &Engine) -> Result<bool> {
         .device
         .filter(|d| d.id == me.device)
         .ok_or(Error::Credential)?;
+    if let Some(id) = &core.host().net.1 {
+        if device.state != "active" {
+            return Err(Error::Credential);
+        }
+        let dir = core
+            .host()
+            .net
+            .directory(&me.username)
+            .await
+            .map_err(network)?;
+        let chats = core
+            .application_chats(id, &dir)
+            .await
+            .map_err(failed)?
+            .ok_or(Error::Credential)?;
+        if let Some(gid) = group
+            && !chats
+                .groups
+                .iter()
+                .any(|g| g.group_id == gid && g.channels.is_empty())
+        {
+            return Err(Error::Credential);
+        }
+        return Ok(true);
+    }
     match device.state.as_str() {
         "pending" => Ok(false),
         "active" => {
@@ -203,9 +270,11 @@ async fn event(sync: &Engine, event: WsEvent) -> Result<()> {
                 sync.core().forget().await.map_err(failed)?;
                 return Err(Error::Credential);
             }
-            sync.directory_changed(&username);
+            sync.directory_changed(&username).await.map_err(failed)?;
         }
-        WsEvent::E2eeIdentity { username, .. } => sync.directory_changed(&username),
+        WsEvent::E2eeIdentity { username, .. } => {
+            sync.directory_changed(&username).await.map_err(failed)?
+        }
         WsEvent::E2eeApproval { device_id, .. } if device_id == sync.me().device => {
             active(sync).await?;
         }
@@ -281,14 +350,42 @@ async fn approve(sync: &Engine, qr: &str) -> Result<()> {
     }
 }
 
+async fn group(sync: &Engine, dm: i64, action: GroupAction) -> Result<bool> {
+    sync.catch_up().await.map_err(failed)?;
+    let Some(gid) = sync.group_of(&format!("d:{dm}")) else {
+        return Ok(false);
+    };
+    if !authorized(sync, Some(&gid)).await? {
+        return Ok(false);
+    }
+    let Some(before) = sync.status(&gid) else {
+        return Ok(false);
+    };
+    match action {
+        GroupAction::Joined => Ok(before.state == GroupState::Live),
+        GroupAction::Rotate => {
+            sync.rotate_now(&gid).await.map_err(failed)?;
+            Ok(sync
+                .status(&gid)
+                .is_some_and(|s| s.state == GroupState::Live && s.epoch > before.epoch))
+        }
+        GroupAction::Resync => sync.resync(&gid).await.map_err(failed),
+    }
+}
+
 async fn seal(sync: &Engine, dm: i64, text: &str) -> Result<Option<api::E2eeSend>> {
-    if !active(sync).await? {
+    let scope = format!("d:{dm}");
+    let group = sync.group_of(&scope);
+    if !authorized(sync, group.as_deref()).await? {
         return Err(Error::Encrypted);
     }
-    let scope = format!("d:{dm}");
     let core = sync.core();
     let host = core.host();
-    let Some(gid) = sync.group_of(&scope) else {
+    let Some(gid) = group else {
+        if host.net.1.is_some() {
+            sync.catch_up().await.map_err(failed)?;
+            return Ok(None);
+        }
         let req = api::DmGroupReq {
             compliance_seen: Some(false),
         };
@@ -333,7 +430,7 @@ async fn seal(sync: &Engine, dm: i64, text: &str) -> Result<Option<api::E2eeSend
 }
 
 async fn open(sync: &Engine, dm: i64, author: &str, msg: &MessageE2ee) -> Result<String> {
-    if !active(sync).await? {
+    if !authorized(sync, Some(&msg.group)).await? {
         return Err(Error::Encrypted);
     }
     let header = codec::unb64u(&msg.env)
@@ -389,26 +486,40 @@ async fn open(sync: &Engine, dm: i64, author: &str, msg: &MessageE2ee) -> Result
 
 pub(super) async fn run(
     client: &Client,
-    username: String,
-    label: String,
-    proof: Option<api::ReAuthBody>,
+    mode: Start,
     mut requests: mpsc::Receiver<Request>,
     start: oneshot::Sender<Result<Started>>,
 ) {
     let startup = async {
-        let (sync, started) = setup(client, username, &label, proof).await?;
+        let (sync, started) = match mode {
+            Start::Session {
+                username,
+                label,
+                proof,
+            } => setup(client, username, label.as_deref(), proof).await?,
+            Start::Application(app) => setup_application(client, app).await?,
+        };
         let stream = client.gateway(Subscriptions::device()).await?;
         Ok((sync, started, stream))
     }
     .await;
-    let (sync, started, mut stream) = match startup {
+    let (sync, started, stream) = match startup {
         Ok(v) => v,
         Err(e) => {
             let _ = start.send(Err(e));
             return;
         }
     };
-    let mut start = Some((start, started));
+    let application = sync.core().host().net.1.is_some();
+    let mut start = if application {
+        if start.send(Ok(started)).is_err() {
+            return;
+        }
+        None
+    } else {
+        Some((start, started))
+    };
+    let mut socket = Some(stream);
     let mut upkeep = tokio::time::interval(Duration::from_secs(60));
     upkeep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     upkeep.tick().await;
@@ -416,12 +527,24 @@ pub(super) async fn run(
         tokio::select! {
             command = requests.recv() => match command {
                 None | Some(Request::Close) => break,
+                Some(Request::Group(dm,action,reply))=>{let _=reply.send(group(&sync,dm,action).await);}
                 Some(Request::Check(reply)) => { let _ = reply.send(active(&sync).await); }
+                Some(Request::Review(app, reply)) => {
+                    let _ = reply.send(super::approval::review(&sync, &app).await);
+                }
+                Some(Request::SaveReview(review, selection, reply)) => {
+                    let _ = reply.send(super::approval::save(&sync, *review, selection).await);
+                }
                 Some(Request::Approve(qr,reply)) => { let _ = reply.send(approve(&sync,qr.expose()).await); }
                 Some(Request::Seal(dm,text,reply)) => { let _ = reply.send(seal(&sync,dm,&text).await); }
                 Some(Request::Open(dm,user,msg,reply)) => { let _ = reply.send(open(&sync,dm,&user,&msg).await); }
             },
-            item = stream.next() => match item {
+            item = async {
+                match socket.as_mut() {
+                    Some(stream)=>stream.next().await,
+                    None=>std::future::pending().await,
+                }
+            } => match item {
                 Some(Ok(GatewayEvent::Connected | GatewayEvent::Resumed {..})) => {
                     if let Some((reply,started)) = start.take() && reply.send(Ok(started)).is_err() {break;}
                     let _ = sync.catch_up().await;
@@ -431,6 +554,11 @@ pub(super) async fn run(
                     if matches!(event(&sync,*frame).await,Err(Error::Credential)) {break;}
                 }
                 Some(Ok(GatewayEvent::Disconnected {code: 4008})) => break,
+                Some(Ok(GatewayEvent::Disconnected {code:4401})) | None | Some(Err(Error::Credential)) if application => {
+                    // Realtime is optional. Continue through the same authenticated
+                    // catch-up path if the token has no socket permission.
+                    socket=None;
+                }
                 Some(Ok(GatewayEvent::Disconnected {..})) | Some(Err(Error::Transport)) => (),
                 Some(Err(e)) => {
                     if let Some((reply, _)) = start.take() { let _ = reply.send(Err(e)); }
@@ -438,7 +566,18 @@ pub(super) async fn run(
                 }
                 None => break,
             },
-            _ = upkeep.tick() => sync.upkeep().await,
+            _ = upkeep.tick() => {
+                if application {
+                    match active(&sync).await {
+                        Ok(true)=>{},
+                        Err(Error::Credential)=>break,
+                        _=>continue,
+                    }
+                    let _=sync.catch_up().await;
+                    let _=sync.top_up().await;
+                }
+                sync.upkeep().await;
+            },
         }
     }
     sync.stop();

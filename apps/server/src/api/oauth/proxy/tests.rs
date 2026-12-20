@@ -139,6 +139,33 @@ async fn check_login_callback_and_grant_removal() {
             get(&http, &check, backend, &both, peer).await.status(),
             StatusCode::OK
         );
+        let stale = codes::new_secret(SecretKind::Proxy);
+        let mixed = format!("__Host-rchat_proxy_{id}={stale}; {other_name}");
+        assert_eq!(
+            get(&http, &check, backend, &mixed, peer).await.status(),
+            StatusCode::FOUND
+        );
+        let mut policy = Site::at(&state, WIKI).await.unwrap().unwrap().settings;
+        for domain in [Some("sites.example"), None] {
+            policy.cookie_domain = domain.map(str::to_owned);
+            sqlx::query("UPDATE applications SET proxy=$1 WHERE id=$2")
+                .bind(serde_json::to_string(&policy).unwrap())
+                .bind(id)
+                .execute(&state.db)
+                .await
+                .unwrap();
+            for header in [other_name, &mixed] {
+                let response = get(&http, &check, backend, header, peer).await;
+                assert_eq!(
+                    response.status(),
+                    if domain.is_some() {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FOUND
+                    }
+                );
+            }
+        }
         // A long-lived proxy session does not use grant tokens. The weekly
         // grant-token sweep must leave its session (and cookie) intact.
         sqlx::query("UPDATE grant_sessions SET created_at=$1")

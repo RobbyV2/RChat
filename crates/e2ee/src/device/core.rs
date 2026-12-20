@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 use super::api::{
     self, AccountRecord, Cert, DeviceCert, E2eeMe, IdentityRotation, ReAuth, RevokeReq,
 };
+use super::application::{self, ApplicationKeys, Verified};
 use super::approve::{self, ApproveQr, Bundle, ItemsKey};
 use super::host::{
     Host, Key, Local, Net, NetError, Part, Reauth, Sealed, Sealing, Store, StoreName, Vault, Write,
@@ -253,6 +254,8 @@ struct State {
     /// through.
     trust: Option<BTreeMap<String, TrustRecord>>,
     trust_writes: u64,
+    applications: super::application::Book,
+    unchecked_applications: HashSet<String>,
 }
 
 fn seed_of(bytes: &[u8]) -> Option<Seed> {
@@ -286,7 +289,7 @@ pub fn kem_pub_of(seed: &[u8; 32]) -> Vec<u8> {
         .encode()
 }
 
-fn signed_by(seed: &[u8; 32], msg: &[u8]) -> String {
+pub(super) fn signed_by(seed: &[u8; 32], msg: &[u8]) -> String {
     codec::b64u(&SignatureKeys::from_seed(seed).sign_bytes(msg))
 }
 
@@ -328,6 +331,7 @@ impl<H: Host> Core<H> {
             row = None;
         }
         core.host.vault().ready().await?;
+        let applications = core.meta(meta::APPLICATIONS).await?.unwrap_or_default();
         {
             let mut st = core.st.borrow_mut();
             st.open = true;
@@ -336,6 +340,7 @@ impl<H: Host> Core<H> {
                 _ => Some(Sealing::Own),
             };
             st.row = row;
+            st.applications = applications;
         }
         Ok(core)
     }
@@ -588,6 +593,117 @@ impl<H: Host> Core<H> {
 
     pub(crate) fn turns(&self) -> &Turns {
         &self.turns
+    }
+
+    pub(super) fn knows_application(&self, id: &str) -> bool {
+        self.st.borrow().applications.contains(id)
+    }
+
+    /// The account-certified application behind a verified message signer, including on past messages.
+    pub fn signing_application(
+        &self,
+        signer: &super::content::Signer<'_>,
+    ) -> Option<application::Application> {
+        self.st
+            .borrow()
+            .applications
+            .signing_application(signer)
+            .cloned()
+    }
+
+    /// Block sends to these leaves from invalidation until their records verify again.
+    pub(super) fn invalidate_applications(&self, user: Option<&str>) {
+        let mut st = self.st.borrow_mut();
+        let ids = st.applications.devices(user);
+        st.unchecked_applications.extend(ids);
+    }
+
+    pub(super) fn withhold_application(&self, device: &str) {
+        self.st
+            .borrow_mut()
+            .unchecked_applications
+            .insert(device.to_owned());
+    }
+
+    pub(super) async fn remember_application(&self, grant: Verified) -> Done<bool> {
+        let _turn = self.turns.take(meta::APPLICATIONS).await;
+        let device = grant.device_id().to_owned();
+        let mut book = self.st.borrow().applications.clone();
+        if !book.accept(grant) {
+            return Ok(false);
+        }
+        if book != self.st.borrow().applications {
+            self.write_meta(meta::APPLICATIONS, Some(&book)).await?;
+            self.st.borrow_mut().applications = book;
+        }
+        self.st.borrow_mut().unchecked_applications.remove(&device);
+        Ok(true)
+    }
+
+    /// Check this device against the signed directory without receiving the
+    /// account's private keys. Pin the first owner key and follow signed rotations.
+    pub async fn application_chats(
+        &self,
+        app_id: &str,
+        dir: &api::Directory,
+    ) -> Done<Option<application::ChatList>> {
+        let Some(local) = self.device()? else {
+            return Err(Fail::NoDevice);
+        };
+        if local.shared || self.identity().await?.is_some() {
+            return Ok(None);
+        }
+        let _turn = self.turns.take(meta::APPLICATION_OWNER).await;
+        self.withhold_application(&local.id);
+        let Some(device) = dir.devices.iter().find(|d| d.id == local.id) else {
+            return Ok(None);
+        };
+        let (Some(aek), Some(seq)) = (&dir.identity_pub, dir.identity_seq) else {
+            return Ok(None);
+        };
+        if device.signature_pub != local.signature_pub
+            || device.history_pub != local.history_pub
+            || device.cert.as_ref().is_none_or(|c| c.identity_seq != seq)
+        {
+            return Ok(None);
+        }
+        let Some(verified) = application::checked(&local.username, device, aek) else {
+            return Ok(None);
+        };
+        if verified.application().id != app_id || verified.chats().groups.is_empty() {
+            return Ok(None);
+        }
+        let pinned = self.meta::<(String, u32)>(meta::APPLICATION_OWNER).await?;
+        if let Some((public, seq)) = &pinned {
+            let key = HeldKey {
+                public: public.clone(),
+                seq: *seq,
+            };
+            if own_key_alarm(&local.username, Some(&key), *seq, dir).is_some() {
+                return Ok(None);
+            }
+        }
+        let chats = verified.chats().clone();
+        if !self.remember_application(verified).await? {
+            return Ok(None);
+        }
+        if pinned.as_ref().is_none_or(|(k, s)| k != aek || *s != seq) {
+            self.write_meta(meta::APPLICATION_OWNER, Some(&(aek, seq)))
+                .await?;
+        }
+        Ok(Some(chats))
+    }
+
+    pub(super) fn applications_allow(&self, g: &client::Gid, gid: &str, scope: &str) -> Done<bool> {
+        let st = self.st.borrow();
+        if st.applications.is_empty() && st.unchecked_applications.is_empty() {
+            return Ok(true);
+        }
+        let members = st.mls.as_ref().ok_or(Fail::NoDevice)?.members(g)?;
+        Ok(members.iter().all(|leaf| {
+            !st.unchecked_applications.contains(&leaf.identity.device_id)
+                && st.applications.allows(leaf, gid, scope)
+        }))
     }
 
     pub(crate) fn watching(&self, gid: &str) -> bool {
@@ -984,6 +1100,8 @@ impl<H: Host> Core<H> {
             seq,
         )?;
         Ok(Cert {
+            v: None,
+            app: None,
             issued_at,
             identity_seq: seq,
             sig: signed_by(seed, &msg),
@@ -1073,6 +1191,7 @@ impl<H: Host> Core<H> {
                 continue;
             }
             certs.push(DeviceCert {
+                chat_list: None,
                 device_id: id.clone(),
                 cert: Self::cert_of(
                     &fresh,
@@ -1366,6 +1485,8 @@ impl<H: Host> Core<H> {
             rchat_crypto::hpke::seal(&to, &info, &[], &plain).map_err(|_| Fail::Invalid)?;
         Ok((
             Cert {
+                v: None,
+                app: None,
                 issued_at,
                 identity_seq: id.seq,
                 sig: signed_by(&sk, &cert_msg),
@@ -1798,12 +1919,35 @@ impl<H: Host> Core<H> {
                 .devices
                 .iter()
                 .filter(|x| x.kind == "device" && x.state == "active")
+                .filter(|x| !application::marked(x) && !self.knows_application(&x.id))
                 .filter(|x| certified(username, x, &old_pub))
                 .map(|x| (x.id.clone(), x.signature_pub.clone(), x.history_pub.clone()))
                 .collect();
-            let (rotation, certs) = self
-                .rotate_to(username, &old_pub, seq + 1, now, &keep)
+            let next_seq = seq.checked_add(1).ok_or(Fail::Invalid)?;
+            let (rotation, mut certs) = self
+                .rotate_to(username, &old_pub, next_seq, now, &keep)
                 .await?;
+            let fresh = self.fresh()?;
+            for device in dir.devices.iter().filter(|d| {
+                d.state == "active" && (application::marked(d) || self.knows_application(&d.id))
+            }) {
+                let verified =
+                    application::checked(username, device, &old_pub).ok_or(Fail::Invalid)?;
+                if !self.remember_application(verified.clone()).await? {
+                    return Err(Fail::Invalid);
+                }
+                let mut list = verified.chats().clone();
+                list.seq = list.seq.checked_add(1).ok_or(Fail::Invalid)?;
+                list.at = now;
+                certs.push(application::sign(
+                    &fresh,
+                    username,
+                    &ApplicationKeys::of(device),
+                    verified.application(),
+                    next_seq,
+                    list,
+                )?);
+            }
             let body = api::IdentityPut {
                 identity_pub: made.identity_pub.clone(),
                 account: made.account.clone(),

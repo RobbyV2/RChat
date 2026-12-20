@@ -9,6 +9,7 @@ import type { InboxAdapter, InboxEntry, InboxView } from '../inbox'
 import { badgeTotals, inboxBadge, type BadgePlace, type NotifyPrefs } from '../notify'
 import type { AccountSession } from '../client/session'
 import { setGroupCounts, storedView } from './group_counts'
+import { INBOX_BATCH } from './app/reader_inbox'
 import type { P2pState } from './app'
 import { type P2pApp } from './app/runtime'
 import { displayName } from './contacts'
@@ -73,13 +74,13 @@ async function inspectPings<T>(
   read: (p: PingRec, display: PingDisplay) => Promise<T>
 ) {
   const out: T[] = []
-  const batch = 48
+  const batch = INBOX_BATCH
   const mark = app.owner.lifetime.sessionMark()
   const me = app.useP2p.getState().me
   for (let at = 0; at < rows.length; at += batch) {
     if (mark.aborted || app.useP2p.getState().me !== me || !app.isCurrent()) return []
     const page = rows.slice(at, at + batch)
-    const display = await app.p2pPings.display(page)
+    const display = await app.p2pPings.display(page, read === app.p2pPings.text)
     out.push(...(await Promise.all(page.map(p => read(p, display)))))
   }
   return out
@@ -309,22 +310,7 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
   const id = peerInboxId(app.localId)
   const active = () => account.identities.get(app.localId) === app && app.isCurrent()
   const owns = (entry: InboxEntry) => entry.adapter === id
-  const allowedPing = (p: PingRec) => {
-    const st = useP2p.getState()
-    if (!st.enabled || st.contacts.some(c => c.ik === p.actor && c.state === 'blocked'))
-      return false
-    if (p.ch === null)
-      return st.rooms[p.room]?.peer === p.actor && st.contacts.some(c => c.ik === p.actor)
-    const room = st.servers[p.room]
-    return (
-      !st.reader &&
-      room?.me === 'join' &&
-      !room.awaitingAcl &&
-      (!p.groups || pingGroups(p, st).length > 0) &&
-      room.channels.some(c => c.id === p.ch && !c.gone) &&
-      app.peerVisible(st, p.room, p.ch)
-    )
-  }
+  const allowedPing = p2pPings.canPreview
   const preview = (entry: InboxEntry) =>
     active() &&
     owns(entry) &&

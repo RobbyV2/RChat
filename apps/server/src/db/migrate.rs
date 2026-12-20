@@ -17,6 +17,15 @@ use crate::crypt::secrets::Supplied;
 
 const MIGRATIONS: &[(&str, &str)] = &[
     ("auth_pending", "device_group TEXT"),
+    ("e2ee_devices", "app_id TEXT"),
+    ("e2ee_devices", "cert_version {INT} NOT NULL DEFAULT 1"),
+    ("e2ee_devices", "cert_versions {INT} NOT NULL DEFAULT 1"),
+    // A grant can be deleted after its devices are revoked. Keep the certificate and
+    // application on each tombstone, and reject detaching a live application device.
+    (
+        "e2ee_devices",
+        "app_grant {INT} REFERENCES grants(id) ON DELETE SET NULL CHECK((app_id IS NULL AND app_grant IS NULL AND cert_version = 1) OR (app_id IS NOT NULL AND kind = 'device' AND session IS NULL AND cert_version >= 2 AND (app_grant IS NOT NULL OR state = 'revoked')))",
+    ),
     ("servers", "password_hash TEXT"),
     ("members", "perms {INT} NOT NULL DEFAULT 0"),
     (
@@ -528,7 +537,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 152: staff action eligibility at the time of each audit entry.
 /// 153: member warnings and moderator notes.
 /// 154: giveaway entries and repeatable draws.
-pub const SCHEMA_VERSION: i64 = 154;
+/// 155: grant-bound application devices and their signed chat lists.
+pub const SCHEMA_VERSION: i64 = 155;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
@@ -643,8 +653,10 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after the columns.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 32] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 34] {
     [
+        "CREATE INDEX IF NOT EXISTS idx_e2ee_devices_app ON e2ee_devices(app_grant) WHERE app_grant IS NOT NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_e2ee_devices_live_app ON e2ee_devices(app_grant) WHERE app_grant IS NOT NULL AND state <> 'revoked'",
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_plain_accounts ON avatar_images(id) WHERE server IS NULL AND seal_key IS NULL",
@@ -1564,6 +1576,13 @@ async fn apply_controls(
                 }
                 if control.key == "application_admin_scope" && to == "0" {
                     crate::api::oauth::admin_scope::remove_all(conn, t).await?;
+                }
+                if matches!(
+                    control.key,
+                    "application_encrypted_access" | "e2ee" | "oauth_provider"
+                ) && to == "0"
+                {
+                    crate::e2ee::application::disable(conn, None, None, t).await?;
                 }
                 crate::api::instance_audit::record_config(
                     conn,

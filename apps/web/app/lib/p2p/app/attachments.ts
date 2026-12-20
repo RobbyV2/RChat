@@ -55,19 +55,25 @@ export function createAttachmentsPart(
 
   const fileTimers = new Map<string, Cancel>()
 
-  const recordOf = (h: string) => {
-    const s = parts.dms.dbNow()
+  const recordOf = async (h: string) => {
+    const s = await parts.dms.readDb()
     return s ? s.db.get('blobs', h).catch(() => undefined) : Promise.resolve(undefined)
   }
 
   const refreshFile = async (h: string) => {
     const size = sizes.get(h)
     if (size === undefined) return
-    const database = parts.dms.dbNow()
-    const rec = await recordOf(h)
-    if (database !== parts.dms.dbNow() || !sizes.has(h)) return
+    const current = parts.dms.currentSession()
+    const remote = await state.reader?.pages?.file(h, size)
+    if (!current()) return
+    const rec = remote === undefined ? await recordOf(h) : remote
+    if (!current() || sizes.get(h) !== size) return
     const v = state.dms ? state.dms.blobs.view(h, size) : { ...EMPTY_VIEW, total: size }
-    const paused = (!rec?.wanted && v.state === 'none' && state.dms?.paused.get(h)) || null
+    const paused =
+      ((!rec || ('wanted' in rec && !rec.wanted)) &&
+        v.state === 'none' &&
+        state.dms?.paused.get(h)) ||
+      null
     const next: FileView = rec?.done
       ? {
           ...v,
@@ -154,7 +160,7 @@ export function createAttachmentsPart(
   }
 
   const pictureBlob = async (h: string) => {
-    const s = parts.dms.dbNow()
+    const s = await parts.dms.readDb()
     const blob = s ? await assemble(s.db, h).catch(() => null) : null
     const known = [...AVATAR_IMAGES.types, ANIMATION_TYPE].includes(blob?.type ?? '')
     return blob && known && (await imageFits(blob)) ? blob : null
@@ -253,7 +259,7 @@ export function createAttachmentsPart(
     // one tile using it until `unuse`.
     url(h: string): Promise<string | null> {
       return urls.use(h, async () => {
-        const s = parts.dms.dbNow()
+        const s = await parts.dms.readDb()
         const blob = s ? await assemble(s.db, h).catch(() => null) : null
         if (!blob || kindOf(blob.type) === null) return null
         if (kindOf(blob.type) === 'image' && !(await imageFits(blob))) {
@@ -292,7 +298,7 @@ export function createAttachmentsPart(
       return readAvailable(
         file,
         async () => {
-          const db = parts.dms.dbNow()?.db
+          const db = (await parts.dms.readDb())?.db
           if (!db) return null
           const rec = await db.get('blobs', file.h)
           if (!rec?.done) return null
@@ -375,7 +381,7 @@ export function createAttachmentsPart(
     // Saves a stored file under a safe name, as plain bytes (never opened).
     async save(att: Attachment) {
       const current = parts.dms.currentSession()
-      const s = parts.dms.dbNow()
+      const s = await parts.dms.readDb()
       const blob = s ? await assemble(s.db, att.h).catch(() => null) : null
       if (!current()) return
       if (!blob) return p2pHost.toast('This file is not on this device yet.')

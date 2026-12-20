@@ -1,10 +1,12 @@
 'use client'
 import { SecurityGroup } from '../settings/security/group'
-import { MoreHorizontal } from 'lucide-react'
+import { AppWindow, MoreHorizontal } from 'lucide-react'
 import type { Device } from '../../lib/api/gen'
 import { openActionMenu } from '../../lib/actions/menu'
 import { useAccount, useStore } from '../../lib/client/react'
-import { deviceFingerprint } from '../../lib/e2ee/devices'
+import { applicationOf, deviceFingerprint } from '../../lib/e2ee/devices'
+import { handleName } from '../../lib/names'
+import { Name } from '../name'
 import { errorText } from '../../lib/slices/ctx'
 import { Button, IconButton, SwitchRow } from '../controls'
 import { DeviceRows } from '../device_list'
@@ -22,6 +24,20 @@ const REASONS: Record<string, string> = {
   idle: 'unused',
   deleted: 'account deleted',
   replaced: 'replaced',
+}
+
+export function DeviceName({ device }: { device: Device }) {
+  const app = applicationOf(device)
+  if (!app) return <Masked text={device.label ?? 'Unnamed device'} />
+  return (
+    <span data-e2ee-application="">
+      <AppWindow size={14} aria-hidden className="inline-block align-text-bottom" />{' '}
+      <bdi>
+        <Masked text={app.name} />
+      </bdi>
+      , an application of <Name of={handleName(device.username)} />
+    </span>
+  )
 }
 
 export const markOf = (d: Device) =>
@@ -68,7 +84,7 @@ export function EncryptionSection() {
       {
         kind: 'e2ee_device',
         id: d.id,
-        label: d.label,
+        label: applicationOf(d)?.name ?? d.label,
         pending: d.state === 'pending',
         revoked: d.state === 'revoked',
       },
@@ -93,7 +109,7 @@ export function EncryptionSection() {
           <DeviceRows
             rows={shown.map(d => ({
               key: d.id,
-              label: <Masked text={d.label ?? 'Unnamed device'} />,
+              label: <DeviceName device={d} />,
               mine: d.id === mine.id,
               meta: metaOf(d),
               mark: markOf(d),

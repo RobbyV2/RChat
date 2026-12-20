@@ -286,7 +286,14 @@ pub(crate) async fn channel_pins(
     .await?;
     let floor = &channel.history_floor(db).await?;
     Ok(Json(
-        pinned_messages(db, Pinned::Channel(channel.key()), floor, pins_listed()).await?,
+        pinned_messages(
+            user.as_ref(),
+            db,
+            Pinned::Channel(channel.key()),
+            floor,
+            pins_listed(),
+        )
+        .await?,
     ))
 }
 
@@ -304,7 +311,14 @@ pub(crate) async fn dm_pins(
     let db = &state.read();
     let dm = resolve_dm(db, id, &user).await?;
     Ok(Json(
-        pinned_messages(db, Pinned::Dm(dm.key()), &HistoryFloor::NONE, pins_listed()).await?,
+        pinned_messages(
+            Some(&user),
+            db,
+            Pinned::Dm(dm.key()),
+            &HistoryFloor::NONE,
+            pins_listed(),
+        )
+        .await?,
     ))
 }
 

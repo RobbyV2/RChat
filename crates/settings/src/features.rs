@@ -341,6 +341,15 @@ features! {
         parent:Some(&OAUTH_PROVIDER),
         ..site(&st::APP_ADMIN_SCOPE, "Accounts")
     };
+    ApplicationEncryptedAccess APPLICATION_ENCRYPTED_ACCESS = FeatureSwitch {
+        label: "Application access to encrypted chats",
+        subject: Subject::One("Application access to encrypted chats"),
+        line: "Let people choose which encrypted chats an application can read.",
+        off_line: Some("Existing applications lose encrypted chat access."),
+        keywords: &["oauth", "applications", "encrypted", "e2ee"],
+        parent: Some(&OAUTH_PROVIDER),
+        ..site(&st::APP_ENCRYPTED_ACCESS, "Accounts")
+    };
     ApplicationMetadataDocuments APPLICATION_METADATA_DOCUMENTS = FeatureSwitch {
         label: "Application metadata documents",
         subject: Subject::One("Application metadata"),

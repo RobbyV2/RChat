@@ -1,3 +1,4 @@
+import { IMPL } from './acl/constants.gen'
 import { postTimer, isTimer } from '../message_timer'
 import { copyReceipt } from './disappear'
 import { FORUMS_ENABLED } from '../forum/rules'
@@ -51,20 +52,17 @@ import {
 } from './acl/rules'
 import {
   BIG,
-  buildSummary,
   diffSummary,
   emptySummary,
-  inviteOf,
   type OverSum,
   type CategorySum,
   type ChcatSum,
   type SeparatorSum,
   type RoleSum,
   type SumDelta,
-  type SumMemo,
   type Summary,
-  type SummarySource,
 } from './acl/summary'
+import { buildSummary, inviteOf, type SumMemo, type SummarySource } from './acl/summary_oracle'
 import { ContentView, type ContentEv, type Hidden } from './acl/visibility'
 import type { RoomCtx } from './acl_room_ctx'
 import {
@@ -106,7 +104,7 @@ export const MAX_PARENTS = AGREED.ap
 // The version of the evaluator and of the records it stores: a record or cache of
 // another version is not read; its events are admitted again. A header's record (its event can't
 // be admitted again) is read from these versions too: its admission fields never changed.
-export const IMPL = 4
+export { IMPL }
 const HEADER_IMPLS: readonly number[] = [2, 3, 4]
 
 // The persisted admission record of an ACL event: its Rec without St(e), and St(e) as a delta

@@ -302,6 +302,7 @@ macro_rules! routes {
 
 routes! {
     me() -> api::E2eeMe = "me";
+    announce_certificates(id: &str, version:u8) -> () = "announceCertificates";
     put_identity(body: &api::IdentityPut) -> api::IdentityOut = "putIdentity";
     register_device(body: &api::DeviceNew) -> api::DeviceOut = "registerDevice";
     bind_challenge(id: &str) -> api::BindChallenge = "bindChallenge";
@@ -443,11 +444,13 @@ fn policy_leaf(l: &PolicyLeaf) -> Value {
 fn holds_json(h: &Holds) -> Value {
     let Holds {
         dm_unapproved,
+        dm_applications,
         own_unapproved,
         server_unapproved,
     } = h;
     json!({
         "dmUnapproved": dm_unapproved,
+        "dmApplications": dm_applications.iter().map(|(device, name)| json!({ "device": device, "name": name })).collect::<Vec<_>>(),
         "ownUnapproved": own_unapproved.iter().map(policy_leaf).collect::<Vec<_>>(),
         "serverUnapproved": server_unapproved,
     })
@@ -794,6 +797,14 @@ async fn dispatch_flow(dev: &Device, method: &str, args: &[Value]) -> Result<Opt
                 Checked::NotPending => json!({ "kind": "not_pending" }),
             }
         }
+        "certifyApplication" => {
+            let keys = a.get(0)?;
+            let app = a.get(1)?;
+            json!(
+                core.certify_application(&keys, &app, a.get(2)?, a.get(3)?)
+                    .await?
+            )
+        }
         "approveByQr" => {
             let q: QrIn = a.get(1)?;
             json!(match core.approve_by_qr(&a.text(0)?, &q.into()).await? {
@@ -942,7 +953,7 @@ async fn dispatch_flow(dev: &Device, method: &str, args: &[Value]) -> Result<Opt
         }
         "directoryChanged" => {
             if let Some(s) = dev.sync() {
-                s.directory_changed(&a.text(0)?);
+                s.directory_changed(&a.text(0)?).await?;
             }
             done()
         }
@@ -1193,7 +1204,13 @@ async fn dispatch(core: &Core<WebHost>, method: &str, args: &[Value]) -> Result<
             match core.open_content(&f, &a.text(1)?, &a.text(2)?, &signer).await? {
                 OpenedContent::MissingEpoch => json!({ "ok": false, "reason": "missing_epoch" }),
                 OpenedContent::Opened(o) => match *o {
-                    Opened::Ok(s) => json!({ "ok": true, "raw": tagged(&s.raw), "sig": tagged(&s.sig), "aad": tagged(&s.aad) }),
+                    Opened::Ok(s) => {
+                        let mut out = json!({ "ok": true, "raw": tagged(&s.raw), "sig": tagged(&s.sig), "aad": tagged(&s.aad) });
+                        if let Some(app) = core.signing_application(&signer) {
+                            out["application"] = Value::String(app.name);
+                        }
+                        out
+                    }
                     Opened::Sender(s) => json!({ "ok": false, "reason": "sender", "raw": tagged(&s.raw), "sig": tagged(&s.sig), "aad": tagged(&s.aad) }),
                     Opened::Refused(r) => json!({ "ok": false, "reason": r.name() }),
                 },

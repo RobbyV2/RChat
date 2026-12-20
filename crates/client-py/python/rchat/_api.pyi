@@ -304,6 +304,14 @@ ApplicationDetail = TypedDict("ApplicationDetail", {
     "subject_group": str,
 })
 
+ApplicationDevice = TypedDict("ApplicationDevice", {
+    "application": EncryptionApplication,
+    "chat_list": NotRequired[EncryptionSignedChats | None],
+    "keys": EncryptionApplicationKeys,
+    "review_until": NotRequired[int | None],
+    "send": bool,
+})
+
 _ApplicationEditCase1 = TypedDict("_ApplicationEditCase1", {
     "change": Literal["description"],
     "description": NotRequired[str | None],
@@ -568,6 +576,7 @@ AuthorizationDecision = TypedDict("AuthorizationDecision", {
 AuthorizationRequest = TypedDict("AuthorizationRequest", {
     "application": ApplicationCard,
     "covered": bool,
+    "e2ee_device": NotRequired[EncryptionApplicationKeys | None],
     "join_servers": list[str],
     "login_hint": NotRequired[str | None],
     "optional_scopes": list[str],
@@ -580,6 +589,7 @@ AuthorizationRequest = TypedDict("AuthorizationRequest", {
 })
 
 AuthorizationResult = TypedDict("AuthorizationResult", {
+    "encrypted_review": NotRequired[int | None],
     "redirect_to": str,
 })
 
@@ -830,9 +840,11 @@ CategoryReq = TypedDict("CategoryReq", {
 CategoryStyle = Literal["default", "dots", "line"]
 
 Cert = TypedDict("Cert", {
+    "app": NotRequired[EncryptionApplication | None],
     "identity_seq": int,
     "issued_at": int,
     "sig": str,
+    "v": NotRequired[int | None],
 })
 
 Challenge = TypedDict("Challenge", {
@@ -1153,6 +1165,8 @@ Confirmation = TypedDict("Confirmation", {
 ConnectedApplication = TypedDict("ConnectedApplication", {
     "application": ApplicationCard,
     "devices": int,
+    "e2ee_device_id": NotRequired[str | None],
+    "encrypted_review_until": NotRequired[int | None],
     "granted_at": int,
     "id": int,
     "joins": list[str],
@@ -1372,6 +1386,7 @@ Delivery = TypedDict("Delivery", {
 Device = TypedDict("Device", {
     "approved_at": NotRequired[int | None],
     "cert": NotRequired[Cert | None],
+    "chat_list": NotRequired[EncryptionSignedChats | None],
     "created_at": int,
     "history_pub": str,
     "id": str,
@@ -1394,6 +1409,7 @@ DeviceAuthorization = TypedDict("DeviceAuthorization", {
 
 DeviceCert = TypedDict("DeviceCert", {
     "cert": Cert,
+    "chat_list": NotRequired[EncryptionSignedChats | None],
     "device_id": str,
 })
 
@@ -1407,7 +1423,8 @@ DeviceDecision = TypedDict("DeviceDecision", {
 })
 
 DeviceLabel = TypedDict("DeviceLabel", {
-    "label": str,
+    "cert_versions": NotRequired[int | None],
+    "label": NotRequired[str | None],
 })
 
 DeviceNew = TypedDict("DeviceNew", {
@@ -1590,6 +1607,40 @@ EmbedField = TypedDict("EmbedField", {
 
 EmbedFooter = TypedDict("EmbedFooter", {
     "text": str,
+})
+
+EncryptionApplication = TypedDict("EncryptionApplication", {
+    "id": str,
+    "name": str,
+})
+
+EncryptionApplicationKeys = TypedDict("EncryptionApplicationKeys", {
+    "device_id": str,
+    "history_pub": str,
+    "signature_pub": str,
+})
+
+EncryptionChat = TypedDict("EncryptionChat", {
+    "channels": list[int],
+    "group_id": str,
+})
+
+EncryptionChatList = TypedDict("EncryptionChatList", {
+    "at": int,
+    "groups": list[EncryptionChat],
+    "seq": int,
+})
+
+EncryptionRegistration = TypedDict("EncryptionRegistration", {
+    "cert": Cert,
+    "chat_list": EncryptionSignedChats,
+    "grant": int,
+    "keys": EncryptionApplicationKeys,
+})
+
+EncryptionSignedChats = TypedDict("EncryptionSignedChats", {
+    "list": EncryptionChatList,
+    "sig": str,
 })
 
 EpochOut = TypedDict("EpochOut", {
@@ -3869,6 +3920,7 @@ ProxySites = TypedDict("ProxySites", {
 PublicSettings = TypedDict("PublicSettings", {
     "animated_profile_pictures": NotRequired[bool],
     "application_admin_scope": NotRequired[bool],
+    "application_encrypted_access": NotRequired[bool],
     "application_metadata_documents": NotRequired[bool],
     "application_registration": NotRequired[ServerCreation],
     "asset_previews": bool,
@@ -5172,6 +5224,7 @@ SessionPage = TypedDict("SessionPage", {
 Settings = TypedDict("Settings", {
     "animated_profile_pictures": NotRequired[bool],
     "application_admin_scope": NotRequired[bool],
+    "application_encrypted_access": NotRequired[bool],
     "application_metadata_documents": NotRequired[bool],
     "application_registration": NotRequired[ServerCreation],
     "asset_previews": bool,
@@ -5275,6 +5328,7 @@ SettingsPatch = TypedDict("SettingsPatch", {
     "app_name": NotRequired[str | None],
     "app_short_name": NotRequired[str | None],
     "application_admin_scope": NotRequired[bool | None],
+    "application_encrypted_access": NotRequired[bool | None],
     "application_metadata_documents": NotRequired[bool | None],
     "application_registrants": NotRequired[list[str] | None],
     "application_registration": NotRequired[ServerCreation | None],
@@ -6833,6 +6887,10 @@ OperationId = Literal[
     "dm_pins",
     "put_dm_seal",
     "dm_threads",
+    "e2ee_register_application_device",
+    "e2ee_application_device",
+    "e2ee_update_application_device",
+    "e2ee_application_state",
     "e2ee_get_backup",
     "e2ee_put_backup",
     "e2ee_delete_backup",
@@ -7419,13 +7477,17 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["e2ee_dm_group"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DmGroup: ...
     @overload
+    async def call(self, operation: Literal["e2ee_register_application_device", "e2ee_update_application_device", "e2ee_register_device", "e2ee_rename_device", "e2ee_approve", "e2ee_bind"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DeviceOut: ...
+    @overload
+    async def call(self, operation: Literal["e2ee_application_device"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ApplicationDevice: ...
+    @overload
+    async def call(self, operation: Literal["e2ee_application_state"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DeviceState: ...
+    @overload
     async def call(self, operation: Literal["e2ee_get_backup", "e2ee_put_backup"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> BackupOut: ...
     @overload
     async def call(self, operation: Literal["e2ee_backup_items"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[ItemOut]: ...
     @overload
     async def call(self, operation: Literal["e2ee_put_backup_items"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ItemsOut: ...
-    @overload
-    async def call(self, operation: Literal["e2ee_register_device", "e2ee_rename_device", "e2ee_approve", "e2ee_bind"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> DeviceOut: ...
     @overload
     async def call(self, operation: Literal["e2ee_approval"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Approval: ...
     @overload

@@ -6,6 +6,8 @@ import { assignBit, CHANNELS, KICK, P, ROLES, SEND, SERVER } from '../p2p/acl/ru
 import type { Summary } from '../p2p/acl/summary'
 import { needsOf } from '../p2p/automation_runner'
 import { LOCAL } from '../p2p/limits'
+import { PeerWorkers } from '../p2p/peer_workers'
+import type { BuildContent } from '../p2p/server/emit'
 import {
   carryChange,
   changeActions,
@@ -82,20 +84,17 @@ const NOW = 1_700_000_000_000
 // A device that records the ops it would sign instead of signing them.
 const recorder = (s: Summary) => {
   const ops: { t: string; c: Record<string, unknown> }[] = []
-  const emit = (
-    _room: string,
-    t: string,
-    content: (plan: { seen?: object; ts: number }, signedMs: number) => object
-  ) => {
-    ops.push({ t, c: content({ seen: {}, ts: NOW }, NOW) as Record<string, unknown> })
-    return Promise.resolve(`op${ops.length}`)
+  const emit = async (_room: string, t: string, content: BuildContent) => {
+    const plan = { ap: [], aclSeq: 1, seq: 1, seen: {}, ts: NOW }
+    ops.push({ t, c: await content(plan, NOW) })
+    return `op${ops.length}`
   }
   const cx = {
     me: 'bob',
     sumOf: () => s,
     clock: { now: () => NOW },
     local: LOCAL,
-    deps: {},
+    deps: { node: { workers: new PeerWorkers() } },
     nameOf: (ik: string) => ik,
     locked: (_room: string, run: () => Promise<unknown>) => run(),
     ensureRt: () => ({ loading: null }),

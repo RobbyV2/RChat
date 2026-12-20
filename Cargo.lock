@@ -1526,6 +1526,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40f747c3de33d741432bfc02fcdf4ab8f7cf790fac607621c0231a5e00716b61"
 
 [[package]]
+name = "console"
+version = "0.16.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e96a4956774c13c126a8b5af4daa79384f4d826534c95a02d76afb39e2ab64e3"
+dependencies = [
+ "encode_unicode",
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "console_error_panic_hook"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2546,6 +2557,12 @@ checksum = "589871e639330783bc20ad89d32ac1b049e02c273d96c907ca27478c8bc674a2"
 dependencies = [
  "phf 0.13.1",
 ]
+
+[[package]]
+name = "encode_unicode"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 
 [[package]]
 name = "encoding_rs"
@@ -7472,7 +7489,10 @@ name = "rchat-cli-core"
 version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
+ "clap",
+ "console",
  "emojis",
+ "rchat-client",
  "rchat-crypto",
  "rchat-identity",
  "rchat-netguard",
@@ -7480,6 +7500,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "unicode-normalization",
  "unicode-security",
  "url",
@@ -7676,6 +7697,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tls_codec 0.5.0",
+ "utoipa",
  "x25519-dalek 2.0.1",
  "zeroize",
 ]
@@ -7838,6 +7860,7 @@ dependencies = [
  "rchat-p2p-proto",
  "rchat-perms",
  "rchat-place",
+ "schemars 0.8.22",
  "serde",
  "serde_json",
  "unicode-normalization",

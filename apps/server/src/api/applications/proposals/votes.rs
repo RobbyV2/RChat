@@ -357,7 +357,9 @@ async fn list(
 }
 
 async fn seat_row(conn: &mut AnyConnection, id: &str, server: &str) -> Result<AnyRow, ApiError> {
-    sqlx::query("SELECT a.*,COALESCE((SELECT value FROM settings WHERE key='application_admin_scope'),'0') AS admin_scope
+    sqlx::query("SELECT a.*,COALESCE((SELECT value FROM settings WHERE key='application_admin_scope'),'0') AS admin_scope,
+            CAST(CASE WHEN (SELECT value FROM settings WHERE key='application_encrypted_access')='1'
+              AND (SELECT value FROM settings WHERE key='e2ee')='1' THEN 1 ELSE 0 END AS BIGINT) AS encrypted_scope
         FROM applications a JOIN application_seats s ON s.app_id=a.id
         WHERE a.id=$1 AND s.server=$2 AND s.accepted_at IS NOT NULL AND a.deleted_at IS NULL")
         .bind(id).bind(server).fetch_optional(conn).await?.ok_or_else(not_found)

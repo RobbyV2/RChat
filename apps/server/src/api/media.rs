@@ -1527,7 +1527,9 @@ pub(crate) async fn media_view_ok(
             let Some(message) = allowed(resolve_message(db, id, user, proof).await)? else {
                 continue;
             };
-            if user.is_some_and(|u| !u.principal.media(message.scope())) {
+            if let Some(u) = user
+                && !u.principal.media(db, message.scope()).await?
+            {
                 continue;
             }
             match message.channel().filter(|c| c.staff_view()) {

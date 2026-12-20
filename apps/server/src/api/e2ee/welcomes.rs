@@ -78,10 +78,15 @@ pub(crate) async fn list_welcomes(
     device: E2eeDevice,
     Query(q): Query<WelcomesQuery>,
 ) -> Result<Paged<Welcome>, ApiError> {
-    let rows = sqlx::query("SELECT id, group_id, epoch, data FROM e2ee_welcomes WHERE device_id = $1 AND id > $2 ORDER BY id LIMIT $3")
+    let rows = sqlx::query("SELECT id, group_id, epoch, data FROM e2ee_welcomes w WHERE device_id = $1 AND id > $2
+        AND ($4=0 OR EXISTS(SELECT 1 FROM e2ee_app_device_groups p JOIN e2ee_leaves l ON l.device_id=p.device_id AND l.group_id=p.group_id
+            WHERE p.device_id=w.device_id AND p.group_id=w.group_id AND p.state='listed' AND l.added_epoch=w.epoch
+            AND NOT EXISTS (SELECT 1 FROM e2ee_left gone WHERE gone.device_id=p.device_id AND gone.group_id=p.group_id)))
+        ORDER BY id LIMIT $3")
         .bind(&device.id)
         .bind(q.after)
         .bind(PAGE + 1)
+        .bind(i64::from(device.application.is_some()))
         .fetch_all(&state.db)
         .await?;
     let more = rows.len() as i64 > PAGE;

@@ -41,6 +41,9 @@ pub struct AuthorizationRequest {
     application: ApplicationCard,
     /// Return host or reverse-domain private scheme. No path or query.
     redirect_host: String,
+    /// Public device keys pushed directly by the application.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    e2ee_device: Option<rchat_e2ee::device::application::ApplicationKeys>,
     /// Requested permissions, including openid and profile.
     pub(super) scopes: Vec<String>,
     /// Permissions the person may decline individually.
@@ -73,7 +76,8 @@ async fn load(
     let client = Client::for_consent(&mut conn, &request.client_id)
         .await?
         .ok_or_else(pending::expired)?;
-    if !request.live(&client, issuer) {
+    drop(conn);
+    if !request.live(&client, issuer, authorize::encrypted_allowed(state).await) {
         return Err(pending::expired());
     }
     Ok((request, client))
@@ -178,6 +182,7 @@ pub(crate) async fn authorization_request(
     Ok(private(AuthorizationRequest {
         application,
         redirect_host: request.host(),
+        e2ee_device: request.e2ee_device,
         scopes: visible,
         optional_scopes,
         selected_scopes,
@@ -230,6 +235,9 @@ pub struct AuthorizationDecision {
 /// A registered return address including state and issuer.
 #[derive(Serialize, ToSchema)]
 pub struct AuthorizationResult {
+    /// Grant awaiting a signed selection on an approved device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encrypted_review: Option<i64>,
     /// Replace the current page with this address after the decision.
     redirect_to: String,
 }
@@ -237,6 +245,8 @@ pub struct AuthorizationResult {
 #[derive(Serialize, Deserialize)]
 pub(super) struct Code {
     pub grant_id: i64,
+    #[serde(default)]
+    pub encrypted_device: Option<String>,
     pub uid: i64,
     pub client_id: String,
     pub rev: i64,
@@ -318,6 +328,7 @@ fn denied(
     reason: &'static str,
 ) -> Private<AuthorizationResult> {
     private(AuthorizationResult {
+        encrypted_review: None,
         redirect_to: request.back(Err(Problem::new(code, reason))),
     })
 }
@@ -444,7 +455,18 @@ pub(crate) async fn decide_authorization(
         .ok_or_else(pending::expired)?;
     let taken = pending::take(&mut tx, &state.crypt, Kind::Authorize, 0, &handle, now).await?;
     let request: Authorization = serde_json::from_str(&taken.data).map_err(ApiError::internal)?;
-    if !request.live(&client, &issuer) {
+    let encrypted_allowed = if request.e2ee_device.is_some() {
+        sqlx::query(
+            "SELECT 1 FROM settings WHERE key='application_encrypted_access' AND value='1'
+            AND EXISTS (SELECT 1 FROM settings WHERE key='e2ee' AND value='1')",
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some()
+    } else {
+        false
+    };
+    if !request.live(&client, &issuer, encrypted_allowed) {
         return Err(pending::expired());
     }
     if let Some((code, reason)) = refusal {
@@ -473,6 +495,18 @@ pub(crate) async fn decide_authorization(
     }
     validate_servers(&mut tx, &session.user, &selection).await?;
     let auth = authentication(&mut tx, &session).await?;
+    let read = selection.scopes.iter().any(|s| s == "encrypted.read");
+    let send = selection.scopes.iter().any(|s| s == "encrypted.send");
+    if (send && !read) || (read && (silent || !encrypted_allowed)) {
+        return Err(ApiError::invalid(
+            "Review encrypted chats on an approved device",
+            "scopes",
+        ));
+    }
+    let issued = selection.scopes.clone();
+    selection
+        .scopes
+        .retain(|s| !matches!(s.as_str(), "encrypted.read" | "encrypted.send"));
     let grant_id = grants::store(
         &mut tx,
         uid,
@@ -483,17 +517,38 @@ pub(crate) async fn decide_authorization(
         now,
     )
     .await?;
+    let sid = crate::identity::random_id();
+    let encrypted_device = if read {
+        let keys = request.e2ee_device.clone().ok_or_else(pending::expired)?;
+        let device = keys.device_id.clone();
+        crate::api::e2ee::applications::Review {
+            grant: grant_id,
+            application: rchat_e2ee::device::application::Application {
+                id: client.id.clone(),
+                name: client.settings.name.clone(),
+            },
+            keys,
+            send,
+            sid: sid.clone(),
+        }
+        .save(&mut tx, &sealer, uid, now)
+        .await?;
+        Some(device)
+    } else {
+        None
+    };
     let data = Code {
         grant_id,
+        encrypted_device,
         uid,
         client_id: client.id.clone(),
         rev: client.rev,
         issuer,
         redirect: request.redirect.clone(),
         challenge: request.challenge.clone(),
-        scopes: selection.scopes,
+        scopes: issued,
         nonce: request.nonce.clone(),
-        sid: crate::identity::random_id(),
+        sid,
         session_id: auth.session_id,
         auth_time: auth.auth_time,
         amr: auth.amr.split(',').map(str::to_owned).collect(),
@@ -503,6 +558,7 @@ pub(crate) async fn decide_authorization(
     tx.commit().await?;
     crate::api::grants::changed(&state, &session.user.username);
     Ok(private(AuthorizationResult {
+        encrypted_review: read.then_some(grant_id),
         redirect_to: request.back(Ok(&code)),
     }))
 }

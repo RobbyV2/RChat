@@ -71,7 +71,7 @@ rchat-wire = { path = "../../crates/wire", features = [
   "cli",
   "pacing",
 ] }
-rchat-e2ee = { path = "../../crates/e2ee" }
+rchat-e2ee = { path = "../../crates/e2ee", features = ["schema"] }
 rchat-identity = { path = "../../crates/identity", features = ["jose"] }
 sha2 = "0.11.1"
 subtle = "2"

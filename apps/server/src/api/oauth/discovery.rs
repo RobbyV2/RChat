@@ -32,6 +32,7 @@ pub(crate) async fn openid_configuration(
     let issuer = client::issuer(&state, &headers).await?;
     let settings = crate::api::Settings::cached(&state.db).await;
     let admin = settings.application_admin_scope;
+    let encrypted = settings.e2ee && settings.application_encrypted_access;
     let metadata = settings.application_metadata_documents;
     let mut authentication = vec!["client_secret_basic", "client_secret_post", "none"];
     if metadata {
@@ -39,7 +40,7 @@ pub(crate) async fn openid_configuration(
     }
     let supported: Vec<_> = scopes::all_scopes()
         .into_iter()
-        .filter(|s| !matches!(*s, "encrypted.read" | "encrypted.send") && (*s != "admin" || admin))
+        .filter(|s| (!s.starts_with("encrypted.") || encrypted) && (*s != "admin" || admin))
         .collect();
     let mut doc = json!({
         "issuer":issuer,

@@ -39,6 +39,7 @@ pub fn new_position(mut positions: Vec<i64>, cap: f64, step: i64) -> Option<i64>
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Facts {
     me: String,
@@ -55,13 +56,15 @@ pub struct Facts {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Admin {
     bits: u32,
     adm: bool,
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(tag = "op", rename_all = "camelCase")]
 pub enum Action {
     Create {
         name: String,
@@ -100,6 +103,7 @@ pub enum Action {
         to: String,
         wipe: bool,
         seconds: Option<i64>,
+        #[serde(rename = "purgeH")]
         purge_h: Option<i64>,
     },
     Unban {
@@ -118,6 +122,7 @@ pub enum Action {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Change {
     #[serde(flatten)]
     action: Action,

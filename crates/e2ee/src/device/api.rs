@@ -31,6 +31,10 @@ pub struct E2eeMe {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cert {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<super::application::Application>,
     pub issued_at: u64,
     pub identity_seq: u32,
     pub sig: String,
@@ -53,6 +57,8 @@ pub struct IdentityRotation {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceCert {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_list: Option<super::application::SignedChats>,
     pub device_id: String,
     pub cert: Cert,
 }
@@ -96,6 +102,8 @@ pub struct DeviceNew {
 /// A device as the directory lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_list: Option<super::application::SignedChats>,
     pub id: String,
     pub username: String,
     pub kind: String,
@@ -334,6 +342,8 @@ mod tests {
 
     fn cert() -> Cert {
         Cert {
+            v: None,
+            app: None,
             issued_at: 1,
             identity_seq: 1,
             sig: "s".into(),
@@ -350,6 +360,7 @@ mod tests {
 
     fn device() -> Device {
         Device {
+            chat_list: None,
             id: "d".into(),
             username: "u".into(),
             kind: "device".into(),
@@ -415,6 +426,7 @@ mod tests {
             s,
             "DeviceCert",
             DeviceCert {
+                chat_list: None,
                 device_id: "d".into(),
                 cert: cert(),
             },

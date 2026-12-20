@@ -133,11 +133,15 @@ pub(crate) async fn self_update(
     if opened != 1 {
         return Err(ApiError::conflict(StatusCode::CONFLICT, TRY_AGAIN));
     }
-    let refs: Vec<String> = sqlx::query_scalar("SELECT proposal_ref FROM e2ee_pending WHERE group_id = $1 AND epoch = $2 AND op = 'remove' AND urgent = 0 AND proposal_ref IS NOT NULL ORDER BY created_at, device_id")
-        .bind(&gid)
-        .bind(group.epoch)
-        .fetch_all(db)
-        .await?;
+    let refs: Vec<String> = if device.application.is_some() {
+        Vec::new()
+    } else {
+        sqlx::query_scalar("SELECT proposal_ref FROM e2ee_pending WHERE group_id = $1 AND epoch = $2 AND op = 'remove' AND urgent = 0 AND proposal_ref IS NOT NULL ORDER BY created_at, device_id")
+            .bind(&gid)
+            .bind(group.epoch)
+            .fetch_all(db)
+            .await?
+    };
     let mut conn = db.acquire().await?;
     let after = crate::e2ee::log::last_id(&mut conn, &gid).await?;
     Ok(Json(Slot {

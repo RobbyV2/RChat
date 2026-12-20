@@ -143,7 +143,10 @@ const grantActions: Action[] = (Object.keys(grantLabels) as GrantAction[]).map(a
   secret: true,
   danger: action === 'remove' || action === 'sign_out',
   targets: ['application_grant'],
-  available: ({ s, target }) => signedIn(s) && target.kind === 'application_grant',
+  available: ({ s, target }) =>
+    signedIn(s) &&
+    target.kind === 'application_grant' &&
+    (action !== 'encrypted' || target.encrypted),
   run: ({ target }) => {
     if (target.kind === 'application_grant') target.select(action)
   },

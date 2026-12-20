@@ -20,7 +20,8 @@ import {
   toStored,
   type Summary,
 } from '../acl/summary'
-import { IMPL, type AclItem } from '../acl_room'
+import { IMPL } from '../acl/constants.gen'
+import type { AclItem } from '../acl_room'
 import {
   cacheKey,
   countOf,
@@ -35,7 +36,7 @@ import {
 } from '../dag'
 import { serverWire, type RoomRecord, type ServerCache } from '../db'
 import { CARD_KIND, cardRef } from '../../server_about'
-import { evalKey } from '../eval_store'
+import { evalKey } from '../acl/records'
 import { validate2, type CheckedWire2 } from '../event_v2'
 import { cleanName } from '../keys'
 import { roomExtras, sameExtras } from '../../profile_fields'

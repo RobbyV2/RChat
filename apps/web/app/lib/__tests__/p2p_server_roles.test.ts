@@ -36,14 +36,8 @@ import {
 import { ContentView, type ContentEv } from '../p2p/acl/visibility'
 import { evalSummary } from './p2p_acl_world'
 import { ServerWorld } from './p2p_server_world'
-import {
-  applySummary,
-  diffSummary,
-  emptySummary,
-  fromStored,
-  rolesOf,
-  toStored,
-} from '../p2p/acl/summary'
+import { applySummary, diffSummary, emptySummary, fromStored, toStored } from '../p2p/acl/summary'
+import { rolesOf } from '../p2p/acl/summary_oracle'
 import { roleMetaContent } from '../p2p/server/roles'
 
 // Roles and moderation in P2P servers on the production ACL modules: the rank rules,

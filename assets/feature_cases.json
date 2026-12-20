@@ -7,9 +7,22 @@
     "want": {
       "calls": "on",
       "password_login": "on",
+      "application_encrypted_access": "off site switch",
       "gifs": "off site switch",
       "sfu": "off site switch",
       "guest_chat_enabled": "off site switch"
+    }
+  },
+  {
+    "name": "encrypted chat access for applications needs sign-in to other services",
+    "site": {
+      "oauth_provider": false,
+      "application_encrypted_access": true
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "application_encrypted_access": "off site parent"
     }
   },
   {

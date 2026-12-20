@@ -222,6 +222,7 @@ impl Effects {
         changed(state, id, self.users.into_iter().collect());
         for username in self.revoked {
             crate::api::sessions::revoked(state, &username);
+            crate::api::grants::changed(state, &username);
         }
         for (username, notice) in self.notices {
             notices::announce(state, &username, notice);

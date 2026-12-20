@@ -71,7 +71,9 @@ export function SignInMethods({
   const available = links ? linkable(auth, links) : []
   return (
     <Stack as="section" gap="sm" place="w-full">
-      <h3 className="text-sm font-medium">Sign-in methods</h3>
+      <p role="heading" aria-level={3} className="text-sm font-medium">
+        Sign-in methods
+      </p>
       {list.notice}
       {links?.map(l => {
         const allowed = canUnlink(me, links, l.provider)

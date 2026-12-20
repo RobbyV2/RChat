@@ -29,10 +29,34 @@ describe('P2P layering', () => {
     expect(g.has(`${P2P}/acl/facts.ts`)).toBe(false)
   })
 
-  test('the summary codec loads without the evaluator', () => {
-    const g = importsOf(`${P2P}/acl/summary.ts`)
-    for (const m of ['acl/eval.ts', 'acl/cache.ts', 'acl/admit.ts', 'acl_room.ts'])
-      expect([m, reaches(g, m)]).toEqual([m, false])
+  test('the page, worker and storage codec never load the TypeScript reference evaluator', () => {
+    const reference = new Set(
+      [
+        'acl_room.ts',
+        'acl_room_storage.ts',
+        'acl_room_checkpoint.ts',
+        'acl_room_flows.ts',
+        'eval_store.ts',
+        'acl/admit.ts',
+        'acl/cache.ts',
+        'acl/checkpoint.ts',
+        'acl/equivocation.ts',
+        'acl/eval.ts',
+        'acl/evidence.ts',
+        'acl/facts.ts',
+        'acl/packed.ts',
+        'acl/reach.ts',
+        'acl/storage.ts',
+        'acl/summary_oracle.ts',
+        'acl/visibility.ts',
+      ].map(file => P2P + '/' + file)
+    )
+    for (const entry of ['acl/summary.ts', 'app/runtime.ts', 'p2p.worker.ts', 'server/index.ts']) {
+      const imports = importsOf(P2P + '/' + entry)
+      expect([entry, [...imports].filter(file => reference.has(file))]).toEqual([entry, []])
+    }
+    // Keep the same reference available to differential tests.
+    expect(importsOf(P2P + '/acl_room.ts').has(P2P + '/acl/summary_oracle.ts')).toBe(true)
   })
 
   test('the server code and the transport load without the page store, zustand or React', () => {

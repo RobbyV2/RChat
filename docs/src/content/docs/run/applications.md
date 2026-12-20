@@ -18,6 +18,17 @@ An application can act only as the person who authorized it and within the permi
 
 In **Site administration → Applications**, control who can register clients, review requests for site administration permissions and pause an application. Changing registration rules leaves existing clients in place. When `APP_METADATA_DOCUMENTS` is enabled, the server can fetch the application description, public keys and logo from the addresses supplied for that service.
 
+## Share encrypted direct messages
+
+Encrypted access is off by default. To offer it, enable both `E2EE` and `APP_ENCRYPTED_ACCESS`. A confidential client using the authorization code flow can request `encrypted.read` alongside `dms.read`. To send messages, it also needs `encrypted.send` and `dms.send`. A person chooses which encrypted DMs to share. The application joins each chosen DM as a separate device and can read new messages after it joins. The other person sees the application’s name before sending.
+
+1. Create an enrollment with the Rust client’s `encryption::Application`. Keep its data directory private and use a fresh enrollment name for each authorization.
+2. Call `keys` and send the returned public keys as JSON in the `e2ee_device` form field of a pushed authorization request to `/oauth/par`. Use the returned `request_uri` and the client ID to start sign-in.
+3. Review the selected DMs on a device that holds the account’s encryption key. If you finish sign-in elsewhere, you have 24 hours to complete the review in **Settings → Connected applications** or with `rchat-cli apps encrypted-access <client-id>` on an approved device.
+4. Check the scopes returned with the access token. If approval came after sign-in, refresh the token to pick up the approved permissions. Call `connect` with the authorized client. Keep the same enrollment and data directory across restarts and token refreshes.
+
+Use **Change encrypted access** in **Connected applications** to add or remove chats. Removing every chat retires the application’s encryption device and leaves its ordinary permissions in place. Revoking the whole connection ends both kinds of access.
+
 ## End a sign-in
 
 A service can open the issuer's `end_session_endpoint` with an ID token hint, or its client ID and a registered return address. The person confirms whether to end that sign-in or also sign out of this instance. The return address must match a registered URL exactly.

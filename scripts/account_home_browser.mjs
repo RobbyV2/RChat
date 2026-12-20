@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { inflateRawSync } from 'node:zlib'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import { measure } from './layout_audit_measure.ts'
+
 export async function check({ actors, origins, dms, signIn, fillCredentials }) {
   const p = actors.get('Alpha/alice').page
   const host = label => new globalThis.URL(origins[label]).host
@@ -106,6 +108,17 @@ export async function check({ actors, origins, dms, signIn, fillCredentials }) {
     await group('Alpha').getByRole('button', { name: 'Mark direct messages as read' }).waitFor()
     const mark = group('Beta').getByRole('button', { name: 'Mark direct messages as read' })
     await mark.waitFor()
+    // The first account starts below its card title. Each later account starts
+    // below the last row of the preceding group.
+    const { audit } = await measure(p)
+    for (const node of audit.filter(node => node.heading && node.label.startsWith('h3'))) {
+      assert(node.heading.above >= 12, `${node.label} only has ${node.heading.above}px above`)
+      if (node.heading.below !== null)
+        assert(
+          node.heading.above > node.heading.below,
+          `${node.label} has ${node.heading.above}px above and ${node.heading.below}px below`
+        )
+    }
     const a = await read('Alpha'),
       b = await read('Beta')
     assert.ok(a.latest > a.last_read && b.latest > b.last_read)

@@ -656,6 +656,7 @@ pub(crate) fn partial_quote(mut message: Message) -> Message {
 }
 
 pub(crate) async fn rows_messages(
+    reader: crate::e2ee::content::Reader<'_>,
     db: &Db,
     rows: &[AnyRow],
     quotes: Quotes<'_>,
@@ -677,7 +678,7 @@ pub(crate) async fn rows_messages(
         .iter()
         .map(|r| Ok(r.try_get::<i64, _>(E2EE_COL)? != 0))
         .collect::<Result<Vec<_>, ApiError>>()?;
-    crate::e2ee::content::attach(db, &mut msgs, &encrypted).await?;
+    crate::e2ee::content::attach(db, reader, &mut msgs, &encrypted).await?;
     crate::api::polls::attach(db, &mut msgs).await?;
     super::follows::attach(db, &mut msgs).await?;
     label_origins(db, msgs.iter_mut().filter_map(|m| m.forward.as_mut())).await?;
@@ -1031,7 +1032,11 @@ pub(crate) async fn load_message(
     quotes: Quotes<'_>,
 ) -> Result<Option<Message>, ApiError> {
     let rows = crate::db::messages::one(db, id).await?;
-    Ok(rows_messages(db, &rows, quotes).await?.pop())
+    Ok(
+        rows_messages(crate::e2ee::content::Reader::Internal, db, &rows, quotes)
+            .await?
+            .pop(),
+    )
 }
 
 /// A message for a WebSocket event: link previews attached, quote reduced to its reference.
@@ -1170,6 +1175,7 @@ pub(crate) async fn attach_embeds(db: &Db, msgs: &mut [Message]) -> Result<(), A
 }
 
 async fn page(
+    viewer: Option<&User>,
     db: &Db,
     current: &Db,
     stream: Run<'_>,
@@ -1199,7 +1205,13 @@ async fn page(
             slice(db, stream, Span::Before, edge, min_ts, limit).await?
         }
     };
-    let mut msgs = rows_messages(current, &rows, Quotes::Since(min_ts)).await?;
+    let mut msgs = rows_messages(
+        crate::e2ee::content::Reader::Viewer(viewer),
+        current,
+        &rows,
+        Quotes::Since(min_ts),
+    )
+    .await?;
     attach_embeds(current, &mut msgs).await?;
     Ok(msgs)
 }
@@ -1207,13 +1219,20 @@ async fn page(
 /// Pinned top-level messages of a channel or DM that `floor` admits, newest pin first, with
 /// link previews and quotes the viewer may read.
 pub(crate) async fn pinned_messages(
+    viewer: Option<&User>,
     db: &Db,
     place: Pinned<'_>,
     floor: &HistoryFloor,
     limit: i64,
 ) -> Result<Vec<Message>, ApiError> {
     let rows = crate::db::messages::pinned(db, place, floor, limit).await?;
-    let mut msgs = rows_messages(db, &rows, Quotes::Since(floor)).await?;
+    let mut msgs = rows_messages(
+        crate::e2ee::content::Reader::Viewer(viewer),
+        db,
+        &rows,
+        Quotes::Since(floor),
+    )
+    .await?;
     attach_embeds(db, &mut msgs).await?;
     Ok(msgs)
 }
@@ -1226,6 +1245,7 @@ pub(crate) async fn recent_channel_messages(
     limit: i64,
 ) -> Result<Vec<Message>, ApiError> {
     page(
+        None,
         db,
         db,
         Run::Said(channel),
@@ -2174,7 +2194,7 @@ async fn forwarded(
 ) -> Result<Forwarded, ApiError> {
     let source = allowed(resolve_message(db, id, Some(user), &Proof::none()).await)?
         .ok_or_else(cannot_forward)?;
-    if !user.principal.media(source.scope()) || source.scope().expires_at().is_some() {
+    if !user.principal.media(db, source.scope()).await? || source.scope().expires_at().is_some() {
         return Err(cannot_forward());
     }
     let revealed = revealed.filter(|r| r.message_id() == id);
@@ -3490,7 +3510,7 @@ async fn read_channel_page(
         key: channel.key(),
         notices: channel.shows_membership_notices(),
     };
-    let mut msgs = page(db, current, stream, q, min_ts).await?;
+    let mut msgs = page(user, db, current, stream, q, min_ts).await?;
     attach_reactions(current, &mut msgs, user).await?;
     crate::api::polls::personalize(current, &mut msgs, user).await?;
     Ok(msgs)
@@ -3567,7 +3587,7 @@ pub(crate) async fn thread_messages(
             HistoryFloor::NONE
         }
     };
-    let mut msgs = page(db, db, Run::Thread(root.key()), &q, &min_ts).await?;
+    let mut msgs = page(user.as_ref(), db, db, Run::Thread(root.key()), &q, &min_ts).await?;
     attach_reactions(db, &mut msgs, user.as_ref()).await?;
     crate::api::polls::personalize(db, &mut msgs, user.as_ref()).await?;
     Ok(Json(msgs))
@@ -3620,7 +3640,15 @@ pub(crate) async fn dm_messages(
     let db = &state.read();
     let dm = resolve_dm(db, id, &user).await?;
     let read = async |reader: &Db| {
-        let mut msgs = page(reader, db, Run::Dm(dm.key()), &q, &HistoryFloor::NONE).await?;
+        let mut msgs = page(
+            Some(&user),
+            reader,
+            db,
+            Run::Dm(dm.key()),
+            &q,
+            &HistoryFloor::NONE,
+        )
+        .await?;
         attach_reactions(db, &mut msgs, Some(&user)).await?;
         crate::api::polls::personalize(db, &mut msgs, Some(&user)).await?;
         Ok(Json(msgs))
@@ -3763,10 +3791,7 @@ async fn send_sealed_dm(
     let db = &state.db;
     let write = resolve_dm(db, id, user).await?.writable(db).await?;
     let token = crate::api::bearer_token(headers).unwrap_or_default();
-    let on = crate::api::e2ee::E2eeOn::of(db).await?;
-    let device = crate::api::e2ee::bound_device(db, on, token)
-        .await?
-        .ok_or_else(|| ApiError::invalid("Register this device first", "device"))?;
+    let device = crate::api::e2ee::E2eeDevice::sender(db, user, token).await?;
     let peer = write
         .users()
         .iter()
@@ -5548,7 +5573,13 @@ async fn search_once(
 }
 
 async fn search_results(db: &Db, rows: &[AnyRow]) -> Result<Vec<SearchResult>, ApiError> {
-    let mut msgs = rows_messages(db, rows, Quotes::Skip).await?;
+    let mut msgs = rows_messages(
+        crate::e2ee::content::Reader::Viewer(None),
+        db,
+        rows,
+        Quotes::Skip,
+    )
+    .await?;
     let mut ctx: Vec<(String, String)> = Vec::with_capacity(rows.len());
     for r in rows {
         ctx.push((r.try_get("server")?, r.try_get("name")?));
@@ -8272,6 +8303,7 @@ mod tests {
         .await
         .unwrap();
         let messages = page(
+            None,
             &replica.db,
             &current.db,
             Run::Channel {
@@ -14868,7 +14900,7 @@ mod tests {
             .expect("channel");
         let floor = channel.history_floor(db).await.expect("floor");
         assert_eq!(floor.since(), Some(joined));
-        let pins = pinned_messages(db, Pinned::Channel(channel.key()), &floor, 50)
+        let pins = pinned_messages(None, db, Pinned::Channel(channel.key()), &floor, 50)
             .await
             .expect("pins");
         assert_eq!(pins.iter().map(|m| m.id).collect::<Vec<_>>(), vec![own.id]);

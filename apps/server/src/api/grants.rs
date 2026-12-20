@@ -39,6 +39,12 @@ pub struct ConnectedApplication {
     application: ApplicationCard,
     /// Current permissions in the order approved.
     scopes: Vec<String>,
+    /// Application encryption device, once approved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    e2ee_device_id: Option<String>,
+    /// Unix seconds when a pending encryption review expires.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encrypted_review_until: Option<i64>,
     /// Servers the application may use.
     servers: Vec<String>,
     /// Servers the application may join or leave for this person.
@@ -82,7 +88,9 @@ async fn connected(
         owners.entry(app).or_default().push(owner);
     }
     let rows=sqlx::query(
-        "SELECT a.*,g.id AS grant_id,g.scopes AS granted,g.servers,g.joins,g.created_at AS granted_at,g.last_used_at,
+        "SELECT a.*,g.id AS grant_id,g.scopes AS granted,g.servers,g.joins,g.created_at AS granted_at,g.last_used_at,g.e2ee_device_id,
+          (SELECT MAX(p.expires_at) FROM auth_pending p WHERE p.kind='e2ee_access_review' AND p.uid=g.uid AND p.app_id=g.app_id
+             AND p.lookup='e2ee:' || CAST(g.id AS TEXT) AND p.expires_at>$2) AS encrypted_review_until,
           (SELECT COUNT(*) FROM proxy_sessions ps WHERE ps.grant_id=g.id AND ps.expires_at>$2 AND ps.last_seen_at>$2-43200)
           + (SELECT COUNT(DISTINCT s.sid) FROM grant_sessions s JOIN grant_tokens t ON t.sid=s.sid AND t.grant_id=s.grant_id
            WHERE s.grant_id=g.id AND t.revoked_at IS NULL AND t.expires_at>$2 AND t.used_at IS NULL
@@ -112,6 +120,8 @@ async fn connected(
                     .collect(),
                 servers: list(row, "servers")?,
                 joins: list(row, "joins")?,
+                e2ee_device_id: row.try_get("e2ee_device_id")?,
+                encrypted_review_until: row.try_get("encrypted_review_until")?,
                 devices: row.try_get("devices")?,
                 granted_at: row.try_get("granted_at")?,
                 last_used_at: row.try_get("last_used_at")?,
@@ -293,6 +303,9 @@ pub(crate) async fn narrow_grant(
         .bind(&permissions).bind(serde_json::to_string(&grant.servers).map_err(ApiError::internal)?)
         .bind(serde_json::to_string(&grant.joins).map_err(ApiError::internal)?).bind(now).bind(id).bind(uid).execute(&mut *tx).await?;
     narrow_tokens(&mut tx, id, &permissions).await?;
+    if !grant.scopes.iter().any(|s| s == "encrypted.read") {
+        crate::e2ee::application::disable(&mut tx, None, Some(id), now).await?;
+    }
     cancel_codes(&mut tx, uid, &app).await?;
     let grant = connected(&mut tx, &state, uid, Some(id), &policy.brand.instance_name)
         .await?
@@ -306,7 +319,7 @@ pub(crate) async fn narrow_grant(
 
 async fn cancel_codes(conn: &mut AnyConnection, uid: i64, app: &str) -> Result<(), ApiError> {
     sqlx::query(
-        "DELETE FROM auth_pending WHERE kind IN ('code','device') AND uid=$1 AND app_id=$2",
+        "DELETE FROM auth_pending WHERE kind IN ('code','device','e2ee_access_review') AND uid=$1 AND app_id=$2",
     )
     .bind(uid)
     .bind(app)
@@ -348,6 +361,9 @@ async fn end(
         .await?;
     cancel_codes(&mut tx, uid, &app).await?;
     super::oauth::backchannel::end(&mut tx, id, None, remove, now).await?;
+    if remove {
+        crate::e2ee::application::disable(&mut tx, None, Some(id), now).await?;
+    }
     if remove && hooks {
         super::webhooks::application::remove(&mut tx, id, &session.user.username, &app).await?;
     }

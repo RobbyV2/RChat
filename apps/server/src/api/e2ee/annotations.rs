@@ -61,6 +61,9 @@ async fn place(
 ) -> Result<(i64, String, super::E2eeDevice, u32), ApiError> {
     let db = &state.db;
     let scope = message.scope();
+    if !user.principal.reads_encrypted(db, scope).await? {
+        return Err(ApiError::insufficient_scope("encrypted.send"));
+    }
     let dm = scope
         .dm_id()
         .ok_or_else(|| ApiError::invalid("This place doesn't take encrypted messages", "id"))?;
@@ -69,9 +72,7 @@ async fn place(
         .and_then(|users| users.iter().find(|u| **u != user.username).cloned())
         .unwrap_or_else(|| user.username.clone());
     let token = crate::api::bearer_token(headers).unwrap_or_default();
-    let device = super::bound_device(db, super::E2eeOn::of(db).await?, token)
-        .await?
-        .ok_or_else(|| ApiError::invalid("Register this device first", "device"))?;
+    let device = super::E2eeDevice::sender(db, user, token).await?;
     let timer: i64 = sqlx::query_scalar("SELECT timer FROM e2ee_bodies WHERE message_id = $1")
         .bind(scope.id())
         .fetch_optional(db)
@@ -326,6 +327,9 @@ pub(crate) async fn remove(
 ) -> Result<Json<OkResp>, ApiError> {
     let db = &state.db;
     let message = resolve_message(db, id, Some(&user), &Proof::none()).await?;
+    if !user.principal.reads_encrypted(db, message.scope()).await? {
+        return Err(not_found());
+    }
     let gone = sqlx::query("DELETE FROM e2ee_annotations WHERE id = $1 AND message_id = $2 AND author = $3 AND kind IN ('react', 'vote')")
         .bind(aid)
         .bind(id)
@@ -376,7 +380,10 @@ pub(crate) async fn list(
     Query(q): Query<AnnotationsQuery>,
 ) -> Result<Paged<Annotation>, ApiError> {
     let db = &state.read();
-    resolve_message(db, id, Some(&user), &Proof::none()).await?;
+    let message = resolve_message(db, id, Some(&user), &Proof::none()).await?;
+    if !user.principal.reads_encrypted(db, message.scope()).await? {
+        return Err(not_found());
+    }
     let sql = format!(
         "SELECT {ANNOTATION_COLS} FROM e2ee_annotations WHERE message_id = $1 AND id > $2 AND ($3 = '' OR kind = $3) ORDER BY id LIMIT $4"
     );
@@ -393,6 +400,16 @@ pub(crate) async fn list(
         .take(PAGE as usize)
         .map(annotation_of)
         .collect::<sqlx::Result<Vec<_>>>()?;
+    if let Some(grant) = user.principal.grant()
+        && !page.iter().all(|a| {
+            grant
+                .encryption
+                .as_ref()
+                .is_some_and(|access| access.reads(&a.group, a.epoch, message.scope().dm_id()))
+        })
+    {
+        return Err(not_found());
+    }
     let next = match (more, page.last()) {
         (true, Some(last)) => Some(last.id.to_string()),
         (_, _) => None,

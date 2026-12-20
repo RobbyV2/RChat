@@ -321,7 +321,15 @@ async fn run(
     if let Some(bearer) = token.as_deref()
         && crate::api::oauth::principal::kind(bearer).is_some()
     {
-        return grant::run(&state, &mut socket, bearer, trust.as_deref(), &upgrade).await;
+        return grant::run(
+            &state,
+            &mut socket,
+            bearer,
+            trust.as_deref(),
+            &upgrade,
+            caps.e2ee,
+        )
+        .await;
     }
     let mut inbox = state.hub.open(conn, &HashSet::from([Topic::All]));
     let _listening = Listening {

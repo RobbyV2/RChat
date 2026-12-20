@@ -133,10 +133,15 @@ async fn list(
         Vec::with_capacity(rows.len()),
         Vec::with_capacity(rows.len()),
     );
-    for (root, r) in rows_messages(db, rows, Quotes::Since(floor))
-        .await?
-        .into_iter()
-        .zip(rows)
+    for (root, r) in rows_messages(
+        crate::e2ee::content::Reader::Viewer(viewer),
+        db,
+        rows,
+        Quotes::Since(floor),
+    )
+    .await?
+    .into_iter()
+    .zip(rows)
     {
         let sealed = r.try_get::<Option<Vec<u8>>, _>(BODY_COL)?.is_some();
         let named = r.try_get::<i64, _>(r.len() - 1)? != 0;

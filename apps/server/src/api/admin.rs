@@ -415,6 +415,8 @@ pub struct SettingsPatch {
     oauth_provider: Option<bool>,
     /// Allow individually approved applications to request site administration permission.
     application_admin_scope: Option<bool>,
+    /// Let people grant applications access to selected encrypted chats.
+    application_encrypted_access: Option<bool>,
     /// Allow local accounts to adopt client metadata from HTTPS addresses.
     application_metadata_documents: Option<bool>,
     /// Who can approve sign-in to RChat from another device.
@@ -737,6 +739,7 @@ async fn apply_settings(
         two_factor,
         oauth_provider,
         application_admin_scope,
+        application_encrypted_access,
         application_metadata_documents,
         personal_tokens,
         personal_tokens_never_expire,
@@ -1005,6 +1008,7 @@ async fn apply_settings(
         two_factor,
         oauth_provider,
         application_admin_scope,
+        application_encrypted_access,
         application_metadata_documents,
         personal_tokens,
         personal_tokens_never_expire,
@@ -1328,6 +1332,14 @@ impl<'a> SettingsEdit<'a> {
                 .is_none_or(|v| v != "1")
         {
             super::oauth::admin_scope::remove_all(conn, t).await?;
+        }
+        if ["application_encrypted_access", "e2ee", "oauth_provider"]
+            .into_iter()
+            .any(|key| {
+                before.get(key) != after.get(key) && after.get(key).is_some_and(|v| v == "0")
+            })
+        {
+            crate::e2ee::application::disable(conn, None, None, t).await?;
         }
         let mut rebranded = false;
         for control in touched {

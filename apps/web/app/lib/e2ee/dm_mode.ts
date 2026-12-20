@@ -53,6 +53,8 @@ export interface DmView {
   keyChanged: boolean
   // An unapproved device of the peer this account hasn't acknowledged.
   unackedDevice?: string
+  // The unacknowledged device is a named application.
+  unackedApplication?: { device: string; name: string }
   // A device this account blocked is in the conversation.
   blocked: boolean
   // "Send only to verified devices" is on and someone here isn't verified.

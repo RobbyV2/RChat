@@ -328,7 +328,7 @@ impl Client {
         }
         // Discovery is public. It refuses scoped credentials, including personal
         // tokens used by the gateway and by message pacing to load these limits.
-        let discovery = method == Method::GET && parts == ["instance"];
+        let discovery = method == Method::GET && matches!(parts, ["instance"] | ["settings"]);
         let mut request = self
             .0
             .http

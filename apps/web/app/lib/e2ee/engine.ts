@@ -29,7 +29,15 @@ import { openBox, sealBox, type KeysImported } from './keys_payload'
 import type { ItemKind } from './backup_keys'
 import type { Pad } from './notices'
 import { openStore, wipe, type E2eeDb, type GroupMeta, type LocalKeys, type Marks } from './storage'
-import type { Device, Directory, ReAuthBody } from '../api/gen'
+import type {
+  Device,
+  DeviceCert,
+  Directory,
+  EncryptionApplication,
+  EncryptionApplicationKeys,
+  EncryptionChat,
+  ReAuthBody,
+} from '../api/gen'
 import type { ApproveQr, Approved, Checked, OwnDevices, Revoked, Setup } from './devices'
 import type { SyncMe, SyncSite } from './sync'
 import type { Observed, TrustEdit, TrustRecord } from './trust'
@@ -258,6 +266,7 @@ interface At {
 
 const OPENED_ANSWER = obj({
   ok: bool,
+  application: opt(str({ min: 1 })),
   reason: opt(
     choice('sender', 'group', 'epoch', 'decrypt', 'signature', 'frank', 'timer', 'missing_epoch')
   ),
@@ -409,7 +418,9 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const inner = parseInner(out.raw)
       if (!inner) return { ok: false, reason: 'decrypt' }
       const signed = { inner, raw: out.raw, sig: out.sig, aad: out.aad }
-      return out.ok ? { ok: true, ...signed } : { ok: false, reason: 'sender', ...signed }
+      if (!head.value.ok) return { ok: false, reason: 'sender', ...signed }
+      const { application } = head.value
+      return { ok: true, ...signed, ...(application && { application }) }
     },
     sweepWindows: () => call<number>('sweepWindows'),
     newIdentity: (username: string, at: number, approvedOnly = false) =>
@@ -417,6 +428,12 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         identity_pub: string
         account: { approved_only: boolean; at: number; sig: string }
       }>('newIdentity', username, at, approvedOnly),
+    certifyApplication: (
+      keys: EncryptionApplicationKeys,
+      app: EncryptionApplication,
+      seq: number,
+      groups: EncryptionChat[]
+    ) => call<DeviceCert>('certifyApplication', keys, app, seq, groups),
     certifySelf: (issuedAt: number, seq: number) => call<Signed>('certifySelf', issuedAt, seq),
     certifyHeld: (issuedAt: number, pub: string, seq: number) =>
       call<Signed | null>('certifyHeld', issuedAt, pub, seq),

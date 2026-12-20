@@ -12076,7 +12076,7 @@ async fn p2p_out_hook_tables_are_added_to_an_old_database() {
 
 #[tokio::test]
 async fn e2ee_schema_upgrades_from_previous() {
-    const TABLES: [&str; 22] = [
+    const TABLES: [&str; 25] = [
         "e2ee_accounts",
         "e2ee_identity_rotations",
         "e2ee_devices",
@@ -12096,11 +12096,14 @@ async fn e2ee_schema_upgrades_from_previous() {
         "e2ee_annotations",
         "e2ee_edit_trail",
         "e2ee_history",
+        "e2ee_app_chats",
+        "e2ee_app_device_groups",
+        "e2ee_app_device_channels",
         "e2ee_backups",
         "e2ee_backup_items",
         "e2ee_problems",
     ];
-    const INDEXES: [&str; 23] = [
+    const INDEXES: [&str; 29] = [
         "idx_e2ee_devices_username",
         "idx_e2ee_devices_session",
         "idx_e2ee_challenges_expires",
@@ -12121,6 +12124,12 @@ async fn e2ee_schema_upgrades_from_previous() {
         "idx_e2ee_edit_trail_message",
         "idx_e2ee_history_group",
         "idx_e2ee_history_created",
+        "idx_e2ee_app_chats_grant",
+        "idx_e2ee_app_device_groups_group",
+        "idx_e2ee_app_device_channels_channel",
+        "idx_e2ee_app_device_channels_group",
+        "idx_e2ee_devices_app",
+        "idx_e2ee_devices_live_app",
         "idx_e2ee_challenges_device",
         "idx_e2ee_notices_message",
         "idx_e2ee_welcomes_group",
@@ -12189,7 +12198,7 @@ async fn e2ee_schema_upgrades_from_previous() {
                 }
             } else {
                 assert_eq!(
-                    count(&db, "SELECT COUNT(*) FROM e2ee_devices WHERE id = 'd1' AND kind = 'device' AND shared = 0 AND revoked_reason IS NULL").await,
+                    count(&db, "SELECT COUNT(*) FROM e2ee_devices WHERE id = 'd1' AND kind = 'device' AND shared = 0 AND revoked_reason IS NULL AND app_grant IS NULL AND app_id IS NULL AND cert_version = 1 AND cert_versions = 1").await,
                     1,
                     "the defaults of a device"
                 );
@@ -12217,6 +12226,81 @@ async fn e2ee_schema_upgrades_from_previous() {
         }
     })
     .await;
+}
+
+#[tokio::test]
+async fn e2ee_application_devices_upgrade_and_keep_revoked_certificates() {
+    on_each_database("e2ee_app_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE e2ee_app_device_channels",
+            "DROP TABLE e2ee_app_device_groups",
+            "DROP TABLE e2ee_app_chats",
+            "DROP INDEX idx_e2ee_devices_live_app",
+            "DROP INDEX idx_e2ee_devices_app",
+            "ALTER TABLE e2ee_devices DROP COLUMN app_grant",
+            "ALTER TABLE e2ee_devices DROP COLUMN cert_versions",
+            "ALTER TABLE e2ee_devices DROP COLUMN cert_version",
+            "ALTER TABLE e2ee_devices DROP COLUMN app_id",
+            "INSERT INTO e2ee_devices(id, username, session, signature_pub, history_pub, state, created_at, last_seen_at) VALUES('normal', 'alice', 'normal-session', 'sig', 'pub', 'active', 1, 1)",
+            "UPDATE settings SET value='154' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        let db = open_started(Some(&url)).await.expect("upgrade");
+        assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+        assert_eq!(
+            count(&db, "SELECT COUNT(*) FROM e2ee_devices WHERE id='normal' AND session='normal-session' AND app_grant IS NULL AND app_id IS NULL AND cert_version=1 AND cert_versions=1").await,
+            1
+        );
+        for sql in [
+            "INSERT INTO grants(uid, app_id, kind, scopes, created_at, updated_at) VALUES(11, 'pixel', 'application', 'encrypted.read', 1, 1)",
+            "INSERT INTO e2ee_devices(id, username, signature_pub, history_pub, state, created_at, last_seen_at, app_grant, app_id, cert_version, cert_versions) SELECT 'app-device', 'alice', 'app-signature', 'app-history', 'active', 1, 1, id, app_id, 2, 2 FROM grants WHERE uid=11",
+            "UPDATE grants SET e2ee_device_id='app-device' WHERE uid=11",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 2)",
+            "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'general', 'text', 2)",
+            "INSERT INTO e2ee_spaces(id, server, generation, state, created_by, created_at, updated_at) VALUES('space', 'club', 1, 'on', 'alice', 3, 3)",
+            "INSERT INTO e2ee_groups(id, space_id, audience, state, last_epoch_at, created_at) VALUES('group', 'space', 'everyone', 'live', 4, 4)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("INSERT INTO e2ee_app_chats(device_id, grant_id, seq, list, sig, at, updated_at) SELECT e2ee_device_id, id, 1, $1, 'signature', 5, 5 FROM grants WHERE uid=11")
+            .bind(b"[]".as_slice())
+            .execute(&db)
+            .await
+            .expect("chat list");
+        for sql in [
+            "INSERT INTO e2ee_app_device_groups(device_id, group_id, added_at) VALUES('app-device', 'group', 5)",
+            "INSERT INTO e2ee_app_device_channels(device_id, group_id, channel_id) SELECT 'app-device', 'group', id FROM channels WHERE server='club'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        let db = open_started(Some(&url)).await.expect("reopen");
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM e2ee_app_device_channels c JOIN e2ee_app_device_groups g ON g.device_id=c.device_id AND g.group_id=c.group_id WHERE g.state='listed' AND c.device_id='app-device' AND c.group_id='group'").await, 1);
+        for sql in [
+            "INSERT INTO e2ee_devices(id, username, signature_pub, history_pub, state, created_at, last_seen_at, app_grant, app_id, cert_version, cert_versions) SELECT 'other', 'alice', 'other-sig', 'other-pub', 'active', 1, 1, id, app_id, 2, 2 FROM grants WHERE uid=11",
+            "UPDATE e2ee_devices SET session='session' WHERE id='app-device'",
+            "UPDATE e2ee_devices SET app_grant=NULL WHERE id='app-device'",
+            "DELETE FROM grants WHERE uid=11",
+        ] {
+            assert!(sqlx::query(sql).execute(&db).await.is_err(), "{sql}");
+        }
+        // Account deletion revokes devices before dropping grants.
+        let mut tx = db.begin().await.expect("begin");
+        crate::e2ee::sessions::purge(&mut tx, "alice", 7).await.expect("purge");
+        sqlx::query("DELETE FROM grants WHERE uid=11").execute(&mut *tx).await.expect("delete grant");
+        tx.commit().await.expect("commit");
+        assert_eq!(
+            count(&db, "SELECT COUNT(*) FROM e2ee_devices WHERE id='app-device' AND state='revoked' AND app_grant IS NULL AND app_id='pixel' AND cert_version=2 AND cert_versions=2").await,
+            1
+        );
+        for table in ["e2ee_app_chats", "e2ee_app_device_groups", "e2ee_app_device_channels"] {
+            assert_eq!(count(&db, &format!("SELECT COUNT(*) FROM {table}")).await, 0, "{table}");
+        }
+        close(&db).await;
+    }).await;
 }
 
 #[tokio::test]
@@ -12857,6 +12941,12 @@ async fn grant_tokens_upgrade_and_delete_with_the_grant() {
     on_each_database("grant_tokens_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE e2ee_app_device_channels",
+            "DROP TABLE e2ee_app_device_groups",
+            "DROP TABLE e2ee_app_chats",
+            "DROP INDEX idx_e2ee_devices_live_app",
+            "DROP INDEX idx_e2ee_devices_app",
+            "ALTER TABLE e2ee_devices DROP COLUMN app_grant",
             "DROP TABLE application_webhooks",
             "DROP TABLE application_joins",
             "DROP TABLE grant_tokens",

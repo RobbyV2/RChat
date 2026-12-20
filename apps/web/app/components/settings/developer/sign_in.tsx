@@ -5,6 +5,7 @@ import { apiOriginOf, ask, ops, sendTo } from '../../../lib/asks'
 import { useAccount, useStore } from '../../../lib/client/react'
 import { ADMIN_NOTE, scopeDef } from '../../../lib/identity/consent'
 import { catalog } from '../../../lib/identity/rules'
+import { offersEncryptedAccess } from '../../../lib/identity/encrypted_access'
 import { linkTemplate } from '../../../lib/identity/link_template'
 import { serviceHost } from '../../../lib/identity/metadata'
 import { Button, CheckRow, Select, TextArea, TextField } from '../../controls'
@@ -54,9 +55,12 @@ function Permissions({ editor }: { editor: Editor }) {
   const account = useAccount()
   const { settings, application } = editor.detail
   const scopes = settings.scopes ?? []
-  const available = catalog().scopes.filter(
-    s => !s.scope.startsWith('encrypted.') && !scopes.includes(s.scope)
-  )
+  const encrypted = useStore(s => offersEncryptedAccess(s.settings, settings))
+  const available = catalog().scopes.filter(({ scope }) => {
+    if (scopes.includes(scope)) return false
+    if (scope === 'encrypted.send') return encrypted && scopes.includes('encrypted.read')
+    return scope === 'encrypted.read' ? encrypted : true
+  })
   const [scope, choose] = useState('')
   const [optional, pick] = useState(true)
   const chosen = available.find(d => d.scope === scope)
@@ -65,7 +69,9 @@ function Permissions({ editor }: { editor: Editor }) {
       <h3 className="font-medium">Permissions</h3>
       {scopes.map(scope => {
         const definition = scopeDef(scope)
-        const canRemove = editor.owner && !definition?.required
+        const editable = editor.owner && !definition?.required
+        const canRemove = scope !== 'encrypted.read' || !scopes.includes('encrypted.send')
+        const canChange = encrypted || !scope.startsWith('encrypted.')
         const isOptional = settings.optional_scopes?.includes(scope) ?? false
         return (
           <Row key={scope} gap="sm" wrap>
@@ -75,33 +81,33 @@ function Permissions({ editor }: { editor: Editor }) {
                 {scope} · {isOptional ? 'Optional' : 'Required'}
               </span>
             </Stack>
-            {canRemove && (
-              <>
-                <Button
-                  onClick={() => editor.edit({ change: 'add_scope', scope, optional: !isOptional })}
-                >
-                  {isOptional ? 'Make required' : 'Make optional'}
-                </Button>
-                <Button
-                  variant="danger"
-                  onClick={() =>
-                    editor.confirm(
-                      'Remove permission',
-                      'All current connections lose this permission immediately.',
-                      () =>
-                        sendTo(
-                          account,
-                          ask.call(ops.edit_application, {
-                            path: { id: application.id },
-                            body: { change: 'remove_scope', scope },
-                          })
-                        )
-                    )
-                  }
-                >
-                  Remove
-                </Button>
-              </>
+            {editable && canChange && (
+              <Button
+                onClick={() => editor.edit({ change: 'add_scope', scope, optional: !isOptional })}
+              >
+                {isOptional ? 'Make required' : 'Make optional'}
+              </Button>
+            )}
+            {editable && canRemove && (
+              <Button
+                variant="danger"
+                onClick={() =>
+                  editor.confirm(
+                    'Remove permission',
+                    'All current connections lose this permission immediately.',
+                    () =>
+                      sendTo(
+                        account,
+                        ask.call(ops.edit_application, {
+                          path: { id: application.id },
+                          body: { change: 'remove_scope', scope },
+                        })
+                      )
+                  )
+                }
+              >
+                Remove
+              </Button>
             )}
           </Row>
         )
@@ -118,6 +124,12 @@ function Permissions({ editor }: { editor: Editor }) {
           </Select>
           {chosen && (
             <>
+              {chosen.scope.startsWith('encrypted.') && (
+                <p className="text-sm text-on-surface-variant">
+                  Push the authorization request with the application’s device keys. Each person
+                  chooses the encrypted chats to share on an approved device.
+                </p>
+              )}
               <CheckRow label="Optional" checked={optional} onChange={pick} />
               <Button
                 place="self-start"

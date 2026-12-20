@@ -312,6 +312,123 @@ async fn pushed_request_requires_authentication_is_bound_to_the_client_and_expir
 }
 
 #[tokio::test]
+async fn encrypted_requests_need_authenticated_par_and_live_site_permissions() {
+    use crate::api::test_util::site_sets;
+    use rchat_crypto::{kem::DecapsulationKey, sig::SigningKey};
+    use rchat_e2ee::{codec::b64u, profile::KEY_SUITE};
+
+    let keys = json!({
+        "device_id": "ad".repeat(16),
+        "signature_pub": b64u(&SigningKey::from_seed(KEY_SUITE, &[1; 32]).verifying_key().encode()),
+        "history_pub": b64u(&DecapsulationKey::from_seed(KEY_SUITE, &[2; 32]).encapsulation_key().encode()),
+    });
+    let with_keys = |data: &str, value: &Value| {
+        let mut form = form_urlencoded::Serializer::new(String::new());
+        form.append_pair("e2ee_device", &value.to_string());
+        format!("{data}&{}", form.finish())
+    };
+    for (state, temp) in each_db_one_connection("oauth_encrypted_par").await {
+        let state = pin(state);
+        let (http, token, id, secret) = setup(&state, false).await;
+        let auth = Some((id.as_str(), secret.as_str()));
+        let ordinary = fields(&id);
+        let data = ordinary.replace("friends", "encrypted.read+encrypted.send");
+        let form = with_keys(&data, &keys);
+        sqlx::query("UPDATE applications SET scopes=$2 WHERE id=$1")
+            .bind(&id)
+            .bind(
+                json!([
+                    "openid",
+                    "profile",
+                    "friends",
+                    "encrypted.read",
+                    "encrypted.send"
+                ])
+                .to_string(),
+            )
+            .execute(&state.db)
+            .await
+            .unwrap();
+
+        site_sets(
+            &state,
+            json!({"e2ee":true,"application_encrypted_access":false}),
+        )
+        .await;
+        let denied = send(&http, "/oauth/par", Some(&form), auth).await;
+        assert_eq!(json_response(denied).await["error"], "invalid_scope");
+        site_sets(&state, json!({"application_encrypted_access":true})).await;
+        let direct = send(&http, "/oauth/authorize", Some(&form), None).await;
+        assert_eq!(parameter(&location(&direct), "error"), "invalid_request");
+        for credentials in [None, Some((id.as_str(), "wrong"))] {
+            let denied = send(&http, "/oauth/par", Some(&form), credentials).await;
+            assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(json_response(denied).await["error"], "invalid_client");
+        }
+
+        let mut malformed = keys.clone();
+        malformed["history_pub"] = json!("malformed-key");
+        for (request, error) in [
+            (data.clone(), "invalid_request"),
+            (format!("{data}&e2ee_device=%7B"), "invalid_request"),
+            (with_keys(&data, &malformed), "invalid_request"),
+            (with_keys(&ordinary, &keys), "invalid_request"),
+            (form.replace("encrypted.read+", ""), "invalid_scope"),
+        ] {
+            let denied = send(&http, "/oauth/par", Some(&request), auth).await;
+            assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
+            let problem = json_response(denied).await;
+            assert_eq!(problem["error"], error);
+            assert!(!problem.to_string().contains("malformed-key"));
+        }
+
+        let mut pending = Vec::new();
+        for _ in 0..2 {
+            let pushed = send(&http, "/oauth/par", Some(&form), auth).await;
+            assert_eq!(pushed.status(), StatusCode::CREATED);
+            let response = json_response(pushed).await;
+            let uri = response["request_uri"].as_str().unwrap();
+            pending.push(format!("/oauth/authorize?client_id={id}&request_uri={uri}"));
+        }
+        let path = request_path(&send(&http, &pending[0], None, None).await);
+        let handle = path.strip_prefix("/oauth/requests/").unwrap();
+        let record = pending::inspect_authorization(
+            &mut state.db.acquire().await.unwrap(),
+            &state.crypt,
+            handle,
+            NOW,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&record).unwrap()["e2ee_device"],
+            keys
+        );
+        site_sets(&state, json!({"application_encrypted_access":false})).await;
+        assert_eq!(
+            send(&http, &pending[1], None, None).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            call(&http, "GET", &path, &token, Value::Null).await.0,
+            StatusCode::BAD_REQUEST
+        );
+
+        // A stale registration listing encrypted permissions cannot make a public client eligible.
+        site_sets(&state, json!({"application_encrypted_access":true})).await;
+        sqlx::query("UPDATE applications SET client_type='public' WHERE id=$1")
+            .bind(&id)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let public = send(&http, "/oauth/par", Some(&form), None).await;
+        assert_eq!(json_response(public).await["error"], "invalid_scope");
+        drop(http);
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn silent_requests_require_a_live_covering_grant_on_this_return_host() {
     for (state, temp) in each_db("oauth_silent").await {
         let state = pin(state);
@@ -428,6 +545,101 @@ async fn deny_expiry_and_application_changes_cannot_create_grants() {
             .await
             .unwrap();
         assert_eq!(n, 0);
+        drop(http);
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn encrypted_permissions_follow_site_and_client_capabilities() {
+    use crate::api::test_util::site_sets;
+    for (state, temp) in each_db_one_connection("oauth_encrypted_registration").await {
+        let state = pin(state);
+        let (http, owner, id, _) = setup(&state, false).await;
+        let http = http.merge(crate::api::instance::well_known_routes().with_state(state.clone()));
+        let edit = format!("/applications/{id}");
+        let read = json!({"change":"add_scope","scope":"encrypted.read","optional":true});
+        let send_messages = json!({"change":"add_scope","scope":"encrypted.send","optional":true});
+        let registration = json!({"kind":"oauth","name":"Encrypted reader","redirect_uris":[URI],
+            "scopes":["encrypted.read","encrypted.send"]});
+        for (e2ee, access) in [(true, false), (false, true), (true, true)] {
+            site_sets(
+                &state,
+                json!({"e2ee":e2ee,"application_encrypted_access":access}),
+            )
+            .await;
+            for path in [
+                "/.well-known/openid-configuration",
+                "/.well-known/oauth-authorization-server",
+            ] {
+                let doc = json_response(send(&http, path, None, None).await).await;
+                let supported = doc["scopes_supported"].as_array().unwrap();
+                for permission in ["encrypted.read", "encrypted.send"] {
+                    assert_eq!(supported.contains(&json!(permission)), e2ee && access);
+                }
+            }
+            if !(e2ee && access) {
+                assert_eq!(
+                    call(&http, "POST", "/applications", &owner, registration.clone())
+                        .await
+                        .0,
+                    StatusCode::BAD_REQUEST
+                );
+                assert_eq!(
+                    call(&http, "PATCH", &edit, &owner, read.clone()).await.0,
+                    StatusCode::BAD_REQUEST
+                );
+            }
+        }
+        for (key, value) in [
+            ("client_type", json!("public")),
+            ("grant_types", json!(["device_code"])),
+            ("scopes", json!(["encrypted.send"])),
+        ] {
+            let mut invalid = registration.clone();
+            invalid[key] = value;
+            assert_eq!(
+                call(&http, "POST", "/applications", &owner, invalid)
+                    .await
+                    .0,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        ok_body(&http, "POST", "/applications", &owner, registration).await;
+        assert_eq!(
+            call(&http, "PATCH", &edit, &owner, send_messages.clone())
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        ok_body(&http, "PATCH", &edit, &owner, read).await;
+        let public = json!({"change":"sign_in","client_type":"public","require_par":true,
+            "grant_types":["authorization_code"],"id_token_alg":"RS256"});
+        assert_eq!(
+            call(&http, "PATCH", &edit, &owner, public).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        site_sets(&state, json!({"application_encrypted_access":false})).await;
+        assert_eq!(
+            call(&http, "PATCH", &edit, &owner, send_messages).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        ok_body(
+            &http,
+            "PATCH",
+            &edit,
+            &owner,
+            json!({"change":"description","description":"My reader"}),
+        )
+        .await;
+        ok_body(
+            &http,
+            "PATCH",
+            &edit,
+            &owner,
+            json!({"change":"remove_scope","scope":"encrypted.read"}),
+        )
+        .await;
         drop(http);
         temp.done(state).await;
     }

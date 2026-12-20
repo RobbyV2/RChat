@@ -304,6 +304,14 @@ export interface ApplicationDetail {
   subject_group: string
 }
 
+export interface ApplicationDevice {
+  application: EncryptionApplication
+  chat_list: EncryptionSignedChats | null
+  keys: EncryptionApplicationKeys
+  review_until: number | null
+  send: boolean
+}
+
 export type ApplicationEdit = {
   change: 'description'
   description?: string | null
@@ -554,6 +562,7 @@ export type AuthorizationDecision = {
 export interface AuthorizationRequest {
   application: ApplicationCard
   covered: boolean
+  e2ee_device: EncryptionApplicationKeys | null
   join_servers: string[]
   login_hint: string | null
   optional_scopes: string[]
@@ -566,6 +575,7 @@ export interface AuthorizationRequest {
 }
 
 export interface AuthorizationResult {
+  encrypted_review: number | null
   redirect_to: string
 }
 
@@ -816,9 +826,11 @@ export interface CategoryReq {
 export type CategoryStyle = 'default' | 'dots' | 'line'
 
 export interface Cert {
+  app?: EncryptionApplication | null
   identity_seq: number
   issued_at: number
   sig: string
+  v?: number | null
 }
 
 export interface Challenge {
@@ -1116,6 +1128,8 @@ export interface Confirmation {
 export interface ConnectedApplication {
   application: ApplicationCard
   devices: number
+  e2ee_device_id: string | null
+  encrypted_review_until: number | null
   granted_at: number
   id: number
   joins: string[]
@@ -1256,6 +1270,7 @@ export interface Delivery {
 export interface Device {
   approved_at: number | null
   cert: Cert | null
+  chat_list: EncryptionSignedChats | null
   created_at: number
   history_pub: string
   id: string
@@ -1278,6 +1293,7 @@ export interface DeviceAuthorization {
 
 export interface DeviceCert {
   cert: Cert
+  chat_list?: EncryptionSignedChats | null
   device_id: string
 }
 
@@ -1291,7 +1307,8 @@ export type DeviceDecision = {
 }
 
 export interface DeviceLabel {
-  label: string
+  cert_versions?: number | null
+  label?: string | null
 }
 
 export interface DeviceNew {
@@ -1474,6 +1491,40 @@ export interface EmbedField {
 
 export interface EmbedFooter {
   text: string
+}
+
+export interface EncryptionApplication {
+  id: string
+  name: string
+}
+
+export interface EncryptionApplicationKeys {
+  device_id: string
+  history_pub: string
+  signature_pub: string
+}
+
+export interface EncryptionChat {
+  channels: number[]
+  group_id: string
+}
+
+export interface EncryptionChatList {
+  at: number
+  groups: EncryptionChat[]
+  seq: number
+}
+
+export type EncryptionRegistration = {
+  cert: Cert
+  chat_list: EncryptionSignedChats
+  grant: number
+  keys: EncryptionApplicationKeys
+}
+
+export interface EncryptionSignedChats {
+  list: EncryptionChatList
+  sig: string
 }
 
 export interface EpochOut {
@@ -4834,6 +4885,7 @@ export interface SessionPage {
 export interface Settings {
   animated_profile_pictures?: boolean
   application_admin_scope?: boolean
+  application_encrypted_access?: boolean
   application_metadata_documents?: boolean
   application_registration?: ServerCreation
   asset_previews: boolean
@@ -4937,6 +4989,7 @@ export interface SettingsPatch {
   app_name?: string | null
   app_short_name?: string | null
   application_admin_scope?: boolean | null
+  application_encrypted_access?: boolean | null
   application_metadata_documents?: boolean | null
   application_registrants?: string[] | null
   application_registration?: ServerCreation | null
@@ -6188,6 +6241,7 @@ export interface Decoded {
   ApplicationAuditEntry: ApplicationAuditEntry
   ApplicationCard: ApplicationCard
   ApplicationDetail: ApplicationDetail
+  ApplicationDevice: ApplicationDevice
   ApplicationEdit: ApplicationEdit
   ApplicationInvitation: ApplicationInvitation
   ApplicationOutcome: ApplicationOutcome
@@ -6337,6 +6391,12 @@ export interface Decoded {
   EmbedAuthor: EmbedAuthor
   EmbedField: EmbedField
   EmbedFooter: EmbedFooter
+  EncryptionApplication: EncryptionApplication
+  EncryptionApplicationKeys: EncryptionApplicationKeys
+  EncryptionChat: EncryptionChat
+  EncryptionChatList: EncryptionChatList
+  EncryptionRegistration: EncryptionRegistration
+  EncryptionSignedChats: EncryptionSignedChats
   EpochOut: EpochOut
   EscalateBody: EscalateBody
   Every: Every
@@ -6950,6 +7010,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ApplicationAuditEntry: ref((): Schema<ApplicationAuditEntry> => obj({ action: str(), actor: orNull(int()), at: int(), detail: anything, id: int() }) as Schema<ApplicationAuditEntry>),
   ApplicationCard: ref((): Schema<ApplicationCard> => obj({ created_at: int(), description: orNull(str()), endorsed_by: opt(arr(str())), homepage_url: orNull(str()), icon_color: orNull(str()), icon_kind: str(), id: str(), name: str(), owners: arr(str()), paused: bool, privacy_url: orNull(str()), rev: int(), run_by: opt(str()), run_with: orNull(str()), terms_url: orNull(str()), verified: bool }) as Schema<ApplicationCard>),
   ApplicationDetail: ref((): Schema<ApplicationDetail> => obj({ application: ref(() => decode.ApplicationSummary), secrets: arr(ref(() => decode.SecretSummary)), settings: ref(() => decode.ApplicationSettings), subject_group: str() }) as Schema<ApplicationDetail>),
+  ApplicationDevice: ref((): Schema<ApplicationDevice> => obj({ application: ref(() => decode.EncryptionApplication), chat_list: orNull(ref(() => decode.EncryptionSignedChats)), keys: ref(() => decode.EncryptionApplicationKeys), review_until: orNull(int()), send: bool }) as Schema<ApplicationDevice>),
   ApplicationEdit: ref((): Schema<ApplicationEdit> => union(obj({ change: choice('description'), description: opt(nullable(str())) }), obj({ change: choice('name'), name: str() }), obj({ change: choice('icon_color'), icon_color: opt(nullable(str())) }), obj({ change: choice('links'), homepage_url: opt(nullable(str())), privacy_url: opt(nullable(str())), terms_url: opt(nullable(str())) }), obj({ change: choice('login_uri'), initiate_login_uri: opt(nullable(str())) }), obj({ change: choice('add_redirect'), uri: str() }), obj({ change: choice('remove_redirect'), uri: str() }), obj({ backchannel_session: bool, backchannel_uri: opt(nullable(str())), change: choice('logout'), post_logout_uris: arr(str()) }), obj({ change: choice('add_scope'), optional: bool, scope: str() }), obj({ change: choice('remove_scope'), scope: str() }), obj({ change: choice('sign_in'), client_type: str(), grant_types: arr(str()), id_token_alg: str(), require_par: bool }), obj({ application: str(), change: choice('subject_group') }), obj({ change: choice('pause') }), obj({ change: choice('resume') })) as Schema<ApplicationEdit>),
   ApplicationInvitation: ref((): Schema<ApplicationInvitation> => obj({ expires_at: int(), id: str(), name: str(), role: str() }) as Schema<ApplicationInvitation>),
   ApplicationOutcome: ref((): Schema<ApplicationOutcome> => obj({ proposal_id: orNull(int()), status: str() }) as Schema<ApplicationOutcome>),
@@ -6974,8 +7035,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AuthInfo: ref((): Schema<AuthInfo> => obj({ client_return: orNull(bool), confirm_login: orNull(bool), password_login: bool, providers: arr(ref(() => decode.ProviderInfo)), registration: ref(() => decode.Registration) }) as Schema<AuthInfo>),
   AuthResp: ref((): Schema<AuthResp> => obj({ confirmation: orNull(ref(() => decode.Confirmation)), device: orNull(str()), end_session: orNull(bool), token: str(), trust: orNull(ref(() => decode.TrustGrant)), user: ref(() => decode.Me) }) as Schema<AuthResp>),
   AuthorizationDecision: ref((): Schema<AuthorizationDecision> => obj({ approve: bool, joins: opt(arr(str())), reauth: opt(nullable(ref(() => decode.ReAuthBody))), remember_account: opt(bool), scopes: opt(arr(str())), select_account: opt(bool), servers: opt(arr(str())), webhook: opt(nullable(ref(() => decode.WebhookPick))) }) as Schema<AuthorizationDecision>),
-  AuthorizationRequest: ref((): Schema<AuthorizationRequest> => obj({ application: ref(() => decode.ApplicationCard), covered: bool, join_servers: arr(str()), login_hint: orNull(str()), optional_scopes: arr(str()), prompts: arr(str()), reauthenticate: bool, redirect_host: str(), scopes: arr(str()), selected_scopes: arr(str()), selected_servers: arr(str()) }) as Schema<AuthorizationRequest>),
-  AuthorizationResult: ref((): Schema<AuthorizationResult> => obj({ redirect_to: str() }) as Schema<AuthorizationResult>),
+  AuthorizationRequest: ref((): Schema<AuthorizationRequest> => obj({ application: ref(() => decode.ApplicationCard), covered: bool, e2ee_device: orNull(ref(() => decode.EncryptionApplicationKeys)), join_servers: arr(str()), login_hint: orNull(str()), optional_scopes: arr(str()), prompts: arr(str()), reauthenticate: bool, redirect_host: str(), scopes: arr(str()), selected_scopes: arr(str()), selected_servers: arr(str()) }) as Schema<AuthorizationRequest>),
+  AuthorizationResult: ref((): Schema<AuthorizationResult> => obj({ encrypted_review: orNull(int()), redirect_to: str() }) as Schema<AuthorizationResult>),
   AutomationChange: ref((): Schema<AutomationChange> => obj({ body: opt(nullable(jsonObject)), enabled: opt(nullable(bool)) }) as Schema<AutomationChange>),
   AutomationRun: ref((): Schema<AutomationRun> => obj({ at: int(), detail: jsonObject, id: int(), outcome: str() }) as Schema<AutomationRun>),
   AutomationRuns: ref((): Schema<AutomationRuns> => obj({ next: orNull(int()), runs: arr(ref(() => decode.AutomationRun)) }) as Schema<AutomationRuns>),
@@ -7016,7 +7077,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   CategoryPermSet: ref((): Schema<CategoryPermSet> => obj({ allow: mask, deny: mask, mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<CategoryPermSet>),
   CategoryReq: ref((): Schema<CategoryReq> => obj({ name: str(), style: opt(nullable(ref(() => decode.CategoryStyle))) }) as Schema<CategoryReq>),
   CategoryStyle: ref((): Schema<CategoryStyle> => choice('default', 'dots', 'line') as Schema<CategoryStyle>),
-  Cert: ref((): Schema<Cert> => obj({ identity_seq: int(), issued_at: int(), sig: str() }) as Schema<Cert>),
+  Cert: ref((): Schema<Cert> => obj({ app: opt(nullable(ref(() => decode.EncryptionApplication))), identity_seq: int(), issued_at: int(), sig: str(), v: opt(nullable(int())) }) as Schema<Cert>),
   Challenge: ref((): Schema<Challenge> => obj({ expires_at: int(), nonce: str(), username: str() }) as Schema<Challenge>),
   ChallengeAnswer: ref((): Schema<ChallengeAnswer> => obj({ alg: str(), challenge: str(), estimate: ref(() => decode.SolveEstimate), expires_at: int(), k: int(), target: str(), work: int() }) as Schema<ChallengeAnswer>),
   ChallengeAsk: ref((): Schema<ChallengeAsk> => obj({ algs: opt(nullable(arr(str()))), class: opt(nullable(str())), min_work: opt(int()), username: opt(nullable(str())) }) as Schema<ChallengeAsk>),
@@ -7068,7 +7129,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ConfirmLogout: ref((): Schema<ConfirmLogout> => obj({ also_site: bool }) as Schema<ConfirmLogout>),
   ConfirmSecret: ref((): Schema<ConfirmSecret> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<ConfirmSecret>),
   Confirmation: ref((): Schema<Confirmation> => obj({ code: str(), expires_at: int(), provider: str() }) as Schema<Confirmation>),
-  ConnectedApplication: ref((): Schema<ConnectedApplication> => obj({ application: ref(() => decode.ApplicationCard), devices: int(), granted_at: int(), id: int(), joins: arr(str()), last_used_at: orNull(int()), scopes: arr(str()), servers: arr(str()) }) as Schema<ConnectedApplication>),
+  ConnectedApplication: ref((): Schema<ConnectedApplication> => obj({ application: ref(() => decode.ApplicationCard), devices: int(), e2ee_device_id: orNull(str()), encrypted_review_until: orNull(int()), granted_at: int(), id: int(), joins: arr(str()), last_used_at: orNull(int()), scopes: arr(str()), servers: arr(str()) }) as Schema<ConnectedApplication>),
   ConnectionBudget: ref((): Schema<ConnectionBudget> => obj({ allowed: int(), pool: int(), used: int() }) as Schema<ConnectionBudget>),
   ConsentAction: ref((): Schema<ConsentAction> => choice('describe', 'allow', 'cancel') as Schema<ConsentAction>),
   ConsentRequest: ref((): Schema<ConsentRequest> => obj({ action: ref(() => decode.ConsentAction), receipt: str() }) as Schema<ConsentRequest>),
@@ -7089,12 +7150,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DeleteAccount: ref((): Schema<DeleteAccount> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<DeleteAccount>),
   DeletionPending: ref((): Schema<DeletionPending> => obj({ delete_at: int() }) as Schema<DeletionPending>),
   Delivery: ref((): Schema<Delivery> => obj({ attempts: int(), created_at: int(), event: str(), finished_at: orNull(int()), id: int(), last_code: orNull(int()), last_error: orNull(str()), last_ms: orNull(int()), next_at: orNull(int()), status: str() }) as Schema<Delivery>),
-  Device: ref((): Schema<Device> => obj({ approved_at: orNull(int()), cert: orNull(ref(() => decode.Cert)), created_at: int(), history_pub: str(), id: str(), kind: str(), label: orNull(str()), revoked_at: orNull(int()), revoked_reason: orNull(str()), signature_pub: str(), state: str(), username: str() }) as Schema<Device>),
+  Device: ref((): Schema<Device> => obj({ approved_at: orNull(int()), cert: orNull(ref(() => decode.Cert)), chat_list: orNull(ref(() => decode.EncryptionSignedChats)), created_at: int(), history_pub: str(), id: str(), kind: str(), label: orNull(str()), revoked_at: orNull(int()), revoked_reason: orNull(str()), signature_pub: str(), state: str(), username: str() }) as Schema<Device>),
   DeviceAuthorization: ref((): Schema<DeviceAuthorization> => obj({ device_code: str(), expires_in: int(), interval: int(), user_code: str(), verification_uri: str() }) as Schema<DeviceAuthorization>),
-  DeviceCert: ref((): Schema<DeviceCert> => obj({ cert: ref(() => decode.Cert), device_id: str() }) as Schema<DeviceCert>),
+  DeviceCert: ref((): Schema<DeviceCert> => obj({ cert: ref(() => decode.Cert), chat_list: opt(nullable(ref(() => decode.EncryptionSignedChats))), device_id: str() }) as Schema<DeviceCert>),
   DeviceCode: ref((): Schema<DeviceCode> => obj({ user_code: str() }) as Schema<DeviceCode>),
   DeviceDecision: ref((): Schema<DeviceDecision> => obj({ decision: ref(() => decode.AuthorizationDecision), user_code: str() }) as Schema<DeviceDecision>),
-  DeviceLabel: ref((): Schema<DeviceLabel> => obj({ label: str() }) as Schema<DeviceLabel>),
+  DeviceLabel: ref((): Schema<DeviceLabel> => obj({ cert_versions: opt(nullable(int())), label: opt(nullable(str())) }) as Schema<DeviceLabel>),
   DeviceNew: ref((): Schema<DeviceNew> => obj({ cert: opt(nullable(ref(() => decode.Cert))), device_id: str(), history_pub: str(), keypackages: arr(str()), label: str(), last_resort: str(), replaces: opt(nullable(ref(() => decode.Replaces))), share: opt(nullable(str())), shared: opt(bool), signature_pub: str() }) as Schema<DeviceNew>),
   DeviceOut: ref((): Schema<DeviceOut> => obj({ device: ref(() => decode.Device) }) as Schema<DeviceOut>),
   DeviceProof: ref((): Schema<DeviceProof> => obj({ challenge: opt(str()), nonces: opt(str()) }) as Schema<DeviceProof>),
@@ -7123,6 +7184,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   EmbedAuthor: ref((): Schema<EmbedAuthor> => obj({ name: str(), url: opt(nullable(str())) }) as Schema<EmbedAuthor>),
   EmbedField: ref((): Schema<EmbedField> => obj({ inline: opt(bool), name: str(), value: str() }) as Schema<EmbedField>),
   EmbedFooter: ref((): Schema<EmbedFooter> => obj({ text: str() }) as Schema<EmbedFooter>),
+  EncryptionApplication: ref((): Schema<EncryptionApplication> => obj({ id: str(), name: str() }) as Schema<EncryptionApplication>),
+  EncryptionApplicationKeys: ref((): Schema<EncryptionApplicationKeys> => obj({ device_id: str(), history_pub: str(), signature_pub: str() }) as Schema<EncryptionApplicationKeys>),
+  EncryptionChat: ref((): Schema<EncryptionChat> => obj({ channels: arr(int()), group_id: str() }) as Schema<EncryptionChat>),
+  EncryptionChatList: ref((): Schema<EncryptionChatList> => obj({ at: int(), groups: arr(ref(() => decode.EncryptionChat)), seq: int() }) as Schema<EncryptionChatList>),
+  EncryptionRegistration: ref((): Schema<EncryptionRegistration> => obj({ cert: ref(() => decode.Cert), chat_list: ref(() => decode.EncryptionSignedChats), grant: int(), keys: ref(() => decode.EncryptionApplicationKeys) }) as Schema<EncryptionRegistration>),
+  EncryptionSignedChats: ref((): Schema<EncryptionSignedChats> => obj({ list: ref(() => decode.EncryptionChatList), sig: str() }) as Schema<EncryptionSignedChats>),
   EpochOut: ref((): Schema<EpochOut> => obj({ epoch: int() }) as Schema<EpochOut>),
   EscalateBody: ref((): Schema<EscalateBody> => obj({ note: opt(nullable(str())) }) as Schema<EscalateBody>),
   Every: ref((): Schema<Every> => choice('all') as Schema<Every>),
@@ -7607,8 +7674,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SessionMethod: ref((): Schema<SessionMethod> => choice('password', 'sso', 'backup_phrase', 'device_move', 'device', 'unknown') as Schema<SessionMethod>),
   SessionNotice: ref((): Schema<SessionNotice> => obj({ client: str(), created_at: int(), id: str(), two_factor_by: orNull(str()) }) as Schema<SessionNotice>),
   SessionPage: ref((): Schema<SessionPage> => obj({ next_cursor: orNull(str()), notice: orNull(ref(() => decode.SessionNotice)), sessions: arr(ref(() => decode.AccountSession)) }) as Schema<SessionPage>),
-  Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), application_admin_scope: opt(bool), application_metadata_documents: opt(bool), application_registration: opt(ref(() => decode.ServerCreation)), asset_previews: bool, asset_uploads: bool, automations: opt(bool), backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), device_move: opt(bool), device_sign_in: opt(ref(() => decode.DeviceSignIn)), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), follow_deliveries_per_minute: opt(int()), follow_publishes_per_minute: opt(int()), follow_queue_max: opt(int()), followers_per_channel: opt(int()), following: opt(bool), follows_per_channel: opt(int()), follows_per_server: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), fun_effects: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), oauth_provider: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), personal_tokens: opt(bool), personal_tokens_never_expire: opt(bool), pins: opt(bool), polls: opt(bool), pow: opt(bool), pow_pages: opt(bool), pow_signin: opt(bool), pow_who: opt(ref(() => decode.PowWho)), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), protection_backup_phrase: opt(ref(() => decode.ProtectionScope)), protection_backup_phrase_grace_hours: opt(int()), protection_totp: opt(ref(() => decode.ProtectionScope)), protection_totp_grace_hours: opt(int()), proxy_apps: opt(ref(() => decode.ProxyApps)), public_reading: opt(bool), push: opt(bool), push_peer_wakes: opt(bool), reactions: opt(bool), registration: opt(ref(() => decode.Registration)), reminders: opt(bool), replies: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_onboarding: opt(bool), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(ref(() => decode.AddressPolicy)), sfu: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), two_factor: opt(bool), two_factor_remember_days: opt(int()), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
-  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ animated_profile_pictures: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), application_admin_scope: opt(nullable(bool)), application_metadata_documents: opt(nullable(bool)), application_registrants: opt(nullable(arr(str()))), application_registration: opt(nullable(ref(() => decode.ServerCreation))), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), automations: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), custom_embeds: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), device_move: opt(nullable(bool)), device_sign_in: opt(nullable(ref(() => decode.DeviceSignIn))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), dm_threads: opt(nullable(bool)), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), edits: opt(nullable(bool)), follow_deliveries_per_minute: opt(nullable(int())), follow_publishes_per_minute: opt(nullable(int())), follow_queue_max: opt(nullable(int())), followers_per_channel: opt(nullable(int())), following: opt(nullable(bool)), follows_per_channel: opt(nullable(int())), follows_per_server: opt(nullable(int())), forwarding: opt(nullable(bool)), friend_requests: opt(nullable(bool)), fun_effects: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), mention_everyone: opt(nullable(bool)), message_search: opt(nullable(bool)), oauth_provider: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), personal_tokens: opt(nullable(bool)), personal_tokens_never_expire: opt(nullable(bool)), pins: opt(nullable(bool)), polls: opt(nullable(bool)), pow: opt(nullable(bool)), pow_pages: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), protection_backup_phrase: opt(nullable(ref(() => decode.ProtectionScope))), protection_backup_phrase_grace_hours: opt(nullable(int())), protection_totp: opt(nullable(ref(() => decode.ProtectionScope))), protection_totp_grace_hours: opt(nullable(int())), proxy_apps: opt(nullable(ref(() => decode.ProxyApps))), public_reading: opt(nullable(bool)), push: opt(nullable(bool)), push_alert_ttl: opt(nullable(int())), push_allow_previews: opt(nullable(bool)), push_delivery_policies: opt(nullable(str())), push_devices_per_account: opt(nullable(int())), push_mobile: opt(nullable(bool)), push_payload_bytes: opt(nullable(int())), push_peer_wakes: opt(nullable(bool)), push_per_account_minute: opt(nullable(int())), push_per_peer_minute: opt(nullable(int())), push_ring_ttl: opt(nullable(int())), push_services: opt(nullable(str())), push_vapid_subject: opt(nullable(str())), reactions: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), reminders: opt(nullable(bool)), replies: opt(nullable(bool)), scheduled_messages: opt(nullable(bool)), screen_share: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_onboarding: opt(nullable(bool)), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), session_addresses: opt(nullable(ref(() => decode.AddressPolicy))), sfu: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), threads: opt(nullable(bool)), two_factor: opt(nullable(bool)), two_factor_remember_days: opt(nullable(int())), typing: opt(nullable(bool)), upload_expiry_max_days: opt(nullable(int())), vanity_codes_blocked: opt(nullable(arr(str()))), vanity_links: opt(nullable(bool)), video: opt(nullable(bool)), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)) }) as Schema<SettingsPatch>),
+  Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), application_admin_scope: opt(bool), application_encrypted_access: opt(bool), application_metadata_documents: opt(bool), application_registration: opt(ref(() => decode.ServerCreation)), asset_previews: bool, asset_uploads: bool, automations: opt(bool), backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), device_move: opt(bool), device_sign_in: opt(ref(() => decode.DeviceSignIn)), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), follow_deliveries_per_minute: opt(int()), follow_publishes_per_minute: opt(int()), follow_queue_max: opt(int()), followers_per_channel: opt(int()), following: opt(bool), follows_per_channel: opt(int()), follows_per_server: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), fun_effects: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), oauth_provider: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), personal_tokens: opt(bool), personal_tokens_never_expire: opt(bool), pins: opt(bool), polls: opt(bool), pow: opt(bool), pow_pages: opt(bool), pow_signin: opt(bool), pow_who: opt(ref(() => decode.PowWho)), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), protection_backup_phrase: opt(ref(() => decode.ProtectionScope)), protection_backup_phrase_grace_hours: opt(int()), protection_totp: opt(ref(() => decode.ProtectionScope)), protection_totp_grace_hours: opt(int()), proxy_apps: opt(ref(() => decode.ProxyApps)), public_reading: opt(bool), push: opt(bool), push_peer_wakes: opt(bool), reactions: opt(bool), registration: opt(ref(() => decode.Registration)), reminders: opt(bool), replies: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_onboarding: opt(bool), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(ref(() => decode.AddressPolicy)), sfu: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), two_factor: opt(bool), two_factor_remember_days: opt(int()), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
+  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ animated_profile_pictures: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), application_admin_scope: opt(nullable(bool)), application_encrypted_access: opt(nullable(bool)), application_metadata_documents: opt(nullable(bool)), application_registrants: opt(nullable(arr(str()))), application_registration: opt(nullable(ref(() => decode.ServerCreation))), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), automations: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), custom_embeds: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), device_move: opt(nullable(bool)), device_sign_in: opt(nullable(ref(() => decode.DeviceSignIn))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), dm_threads: opt(nullable(bool)), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), edits: opt(nullable(bool)), follow_deliveries_per_minute: opt(nullable(int())), follow_publishes_per_minute: opt(nullable(int())), follow_queue_max: opt(nullable(int())), followers_per_channel: opt(nullable(int())), following: opt(nullable(bool)), follows_per_channel: opt(nullable(int())), follows_per_server: opt(nullable(int())), forwarding: opt(nullable(bool)), friend_requests: opt(nullable(bool)), fun_effects: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), mention_everyone: opt(nullable(bool)), message_search: opt(nullable(bool)), oauth_provider: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), personal_tokens: opt(nullable(bool)), personal_tokens_never_expire: opt(nullable(bool)), pins: opt(nullable(bool)), polls: opt(nullable(bool)), pow: opt(nullable(bool)), pow_pages: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), protection_backup_phrase: opt(nullable(ref(() => decode.ProtectionScope))), protection_backup_phrase_grace_hours: opt(nullable(int())), protection_totp: opt(nullable(ref(() => decode.ProtectionScope))), protection_totp_grace_hours: opt(nullable(int())), proxy_apps: opt(nullable(ref(() => decode.ProxyApps))), public_reading: opt(nullable(bool)), push: opt(nullable(bool)), push_alert_ttl: opt(nullable(int())), push_allow_previews: opt(nullable(bool)), push_delivery_policies: opt(nullable(str())), push_devices_per_account: opt(nullable(int())), push_mobile: opt(nullable(bool)), push_payload_bytes: opt(nullable(int())), push_peer_wakes: opt(nullable(bool)), push_per_account_minute: opt(nullable(int())), push_per_peer_minute: opt(nullable(int())), push_ring_ttl: opt(nullable(int())), push_services: opt(nullable(str())), push_vapid_subject: opt(nullable(str())), reactions: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), reminders: opt(nullable(bool)), replies: opt(nullable(bool)), scheduled_messages: opt(nullable(bool)), screen_share: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_onboarding: opt(nullable(bool)), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), session_addresses: opt(nullable(ref(() => decode.AddressPolicy))), sfu: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), threads: opt(nullable(bool)), two_factor: opt(nullable(bool)), two_factor_remember_days: opt(nullable(int())), typing: opt(nullable(bool)), upload_expiry_max_days: opt(nullable(int())), vanity_codes_blocked: opt(nullable(arr(str()))), vanity_links: opt(nullable(bool)), video: opt(nullable(bool)), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)) }) as Schema<SettingsPatch>),
   Share: ref((): Schema<Share> => obj({ share: str() }) as Schema<Share>),
   SharedConfig: ref((): Schema<SharedConfig> => obj({ blob: str(), expires_at: int() }) as Schema<SharedConfig>),
   ShowResults: ref((): Schema<ShowResults> => choice('always', 'after_vote', 'after_close') as Schema<ShowResults>),
@@ -8007,6 +8074,8 @@ export const ops = {
   download_media: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/media/{id}', ok: null, paged: false }),
   e2ee_annotate: op<{ id: number }, never, AnnotationReq, AnnotationOut, false>({ method: 'POST', path: '/messages/{id}/annotations', ok: ref(() => decode.AnnotationOut), paged: false }),
   e2ee_annotations: op<{ id: number }, { after?: number | null; kind?: string | null }, never, Annotation[], false>({ method: 'GET', path: '/messages/{id}/annotations', ok: arr(ref(() => decode.Annotation)), paged: false }),
+  e2ee_application_device: op<{ grant: number }, never, never, ApplicationDevice, false>({ method: 'GET', path: '/e2ee/application_devices/{grant}', ok: ref(() => decode.ApplicationDevice), paged: false }),
+  e2ee_application_state: op<never, never, never, DeviceState, false>({ method: 'GET', path: '/e2ee/application_state', ok: ref(() => decode.DeviceState), paged: false }),
   e2ee_approval: op<{ id: string }, never, never, Approval, false>({ method: 'GET', path: '/e2ee/devices/{id}/approval', ok: ref(() => decode.Approval), paged: false }),
   e2ee_approve: op<{ id: string }, never, ApproveReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/approve', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_backup_items: op<never, { kind?: string | null; cursor?: string | null }, never, ItemOut[], true>({ method: 'GET', path: '/e2ee/backup/items', ok: arr(ref(() => decode.ItemOut)), paged: true }),
@@ -8031,6 +8100,7 @@ export const ops = {
   e2ee_put_backup: op<never, never, BackupPut, BackupOut, false>({ method: 'PUT', path: '/e2ee/backup', ok: ref(() => decode.BackupOut), paged: false }),
   e2ee_put_backup_items: op<never, never, ItemsPut, ItemsOut, false>({ method: 'PUT', path: '/e2ee/backup/items', ok: ref(() => decode.ItemsOut), paged: false }),
   e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),
+  e2ee_register_application_device: op<never, never, EncryptionRegistration, DeviceOut, false>({ method: 'POST', path: '/e2ee/application_devices', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_rejoin: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/rejoin', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_remove_annotation: op<{ id: number; aid: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/annotations/{aid}', ok: ref(() => decode.OkResp), paged: false }),
@@ -8039,6 +8109,7 @@ export const ops = {
   e2ee_self_update: op<{ gid: string }, never, never, Slot, false>({ method: 'POST', path: '/e2ee/groups/{gid}/self_update', ok: ref(() => decode.Slot), paged: false }),
   e2ee_share: op<{ id: string }, never, never, Share, false>({ method: 'GET', path: '/e2ee/devices/{id}/share', ok: ref(() => decode.Share), paged: false }),
   e2ee_tree: op<{ gid: string }, { epoch: number }, never, never, false>({ method: 'GET', path: '/e2ee/groups/{gid}/tree', ok: null, paged: false }),
+  e2ee_update_application_device: op<{ grant: number }, never, EncryptionSignedChats, DeviceOut, false>({ method: 'PUT', path: '/e2ee/application_devices/{grant}', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_upload_keypackages: op<{ id: string }, never, KeyPackagesUp, KeyPackageCount, false>({ method: 'POST', path: '/e2ee/devices/{id}/keypackages', ok: ref(() => decode.KeyPackageCount), paged: false }),
   e2ee_user_devices: op<{ username: string }, { cursor?: string | null }, never, Directory, false>({ method: 'GET', path: '/e2ee/users/{username}/devices', ok: ref(() => decode.Directory), paged: false }),
   e2ee_welcomes: op<never, { after?: number | null }, never, Welcome[], false>({ method: 'GET', path: '/e2ee/welcomes', ok: arr(ref(() => decode.Welcome)), paged: false }),

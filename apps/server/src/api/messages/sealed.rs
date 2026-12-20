@@ -177,7 +177,13 @@ async fn matching(db: &Db, rows: Vec<AnyRow>, text: &str) -> Result<Vec<AnyRow>,
 
 /// The search results of matching rows.
 async fn results(db: &Db, kept: &[AnyRow]) -> Result<Vec<SearchResult>, ApiError> {
-    let mut msgs = rows_messages(db, kept, Quotes::Skip).await?;
+    let mut msgs = rows_messages(
+        crate::e2ee::content::Reader::Viewer(None),
+        db,
+        kept,
+        Quotes::Skip,
+    )
+    .await?;
     attach_embeds(db, &mut msgs).await?;
     msgs.into_iter()
         .zip(kept)

@@ -1,6 +1,7 @@
 //! Only a validated return address can receive an OAuth response. The consent
 //! page sees the host alone and never receives query parameters or a path.
 use super::{Client, Fields, Problem};
+use rchat_e2ee::device::application::ApplicationKeys;
 use rchat_identity::{pkce, redirect::redirect_matches, scopes};
 use serde::{Deserialize, Serialize};
 use url::{Url, form_urlencoded};
@@ -20,6 +21,8 @@ pub(in crate::api::oauth) struct Authorization {
     pub max_age: Option<i64>,
     pub wants_two_factor: bool,
     pub join_servers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2ee_device: Option<ApplicationKeys>,
 }
 
 pub(super) fn verified_redirect(client: &Client, redirect: &str) -> bool {
@@ -56,6 +59,13 @@ pub(in crate::api::oauth) fn requested_scopes(
             "This application may not ask for one of these scopes",
         ));
     }
+    if client.settings.client_type != "confidential"
+        && requested.iter().any(|s| s.starts_with("encrypted."))
+    {
+        return Err(invalid(
+            "Encrypted permissions require a confidential application",
+        ));
+    }
     Ok(requested)
 }
 
@@ -65,6 +75,7 @@ impl Authorization {
         p: &Fields,
         issuer: String,
         pushed: bool,
+        encrypted_allowed: bool,
     ) -> Result<Self, Problem> {
         if !verified_redirect(client, p.value("redirect_uri")) {
             return Err(Problem::invalid(
@@ -133,11 +144,38 @@ impl Authorization {
                 "This application can not stay signed in",
             ));
         }
-        if p.get("e2ee_device").is_some() {
+        let e2ee_device = if scopes.iter().any(|s| s.starts_with("encrypted.")) {
+            if !pushed {
+                return Err(Problem::invalid(
+                    "Encrypted permissions require a pushed request",
+                ));
+            }
+            if !encrypted_allowed {
+                return Err(Problem::new(
+                    "invalid_scope",
+                    "Encrypted chat access is turned off on this site",
+                ));
+            }
+            if !scopes.iter().any(|s| s == "encrypted.read") {
+                return Err(Problem::new(
+                    "invalid_scope",
+                    "Encrypted permissions require encrypted.read",
+                ));
+            }
+            let value = p
+                .get("e2ee_device")
+                .ok_or_else(|| Problem::invalid("Encrypted permissions require e2ee_device"))?;
+            let invalid = Problem::invalid("e2ee_device must contain valid application keys");
+            let keys: ApplicationKeys = serde_json::from_str(value).map_err(|_| invalid)?;
+            keys.validate().map_err(|_| invalid)?;
+            Some(keys)
+        } else if p.get("e2ee_device").is_some() {
             return Err(Problem::invalid(
-                "This application cannot request an encryption device",
+                "e2ee_device requires encrypted permissions",
             ));
-        }
+        } else {
+            None
+        };
         let join_servers = words(p.value("join_servers"));
         if join_servers.len() > 5
             || join_servers.iter().any(|s| {
@@ -168,6 +206,7 @@ impl Authorization {
                 .split(' ')
                 .any(|s| s == "urn:rchat:acr:2fa"),
             join_servers,
+            e2ee_device,
         };
         let bytes = serde_json::to_vec(&checked).map_err(|_| Problem::server())?;
         if bytes.len() + 128 > crate::crypt::secrets::account::MAX_RECORD {
@@ -175,7 +214,7 @@ impl Authorization {
         }
         Ok(checked)
     }
-    pub fn live(&self, client: &Client, issuer: &str) -> bool {
+    pub fn live(&self, client: &Client, issuer: &str, encrypted_allowed: bool) -> bool {
         self.issuer == issuer
             && self.client_id == client.id
             && self.rev == client.rev
@@ -183,6 +222,10 @@ impl Authorization {
             && client.grants("authorization_code")
             && verified_redirect(client, &self.redirect)
             && self.scopes.iter().all(|s| client.allows(s))
+            && (!self.scopes.iter().any(|s| s.starts_with("encrypted."))
+                || (encrypted_allowed
+                    && client.settings.client_type == "confidential"
+                    && self.e2ee_device.is_some()))
     }
     pub fn host(&self) -> String {
         Url::parse(&self.redirect)

@@ -26,7 +26,14 @@ export interface ShownForward {
 }
 
 export type Shown =
-  | { kind: 'ok'; text: string; inner: Inner; mismatch: boolean; fwd?: ShownForward }
+  | {
+      kind: 'ok'
+      text: string
+      inner: Inner
+      mismatch: boolean
+      application?: string
+      fwd?: ShownForward
+    }
   | { kind: 'pending' }
   | { kind: 'failed'; reason: Failure }
 
@@ -56,7 +63,13 @@ const shownOf = (o: Opened | { ok: false; reason: 'missing_epoch' }): Shown => {
   const inner = o.inner
   if (inner.k !== 'msg' || typeof inner.text !== 'string')
     return { kind: 'failed', reason: 'unknown_kind' }
-  return { kind: 'ok', text: inner.text, inner, mismatch: !o.ok }
+  return {
+    kind: 'ok',
+    text: inner.text,
+    inner,
+    mismatch: !o.ok,
+    ...(o.ok && o.application && { application: o.application }),
+  }
 }
 
 const opened = async (

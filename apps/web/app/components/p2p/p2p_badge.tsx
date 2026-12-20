@@ -18,7 +18,7 @@ import { markText } from '../../lib/trust_marks'
 import { TrustShield } from '../trust_mark'
 import type { Shield as ShieldKind } from '../../lib/p2p/contacts'
 import type { Presence } from '../../lib/p2p/node'
-import { badgeState, type BadgeSlot, type BadgeState } from '../../lib/p2p/badge'
+import { badgeState, type BadgeView, type BadgeState } from '../../lib/p2p/badge'
 
 import { openActionMenu } from '../../lib/actions/menu'
 import { longPress } from '../context_menu'
@@ -136,7 +136,7 @@ const CHIP = {
 
 // What the badge says in full: the hover tooltip, the screen reader label and the long-press
 // sheet. `account` is the confirmed account's label, or null to leave it out.
-export const badgeLine = (state: BadgeState, slot: BadgeSlot, account: NameLabel | null) => {
+export const badgeLine = (state: BadgeState, slot: BadgeView, account: NameLabel | null) => {
   const ok = slot.ok
   const sub = account === null || !ok ? '' : ` as ${account}`
   switch (state) {
@@ -151,7 +151,7 @@ export const badgeLine = (state: BadgeState, slot: BadgeSlot, account: NameLabel
   }
 }
 
-function BadgeSheet({ state, slot }: { state: BadgeState; slot: BadgeSlot }) {
+function BadgeSheet({ state, slot }: { state: BadgeState; slot: BadgeView }) {
   const { Icon } = CHIP[state]
   const ok = slot.ok
   return (

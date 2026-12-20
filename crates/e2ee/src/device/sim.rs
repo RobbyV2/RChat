@@ -491,6 +491,9 @@ fn refused<T>(status: u16) -> Answer<T> {
 }
 
 impl Net for SimNet {
+    async fn announce_certificates(&self, _id: &str, _version: u8) -> Answer<()> {
+        Ok(())
+    }
     async fn me(&self) -> Answer<api::E2eeMe> {
         let s = self.server.borrow();
         let id = s.sessions.get(&self.session);
@@ -553,12 +556,14 @@ impl Net for SimNet {
                 };
                 let next = Device {
                     cert: Some(c.cert.clone()),
+                    chat_list: c.chat_list.clone(),
                     ..d.clone()
                 };
                 if !certified(&username, &next, &body.identity_pub) {
                     return refused(400);
                 }
                 d.cert = Some(c.cert.clone());
+                d.chat_list = c.chat_list.clone();
             }
             let device_id = s.sessions.get(&self.session).cloned();
             let at = s.now;
@@ -598,6 +603,7 @@ impl Net for SimNet {
             return refused(502);
         }
         let mut d = Device {
+            chat_list: None,
             id: body.device_id.clone(),
             username: s.username.clone(),
             kind: "device".into(),

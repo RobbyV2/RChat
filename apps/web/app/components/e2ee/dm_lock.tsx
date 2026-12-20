@@ -12,13 +12,20 @@ import { useAccount, useStore } from '../../lib/client/react'
 import { failedText } from '../../lib/e2ee/content'
 import { holdParts, toggle } from '../../lib/e2ee/dm_mode'
 import { HostedDm, P2pDm, type Place } from '../../lib/place/place'
-import { dmLockOf, dmViewOf, sealedPollOf, sealedViewOf, watchDmPeer } from '../../lib/slices/e2ee'
+import {
+  confirmHeldSend,
+  dmLockOf,
+  dmViewOf,
+  sealedPollOf,
+  sealedViewOf,
+  watchDmPeer,
+} from '../../lib/slices/e2ee'
 import { Button, IconButton, CheckRow } from '../controls'
 import { Row, Stack } from '../layout'
 import { MarkdownMessage } from '../markdown_message'
 import { PollCard } from '../poll_card'
 import { SealedFile } from './sealed_file'
-import { Dialog, DialogActions } from '../ui'
+import { Dialog, DialogActions, Masked } from '../ui'
 
 export const ALWAYS_ENCRYPTED = 'Always end-to-end encrypted'
 
@@ -84,10 +91,12 @@ function HostedDmLock({ dm }: { dm: DmSummary }) {
 export function HoldSheet() {
   const hold = useStore(s => s.e2ee.hold)
   const setHold = useStore(s => s.e2eeHold)
-  const confirm = useStore(s => s.e2eeConfirm)
+  const account = useAccount()
   const openE2ee = useStore(s => s.e2eeDialog)
   const dm = useStore(s => (hold ? s.dms.find(d => d.id === hold.dm) : undefined))
-  const unacked = useStore(s => (hold && dm ? dmViewOf(s, dm).unackedDevice : undefined))
+  const held = useStore(useShallow(s => (hold && dm ? dmViewOf(s, dm) : undefined)))
+  const unacked = held?.unackedDevice
+  const app = hold?.reason === 'new_device' ? held?.unackedApplication : undefined
   if (!hold) return null
   const close = () => setHold(null)
   const keep = () => {
@@ -95,15 +104,27 @@ export function HoldSheet() {
     hold.kept?.()
   }
   const parts = holdParts(hold.reason)
-  const name = dm ? <Name of={personName(asAccount(dm.other, 'dm'))} /> : hold.peer
+  const name = <Name of={dm ? personName(asAccount(dm.other, 'dm')) : handleName(hold.peer)} />
   const anyway =
     hold.encrypted &&
     (hold.reason === 'key_changed' || hold.reason === 'new_device' || hold.reason === 'unverified')
   return (
-    <Dialog title="Send without encryption?" onClose={keep} layer="confirm">
+    <Dialog
+      title={app ? 'New application in this chat' : 'Send without encryption?'}
+      onClose={keep}
+      layer="confirm"
+    >
       <Stack gap="lg" data-e2ee-hold={hold.reason}>
         <p className="text-sm text-on-surface">
-          {hold.reason === 'no_keypackage' ? (
+          {app ? (
+            <>
+              {name} added{' '}
+              <bdi>
+                <Masked text={app.name} />
+              </bdi>
+              , an application, to this chat. It can read new messages. Send anyway?
+            </>
+          ) : hold.reason === 'no_keypackage' ? (
             <>{name} hasn&apos;t been online for a while. This sends when they&apos;re back.</>
           ) : (
             <>
@@ -131,27 +152,24 @@ export function HoldSheet() {
             <Button
               onClick={() => {
                 close()
-                void confirm(
-                  hold.dm,
-                  hold.reason === 'new_device' && unacked
-                    ? { username: hold.peer, id: unacked }
-                    : undefined
-                ).then(() => hold.encrypted?.())
+                void confirmHeldSend(account, hold, unacked)
               }}
             >
-              Send encrypted
+              {app ? 'Send anyway' : 'Send encrypted'}
             </Button>
           )}
-          <Button
-            variant="filled"
-            size="md"
-            onClick={() => {
-              close()
-              hold.plain()
-            }}
-          >
-            Send without encryption
-          </Button>
+          {!app && (
+            <Button
+              variant="filled"
+              size="md"
+              onClick={() => {
+                close()
+                hold.plain()
+              }}
+            >
+              Send without encryption
+            </Button>
+          )}
         </Row>
       </Stack>
     </Dialog>
@@ -272,27 +290,34 @@ export function EncryptedBody({
   useEffect(() => {
     if (ready) notes(m)
   }, [ready, notes, m])
-  if (shown?.kind === 'ok' && poll)
-    return (
-      <Stack gap="2xs" data-e2ee-body="ok">
-        <PollCard m={{ ...m, kind: 'poll', poll }} canVote={canVote} event={event} />
-        {shown.mismatch && <p className="text-xs text-error">Sender doesn&apos;t match</p>}
-      </Stack>
-    )
   if (shown?.kind === 'ok')
     return (
       <Stack gap="2xs" data-e2ee-body="ok">
-        {shown.inner.fwd !== undefined && <ForwardLine fwd={shown.fwd} />}
-        {((edited ?? shown.text).trim() !== '' || editor) && (
-          <MarkdownMessage
-            message={{ ...m, content: edited ?? shown.text, no_previews: true }}
-            canDelete={canDelete}
-            event={event}
-            editor={editor}
-            canRestorePreviews={false}
-          />
+        {shown.application && (
+          <p className="text-xs text-on-surface-variant wrap-anywhere" data-e2ee-application>
+            through{' '}
+            <bdi>
+              <Masked text={shown.application} />
+            </bdi>
+          </p>
         )}
-        {shown.inner.file !== undefined && <SealedFile m={m} file={shown.inner.file} />}
+        {poll ? (
+          <PollCard m={{ ...m, kind: 'poll', poll }} canVote={canVote} event={event} />
+        ) : (
+          <>
+            {shown.inner.fwd !== undefined && <ForwardLine fwd={shown.fwd} />}
+            {((edited ?? shown.text).trim() !== '' || editor) && (
+              <MarkdownMessage
+                message={{ ...m, content: edited ?? shown.text, no_previews: true }}
+                canDelete={canDelete}
+                event={event}
+                editor={editor}
+                canRestorePreviews={false}
+              />
+            )}
+            {shown.inner.file !== undefined && <SealedFile m={m} file={shown.inner.file} />}
+          </>
+        )}
         {shown.mismatch && <p className="text-xs text-error">Sender doesn&apos;t match</p>}
       </Stack>
     )

@@ -1,3 +1,4 @@
+import { headerContent } from './records'
 import { anchorOf, Mono, type Anchor, type FastEval } from './eval'
 import { gt, poster, type AclContent, type AclEv, type Rank } from './rules'
 import { LOCAL } from '../limits'
@@ -199,28 +200,7 @@ export function underDroppable(fe: FastEval, keep: (i: number) => boolean): Uint
   return out
 }
 
-// A dropped event's header: its core with what indexing and evidence read of its content
-// (targets, roles, bits, codes, devices, watermarks), without bulk such as certificates and
-// profiles. A header counts as every kind of evidence; it never takes effect.
-export function headerContent(c: Record<string, unknown> | null): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  const small = (v: unknown) =>
-    typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 128)
-  for (const [k, v] of Object.entries(c ?? {})) {
-    if (small(v)) out[k] = v
-    else if (Array.isArray(v) && v.length <= 16 && v.every(x => typeof x === 'string' && small(x)))
-      out[k] = v
-    else if (
-      typeof v === 'object' &&
-      v !== null &&
-      !Array.isArray(v) &&
-      Object.keys(v).length <= 16 &&
-      Object.values(v).every(x => typeof x === 'number')
-    )
-      out[k] = v
-  }
-  return out
-}
+export { headerContent }
 
 export const headerOf = (e: AclEv): AclEv => ({
   ...e,

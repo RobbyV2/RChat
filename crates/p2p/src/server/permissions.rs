@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Default)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Rule {
     allow: u32,
     deny: u32,
@@ -42,12 +43,14 @@ impl Rule {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Person {
     m: String,
     rank: Position,
     roles: Vec<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Replica {
     id: String,
     cat: Option<String>,
@@ -58,6 +61,7 @@ struct Replica {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Facts {
     rules: Option<i64>,
@@ -75,6 +79,7 @@ pub struct Facts {
     copies: Vec<Replica>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Action {
     Category {
@@ -97,6 +102,7 @@ pub enum Action {
 }
 
 #[derive(Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Refusal {
     Missing,
