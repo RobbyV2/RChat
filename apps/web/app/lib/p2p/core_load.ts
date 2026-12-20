@@ -568,6 +568,29 @@ export interface P2pModule {
   haveFilter(ids: string): string
   NodeDialer: new () => NodeDialerCore
   OfferGate: new () => OfferGateCore
+  changeCounts(old: string, channel: boolean, change: string): string
+  threadPingTotal(threads: string): number
+  latestPreview(choices: string): string
+  senderPreviews(raw: string, shown?: string): string
+  visibleEmbeds(cards: string, removed: string, other: boolean): string
+  dmView(marks: string, author: string, me: string, line: boolean, editable: boolean): string
+  dmReactionTime(marks: string, me: string, kind: string, key: string): number | undefined
+  dmHeader(heads: string, now: number, after?: number): string
+  dmDraft(msg: string, peer: string, names: string): string
+  mentionsIn(body: string, names: string): boolean
+  dmThreadRoot(
+    room: string,
+    source: string,
+    kind: string,
+    nested: boolean,
+    gone: boolean,
+    sending: boolean
+  ): boolean
+  dmThreads(rows: string): string
+  shownNumber(ms: number): number
+  shownNumbers(times: Float64Array): Float64Array
+  shownCall(sender: string, ms: number, call: string): string
+  shownMessage(row: string): string
   dmRoomId(a: string, b: string): string | undefined
   peerConversations(me: string, rows: string, pins: string): string
   pipeAsk(payload: string): string | undefined

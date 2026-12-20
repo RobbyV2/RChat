@@ -175,8 +175,10 @@ export interface PermsModule {
   content_mention_candidates(text: string): string
   content_poll_runoff(options: string, ballots: string): string
   content_poll_prepare(request: string, posted: number): string
-  content_poll_def(question: string, definition: string, posted: number): string
-  content_poll_ballot(rules: string, options: string, choices: string): string
+  content_poll_peer(input: string): string | undefined
+  content_poll_sealed(input: string): string | undefined
+  content_poll_count(def: string, votes: string): string
+  content_poll_ballot(rules: string, keys: string, choices: string): boolean
   content_poll_option(text: string, emoji?: string): string
   content_poll_tally(rules: string, options: string, ballots: string): string
   content_poll_results_visible(setting: string, closed: boolean, voted: boolean): boolean

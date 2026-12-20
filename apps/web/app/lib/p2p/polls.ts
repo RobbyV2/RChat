@@ -19,12 +19,11 @@ export const pollDefinition = obj({
   scale: opt(int()),
   closes_at: opt(int()),
 })
-const choices = arr(obj({ option: str(), value: int() }), { max: POLL_OPTIONS_MAX })
 const addedOption = obj({ text: str(), emoji: nullable(str()), folded: str() })
 const prepared = obj({ question: str(), def: pollDefinition })
 const invalid = obj({ error: str() })
 export type PollDef = Infer<typeof pollDefinition>
-export type PollChoice = Infer<typeof choices>[number]
+export type PollChoice = { option: string; value: number }
 
 export const PEER_POLL_PRIVACY = "In P2P servers, members' apps can see who voted."
 export const DM_POLL_PRIVACY = 'In a P2P conversation, both people can see who voted.'
@@ -85,29 +84,17 @@ export function sentChoices(p: PeerPoll, picked: number[]): PollChoice[] {
   })
 }
 
-export function checkedRows(
-  raw: unknown,
-  def: Pick<PollDef, 'kind'>,
-  keys: string[],
-  rules: string
-): number[][] | null {
-  const read = choices.parse(raw)
-  if (!read.ok) return null
-  const input = read.value.map(c => [
-    def.kind === 'rating' && c.option === '0' ? 0 : keys.indexOf(c.option) + 1,
-    c.value,
-  ])
-  if (
-    input.some(([key], i) => key === 0 && (def.kind !== 'rating' || read.value[i].option !== '0'))
-  )
-    return null
-  const ids = keys.map((_, i) => i + 1)
-  return jsonOr(
-    sharedRules().content_poll_ballot(rules, JSON.stringify(ids), JSON.stringify(input)),
-    arr(arr(int())),
-    null
-  )
-}
+// Responses from the shared poll engine use the same Poll schema as hosted messages.
+const viewSchema = obj({
+  keys: arr(str(), { max: POLL_OPTIONS_MAX }),
+  latestMs: int(),
+  superseded: arr(str()),
+  missing: arr(str()),
+  votes: arr(obj({ who: str(), at: int(), rows: arr(arr(int())), picked: arr(int()) })),
+  poll: decode.Poll,
+})
+export const readPollView = (text: string | undefined): PeerPoll | undefined =>
+  jsonOr(text ?? null, viewSchema, undefined)
 
 function newOption(text: unknown, emoji: unknown) {
   if (
@@ -138,145 +125,46 @@ export function peerPoll(
     !isRecord(c.poll)
   )
     return
-  const raw = sharedRules().content_poll_def(
-    c.body,
-    JSON.stringify(c.poll),
-    Math.floor(wire.ev.ts / 1000)
-  )
-  const def = jsonOr(raw, pollDefinition, null)
-  if (!def || def.anonymous) return
-  const rules = JSON.stringify({
-    kind: def.kind,
-    min: def.min,
-    max: def.max,
-    scale: def.scale ?? null,
+  // Project just the poll events. In particular, avoid copying files or unrelated
+  // edits into the shared module. A compacted ballot retains its signed header.
+  const events = effects.flatMap(e => {
+    if (
+      (e.redacted && !e.evicted) ||
+      e.unreadable ||
+      e.room !== source.room ||
+      (e.type !== 'poll_state' && e.type !== 'poll_opt' && e.type !== 'ballot')
+    )
+      return []
+    const w = pollWire(e)
+    return [
+      {
+        id: e.id,
+        type: e.type,
+        sender: e.sender,
+        ts: w.ev.ts,
+        c: w.c,
+        target: e.target,
+        chan: e.chan,
+        evicted: e.evicted,
+      },
+    ]
   })
-  const keys = def.options.map(o => o.id)
-  const options = def.options.map((o, i) => ({ id: i + 1, text: o.text, emoji: o.emoji ?? null }))
-  let folds: Set<string> | undefined
-  let deadline = def.closes_at ?? null
-  let manuallyClosed = false
-  let latestMs = wire.ev.ts
-  const closedAt = (ms: number) => manuallyClosed || (deadline !== null && ms >= deadline * 1000)
-  const votes = new Map<string, Voted>()
-  const decisions = new Map<string, EventRecord>()
-  const absent = new Map<string, EventRecord>()
-  const superseded: string[] = []
-  const newer = (a: EventRecord, b: EventRecord) =>
-    pollWire(a).ev.ts - pollWire(b).ev.ts || order(a.id, b.id)
-  const events = effects
-    .filter(e => (!e.redacted || e.evicted) && !e.unreadable && e.room === source.room)
-    .map(e => ({ e, w: pollWire(e) }))
-    .sort((a, b) => a.w.ev.ts - b.w.ev.ts || order(a.e.id, b.e.id))
-  for (const { e, w } of events) {
-    if (
-      e.type === 'ballot' &&
-      e.evicted &&
-      w.c === null &&
-      e.target === source.id &&
-      e.chan === c.ch &&
-      w.ev.ts >= wire.ev.ts &&
-      !closedAt(w.ev.ts)
-    ) {
-      const prev = absent.get(e.sender)
-      if (!prev || def.allow_change) absent.set(e.sender, e)
-      continue
-    }
-    const body = w.c
-    if (!isRecord(body) || body.target !== source.id || body.ch !== c.ch || w.ev.ts < wire.ev.ts)
-      continue
-    if (e.type === 'poll_state' && typeof body.open === 'boolean') {
-      // A DM's other participant can vote, while the author manages its poll.
-      if (!source.layer && e.sender !== source.sender) continue
-      latestMs = w.ev.ts
-      manuallyClosed = !body.open
-      if (body.open && deadline !== null && w.ev.ts >= deadline * 1000) deadline = null
-      continue
-    }
-    if (closedAt(w.ev.ts)) continue
-    if (
-      e.type === 'poll_opt' &&
-      def.allow_add &&
-      keys.length < POLL_OPTIONS_MAX &&
-      !keys.includes(e.id)
-    ) {
-      const item = newOption(body.text, body.emoji)
-      if (!item) continue
-      folds ??= new Set(options.flatMap(o => newOption(o.text, o.emoji)?.folded ?? []))
-      if (folds.has(item.folded)) continue
-      latestMs = w.ev.ts
-      folds.add(item.folded)
-      keys.push(e.id)
-      options.push({ id: keys.length, text: item.text, emoji: item.emoji })
-    } else if (e.type === 'ballot') {
-      const rows = checkedRows(body.choices, def, keys, rules)
-      if (rows === null || (!rows.length && !def.allow_change)) continue
-      const prev = decisions.get(e.sender)
-      if (prev) {
-        const old = def.allow_change ? prev : e
-        // The originating identity remains a source for recovery by its peers.
-        if (old.sender !== me) superseded.push(old.id)
-        if (!def.allow_change) continue
-      }
-      decisions.set(e.sender, e)
-      latestMs = w.ev.ts
-      if (!rows.length) {
-        if (def.allow_change) votes.delete(e.sender)
-      } else {
-        votes.set(e.sender, {
-          who: e.sender,
-          at: w.ev.ts,
-          rows,
-          picked: rows.map(([id, value]) => (def.kind === 'rating' ? value : id)),
-        })
-      }
-    }
-  }
-  const mine = votes.get(me)?.picked ?? null
-  const closed = closedAt(nowMs)
-  const all = [...votes.values()]
-  const shown = sharedRules().content_poll_results_visible(def.results, closed, mine !== null)
-  const results = shown
-    ? jsonOr(
-        sharedRules().content_poll_tally(
-          rules,
-          JSON.stringify(options.map(o => o.id)),
-          JSON.stringify(all.map(v => v.rows))
-        ),
-        decode.PollResults,
-        null
-      )
-    : null
-  return {
-    keys,
-    latestMs,
-    superseded,
-    missing: [...absent.values()]
-      .filter(e => {
-        const held = decisions.get(e.sender)
-        return !held || (def.allow_change ? newer(e, held) > 0 : newer(e, held) < 0)
+  return readPollView(
+    sharedRules().content_poll_peer(
+      JSON.stringify({
+        id: source.id,
+        sender: source.sender,
+        server: !!source.layer,
+        sent: wire.ev.ts,
+        question: c.body,
+        def: c.poll,
+        ch: c.ch,
+        events,
+        me,
+        now: Math.floor(nowMs),
       })
-      .map(e => e.id),
-    votes: all,
-    poll: {
-      kind: def.kind,
-      question: c.body,
-      options,
-      closed,
-      closes_at: deadline,
-      results,
-      voters: all.length,
-      mine,
-      show_results: def.results,
-      allow_change: def.allow_change,
-      allow_add: def.allow_add,
-      min_choices: def.min,
-      max_choices: def.max,
-      anonymous: false,
-      scale: def.scale ?? null,
-      snapshot: false,
-    },
-  }
+    )
+  )
 }
 
 // A deadline can pass while no new events arrive. The reader then sees the same tally as a
@@ -394,7 +282,13 @@ export function checkPollAction(
   if (!p.allow_change && (p.mine || !action.choices.length))
     throw new Error(p.mine ? 'You already voted' : 'Votes in this poll cannot be changed')
   const rules = { kind: p.kind, min: p.min_choices, max: p.max_choices, scale: p.scale }
-  if (checkedRows(action.choices, { kind: p.kind }, view.keys, JSON.stringify(rules)) === null)
+  if (
+    !sharedRules().content_poll_ballot(
+      JSON.stringify(rules),
+      JSON.stringify(view.keys),
+      JSON.stringify(action.choices)
+    )
+  )
     throw new Error('Invalid vote')
 }
 

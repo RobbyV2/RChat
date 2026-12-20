@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 mod definition;
+pub mod replicated;
 pub use definition::*;
 #[cfg(test)]
 mod tests;

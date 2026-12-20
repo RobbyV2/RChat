@@ -1,3 +1,4 @@
+import { dmCounts } from './counts'
 import { answer, core } from './core_load'
 import { expired, expiresMs, shorten } from './disappear'
 import { FORUMS_ENABLED } from '../forum/rules'
@@ -589,16 +590,14 @@ export const insertInto = async (
       ping = shownReaction(c) ? 'reaction' : null
   }
   const next: RoomRecord = {
-    ...room,
+    ...(dmCounts(room, {
+      op: 'arrive',
+      items: [{ unread, ping: !!ping, thread: root, counted: true }],
+    }) ?? room),
     ...frontier(room, id, ev.depth, ev.prev, known, hasChild, ctx.lim),
     maxDepth: Math.max(room.maxDepth, ev.depth),
     count: room.count + 1,
     lastSeq: seq,
-    unread: room.unread + (unread && !root ? 1 : 0),
-    pings: room.pings + (ping && !root ? 1 : 0),
-    ...(ping && root
-      ? { threads: { ...room.threads, [root]: (room.threads?.[root] ?? 0) + 1 } }
-      : {}),
     lastTs: ev.type === 'msg' || ev.type === 'call' ? Math.max(room.lastTs, effTs) : room.lastTs,
     bytes: roomBytes + size,
     full: false,

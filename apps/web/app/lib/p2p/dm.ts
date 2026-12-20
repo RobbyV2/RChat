@@ -1,6 +1,6 @@
-import { lessDmPings, withCount } from './inbox'
-import { sharedRules } from '../perms'
-import { core } from './core_load'
+import { lessDmPings } from './inbox'
+import { dmCounts } from './counts'
+import { answer, core } from './core_load'
 import { time } from '../platform/time'
 import {
   peerPoll,
@@ -11,7 +11,7 @@ import {
   type PeerPoll,
 } from './polls'
 import type { PollEvent } from './content'
-import { prevField, shownPreviews, type SenderPreview } from './sender_previews'
+import { shownPreviews, type SenderPreview } from './sender_previews'
 import {
   PURGE_PACE_TEXT,
   PURGE_WALK,
@@ -28,11 +28,11 @@ import type { PeerGroupMention } from './group_mentions'
 import { Switches, isOff, offText } from '../features/switches'
 import type { FeatureChoices } from '../features/state'
 import type { PictureGate } from './picture_gate'
-import { latestPreview, previewChoice, type PreviewChoice } from './preview_visibility'
+import type { PreviewChoice } from './preview_visibility'
 import { withAlts } from '../alt_text'
 import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
-import { emojiKey, fullTitle, reactionsFullFor, sameEmoji } from '../reactions'
+import { fullTitle, reactionsFullFor } from '../reactions'
 import {
   aimedAt,
   blankRoom,
@@ -53,6 +53,7 @@ import {
 } from './dag'
 import {
   dmRootOf,
+  dmThreadRoot,
   fileKey,
   type EventRecord,
   type OutboxRecord,
@@ -64,12 +65,7 @@ import { Blobs, type BulkLimits } from './blobs'
 import { buildEvent, isLate, validate, type Invalid, type Wire } from './event_v1'
 import {
   isEventId,
-  removedCardKey,
-  previewHidden,
   LIMITS as EV,
-  fitContent,
-  fitForward,
-  checkContent,
   shownReaction,
   sizeOf,
   CALL_OUTCOMES,
@@ -81,16 +77,14 @@ import {
   type Fwd,
   type MsgContent,
   type PinContent,
-  type ReactContent,
   replyPings,
 } from './content'
 import { fmtSize } from '../bytes'
-import { maskCode } from '../mentions'
 import type { P2pNode } from './node'
 import { writable } from './contacts'
 import { LOCAL, type Local } from './limits'
 import { realClock, type Clock } from './session'
-import { expiryOf, isTimer } from '../message_timer'
+import { expiresMs } from './disappear'
 import { around, type PageOpts } from './jump'
 import { isQuotaError, Sync, type Delivery, type SyncLimits } from './sync'
 import { clip } from './rate'
@@ -210,9 +204,7 @@ export interface P2pMessage extends PeerEmbeds {
 export const expiryMsOf = (r: Pick<EventRecord, 'type' | 'wire' | 'receivedAt'>) => {
   if (r.type !== 'msg') return null
   const exp = (r.wire.c as MsgContent | null)?.exp
-  return typeof exp === 'number' && isTimer(exp)
-    ? expiryOf(r.wire.ev.ts, exp * 1000, r.receivedAt)
-    : null
+  return expiresMs(r.wire.ev.ts, r.receivedAt, exp) ?? null
 }
 
 // A timed message waiting here for its copy to go.
@@ -250,105 +242,76 @@ export const sharedReactionTarget = (p: P2pMessage) =>
   !p.call?.local &&
   p.system?.kind !== 'automation'
 
-const newer = (a: EventRecord, b: EventRecord) =>
-  a.effTs !== b.effTs ? a.effTs > b.effTs : a.id > b.id
-
-const pick = (list: EventRecord[], ok: (r: EventRecord) => boolean): EventRecord | null => {
-  let best: EventRecord | null = null
-  for (const r of list) if (ok(r) && (!best || newer(r, best))) best = r
-  return best
+// Pass only the fields the core needs to select marks. The signed records and any
+// thumbnails or files on an edit stay in the host.
+function markRows(related: EventRecord[]) {
+  return JSON.stringify(
+    related.map(({ id, sender, type, effTs, redacted, wire }) => {
+      const c: unknown = wire.c
+      return {
+        id,
+        sender,
+        type,
+        effTs: effTs ?? wire.ev.ts,
+        redacted,
+        ts: wire.ev.ts,
+        c: isRecord(c)
+          ? {
+              target: c.target,
+              key: c.key,
+              on: c.on,
+              noemb: c.noemb,
+              noemb_after: c.noemb_after,
+              emb: Object.hasOwn(c, 'emb') ? true : undefined,
+            }
+          : null,
+      }
+    })
+  )
 }
 
-export const isRedactedBy = (msg: EventRecord, related: EventRecord[]) =>
-  related.some(r => r.type === 'redact' && r.sender === msg.sender)
+interface DmView {
+  redacted: boolean
+  edit: number | null
+  cards: number | null
+  removed: string[]
+  visibility: PreviewChoice | null
+  reactions: P2pReaction[]
+  pinned: number | null
+}
 
-// Choose one mark per sender and emoji before counting. The earliest remaining
-// reaction orders the chips. The order the marks arrived in doesn't matter.
+const viewMarks = (
+  related: EventRecord[],
+  author: string,
+  me: string,
+  line = false,
+  editable = true
+) => answer<DmView>(core().dmView(markRows(related), author, me, line, editable))
+
+export const isRedactedBy = (msg: EventRecord, related: EventRecord[]) =>
+  viewMarks(related, msg.sender, '').redacted
+
 export const reactionsOf = (
   related: EventRecord[],
   me: string,
   type: 'react' | 'line_react' = 'react'
-): P2pReaction[] => {
-  const latest = new Map<string, EventRecord>()
-  for (const r of related) {
-    if (r.type !== type || r.redacted || !r.wire.c || !shownReaction(r.wire.c)) continue
-    if (type === 'line_react' && !checkContent(type, r.wire.c)) continue
-    const c = r.wire.c as ReactContent
-    const k = `${r.sender}\n${emojiKey(c.key)}`
-    const cur = latest.get(k)
-    if (!cur || newer(r, cur)) latest.set(k, r)
-  }
-  const chips = new Map<string, P2pReaction>()
-  const active = [...latest.values()]
-    .filter(r => (r.wire.c as ReactContent).on === true)
-    .sort((a, b) => a.effTs - b.effTs || (a.id < b.id ? -1 : 1))
-  for (const r of active) {
-    const { key } = r.wire.c as ReactContent
-    const k = emojiKey(key)
-    let chip = chips.get(k)
-    if (!chip) {
-      chip = { key, first: r.effTs, by: [], count: 0, me: false }
-      chips.set(k, chip)
-    }
-    if (key.length > chip.key.length) chip.key = key
-    chip.by.push(r.sender)
-    chip.count++
-    if (r.sender === me) chip.me = true
-  }
-  return [...chips.values()]
-    .sort((a, b) => a.first - b.first || (a.key < b.key ? -1 : 1))
-    .slice(0, sharedRules().content_reactions_max())
+): P2pReaction[] => viewMarks(related, '', me, type === 'line_react').reactions
+
+export const pinOf = (related: EventRecord[]) => viewMarks(related, '', '').pinned
+
+export const editOf = (msg: EventRecord, related: EventRecord[]) => {
+  const { edit } = viewMarks(related, msg.sender, '')
+  return edit === null ? null : related[edit]
 }
 
-// The latest pin event for a message, either member's.
-export const pinOf = (related: EventRecord[]): number | null => {
-  const p = pick(related, r => r.type === 'pin' && r.wire.c !== null)
-  return p && (p.wire.c as PinContent).on ? p.effTs : null
-}
-
-// The latest edit by the message's own sender wins.
-export const editOf = (msg: EventRecord, related: EventRecord[]) =>
-  pick(
-    related,
-    r =>
-      r.type === 'edit' &&
-      r.sender === msg.sender &&
-      r.wire.c !== null &&
-      previewHidden(r.wire.c) === undefined
-  )
-
-// The same visible body supplies conversation rows and quotations of a message.
-const dmCards = (
-  msg: EventRecord,
-  c: MsgContent,
-  edit: EventRecord | null,
-  related: EventRecord[]
-) => {
-  const removed = new Set<string>()
-  for (const r of related) {
-    if (r.type !== 'unembed' || r.sender !== msg.sender || r.redacted) continue
-    const key = removedCardKey(r.wire.c)
-    if (key) removed.add(key)
-  }
-  // A text-only edit after a removal need not retransmit the hidden card. Keep the last
-  // card edit the author actually made when folding the removal into the message.
-  const cards =
-    removed.size && (!edit?.wire.c || !Object.hasOwn(edit.wire.c, 'emb'))
-      ? pick(
-          related,
-          r =>
-            r.type === 'edit' &&
-            r.sender === msg.sender &&
-            !!r.wire.c &&
-            previewHidden(r.wire.c) === undefined &&
-            Object.hasOwn(r.wire.c, 'emb')
-        )
-      : edit
+function dmCards(c: MsgContent, view: DmView, related: EventRecord[]) {
+  const edit = view.edit === null ? null : related[view.edit]
+  const cards = view.cards === null ? null : related[view.cards]
   return visibleCards(
     edit ? (edit.wire.c as EditContent).body : c.body,
     c.fwd ? null : c,
     c.fwd ? null : cards?.wire.c,
-    removed,
+    new Set(view.removed),
     !!c.att?.length
   )
 }
@@ -363,7 +326,14 @@ export const deriveMessage = (
   peer: string,
   nowMs?: number
 ): P2pMessage | null => {
-  if (msg.redacted || isRedactedBy(msg, related)) return null
+  if (msg.redacted) return null
+  const c = msg.wire.c as MsgContent | null
+  const poll =
+    msg.type === 'msg' && c?.poll && !c.fwd
+      ? peerPoll(msg, related, me, nowMs ?? time().now())
+      : undefined
+  const view = viewMarks(related, msg.sender, me, msg.type !== 'msg', !c?.fwd && !poll)
+  if (view.redacted) return null
   if (msg.type === 'call' || msg.type === 'pin' || msg.type === STORE_TYPE) {
     const row =
       msg.type === 'call'
@@ -371,23 +341,15 @@ export const deriveMessage = (
         : msg.type === 'pin'
           ? pinRow(msg, replyTo, replyRelated)
           : storeRow(msg)
-    if (row) row.reactions = reactionsOf(related, me, 'line_react')
+    if (row) row.reactions = view.reactions
     return row
   }
   // A type from a newer version is stored but not shown.
   if (msg.type !== 'msg') return null
   if (msg.unreadable) return unreadableRow(msg)
-  const c = msg.wire.c as MsgContent | null
   if (!c) return null
-  const poll = c.poll && !c.fwd ? peerPoll(msg, related, me, nowMs ?? time().now()) : undefined
-  const edit = c.fwd || poll ? null : editOf(msg, related)
-  const choices: PreviewChoice[] = []
-  for (const r of related) {
-    if (r.type !== 'edit' || r.sender !== msg.sender || r.redacted) continue
-    const choice = previewChoice(r.id, r.wire.ev.ts, r.wire.c)
-    if (choice) choices.push(choice)
-  }
-  const visibility = latestPreview(choices)
+  const edit = view.edit === null ? null : related[view.edit]
+  const visibility = view.visibility
   const ec = edit?.wire.c as Record<string, unknown> | null | undefined
   const prev =
     c.fwd || visibility?.hidden
@@ -402,12 +364,14 @@ export const deriveMessage = (
   let reply: P2pMessage['reply'] = null
   if (c.reply) {
     const rc = replyTo?.wire.c as MsgContent | null | undefined
-    const gone = !replyTo || !rc || replyTo.redacted || isRedactedBy(replyTo, replyRelated)
-    const redit = !gone && !rc.fwd ? editOf(replyTo, replyRelated) : null
+    const quote =
+      replyTo && rc && !replyTo.redacted
+        ? viewMarks(replyRelated, replyTo.sender, me, false, !rc.fwd)
+        : null
     reply = {
       id: c.reply,
       sender: replyTo?.sender ?? null,
-      body: gone ? null : dmCards(replyTo, rc, redit, replyRelated).body,
+      body: quote && !quote.redacted && rc ? dmCards(rc, quote, replyRelated).body : null,
       ...(replyPings(c) ? {} : { quiet: true as const }),
     }
   }
@@ -418,7 +382,7 @@ export const deriveMessage = (
     sentTs: msg.wire.ev.ts,
     sortKey: msg.sortKey,
     seq: msg.seq,
-    ...dmCards(msg, c, edit, related),
+    ...dmCards(c, view, related),
     ...(prev.length ? { prev } : {}),
     ...(visibility ? { embedsHidden: visibility.hidden, previewChange: visibility.id } : {}),
     ...(expiresMs !== null ? { expiresAt: Math.floor(expiresMs / 1000) } : {}),
@@ -428,8 +392,8 @@ export const deriveMessage = (
     fwd: c.fwd ?? null,
     att: withAlts(c.att ?? [], edit?.wire.c),
     edited: edit ? edit.effTs : null,
-    reactions: reactionsOf(related, me),
-    pinned: pinOf(related),
+    reactions: view.reactions,
+    pinned: view.pinned,
     late: msg.sender !== me && isLate(msg.effTs, msg.receivedAt),
     pending: msg.sender === me && o !== undefined && !o.deliveredTo.includes(peer),
     failed: msg.sender === me && o !== undefined && !o.deliveredTo.includes(peer) && !!o.failed,
@@ -772,7 +736,7 @@ export const loadDmThread = async (
 ) => {
   const limit = opts.limit ?? 100
   const r = await db.get('events', root)
-  if (!r || r.room !== room || r.type !== 'msg' || r.thread) return null
+  if (!dmThreadRoot(room, r)) return null
   const recs: EventRecord[] = []
   let cursor = await db
     .transaction('events')
@@ -841,14 +805,19 @@ export const loadDmThreads = async (
     'room_thread_sort',
     IDBKeyRange.bound([room, ''], [room, '\uffff'])
   )
-  const last = new Map<string, string>()
-  for (const r of recs)
-    if (r.type === 'msg' && !r.redacted && r.thread && (last.get(r.thread) ?? '') < r.sortKey)
-      last.set(r.thread, r.sortKey)
+  const last = new Map(
+    answer<[string, string][]>(
+      core().dmThreads(
+        JSON.stringify(
+          recs.map(({ thread, type, redacted, sortKey }) => ({ thread, type, redacted, sortKey }))
+        )
+      )
+    )
+  )
   const roots: EventRecord[] = []
   for (const id of last.keys()) {
     const r = await db.get('events', id)
-    if (r && r.room === room && r.type === 'msg' && !r.thread) roots.push(r)
+    if (dmThreadRoot(room, r)) roots.push(r)
   }
   const rows = await viewOf(db, room, roots, me, peer, lim.dag.walk)
   return rows.flatMap(m => (m.replies ? [{ root: m, last: last.get(m.id) ?? '' }] : []))
@@ -1387,17 +1356,16 @@ export class Dms {
     if (await this.deps.node.sendingPaused()) throw new DmError(MOVING_TEXT)
     const rec = await this.deps.store.room(room)
     if (!rec) throw new DmError('Unknown conversation')
-    const heads = rec.heads.slice(0, EV.prev)
-    const depth = heads.length ? Math.max(...heads.map(h => h.depth)) + 1 : 0
     const now = this.clock.now()
-    const signedMs =
-      afterMs === undefined ? now : Math.max(now, Math.min(now + EV.futureMs, afterMs + 1))
+    const { prev, depth, signedMs } = answer<{ prev: string[]; depth: number; signedMs: number }>(
+      core().dmHeader(JSON.stringify(rec.heads), now, afterMs)
+    )
     const { id, wire } = buildEvent(
       author,
       room,
       type,
       typeof content === 'function' ? content(signedMs) : content,
-      heads.map(h => h.id),
+      prev,
       depth,
       signedMs
     )
@@ -1596,45 +1564,28 @@ export class Dms {
   ) {
     const room = await this.live(w)
     const rec = await this.deps.store.room(room)
-    const content: MsgContent = { body: msg.body }
-    if (msg.exp !== undefined && isTimer(msg.exp) && !msg.fwd) content.exp = msg.exp
     if (msg.thread) {
       const root = await this.db.get('events', msg.thread)
-      const gone = root?.redacted || root?.purged
-      if (!root || root.room !== room || root.type !== 'msg' || root.thread || gone)
-        throw new DmError(THREAD_ROOT_TEXT)
+      if (!dmThreadRoot(room, root, true)) throw new DmError(THREAD_ROOT_TEXT)
       this.allowFeature('dm_threads')
-      content.thread = msg.thread
     }
-    if (msg.reply) {
-      this.allowFeature('replies')
-      content.reply = msg.reply
-      if (msg.quiet) content.noping = true
-    }
-    if (msg.att?.length) content.att = msg.att
+    if (msg.reply) this.allowFeature('replies')
     if (msg.fwd) {
       this.allowFeature('forwarding')
       if (msg.fwd.poll) this.allowFeature('polls')
-      content.fwd = msg.fwd
     } else {
-      if (msg.emb?.length) {
-        this.allowFeature('custom_embeds')
-        content.emb = msg.emb
-      }
-      if (msg.prev?.length && !msg.poll)
-        Object.assign(content, prevField(shownPreviews(content.body, msg.prev)))
-      if (rec && mentionsIn(msg.body, this.mentionNames(rec.peer))) content.mentions = [rec.peer]
+      if (msg.emb?.length) this.allowFeature('custom_embeds')
+      if (msg.poll) this.allowFeature('polls')
     }
-    if (msg.poll && !msg.fwd) {
-      this.allowFeature('polls')
-      const request = msg.poll
-      return this.create(room, 'msg', signedMs => {
-        const poll = preparePoll(request, signedMs)
-        return fitForward({ ...content, body: poll.question, poll: poll.def })
-      })
-    }
-    const fitted = fitForward(content)
-    return this.create(room, 'msg', fitContent(fitted) ?? fitted)
+    const prev =
+      msg.prev?.length && !msg.fwd && !msg.poll ? shownPreviews(msg.body, msg.prev) : undefined
+    const names = JSON.stringify(rec ? this.mentionNames(rec.peer) : [])
+    return this.create(room, 'msg', signedMs => {
+      const poll = msg.poll && !msg.fwd ? preparePoll(msg.poll, signedMs) : undefined
+      return answer<MsgContent>(
+        core().dmDraft(JSON.stringify({ ...msg, prev, poll }), rec?.peer ?? '', names)
+      )
+    })
   }
 
   // The log row of a call we made.
@@ -1810,16 +1761,8 @@ export class Dms {
     const type = row.call || row.system ? 'line_react' : 'react'
     if (type === 'line_react' && !shownReaction({ key })) throw new DmError('Choose an emoji')
     if (on && reactionsFullFor(row.reactions, key)) throw new DmError(fullTitle())
-    const last = pick(marks, m => {
-      const previous = (m.wire.c as ReactContent | null)?.key
-      return (
-        m.sender === this.me &&
-        m.type === type &&
-        typeof previous === 'string' &&
-        sameEmoji(previous, key)
-      )
-    })
-    return this.create(room, type, { target, key, on }, last?.effTs)
+    const after = core().dmReactionTime(markRows(marks), this.me, type, key)
+    return this.create(room, type, { target, key, on }, after)
   }
 
   async pin(w: DmRoom, target: string, on: boolean) {
@@ -1838,11 +1781,7 @@ export class Dms {
   // count).
   async markRead(room: string, drop: Readonly<Record<string, number>> = {}) {
     await this.deps.store.updateRoom(room, cur => {
-      if (!cur) return null
-      const threads = lessThreads(cur.threads, drop)
-      if (cur.readSeq === cur.lastSeq && !cur.unread && !cur.pings && threads === cur.threads)
-        return null
-      return { ...cur, readSeq: cur.lastSeq, unread: 0, pings: 0, threads }
+      return cur ? dmCounts(cur, { op: 'read', last: cur.lastSeq, drop }) : null
     })
     this.changed(room)
   }
@@ -1851,7 +1790,7 @@ export class Dms {
   // A position already before it stays.
   async markUnread(room: string, readSeq: number, unread: number) {
     await this.deps.store.updateRoom(room, cur =>
-      !cur || cur.readSeq <= readSeq ? null : { ...cur, readSeq, unread }
+      cur ? dmCounts(cur, { op: 'unread', seq: readSeq, unread }) : null
     )
     this.changed(room)
   }
@@ -1898,9 +1837,9 @@ export class Dms {
   async markThread(room: string, root: string) {
     let wrote = false
     await this.deps.store.updateRoom(room, cur => {
-      if (!cur?.threads?.[root]) return null
-      wrote = true
-      return { ...cur, threads: withCount(cur.threads, root, 0) }
+      const next = cur ? dmCounts(cur, { op: 'readThread', root }) : null
+      wrote = !!next
+      return next
     })
     if (wrote) this.changed(room)
   }
@@ -1960,35 +1899,9 @@ export class Dms {
 
 const typingScope = (room: string, thread: string | null) => (thread ? `${room}#${thread}` : room)
 
-// Thread counters less `drop` (the same object when nothing changes).
-const lessThreads = (
-  threads: Record<string, number> | undefined,
-  drop: Readonly<Record<string, number>>
-) => {
-  let out = threads
-  for (const [root, n] of Object.entries(drop))
-    if (out?.[root]) out = withCount(out, root, out[root] - n)
-  return out
-}
-
-// The unseen pings on a conversation's thread replies.
-export const threadPingTotal = (threads: Record<string, number> | undefined) =>
-  Object.values(threads ?? {}).reduce((a, b) => a + b, 0)
+export { threadPingTotal } from './counts'
 
 // Whether `body` mentions someone by one of `names` (an `@` not inside a word, the name, then no
 // word character), case-insensitively.
-export const mentionsIn = (body: string, names: string[]) => {
-  const lower = maskCode(body).toLowerCase()
-  return names.some(n => {
-    const name = n.toLowerCase()
-    if (!name) return false
-    let at = lower.indexOf(`@${name}`)
-    while (at !== -1) {
-      const before = at === 0 ? '' : lower[at - 1]
-      const after = lower[at + 1 + name.length] ?? ''
-      if (!/[\p{L}\p{N}\p{M}_]/u.test(before) && !/[\p{L}\p{N}\p{M}_]/u.test(after)) return true
-      at = lower.indexOf(`@${name}`, at + 1)
-    }
-    return false
-  })
-}
+export const mentionsIn = (body: string, names: string[]) =>
+  core().mentionsIn(body, JSON.stringify(names))

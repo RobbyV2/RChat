@@ -3,6 +3,7 @@
 //! storage, links to peers and the instance's few calls, so the same code runs in a browser and
 //! natively.
 
+pub mod dm;
 pub mod history;
 pub mod host;
 pub mod node;
