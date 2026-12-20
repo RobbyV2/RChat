@@ -1494,7 +1494,7 @@ function SecuritySection() {
   const { phrase, on, enrol } = useSecurityRows()
   const username = useStore(s => s.me?.username)
   return (
-    <Stack as="section" gap="lg" key={username}>
+    <Stack as="section" gap="xl" key={username}>
       <ProtectionBanner settings />
       <ModeratorReminders />
       <SignInLinks>

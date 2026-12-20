@@ -1,4 +1,5 @@
 'use client'
+import { SecurityGroup } from '../settings/security/group'
 import { MoreHorizontal } from 'lucide-react'
 import type { Device } from '../../lib/api/gen'
 import { openActionMenu } from '../../lib/actions/menu'
@@ -7,7 +8,7 @@ import { deviceFingerprint } from '../../lib/e2ee/devices'
 import { errorText } from '../../lib/slices/ctx'
 import { Button, IconButton, SwitchRow } from '../controls'
 import { DeviceRows } from '../device_list'
-import { Row, Stack } from '../layout'
+import { Row } from '../layout'
 import { Masked } from '../ui'
 import { BackupStatus } from './backup'
 
@@ -75,8 +76,7 @@ export function EncryptionSection() {
       acct
     )
   return (
-    <Stack as="section" gap="md" data-e2ee-devices>
-      <h3 className="text-sm font-medium">Encryption devices</h3>
+    <SecurityGroup title="Encryption devices" data-e2ee-devices>
       {!mine ? (
         <Row gap="md" wrap>
           <p className="text-sm text-on-surface-variant">
@@ -165,6 +165,6 @@ export function EncryptionSection() {
           )}
         </>
       )}
-    </Stack>
+    </SecurityGroup>
   )
 }

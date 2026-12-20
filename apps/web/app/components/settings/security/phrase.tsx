@@ -1,4 +1,5 @@
 'use client'
+import { SecurityGroup } from './group'
 import { useState } from 'react'
 import type { LinkedProvider } from '../../../lib/api/gen'
 import { ask, ops, sendTo } from '../../../lib/asks'
@@ -21,8 +22,7 @@ export function BackupPhrase({ links }: { links: LinkedProvider[] }) {
     void account.store.getState().checkSession()
   }
   return (
-    <Stack gap="sm">
-      <h3 className="font-medium">Backup phrase</h3>
+    <SecurityGroup title="Backup phrase">
       <Loaded load={load} what="backup phrase status">
         {status => (
           <>
@@ -67,6 +67,6 @@ export function BackupPhrase({ links }: { links: LinkedProvider[] }) {
           </Stack>
         </Dialog>
       )}
-    </Stack>
+    </SecurityGroup>
   )
 }

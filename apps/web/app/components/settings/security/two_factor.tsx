@@ -1,4 +1,5 @@
 'use client'
+import { SecurityGroup } from './group'
 import { hasAuthenticator } from '../../../lib/identity/protections'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import type { LinkedProvider, ReAuthBody, TotpEnrolment } from '../../../lib/api/gen'
@@ -282,8 +283,7 @@ export function FactorSettings({ links }: { links: Pick<LinkedProvider, 'provide
     focus === 'totp_on' || focus === 'totp_off' || focus === 'recovery_codes' ? focus : null
   )
   return (
-    <Stack gap="sm">
-      <h3 className="font-medium">Two-factor authentication</h3>
+    <SecurityGroup title="Two-factor authentication">
       <Loaded load={load} what="authenticator settings">
         {status =>
           status.on ? (
@@ -338,6 +338,6 @@ export function FactorSettings({ links }: { links: Pick<LinkedProvider, 'provide
           }}
         />
       )}
-    </Stack>
+    </SecurityGroup>
   )
 }
