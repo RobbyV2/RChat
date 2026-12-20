@@ -7,6 +7,8 @@ sidebar:
 
 You can run a script, sometimes called a self-bot, on your own RChat account. It follows the same channel permissions, slow modes and rate limits as the app. Give each script its own personal token so you can turn it off independently.
 
+The [Python and Rust client library](/docs/api/client-library/) handles proof of work, retries and reconnects for scripts built from the RChat source.
+
 ## Make a token
 
 Open **Settings → Security → Personal tokens → Create a token**. Name the script, choose an expiry, select its permissions and limit it to the servers it needs. For the examples below, choose read access and the `account` permission for `GET /api/v1/me`. The API console's **Make a token for this** button can select permissions for a request.

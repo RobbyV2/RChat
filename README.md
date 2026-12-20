@@ -68,6 +68,8 @@ just src dev
 
 Every instance serves the docs at http://localhost:3000/docs/ (`/docs`), built by `just src prod` and the Docker image, or by `bun run build:docs` for `just src dev`.
 
+Use `just py` to build the [Python client](docs/src/content/docs/api/client-library.md) in a local virtual environment. The same guide covers Rust.
+
 ## Deployment
 
 - PaaS (`app.json`): [app.json](app.json) describes the container, health checks and settings for `app.json`-compatible platforms. The same image works on other platforms that run Docker containers.

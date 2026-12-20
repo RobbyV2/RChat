@@ -15,6 +15,7 @@ members = [
   "crates/avatar",
   "crates/cli-core",
   "crates/client",
+  "crates/client-py",
   "crates/content",
   "crates/crypto",
   "crates/crypto-wasm",
