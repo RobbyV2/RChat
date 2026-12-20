@@ -332,7 +332,62 @@ export interface CheckpointFetch {
   free(): void
 }
 
+export interface ServerSeals {
+  adopt(loaded: ServerSeals): void
+  gap(dev: string, id: string, seq: number): void
+  covered(dev: string, id: string): number | undefined
+  complete(dev: string, id: string): void
+  observe(row: string): void
+  restore(): string
+  owed(): boolean
+  resume(): void
+  clear(): void
+  owe(kind: string, after: number): 'now' | 'soon' | 'timer' | 'none'
+  free(): void
+}
+
+interface ServerOrder {
+  request(): string | undefined
+  visit(kind: string | undefined, own: boolean, parents: string, previous: string | undefined): void
+  finish(): string
+  free(): void
+}
+
 export interface P2pModule {
+  ServerSeals: new () => ServerSeals
+  ServerOrder: new (parents: string, device: string | undefined, kinds: string) => ServerOrder
+  serverRefusal(
+    kind: string,
+    acl: boolean,
+    conflict: boolean,
+    upgraded: boolean,
+    verifying: boolean
+  ): 'conflict' | 'transferred' | 'verifying' | undefined
+  serverAction(
+    plan: string,
+    chain: string,
+    content: boolean
+  ): 'unknown' | 'conflict' | 'sync' | 'mark' | 'sign'
+  serverPosition(plan: string, chain: string, heads: string): string
+  serverSignedMs(now: number, parent: number, after?: number): number
+  serverStore(current: string, on: boolean, earlier: boolean): string
+  serverSeparator(id: string, row: string): string
+  serverRoleMeta(id: string, row: string, patch: string, max: number): string
+  serverSealState(
+    rules: number | undefined,
+    vouched: boolean,
+    received: number,
+    now: number,
+    wait: number
+  ): 'verified' | 'pending' | 'unverified' | undefined
+  serverSealCovers(raw: string, room: string, dev: string, seq: number): boolean
+  serverSealHead(
+    raw: string,
+    room: string,
+    dev: string,
+    me: string,
+    outbox: string | undefined
+  ): boolean
   ServerQueue: new () => ServerQueue
   serverTick(request: string, now: number, storeAt: number, wantAt: number): string
   serverRestore(request: string): string

@@ -1,3 +1,4 @@
+import { answer, core } from '../core_load'
 import { validTimerSetting, postTimer } from '../../message_timer'
 import { durableEvents, noteDeadline } from './disappear'
 import { expired } from '../disappear'
@@ -33,7 +34,7 @@ import type { Summary } from '../acl/summary'
 import { b64u, bytesOf, randomBytes } from '../canonical'
 import { blankRoom, chainKey, insertServer, type DevChain } from '../dag'
 import { buildEvent2, LIMITS2, validate2, type ChainFields } from '../event_v2'
-import { LIMITS as EV, contentMax, sizeOf } from '../content'
+import { contentMax, sizeOf } from '../content'
 import { type Wire } from '../event_v1'
 import {
   CANT_TEXT,
@@ -45,7 +46,6 @@ import {
 } from '../flows'
 import type { Message } from '../frames'
 import { identityTexts, keyId } from '../keys'
-import { AGREED } from '../limits'
 import { announcementContent, validAnnouncement, type AnnouncementChange } from '../announcements'
 import { intakeContent, validIntake, type IntakeChange } from '../channel_follows'
 import type { Session } from '../session'
@@ -124,15 +124,18 @@ export async function emitNow(
   if (cx.readOnly(room)) throw new ServerError(cx.readOnly(room) as string)
   const rt = cx.ensureRt(room)
   await rt.loading
-  // A device whose history conflicts with another copy of it stops signing.
-  if (rt.conflict) throw new ServerError(CONFLICT_TEXT)
-  // A copy transferred to a new one takes nothing but leaving.
-  if (cx.sumOf(room).upgraded && t !== 'leave') throw new ServerError(TRANSFERRED_TEXT)
-  // Shown from a checkpoint not verified yet: content, our join, marks and leaving only.
-  if ((opts.L ?? 'a') === 'a' && !['join', 'mark', 'leave'].includes(t) && verifying(cx, room))
-    throw new ServerError(VERIFYING_TEXT)
-  const dev = keyId(author.dk.pk)
   const L = opts.L ?? 'a'
+  switch (
+    core().serverRefusal(t, L === 'a', rt.conflict, !!cx.sumOf(room).upgraded, verifying(cx, room))
+  ) {
+    case 'conflict':
+      throw new ServerError(CONFLICT_TEXT)
+    case 'transferred':
+      throw new ServerError(TRANSFERRED_TEXT)
+    case 'verifying':
+      throw new ServerError(VERIFYING_TEXT)
+  }
+  const dev = keyId(author.dk.pk)
   const chainNow = async () =>
     ((await cx.db.get('meta', chainKey(room, dev))) as DevChain | undefined) ?? null
   const id = await cx.withDevice(dev, async () => {
@@ -140,30 +143,24 @@ export async function emitNow(
     if (opts.sealOf !== undefined && chain?.cprev !== opts.sealOf) throw new ServerError(SYNC_TEXT)
     const req = { t, L, a: cx.me, dev, to: opts.to, ...(opts.ap ? { ap: opts.ap } : {}) }
     let plan = await cx.host.plan(room, req)
-    if (!plan.ap.length) throw new ServerError('Unknown server')
-    // Never sign from a position without this device's last ACL event (a room removed here
-    // and joined again, a backfill under way): that would fork the device.
-    if ((chain?.aprev ?? plan.aprev) !== plan.aprev) {
-      // This device's key signed past what this device stored: another copy of it.
-      if (plan.aclSeq > (chain?.seq ?? -1)) {
-        devices.conflicted(cx, room)
-        throw new ServerError(CONFLICT_TEXT)
-      }
+    // A missing last ACL event requires backfill or a stop on a conflicting copy.
+    const action = core().serverAction(JSON.stringify(plan), JSON.stringify(chain), L === 'c')
+    if (action === 'unknown') throw new ServerError('Unknown server')
+    if (action === 'conflict') {
+      devices.conflicted(cx, room)
+      throw new ServerError(CONFLICT_TEXT)
+    }
+    if (action === 'sync') {
       if (chain?.aprev) rt.need.add(chain.aprev)
       throw new ServerError(SYNC_TEXT)
     }
-    // W4: a mark at least every 500 content events of this device.
-    if (L === 'c' && Math.max(chain?.seq ?? -1, plan.seq) + 1 - plan.aclSeq > AGREED.w4) {
+    if (action === 'mark') {
       const mp = await cx.host.plan(room, { t: 'mark', L: 'a', a: cx.me, dev })
       await emitOne(cx, room, 'mark', {}, 'a', chain, mp)
       chain = await chainNow()
       plan = await cx.host.plan(room, req)
     }
-    const signedMs = Math.max(
-      cx.clock.now(),
-      plan.ts,
-      opts.afterMs === undefined ? 0 : Math.min(cx.clock.now() + EV.futureMs, opts.afterMs + 1)
-    )
+    const signedMs = core().serverSignedMs(cx.clock.now(), plan.ts, opts.afterMs)
     return emitOne(cx, room, t, make(plan, signedMs), L, chain, plan, signedMs)
   })
   if (L === 'c') await owe(cx, room, t)
@@ -182,16 +179,10 @@ export async function emitOne(
 ): Promise<string> {
   const author = await readAuthor(cx)
   const now = cx.clock.now()
-  const seq = Math.max(chain?.seq ?? -1, plan.seq) + 1
-  const fields: ChainFields = { seq, ap: plan.ap }
-  if (L === 'a') {
-    if (plan.aprev !== undefined) fields.aprev = plan.aprev
-    if (plan.iprev !== undefined) fields.iprev = plan.iprev
-  } else {
-    const rec = await cx.deps.store.room(room)
-    fields.prev = (rec?.heads ?? []).map(h => h.id).slice(0, EV.prev)
-    if (chain?.cprev !== undefined) fields.cprev = chain.cprev
-  }
+  const heads = L === 'c' ? ((await cx.deps.store.room(room))?.heads ?? []).map(h => h.id) : null
+  const fields = answer<ChainFields>(
+    core().serverPosition(JSON.stringify(plan), JSON.stringify(chain), JSON.stringify(heads))
+  )
   const ts = signedMs ?? Math.max(now, plan.ts)
   const rules = cx.sumOf(room).rules ?? RULES_VERSION
   if (L === 'c' && t === 'msg' && typeof content.ch === 'string') {

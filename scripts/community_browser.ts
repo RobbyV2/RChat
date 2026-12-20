@@ -17,7 +17,9 @@ const PASSWORD = 'community-check-password-9'
 const ONLY = (process.env.CHECKS ?? '').split(',').filter(Boolean)
 const SHOTS = process.env.SHOTS
 const FIREFOX = process.env.BROWSER === 'firefox'
-const RUN = Date.now().toString(36).slice(-6)
+// A random base-36 suffix can trigger the receiving user's word filter, even in
+// forwarded server names. Keep test accounts and rooms unique with decimal digits.
+const RUN = String(Date.now()).slice(-10)
 
 async function api(method: string, path: string, body?: unknown, token?: string) {
   const res = await fetch(`${BASE}/api/v1${path}`, {
@@ -173,8 +175,8 @@ const CHECKS: Record<string, () => Promise<void>> = {
     const name = 'Storage' + RUN
     await p2pRoom(A, B, name)
     const tile = (p: Page) => p.locator(`[aria-label*="${name}"]:visible`).first()
-    const before = 'earlier ' + RUN
-    const after = 'later ' + RUN
+    const before = 'Message sent before encryption'
+    const after = 'Message sent after encryption'
     await send(B, before)
     must(await sees(A, before), 'Alice receives the earlier message')
     await tile(A).click({ button: 'right' })
@@ -253,7 +255,7 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await guest.waitForURL(url => !url.pathname.startsWith('/login'))
     await guest.goto(`${BASE}/room/${id}/`)
     await guest.locator('[data-room-visit]').getByText('# general', { exact: true }).click()
-    const message = 'Visitor ' + RUN
+    const message = 'Hello from a visitor'
     const guestText = guest.locator('[data-visit-composer] textarea')
     await guestText.fill(message)
     const posted = guest.waitForResponse(
@@ -319,7 +321,7 @@ const CHECKS: Record<string, () => Promise<void>> = {
     await A.keyboard.press('Escape')
     await openP2p(B, B.locator(`[aria-label*="${destination}"]:visible`))
     await B.locator(`[aria-label*="${destination}"]:visible`).first().click()
-    const post = 'News ' + RUN
+    const post = 'News from the harbor'
     await send(A, post)
     await B.getByText(post, { exact: true }).first().waitFor()
     await B.locator('[data-forward-pill]')
