@@ -71,6 +71,7 @@ pub fn files_expired(seconds: f64, at_ms: f64, now_ms: f64) -> bool {
 }
 
 use files::blocks::{self, Blocks};
+use files::metadata::{self, Answer, Metadata};
 
 fn index(i: f64) -> Option<u32> {
     (i.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&i)).then_some(i as u32)
@@ -92,6 +93,56 @@ pub fn block_length(bytes: f64, i: f64) -> Option<u32> {
         return None;
     }
     blocks::length(bytes as u64, index(i)?)
+}
+
+#[wasm_bindgen(js_name = fileCredit)]
+pub fn credit(raw: f64) -> Option<u32> {
+    metadata::credit(&serde_json::Value::from(raw))
+}
+
+#[wasm_bindgen(js_name = fileHashPage)]
+pub fn hash_page(bytes: f64, data: &[u8], from: f64, limit: u32) -> Option<String> {
+    if !fits(bytes) {
+        return None;
+    }
+    metadata::page(bytes as u64, data, index(from)?, limit as usize).map(|v| v.to_string())
+}
+
+#[wasm_bindgen]
+pub struct FileMetadata(Metadata);
+
+#[wasm_bindgen]
+impl FileMetadata {
+    #[wasm_bindgen(constructor)]
+    pub fn new(root: &str, bytes: f64, limit: u32) -> Result<Self, JsError> {
+        if fits(bytes)
+            && let Some(table) = Metadata::new(root, bytes as u64, limit as usize)
+        {
+            return Ok(Self(table));
+        }
+        Err(JsError::new("Invalid file metadata"))
+    }
+
+    pub fn offset(&self) -> u32 {
+        self.0.offset()
+    }
+
+    pub fn receive(&mut self, answer: &str) -> String {
+        let value = from_str(answer).unwrap_or_default();
+        match self.0.receive(&value) {
+            Answer::More => "more",
+            Answer::Complete => "complete",
+            Answer::Mismatch => "mismatch",
+            Answer::Denied => "denied",
+            Answer::Unavailable => "unavailable",
+            Answer::Malformed => "malformed",
+        }
+        .into()
+    }
+
+    pub fn verified(self) -> Option<Vec<u8>> {
+        self.0.verified()
+    }
 }
 
 #[wasm_bindgen]

@@ -506,6 +506,13 @@ export interface BulkPipeCore {
   bytes(): number
 }
 
+export interface FileMetadataCore {
+  offset(): number
+  receive(answer: string): 'more' | 'complete' | 'mismatch' | 'denied' | 'unavailable' | 'malformed'
+  // Consumes this table, returning bytes only for a verified root.
+  verified(): Bytes | undefined
+}
+
 export interface FileBlocksCore {
   readonly size: number
   readonly pending: number
@@ -534,6 +541,9 @@ export interface PictureGateCore {
 export interface P2pModule {
   BulkPipe: new (opener: boolean, nonce: Uint8Array) => BulkPipeCore
   FileBlocks: new (size: number) => FileBlocksCore
+  FileMetadata: new (root: string, size: number, limit: number) => FileMetadataCore
+  fileCredit(credit: number): number | undefined
+  fileHashPage(size: number, data: Uint8Array, from: number, limit: number): string | undefined
   fileFits(bytes: number): boolean
   fileBlockLength(bytes: number, i: number): number | undefined
   PictureGate: new (facts: string) => PictureGateCore

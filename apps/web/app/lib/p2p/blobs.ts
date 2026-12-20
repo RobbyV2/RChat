@@ -1,7 +1,7 @@
 import { authoredPictureScope, type PictureGate, type PictureScope } from './picture_gate'
 import type { Cleaned } from '../photo_details'
 import { imageSize, NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
-import { b64u, bytesOf, equalBytes, fromB64u, randomBytes } from './canonical'
+import { bytesOf, equalBytes, fromB64u, randomBytes } from './canonical'
 import {
   deleteFile,
   partRange,
@@ -25,7 +25,13 @@ import {
 } from './hashing'
 import type { P2pNode } from './node'
 import { LOCAL, type Local } from './limits'
-import { core, type BulkPipeCore, type FileBlocksCore } from './core_load'
+import {
+  answer,
+  core,
+  type BulkPipeCore,
+  type FileBlocksCore,
+  type FileMetadataCore,
+} from './core_load'
 import { realClock, type Clock, type Pipe, type Session } from './session'
 import { malformed, readWith, Strike, unentitled, volume } from './strike'
 import { arr, guarded, obj } from '../schema'
@@ -75,6 +81,11 @@ export { partRange }
 const blockLen = (size: number, i: number) => core().fileBlockLength(size, i)
 
 const HASH = 32
+
+const hashReply = (size: number, data: Uint8Array, from: number, limit: number) => {
+  const page = core().fileHashPage(size, data, from, limit)
+  return page === undefined ? null : answer<{ blocks: string[]; more: boolean }>(page)
+}
 
 // The block hashes of a file, laid end to end, as pages to store once.
 export const hashPages = (h: string, flat: Uint8Array): HashPage[] => {
@@ -909,7 +920,10 @@ export class Blobs {
             ? undefined
             : link.strike(unentitled('answer'))
         link.calls.delete(rid as number)
-        if (m.t !== 'blob_no' && m.t !== call.t) return link.strike(malformed('answer'))
+        if (m.t !== 'blob_no' && m.t !== call.t) {
+          call.done(null)
+          return link.strike(malformed('answer'))
+        }
         return call.done(m)
       }
       default:
@@ -1100,18 +1114,20 @@ export class Blobs {
     const { hs } = read.v
     const have: string[] = []
     const metas: { h: string; size: number; blocks: string[]; pictures?: string[] }[] = []
+    // A batch of small files must still fit a single control message.
+    let remaining = HASH_PAGE
     for (const h of new Set(hs)) {
       if ((await this.gate(link, h)) !== 'yes') continue
       const rec = await this.db.get('blobs', h)
       if (!rec?.done) continue
       have.push(h)
       const count = blockCount(rec.size)
-      if (!rec.hashed || count < 1 || count > this.limits.smallMeta) continue
+      if (!rec.hashed || count < 1 || count > this.limits.smallMeta || count > remaining) continue
       const page = await this.db.get('blob_hashes', [h, 0])
-      if (!page || page.data.length < count * HASH) continue
-      const blocks: string[] = []
-      for (let i = 0; i < count; i += 1)
-        blocks.push(b64u(page.data.subarray(i * HASH, (i + 1) * HASH)))
+      const reply = page && hashReply(rec.size, page.data, 0, count)
+      if (!reply || reply.more) continue
+      const { blocks } = reply
+      remaining -= blocks.length
       const pictures =
         rec.pic?.length && link.ik ? this.deps.pictures?.offers(link.ik, h, rec.pic) : undefined
       metas.push({ h, size: rec.size, blocks, ...(pictures?.length ? { pictures } : {}) })
@@ -1132,27 +1148,17 @@ export class Blobs {
       return { t: 'blob_no', rid: m.rid, h, why: gate === 'off' ? 'missing' : 'denied' }
     }
     const rec = await this.db.get('blobs', h)
-    const count = rec ? blockCount(rec.size) : 0
-    const page = Math.floor(from / HASH_PAGE)
-    const stored = rec?.done && rec.hashed ? await this.db.get('blob_hashes', [h, page]) : undefined
-    if (!rec || (count > 0 && !stored) || from > count)
-      return { t: 'blob_no', rid: m.rid, h, why: 'missing' }
-    const off = from - page * HASH_PAGE
-    const n = Math.min(this.limits.metaPage, HASH_PAGE - off, count - from)
-    const blocks: string[] = []
-    for (let i = 0; i < n; i += 1) {
-      const x = stored?.data.subarray((off + i) * HASH, (off + i + 1) * HASH)
-      if (!x || x.length !== HASH) return { t: 'blob_no', rid: m.rid, h, why: 'missing' }
-      blocks.push(b64u(x))
-    }
+    if (!rec?.done || !rec.hashed) return { t: 'blob_no', rid: m.rid, h, why: 'missing' }
+    const stored = await this.db.get('blob_hashes', [h, Math.floor(from / HASH_PAGE)])
+    const reply = hashReply(rec.size, stored?.data ?? new Uint8Array(), from, this.limits.metaPage)
+    if (!reply) return { t: 'blob_no', rid: m.rid, h, why: 'missing' }
     return {
       t: 'blob_meta_ok',
       rid: m.rid,
       h,
       size: rec.size,
       from,
-      blocks,
-      more: from + n < count,
+      ...reply,
       credit: this.limits.serveMax,
     }
   }
@@ -1291,7 +1297,7 @@ export class Blobs {
       const tx = this.db.transaction(['blobs', 'blob_parts'], 'readwrite')
       tx.done.catch(() => {})
       const rec = await tx.objectStore('blobs').get(dl.h)
-      if (!rec) {
+      if (!rec?.hashed || rec.done || rec.size !== dl.size || this.downloads.get(dl.h) !== dl) {
         tx.abort()
         dl.state = 'removed'
         return
@@ -1306,12 +1312,18 @@ export class Blobs {
       await tx.done
       dl.have.add(f.block)
     } catch (e) {
-      dl.state = 'failed'
-      dl.error =
-        (e as { name?: unknown })?.name === 'QuotaExceededError'
-          ? 'Storage on this device is full.'
-          : "Couldn't save the file."
+      if (this.downloads.get(dl.h) === dl) this.storeFailed(dl, e)
+      return
     }
+    this.changed(dl.h)
+  }
+
+  private storeFailed(dl: Download, e: unknown) {
+    dl.state = 'failed'
+    dl.error =
+      (e as { name?: unknown })?.name === 'QuotaExceededError'
+        ? 'Storage on this device is full.'
+        : "Couldn't save the file."
     this.changed(dl.h)
   }
 
@@ -1468,7 +1480,7 @@ export class Blobs {
 
   private creditFrom(link: BulkLink, m: Message) {
     const c = m.credit
-    if (Number.isSafeInteger(c) && (c as number) >= 1) link.credit = Math.min(c as number, 64)
+    if (typeof c === 'number') link.credit = core().fileCredit(c) ?? link.credit
   }
 
   // How many block requests we keep outstanding on a pipe.
@@ -1484,80 +1496,56 @@ export class Blobs {
 
   private async fetchMeta(dl: Download, links: BulkLink[]) {
     for (const link of links) {
-      const hashes = new Uint8Array(dl.count * HASH)
-      let from = 0
-      let ok = true
-      let size = dl.size
-      // A small file's hashes may have come with the holder's `blob_has` answer.
       const pre = link.metas.get(dl.h)
-      if (pre) {
-        link.metas.delete(dl.h)
-        if (pre.size !== dl.size) {
-          size = pre.size
-          ok = false
-        } else
-          for (const b of pre.blocks) {
-            hashes.set(fromB64u(b), from * HASH)
-            from += 1
-          }
+      link.metas.delete(dl.h)
+      const table = new (core().FileMetadata)(
+        dl.h,
+        dl.size,
+        pre?.blocks.length ?? this.limits.metaPage
+      )
+      let state: ReturnType<FileMetadataCore['receive']> = 'more'
+      while (state === 'more') {
+        const from = table.offset()
+        const reply: Message | null = pre
+          ? { t: 'blob_meta_ok', h: dl.h, from, ...pre }
+          : await link.call({ t: 'blob_meta', h: dl.h, from }, 'blob_meta_ok')
+        if (!reply || this.stopped || this.downloads.get(dl.h) !== dl) break
+        state = table.receive(JSON.stringify(reply))
+        if (state === 'more' || state === 'complete') this.creditFrom(link, reply)
       }
-      while (ok && from < dl.count) {
-        const ans = await link.call({ t: 'blob_meta', h: dl.h, from }, 'blob_meta_ok')
-        if (!ans || ans.t !== 'blob_meta_ok' || ans.h !== dl.h || ans.from !== from) {
-          if (ans?.t === 'blob_no' && ans.why === 'denied') dl.refused.add(link)
-          ok = false
-          break
-        }
-        this.creditFrom(link, ans)
-        const list = ans.blocks
-        if (ans.size !== dl.size) {
-          size = ans.size as number
-          ok = false
-          break
-        }
-        if (
-          !Array.isArray(list) ||
-          list.length > this.limits.metaPage ||
-          !list.every(hashOk) ||
-          from + list.length > dl.count ||
-          (ans.more === true && list.length === 0)
-        ) {
-          ok = false
-          break
-        }
-        for (const b of list as string[]) {
-          hashes.set(fromB64u(b), from * HASH)
-          from += 1
-        }
-        if (ans.more !== true) break
-      }
-      if (ok && from === dl.count && blobRootOf(dl.size, hashes) === dl.h) {
+      const hashes = table.verified()
+      if (this.stopped || this.downloads.get(dl.h) !== dl) return false
+      if (hashes) {
+        if (!(await this.saveHashes(dl, hashes))) return false
         dl.hashes = hashes
-        await this.saveHashes(dl.h, hashes)
         return true
       }
-      if (size !== dl.size) {
-        // Their copy has another size: either the message or they are wrong, and the root of a
-        // file binds its size, so this download can't come from them.
-        dl.mismatch += 1
-        dl.skip.add(link)
-        continue
-      }
+      // Disappearance, timeout and a refusal are ordinary outcomes. Only
+      // malformed data or a wrong root counts against the holder.
       dl.skip.add(link)
-      if (!dl.refused.has(link)) link.strike(malformed('hashes'))
+      if (state === 'mismatch') dl.mismatch += 1
+      if (state === 'denied') dl.refused.add(link)
+      if (state === 'malformed') link.strike(malformed('hashes'))
     }
     return false
   }
 
   // Block hashes are written once, apart from the progress record.
-  private async saveHashes(h: string, flat: Uint8Array) {
+  private async saveHashes(dl: Download, flat: Uint8Array) {
+    const { h } = dl
     const tx = this.db.transaction(['blobs', 'blob_hashes'], 'readwrite')
+    tx.done.catch(() => {})
     const rec = await tx.objectStore('blobs').get(h)
-    if (rec && !rec.hashed) {
+    if (!rec || rec.done || rec.size !== dl.size || this.downloads.get(h) !== dl) {
+      await tx.done
+      return false
+    }
+    if (!rec.hashed) {
       for (const p of hashPages(h, flat)) await tx.objectStore('blob_hashes').put(p)
       await tx.objectStore('blobs').put({ ...rec, hashed: true })
     }
     await tx.done
+    return true
   }
 
   private pumping = new Set<string>()
@@ -1572,7 +1560,8 @@ export class Blobs {
     this.pumping.add(dl.h)
     void this.pumpOnce(dl).finally(() => {
       this.pumping.delete(dl.h)
-      if (this.again.delete(dl.h)) this.pump(dl)
+      const current = this.downloads.get(dl.h)
+      if (this.again.delete(dl.h) && current) this.pump(current)
     })
   }
 
@@ -1600,6 +1589,7 @@ export class Blobs {
     let links = [...(await this.probe(dl.h))].filter(l => this.usable(dl, l))
     if (links.length === 0 && dl.have.pending === 0)
       links = [...(await this.probe(dl.h, true))].filter(l => this.usable(dl, l))
+    if (this.stopped || this.downloads.get(dl.h) !== dl) return
     // A pipe due for new keys: ask the holders again, which opens a fresh one.
     const stale = links.filter(l => l.stale && !l.rotating)
     if (stale.length) {
@@ -1610,8 +1600,16 @@ export class Blobs {
     if (!dl.hashes) {
       if (dl.metaBusy) return
       dl.metaBusy = true
-      const ok = links.length > 0 && (await this.fetchMeta(dl, links))
-      dl.metaBusy = false
+      let ok: boolean
+      try {
+        ok = links.length > 0 && (await this.fetchMeta(dl, links))
+      } catch (e) {
+        if (this.downloads.get(dl.h) === dl) this.storeFailed(dl, e)
+        return
+      } finally {
+        dl.metaBusy = false
+      }
+      if (this.stopped || this.downloads.get(dl.h) !== dl) return
       if (!ok) return this.stuck(dl)
       links = links.filter(l => this.usable(dl, l))
       if (dl.have.size === dl.count) return this.finish(dl)
@@ -1664,6 +1662,7 @@ export class Blobs {
   private async finish(dl: Download) {
     if (dl.state === 'done') return
     await dl.writes
+    if (this.stopped || this.downloads.get(dl.h) !== dl) return
     if (!dl.hashes || dl.have.size !== dl.count || blobRootOf(dl.size, dl.hashes) !== dl.h) {
       dl.state = 'failed'
       dl.error = MISMATCH_TEXT
@@ -1675,7 +1674,7 @@ export class Blobs {
     const head = opened ? new Uint8Array(await opened.slice(0, SNIFF_BYTES).arrayBuffer()) : null
     const type = head ? safeType(head) : NEUTRAL_TYPE
     await this.store.updateBlob(dl.h, cur =>
-      cur
+      cur && cur.size === dl.size && this.downloads.get(dl.h) === dl
         ? {
             ...cur,
             done: true,
@@ -1687,6 +1686,7 @@ export class Blobs {
           }
         : null
     )
+    if (this.downloads.get(dl.h) !== dl) return
     dl.state = 'done'
     this.downloads.delete(dl.h)
     this.changed(dl.h)
