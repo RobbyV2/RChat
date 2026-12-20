@@ -51,6 +51,7 @@ export type P2pDialog =
   // `ch`: the channel the invite lands in.
   | { kind: 'server_invite'; room: string; ch?: string }
   | { kind: 'server_settings'; room: string; tab?: ServerTab; automation?: string }
+  | { kind: 'leaderboard'; room: string }
   | { kind: 'server_profile'; room: string }
   // "Run automations on this device" of a server, and the question before this device first runs
   // automations saved by `authors` there.

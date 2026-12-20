@@ -65,6 +65,7 @@ import { VerifyDialog } from './verify_dialog'
 import { P2pFolderDialog, ServerInviteDialog, ServerNewDialog } from './p2p_invite_dialog'
 import { ProfileResetDialog, ServerProfileDialog } from './p2p_server_profile'
 import { P2pAdminDialog } from './p2p_admin'
+import { LeaderboardDialog } from '../leaderboard'
 import { ServerSettingsDialog } from './p2p_server_settings'
 import { PermsDialog } from './p2p_server_roles'
 import { ChannelFeaturesDialog } from '../features_section'
@@ -892,6 +893,8 @@ function P2pDialogsBody() {
       return <ServerNewDialog tab={dialog.tab} code={dialog.code} />
     case 'server_invite':
       return <ServerInviteDialog key={dialog.room} room={dialog.room} ch={dialog.ch ?? null} />
+    case 'leaderboard':
+      return <LeaderboardDialog key={dialog.room} place={P2pRoom.open(identity, dialog.room)} />
     case 'server_settings':
       return <ServerSettingsDialog key={dialog.room} room={dialog.room} tab={dialog.tab} />
     case 'server_profile':

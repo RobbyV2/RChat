@@ -1,7 +1,9 @@
 import { ready } from '../../automation'
+import { isRecord } from '../../bytes'
 import { rulesOf } from '../acl/rules'
 import { type DocEvent, type Docs, resolveDocs } from '../automation_docs'
 import { serverWire, type EventRecord } from '../db'
+import { expired } from '../disappear'
 import { isOwner, managesAutomationsIn } from '../state'
 import type { ServerCtx } from './context'
 import { orderedDeps } from './chain_order'
@@ -9,6 +11,10 @@ import { orderedDeps } from './chain_order'
 // The signed automation and onboarding docs of a room (content events no other kind reads).
 export const DOC_KINDS = ['auto', 'onb'] as const
 export type DocKind = (typeof DOC_KINDS)[number]
+
+// This is a signed member preference. It is kept in the same public channel as the other
+// server documents so devices using joined history receive it with the room's state.
+export const LEADERBOARD_HIDDEN_KIND = 'leaderboard_hidden'
 
 export const isDocKind = (t: string): t is DocKind => (DOC_KINDS as readonly string[]).includes(t)
 
@@ -58,4 +64,43 @@ export async function liveDocIds(cx: ServerCtx, room: string): Promise<Set<strin
     ...docs.autos.map(a => a.event),
     ...Object.values(docs.onboarding).map(h => h.event),
   ])
+}
+
+// Live preferences use the authenticated sender and the last valid event in room sort order.
+// A peer cannot choose whose preference it updates or make a private document public.
+export async function leaderboardPreferences(cx: ServerCtx, room: string) {
+  const available = await cx.db.getAllFromIndex(
+    'events',
+    'room_type_sort',
+    IDBKeyRange.bound([room, LEADERBOARD_HIDDEN_KIND, ''], [room, LEADERBOARD_HIDDEN_KIND, '￿'])
+  )
+  const recs = available.filter(
+    r =>
+      r.layer === 'c' &&
+      !r.redacted &&
+      !r.purged &&
+      !r.unreadable &&
+      !r.imp &&
+      !expired(r, cx.clock.now())
+  )
+  const prefs = new Map<string, { hidden: boolean; id: string }>()
+  if (!recs.length) return prefs
+  const shown = await cx.host.display(
+    room,
+    recs.map(r => r.id)
+  )
+  for (const [i, rec] of recs.entries()) {
+    if (!shown[i] || shown[i].hidden || shown[i].guest) continue
+    const c = serverWire(rec).c
+    if (
+      isRecord(c) &&
+      c.v === 1 &&
+      typeof c.hidden === 'boolean' &&
+      typeof c.ch === 'string' &&
+      c.ch === rec.chan &&
+      Object.keys(c).every(k => k === 'v' || k === 'hidden' || k === 'ch')
+    )
+      prefs.set(rec.sender, { hidden: c.hidden, id: rec.id })
+  }
+  return prefs
 }

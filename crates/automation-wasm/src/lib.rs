@@ -1216,3 +1216,8 @@ impl CounterHistory {
 pub fn automation_level(xp: f64) -> u32 {
     rchat_automation::levels::level(xp as i64)
 }
+
+#[wasm_bindgen]
+pub fn automation_leaderboard(input: &str) -> String {
+    write(&read(input).and_then(rchat_automation::levels::leaderboard))
+}

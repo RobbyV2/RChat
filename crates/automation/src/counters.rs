@@ -77,7 +77,7 @@ pub struct Fact {
     pub local: BTreeMap<String, (Day, Clock)>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Value {
     pub name: String,
     pub target: String,

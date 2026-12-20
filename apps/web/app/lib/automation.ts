@@ -105,6 +105,7 @@ export interface AutomationModule {
   Detectors: new () => DetectorsHandle
   CounterHistory: new (docs: string, rules: number) => CounterHistoryHandle
   automation_level(xp: number): number
+  automation_leaderboard(input: string): string
   Guards: new (input: string) => GuardsHandle
 }
 
@@ -706,6 +707,15 @@ interface CounterHistoryHandle {
 }
 
 export const levelOf = (xp: number) => rules().automation_level(xp)
+
+export const rankMembers = (input: {
+  counter: string
+  values: CounterValues
+  me: string
+  admitted: string[]
+  hidden: string[]
+  cursor: string | null
+}) => rules().automation_leaderboard(JSON.stringify(input))
 
 const counterValues = arr(obj({ name: str(), target: str(), value: num() }))
 export type CounterValues = Infer<typeof counterValues>

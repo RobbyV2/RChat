@@ -13175,3 +13175,40 @@ async fn application_seats_upgrade_from_146_twice() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn leaderboard_visibility_upgrade_from_147_twice() {
+    on_each_database("leaderboard_visibility_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE members DROP COLUMN leaderboard_hidden",
+            "DROP INDEX idx_automation_counters_board",
+            "INSERT INTO servers(name, display_name, created_at) VALUES('club', 'Club', 1)",
+            "INSERT INTO members(server, username, joined_at) VALUES('club', 'jan', 1)",
+            "UPDATE settings SET value='147' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for hidden in 0..=1 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT leaderboard_hidden FROM members WHERE server='club' AND username='jan'"
+                )
+                .await,
+                hidden
+            );
+            sqlx::query(
+                "UPDATE members SET leaderboard_hidden=1 WHERE server='club' AND username='jan'",
+            )
+            .execute(&db)
+            .await
+            .expect("hide");
+            close(&db).await;
+        }
+    })
+    .await;
+}

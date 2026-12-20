@@ -58,6 +58,7 @@ import { E2eeDialogs } from '../components/e2ee/approve_device'
 import MemberSidebar from '../components/member_sidebar'
 import { AdminHost, AdminDialogHost } from '../components/admin/admin_host'
 import { RoomVisitHost } from '../components/visit/room_visit'
+import { HostedLeaderboard } from '../components/leaderboard'
 import ServerSettings, { ConfirmDialog } from '../components/server_settings'
 import AuditLogDialog from '../components/audit_log'
 import WebhooksDialog from '../components/webhooks_dialog'
@@ -446,6 +447,7 @@ function OverlayLayer() {
       <PollVotersDialog />
       <ScheduledDialog />
       <MissedDialog />
+      <HostedLeaderboard />
       <ServerSettings />
       <AuditLogDialog />
       <WebhooksDialog />

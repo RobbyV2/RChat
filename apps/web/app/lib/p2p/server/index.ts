@@ -96,6 +96,7 @@ import * as modlog from './modlog'
 import * as categories from './categories'
 import * as sealing from './sealing'
 import * as moderation from './moderation'
+import * as leaderboard from './leaderboard'
 import * as purges from './purges'
 import { time } from '../../platform/time'
 import { sleep } from '../../clock'
@@ -371,6 +372,11 @@ export class Servers {
     'online',
     'pulling',
     'view',
+  ])
+  readonly leaderboard = bindModule(leaderboard, ctx(this), [
+    'getLeaderboard',
+    'setLeaderboardHidden',
+    'memberCounters',
   ])
 
   constructor(private deps: ServerDeps) {
