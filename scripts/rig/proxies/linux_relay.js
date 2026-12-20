@@ -1,0 +1,145 @@
+/* global window, document, sessionStorage, RTCPeerConnection, setTimeout, location */
+// Runs inside the actual WebKitGTK smoke app. Synthetic credentials arrive from
+// the in-memory fixture, and never go in a URL or in the app's printed verdict.
+;(() => {
+  if (window !== window.top) return
+  const invoke = (command, args = {}) => window.__TAURI_INTERNALS__.invoke(command, args)
+  const check = (ok, why) => {
+    if (!ok) throw new Error(why)
+  }
+  let step = 'start'
+  const test = async () => {
+    step = 'read'
+    const state = await invoke('network_state')
+    step = 'fixture'
+    const {
+      data: [first, second],
+      resuming,
+    } = JSON.parse(document.getElementById('fixture').textContent)
+    check(state.enabled, 'policy')
+    if (state.held === 'paused') {
+      step = 'held'
+      for (const config of [first, second]) {
+        const blocked = await invoke('network_ice', config).then(
+          () => false,
+          () => true
+        )
+        check(blocked, 'policy')
+      }
+      if (!resuming) return 'paused'
+      step = 'resume'
+      sessionStorage.setItem('resume', 'yes')
+      await invoke('network_pause', { paused: false })
+      return
+    }
+    check(!state.held && (!resuming || sessionStorage.getItem('resume') === 'yes'), 'policy')
+    step = 'direct-exception'
+    check((await invoke('network_ice', second)).kind === 'direct', 'direct')
+    second.owner = { kind: 'identity', id: second.owner.id + '/second' }
+    const ports = []
+    const endpoint = async config => {
+      step = 'ticket'
+      check((await invoke('network_ice', { ...config, ticket: null })).kind === 'ticket', 'ticket')
+      step = 'network-ice'
+      const result = await invoke('network_ice', config)
+      check(result.kind === 'relay' && result.servers.length === 1, 'relay')
+      const turn = result.servers[0]
+      check(/^turn:127\.0\.0\.1:\d+\?transport=tcp$/.test(turn.urls), 'tunnel')
+      ports.push(turn.urls)
+      return new RTCPeerConnection({ iceServers: [turn], iceTransportPolicy: 'relay' })
+    }
+    const a = await endpoint(first)
+    const b = await endpoint(second)
+    check(ports[0] !== ports[1], 'shared-listener')
+    let bad = false
+    let relayed = 0
+    const ice = (from, to) => {
+      const pending = []
+      from.onicecandidate = ev => {
+        const item = ev.candidate
+        if (!item?.candidate) return
+        if (!item.candidate.includes(' typ relay ')) {
+          bad = true
+          return
+        }
+        relayed++
+        if (to.remoteDescription) void to.addIceCandidate(item)
+        else pending.push(item)
+      }
+      return async () => {
+        for (const item of pending) await to.addIceCandidate(item)
+      }
+    }
+    const addedA = ice(a, b)
+    const addedB = ice(b, a)
+    step = 'channel'
+    const send = a.createDataChannel('network')
+    const opened = new Promise(resolve => {
+      send.onopen = resolve
+    })
+    const received = new Promise(resolve => {
+      b.ondatachannel = event => {
+        event.channel.onmessage = message => resolve(message.data)
+      }
+    })
+    step = 'negotiate'
+    await a.setLocalDescription(await a.createOffer())
+    await b.setRemoteDescription(a.localDescription)
+    await addedA()
+    await b.setLocalDescription(await b.createAnswer())
+    await a.setRemoteDescription(b.localDescription)
+    await addedB()
+    step = 'open'
+    await Promise.race([
+      opened,
+      new Promise((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              Error(
+                'no-channel-' + relayed + '-' + a.iceConnectionState + '-' + b.iceConnectionState
+              )
+            ),
+          20000
+        )
+      ),
+    ])
+    step = 'transmit'
+    send.send('isolated')
+    check((await received) === 'isolated', 'delivery')
+    check(!bad && relayed >= 2, 'unexpected-ice')
+    if (resuming) {
+      a.close()
+      b.close()
+      return 'resumed-data'
+    }
+    // Pause while the channel and its two relay sockets are still live.
+    step = 'pause'
+    await invoke('network_pause', { paused: true })
+  }
+  window.addEventListener('load', () =>
+    test().then(
+      verdict => {
+        if (verdict) location.href = 'smoke://pass/' + verdict
+      },
+      error => {
+        const reason = String(error?.message ?? error)
+        const safe =
+          /^(?:policy|direct|ticket|relay|tunnel|shared-listener|no-channel-[\w-]+|delivery|unexpected-ice)$/.test(
+            reason
+          )
+            ? reason
+            : [
+                  'SyntaxError',
+                  'TypeError',
+                  'ReferenceError',
+                  'NetworkError',
+                  'SecurityError',
+                ].includes(error?.name)
+              ? error.name
+              : 'failed'
+        location.href = 'smoke://fail/' + step + '-' + safe
+      }
+    )
+  )
+})()
