@@ -10,9 +10,15 @@ import { home } from './home_instance'
 import { b64u } from '../p2p/canonical'
 import { Gossip } from '../p2p/gossip'
 import { LOCAL, RANGES, type Local } from '../p2p/limits'
-import { LocalHost, serveAcl, WorkerHost, type HostRequest } from '../p2p/resolve_host'
-import type { AclRoom } from '../p2p/acl_room'
-import type { AdmitOpts } from '../p2p/acl/admit'
+import {
+  LocalHost,
+  newRooms,
+  serveAcl,
+  WorkerHost,
+  type HostReply,
+  type HostRequest,
+} from '../p2p/resolve_host'
+import type { AclRoomsCore } from '../p2p/core_load'
 import { P2pStore, SEARCH_META } from '../p2p/db'
 import type { Message } from '../p2p/frames'
 import type { Clock, Session } from '../p2p/session'
@@ -25,6 +31,8 @@ import { instanceLocal, runtimeLimits } from '../p2p/user_limits'
 import { voiceNotice } from '../p2p/voice'
 import type { InstanceInfo } from '../types'
 import { memoryStorage } from './fixtures'
+import { sound } from './helpers/proven'
+import { ServerWorld } from './p2p_server_world'
 import { ManualClock } from './p2p_net'
 import {
   general,
@@ -138,9 +146,9 @@ describe('the account limits', () => {
       await servers.start()
       const room = await servers.create('Limits')
       const host = (servers as unknown as { host: LocalHost }).host
-      const r = host.rooms.get(room) as AclRoom
-      expect(r.r.local.acl.holdMs).toBe(10 * MIN)
-      expect(r.r.acl.cap).toBe(1024)
+      expect(host.opts.local?.acl.holdMs).toBe(10 * MIN)
+      expect(host.opts.local?.cache.mergeCap).toBe(1024)
+      expect(await host.request({ op: 'sets', room })).not.toBeNull()
       // Another account on this instance: the same instance values, none of ann's own.
       expect(startDeps('bob').limits.acl.holdMs).toBe(10 * MIN)
       servers.stop()
@@ -169,14 +177,25 @@ describe('the account limits', () => {
       { id: 0, op: 'local', local },
     ])
     host.stop()
-    // The worker's side: rooms made after it use them.
-    const rooms = new Map<string, AclRoom>()
-    const opts: Partial<AdmitOpts> = {}
-    const replies: unknown[] = []
-    serveAcl(rooms, { id: 0, op: 'local', local }, r => replies.push(r), opts)
-    serveAcl(rooms, { id: 1, op: 'wanted', room: 'r' }, r => replies.push(r), opts)
-    expect(replies).toEqual([{ id: 1, ok: [] }])
-    expect(rooms.get('r')?.r.local.acl.holdMs).toBe(7 * MIN)
+    // The worker's side: rooms made after it use them. An event dated 6 minutes ahead is held
+    // under the default 5 minutes, and taken under 7.
+    const w = ServerWorld.create('O')
+    const ahead = w.build('O', 'mark', {}, { ts: w.now + 6 * MIN })
+    const last = (rooms: AclRoomsCore, first?: HostRequest) => {
+      const replies: HostReply[] = []
+      const post = (r: HostReply) => void replies.push(r)
+      if (first) serveAcl(rooms, first, post)
+      for (const [ev, wire] of w.wires)
+        serveAcl(rooms, { id: 1, op: 'acl', room: w.srv, ev, w: sound(wire), now: w.now }, post)
+      const at = { id: 2, op: 'acl', room: w.srv, ev: ahead.id, w: sound(ahead.wire), now: w.now }
+      serveAcl(rooms, at as HostRequest, post)
+      return replies.at(-1)
+    }
+    expect(last(newRooms(), { id: 0, op: 'local', local })).toMatchObject({
+      id: 2,
+      ok: { out: { s: 'A' } },
+    })
+    expect(last(newRooms())).toMatchObject({ id: 2, ok: { out: { s: 'H' } } })
   })
 
   test('the copy that says what they are follows them', () => {

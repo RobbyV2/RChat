@@ -3,6 +3,7 @@
 
 mod events;
 mod proto;
+mod rooms;
 mod session;
 mod sync;
 

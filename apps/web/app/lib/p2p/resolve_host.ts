@@ -1,35 +1,33 @@
 import type { DeliveryState } from '../channel_follows'
+import { isRecord } from '../bytes'
 import { rulesBase } from '../perms_load'
-import type { SumDelta } from './acl/summary'
-import {
-  AclRoom,
-  type AclItem,
-  type Carried,
-  type Disowned,
-  type Drops,
-  type ProofCand,
-  type Purgeable,
-  type Reapply,
-  type Restored,
-  type Plan,
-  type PlanReq,
-  type Judged,
-  type Shown,
-  type WireCheck,
+import { fromStored, toStored, type SumDelta } from './acl/summary'
+import type {
+  AclItem,
+  Carried,
+  Disowned,
+  Drops,
+  ProofCand,
+  Purgeable,
+  Reapply,
+  Restored,
+  Plan,
+  PlanReq,
+  Judged,
+  Shown,
+  WireCheck,
 } from './acl_room'
-import type { AdmitOpts } from './acl/admit'
 import type { EvalLimits } from './acl/rules'
 import type { ContentEv } from './acl/visibility'
 import type { CheckedWire2 } from './event_v2'
 import type { StoredEval } from './eval_store'
 import type { CpRefusal } from './acl/checkpoint'
 import type { Signed, Verified, Verify } from './acl_room_checkpoint'
-import type { SigJob } from './keys'
-import type { VerifyPool } from './verify_pool'
+import { answer, core, type AclRoomsCore } from './core_load'
 
-// Where the ACL evaluator of P2P servers runs. In the browser a Web Worker keeps an AclRoom per
-// room (its index, evaluation and merge caches), so an evaluation never blocks the page; elsewhere
-// (tests, or a browser without workers) it runs in this thread. Replies that can change the
+// Where the ACL evaluator of P2P servers runs: the rooms of the P2P module (one per room, with its
+// index, evaluation and caches). In the browser a Web Worker keeps them, so an evaluation never
+// blocks the page; elsewhere (tests, or a browser without workers) they run in this thread. Replies that can change the
 // current state carry what changed since the last reply for that room (acl_room.ts SumDelta).
 
 type JudgeWire = (id: string, wire: CheckedWire2, now: number) => Promise<Judged>
@@ -120,6 +118,20 @@ export interface Dropped extends Drops {
   delta: SumDelta | null
 }
 
+// The current state's statuses and fork points: X, tail, effective denies, void events, cuts
+// with their strata, and F, FI, RF, PC.
+export interface EvalSets {
+  X: string[]
+  tail: string[]
+  eff: string[]
+  void: string[]
+  cut: [string, [number, string]][]
+  F: [string, number][]
+  FI: [string, number][]
+  RF: string[]
+  PC: string[]
+}
+
 export interface Decided {
   out: Judged
   delta: SumDelta | null
@@ -194,6 +206,8 @@ export type HostRequest =
   | { id: number; op: 'adopt'; room: string; t: unknown }
   | { id: number; op: 'verifyStep'; room: string; now: number; budget: number }
   | { id: number; op: 'drop'; room: string }
+  // The current state's sets (diagnostics), in the stored form; null for a room not held.
+  | { id: number; op: 'sets'; room: string }
   // The account's evaluator limits, for every room made after it (sent first).
   | { id: number; op: 'local'; local: EvalLimits }
   // Where the worker loads the shared permission rules from (sent before anything else). A
@@ -202,156 +216,32 @@ export type HostRequest =
 
 export type HostReply = { id: number; ok: unknown } | { id: number; err: string }
 
-const roomOf = (rooms: Map<string, AclRoom>, room: string, opts?: Partial<AdmitOpts>) => {
-  let r = rooms.get(room)
-  if (!r) {
-    r = new AclRoom(room, opts)
-    rooms.set(room, r)
-  }
-  return r
+// The rooms of one host, in the P2P module, with the account's evaluator limits.
+export const newRooms = (local?: EvalLimits): AclRoomsCore => {
+  const rooms = new (core().AclRooms)()
+  if (local) rooms.run(JSON.stringify({ op: 'local', local }))
+  return rooms
 }
 
-// One request against the rooms a host keeps.
-export const runRequest = (
-  rooms: Map<string, AclRoom>,
-  m: HostRequest,
-  opts?: Partial<AdmitOpts>
-): unknown => {
-  switch (m.op) {
-    case 'load': {
-      const r = new AclRoom(m.room, opts)
-      rooms.set(m.room, r)
-      const out = r.restore(m.acl, m.contents, m.check, m.bodiless, m.evicted, m.ev)
-      return { ...out, delta: r.delta() } satisfies Loaded
-    }
-    case 'evalOut':
-      return rooms.get(m.room)?.evalOut() ?? null
-    case 'check':
-      return rooms.get(m.room)?.checkWires(m.raws) ?? null
-    case 'acl': {
-      const r = roomOf(rooms, m.room, opts)
-      const out = r.receiveAcl(m.ev, m.w, m.now)
-      const moved = !m.later && (out.s === 'A' || out.s === 'U')
-      return { out, delta: moved ? r.delta() : null } satisfies Decided
-    }
-    case 'delta':
-      return rooms.get(m.room)?.delta() ?? null
-    case 'content':
-      return roomOf(rooms, m.room, opts).receiveContent(m.ev, m.w, m.now)
-    case 'plan':
-      return roomOf(rooms, m.room, opts).plan(m.q)
-    case 'followReports':
-      return roomOf(rooms, m.room, opts).followReports(m.versions)
-    case 'display':
-      return roomOf(rooms, m.room, opts).display(m.ids, m.me)
-    case 'history':
-      return roomOf(rooms, m.room, opts).history(m.ik, m.ids)
-    case 'diff':
-      return roomOf(rooms, m.room, opts).aclDiff(m.from, m.have, m.limit)
-    case 'drops': {
-      const r = roomOf(rooms, m.room, opts)
-      const d = r.drops(m.mine)
-      return { ...d, delta: d.acl.length ? r.delta() : null } satisfies Dropped
-    }
-    case 'proofs':
-      return roomOf(rooms, m.room, opts).proofs({ a: m.a, dev: m.dev, ikh: m.ikh }, m.devs)
-    case 'purgeable':
-      return roomOf(rooms, m.room, opts).purgeable(m.only)
-    case 'wanted':
-      return roomOf(rooms, m.room, opts).wanted()
-    case 'bodies':
-      roomOf(rooms, m.room, opts).bodies(m.ids, m.have, m.evicted)
-      return null
-    case 'acks':
-      return roomOf(rooms, m.room, opts).acks(m.me)
-    case 'unhold':
-      roomOf(rooms, m.room, opts).unhold(m.ids)
-      return null
-    case 'restorable':
-      return roomOf(rooms, m.room, opts).restorable(m.ids, m.viewed)
-    case 'viewable':
-      return roomOf(rooms, m.room, opts).viewable(m.ik, m.chs)
-    case 'last':
-      return roomOf(rooms, m.room, opts).lastSent(m.a, m.ch, m.root)
-    case 'reapply': {
-      const here = roomOf(rooms, m.room, opts)
-      const own = here.reapply(m.me, m.exclude)
-      const old = m.from && rooms.get(m.from.room)
-      if (!m.from || !old) return own
-      return [...own, ...here.admissible(m.me, old.outside(m.me, m.from.up, m.exclude))]
-    }
-    case 'counted':
-      return roomOf(rooms, m.room, opts).counted(m.ids)
-    case 'stopped':
-      return roomOf(rooms, m.room, opts).stopped(m.ids)
-    case 'carried':
-      return roomOf(rooms, m.room, opts).carried(m.up)
-    case 'disown':
-      return roomOf(rooms, m.room, opts).disown(m.ik, m.dk, m.witnesses, m.own)
-    case 'checkpoint':
-      return rooms.get(m.room)?.checkpointForm(m.sigs) ?? null
-    case 'adopt': {
-      const r = new AclRoom(m.room, opts)
-      const cur = rooms.get(m.room)
-      let why = r.adoptCheckpoint(m.t)
-      if (!why && cur && !cur.replaceableBy(r)) why = 'shape'
-      if (!why) rooms.set(m.room, r)
-      return why
-        ? ({ why, ids: null, delta: null } satisfies Adopted)
-        : ({ why, ids: r.r.order.slice(), delta: r.delta() } satisfies Adopted)
-    }
-    case 'verifyStep': {
-      const r = rooms.get(m.room)
-      const done = r?.verifyStep(m.now, m.budget) ?? null
-      return {
-        done,
-        state: r?.verifyState() ?? null,
-        delta: done && r ? r.delta() : null,
-      } satisfies Stepped
-    }
-    case 'drop':
-      rooms.delete(m.room)
-      return null
-  }
+// One request against the rooms a host keeps. Ranks cross in the stored form (infinities as
+// +-2^53): what the page reads of the state (deltas, display) comes back with its infinities.
+export const runRequest = (rooms: AclRoomsCore, m: HostRequest): unknown => {
+  const asked =
+    m.op === 'load'
+      ? { ...m, acl: toStored(m.acl), ...(m.ev === undefined ? {} : { ev: toStored(m.ev) }) }
+      : m
+  const out = answer<unknown>(rooms.run(JSON.stringify(asked)))
+  if (m.op === 'delta' || m.op === 'display') return fromStored(out)
+  if (isRecord(out) && out.delta) out.delta = fromStored(out.delta)
+  return out
 }
 
-// A request in the worker (p2p.worker.ts): an AclRoom per room, kept between requests, made with
-// the limits `local` set.
-export const serveAcl = (
-  rooms: Map<string, AclRoom>,
-  m: HostRequest,
-  post: (r: HostReply) => void,
-  opts: Partial<AdmitOpts>,
-  pool?: VerifyPool | null
-) => {
+// A request in the worker (p2p.worker.ts), against its rooms (made once the module is loaded).
+export const serveAcl = (rooms: AclRoomsCore, m: HostRequest, post: (r: HostReply) => void) => {
   if (m.op === 'rules') return
-  if (m.op === 'local') {
-    opts.local = m.local
-    return
-  }
-  // With a pool, a batch's signatures are checked across it: wire checks, and the events of a
-  // checkpoint before its first verification step.
-  const r = rooms.get('room' in m ? m.room : '')
-  const verify = pool ? (jobs: SigJob[]) => pool.verify(jobs) : null
-  const fail = (err: unknown) =>
-    post({ id: m.id, err: err instanceof Error ? err.message : String(err) })
-  if (verify && r && m.op === 'check') {
-    void r.checkWiresBy(m.raws, verify).then(ok => post({ id: m.id, ok }), fail)
-    return
-  }
-  if (verify && r && m.op === 'verifyStep') {
-    void r.preverify(verify).then(() => {
-      try {
-        post({ id: m.id, ok: runRequest(rooms, m, opts) })
-      } catch (err) {
-        fail(err)
-      }
-    }, fail)
-    return
-  }
   try {
-    const ok = runRequest(rooms, m, opts)
-    if (m.op !== 'drop') post({ id: m.id, ok })
+    const ok = runRequest(rooms, m)
+    if (m.op !== 'drop' && m.op !== 'local') post({ id: m.id, ok })
   } catch (err) {
     post({ id: m.id, err: err instanceof Error ? err.message : String(err) })
   }
@@ -534,15 +424,16 @@ export abstract class HostBase implements AclHost {
 }
 
 export class LocalHost extends HostBase {
-  rooms = new Map<string, AclRoom>()
-  constructor(private opts?: Partial<AdmitOpts>) {
+  private rooms: AclRoomsCore
+  constructor(readonly opts: { local?: EvalLimits } = {}) {
     super()
+    this.rooms = newRooms(opts.local)
   }
   protected async dispatch<T>(m: Body<HostRequest>) {
-    return runRequest(this.rooms, { ...m, id: 0 } as HostRequest, this.opts) as T
+    return runRequest(this.rooms, { ...m, id: 0 } as HostRequest) as T
   }
   drop(room: string) {
-    this.rooms.delete(room)
+    runRequest(this.rooms, { id: 0, op: 'drop', room })
   }
 }
 

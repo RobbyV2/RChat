@@ -153,6 +153,13 @@ export interface PresenceCore {
   free(): void
 }
 
+// The ACL evaluator's rooms, kept in the module (resolve_host.ts). Requests and replies cross as
+// JSON text.
+export interface AclRoomsCore {
+  run(request: string): string
+  free(): void
+}
+
 export interface P2pModule {
   p2pVersion(): string
   limitFit(name: string, value: number): number | undefined
@@ -384,6 +391,7 @@ export interface P2pModule {
   Reconciler: new (ids: string) => ReconcilerCore
   parseRanges(x: string, max: number): string | undefined
   Presence: new (me: string, ttl: number, max: number, step: number) => PresenceCore
+  AclRooms: new () => AclRoomsCore
   inflateRaw(input: Uint8Array, max: number): Bytes
   storeRaw(data: Uint8Array): Bytes
   checkCard(x: string): string | undefined

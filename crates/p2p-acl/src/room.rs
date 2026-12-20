@@ -28,7 +28,7 @@ use crate::rules::{
     AclEv, Cls, Local, RULES_HISTORY, Rank, Rec, can_view, id_op, introduces, known_rules, may_pin,
     outranks_in, poster, reads_history, rkey, rules_of,
 };
-use crate::state::{EvalResult, Kind, State};
+use crate::state::{EvalResult, Kind, State, Status};
 use crate::summary::{SumMemo, SummarySource, build_summary, diff_summary, no_summary};
 use crate::visibility::{ContentEv, ContentView, Hidden, Vis};
 use crate::wire::{acl_ev, content_ev, receipt_of, trim_content};
@@ -105,8 +105,8 @@ pub struct PackedRec {
     pub st: PackedSt,
 }
 
-fn ids_json(l: &[Id]) -> Value {
-    Value::Array(l.iter().map(|x| json!(&**x)).collect())
+fn ids_json<'a>(ids: impl IntoIterator<Item = &'a Id>) -> Value {
+    Value::Array(ids.into_iter().map(|x| json!(&**x)).collect())
 }
 
 fn pair_json(d: &(Vec<Id>, Vec<Id>)) -> Value {
@@ -1798,6 +1798,29 @@ impl AclRoom {
                 Some(ch) => ch.is_empty() || can_view(&*f, ik, ch, None),
             })
             .collect()
+    }
+
+    /// The current state's statuses and fork points, in the stored form: X, tail, effective
+    /// denies, void events, cuts with their strata, and F, FI, RF, PC.
+    pub fn sets(&self) -> Value {
+        let st = self.r.state();
+        let ix = &self.r.acl.ix;
+        let list = |s: Status| ids_json(st.all(ix, s).iter());
+        let forks = st.forks();
+        let forks = forks.borrow();
+        let pairs =
+            |m: &Map<Id, i64>| Value::Array(m.iter().map(|(k, v)| json!([&**k, v])).collect());
+        json!({
+            "X": list(Status::X),
+            "tail": list(Status::Tail),
+            "eff": list(Status::Eff),
+            "void": list(Status::Void),
+            "cut": Value::Array(st.cuts(ix).iter().map(|(id, r)| json!([&**id, rank_json(&rank_out(r))])).collect()),
+            "F": pairs(&forks.f),
+            "FI": pairs(&forks.fi),
+            "RF": ids_json(forks.rf.iter()),
+            "PC": ids_json(forks.pc.iter()),
+        })
     }
 
     /// Whether `next` (an adopted checkpoint) may take this room's place: this holds no content

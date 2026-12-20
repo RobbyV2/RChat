@@ -239,6 +239,12 @@ export function serverView(
   const at = new Map(order.map((r, i) => [r.id, i]))
   const members: MemberView[] = membersOf(s)
     .filter(m => m.m === 'join' || m.m === 'invite' || m.m === 'ban')
+    // A batch can insert several members in key order, while individual deltas arrive in
+    // admission order. Keep the same list on every device, including after a cold start.
+    .sort(
+      (a, b) =>
+        (a.joinTs ?? Infinity) - (b.joinTs ?? Infinity) || (a.ik < b.ik ? -1 : a.ik > b.ik ? 1 : 0)
+    )
     .map(m => ({
       ik: m.ik,
       m: m.m,
