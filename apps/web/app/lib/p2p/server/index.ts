@@ -26,7 +26,7 @@ import { nextLockEnd, roomLock, shownRoomProfile, type LockState } from '../../p
 import { mergeCerts, mergeRevocations, displayName } from '../contacts'
 import { LOCAL, type Local } from '../limits'
 import { RateWindow, clip } from '../rate'
-import { LocalHost, type AclHost, type WorkerLike } from '../resolve_host'
+import { LocalHost, type AclHost } from '../resolve_host'
 import { WorkerPool } from '../worker_pool'
 import { realClock, type Clock, type Session } from '../session'
 import {
@@ -381,14 +381,7 @@ export class Servers {
     this.host =
       deps.resolver ??
       (typeof window !== 'undefined' && typeof Worker !== 'undefined'
-        ? new WorkerPool(
-            () =>
-              new Worker(new URL('../p2p.worker.ts', import.meta.url), {
-                type: 'module',
-              }) as unknown as WorkerLike,
-            this.local.acl.workers,
-            evaluator
-          )
+        ? new WorkerPool(() => deps.node.workers.evaluator(), this.local.acl.workers, evaluator)
         : new LocalHost({ local: evaluator }))
     if (this.host instanceof WorkerPool)
       this.host.onLost = rooms => {

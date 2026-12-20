@@ -1221,12 +1221,13 @@ type Built = P2pModule & {
 let compiled: { base: string; module: WebAssembly.Module } | null = null
 const sent = new WeakSet<object>()
 export function postWithCore(
-  worker: { postMessage(m: unknown): void },
-  request: { base: string } & Record<string, unknown>
+  worker: { postMessage(m: unknown, transfer?: Transferable[]): void },
+  request: { base: string } & Record<string, unknown>,
+  transfer: Transferable[] = []
 ) {
   if (compiled?.base === request.base && !sent.has(worker)) {
     try {
-      worker.postMessage({ ...request, compiled: compiled.module })
+      worker.postMessage({ ...request, compiled: compiled.module }, transfer)
       sent.add(worker)
       return
     } catch (e) {
@@ -1235,7 +1236,7 @@ export function postWithCore(
       sent.add(worker)
     }
   }
-  worker.postMessage(request)
+  worker.postMessage(request, transfer)
 }
 
 export const p2pModule =

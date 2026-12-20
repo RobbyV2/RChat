@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { HostReply, HostRequest, WorkerLike } from '../p2p/resolve_host'
+import { PeerWorkers } from '../p2p/peer_workers'
+import { roomPort, serveRoomPort, type RoomJob } from '../p2p/room_port'
 import { WorkerPool } from '../p2p/worker_pool'
 
 // The evaluator in a pool of workers: each room stays on one worker, rooms spread over the
@@ -48,6 +50,94 @@ const pool = (size: number) => {
 }
 
 describe('evaluator workers', () => {
+  test('a large restore crosses in pieces before the next request, with every row in order', async () => {
+    const { port1, port2 } = new MessageChannel()
+    const host = roomPort(port1, () => {})
+    try {
+      const seen: unknown[] = []
+      let parts = 0
+      port2.addEventListener('message', ({ data }) => {
+        if (data.part) parts++
+      })
+      serveRoomPort(port2, (request, post) => {
+        seen.push(request)
+        post({ id: request.id, ok: true })
+      })
+      const restored = {
+        op: 'load',
+        room: 'A',
+        id: 1,
+        acl: Array.from({ length: 10000 }, (_, i) => ({ id: String(i) })),
+        contents: [{ id: 'one' }],
+        check: [],
+        evicted: ['two'],
+        bodiless: ['three'],
+        ev: { cached: true },
+      }
+      const second = { op: 'delta', room: 'A', id: 2 }
+      const third = {
+        ...restored,
+        id: 3,
+        room: 'B',
+        acl: [],
+        contents: Array.from({ length: 500 }, (_, i) => ({ id: String(i) })),
+      }
+      const done = new Promise<void>(resolve => {
+        host.onmessage = ({ data }) => {
+          if (data.id === 3) resolve()
+        }
+      })
+      host.postMessage(restored)
+      host.postMessage(second)
+      host.postMessage(third)
+      await done
+      expect(parts).toBeGreaterThan(2)
+      expect(seen).toEqual([restored, second, third])
+    } finally {
+      host.terminate()
+      port2.close()
+    }
+  })
+
+  test('one identity worker starts both evaluators and lives until the last one stops', async () => {
+    const ports = new Map<number, MessagePort>()
+    let started = 0
+    let stopped = 0
+    const workers = new PeerWorkers(() => {
+      started++
+      return {
+        postMessage(m: RoomJob) {
+          if (!('evaluator' in m)) return
+          const { evaluator: id, port } = m
+          if (!port) {
+            ports.get(id)?.close()
+            ports.delete(id)
+            return
+          }
+          ports.set(id, port)
+          serveRoomPort(port, (request, post) => {
+            if (request.op === 'display') post({ id: request.id, ok: [request.room] })
+          })
+        },
+        terminate() {
+          stopped++
+        },
+      } as unknown as Worker
+    })
+    const pool = new WorkerPool(() => workers.evaluator(), 2)
+    try {
+      expect(await pool.display('A', [])).toEqual(['A'] as never)
+      expect(await pool.display('B', [])).toEqual(['B'] as never)
+      expect(started).toBe(1)
+      expect(ports.size).toBe(2)
+      expect(stopped).toBe(0)
+    } finally {
+      pool.stop()
+    }
+    expect(ports.size).toBe(0)
+    expect(stopped).toBe(1)
+  })
+
   test('rooms spread over the workers and stay on theirs', async () => {
     const { p, made } = pool(2)
     for (const room of ['A', 'B', 'C', 'D', 'A', 'B'])

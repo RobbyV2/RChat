@@ -67,7 +67,7 @@ export interface SessionOpts {
   version?: Version
   // After the handshake: false refuses the remote (blocked, not who we dialed, or a device
   // that spoke the hybrid version before and now offers the classical one).
-  admit?: (remote: Remote, version: Version) => boolean
+  admit?: (remote: Remote, version: Version) => boolean | Promise<boolean>
   // Our hello for this remote, sent as soon as the session is up.
   hello: (remote: Remote) => Message
   // Their hello. Returning false closes the session.
@@ -86,7 +86,11 @@ type RkStep =
   | { unentitled: true; send?: undefined; done?: undefined }
   | { fail: true; send?: undefined; done?: undefined }
 
-export class Session {
+type BulkKeys = { send: Uint8Array; recv: Uint8Array }
+
+// The page keeps the public view of each session and runs the handlers which
+// need the node or media. The engine can run here or on a dedicated worker.
+export abstract class SessionView {
   state: 'handshake' | 'open' | 'ready' | 'closed' = 'handshake'
   remote: Remote | null = null
   // The handshake version the session runs under, once it is open.
@@ -99,65 +103,20 @@ export class Session {
   struck: Strike | null = null
   openedAt = 0
   lastUseful = 0
-  private clock: Clock
-  private limits: Limits
-  private c: SessionCore
-  private txChain: Promise<unknown> = Promise.resolve()
-  // Sends queued so far, and those queued before a close of ours (still sent); the pipe closed
-  // under us (what came before is still read).
-  private queuedSends = 0
-  private flushTo = 0
-  private ending = false
-  private rxChain: Promise<unknown> = Promise.resolve()
-  private handlers = new Map<string, Handler>()
-  private openFns = new Set<(s: Session) => void>()
-  private readyFns = new Set<(s: Session) => void>()
-  private closeFns = new Set<(s: Session, why: CloseReason) => void>()
-  private timers: unknown[] = []
-  private lastHeard = 0
-  private heardFns = new Set<() => void>()
+  protected clock: Clock
+  protected limits: Limits
+  protected handlers = new Map<string, Handler>()
+  protected openFns = new Set<(s: Session) => void>()
+  protected readyFns = new Set<(s: Session) => void>()
+  protected closeFns = new Set<(s: Session, why: CloseReason) => void>()
   // While set, messages past the hello wait here, in order (see `hold`).
   private held: Promise<void> | null = null
   private release: (() => void) | null = null
   // Bytes of received frames not yet read.
   queued = 0
-  private wake: (() => void) | null = null
-  // Bulk pipes derive their keys from the session's bulk keys of a key epoch (blobs.ts).
-  private bulkWaiters = new Set<() => void>()
-
-  constructor(private opts: SessionOpts) {
+  constructor(protected opts: SessionOpts) {
     this.clock = opts.clock ?? realClock
     this.limits = { ...LOCAL.session, ...opts.limits }
-    this.c = new (core().SessionCore)(
-      opts.role === 'initiator',
-      meText(opts.me),
-      opts.pipe.remote,
-      opts.version ?? 2,
-      this.limits.framesPerSec,
-      this.limits.frameBurst,
-      this.clock.now()
-    )
-    opts.pipe.onData(data => {
-      if (this.state === 'closed') return
-      // Checked before queuing, so a waiting frame holds at most frameBacklogBytes behind it.
-      const cost = Math.max(data.byteLength, this.limits.frameCost)
-      const max = this.state === 'handshake' ? HANDSHAKE_WIRE_MAX : WIRE_MAX
-      if (data.byteLength > max || this.queued + cost > this.limits.frameBacklogBytes)
-        return this.close(this.state === 'ready' ? 'strikes' : 'handshake')
-      this.queued += cost
-      this.rxChain = this.rxChain
-        .then(() => this.receive(data))
-        .catch(() => {})
-        .finally(() => {
-          this.queued -= cost
-        })
-    })
-    // Frames already in arrive first (a goodbye among them).
-    opts.pipe.onClose(() => {
-      this.ending = true
-      this.wake?.()
-      void this.rxChain.then(() => this.finish('remote'))
-    })
   }
 
   get peer() {
@@ -191,6 +150,132 @@ export class Session {
     return () => void this.closeFns.delete(fn)
   }
 
+  protected credit(data: Uint8Array) {
+    if (this.state === 'closed') return 0
+    const cost = Math.max(data.byteLength, this.limits.frameCost)
+    const max = this.state === 'handshake' ? HANDSHAKE_WIRE_MAX : WIRE_MAX
+    if (data.byteLength > max || this.queued + cost > this.limits.frameBacklogBytes) {
+      this.close(this.state === 'ready' ? 'strikes' : 'handshake')
+      return 0
+    }
+    this.queued += cost
+    return cost
+  }
+
+  protected notifyClose(reason: CloseReason) {
+    this.held = null
+    this.release?.()
+    this.release = null
+    for (const fn of this.closeFns) fn(this, reason)
+  }
+
+  // Holds the messages of a ready session until the returned function runs (or it closes):
+  // pings, pongs and goodbyes still pass until the first message waits.
+  hold() {
+    const held = new Promise<void>(resolve => {
+      this.release = resolve
+    })
+    this.held = held
+    return () => {
+      if (this.held !== held) return
+      this.held = null
+      this.release?.()
+      this.release = null
+    }
+  }
+
+  useful() {
+    this.lastUseful = this.clock.now()
+  }
+
+  protected async deliver(msg: Message) {
+    const fn = this.handlers.get(msg.t)
+    // A message type from a newer version (forward compatibility): ignored, at no cost, also
+    // before hello. The session's rate limit still bounds how many arrive.
+    if (!fn) return
+    if (this.state !== 'ready') return this.strike(unentitled('message'))
+    if (this.held) {
+      await this.held
+      if (this.state !== 'ready') return
+    }
+    try {
+      await fn(msg, this)
+    } catch (e) {
+      // Only a handler's own verdict about the peer strikes. Anything else thrown is this side's
+      // (its storage, or content of a newer version it can't read), never the peer's fault.
+      if (e instanceof Strike) this.strike(e)
+      else logError('P2P message handler failed', cause(e))
+    }
+  }
+
+  abstract start(): void
+  abstract send(msg: Message): Promise<void>
+  abstract alive(): Promise<boolean>
+  abstract rekey(): Promise<void>
+  abstract strike(why: Strike, n?: number): void
+  abstract close(reason?: CloseReason): void
+  abstract get epoch(): number
+  abstract waitBulkKeys(epoch: number, ms?: number): Promise<BulkKeys | null>
+}
+
+export type Session = SessionView
+
+export interface SessionEvents {
+  consumed(cost: number): void
+  epoch(epoch: number): void
+  struck(why: Strike, strikes: number): void
+  drained(reason: CloseReason): void
+}
+
+export class LocalSession extends SessionView {
+  private c: SessionCore
+  private txChain: Promise<unknown> = Promise.resolve()
+  // Sends queued so far, and those queued before a close of ours (still sent); the pipe closed
+  // under us (what came before is still read).
+  private queuedSends = 0
+  private flushTo = 0
+  private ending = false
+  private rxChain: Promise<unknown> = Promise.resolve()
+  private timers: unknown[] = []
+  private lastHeard = 0
+  private heardFns = new Set<() => void>()
+  private wake: (() => void) | null = null
+  // Bulk pipes derive their keys from the session's bulk keys of a key epoch (blobs.ts).
+  private bulkWaiters = new Set<() => void>()
+
+  constructor(
+    opts: SessionOpts,
+    private events?: SessionEvents
+  ) {
+    super(opts)
+    this.c = new (core().SessionCore)(
+      opts.role === 'initiator',
+      meText(opts.me),
+      opts.pipe.remote,
+      opts.version ?? 2,
+      this.limits.framesPerSec,
+      this.limits.frameBurst,
+      this.clock.now()
+    )
+    opts.pipe.onData(data => {
+      const cost = this.credit(data)
+      if (!cost) return
+      this.rxChain = this.rxChain
+        .then(() => this.receive(data))
+        .catch(() => {})
+        .finally(() => {
+          this.queued -= cost
+          this.events?.consumed(cost)
+        })
+    })
+    // Frames already in arrive first (a goodbye among them).
+    opts.pipe.onClose(() => {
+      this.ending = true
+      this.wake?.()
+      void this.rxChain.then(() => this.finish('remote'))
+    })
+  }
+
   start() {
     this.lastHeard = this.clock.now()
     this.timers.push(
@@ -211,6 +296,7 @@ export class Session {
   }
 
   private bulkChanged() {
+    if (this.state !== 'closed') this.events?.epoch(this.epoch)
     for (const fn of this.bulkWaiters) fn()
   }
 
@@ -280,7 +366,9 @@ export class Session {
     if (r.send !== undefined) this.raw(fromB64u(r.send))
     if (!r.done) return
     if (this.state !== 'handshake') return
-    if (this.opts.admit && !this.opts.admit(r.remote, r.version)) return this.close('refused')
+    const accepted = this.opts.admit?.(r.remote, r.version) ?? true
+    if (!(typeof accepted === 'boolean' ? accepted : await accepted)) return this.close('refused')
+    if (this.state !== 'handshake') return
     this.remote = r.remote
     this.version = r.version
     this.c.install(this.clock.now())
@@ -314,21 +402,6 @@ export class Session {
         const h = this.clock.set(done, Math.max(1, end - this.clock.now()))
         this.bulkWaiters.add(done)
       })
-    }
-  }
-
-  // Holds the messages of a ready session until the returned function runs (or it closes):
-  // pings, pongs and goodbyes still pass until the first message waits.
-  hold() {
-    const held = new Promise<void>(resolve => {
-      this.release = resolve
-    })
-    this.held = held
-    return () => {
-      if (this.held !== held) return
-      this.held = null
-      this.release?.()
-      this.release = null
     }
   }
 
@@ -394,42 +467,32 @@ export class Session {
       for (const fn of this.readyFns) fn(this)
       return
     }
-    const fn = this.handlers.get(msg.t)
-    // A message type from a newer version (forward compatibility): ignored, at no cost, also
-    // before hello. The session's rate limit still bounds how many arrive.
-    if (!fn) return
-    if (this.state !== 'ready') return this.strike(unentitled('message'))
-    if (this.held) {
-      await this.held
-      if (this.state !== 'ready') return
-    }
-    try {
-      await fn(msg, this)
-    } catch (e) {
-      // Only a handler's own verdict about the peer strikes. Anything else thrown is this side's
-      // (its storage, or content of a newer version it can't read), never the peer's fault.
-      if (e instanceof Strike) this.strike(e)
-      else logError('P2P message handler failed', cause(e))
-    }
+    return this.deliver(msg)
   }
 
   strike(why: Strike, n = 1) {
     if (this.state === 'closed') return
     this.struck = why
     this.strikes += n
+    this.events?.struck(why, this.strikes)
     if (this.strikes >= this.limits.strikes) this.close('strikes')
   }
 
-  useful() {
-    this.lastUseful = this.clock.now()
+  send(msg: Message): Promise<void> {
+    if (this.state === 'closed' || this.state === 'handshake') return Promise.resolve()
+    try {
+      return this.sendEncoded(encodeMessage(msg))
+    } catch {
+      return Promise.reject(new FrameError('invalid message'))
+    }
   }
 
-  send(msg: Message): Promise<void> {
+  sendEncoded(bytes: Uint8Array): Promise<void> {
     if (this.state === 'closed' || this.state === 'handshake' || !this.c.hasKeys())
       return Promise.resolve()
     let frames: Uint8Array[]
     try {
-      frames = answer<string[]>(this.c.seal(encodeMessage(msg))).map(fromB64u)
+      frames = answer<string[]>(this.c.seal(bytes)).map(fromB64u)
     } catch {
       return Promise.reject(new FrameError('message too large'))
     }
@@ -512,9 +575,9 @@ export class Session {
     this.wake?.()
     this.c.end()
     this.bulkChanged()
-    this.held = null
-    this.release?.()
-    this.release = null
-    for (const fn of this.closeFns) fn(this, reason)
+    this.notifyClose(reason)
+    if (this.events) void this.txChain.then(() => this.events?.drained(reason))
   }
 }
+
+export const Session = LocalSession
