@@ -78,7 +78,7 @@ fn keywords_vectors() {
 #[test]
 fn templates_vectors() {
     let all = cases("templates");
-    assert_eq!(all.len(), 37);
+    assert_eq!(all.len(), 40);
     let mut spans = 0;
     for c in all {
         if c.get("spans").is_some() {

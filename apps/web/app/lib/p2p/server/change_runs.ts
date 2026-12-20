@@ -9,7 +9,7 @@ import { clip } from '../rate'
 import { chanFactsOf, channelOf, memberOf, permsOf, rankOf, roleRank } from '../state'
 import type { ServerCtx } from './context'
 import { editChannel, setJoinsPause, setOverwrite } from './emit'
-import { roomName, varsOf } from './post_runs'
+import { varsOf } from './post_runs'
 import { assignRole, revokeRole } from './roles'
 import { carry, type Carried } from './runner'
 
@@ -89,6 +89,7 @@ export interface ChangeRun {
   me: string
   doc: string
   event: AutoEvent
+  tz?: string
   // Each `toggle_role`, resolved when the event came: true gives the role.
   toggles: Record<string, boolean>
 }
@@ -135,10 +136,7 @@ const everyoneIn = (s: Summary, ch: string) =>
 // The name a rename gives, rendered by the shared template rules.
 const nameFor = (cx: ServerCtx, room: string, r: ChangeRun, a: ChangeAction) =>
   clip(
-    renderTemplate(
-      a.text,
-      varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name, r.event)
-    ).trim(),
+    renderTemplate(a.text, varsOf(cx, room, r.s, r.event, r.tz, a.channel)).trim(),
     cx.local.server.nameMax
   )
 

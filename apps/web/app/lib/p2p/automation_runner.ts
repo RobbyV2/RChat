@@ -288,7 +288,7 @@ export interface LocalCtx {
   // The Member role when the server's onboarding gates by one.
   memberRole: string | null
   // The shared rules' inert template rendering, with this reader's values.
-  render: (template: string) => string
+  render: (template: string, tz: unknown, channel: string) => string
 }
 
 // A row a reader shows by itself; nothing is posted.
@@ -345,7 +345,7 @@ export const localRows = (e: MemberEvent, autos: Held<AutoDoc>[], ctx: LocalCtx)
     const where = typeof named === 'string' && named ? named : channel
     if (!where) return []
     try {
-      const text = ctx.render(action.text)
+      const text = ctx.render(action.text, doc.body.tz, where)
       return [
         {
           auto: doc.id,

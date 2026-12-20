@@ -7,7 +7,7 @@ import type { Docs } from '../automation_docs'
 import { chanFactsOf, channelOf, channelsOf, memberOf } from '../state'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
-import { roomName, varsOf } from './post_runs'
+import { varsOf } from './post_runs'
 import { ServerError } from './types'
 
 // Server commands on a P2P server: the commands of the room's automation docs, and a run of one,
@@ -220,6 +220,6 @@ export async function runCommand(
     ...(Object.keys(args).length ? { args } : {}),
     ch,
   })
-  const vars = varsOf(s, nameOf, roomName(cx, room), cx.me, event)
+  const vars = varsOf(cx, room, s, event, command.body.tz)
   return renderReplies(notifyTexts(command.body), vars)
 }

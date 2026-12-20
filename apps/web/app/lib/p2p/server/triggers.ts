@@ -60,7 +60,6 @@ import {
   postDone,
   rendersLocally,
   type PostRun,
-  roomName,
   varsOf,
 } from './post_runs'
 import { keepNotice } from './notices'
@@ -448,7 +447,9 @@ export const turnOf = (
     memberRole: facts.memberRole,
     writer: facts.writer,
   })
+  const tz = str(doc.doc.body.tz)
   const post = (s: Summary): PostRun => ({
+    tz,
     s,
     author: doc.author,
     me: cx.me,
@@ -458,6 +459,7 @@ export const turnOf = (
     ...(facts.message ? { message: facts.message } : {}),
   })
   const change = (s: Summary): ChangeRun => ({
+    tz,
     s,
     author: doc.author,
     me: cx.me,
@@ -798,7 +800,7 @@ export async function runNotices(cx: ServerCtx, room: string, recs: readonly Eve
         local: localTime(typeof body.tz === 'string' ? body.tz : 'UTC', e.event.at),
       })
       if (!verdict.fires) continue
-      const vars = varsOf(s, ik => cx.nameOf(ik, room), roomName(cx, room), cx.me, e.event)
+      const vars = varsOf(cx, room, s, e.event, body.tz)
       for (const a of notifyActions(body))
         keepNotice(cx, room, {
           id: `${e.key}\n${doc.doc.id}\n${a.aid}`,

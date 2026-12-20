@@ -15,6 +15,15 @@ static BREAKS: LazyLock<Regex> =
 static WWW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(www)\.").expect("regex"));
 static PLACEHOLDER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{\{|\}\}|\{([A-Za-z0-9_.]+)\}").expect("regex"));
+// Only instance-relative routes made by the two executors may be links. The labels are
+// fixed, and the path contains neither Markdown punctuation nor an outside origin.
+static PLACE_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^/(?:s/(?:[a-zA-Z0-9_.-]|%[0-9A-F]{2})+/[1-9][0-9]*/(?:[1-9][0-9]*/)?|",
+        r"p/#/[a-zA-Z0-9_-]{43}/(?:[a-zA-Z0-9_.~-]|%[0-9A-F]{2})+/(?:[a-zA-Z0-9_-]{43}/)?)$"
+    ))
+    .expect("place link")
+});
 static PING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"@([\p{L}\p{N}\p{M}_]+)").expect("regex"));
 static NAME: LazyLock<Regex> =
@@ -95,6 +104,17 @@ pub struct Vars {
     pub ping: bool,
 }
 
+/// The date and time of an event (the slot for a schedule) in the automation's zone.
+#[cfg(feature = "tz")]
+pub fn calendar(tz: &str, at: i64) -> Option<(String, String)> {
+    let instant = jiff::Timestamp::from_second(at).ok()?;
+    let local = instant.to_zoned(crate::schedule::zone(tz)?);
+    Some((
+        local.strftime("%Y-%m-%d").to_string(),
+        local.strftime("%H:%M").to_string(),
+    ))
+}
+
 /// Whether `@name` mentions this username and nothing else, as the server reads mentions: only
 /// word characters (letters, marks, digits, `_`), so no shorter name is read in it, and not
 /// `everyone` or `here`.
@@ -110,6 +130,19 @@ fn value(name: &str, v: &Vars) -> Option<String> {
         }
         "member.mention" | "member" => Some(inert(&v.display)),
         "member.name" => Some(inert(&v.name)),
+        "channel" | "message.link" => {
+            let path = v.values.get(name)?;
+            if PLACE_LINK.is_match(path) && !path.contains("/../") && !path.contains("/./") {
+                let label = if name == "channel" {
+                    "Channel"
+                } else {
+                    "Message"
+                };
+                Some(format!("{WJ}[{label}]({path}){WJ}"))
+            } else {
+                Some(inert(path))
+            }
+        }
         _ => v.values.get(name).map(|s| inert(s)),
     }
 }
@@ -127,8 +160,8 @@ fn piece(c: &Captures, v: &Vars) -> String {
 /// Renders `{name}` placeholders. Only `{member.mention}` can ping, and only with `ping` and a
 /// username of word characters that is not `everyone` or `here` (else it renders like
 /// `{member}`): lowercased, as the server stores usernames, and followed by a word joiner, so
-/// the text after it never extends the name or changes its lowercase. Every other value is
-/// inert, and no value completes a link the text starts. `{{` and `}}` are literal braces;
+/// the text after it never extends the name or changes its lowercase. Apart from the local
+/// channel and message links, values are inert. `{{` and `}}` are literal braces;
 /// unknown names stay as typed.
 pub fn render(text: &str, v: &Vars) -> String {
     PLACEHOLDER
@@ -201,6 +234,16 @@ pub fn render_spans(text: &str, v: &Vars) -> Rendered {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "tz")]
+    #[test]
+    fn template_calendar_uses_the_events_time_including_daylight_saving() {
+        let local = |at| calendar("America/New_York", at).expect("local time");
+        assert_eq!(local(0), ("1969-12-31".into(), "19:00".into()));
+        assert_eq!(local(1_710_053_999), ("2024-03-10".into(), "01:59".into()));
+        assert_eq!(local(1_710_054_000), ("2024-03-10".into(), "03:00".into()));
+        assert_eq!(calendar("UTC", i64::MAX), None);
+    }
 
     fn vars(display: &str, values: &[(&str, &str)], ping: bool) -> Vars {
         Vars {

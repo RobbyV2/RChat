@@ -14,7 +14,7 @@ import { addChannelIn } from './categories'
 import type { ServerCtx } from './context'
 import { setOverwrite } from './emit'
 import { edit, redact, send } from './messages'
-import { believedDoc, mayPost, roomName, slotField, varsOf } from './post_runs'
+import { believedDoc, mayPost, slotField, varsOf } from './post_runs'
 import type { Carried } from './runner'
 
 // The starboard, sticky and tickets kits on a P2P server, carried out by the runner of an event. A
@@ -267,10 +267,7 @@ async function stickyPlan(cx: ServerCtx, room: string, r: KitRun): Promise<Plan 
     if (came < kit.every || since < kit.minSeconds * 1000)
       return { text: null, have: last, slot, channel: kit.channel }
   }
-  const text = renderTemplate(
-    kit.text,
-    varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name, r.event)
-  )
+  const text = renderTemplate(kit.text, varsOf(cx, room, r.s, r.event, r.body.tz, kit.channel))
   return { text, have: last, slot, channel: kit.channel }
 }
 

@@ -3,7 +3,7 @@ import { isRecord } from '../../bytes'
 import { localRows, type MemberEvent } from '../automation_runner'
 import { serverWire, type EventRecord } from '../db'
 import type { P2pMessage } from '../dm'
-import { historyFor, nameOf } from '../state'
+import { historyFor } from '../state'
 import { assembled, memberRole } from './admission'
 import type { ServerCtx } from './context'
 import { orderedDeps } from './chain_order'
@@ -59,8 +59,6 @@ export async function autoRows(
     historyFor(s, cx.me) === 'joined'
       ? await cx.host.history(room, cx.me, ids)
       : ids.map(() => true)
-  const server = nameOf(s, cx.local.display)?.name ?? 'P2P server'
-  const name = (ik: string) => cx.nameOf(ik, room)
   const out: P2pMessage[] = []
   acl.forEach((rec, i) => {
     if (!shown[i] || shown[i]?.hidden || counted[i] === false || !mine[i]) return
@@ -74,10 +72,11 @@ export async function autoRows(
       ...(isRecord(c) && typeof c.role === 'string' ? { role: c.role } : {}),
       ...(isRecord(c) && c.gf === true ? { grandfathered: true } : {}),
     }
-    const vars = varsOf(s, name, server, member)
+    const event = { kind: rec.type, at: Math.floor(rec.effTs / 1000), member: { name: member } }
     for (const row of localRows(e, local, {
       memberRole: role,
-      render: t => renderTemplate(t, vars),
+      render: (t, tz, destination) =>
+        renderTemplate(t, varsOf(cx, room, s, event, tz, destination)),
     })) {
       if (row.channel !== ch) continue
       out.push({
