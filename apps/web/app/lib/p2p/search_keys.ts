@@ -1,5 +1,4 @@
-import { hmac } from '../crypto/hash'
-import { toHex } from '../bytes'
+import { answer, core } from './core_load'
 
 // The search rows of a sealed room or DM hold no words: each is HMAC-SHA256 under this device's
 // search key of the room and the word, cut to 16 bytes, named with the device key it came from.
@@ -15,22 +14,9 @@ export interface Keyed {
 // Every keyed row starts with this, which no word holds.
 export const KEYED_MARK = '#'
 
-const utf8 = new TextEncoder()
-
 export function keyedWords(key: Uint8Array, keyId: number, exact: number): Keyed {
-  const row = (room: string, word: string) =>
-    `${KEYED_MARK}${keyId}.${toHex(hmac('sha256', key, utf8.encode(`${room}\0${word}`)).subarray(0, 16))}`
   return {
-    row,
-    rows(room, word) {
-      if (word.length <= exact) return [row(room, word)]
-      const out: string[] = []
-      let start = ''
-      for (const ch of word) {
-        start += ch
-        if (start.length > exact) out.push(row(room, start))
-      }
-      return out
-    },
+    row: (room, word) => core().searchRow(key, keyId, room, word),
+    rows: (room, word) => answer<string[]>(core().searchRows(key, keyId, room, word, exact)),
   }
 }

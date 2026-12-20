@@ -1005,11 +1005,11 @@ describe('pins', () => {
 describe('storage v8', () => {
   test('a v7 store with data upgrades to v8: every row kept, the thread index and the search index built after', async () => {
     const { openDB } = await import('idb')
-    const { UPGRADES, P2pStore: Store, DB_VERSION } = await import('../p2p/db')
+    const { upgrades, P2pStore: Store, dbVersion } = await import('../p2p/db')
     const name = `upgrade-v8-${Math.random()}`
     const v7 = await openDB(name, 7, {
       upgrade(db, _old, _new, tx) {
-        for (const up of UPGRADES.slice(0, 7)) up(db as never, tx as never)
+        for (const up of upgrades().slice(0, 7)) up(db as never, tx as never)
       },
     })
     const id = () => b64u(randomBytes(32))
@@ -1051,9 +1051,9 @@ describe('storage v8', () => {
     await v7.put('meta', 4, 'events')
     v7.close()
     const store = await Store.create(name)
-    expect(DB_VERSION).toBe(11)
-    expect(store.db.version).toBe(DB_VERSION)
-    expect(await store.meta('schema')).toBe(DB_VERSION)
+    expect(dbVersion()).toBe(11)
+    expect(store.db.version).toBe(dbVersion())
+    expect(await store.meta('schema')).toBe(dbVersion())
     expect(await store.meta('events')).toBe(4)
     expect(await store.db.count('events')).toBe(4)
     expect(await store.db.count('search')).toBe(0)
@@ -1081,7 +1081,7 @@ describe('storage v8', () => {
     store.close()
     // Opening again changes nothing.
     const again = await Store.create(name)
-    expect(again.db.version).toBe(DB_VERSION)
+    expect(again.db.version).toBe(dbVersion())
     expect(await again.db.count('events')).toBe(4)
     expect(await again.db.count('search')).toBe(6)
     expect(await searchReady(again.db)).toBe(true)

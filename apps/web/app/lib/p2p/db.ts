@@ -1,7 +1,9 @@
 import type { RichEmbed } from '../types'
 import type { Attachment } from './content'
 import { time } from '../platform/time'
-import { deleteDB, openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb'
+import { deleteDB, openDB, type DBSchema, type IDBPDatabase, unwrap } from 'idb'
+import { dbVersion, upgrades, updateRecord } from './store_adapter'
+import { ready as coreReady } from './core_load'
 import type { Contact } from './contacts'
 import type { PicWire } from './pictures'
 import type { ReplyPreference } from '../reply_preference'
@@ -15,7 +17,7 @@ import { deviceKeys } from '../platform'
 import { Sealing, sealedDb, sealingOf, vaultOf } from './sealed_db'
 
 // P2P data lives only in this browser, in one IndexedDB database per instance and account. Each
-// schema version adds its stores in UPGRADES; later tasks append theirs (rooms, events, ...).
+// schema version adds its stores and indexes in rchat_p2p::store::SCHEMA.
 
 export interface SelfRecord {
   id: 'me'
@@ -496,73 +498,7 @@ export const SEARCH_META = 'search'
 export const SEARCH_V = 1
 export const SEARCH_STALE: SearchMeta = { v: SEARCH_V, done: false, at: '' }
 
-type Upgrade = (
-  db: P2pDatabase,
-  tx: IDBPTransaction<P2pSchema, StoreName[], 'versionchange'>
-) => void
-
-export const UPGRADES: Upgrade[] = [
-  db => {
-    db.createObjectStore('self', { keyPath: 'id' })
-    const contacts = db.createObjectStore('contacts', { keyPath: 'ik' })
-    contacts.createIndex('state', 'state')
-    db.createObjectStore('meta')
-  },
-  db => {
-    db.createObjectStore('rooms', { keyPath: 'id' }).createIndex('peer', 'peer')
-    const events = db.createObjectStore('events', { keyPath: 'id' })
-    events.createIndex('room_sort', ['room', 'sortKey'])
-    events.createIndex('room_type_sort', ['room', 'type', 'sortKey'])
-    events.createIndex('room_target', ['room', 'target'])
-    events.createIndex('room_reply', ['room', 'reply'])
-    events.createIndex('room_seq', ['room', 'seq'])
-    db.createObjectStore('children', { keyPath: ['parent', 'child'] })
-    db.createObjectStore('outbox', { keyPath: 'id' }).createIndex('room', 'room')
-  },
-  (db, tx) => {
-    tx.objectStore('events').createIndex('att', 'atts', { multiEntry: true })
-    tx.objectStore('events').createIndex('file', 'files', { multiEntry: true })
-    db.createObjectStore('blobs', { keyPath: 'h' }).createIndex('created', 'created')
-    db.createObjectStore('blob_parts', { keyPath: ['h', 'block'] })
-    db.createObjectStore('blob_hashes', { keyPath: ['h', 'page'] })
-  },
-  (db, tx) => {
-    tx.objectStore('events').createIndex('room_chan_sort', ['room', 'chan', 'sortKey'])
-    tx.objectStore('events').createIndex('room_state', ['room', 'state'])
-    tx.objectStore('events').createIndex('room_dseq', ['room', 'sender', 'dseq'])
-    db.createObjectStore('idents', { keyPath: 'ik' })
-    db.createObjectStore('codes', { keyPath: 'hash' }).createIndex('room', 'room')
-  },
-  (_db, tx) => {
-    tx.objectStore('events').createIndex('room_aseq', ['room', 'aseq'])
-  },
-  db => {
-    db.createObjectStore('dropped', { keyPath: 'id' }).createIndex('room', 'room')
-  },
-  (_db, tx) => {
-    tx.objectStore('events').createIndex('room_sender_sort', ['room', 'sender', 'sortKey'])
-  },
-  (db, tx) => {
-    tx.objectStore('events').createIndex('room_thread_sort', ['room', 'thread', 'sortKey'])
-    db.createObjectStore('search')
-    void tx.objectStore('meta').put(SEARCH_STALE, SEARCH_META)
-  },
-  db => {
-    const s = db.createObjectStore('scheduled', { keyPath: 'id' })
-    s.createIndex('key', 'key')
-    s.createIndex('next', 'next')
-  },
-  db => {
-    const r = db.createObjectStore('reports', { keyPath: 'id' })
-    r.createIndex('room', 'room')
-    r.createIndex('from', 'from')
-  },
-  (_db, tx) => {
-    tx.objectStore('events').createIndex('room_copy', ['room', 'copyReceipt', 'type'])
-  },
-]
-
-export const DB_VERSION = UPGRADES.length
+export { dbVersion, upgrades } from './store_adapter'
 
 export const dbName = (instance: string, account: string) => `rchat-p2p:${instance}:${account}`
 
@@ -570,17 +506,20 @@ export const dbName = (instance: string, account: string) => `rchat-p2p:${instan
 // it go ahead. Without `create`, a database that does not exist is never made: its first upgrade
 // is aborted and the open answers null. Any other failure, an upgrade of a stored one too, throws.
 const openRaw = async (name: string, create: boolean, onBlocking: () => void) => {
+  // A backup or a device move can open the store before this account starts a P2P node.
+  await coreReady()
+  const version = dbVersion()
   let missing = false
   try {
-    return await openDB<P2pSchema>(name, DB_VERSION, {
+    return await openDB<P2pSchema>(name, version, {
       upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion === 0 && !create) {
           missing = true
           tx.done.catch(() => {})
           return tx.abort()
         }
-        for (let v = oldVersion; v < DB_VERSION; v += 1) UPGRADES[v](db, tx)
-        void tx.objectStore('meta').put(DB_VERSION, 'schema')
+        for (let v = oldVersion; v < version; v += 1) upgrades()[v](db, tx)
+        void tx.objectStore('meta').put(version, 'schema')
       },
       blocking: onBlocking,
     })
@@ -671,22 +610,15 @@ export class P2pStore {
   // stale writer can't undo a newer change. It must be synchronous; null writes nothing. Returns
   // what is stored afterwards.
   async updateSelf(fn: (cur: SelfRecord | undefined) => SelfRecord | null) {
-    const tx = this.db.transaction('self', 'readwrite')
-    const cur = await tx.store.get('me')
-    const next = fn(cur)
-    if (next) await tx.store.put(next)
-    await tx.done
-    return next ?? cur
+    return updateRecord(unwrap(this.sealing.stored), 'self', 'me', fn)
   }
 
   async updateContact(ik: string, fn: (cur: Contact | undefined) => Contact | null) {
-    const tx = this.db.transaction('contacts', 'readwrite')
-    const cur = await tx.store.get(ik)
-    const next = fn(cur)
-    if (next && next.ik !== ik) throw new Error('contact key mismatch')
-    if (next) await tx.store.put(next)
-    await tx.done
-    return next ?? cur
+    return updateRecord(unwrap(this.sealing.stored), 'contacts', ik, current => {
+      const next = fn(current)
+      if (next && next.ik !== ik) throw new Error('contact key mismatch')
+      return next
+    })
   }
 
   // Deletes the contact only if it still matches.
@@ -742,12 +674,7 @@ export class P2pStore {
   // Reads and writes one meta value in a single transaction: `fn` answers the new value, or null
   // to keep what is there.
   async updateMeta(key: string, fn: (cur: unknown) => unknown) {
-    const tx = this.db.transaction('meta', 'readwrite')
-    const cur: unknown = await tx.store.get(key)
-    const next = fn(cur)
-    if (next !== null) await tx.store.put(next, key)
-    await tx.done
-    return next ?? cur
+    return updateRecord(unwrap(this.sealing.stored), 'meta', key, fn)
   }
 
   async counts() {
@@ -767,21 +694,11 @@ export class P2pStore {
   }
 
   async updateRoom(id: string, fn: (cur: RoomRecord | undefined) => RoomRecord | null) {
-    const tx = this.db.transaction('rooms', 'readwrite')
-    const cur = await tx.store.get(id)
-    const next = fn(cur)
-    if (next) await tx.store.put(next)
-    await tx.done
-    return next ?? cur
+    return updateRecord(unwrap(this.sealing.stored), 'rooms', id, fn)
   }
 
   async updateBlob(h: string, fn: (cur: BlobRecord | undefined) => BlobRecord | null) {
-    const tx = this.db.transaction('blobs', 'readwrite')
-    const cur = await tx.store.get(h)
-    const next = fn(cur)
-    if (next) await tx.store.put(next)
-    await tx.done
-    return next ?? cur
+    return updateRecord(unwrap(this.sealing.stored), 'blobs', h, fn)
   }
 
   event(id: string): Promise<EventRecord | undefined> {

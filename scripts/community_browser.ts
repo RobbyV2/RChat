@@ -7,13 +7,16 @@
 // CHECKS=a,b runs only those checks. SHOTS=<dir> keeps a screenshot of each step.
 // CHECKS=p2p_content also needs a running local bridge, WIDGET_BRIDGE=on, GUEST_CHAT_ENABLED=on
 // and OUTGOING_WEBHOOKS=true. It creates a hook for poll closures but sends no deliveries.
-import { chromium, type Locator, type Page } from 'playwright-core'
+// CHECKS=p2p_storage checks both devices' stored rows before and after a reload.
+// BROWSER=firefox runs these checks in Playwright Firefox.
+import { chromium, firefox, type Locator, type Page } from 'playwright-core'
 import { join } from 'node:path'
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
 const PASSWORD = 'community-check-password-9'
 const ONLY = (process.env.CHECKS ?? '').split(',').filter(Boolean)
 const SHOTS = process.env.SHOTS
+const FIREFOX = process.env.BROWSER === 'firefox'
 const RUN = Date.now().toString(36).slice(-6)
 
 async function api(method: string, path: string, body?: unknown, token?: string) {
@@ -70,7 +73,7 @@ async function signIn(user: User, size: Size, theme: Theme) {
   const ctx = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
     hasTouch: phone,
-    isMobile: phone,
+    isMobile: phone && !FIREFOX,
     colorScheme: theme,
     serviceWorkers: 'block',
   })
@@ -162,6 +165,46 @@ const automation = async (n: string, body: unknown) => {
 const KICK = 4
 
 const CHECKS: Record<string, () => Promise<void>> = {
+  p2p_storage: async () => {
+    const A = await signIn(alice, 'desktop', 'light')
+    const B = await signIn(bob, 'phone', 'dark')
+    await turnOnP2p(A, 'Alice')
+    await turnOnP2p(B, 'Bob')
+    const name = 'Storage' + RUN
+    await p2pRoom(A, B, name)
+    const tile = (p: Page) => p.locator(`[aria-label*="${name}"]:visible`).first()
+    const before = 'earlier ' + RUN
+    const after = 'later ' + RUN
+    await send(B, before)
+    must(await sees(A, before), 'Alice receives the earlier message')
+    await tile(A).click({ button: 'right' })
+    await A.getByRole('menuitem', { name: 'Server Settings' }).click()
+    const label = 'Encrypt stored messages'
+    await A.getByRole('switch', { name: label }).click()
+    const prompt = A.getByRole('dialog', { name: label })
+    await prompt.getByText('Also encrypt earlier messages').click()
+    await prompt.getByRole('button', { name: 'Turn on' }).click()
+    await prompt.waitFor({ state: 'hidden' })
+    await A.keyboard.press('Escape')
+    must(await until(() => sealedMessages(B, 1)), 'Bob seals the earlier message')
+    await send(A, after)
+    must(await sees(B, after), 'Bob receives the new message')
+    for (const [who, page] of [
+      ['alice', A],
+      ['bob', B],
+    ] as const) {
+      must(await until(() => sealedMessages(page)), `${who} stores both messages sealed`)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await openP2p(page, tile(page))
+      await tile(page).click()
+      must(await sees(page, before), `${who} can read the earlier message after reload`)
+      must(await sees(page, after), `${who} can read the new message after reload`)
+      must(await sealedMessages(page), `${who} keeps the stored messages sealed`)
+      await looked(page, 'p2p-storage-' + who)
+    }
+    await close(A)
+    await close(B)
+  },
   p2p_content: async () => {
     const A = await signIn(alice, 'desktop', 'dark')
     const B = await signIn(bob, 'phone', 'light')
@@ -730,6 +773,33 @@ const CHECKS: Record<string, () => Promise<void>> = {
   },
 }
 
+// Look past the application's decrypting database handle at the two messages in this fresh
+// context. A device record starts with the record marker and version 2.
+async function sealedMessages(page: Page, expected = 2) {
+  return page.evaluate(async count => {
+    const db = (await indexedDB.databases()).find(d => d.name?.startsWith('rchat-p2p:'))
+    if (!db?.name) return false
+    return new Promise<boolean>((resolve, reject) => {
+      const open = indexedDB.open(db.name!)
+      open.onerror = () => reject(open.error)
+      open.onsuccess = () => {
+        const rows = open.result.transaction('events').objectStore('events').getAll()
+        open.result.close()
+        rows.onerror = () => reject(rows.error)
+        rows.onsuccess = () => {
+          const messages = rows.result.filter(row => row.type === 'msg')
+          resolve(
+            messages.length === count &&
+              messages.every(
+                ({ wire }) => wire instanceof Uint8Array && wire[0] === 0x52 && wire[1] === 2
+              )
+          )
+        }
+      }
+    })
+  }, expected)
+}
+
 async function typeIn(field: Locator, text: string) {
   await field.click()
   await field.page().keyboard.press('Control+a')
@@ -803,13 +873,16 @@ await register('site')
 const alice = await register('alice')
 const carol = await register('carol')
 const bob = await register('bob')
-const browser = await chromium.launch({
-  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-})
+const browser = FIREFOX
+  ? await firefox.launch()
+  : await chromium.launch({
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    })
 let failed = 0
 try {
   for (const [name, run] of Object.entries(CHECKS)) {
     if (name === 'p2p_content' && !ONLY.includes(name)) continue
+    if (name === 'p2p_storage' && !ONLY.includes(name)) continue
     if (ONLY.length && !ONLY.includes(name)) continue
     const before = errors.length
     try {

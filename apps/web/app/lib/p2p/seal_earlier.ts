@@ -1,3 +1,4 @@
+import { core } from './core_load'
 import { sealStoredFile } from './blobs'
 import type { EventRecord, P2pStore } from './db'
 import type { Local } from './limits'
@@ -11,9 +12,6 @@ import { accountRows, indexEvent, unindex } from './search'
 // off, and what it sealed stays sealed.
 export const EARLIER_META = 'seal_earlier\n'
 
-// Events read in one step.
-const STEP = 200
-
 type Phase = 'events' | 'search' | 'files' | 'done'
 
 interface Marker {
@@ -22,12 +20,10 @@ interface Marker {
   at: number
 }
 
-const PHASES: readonly Phase[] = ['events', 'search', 'files', 'done']
-
 export const markerOf = (v: unknown): Marker => {
   const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
   return {
-    phase: PHASES.includes(o.phase as Phase) ? (o.phase as Phase) : 'events',
+    phase: core().sealPhase(false, typeof o.phase === 'string' ? o.phase : '', false) as Phase,
     at: Number.isSafeInteger(o.at) ? (o.at as number) : -1,
   }
 }
@@ -78,6 +74,8 @@ export async function earlierStep(
   m: Marker,
   lim: Local['search']
 ): Promise<Marker> {
+  const STEP = core().sealBatch()
+  const next = (): Marker => ({ phase: core().sealPhase(false, m.phase, true) as Phase, at: -1 })
   const db = store.db
   const raw = store.sealing.stored
   if (m.phase === 'events') {
@@ -100,9 +98,7 @@ export async function earlierStep(
       await tx.done
     }
     const last = rows.at(-1)
-    return last && rows.length === STEP
-      ? { phase: 'events', at: last.seq }
-      : { phase: 'search', at: -1 }
+    return last && rows.length === STEP ? { phase: 'events', at: last.seq } : next()
   }
   if (m.phase === 'search') {
     const tx = db.transaction(['events', 'search', 'rooms', 'meta'], 'readwrite')
@@ -122,7 +118,7 @@ export async function earlierStep(
     }
     await accountRows(tx.objectStore('rooms'), tx.objectStore('meta'), new Map([[room, bytes]]))
     await tx.done
-    return c ? { phase: 'search', at } : { phase: 'files', at: -1 }
+    return c ? { phase: 'search', at } : next()
   }
   if (m.phase === 'files') {
     const rows = (await raw.getAllFromIndex(
@@ -133,9 +129,7 @@ export async function earlierStep(
     )) as (EventRecord & { atts?: string[] })[]
     for (const rec of rows) for (const h of rec.atts ?? []) await sealStoredFile(store, h)
     const last = rows.at(-1)
-    return last && rows.length === STEP
-      ? { phase: 'files', at: last.seq }
-      : { phase: 'done', at: -1 }
+    return last && rows.length === STEP ? { phase: 'files', at: last.seq } : next()
   }
   return m
 }

@@ -4,6 +4,7 @@ import { isShortId } from './state'
 import { isRecord } from '../bytes'
 import { argon2id } from '../crypto/kdf'
 import { ready } from '../crypto/load'
+import { ready as coreReady } from './core_load'
 import { rulesBase } from '../perms_load'
 import type { KdfJob, KdfReply } from './kdf_job'
 import {
@@ -59,7 +60,7 @@ import type {
   StoreName,
 } from './db'
 import {
-  DB_VERSION,
+  dbVersion,
   hasSecrets,
   SEARCH_META,
   SEARCH_STALE,
@@ -650,7 +651,7 @@ export const dumpBytes = async (
   const result = new Response(cs.readable).arrayBuffer()
   const w = cs.writable.getWriter()
   const enc = new TextEncoder()
-  let buf = `${JSON.stringify({ rchat: HEADER, v: 1, id, schema: DB_VERSION, at: now })}\n`
+  let buf = `${JSON.stringify({ rchat: HEADER, v: 1, id, schema: dbVersion(), at: now })}\n`
   for (const [name, rows] of stores)
     for (const r of rows) {
       const value = await unblob(r.value)
@@ -824,6 +825,8 @@ const putServerRow = async (tx: LooseTx, e: EventRecord) => {
 // Reads the inflated lines one at a time, so memory goes to the records, never to one huge
 // string.
 export const parseDump = async (bytes: Uint8Array, lim: TransferLimits = LOCAL): Promise<Dump> => {
+  // A fresh device checks the file's schema before it opens its first local database.
+  await coreReady()
   const max = lim.transfer.dumpMax
   const damaged = () => new TransferError(DAMAGED_DUMP)
   const reader = new Blob([bytes as BlobPart])
@@ -844,7 +847,7 @@ export const parseDump = async (bytes: Uint8Array, lim: TransferLimits = LOCAL):
     if (!header) {
       if (!isRecord(x) || x.rchat !== HEADER) throw damaged()
       if (typeof x.v === 'number' && x.v > 1) throw new TransferError(NEWER_DUMP)
-      if (Number.isSafeInteger(x.schema) && (x.schema as number) > DB_VERSION)
+      if (Number.isSafeInteger(x.schema) && (x.schema as number) > dbVersion())
         throw new TransferError(NEWER_DUMP)
       if (
         x.v !== 1 ||
@@ -1115,7 +1118,7 @@ const load = async (
   DEVICE_META.forEach((key, i) => {
     if (own[i] !== undefined) fire(meta.put(own[i], key))
   })
-  fire(meta.put(DB_VERSION, 'schema'))
+  fire(meta.put(dbVersion(), 'schema'))
   const ik = keyId(dump.self.ik.pk)
   const oldDk = keyId(dump.self.dk.pk)
   // Events and bytes per room: DMs and servers are counted apart (purged server events count no

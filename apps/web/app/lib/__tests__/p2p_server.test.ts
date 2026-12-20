@@ -918,11 +918,11 @@ describe('forward compatibility', () => {
 describe('storage', () => {
   test('schemas v5 to v8 add the server indexes and the dropped store to a v3 database and keep its data', async () => {
     const { openDB } = await import('idb')
-    const { UPGRADES, P2pStore: Store, DB_VERSION } = await import('../p2p/db')
+    const { upgrades, P2pStore: Store, dbVersion } = await import('../p2p/db')
     const name = `upgrade-v5-${Math.random()}`
     const v3 = await openDB(name, 3, {
       upgrade(db, _old, _new, tx) {
-        for (const up of UPGRADES.slice(0, 3)) up(db as never, tx as never)
+        for (const up of upgrades().slice(0, 3)) up(db as never, tx as never)
       },
     })
     await v3.put('events', { id: 'e1', room: 'r', type: 'msg', sortKey: 'k', seq: 1 })
@@ -930,8 +930,8 @@ describe('storage', () => {
     await v3.put('meta', 3, 'schema')
     v3.close()
     const store = await Store.create(name)
-    expect(DB_VERSION).toBe(11)
-    expect(store.db.version).toBe(DB_VERSION)
+    expect(dbVersion()).toBe(11)
+    expect(store.db.version).toBe(dbVersion())
     expect(store.db.objectStoreNames.contains('idents')).toBe(true)
     expect(store.db.objectStoreNames.contains('codes')).toBe(true)
     expect(store.db.objectStoreNames.contains('dropped')).toBe(true)
@@ -959,7 +959,7 @@ describe('storage', () => {
         IDBKeyRange.bound(['r', '', ''], ['r', '\uffff', '\uffff'])
       )
     ).toBe(0)
-    expect(await store.meta('schema')).toBe(DB_VERSION)
+    expect(await store.meta('schema')).toBe(dbVersion())
     store.close()
     const again = await Store.create(name)
     expect((await again.event('e1'))?.room).toBe('r')

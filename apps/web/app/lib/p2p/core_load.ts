@@ -160,7 +160,25 @@ export interface AclRoomsCore {
   free(): void
 }
 
+export interface SealPolicy {
+  all(): boolean
+  room(room: string): boolean
+  rooms(): string
+  setRoom(room: string, on: boolean): void
+  setAll(on: boolean): void
+  seal(room: string, available: boolean, wasSealed: boolean): boolean
+  fileRanges(available: boolean, room?: string): string
+  free(): void
+}
+
 export interface P2pModule {
+  storeSchema(): string
+  searchRow(key: Uint8Array, id: number, room: string, word: string): string
+  searchRows(key: Uint8Array, id: number, room: string, word: string, exact: number): string
+  SealPolicy: new (all: boolean, rooms: string) => SealPolicy
+  sealBatch(): number
+  sealPhase(rekey: boolean, current: string, advance: boolean): string | undefined
+  resyncRoom(kept: string, joined: string, now: number): string
   p2pVersion(): string
   limitFit(name: string, value: number): number | undefined
   canonicalOf(text: string): string | undefined

@@ -1,3 +1,4 @@
+import { answer, core } from './core_load'
 import { sleep } from '../clock'
 import { time } from '../platform/time'
 import type { IDBPDatabase } from 'idb'
@@ -167,8 +168,7 @@ export const PLAIN_FORM: SearchForm = { keyed: null, every: [] }
 
 // Which rooms of one P2P database store their events sealed, and the keys that seal them.
 export class Sealing {
-  private rooms = new Set<string>()
-  private all = false
+  private policy = new (core().SealPolicy)(false, '[]')
   private used = new Set<number>()
   private checks: Record<string, Uint8Array> = {}
   private cur: DeviceKey | null = null
@@ -190,26 +190,27 @@ export class Sealing {
 
   async load() {
     const k = kept(await this.raw.get('meta', SEALED_META))
-    this.rooms = new Set(k.rooms)
-    this.all = k.all
+    const next = new (core().SealPolicy)(k.all, JSON.stringify(k.rooms))
+    this.policy.free()
+    this.policy = next
     this.used = new Set(k.keys)
     this.checks = k.checks
-    if (this.all || this.rooms.size || this.used.size) await this.ready().catch(() => {})
+    if (k.all || k.rooms.length || this.used.size) await this.ready().catch(() => {})
     for (const id of this.used) await this.key(id).catch(() => null)
   }
 
   // Whether new events of `room` are stored sealed.
   on(room: string) {
-    return this.cur !== null && (this.all || this.rooms.has(room))
+    return this.policy.seal(room, this.cur !== null, false)
   }
 
   // The room's own switch, whatever the site requires.
   room(room: string) {
-    return this.rooms.has(room)
+    return this.policy.room(room)
   }
 
   get everything() {
-    return this.all
+    return this.policy.all()
   }
 
   // Whether a device key ever sealed records here.
@@ -249,8 +250,8 @@ export class Sealing {
     const tx = this.raw.transaction('meta', 'readwrite')
     const value: Kept = {
       v: 1,
-      all: this.all,
-      rooms: [...this.rooms].sort(),
+      all: this.policy.all(),
+      rooms: answer<string[]>(this.policy.rooms()),
       keys: [...this.used].sort((a, b) => a - b),
       checks: this.checks,
     }
@@ -261,18 +262,17 @@ export class Sealing {
   // Turns sealed storage of `room` on or off for the events stored from now on. Turning it on
   // needs a device key; it throws when this device can't keep one.
   async setRoom(room: string, on: boolean) {
-    if (on === this.rooms.has(room)) return
+    if (on === this.policy.room(room)) return
     if (on) await this.note()
-    if (on) this.rooms.add(room)
-    else this.rooms.delete(room)
+    this.policy.setRoom(room, on)
     await this.save()
   }
 
   // The site requires sealed storage: every room and DM.
   async setAll(on: boolean) {
-    if (on === this.all) return
+    if (on === this.policy.all()) return
     if (on) await this.note()
-    this.all = on
+    this.policy.setAll(on)
     await this.save()
   }
 
@@ -346,7 +346,9 @@ export class Sealing {
 
   // Forgets everything that was sealed, after its rows were removed.
   async reset() {
-    this.rooms.clear()
+    const all = this.policy.all()
+    this.policy.free()
+    this.policy = new (core().SealPolicy)(all, '[]')
     this.used.clear()
     this.checks = {}
     this.held.clear()
@@ -384,7 +386,7 @@ export class Sealing {
   needsSeal(rec: unknown) {
     if (typeof rec !== 'object' || rec === null || isSealed(rec)) return false
     const { room } = rec as Sealable
-    return typeof room === 'string' && (this.on(room) || (this.cur !== null && storedSealed(rec)))
+    return typeof room === 'string' && this.policy.seal(room, this.cur !== null, storedSealed(rec))
   }
 
   // A device record of `value` for the entry `key` of `store` in `room`, for what is kept beside
@@ -405,7 +407,12 @@ export class Sealing {
 
   // The rooms whose own switch stores their events sealed.
   sealedRooms(): readonly string[] {
-    return [...this.rooms]
+    return answer<string[]>(this.policy.rooms())
+  }
+
+  // No ranges means no reference can require sealing. Null means the file is already covered.
+  fileRanges(room?: string) {
+    return answer<string[] | null>(this.policy.fileRanges(this.cur !== null, room))
   }
 
   // A device record of `plain` under the current key; null without one.
