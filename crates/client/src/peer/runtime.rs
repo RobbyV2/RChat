@@ -166,7 +166,14 @@ impl Node {
                         .collect();
                     let card = json!({"v":1,"name":row["name"],"ik":row["ik"],"certs":certs,
                         "sig_host":row["host"].as_str().filter(|s|!s.is_empty()).unwrap_or("local")});
-                    if let Some(card) = card::check_card(&card) {
+                    if let Some(mut card) = card::check_card(&card) {
+                        let ik = card["ik"].as_str().ok_or(Error::Content)?;
+                        card["revs"] = json!(node::contacts::merge_revocations(
+                            Vec::new(),
+                            row["revocations"].as_array().cloned().unwrap_or_default(),
+                            ik,
+                            self.limits.whole("node.helloCerts") as usize,
+                        ));
                         let mut room = Room::new(
                             &node::room_id(
                                 &self.device.ik.id(),
@@ -364,7 +371,9 @@ impl Node {
                     .is_some_and(|card| endpoints(card).any(|id| id == source))
             })
             .map(|(id, _)| id.clone());
-        if (dm.is_none() && !matches!(intent, Intent::Invite(..)))
+        // A moved contact dials from a fresh PeerJS address. The handshake
+        // authenticates its identity before we disclose a contact hello.
+        if (dm.is_none() && matches!(intent, Intent::Contact(_)))
             || self.pipes.len() >= self.limits.whole("node.sessions") as usize
         {
             self.peer.close(link);
@@ -509,6 +518,7 @@ impl Node {
 
     async fn frame(&mut self, link: LinkId, frame: &[u8]) -> Result<()> {
         let pipe = self.pipes.get_mut(&link).ok_or(Error::Peer)?;
+        let incoming = matches!(pipe.intent, Some(Intent::Incoming));
         let card = pipe
             .dm
             .as_ref()
@@ -525,6 +535,16 @@ impl Node {
                     {
                         return None;
                     }
+                } else if incoming {
+                    let room = node::room_id(&self.device.ik.id(), &remote.ik)?;
+                    let saved = self.rooms.get(&room)?.contact.as_ref()?;
+                    if saved["ik"] != remote.ik
+                        || saved["revs"]
+                            .as_array()
+                            .is_some_and(|revs| revs.iter().any(|r| r["dk"] == remote.dk))
+                    {
+                        return None;
+                    }
                 } else {
                     hello["rel"] = "none".into();
                 }
@@ -534,9 +554,36 @@ impl Node {
             .map_err(|_| Error::Peer)?;
         match next {
             Some(Incoming::Hello { checked, .. }) => {
-                if card.is_some() && checked["asks"] != true {
+                if (card.is_some() || incoming) && checked["asks"] != true {
                     return Err(Error::Peer);
                 }
+                if incoming && card.is_none() {
+                    let remote = pipe.session.remote().ok_or(Error::Peer)?;
+                    let id = node::room_id(&self.device.ik.id(), &remote.ik).ok_or(Error::Peer)?;
+                    let saved = self
+                        .rooms
+                        .get(&id)
+                        .and_then(|r| r.contact.as_ref())
+                        .ok_or(Error::Peer)?;
+                    let updated = moved_card(
+                        saved,
+                        &remote.cert,
+                        &checked,
+                        self.limits.whole("node.helloCerts") as usize,
+                    )?;
+                    self.contact(updated).await?;
+                    let stale: Vec<_> = self
+                        .pipes
+                        .iter()
+                        .filter(|(_, p)| p.dm.as_ref() == Some(&id))
+                        .map(|(&other, _)| other)
+                        .collect();
+                    for other in stale {
+                        self.close(other);
+                    }
+                    self.pipes.get_mut(&link).ok_or(Error::Peer)?.dm = Some(id);
+                }
+                let pipe = self.pipes.get_mut(&link).ok_or(Error::Peer)?;
                 pipe.session.accept_hello().map_err(|_| Error::Peer)?;
                 match pipe.intent.take() {
                     Some(Intent::Contact(tx)) => {
@@ -680,6 +727,53 @@ impl Node {
         }
     }
 }
+
+// A new certificate alone does not replace a contact's pin. Require a
+// continuous, unambiguous signed move from one of their pinned devices.
+pub(super) fn moved_card(
+    saved: &Value,
+    cert: &Value,
+    checked: &Value,
+    max: usize,
+) -> Result<Value> {
+    let ik = saved["ik"].as_str().ok_or(Error::Peer)?;
+    let to = cert["dk"].as_str().ok_or(Error::Peer)?;
+    let revs = node::contacts::merge_revocations(
+        saved["revs"].as_array().cloned().unwrap_or_default(),
+        checked["revs"].as_array().cloned().unwrap_or_default(),
+        ik,
+        max,
+    );
+    let linked = saved["certs"]
+        .as_array()
+        .ok_or(Error::Peer)?
+        .iter()
+        .any(|old| {
+            let mut from = &old["dk"];
+            for _ in 0..revs.len() {
+                let mut moves = revs.iter().filter(|r| &r["dk"] == from);
+                let Some(step) = moves.next() else {
+                    return false;
+                };
+                if moves.next().is_some() || !step["successor"].is_string() {
+                    return false;
+                }
+                from = &step["successor"];
+                if from == to {
+                    return true;
+                }
+            }
+            false
+        });
+    if !linked || revs.iter().any(|r| r["dk"] == to) || !keys::verify_cert(cert, Some(ik)) {
+        return Err(Error::Peer);
+    }
+    let mut moved = saved.clone();
+    moved["certs"] = json!([cert]);
+    moved["revs"] = Value::Array(revs);
+    Ok(moved)
+}
+
 fn endpoints(card: &Value) -> impl Iterator<Item = String> + '_ {
     card["certs"]
         .as_array()

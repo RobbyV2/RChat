@@ -15,7 +15,7 @@ use rchat_p2p_native::{
         },
         host::Eval,
         node,
-        proto::{event1, event2},
+        proto::{event1, event2, keys},
         server::emit::Plan,
     },
 };
@@ -86,11 +86,21 @@ impl Room {
             me: me.into(),
         }
     }
-    pub fn set_contact(&mut self, card: Value) -> Result<()> {
+    pub fn set_contact(&mut self, mut card: Value) -> Result<()> {
         if card["ik"] == self.me
             || node::room_id(&self.me, card["ik"].as_str().ok_or(Error::Content)?).as_ref()
                 != Some(&self.info.id)
         {
+            return Err(Error::Content);
+        }
+        if let Some(previous) = &self.contact
+            && card.get("revs").is_none()
+        {
+            card["revs"] = previous["revs"].clone();
+        }
+        let certs = card["certs"].as_array().ok_or(Error::Content)?;
+        let revs = card["revs"].as_array().map_or(&[][..], Vec::as_slice);
+        if certs.is_empty() || keys::live_certs(certs, revs).len() != certs.len() {
             return Err(Error::Content);
         }
         let name = card["name"].as_str().ok_or(Error::Content)?.to_owned();
@@ -575,7 +585,8 @@ impl Room {
         if let Some(card) = &self.contact {
             let contact = json!({
                 "ik":card["ik"], "certs":card["certs"], "name":card["name"],
-                "state":"mutual", "revocations":[], "host":card["sig_host"],
+                "state":"mutual", "revocations":card["revs"].as_array().cloned().unwrap_or_default(),
+                "host":card["sig_host"],
                 "ignored":false, "added":now(), "petname":null, "profile":null,
                 "intros":[], "verified":false, "verifiedAt":null, "warning":null,
                 "notice":null, "lastSeen":null,

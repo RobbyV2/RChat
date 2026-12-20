@@ -114,6 +114,40 @@ async def test_browser_pair_transfer(site, tmp_path):
     await client.close()
 
 
+async def test_reconnect_after_identity_move(site, tmp_path):
+    owner = await account(site, "peertraveler", tmp_path)
+    guest = await account(site, "peerstation", tmp_path)
+    async with owner, guest:
+        source = await owner.create_identity("Traveler", interface=LOCAL)
+        other = await guest.create_identity("Station", interface=LOCAL)
+        dm = await source.add_contact(other.card)
+        mirror = await other.add_contact(source.card)
+        await source.connect(dm.id)
+        first = await dm.channels[0].send("before move")
+        assert (await receive(other, "msg"))[1].id == first.id
+        password = secrets.token_urlsafe(24)
+        section = await source.export(password)
+        await source.close()
+        moved = await owner.import_identity(
+            section, password, interface=LOCAL, slot="moved"
+        )
+        restored = await moved.room(dm.id)
+        assert [m.id for m in await restored.channels[0].history()] == [first.id]
+        await asyncio.wait_for(moved.connect(dm.id), timeout=15)
+        second = await restored.channels[0].send("after move")
+        assert (await receive(moved, "msg"))[1].id == second.id
+        assert (await receive(other, "msg"))[1].id == second.id
+        await other.close()
+        reopened = await guest.open_identity(interface=LOCAL)
+        room = await reopened.room(mirror.id)
+        assert [m.id for m in await room.channels[0].history()] == [first.id, second.id]
+        with pytest.raises(rchat.ApiError):
+            await reopened.add_contact(source.card)
+        await asyncio.wait_for(reopened.connect(room.id), timeout=15)
+        reply = await room.channels[0].send("welcome back")
+        assert (await receive(moved, "msg"))[1].id == reply.id
+
+
 async def test_message_delivery_and_command_authority(site, tmp_path):
     owner = await account(site, "peerwriter", tmp_path)
     guest = await account(site, "peerreader", tmp_path)

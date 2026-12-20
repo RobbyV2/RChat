@@ -252,6 +252,29 @@ impl Device {
             };
             Some((&row.0, row.1[field].as_str()?))
         }
+        // A device move updates the remote's certificates, but does not
+        // reset a local contact name, verification or browser preferences.
+        let contacts: std::collections::HashMap<_, _> = self
+            .rows
+            .iter()
+            .filter(|row| row.0 == "contacts")
+            .filter_map(|row| Some((row.1["ik"].as_str()?, row.1.as_object()?)))
+            .collect();
+        for (table, row, _) in &mut rows {
+            if table == "contacts"
+                && let Some(previous) = row["ik"].as_str().and_then(|ik| contacts.get(ik))
+            {
+                for (field, value) in *previous {
+                    if !matches!(
+                        field.as_str(),
+                        "ik" | "host" | "state" | "ignored" | "certs" | "revocations" | "name"
+                    ) && (field != "intros" || value.is_array())
+                    {
+                        row[field] = value.clone();
+                    }
+                }
+            }
+        }
         let updated: std::collections::HashSet<_> = rows.iter().filter_map(key).collect();
         let preserved: Vec<_> = self
             .rows
