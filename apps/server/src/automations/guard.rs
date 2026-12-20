@@ -20,9 +20,9 @@ use crate::api::ApiError;
 use crate::api::access::member_views;
 use crate::api::polls::PollReq;
 use crate::api::text::Screened;
+use crate::automations::changed;
 use crate::db::{db_now, lock_server};
 use crate::state::AppState;
-use crate::ws::WsEvent;
 
 /// Text a channel's guards let through: only `message` makes one, and only a `Text` made from
 /// it reaches a server channel.
@@ -606,14 +606,6 @@ async fn bump(conn: &mut AnyConnection, server: &str) -> sqlx::Result<i64> {
         .fetch_one(conn)
         .await?
         .try_get(0)
-}
-
-fn changed(state: &AppState, server: &str, version: i64) {
-    state.automations.cache.forget(server);
-    state.hub.broadcast(WsEvent::AutomationsChanged {
-        server: server.to_string(),
-        version,
-    });
 }
 
 /// The guards of `server` that are switched on and pass the rules, by id, with the automation

@@ -7,6 +7,7 @@ const notice = (id: number, channel: number | null, seen = false): Notice => ({
   server: 'club',
   channel_id: channel,
   kind: 'automation',
+  spans: null,
   text: `n${id}`,
   jump: null,
   created_at: id,

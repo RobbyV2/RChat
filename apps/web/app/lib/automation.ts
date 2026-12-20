@@ -60,6 +60,7 @@ export interface AutomationModule {
   automation_links(text: string): string
   automation_undo_owners(touches: string): string
   automation_render(text: string, vars: string): string
+  automation_render_spans(text: string, vars: string): string
   automation_missing(config: string, facts: string): string | undefined
   automation_press(input: string): string
   automation_onboarding_part(part: string, body: string): string
@@ -396,6 +397,28 @@ export interface TemplateVars {
 // A template with its values put in as inert text.
 export const renderTemplate = (text: string, vars: TemplateVars) =>
   rules().automation_render(text, JSON.stringify(vars))
+
+const rendered = obj({ text: str(), spans: arr(obj({ start: num(), end: num(), arg: str() })) })
+
+// Join the same inert values that the server sends, retaining the argument offsets in
+// JavaScript string units. A missing decoder never leaves unmarked text in a reply.
+export function renderReplies(lines: string[], vars: TemplateVars) {
+  const spans: Infer<typeof rendered>['spans'] = []
+  let text = ''
+  for (const line of lines) {
+    const reply = jsonOr(
+      rules().automation_render_spans(line, JSON.stringify(vars)),
+      rendered,
+      null
+    )
+    if (!reply) throw new Error(NO_AUTOMATIONS)
+    if (text) text += '\n'
+    for (const { start, end, arg } of reply.spans)
+      spans.push({ start: start + text.length, end: end + text.length, arg })
+    text += reply.text
+  }
+  return { text, spans }
+}
 
 // What a member still has to do before they are let in, or null when the config or the facts
 // can't be read.

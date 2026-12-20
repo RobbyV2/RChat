@@ -19,6 +19,7 @@ use crate::api::notices::{self, NewNotice, NoticeKind};
 use crate::api::rich_embeds::RichEmbed;
 use crate::api::{ApiError, valid_color};
 use crate::automations::chain::Chain;
+use crate::automations::press::FeedbackSpan;
 use crate::automations::{author_key, queue};
 use crate::db::{AvatarKind, User, get_user};
 
@@ -458,8 +459,8 @@ async fn notify(run: &Run<'_>, aid: &str, text: &str) -> Result<Acted, ApiError>
         None => None,
     };
     let vars = vars_of(run, shown.unwrap_or(0), false).await?;
-    let said = template::render(text, &vars);
-    if said.trim().is_empty() {
+    let said = template::render_spans(text, &vars);
+    if said.text.trim().is_empty() {
         return Ok(Acted::Skipped(Skip::Gone));
     }
     let mut tx = db.begin().await?;
@@ -469,20 +470,36 @@ async fn notify(run: &Run<'_>, aid: &str, text: &str) -> Result<Acted, ApiError>
     {
         return Ok(Acted::Skipped(Skip::Already));
     }
-    let notice = notices::insert(
+    let spans = said
+        .spans
+        .into_iter()
+        .map(|span| FeedbackSpan {
+            start: u32::try_from(span.start).unwrap_or(u32::MAX),
+            end: u32::try_from(span.end).unwrap_or(u32::MAX),
+            arg: span.arg,
+        })
+        .collect::<Vec<_>>();
+    let key = event_key(run.job).filter(|k| crate::automations::commands::answering(k));
+    let notice = notices::insert_rendered(
         &mut tx,
         &NewNotice {
             username: &member,
             server: Some(run.server),
             channel_id: shown,
             kind: NoticeKind::Automation,
-            text: &said,
+            text: &said.text,
             jump: None,
         },
+        &spans,
+        key.as_deref(),
     )
     .await?;
     tx.commit().await?;
-    notices::announce(run.state, &member, notice);
+    // The synchronous caller reads its own durable replies and marks them seen.
+    // Delivering those over the socket too would show each reply twice.
+    if key.is_none() {
+        notices::announce(run.state, &member, notice);
+    }
     Ok(Acted::Done)
 }
 

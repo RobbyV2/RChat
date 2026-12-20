@@ -394,6 +394,7 @@ fn a_notice_reaches_only_its_member() {
             channel_id: Some(1),
             kind: crate::api::notices::NoticeKind::Automation,
             text: s("Only you"),
+            spans: Some(Vec::new()),
             jump: None,
             created_at: 1,
             seen: false,
@@ -657,6 +658,14 @@ async fn automations_changed_reaches_only_members_who_manage_automations() {
         serde_json::to_value(&ev).expect("json"),
         serde_json::json!({"type": "automations_changed", "server": "rchat", "version": 3})
     );
+    let commands = WsEvent::CommandsChanged {
+        server: s("rchat"),
+        version: 3,
+    };
+    assert_eq!(
+        serde_json::to_value(&commands).expect("json"),
+        serde_json::json!({"type": "commands_changed", "server": "rchat", "version": 3})
+    );
     let conn = state.hub.next_conn();
     for (user, site_admin, member, sees) in [
         ("builder", false, true, true),
@@ -670,6 +679,11 @@ async fn automations_changed_reaches_only_members_who_manage_automations() {
             false => set(&[]),
         };
         let mut access = Access::new(Some(s(user)), site_admin, servers);
+        assert_eq!(
+            on_event(&state, conn, &mut access, &commands).await,
+            Some(member),
+            "{user}"
+        );
         access.subs = set(&["rchat"]);
         assert_eq!(
             on_event(&state, conn, &mut access, &ev).await,
@@ -680,6 +694,10 @@ async fn automations_changed_reaches_only_members_who_manage_automations() {
     let mut guest = Access::new(None, false, set(&[]));
     guest.subs = set(&["rchat"]);
     assert_eq!(on_event(&state, conn, &mut guest, &ev).await, Some(false));
+    assert_eq!(
+        on_event(&state, conn, &mut guest, &commands).await,
+        Some(false)
+    );
     crate::api::test_util::done(state, path).await;
 }
 

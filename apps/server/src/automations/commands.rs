@@ -9,13 +9,26 @@ use rchat_automation::eval::{self, Id};
 use rchat_automation::model::{Arg, ArgKind, Scope, Trigger};
 use sqlx::{AnyConnection, Row};
 
-use super::press::{FeedbackBody, FeedbackJump, FeedbackKind, jobs_of, settle};
+use super::press::{FeedbackBody, FeedbackJump, FeedbackKind, FeedbackSpan, jobs_of, settle};
 use super::produce::{self, Event};
 use crate::api::access::members::Roster;
 use crate::api::access::{CommandRight, Proof, resolve_channel};
 use crate::api::{ApiError, Settings};
 use crate::db::{User, db_now};
 use crate::state::AppState;
+
+// A command can finish in this HTTP request or on a background worker. Only
+// replies produced inside this request are delivered in its HTTP response.
+// Retried and delayed jobs outside the scope still announce their notices.
+tokio::task_local! {
+    static ANSWERING: String;
+}
+
+pub(super) fn answering(key: &str) -> bool {
+    ANSWERING
+        .try_with(|current| current == key)
+        .unwrap_or(false)
+}
 
 /// The window `AUTOMATION_COMMAND_RUNS_PER_MINUTE` counts runs in, on this copy.
 pub const RUN_WINDOW_MS: i64 = 60_000;
@@ -191,12 +204,6 @@ pub async fn run(
         return Ok(Err(Refused::TooMany { wait_ms }));
     }
     let mut conn = state.db.acquire().await?;
-    let notices_before = last_id(
-        &mut conn,
-        "SELECT MAX(id) FROM notices WHERE username = $1",
-        &user.username,
-    )
-    .await?;
     let author = format!("@auto:{}", found.automation);
     let posts_before = last_id(
         &mut conn,
@@ -205,7 +212,7 @@ pub async fn run(
     )
     .await?;
     drop(conn);
-    let key = format!("{server}:{}:{}:{now_ms}", found.name, user.username);
+    let key = produce::nonce();
     let mut ev = Event::new("command", key)
         .about(user.username.clone())
         .with(|e| {
@@ -224,13 +231,13 @@ pub async fn run(
         .map(|id| format!("{id}:{}", ev.key()))
         .collect();
     let jobs = jobs_of(state, &keys).await?;
-    let more = settle(state, &jobs).await;
+    let more = ANSWERING.scope(ev.key(), settle(state, &jobs)).await;
     Ok(Ok(answer(
         state,
         server,
         user,
         &author,
-        notices_before,
+        &ev.key(),
         posts_before,
         more,
     )
@@ -246,31 +253,54 @@ async fn last_id(conn: &mut AnyConnection, sql: &'static str, who: &str) -> sqlx
         .unwrap_or(0))
 }
 
-/// What the run came to for `user`: the notices its automation left them in `server` since
-/// `notices_before`, marked seen as they are answered here, and its newest post since
+/// Replies to this exact command, marked seen as they are answered here, and its newest post since
 /// `posts_before` when the access gate lets them read its channel.
 async fn answer(
     state: &AppState,
     server: &str,
     user: &User,
     author: &str,
-    notices_before: i64,
+    command_key: &str,
     posts_before: i64,
     more: bool,
 ) -> Result<FeedbackBody, ApiError> {
     let mut tx = state.db.begin().await?;
-    let said: Vec<(i64, String)> = sqlx::query(
-        "SELECT id, text FROM notices WHERE username = $1 AND server = $2 AND id > $3 AND kind = 'automation' ORDER BY id",
+    let said = sqlx::query(
+        "SELECT id, text, spans FROM notices WHERE username = $1 AND server = $2 AND command_key = $3 AND kind = 'automation' ORDER BY id",
     )
     .bind(&user.username)
     .bind(server)
-    .bind(notices_before)
+    .bind(command_key)
     .fetch_all(&mut *tx)
-    .await?
-    .iter()
-    .map(|r| Ok((r.try_get(0)?, r.try_get(1)?)))
-    .collect::<sqlx::Result<_>>()?;
-    for (id, _) in &said {
+    .await?;
+    let mut text = String::new();
+    let mut spans = Vec::new();
+    let mut offset = 0_u32;
+    for row in said {
+        let id: i64 = row.try_get(0)?;
+        let line: String = row.try_get(1)?;
+        let raw: Option<String> = row.try_get(2)?;
+        if !text.is_empty() {
+            text.push('\n');
+            offset += 1;
+        }
+        let units = u32::try_from(line.encode_utf16().count()).unwrap_or(u32::MAX);
+        if let Some(parts) = crate::api::notices::spans_of(raw.as_deref(), &line) {
+            spans.extend(parts.into_iter().map(|p| FeedbackSpan {
+                start: offset + p.start,
+                end: offset + p.end,
+                arg: p.arg,
+            }));
+        } else {
+            // An unusable marker must never expose a possibly transformed argument.
+            spans.push(FeedbackSpan {
+                start: offset,
+                end: offset + units,
+                arg: String::new(),
+            });
+        }
+        offset += units;
+        text.push_str(&line);
         sqlx::query("UPDATE notices SET seen = 1 WHERE id = $1")
             .bind(id)
             .execute(&mut *tx)
@@ -301,18 +331,13 @@ async fn answer(
         }
         None => None,
     };
-    let text = said
-        .into_iter()
-        .map(|(_, t)| t)
-        .collect::<Vec<_>>()
-        .join("\n");
     Ok(FeedbackBody {
         kind: FeedbackKind::Command,
         text,
         jump,
         only_you: true,
         more,
-        spans: Vec::new(),
+        spans,
     })
 }
 

@@ -154,7 +154,7 @@ describe('what is never stored', () => {
   test('with logging off nothing is written', async () => {
     const { log, all, state, timers } = rig({ on: false })
     expect(log.action(timeout())).toBeNull()
-    expect(log.api({ actor, method: 'GET', path: '/api/v1/me', status: 200 })).toBeNull()
+    expect(log.apiCall({ actor, method: 'GET', path: '/api/v1/me', status: 200 })).toBeNull()
     expect(log.notice({ actor, title: 'Reply', text: 'hi' })).toBeNull()
     expect(timers.length).toBe(0)
     state.prefs = { ...state.prefs, on: true }
@@ -270,15 +270,15 @@ describe('what is never stored', () => {
 describe('API console requests', () => {
   test('method, path, query keys without values, status and time', async () => {
     const { log, all } = rig()
-    log.api({
+    log.apiCall({
       actor,
       method: 'get',
       path: '/api/v1/servers/pixel/messages?limit=50&before=991&token=abc#frag',
       status: 200,
       ms: 12,
     })
-    log.api({ actor, method: 'DELETE', path: '/api/v1/webhooks/3/tok-secret', status: 404 })
-    log.api({ actor, method: 'POST', path: '/api/v1/x?', status: 0 })
+    log.apiCall({ actor, method: 'DELETE', path: '/api/v1/webhooks/3/tok-secret', status: 404 })
+    log.apiCall({ actor, method: 'POST', path: '/api/v1/x?', status: 0 })
     const got = (await all()).reverse()
     expect(got[0]).toEqual({
       v: 1,
@@ -299,7 +299,7 @@ describe('API console requests', () => {
 
   test('a query value never gets in, even without a key', async () => {
     const { log, all } = rig()
-    log.api({ actor, method: 'GET', path: '/x?hunter2&a=b=c&=v', status: 200 })
+    log.apiCall({ actor, method: 'GET', path: '/x?hunter2&a=b=c&=v', status: 200 })
     expect((await all())[0].title).toBe('GET /x?a')
   })
 })
@@ -455,4 +455,13 @@ describe('writes', () => {
     await log.flush()
     expect(prunes.length).toBe(4)
   })
+})
+
+test('a stale undo never puts a pruned or cleared entry back', async () => {
+  const { table, log, all } = rig()
+  const id = log.action(timeout({ result: { kind: 'ok', text: 'Done', undo: () => {} } }))!
+  await log.flush()
+  await table.clear()
+  log.undo(id, 'expired')
+  expect(await all()).toEqual([])
 })

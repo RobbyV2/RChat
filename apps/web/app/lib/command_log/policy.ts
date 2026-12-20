@@ -2,7 +2,7 @@ import { HIDDEN } from './redact'
 import type { LogArg } from './types'
 
 export type LogPolicy = 'keep' | 'hide' | 'omit'
-export type StepKind = 'choice' | 'text' | 'confirm' | 'user' | 'duration' | 'date'
+export type StepKind = 'choice' | 'text' | 'confirm' | 'user' | 'duration' | 'date' | 'number'
 
 export const ECHO_MIN = 4
 

@@ -279,6 +279,7 @@ const notifyActions = (p: NotifyPlace): Action[] => [
 
 const dateStep: ArgStep = {
   kind: 'text',
+  log: 'keep',
   name: 'value',
   prompt: 'Date, YYYY-MM-DD',
   check: t => (dayEndTs(t.trim()) === null ? 'Use a date like 2025-01-31' : null),

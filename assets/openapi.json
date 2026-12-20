@@ -62186,6 +62186,16 @@
             ],
             "description": "The server it came from; `null` once that server is gone."
           },
+          "spans": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FeedbackSpan"
+            },
+            "description": "UTF-16 ranges of substituted values, absent for notices saved before this feature."
+          },
           "text": {
             "type": "string",
             "description": "What it says."
@@ -76429,6 +76439,30 @@
                 "enum": [
                   "pending_count"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The command list may have changed. Members can refresh their own filtered list.",
+            "required": [
+              "server",
+              "version",
+              "type"
+            ],
+            "properties": {
+              "server": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "commands_changed"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           },

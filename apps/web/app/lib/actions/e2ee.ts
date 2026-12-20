@@ -84,6 +84,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_approve_device',
+    secret: true,
     title: 'Approve a device',
     keywords: ['encryption', 'scan', 'qr', 'code'],
     icon: ShieldCheck,
@@ -125,6 +126,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_backup_keys',
+    secret: true,
     title: 'Back up encryption keys',
     keywords: ['encryption', 'backup', 'phrase', 'history'],
     icon: KeyRound,
@@ -136,6 +138,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_phrase_approve',
+    secret: true,
     title: 'Approve this device with backup phrase',
     keywords: ['encryption', 'device', 'approve', 'phrase'],
     icon: KeyRound,
@@ -145,6 +148,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_export_keys',
+    secret: true,
     title: 'Export encryption keys',
     keywords: ['encryption', 'keys', 'file', 'save', 'history'],
     icon: Download,
@@ -154,6 +158,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_import_keys',
+    secret: true,
     title: 'Import encryption keys',
     keywords: ['encryption', 'keys', 'file', 'open', 'history'],
     icon: Upload,
@@ -163,6 +168,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_forget_keys',
+    secret: true,
     title: 'Forget keys older than...',
     keywords: ['encryption', 'keys', 'old', 'history'],
     icon: Eraser,
@@ -173,6 +179,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_new_key',
+    secret: true,
     title: 'Make a new encryption key',
     keywords: ['encryption', 'key', 'rotate', 'identity'],
     icon: KeyRound,
@@ -197,6 +204,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_rotate_now',
+    secret: true,
     title: 'Rotate keys now',
     keywords: ['encryption', 'keys', 'renew'],
     icon: RefreshCw,
@@ -216,6 +224,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_verify_person',
+    secret: true,
     title: 'Verify',
     keywords: ['encryption', 'verify', 'emoji', 'trust'],
     icon: BadgeCheck,
@@ -230,6 +239,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_safety_number',
+    secret: true,
     title: 'Safety number',
     keywords: ['encryption', 'verify', 'fingerprint', 'trust'],
     icon: Hash,
@@ -346,6 +356,7 @@ export const e2eeActions: Action[] = [
   },
   {
     id: 'e2ee_call_refresh_keys',
+    secret: true,
     title: 'Refresh call keys',
     keywords: ['encryption', 'call', 'keys', 'rekey'],
     icon: RefreshCw,

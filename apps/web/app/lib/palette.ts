@@ -112,9 +112,12 @@ export interface PaletteItem {
   // Running it changes what the palette shows instead of closing it.
   keepOpen?: boolean
   arg?: ArgSpec
+  steps?: ArgSpec[]
+  initial?: string[]
+  cancel?: (values: string[]) => void
   available?: () => boolean
   // `arg` is the text or choice value when the item has an `arg`.
-  run: (arg?: string) => void | Promise<void>
+  run: (arg?: string, rest?: string[]) => void | Promise<void>
 }
 
 // Whether `item` shows text the personal filter masks (its title or subtitle name).

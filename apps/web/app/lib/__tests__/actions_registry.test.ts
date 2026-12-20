@@ -858,7 +858,7 @@ test('a disabled choice with nothing to pick keeps its row, open to its dimmed c
   expect(paletteCommands(ctx('palette', m5)).filter(r => r.id.startsWith('t_'))).toEqual([])
 })
 
-test('an action with more than one value step has no row and never runs short of an argument', async () => {
+test('multi-step actions appear in both menus and palette and never run short of an argument', async () => {
   const got: Args[] = []
   const asked: ConfirmRequest[] = []
   useStore.setState({ askConfirm: c => void asked.push(c) })
@@ -883,14 +883,17 @@ test('an action with more than one value step has no row and never runs short of
     ...steps,
     args: [why, { kind: 'confirm', title: 'Sure?', body: () => '', confirm: 'Yes' }],
   })
-  expect(menuItems(ctx('menu', m5)).map(i => i.label)).toEqual(['Dialog', 'Sure'])
+  expect(menuItems(ctx('menu', m5)).map(i => i.label)).toEqual(['Two', 'Dialog', 'Sure'])
   expect(
     paletteCommands(ctx('palette', m5))
       .filter(r => r.id.startsWith('t_'))
       .map(r => r.id)
-  ).toEqual(['t_sure'])
+  ).toEqual(['t_two', 't_dlg', 't_sure'])
   openPaletteAt('t_two', m5)
-  expect(usePaletteUi.getState().open).toBe(false)
+  const view = usePaletteUi.getState().view
+  expect(view.kind === 'arg' && view.item.steps?.map(s => s.placeholder)).toEqual(['Level', 'Why'])
+  expect(got).toEqual([])
+  closePalette()
   const c = ctx('menu', m5)
   await confirmThenRun(actionById('t_two')!, c, { level: 'a' })
   await confirmThenRun(actionById('t_sure')!, c, {})

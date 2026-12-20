@@ -4,8 +4,11 @@ import type { CreatePollTarget } from '../place/composer'
 import type { AccountSession } from './session'
 
 export function createPaletteControls() {
-  const store = createStore<Pick<PaletteUi, 'open' | 'text' | 'view' | 'poll' | 'actor'>>(() => ({
+  const store = createStore<
+    Pick<PaletteUi, 'open' | 'text' | 'view' | 'poll' | 'actor' | 'feedback'>
+  >(() => ({
     actor: null,
+    feedback: null,
     open: false,
     text: '',
     view: { kind: 'list' },
@@ -34,6 +37,7 @@ export function createPaletteControls() {
   const openPoll = (target: CreatePollTarget, actor: AccountSession) =>
     store.setState({
       actor: null,
+      feedback: null,
       open: false,
       text: '',
       view: { kind: 'list' },

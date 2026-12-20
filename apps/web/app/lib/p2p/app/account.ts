@@ -1,3 +1,4 @@
+import { begin } from '../../command_log/capture'
 import { p2pSiteChoices, siteChoices } from '../../features/switches'
 import { P2pDm, P2pRoom } from '../../place/place'
 import { ask, operation, sendTo } from '../../asks'
@@ -778,8 +779,27 @@ export function createAccountPart(
         state.data?.postMessage({ room })
         parts.servers.scheduleServer(room)
         const shown = sv.notices.noticesOf(room)
-        if (useP2p.getState().onlyYou[room] !== shown)
-          useP2p.setState(s => ({ onlyYou: { ...s.onlyYou, [room]: shown } }))
+        const previous = useP2p.getState().onlyYou[room]
+        if (previous === shown || state.servers !== sv) return
+        const peer = owner.identities.get(scope.localId)
+        if (peer && peer.useP2p === useP2p) {
+          const server = useP2p.getState().servers[room]?.name ?? 'Room'
+          for (const n of shown) {
+            if (previous?.some(old => old.id === n.id)) continue
+            begin(owner, () => ({
+              kind: 'notice',
+              peer,
+              notice: {
+                kind: 'automation',
+                server,
+                channel_id: null,
+                text: n.text,
+                spans: n.spans,
+              },
+            }))?.('info')
+          }
+        }
+        useP2p.setState(s => ({ onlyYou: { ...s.onlyYou, [room]: shown } }))
       })
       sv.onArrive(a => {
         if (state.servers !== sv) return

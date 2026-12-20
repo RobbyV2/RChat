@@ -1,5 +1,6 @@
 import { keyHintOf } from '../key_hints'
-import { onIdentity } from './registry'
+import { notAName } from '../names'
+import { cancelledAction, onIdentity } from './registry'
 import type { ArgSpec, PaletteCommand } from '../palette'
 import { actionById, allActions, guardAction, isAvailable, labelOf } from './registry'
 import {
@@ -18,10 +19,13 @@ const argOf = (step: ValueStep, ctx: ActionCtx): ArgSpec => {
   if (step.kind === 'choice')
     return {
       placeholder: step.prompt,
-      choices: step
-        .choices(ctx, '')
-        .filter(c => !c.disabled)
-        .map(({ value, label, subtitle }) => ({ value, label, subtitle })),
+      choices: [
+        ...(step.optional ? [{ value: '', label: notAName('Skip') }] : []),
+        ...step
+          .choices(ctx, '')
+          .filter(c => !c.disabled)
+          .map(({ value, label, subtitle }) => ({ value, label, subtitle })),
+      ],
     }
   const check = step.check
   return { placeholder: step.prompt, check: check && (text => check(text, ctx)) }
@@ -29,7 +33,11 @@ const argOf = (step: ValueStep, ctx: ActionCtx): ArgSpec => {
 
 export const paletteRow = (a: Action, ctx: ActionCtx): PaletteCommand => {
   const title = labelOf(a, ctx)
-  const step = valueSteps(a)[0]
+  const steps = valueSteps(a)
+  const fields = steps.map(st => argOf(st, ctx))
+  const valuesOf = (values: string[]) =>
+    Object.fromEntries(steps.slice(0, values.length).map((st, i) => [st.name, values[i]]))
+  const step = steps[0]
   const parse = a.parse
   return {
     id: a.id,
@@ -45,9 +53,12 @@ export const paletteRow = (a: Action, ctx: ActionCtx): PaletteCommand => {
     keepOpen: a.keepOpen,
     slash: a.slash,
     parse: step && parse && (text => guardAction(a, () => parse(text), null)),
-    arg: step && argOf(step, ctx),
+    arg: fields[0],
+    steps: fields,
+    cancel: values => cancelledAction(a, ctx, valuesOf(values)),
     available: a.scope === 'app' ? () => actionById(a.id) === a && isAvailable(a, ctx) : undefined,
-    run: arg => confirmThenRun(a, ctx, step && arg !== undefined ? { [step.name]: arg } : {}),
+    run: (arg, rest = []) =>
+      confirmThenRun(a, ctx, arg === undefined ? {} : valuesOf([arg, ...rest])),
   }
 }
 

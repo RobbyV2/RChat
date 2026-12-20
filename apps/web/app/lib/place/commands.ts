@@ -1,4 +1,4 @@
-import { ops } from '../api/gen'
+import { ops, type FeedbackSpan } from '../api/gen'
 import { operation, sendTo } from '../asks'
 import type { CommandArgDef, RoomCommand } from '../p2p/server/command_runs'
 import { errorText } from '../store'
@@ -20,6 +20,7 @@ export interface PlaceCommand {
 
 export interface CommandAnswer {
   ok: boolean
+  spans?: FeedbackSpan[]
   text: string
   // Its newest post, to open.
   jump: { channel: string; message: string | null } | null
@@ -28,7 +29,12 @@ export interface CommandAnswer {
 export interface CommandsAt {
   side: 'hosted' | 'p2p'
   list: () => Promise<PlaceCommand[]>
-  run: (name: string, channel: string, args: Record<string, string>) => Promise<CommandAnswer>
+  run: (
+    name: string,
+    channel: string,
+    args: Record<string, string>,
+    signal?: AbortSignal
+  ) => Promise<CommandAnswer>
   // Who a member argument may name: hosted takes a username typed; P2P offers the room's members.
   members: () => { value: string; label: string }[] | null
   channels: () => { value: string; label: string }[]
@@ -64,11 +70,12 @@ const hosted = (place: HostedServer): CommandsAt => {
         channels: c.channels?.map(String) ?? null,
       }))
     },
-    run: async (name, channel, args) => {
+    run: async (name, channel, args, signal) => {
       try {
         const got = await sendTo(
           account,
           operation(ops.run_command, {
+            signal,
             path: { name: server, command: name },
             body: { channel_id: Number(channel), args },
           })
@@ -76,6 +83,7 @@ const hosted = (place: HostedServer): CommandsAt => {
         return {
           ok: true,
           text: got.text,
+          spans: got.spans,
           jump: got.jump
             ? {
                 channel: String(got.jump.channel_id),
@@ -100,7 +108,7 @@ const fromRoom = (c: RoomCommand): PlaceCommand => ({
   name: c.name,
   description: c.description,
   args: c.args,
-  channels: null,
+  channels: c.channels,
 })
 
 const peer = (place: P2pRoom): CommandsAt => {
@@ -115,7 +123,7 @@ const peer = (place: P2pRoom): CommandsAt => {
         if (!got) return { ok: false, text: 'Not sent', jump: null }
         return 'refused' in got
           ? { ok: false, text: got.text, jump: null }
-          : { ok: true, text: got.text, jump: null }
+          : { ok: true, text: got.text, spans: got.spans, jump: null }
       } catch (e) {
         return { ok: false, text: errorText(e), jump: null }
       }

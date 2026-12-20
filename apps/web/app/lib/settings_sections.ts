@@ -21,6 +21,7 @@ export type SettingsSection =
   | 'p2p'
   | 'sync'
   | 'palette'
+  | 'command_log'
   | 'information'
 
 // What a caller may ask for: a section, or `settings`, which stands for General.
@@ -48,6 +49,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   p2p: 'P2P',
   sync: 'Sync config',
   palette: 'Command palette',
+  command_log: 'Command log',
   information: 'About and help',
 }
 
@@ -61,6 +63,7 @@ export const SECTION_GROUPS: Record<SettingsSection, string> = {
   notifications: 'App settings',
   desktop: 'App settings',
   palette: 'App settings',
+  command_log: 'App settings',
   sync: 'App settings',
   p2p: 'Peer-to-peer',
   information: 'About',
@@ -83,6 +86,7 @@ export const settingsSections = ({
   'notifications',
   ...(desktop ? (['desktop'] as const) : []),
   'palette',
+  ...(signedIn ? (['command_log'] as const) : []),
   'sync',
   ...(signedIn && p2p ? (['p2p'] as const) : []),
   'information',
@@ -484,6 +488,22 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Notifications',
       line: 'Desktop notifications and custom settings for servers and DMs.',
       keywords: ['desktop notifications', 'sound', 'mute'],
+    },
+  ],
+  command_log: [
+    {
+      id: 'user_command_log',
+      label: 'Command log',
+      keywords: [
+        'history',
+        'commands',
+        'replies',
+        'notices',
+        'retention',
+        'pause logging',
+        'export',
+      ],
+      account: true,
     },
   ],
   palette: [

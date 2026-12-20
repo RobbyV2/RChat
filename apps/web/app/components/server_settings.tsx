@@ -318,6 +318,10 @@ export function ConfirmDialog() {
 
 function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: () => void }) {
   const { title, body, confirm, action, choices } = request
+  const cancel = () => {
+    request.onCancel?.()
+    onClose()
+  }
   const name = useId()
   const [choice, setChoice] = useState(choices?.[0]?.value ?? '')
   const [reason, setReason] = useState('')
@@ -326,7 +330,7 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
   const picked: OptionChoice | undefined = choices?.find(c => c.value === choice)
   const danger = picked?.danger ?? !request.remember
   return (
-    <Dialog title={title} onClose={onClose} layer="confirm">
+    <Dialog title={title} onClose={cancel} layer="confirm">
       <Stack gap="xl">
         <Stack gap="lg">
           <p className="text-sm text-on-surface-variant">
@@ -383,7 +387,7 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
             />
           </Stack>
         )}
-        <DialogActions onCancel={onClose} focus>
+        <DialogActions onCancel={cancel} focus>
           <Button
             variant={danger ? 'filled-danger' : 'filled'}
             size="md"

@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { ArrowLeft, Check, Copy, Plus, Send, TriangleAlert, X } from 'lucide-react'
 import { useAccount } from '../lib/client/react'
 import { useApiDoc, type ApiResponse } from '../lib/api_console'
+import { begin } from '../lib/command_log/capture'
 import { consoleMessagePlace, consoleMessageTarget } from '../lib/console_message'
 import { useCountdown } from '../lib/countdown'
 import { clock } from '../lib/slowmode'
@@ -469,6 +470,12 @@ export function ApiConsole({
     setBusy(true)
     setFailure(null)
     const at = sessionMark()
+    const finish = begin(account, () => ({
+      kind: 'api',
+      method: op.method,
+      template: op.path,
+      queryKeys: [...new URLSearchParams(request.query).keys()],
+    }))
     const note = (status: number) =>
       noteRequest(
         { op: op.id, method: op.method, path: op.path, status, at: time().now(), values },
@@ -477,10 +484,12 @@ export function ApiConsole({
     try {
       const out = await sendRequest(request)
       if (at !== sessionMark()) return
+      finish?.(out.status < 400 ? 'ok' : 'error', out.status)
       setRes(out)
       note(out.status)
     } catch (e) {
       if (at !== sessionMark()) return
+      finish?.('error', 0)
       setRes(null)
       setFailure(e instanceof Error ? e.message : "Can't reach the server")
       note(0)

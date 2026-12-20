@@ -10,7 +10,7 @@ import {
   localTime,
   needsProblems,
   ready,
-  renderTemplate,
+  renderReplies,
   scheduleNext,
   scheduleOwed,
   type Verdict,
@@ -785,7 +785,8 @@ export async function runNotices(cx: ServerCtx, room: string, recs: readonly Eve
   st.n ??= detectors()
   for (const e of await autoEvents(recs, look)) {
     const ch = e.event.channel
-    if (e.event.member?.name !== cx.me || !ch) continue
+    // Commands already return their private reply to the requesting device.
+    if (e.event.kind === 'command' || e.event.member?.name !== cx.me || !ch) continue
     for (const doc of notifying) {
       const body = doc.doc.body
       const verdict = st.n.fires(room, {
@@ -802,7 +803,7 @@ export async function runNotices(cx: ServerCtx, room: string, recs: readonly Eve
         keepNotice(cx, room, {
           id: `${e.key}\n${doc.doc.id}\n${a.aid}`,
           channel: ch,
-          text: renderTemplate(a.text, vars),
+          ...renderReplies([a.text], vars),
           from: typeof body.name === 'string' && body.name ? body.name : doc.doc.id,
           at: cx.clock.now(),
         })

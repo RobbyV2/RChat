@@ -16,9 +16,9 @@ use crate::api::access::{Proof, ServerAccess, grants, missing, resolve_server};
 use crate::api::audit::{self, Action, Details, Entry};
 use crate::api::servers::guard_rchat;
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Problem, ProfanityTarget, Settings, ok};
+use crate::automations::changed;
 use crate::db::{Db, User, lock_server};
 use crate::state::AppState;
-use crate::ws::WsEvent;
 
 #[cfg(test)]
 mod tests;
@@ -371,14 +371,6 @@ async fn bump(conn: &mut sqlx::AnyConnection, server: &str) -> Result<i64, ApiEr
         .fetch_one(conn)
         .await?
         .try_get(0)?)
-}
-
-fn changed(state: &AppState, server: &str, version: i64) {
-    state.automations.cache.forget(server);
-    state.hub.broadcast(WsEvent::AutomationsChanged {
-        server: server.to_string(),
-        version,
-    });
 }
 
 /// The parts of a change the audit log keeps.

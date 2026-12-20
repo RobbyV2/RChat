@@ -9,6 +9,7 @@ import {
 import { migrateBook, parseBook, type Book } from './book'
 import { time } from '../platform/time'
 import { forgetRemovedDevices } from './credentials'
+import { updateLogOwners } from '../command_log/session'
 
 type Edit = (current: Book) => Book
 export const BOOK_COORDINATION_ERROR =
@@ -109,6 +110,7 @@ export function createBookStore(project: (book: Book) => Book = b => b) {
       else if (canReadSharedStorage()) return readOnly()
       else volatile = next
       forgetRemovedDevices(previous, next)
+      updateLogOwners(previous, next)
       return finish(next)
     }
 

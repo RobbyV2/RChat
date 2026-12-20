@@ -9,7 +9,7 @@ use sqlx::{AnyConnection, Row};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, ok};
-use crate::automations::press::FeedbackJump;
+use crate::automations::press::{FeedbackJump, FeedbackSpan};
 use crate::db::db_now;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -68,6 +68,10 @@ pub struct Notice {
     pub kind: NoticeKind,
     /// What it says.
     pub text: String,
+    /// UTF-16 ranges of substituted values, absent for notices saved before this feature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub spans: Option<Vec<FeedbackSpan>>,
     /// Where it points; `null` when nowhere.
     pub jump: Option<FeedbackJump>,
     /// Unix seconds when it was made.
@@ -86,19 +90,42 @@ pub struct NewNotice<'a> {
     pub jump: Option<FeedbackJump>,
 }
 
-const COLS: &str = "id, server, channel_id, kind, text, jump, created_at, seen";
+const COLS: &str = "id, server, channel_id, kind, text, jump, created_at, seen, spans";
+
+// Offsets are UTF-16 code units, also for an emoji before the first substitution.
+// A malformed or older record has no trusted offsets and is hidden by the log.
+pub(crate) fn spans_of(raw: Option<&str>, text: &str) -> Option<Vec<FeedbackSpan>> {
+    let raw = raw.filter(|value| value.len() <= 65_536)?;
+    let spans: Vec<FeedbackSpan> = serde_json::from_str(raw).ok()?;
+    let units = text.encode_utf16().count();
+    let mut last = 0;
+    for span in &spans {
+        if span.start < last
+            || span.start > span.end
+            || span.end as usize > units
+            || span.arg.len() > 128
+        {
+            return None;
+        }
+        last = span.end;
+    }
+    Some(spans)
+}
 
 fn notice_of(r: &sqlx::any::AnyRow) -> sqlx::Result<Option<Notice>> {
     let Some(kind) = NoticeKind::parse(&r.try_get::<String, _>(3)?) else {
         return Ok(None);
     };
     let jump: Option<String> = r.try_get(5)?;
+    let text: String = r.try_get(4)?;
+    let spans = spans_of(r.try_get::<Option<String>, _>(8)?.as_deref(), &text);
     Ok(Some(Notice {
         id: r.try_get(0)?,
         server: r.try_get(1)?,
         channel_id: r.try_get(2)?,
         kind,
-        text: r.try_get(4)?,
+        text,
+        spans,
         jump: jump.and_then(|j| serde_json::from_str(&j).ok()),
         created_at: r.try_get(6)?,
         seen: r.try_get::<i64, _>(7)? != 0,
@@ -109,6 +136,17 @@ fn notice_of(r: &sqlx::any::AnyRow) -> sqlx::Result<Option<Notice>> {
 /// security notices are never dropped for newer ones and don't count toward it.
 /// The caller announces it once the transaction is committed.
 pub async fn insert(conn: &mut AnyConnection, new: &NewNotice<'_>) -> sqlx::Result<Notice> {
+    insert_rendered(conn, new, &[], None).await
+}
+
+/// Keep the offsets of substitutions with the exact text that was rendered. A command
+/// reads back only its own replies, even if another command ran concurrently.
+pub(crate) async fn insert_rendered(
+    conn: &mut AnyConnection,
+    new: &NewNotice<'_>,
+    spans: &[FeedbackSpan],
+    command_key: Option<&str>,
+) -> sqlx::Result<Notice> {
     let NewNotice {
         username,
         server,
@@ -119,7 +157,9 @@ pub async fn insert(conn: &mut AnyConnection, new: &NewNotice<'_>) -> sqlx::Resu
     } = new;
     let at = db_now(&mut *conn).await?;
     let stored_jump = jump.as_ref().and_then(|j| serde_json::to_string(j).ok());
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO notices(username, server, channel_id, kind, text, jump, created_at) VALUES($1, $2, $3, $4, $5, $6, $7) RETURNING {COLS}")))
+    let stored_spans =
+        serde_json::to_string(spans).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO notices(username, server, channel_id, kind, text, jump, created_at, spans, command_key) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {COLS}")))
         .bind(*username)
         .bind(*server)
         .bind(*channel_id)
@@ -127,6 +167,8 @@ pub async fn insert(conn: &mut AnyConnection, new: &NewNotice<'_>) -> sqlx::Resu
         .bind(*text)
         .bind(stored_jump)
         .bind(at)
+        .bind((stored_spans.len() <= 65_536).then_some(stored_spans))
+        .bind(command_key.filter(|key| key.len() <= 32))
         .fetch_one(&mut *conn)
         .await?;
     let notice = notice_of(&row)?.ok_or_else(|| sqlx::Error::RowNotFound)?;

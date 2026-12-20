@@ -1,3 +1,4 @@
+import type { FeedbackSpan } from '../../api/gen'
 import type { ServerCtx } from './context'
 
 // Replies only this device's member sees in a P2P server: what the `notify` actions of the
@@ -8,6 +9,7 @@ export interface LocalNotice {
   id: string
   channel: string
   text: string
+  spans?: FeedbackSpan[]
   // The automation's name.
   from: string
   at: number

@@ -22,6 +22,7 @@ describe('settingsSections', () => {
       'display',
       'notifications',
       'palette',
+      'command_log',
       'sync',
       'p2p',
       'information',
@@ -49,6 +50,7 @@ describe('settingsSections', () => {
       'display',
       'notifications',
       'palette',
+      'command_log',
       'sync',
       'information',
     ])
@@ -111,6 +113,7 @@ describe('nav groups', () => {
       'Your account',
       'Your account',
       'Your account',
+      'App settings',
       'App settings',
       'App settings',
       'App settings',

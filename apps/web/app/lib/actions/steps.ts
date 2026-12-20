@@ -1,4 +1,10 @@
-import { guardAction, noLongerAvailable, recheckAction, runAction } from './registry'
+import {
+  cancelledAction,
+  guardAction,
+  noLongerAvailable,
+  recheckAction,
+  runAction,
+} from './registry'
 import type { Action, ActionCtx, ArgStep, Args, Expansion } from './types'
 
 export type ValueStep = Exclude<ArgStep, { kind: 'confirm' }>
@@ -7,14 +13,12 @@ type ConfirmStep = Extract<ArgStep, { kind: 'confirm' }>
 export const valueSteps = (a: Action): ValueStep[] =>
   (a.args ?? []).filter((x): x is ValueStep => x.kind !== 'confirm')
 
-// The menus and the palette ask one value step at most, and a choice only with something to pick.
-export const askable = (a: Action, ctx: ActionCtx): boolean => {
-  const steps = valueSteps(a)
-  const [step] = steps
-  return (
-    steps.length < 2 && (step?.kind !== 'choice' || step.choices(ctx, '').some(c => !c.disabled))
+// Every required choice must have an enabled option. The same ordered steps are
+// presented in the desktop palette and the mobile sheet.
+export const askable = (a: Action, ctx: ActionCtx): boolean =>
+  valueSteps(a).every(
+    step => step.kind !== 'choice' || step.optional || step.choices(ctx, '').some(c => !c.disabled)
   )
-}
 
 // Runs the action once every value step has its argument and its confirm step, if it has one, is
 // accepted.
@@ -31,6 +35,7 @@ export const confirmThenRun = async (a: Action, ctx: ActionCtx, args: Args): Pro
     body: guardAction(a, () => step.body(ctx, args), ''),
     confirm: step.confirm,
     action: () => void runAction(a.id, ctx, args),
+    onCancel: () => cancelledAction(a, ctx, args),
   })
 }
 

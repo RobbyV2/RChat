@@ -539,6 +539,11 @@ pub enum WsEvent {
         server: String,
         count: i64,
     },
+    /// The command list may have changed. Members can refresh their own filtered list.
+    CommandsChanged {
+        server: String,
+        version: i64,
+    },
     /// The automations of `server` changed, or Pause all did: ask for them again. Only to the
     /// members of the server who hold Manage automations there.
     AutomationsChanged {

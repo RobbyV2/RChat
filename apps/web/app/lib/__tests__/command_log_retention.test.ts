@@ -133,7 +133,7 @@ describe('lifecycle', () => {
       ...Array.from({ length: 120 }, (_, i) => entry(`m${i}`, 10 + i, 'p1')),
     ])
     await to.put([entry('there', 5)])
-    expect(await moveIdentity(from, to, 'p1', 'bob@b.example')).toBe(120)
+    expect(await moveIdentity(from, to, 'p1', 'bob@b.example', 'alice@a.example')).toBe(120)
     expect((await from.list()).map(e => e.id)).toEqual(['other', 'own'])
     expect(await to.count()).toBe(121)
     const moved = await to.list({ limit: 1 })
@@ -141,6 +141,6 @@ describe('lifecycle', () => {
       ...entry('m119', 129, 'p1'),
       actor: { account: 'bob@b.example', identity: 'p1' },
     })
-    expect(await moveIdentity(from, to, 'p1', 'bob@b.example')).toBe(0)
+    expect(await moveIdentity(from, to, 'p1', 'bob@b.example', 'alice@a.example')).toBe(0)
   })
 })

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::api::access::perms::Perm;
 use crate::api::test_util::{add_member, each_db, mem_user, profanity_on};
+use crate::ws::WsEvent;
 
 async fn exec(db: &Db, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
@@ -325,13 +326,22 @@ async fn managers_create_read_change_and_delete_automations_and_each_write_is_co
             .expect("text");
         assert!(details.contains(r#""field":"name""#), "{details}");
         let mut versions = Vec::new();
+        let mut commands = Vec::new();
         while let Ok(ev) = rx.try_recv() {
-            if let WsEvent::AutomationsChanged { server, version } = ev {
-                assert_eq!(server, "club");
-                versions.push(version);
+            match ev {
+                WsEvent::AutomationsChanged { server, version } => {
+                    assert_eq!(server, "club");
+                    versions.push(version);
+                }
+                WsEvent::CommandsChanged { server, version } => {
+                    assert_eq!(server, "club");
+                    commands.push(version);
+                }
+                _ => {}
             }
         }
         assert_eq!(versions, [1, 2, 3, 4]);
+        assert_eq!(commands, versions);
         assert_eq!(
             serde_json::to_value(WsEvent::AutomationsChanged {
                 server: "club".into(),

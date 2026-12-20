@@ -1,3 +1,5 @@
+import type { LogPolicy } from '../command_log/policy'
+import type { FeedbackSpan } from '../api/gen'
 import type { HostedServer, P2pRoom } from '../place/place'
 import type { HookRow } from '../place/webhooks'
 import type { OutRow } from '../place/outgoing_webhooks'
@@ -40,7 +42,7 @@ export type Scope =
   | 'report'
   | 'admin'
 
-export type Via = 'menu' | 'palette' | 'key' | 'bar'
+export type Via = 'menu' | 'palette' | 'key' | 'bar' | 'button'
 
 export type Args = Record<string, string>
 
@@ -211,6 +213,7 @@ export type Target =
   | { kind: 'account_session'; now(): boolean; signOut(): void; signOutOthers?: () => void }
 
 export interface ActionCtx {
+  signal?: AbortSignal
   acct: AccountSession
   identity?: P2pApp | null
   mark: object
@@ -252,17 +255,29 @@ export interface ArgChoice {
 export type ArgStep =
   | {
       kind: 'choice'
+      log?: LogPolicy
+      optional?: boolean
       name: string
       prompt: string
       choices(ctx: ActionCtx, q: string): ArgChoice[]
     }
   | {
       kind: 'text'
+      // A typed username or number is a structured server argument, even when
+      // the palette has to ask for it in a text field.
+      valueKind?: 'user' | 'number'
+      log?: LogPolicy
       name: string
       prompt: string
       check?(text: string, ctx: ActionCtx): string | null
     }
-  | { kind: 'confirm'; title: string; body(ctx: ActionCtx, args: Args): string; confirm: string }
+  | {
+      kind: 'confirm'
+      log?: LogPolicy
+      title: string
+      body(ctx: ActionCtx, args: Args): string
+      confirm: string
+    }
 
 // One row of an action that lists several (a person, a relay): id `<action id>_<key>`. `args`
 // fill the action's steps.
@@ -280,6 +295,18 @@ export interface Expansion {
   args?: Args
 }
 
+export interface Feedback {
+  kind: 'ok' | 'info' | 'error'
+  text: string
+  name?: string
+  detail?: string
+  onlyYou?: boolean
+  open?: { label: string; run: () => void }
+  undo?: () => void | Promise<void>
+  cancel?: () => void
+  spans?: FeedbackSpan[]
+}
+
 export interface Action<A extends Args = Args> {
   id: string
   title: string
@@ -287,7 +314,11 @@ export interface Action<A extends Args = Args> {
   icon?: LucideIcon
   scope: Scope
   available(ctx: ActionCtx): boolean
-  run(ctx: ActionCtx, args: A): void | Promise<void>
+  run(ctx: ActionCtx, args: A): void | Feedback | Promise<void | Feedback>
+  // Keep only the command name and outcome in the local log.
+  secret?: boolean
+  // Runtime server commands use the same entry as their palette run.
+  command?: { server: string; peer?: P2pApp }
   args?: ArgStep[]
   danger?: boolean
   // The menus, palette contexts and row lists it joins; none: the palette and keys only.

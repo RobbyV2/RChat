@@ -11,6 +11,8 @@ export interface Stored {
 export interface RecordTable<T extends Stored> {
   // Adds the records in one write. A record whose id is already there replaces it.
   put: (records: T[]) => Promise<void>
+  // A late update cannot recreate a record cleared, moved or pruned in the meantime.
+  replace: (record: T) => Promise<boolean>
   // For a small collection with a hard limit. Decide one write from its current contents in
   // the same transaction, even when another window is editing it. Null leaves it unchanged.
   revise: (limit: number, change: (current: readonly T[]) => T | null) => Promise<void>

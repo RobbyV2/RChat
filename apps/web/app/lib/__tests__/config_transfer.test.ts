@@ -729,3 +729,12 @@ describe('fun effects and the app style', () => {
     expect(sanitizeConfig({ v: 1, style: { style: 'neon' } })).toEqual({ ok: true, doc: { v: 1 } })
   })
 })
+
+test('only command log preferences travel in an account export and never in a share link', () => {
+  const commandLog = { v: 1 as const, on: false, max: 1500, days: 90, keep_after_sign_out: true }
+  const extra = { ...commandLog, entries: [{ text: 'private' }] }
+  const doc = buildConfig(source({ commandLog: extra }), new Set<SectionKey>(['commandLog']))
+  expect(doc).toEqual({ v: 1, commandLog })
+  expect(sanitizeConfig({ ...doc, commandLog: extra })).toEqual({ ok: true, doc })
+  expect(SECTIONS.find(s => s.key === 'commandLog')).toMatchObject({ account: true, link: false })
+})

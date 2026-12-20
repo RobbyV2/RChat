@@ -1,3 +1,4 @@
+import { readEntry } from './redact'
 import type { RecordStore, RecordTable } from '../platform/records'
 import type { LogEntry, LogPrefs } from './types'
 import { bool, jsonOr, lit, num, obj, orElse } from '../schema'
@@ -23,7 +24,7 @@ export const DEFAULT_PREFS: LogPrefs = {
 export const tableName = (account: string) => `${TABLE}:${account}`
 export const prefsKey = (account: string) => `${PREFS}:${account}`
 
-const logPrefs = obj({
+export const logPrefs = obj({
   v: lit(1),
   on: orElse(bool, DEFAULT_PREFS.on),
   days: orElse(
@@ -59,18 +60,34 @@ export const moveIdentity = async (
   from: RecordTable<LogEntry>,
   to: RecordTable<LogEntry>,
   identity: string,
-  account: string
+  account: string,
+  source: string,
+  current: () => boolean = () => true
 ) => {
+  if (from === to || !identity) return 0
   let moved = 0
   let before: LogEntry | undefined
-  for (;;) {
+  let left = MAX_MAX
+  while (left > 0 && current()) {
     const page = await from.list({ before, limit: MOVE_PAGE })
-    if (!page.length) return moved
+    if (!page.length || !current()) break
+    left -= page.length
     before = page[page.length - 1]
-    const mine = page.filter(e => e.actor.identity === identity)
+    const mine = page.flatMap(value => {
+      const entry = readEntry(value, source)
+      if (entry?.actor.identity !== identity) return []
+      return [
+        {
+          ...entry,
+          actor: { account, identity },
+          ...(entry.undo === 'available' ? { undo: 'expired' as const } : {}),
+        },
+      ]
+    })
     if (!mine.length) continue
-    await to.put(mine.map(e => ({ ...e, actor: { ...e.actor, account } })))
+    await to.put(mine)
     await from.delete(mine.map(e => e.id))
     moved += mine.length
   }
+  return moved
 }

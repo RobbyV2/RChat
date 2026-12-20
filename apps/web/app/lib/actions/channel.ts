@@ -394,6 +394,7 @@ const newRowAt = (ctx: ActionCtx) => {
 
 const nameStep = (prompt: string): ArgStep => ({
   kind: 'text',
+  log: 'hide',
   name: 'name',
   prompt,
   check: (text, ctx) => {
@@ -493,6 +494,7 @@ const channelRows: Action[] = [
   }),
   {
     id: 'channel_invite',
+    secret: true,
     title: 'Invite to Channel',
     ...onChannel,
     order: 205,

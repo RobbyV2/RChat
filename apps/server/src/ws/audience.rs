@@ -164,7 +164,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::SealJobProgress { .. } => Audience::Routed,
         WsEvent::MemberGate { .. } => Audience::Routed,
         WsEvent::PendingCount { .. } => Audience::Routed,
-        WsEvent::AutomationsChanged { .. } => Audience::Routed,
+        WsEvent::AutomationsChanged { .. } | WsEvent::CommandsChanged { .. } => Audience::Routed,
         WsEvent::FriendRequestAdded { .. } => Audience::Routed,
         WsEvent::FriendRequestRemoved { .. } => Audience::Routed,
         WsEvent::FriendAdded { .. } => Audience::Routed,

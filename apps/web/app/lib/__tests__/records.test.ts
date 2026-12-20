@@ -81,6 +81,19 @@ for (const [kind, make] of stores) {
       expect(await table.list()).toEqual([row('a', 300, 'second'), row('b', 200)])
     })
 
+    test('replace never recreates a removed record', async () => {
+      const store = make()
+      const key = name()
+      const table = store.open<Row>(key)
+      await table.put([row('a', 1)])
+      expect(await table.replace(row('a', 1, 'done'))).toBe(true)
+      expect(await table.list()).toEqual([row('a', 1, 'done')])
+      await store.open<Row>(key).clear()
+      expect(await table.replace(row('a', 1, 'late'))).toBe(false)
+      expect(await table.list()).toEqual([])
+      await store.remove(key)
+    })
+
     test('what is stored is a copy', async () => {
       const table = make().open<Row>(name())
       const mine: Row = { id: 'a', at: 1, text: 'kept', tags: ['x'] }

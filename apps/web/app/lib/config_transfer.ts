@@ -48,6 +48,8 @@ import {
   type RelaysSection,
 } from './relays'
 import type { StorageLike } from './instances'
+import { logPrefs } from './command_log/retention'
+import type { LogPrefs } from './command_log/types'
 import { isShowSpoilers, type ShowSpoilers } from './spoilers'
 import { cleanP2pSection, type P2pSection } from './p2p/section'
 import { plainCopy } from './stable_key'
@@ -124,6 +126,7 @@ export interface ConfigDoc {
   emoji?: EmojiPrefs
   calls?: CallRoute
   typing?: boolean
+  commandLog?: LogPrefs
   animations?: AnimPrefs
   profanity?: boolean
   spoilers?: ShowSpoilers
@@ -143,6 +146,7 @@ export type SectionKey =
   | 'emoji'
   | 'calls'
   | 'typing'
+  | 'commandLog'
   | 'animations'
   | 'profanity'
   | 'spoilers'
@@ -176,6 +180,7 @@ export const SECTIONS: Section[] = [
   { key: 'notify', label: 'Notification settings', account: false, device: false, link: true },
   { key: 'emoji', label: 'Frequent emoji and skin tone', account: true, device: false, link: true },
   { key: 'calls', label: 'Call connection', account: true, device: false, link: true },
+  { key: 'commandLog', label: 'Command log settings', account: true, device: false, link: false },
   { key: 'typing', label: 'Typing indicators', account: false, device: false, link: true },
   { key: 'animations', label: 'Animations', account: false, device: false, link: true },
   { key: 'profanity', label: 'Filter profanity', account: false, device: false, link: true },
@@ -207,6 +212,7 @@ export interface ConfigSource {
   emoji: EmojiPrefs | null
   calls: CallRoute | null
   typing: boolean | null
+  commandLog?: LogPrefs
   animations: AnimPrefs | null
   profanity: boolean | null
   spoilers: ShowSpoilers | null
@@ -257,6 +263,10 @@ export const buildConfig = (src: ConfigSource, include: ReadonlySet<SectionKey>)
   if (on('notify') && src.notify) doc.notify = pickNotify(src.notify)
   if (on('emoji') && src.emoji) doc.emoji = pickEmoji(src.emoji)
   if (on('calls') && src.calls) doc.calls = src.calls
+  if (on('commandLog')) {
+    const prefs = logPrefs.parse(src.commandLog)
+    if (prefs.ok) doc.commandLog = prefs.value
+  }
   if (on('typing') && src.typing !== null) doc.typing = src.typing
   if (on('animations') && src.animations)
     doc.animations = {
@@ -432,6 +442,8 @@ export const sanitizeConfig = (data: unknown, now = time().now()): Decoded => {
   const e = cleanEmoji(emoji, now)
   if (e) doc.emoji = e
   if (isRoute(calls)) doc.calls = calls
+  const prefs = logPrefs.parse(data.commandLog)
+  if (prefs.ok) doc.commandLog = prefs.value
   if (typeof typing === 'boolean') doc.typing = typing
   const a = cleanAnimations(animations)
   if (a) doc.animations = a
@@ -643,6 +655,10 @@ export const describeChanges = (doc: ConfigDoc, src: ConfigSource): Change[] => 
         return d.emoji ? emojiText(d.emoji) : 'Needs an account'
       case 'calls':
         return d.calls ? ROUTE_LABEL[d.calls] : 'Needs an account'
+      case 'commandLog':
+        return d.commandLog
+          ? `${d.commandLog.on ? 'On' : 'Paused'}, ${d.commandLog.days} days, ${d.commandLog.max} entries, ${d.commandLog.keep_after_sign_out ? 'kept' : 'cleared'} after sign-out`
+          : 'Not set'
       case 'typing':
         return d.typing === undefined ? 'Not set' : onOff(d.typing)
       case 'animations':

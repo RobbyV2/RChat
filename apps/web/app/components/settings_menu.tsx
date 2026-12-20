@@ -1,4 +1,5 @@
 'use client'
+import { CommandLogSettings } from './settings/command_log'
 import { hasAuthenticator } from '../lib/identity/protections'
 import { MoveSection } from './move/move_section'
 import { ProfileBanner } from './profile_banner'
@@ -46,6 +47,7 @@ import { useShallow } from 'zustand/react/shallow'
 import {
   Bell,
   Command,
+  History,
   Globe,
   Info as InfoIcon,
   Network,
@@ -1474,6 +1476,7 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   notifications: Bell,
   desktop: MonitorCog,
   palette: Command,
+  command_log: History,
   sync: RefreshCw,
   p2p: Network,
   information: InfoIcon,
@@ -1574,6 +1577,12 @@ function SectionBody({ section }: { section: SettingsSection }) {
             <ConfigSyncSection />
           </PageRow>
         </>
+      )
+    case 'command_log':
+      return (
+        <PageRow id="user_command_log">
+          <CommandLogSettings />
+        </PageRow>
       )
     case 'palette':
       return (

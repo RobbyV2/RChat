@@ -1,3 +1,4 @@
+import { logActions } from '../command_log/actions'
 import { client } from '../client/client'
 import { adminActions } from './admin'
 import { cardActions } from './cards'
@@ -77,6 +78,7 @@ export const registerAppActions = () => {
     scheduledActions,
     e2eeActions,
     reminderActions,
+    logActions,
   ])
     for (const a of list) defineAction(a)
 }

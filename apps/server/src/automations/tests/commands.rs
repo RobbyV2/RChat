@@ -245,3 +245,53 @@ async fn a_member_argument_is_a_member_the_runner_may_see() {
         w.done().await;
     }
 }
+
+#[tokio::test]
+async fn replies_keep_utf16_spans_across_notices_and_repeated_runs() {
+    for w in worlds("command_spans").await {
+        save(&w, Some("alice"), json!({
+            "name": "Private code",
+            "trigger": {"type": "command", "name": "code", "args": [{"name": "value", "type": "text", "required": true, "max": 250}]},
+            "actions": [
+                {"aid": "a", "type": "notify", "text": "🙂 {args.value}"},
+                {"aid": "b", "type": "notify", "text": "🦊 Again {args.value}!"}
+            ]
+        })).await;
+        let mut events = w.state.hub.subscribe();
+        for value in ["@first", "@second"] {
+            let answer = ran(&w, "carol", "code", w.general, &[("value", value)])
+                .await
+                .expect("code");
+            assert_eq!(answer.spans.len(), 2);
+            assert_eq!(
+                plain(&answer.text),
+                format!("🙂 {value}\n🦊 Again {value}!")
+            );
+            let units: Vec<u16> = answer.text.encode_utf16().collect();
+            for span in &answer.spans {
+                assert_eq!(span.arg, "args.value");
+                let rendered = String::from_utf16(&units[span.start as usize..span.end as usize])
+                    .expect("span");
+                assert_eq!(plain(&rendered), value);
+            }
+            while let Ok(ev) = events.try_recv() {
+                assert!(
+                    !matches!(ev, WsEvent::Notice { .. }),
+                    "inline reply announced twice"
+                );
+            }
+            assert_eq!(
+                int(
+                    w.db(),
+                    "SELECT COUNT(*) FROM notices WHERE username = 'carol' AND seen = 0"
+                )
+                .await,
+                0
+            );
+        }
+        assert_eq!(int(w.db(), "SELECT COUNT(*) FROM notices WHERE username = 'carol' AND seen = 1 AND command_key IS NOT NULL AND spans IS NOT NULL").await, 4);
+        // A worker that receives the same event later has no live HTTP caller.
+        assert!(!crate::automations::commands::answering("command:late"));
+        w.done().await;
+    }
+}

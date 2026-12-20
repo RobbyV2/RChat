@@ -38,6 +38,7 @@ export const friendActions: Action[] = [
     args: [
       {
         kind: 'text',
+        log: 'hide',
         name: 'value',
         prompt: 'Usernames, separated by spaces',
         check: t => (parseNames(t).length ? null : 'Type at least one username'),

@@ -39,6 +39,19 @@ use crate::ws::WsEvent;
 
 pub use cache::Cache;
 
+/// Refresh the management view for managers and the filtered palette for all members.
+pub(crate) fn changed(state: &AppState, server: &str, version: i64) {
+    state.automations.cache.forget(server);
+    state.hub.broadcast(WsEvent::AutomationsChanged {
+        server: server.to_string(),
+        version,
+    });
+    state.hub.broadcast(WsEvent::CommandsChanged {
+        server: server.to_string(),
+        version,
+    });
+}
+
 pub use crate::api::audit::automation_key as author_key;
 
 /// How an automation's post or reaction shows its author: the name and picture it posted with
