@@ -16,6 +16,7 @@ import { Chips, Dialog, FieldError, Masked } from '../../ui'
 import { ConfirmSecret, CopyValue, type CredentialAction } from './credentials'
 import { AppPeople, Proposals } from './people'
 import { SignIn, SignInLink } from './sign_in'
+import { TrySignIn } from './try_sign_in'
 
 const tabs = ['Overview', 'Sign-in', 'Sign-in link', 'People', 'Proposals', 'Audit'] as const
 type Tab = (typeof tabs)[number]
@@ -101,6 +102,7 @@ function Overview({ editor, back }: { editor: Editor; back(): void }) {
           label="Discovery URL"
         />
       </Stack>
+      <TrySignIn detail={detail} />
       {app.role !== 'viewer' && (
         <Stack gap="sm">
           <TextArea
@@ -327,7 +329,9 @@ function Workspace({
         label="Application pages"
         automatic
         value={tab}
-        options={tabs.map(value => ({ value, label: value }))}
+        options={tabs
+          .filter(value => value !== 'Sign-in link' || app.role !== 'viewer')
+          .map(value => ({ value, label: value }))}
         onChange={pick}
       />
       <FieldError message={error} />

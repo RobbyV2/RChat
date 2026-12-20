@@ -37,6 +37,7 @@ interface Plan {
   redirect: RequestRedirect
   json?: boolean
   body?: string
+  form?: boolean
   sameOrigin?: boolean
   noStore?: boolean
   timeoutMs?: number
@@ -66,6 +67,7 @@ export class PublicRequest {
       redirect,
       json,
       body,
+      form,
       sameOrigin,
       noStore,
       timeoutMs,
@@ -74,7 +76,8 @@ export class PublicRequest {
     } = this.#plan
     const headers: Record<string, string> = {}
     if (json) headers.Accept = 'application/json'
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    if (body !== undefined)
+      headers['Content-Type'] = form ? 'application/x-www-form-urlencoded' : 'application/json'
     const init: RequestInit = { method, headers, credentials: 'omit', redirect }
     if (body !== undefined) init.body = body
     if (sameOrigin) init.mode = 'same-origin'
@@ -139,6 +142,42 @@ export const clientConsent = ({ receipt, action }: ConsentDecision) =>
     body: JSON.stringify({ receipt, action }),
     sameOrigin: true,
     noStore: true,
+  })
+
+// The developer's sign-in test uses the same public endpoints as the application.
+// Following the authorization redirect is restricted to the current site. The browser
+// never visits the loopback return address or sends account credentials.
+export const testAuthorization = (query: URLSearchParams) =>
+  new PublicRequest(made, {
+    url: '/oauth/authorize?' + query,
+    method: 'GET',
+    redirect: 'follow',
+    sameOrigin: true,
+    hideReferrer: true,
+    noStore: true,
+    timeoutMs: 15000,
+  })
+
+export const testApplicationForm = (
+  endpoint: 'token' | 'revoke' | 'par',
+  fields: Record<string, string | Secret<string>>
+) =>
+  new PublicRequest(made, {
+    url: '/oauth/' + endpoint,
+    method: 'POST',
+    redirect: 'error',
+    sameOrigin: true,
+    hideReferrer: true,
+    noStore: true,
+    json: true,
+    form: true,
+    body: new URLSearchParams(
+      Object.entries(fields).map(([key, value]) => [
+        key,
+        typeof value === 'string' ? value : value.reveal(TO_REQUEST),
+      ])
+    ).toString(),
+    timeoutMs: 15000,
   })
 
 // A file shipped with the app.

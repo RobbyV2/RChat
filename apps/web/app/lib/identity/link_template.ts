@@ -17,10 +17,12 @@ export const linkTemplate = (i: LinkInput) => {
     scope: [...new Set(['openid', 'profile', ...i.scopes])].join(' '),
   })
   if (i.joinServers.length)
-    q.set('join_servers', i.joinServers.slice(0, JOIN_SERVERS_MAX).join(','))
+    q.set('join_servers', i.joinServers.slice(0, JOIN_SERVERS_MAX).join(' '))
+  const share = i.initiateLoginUri ? new URL(i.initiateLoginUri) : null
+  share?.searchParams.set('iss', i.issuer)
   return {
     template: `${i.issuer}/oauth/authorize?${q.toString()}&state={state}&code_challenge={code_challenge}&code_challenge_method=S256`,
-    share: i.initiateLoginUri ? `${i.initiateLoginUri}?iss=${encodeURIComponent(i.issuer)}` : null,
+    share: share?.href ?? null,
   }
 }
 

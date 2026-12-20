@@ -58,12 +58,14 @@ function useVisibleDelay() {
   return ready
 }
 
-type ConsentRoute = { handle: string; chosen: boolean; choose(): void }
+type TestReturn = { clientId: string; complete(address: string): Promise<void> }
+type ConsentRoute = { handle: string; chosen: boolean; choose(): void; trial?: TestReturn }
 function Consent({
   request,
   handle,
   chosen,
   choose,
+  trial,
 }: ConsentRoute & { request: AuthorizationRequest }) {
   const account = useAccount()
   const me = useStore(s => s.me)
@@ -75,7 +77,9 @@ function Consent({
   const options = accountSelection(held, username, request.login_hint, readLocal(preference))
   const pick = !chosen ? options.selected : username
   const switching = !!pick && pick !== username
-  const [remember, setRemember] = useState(() => !!username && options.remembered === username)
+  const [remember, setRemember] = useState(
+    () => !trial && !!username && options.remembered === username
+  )
   const [choice, change] = useState<PermissionChoice>({
     scopes: request.selected_scopes,
     servers: request.selected_servers,
@@ -143,6 +147,7 @@ function Consent({
     )
     if (!current()) return
     const address = checkedReturn(result.redirect_to, request.redirect_host)
+    if (trial) return trial.complete(address)
     if (body.approve && interactive && username) writeLocal(preference, remember ? username : null)
     if (inShell()) {
       await openInBrowser(address)
@@ -184,18 +189,20 @@ function Consent({
           <Covered what="address">{returnLine(request.redirect_host)}</Covered>
         </p>
         <Stack as="fieldset" gap="lg" disabled={busy || confirm}>
-          <AccountPicker
-            users={options.users}
-            username={username}
-            back={path}
-            select={(next, user) => {
-              choose()
-              void run(() => select(next, user), { text: errorText })
-            }}
-            remember={remember}
-            rememberAccount={setRemember}
-          />
-          {!inShell() && origin === ownInstance()?.origin && (
+          {!trial && (
+            <AccountPicker
+              users={options.users}
+              username={username}
+              back={path}
+              select={(next, user) => {
+                choose()
+                void run(() => select(next, user), { text: errorText })
+              }}
+              remember={remember}
+              rememberAccount={setRemember}
+            />
+          )}
+          {!trial && !inShell() && origin === ownInstance()?.origin && (
             <ButtonLink place="self-start" href={'rchat://' + new URL(origin).host + path}>
               Open in the app
             </ButtonLink>
@@ -304,9 +311,22 @@ function RequestPage(route: ConsentRoute) {
   )
   return (
     <Loaded load={request} what="the sign-in request">
-      {review => <Consent key={user ?? ''} request={review} {...route} />}
+      {review =>
+        route.trial &&
+        (review.application.id !== route.trial.clientId ||
+          review.redirect_host !== '127.0.0.1' ||
+          !review.prompts.includes('consent')) ? (
+          <FieldError message="The test request changed. Start a new test." />
+        ) : (
+          <Consent key={user ?? ''} request={review} {...route} />
+        )
+      }
     </Loaded>
   )
+}
+
+export function TestConsent({ handle, trial }: { handle: string; trial: TestReturn }) {
+  return <RequestPage handle={handle} trial={trial} chosen choose={() => {}} />
 }
 
 export function ConsentPage({ handle }: { handle: string }) {

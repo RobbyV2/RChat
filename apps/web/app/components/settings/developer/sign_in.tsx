@@ -13,6 +13,7 @@ import { Row, Stack, Surface } from '../../layout'
 import { Loaded, useAccountSource, useRefreshWhen } from '../../loaded'
 import { CopyValue } from './credentials'
 import type { Editor } from './editor'
+import { TrySignIn } from './try_sign_in'
 
 function AdminRequest({ editor }: { editor: Editor }) {
   const id = editor.detail.application.id
@@ -324,13 +325,17 @@ export function SignInLink({ editor }: { editor: Editor }) {
   const [redirect, select] = useState(redirects[0])
   const [choices, choose] = useState(settings.scopes ?? [])
   const [joins, join] = useState<string[]>([])
+  if (application.role === 'viewer') return null
   if (!redirects.length) return <p>Add a redirect address under Sign-in to build a link.</p>
   if (settings.require_par)
     return (
-      <p>
-        This application requires pushed authorization requests. Send the request to the PAR
-        endpoint before redirecting.
-      </p>
+      <Stack gap="sm">
+        <p>
+          This application requires pushed authorization requests. Send the request to the PAR
+          endpoint before redirecting.
+        </p>
+        <TrySignIn detail={editor.detail} />
+      </Stack>
     )
   const selected = redirects.includes(redirect) ? redirect : redirects[0]
   const scopes = (settings.scopes ?? []).filter(s => choices.includes(s))
@@ -379,6 +384,18 @@ export function SignInLink({ editor }: { editor: Editor }) {
         only the service’s sign-in address.
       </p>
       <CopyValue text={template} label="Authorization template" />
+      <CopyValue
+        text={`const url = new URL(${JSON.stringify(template)})
+url.searchParams.set("state", state)
+url.searchParams.set("code_challenge", challenge)
+location.assign(url)`}
+        label="JavaScript example"
+      />
+      <TrySignIn
+        detail={editor.detail}
+        scopes={scopes}
+        joins={scopes.includes('servers.join') ? joins : []}
+      />
       {share && <CopyValue text={share} label="Service sign-in address" />}
     </Stack>
   )
