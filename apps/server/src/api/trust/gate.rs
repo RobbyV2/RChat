@@ -316,6 +316,17 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
     if let Err(e) = crate::api::oauth::principal::authorize(&state, &mut req).await {
         return e.into_response();
     }
+    match crate::api::grants::record::Activity::of(&req) {
+        Some(activity) => {
+            activity
+                .run(state.clone(), checked(state, key, req, next))
+                .await
+        }
+        None => checked(state, key, req, next).await,
+    }
+}
+
+async fn checked(state: AppState, key: ClientIp, mut req: Request, next: Next) -> Response {
     let settings = PowSettings::cached(&state.db, &state.limits).await;
     if !settings.core.enabled && !req.uri().path().starts_with("/bulk/") {
         return next.run(req).await;

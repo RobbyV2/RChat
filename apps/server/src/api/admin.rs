@@ -2653,6 +2653,7 @@ async fn drop_user_rows(
         "DELETE FROM trusted_devices WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM protection_grace WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM application_members WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "UPDATE applications SET activity_rows=activity_rows-(SELECT COUNT(*) FROM grant_activity e JOIN grants g ON g.id=e.grant_id JOIN users u ON g.uid=u.uid WHERE u.username=$1 AND g.app_id=applications.id) WHERE id IN (SELECT g.app_id FROM grants g JOIN users u ON g.uid=u.uid WHERE u.username=$1)",
         "DELETE FROM grants WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM users WHERE username = $1",
     ] {

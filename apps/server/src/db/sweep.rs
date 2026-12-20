@@ -164,7 +164,7 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
     )
     .await?;
     let cutoff = t - 90 * 86400;
-    delete_batched(db,"DELETE FROM grant_activity WHERE id IN (SELECT id FROM grant_activity WHERE at <= $1 LIMIT $2)",cutoff).await?;
+    crate::api::grants::record::sweep(db, cutoff).await?;
     delete_batched(db,"DELETE FROM grant_reads WHERE (grant_id,day,scope) IN (SELECT grant_id,day,scope FROM grant_reads WHERE day < $1 LIMIT $2)",cutoff.div_euclid(86400)).await?;
     delete_batched(db,"DELETE FROM grant_activity_days WHERE (grant_id,day,action,place) IN (SELECT grant_id,day,action,place FROM grant_activity_days WHERE day < $1 LIMIT $2)",cutoff.div_euclid(86400)).await?;
     delete_batched(

@@ -115,6 +115,7 @@ async fn insert(
             None
         }
     };
+    crate::api::grants::record::via(conn, actor, &mut fields).await?;
     let detail = Value::Object(fields);
     crate::db::instance::audit_add(
         conn,
@@ -244,5 +245,9 @@ pub(crate) async fn list(
         (true, Some(e)) => Some(encode_cursor(&[&e.id.to_string()])),
         _ => None,
     };
+    if admin.user().principal.grant().is_some() {
+        crate::api::grants::record::mask_admins(&state.db, &admin.user().username, &mut entries)
+            .await?;
+    }
     Ok(Paged(entries, next))
 }
