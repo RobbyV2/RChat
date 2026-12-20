@@ -52,6 +52,7 @@ export function ReAuthPrompt({
     | 'staff_view'
     | 'delete_account'
     | 'sign_out_sessions'
+    | 'personal_token'
     | 'seal-data'
     | 'seal-setting'
     | 'keys-saved'

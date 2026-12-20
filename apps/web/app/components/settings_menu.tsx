@@ -28,6 +28,7 @@ import { errorText } from '../lib/slices/ctx'
 import { ProtectionBanner } from './protection_banner'
 import { SecondProof } from './settings/security/code_field'
 import { ModeratorReminders } from './server_safety'
+import { PersonalTokens } from './settings/security/tokens'
 import { FactorSettings } from './settings/security/two_factor'
 import { BackupPhrase } from './settings/security/phrase'
 import { RememberedDevices } from './settings/security/devices'
@@ -1488,10 +1489,11 @@ function useSecurityRows() {
   )
   const on = useStore(s => hasAuthenticator(s.me))
   const enrol = useStore(s => s.settings.two_factor === true)
-  return { phrase, on, enrol }
+  const tokens = useStore(s => s.settings.personal_tokens !== undefined)
+  return { phrase, on, enrol, tokens }
 }
 function SecuritySection() {
-  const { phrase, on, enrol } = useSecurityRows()
+  const { phrase, on, enrol, tokens } = useSecurityRows()
   const username = useStore(s => s.me?.username)
   return (
     <Stack as="section" gap="xl" key={username}>
@@ -1514,6 +1516,11 @@ function SecuritySection() {
             {phrase && (
               <PageRow id="user_phrase">
                 <BackupPhrase links={links ?? NO_LINKS} />
+              </PageRow>
+            )}
+            {tokens && (
+              <PageRow id="user_tokens">
+                <PersonalTokens links={links ?? NO_LINKS} />
               </PageRow>
             )}
           </>
@@ -1621,9 +1628,11 @@ function Menu() {
         ? 'user_phrase'
         : focus === 'forget_devices'
           ? 'user_devices'
-          : asked === 'sessions'
-            ? 'user_sessions'
-            : null
+          : focus === 'create_token'
+            ? 'user_tokens'
+            : asked === 'sessions'
+              ? 'user_sessions'
+              : null
   const [row, setRow] = useState<string | null>(focusRow)
   const sso = useStore(s => s.activeDialog?.kind === 'settings' && s.activeDialog.sso)
   const askKey = sso || `${asked}|${focus}`

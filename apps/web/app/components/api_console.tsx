@@ -5,7 +5,7 @@ import { Name } from './name'
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { ArrowLeft, Check, Copy, Plus, Send, TriangleAlert, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Plus, Send, X } from 'lucide-react'
 import { useAccount } from '../lib/client/react'
 import { useApiDoc, type ApiResponse } from '../lib/api_console'
 import { begin } from '../lib/command_log/capture'
@@ -37,12 +37,12 @@ import { holdEscape } from '../lib/palette_store'
 import { copyText } from '../lib/clipboard'
 import { useStore } from '../lib/store'
 import { CodeBlock } from './code_block'
-import { SettingSwitch } from './settings_fields'
+import { operationPreset } from '../lib/personal_tokens'
 import { Button, Cover, IconButton, CheckRow } from './controls'
 import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { useCopied } from '../lib/use_copied'
 import { useInstanceLabel } from './instance_badge'
-import { TO_SCREEN } from '../lib/secret'
+import { closePalette } from '../lib/palette_store'
 import { time } from '../lib/platform/time'
 import { consoleFieldLook } from '../lib/controls'
 import { DialogActions } from './ui'
@@ -340,19 +340,17 @@ function ResponseBody({ res }: { res: ApiResponse }) {
 
 function CurlButton({ op, values }: { op: Operation; values: Values }) {
   const account = useAccount()
-  const { store } = account
   const guest = useStore(s => s.guest)
-  const [withToken, setWithToken] = useState(false)
+  const canMake = useStore(s => !!s.me && s.settings.personal_tokens === true)
+  const preset = !guest && canMake ? operationPreset(op) : null
   const [copied, flash] = useCopied()
   const built = buildRequest(op, values, guest)
   const copy = () => {
     if (!built.ok) return
-    // Secrets (the token, and secret path, query, header and body values) only when asked.
-    const request = withToken ? built.request : hideSecrets(op, values, built.request)
+    const request = hideSecrets(op, values, built.request)
     const url = requestUrl(new URL(apiBaseOf(account), window.location.href).href, request)
     if (!url) return
-    const token = withToken ? (store.getState().token?.reveal(TO_SCREEN) ?? null) : null
-    void copyText(toCurl(url, request, token)).then(flash)
+    void copyText(toCurl(url, request, null)).then(flash)
   }
   return (
     <Stack gap="sm">
@@ -360,23 +358,26 @@ function CurlButton({ op, values }: { op: Operation; values: Values }) {
         <Button icon={copied ? Check : Copy} onClick={copy} disabled={!built.ok}>
           {copied ? 'Copied' : 'Copy as curl'}
         </Button>
-        {!guest && (
-          <div className="min-w-56 flex-1">
-            <SettingSwitch
-              label="Include my token and secrets"
-              value={withToken}
-              onChange={setWithToken}
-            />
-          </div>
+        {preset && (
+          <Button
+            onClick={() => {
+              closePalette()
+              account.store.getState().openDialog({
+                kind: 'settings',
+                section: 'security',
+                focus: 'create_token',
+                tokenPreset: preset,
+              })
+            }}
+          >
+            Make a token for this
+          </Button>
         )}
       </Row>
-      {withToken && (
-        <Row as="p" role="alert" gap="xs" align="start">
-          <TriangleAlert size={14} className="shrink-0 text-error" />
-          <span className="text-xs text-error">
-            Anyone with this command can act as you. Don&apos;t share it.
-          </span>
-        </Row>
+      {preset && (
+        <p className="text-sm text-on-surface-variant">
+          Use your personal token as RCHAT_TOKEN in the copied command.
+        </p>
       )}
     </Stack>
   )

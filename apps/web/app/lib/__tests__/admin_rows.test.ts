@@ -41,6 +41,8 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   e2ee_compliance_key: true,
   backup_phrase: true,
   two_factor: true,
+  personal_tokens: true,
+  personal_tokens_never_expire: true,
   two_factor_remember_days: true,
   protection_totp: true,
   protection_totp_grace_hours: true,

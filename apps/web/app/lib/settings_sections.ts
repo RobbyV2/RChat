@@ -36,6 +36,7 @@ export type SettingsFocus =
   | 'totp_off'
   | 'recovery_codes'
   | 'forget_devices'
+  | 'create_token'
   | 'backup_phrase'
 
 export const SECTION_LABELS: Record<SettingsSection, string> = {
@@ -151,6 +152,12 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['remembered devices', 'forget', 'trusted'],
     },
     { id: 'user_phrase', label: 'Backup phrase', keywords: ['recovery', 'words'] },
+    {
+      id: 'user_tokens',
+      label: 'Personal tokens',
+      line: 'Give a script access to the parts of your account you choose.',
+      keywords: ['API', 'scripts', 'access tokens', 'rotate', 'revoke'],
+    },
     {
       id: 'user_sessions',
       label: 'Signed-in devices',
@@ -582,7 +589,7 @@ export const settingsRows = (
   }: {
     signedIn: boolean
     desktop: boolean
-    security?: { on: boolean; enrol: boolean; phrase: boolean }
+    security?: { on: boolean; enrol: boolean; phrase: boolean; tokens?: boolean }
   }
 ): SearchRow[] =>
   (section === 'desktop' && !desktop ? [] : ROWS[section])
@@ -591,6 +598,7 @@ export const settingsRows = (
       if (!security) return true
       if (r.id === 'user_two_factor') return security.enrol || security.on
       if (r.id === 'user_devices') return security.on
+      if (r.id === 'user_tokens') return security.tokens === true
       if (r.id === 'user_phrase') return security.phrase
       return true
     })
@@ -609,6 +617,7 @@ const FOCUS_SECTION: Record<SettingsFocus, SettingsSection> = {
   totp_off: 'security',
   recovery_codes: 'security',
   forget_devices: 'security',
+  create_token: 'security',
   backup_phrase: 'security',
 }
 

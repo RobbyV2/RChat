@@ -40,6 +40,7 @@ export interface Param extends Field {
 }
 
 export interface Operation {
+  tokenScopes?: string[][]
   id: string
   method: Method
   path: string
@@ -193,6 +194,22 @@ export const fieldOf = (
 }
 
 // Every request that is not a GET asks before it is sent.
+const tokenScopes = (value: unknown) => {
+  if (!isObj(value)) return []
+  // Prefer a request about your own messages to a moderation request.
+  const uses = ['default', 'own_channel', 'own_dm', ...Object.keys(value)]
+  return [...new Set(uses)].flatMap(key => {
+    const use = value[key]
+    if (
+      !isObj(use) ||
+      !Array.isArray(use.permissions) ||
+      !use.permissions.every(v => typeof v === 'string')
+    )
+      return []
+    return [use.permissions]
+  })
+}
+
 export const needsConfirm = (method: Method) => method !== 'GET'
 
 // Template paths that could leave `/api/` once resolved are not offered.
@@ -237,6 +254,7 @@ export const parseOpenApi = (raw: unknown): Operation[] => {
         body,
         multipart,
         confirm: needsConfirm(method),
+        ...(op['x-rchat-scope'] ? { tokenScopes: tokenScopes(op['x-rchat-scope']) } : {}),
       })
     }
   }

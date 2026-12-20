@@ -98,7 +98,43 @@ const securityActions: Action[] = (
     acct.store.getState().openDialog({ kind: 'settings', section: 'security', focus }),
 }))
 
+const tokenActions: Action[] = (
+  [
+    ['edit', 'Edit personal token'],
+    ['rotate', 'Rotate personal token'],
+    ['revoke', 'Revoke personal token'],
+    ['all', 'Revoke all personal tokens'],
+  ] as const
+).map(([action, title]) => ({
+  id: action === 'all' ? 'tokens.revoke_all' : `token.${action}`,
+  title,
+  scope: 'global',
+  secret: true,
+  danger: action !== 'edit',
+  targets: ['personal_token'],
+  available: ({ s, target }) =>
+    signedIn(s) &&
+    target.kind === 'personal_token' &&
+    (action === 'revoke' || action === 'all' || s.settings.personal_tokens === true),
+  run: ({ target }) => {
+    if (target.kind === 'personal_token') target.select(action)
+  },
+}))
+
 export const settingsActions: Action[] = [
+  ...tokenActions,
+  {
+    id: 'tokens.create',
+    secret: true,
+    title: 'Create a personal token',
+    scope: 'global',
+    group: 'settings',
+    available: ({ s }) => signedIn(s) && s.settings.personal_tokens === true,
+    run: ({ acct }) =>
+      acct.store
+        .getState()
+        .openDialog({ kind: 'settings', section: 'security', focus: 'create_token' }),
+  },
   {
     id: 'devices.forget',
     secret: true,
