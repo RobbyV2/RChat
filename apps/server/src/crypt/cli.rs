@@ -43,6 +43,8 @@ pub enum KeysCommand {
         #[arg(long, default_value = "k1")]
         id: String,
     },
+    /// Print PAIRWISE_KEY for backup. Anyone who can read it can derive pairwise subjects.
+    ShowPairwise,
     /// Show where the keys come from, their fingerprints and the data keys they wrap.
     Status,
     /// Write the keys to a file protected by a passphrase, to keep off the server.
@@ -329,6 +331,12 @@ pub async fn run(config: &AppConfig, command: KeysCommand) -> anyhow::Result<Str
         KeysCommand::New { id } => {
             check_key_id(&id).map_err(|e| anyhow::anyhow!("--id: {e}"))?;
             Ok(Kek::generate(&id).encoded().to_string())
+        }
+        KeysCommand::ShowPairwise => {
+            with_db(config, Keys::Load, async |db| {
+                crate::api::oauth::keys::pairwise::export(db).await
+            })
+            .await
         }
         KeysCommand::Status => {
             let ring = ring()?;

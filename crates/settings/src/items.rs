@@ -61,6 +61,8 @@ settings! {
     ENCRYPTION_KMS_KEY: Value = value();
     ENCRYPTION_KMS_TOKEN_FILE: Value = value();
     ACCOUNT_SECRETS_KEY: Secret = secret();
+    OAUTH_SIGNING_KEYS: Secret = secret();
+    PAIRWISE_KEY: Secret = secret();
     ENCRYPTION_ALLOW_LOST: Choice = choice(&["off", "on"], "off");
     ENCRYPTION_REQUIRED: Choice = choice(&["off", "on"], "off");
     SEARCH_SEALED: Choice = choice(&["keyed", "scan"], "keyed");
@@ -275,6 +277,7 @@ settings! {
     APPLICATION_REGISTRATION: Choice = choice(&["everyone", "nobody", "some"], "everyone").live("application_registration").security();
     APPLICATION_REGISTRANTS: Form = names().live("application_registrants").private().security();
     APPLICATIONS_PER_ACCOUNT: Number<i64> = number(10, 1, 100);
+    OAUTH_KEY_ROTATE_DAYS: Number<u32> = number(90, 7, 365);
     FEATURE_PERSONAL_TOKENS: Switch = switch(true).live("personal_tokens").security();
     PERSONAL_TOKENS_NEVER_EXPIRE: Switch = switch(true).live("personal_tokens_never_expire").security();
     PERSONAL_TOKENS_PER_ACCOUNT: Number<i64> = number(20, 1, 100);

@@ -219,6 +219,14 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&ACCOUNT_SECRETS_KEY.setting, "k1:"),
         n(
+            "# Optional PKCS#8 PEM keys for OAuth signatures. The first RSA and first P-256 key sign. Use OAUTH_SIGNING_KEYS_FILE for a PEM bundle.",
+        ),
+        shown(&OAUTH_SIGNING_KEYS.setting, ""),
+        n(
+            "# Keep these versions to preserve pairwise account identifiers. Use server keys show-pairwise to export the site's 32-byte base64url keys.",
+        ),
+        shown(&PAIRWISE_KEY.setting, "1:"),
+        n(
             "# on starts even when a key is missing; what it encrypted stays unreadable. If a key leaked, rotate data keys too: server keys rotate [--purpose P], or the admin page. The old data keys are destroyed a day after.",
         ),
         n(
@@ -1041,6 +1049,8 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&APPLICATION_REGISTRANTS.setting, ""),
         n("# Maximum applications owned by each account, 1 to 100."),
         shown(&APPLICATIONS_PER_ACCOUNT.setting, "10"),
+        n("# Days between automatic OAuth signing key rotations, 7 to 365."),
+        shown(&OAUTH_KEY_ROTATE_DAYS.setting, "90"),
         n("# Admin page: personal tokens for scripts and API clients, on or off."),
         shown(&FEATURE_PERSONAL_TOKENS.setting, "on"),
         n("# Admin page: allow personal tokens without an expiry, on or off."),

@@ -107,7 +107,7 @@ describe('trust classes', () => {
 
   test('the sources and the API document name the same routes', () => {
     // Routes the sources mount outside the API root, which the gate never sees.
-    const outside = ['/v2/', '/_rchat/', '/.well-known/', '/brand/']
+    const outside = ['/v2/', '/_rchat/', '/.well-known/', '/brand/', '/oauth/']
     const operations = documented()
     const missing = [...scanned()].filter(
       line =>

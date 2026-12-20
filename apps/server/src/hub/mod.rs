@@ -140,6 +140,7 @@ struct Inner {
     channels: Channels,
     protections: crate::api::two_factor::requirements::SessionCache,
     conns: AtomicU64,
+    oauth_generation: AtomicU64,
     link: Option<Link>,
     epoch: watch::Sender<Epoch>,
     settings: watch::Sender<u64>,
@@ -197,6 +198,7 @@ impl Hub {
                 channels: Channels::default(),
                 protections: Default::default(),
                 conns: AtomicU64::new(0),
+                oauth_generation: AtomicU64::new(0),
                 link,
                 epoch: watch::channel(Epoch::default()).0,
                 settings: watch::channel(0).0,
@@ -615,6 +617,9 @@ impl Hub {
         }
         let beat = matches!(op, Op::Heartbeat);
         let reannounce = matches!(op, Op::Reannounce);
+        if !mine && matches!(op, Op::OauthKeysChanged) {
+            self.inner.oauth_generation.fetch_add(1, Ordering::Release);
+        }
         let Applied {
             events,
             outcome,
@@ -762,6 +767,19 @@ impl Hub {
     pub fn other_copies(&self) -> Vec<Option<CopyNote>> {
         let store = self.inner.store.lock().unwrap();
         store.replica.copies(self.inner.instance)
+    }
+
+    pub(crate) fn oauth_generation(&self) -> u64 {
+        self.inner.oauth_generation.load(Ordering::Acquire)
+    }
+
+    /// Invalidate this copy immediately and announce the change to all peers.
+    /// This operation carries no key data and never reaches WebSocket clients.
+    pub(crate) fn oauth_keys_changed(&self) {
+        self.inner.oauth_generation.fetch_add(1, Ordering::Release);
+        if self.is_replicated() {
+            self.post(Op::OauthKeysChanged);
+        }
     }
 
     pub fn heartbeat(&self) {

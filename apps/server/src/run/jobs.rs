@@ -183,6 +183,13 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
             }
         }),
     );
+    held.spawn(
+        Schedule::new(3600, 3_500_000).run(state.clone(), "oauth-keys", async |job| {
+            if let Err(e) = api::oauth::keys::rotate_due(job.state()).await {
+                warn!("provider signing key rotation failed: {}", e.error());
+            }
+        }),
+    );
     held.spawn(sealing(state.clone()));
     held.spawn(PURGES.run(state.clone(), "purge-sweep", async |job| {
         match api::admin::resume_purges(job.state()).await {

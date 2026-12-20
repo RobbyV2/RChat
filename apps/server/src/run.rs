@@ -313,6 +313,26 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         .with_sfu(held.sfu.clone())
         .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?));
     crate::api::two_factor::requirements::warn_if_no_admin(&state).await?;
+    if (roles.api || roles.jobs)
+        && (state.instance.pinned()
+            || config.secrets.pairwise_key.is_some()
+            || config.secrets.oauth_signing_keys.is_some())
+    {
+        crate::api::oauth::keys::initialize(
+            &state,
+            config
+                .secrets
+                .oauth_signing_keys
+                .as_ref()
+                .map(|s| s.expose().as_str()),
+            config
+                .secrets
+                .pairwise_key
+                .as_ref()
+                .map(|s| s.expose().as_str()),
+        )
+        .await?;
+    }
     if let Some(loaded) = &config.pow_policy {
         info!(
             "proof-of-work policy {}: rules {}",

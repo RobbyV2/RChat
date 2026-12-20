@@ -27,6 +27,7 @@ pub struct AppState {
     pub(crate) moves: Arc<crate::api::device_move::Runtime>,
     pub(crate) protection_counts: Arc<crate::api::admin_users::protection_counts::CountCache>,
     pub(crate) trust: Arc<crate::api::trust::TrustState>,
+    pub(crate) oauth_keys: Arc<crate::api::oauth::keys::Cache>,
     pub automations: Arc<crate::automations::Runtime>,
     pub clock: crate::clock::Clock,
     /// The compliance archive, on the copy that runs the compliance service.
@@ -63,6 +64,7 @@ impl AppState {
             bridge: Arc::default(),
             moves: Arc::default(),
             trust: Arc::default(),
+            oauth_keys: Arc::default(),
             protection_counts: Arc::default(),
             automations: Arc::default(),
             clock: crate::clock::Clock::system(),

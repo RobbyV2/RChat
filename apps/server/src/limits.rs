@@ -349,6 +349,7 @@ pub struct Limits {
     pub personal_tokens_per_account: i64,
     /// Applications a person may own.
     pub applications_per_account: i64,
+    pub oauth_key_rotate_days: u32,
     /// `P2P_LIMITS`: the names given that the P2P registry has, with their values.
     pub p2p: BTreeMap<String, f64>,
     /// Names in `P2P_LIMITS` the registry doesn't have, left out of `p2p`.
@@ -703,6 +704,7 @@ impl Limits {
             session_idle_secs: e.get(&st::SESSION_IDLE_SECS)?,
             personal_tokens_per_account: e.get(&st::PERSONAL_TOKENS_PER_ACCOUNT)?,
             applications_per_account: e.get(&st::APPLICATIONS_PER_ACCOUNT)?,
+            oauth_key_rotate_days: e.get(&st::OAUTH_KEY_ROTATE_DAYS)?,
             p2p,
             p2p_unknown,
         };
@@ -933,6 +935,7 @@ impl Limits {
             session_idle_secs,
             personal_tokens_per_account,
             applications_per_account,
+            oauth_key_rotate_days,
             p2p: _,
             p2p_unknown: _,
         } = *self;
@@ -1530,6 +1533,10 @@ impl Limits {
             (
                 &st::APPLICATIONS_PER_ACCOUNT.setting,
                 set(applications_per_account),
+            ),
+            (
+                &st::OAUTH_KEY_ROTATE_DAYS.setting,
+                set(oauth_key_rotate_days),
             ),
         ]
     }

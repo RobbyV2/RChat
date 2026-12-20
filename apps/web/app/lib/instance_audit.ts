@@ -15,6 +15,9 @@ const ACTIONS: Record<string, { verb: string; target: boolean }> = {
   'report_forms.change': { verb: 'changed the report forms', target: false },
   'encryption.backed_up': { verb: 'saved a copy of the key file', target: false },
   'encryption.rotate': { verb: 'rotated data keys', target: false },
+  'application.create': { verb: 'registered application', target: false },
+  'oauth.keys_rotated': { verb: 'rotated the OpenID signing keys', target: false },
+  'oauth.pairwise_key_added': { verb: 'added an OpenID identifier key', target: false },
 }
 
 // The longest value of a setting a line shows in full.
@@ -29,6 +32,7 @@ const actorOf = (e: InstanceAuditEntry): AuditPart => {
   if (e.actor !== null) return { text: e.actor, name: true }
   const by = detailOf(e).by
   if (by === 'config') return { text: 'Server config' }
+  if (by === 'system') return { text: 'Server' }
   return by === 'cli' ? { text: 'Command line' } : { text: 'Deleted user' }
 }
 
@@ -255,6 +259,8 @@ const KIND_PREFIXES: [string, Exclude<AuditKind, 'all'>][] = [
   ['branding.', 'settings'],
   ['report_forms.', 'settings'],
   ['encryption.', 'settings'],
+  ['oauth.', 'sign_in'],
+  ['application.', 'sign_in'],
   ['user.', 'accounts'],
   ['server.', 'servers'],
   ['sso.', 'sign_in'],

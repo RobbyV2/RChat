@@ -1899,6 +1899,24 @@
         "value": "k1:"
       },
       {
+        "note": "# Optional PKCS#8 PEM keys for OAuth signatures. The first RSA and first P-256 key sign. Use OAUTH_SIGNING_KEYS_FILE for a PEM bundle."
+      },
+      {
+        "env": "OAUTH_SIGNING_KEYS",
+        "name": "OAUTH_SIGNING_KEYS",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Keep these versions to preserve pairwise account identifiers. Use server keys show-pairwise to export the site's 32-byte base64url keys."
+      },
+      {
+        "env": "PAIRWISE_KEY",
+        "name": "PAIRWISE_KEY",
+        "set": false,
+        "value": "1:"
+      },
+      {
         "note": "# on starts even when a key is missing; what it encrypted stays unreadable. If a key leaked, rotate data keys too: server keys rotate [--purpose P], or the admin page. The old data keys are destroyed a day after."
       },
       {
@@ -4193,6 +4211,15 @@
         "value": "10"
       },
       {
+        "note": "# Days between automatic OAuth signing key rotations, 7 to 365."
+      },
+      {
+        "env": "OAUTH_KEY_ROTATE_DAYS",
+        "name": "OAUTH_KEY_ROTATE_DAYS",
+        "set": false,
+        "value": "90"
+      },
+      {
         "note": "# Admin page: personal tokens for scripts and API clients, on or off."
       },
       {
@@ -6454,6 +6481,16 @@
       "scope": "start"
     },
     {
+      "env": "OAUTH_SIGNING_KEYS",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "env": "PAIRWISE_KEY",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
       "default": "off",
       "env": "ENCRYPTION_ALLOW_LOST",
       "kind": "choice",
@@ -8066,6 +8103,14 @@
       "kind": "number",
       "max": 100,
       "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 90,
+      "env": "OAUTH_KEY_ROTATE_DAYS",
+      "kind": "number",
+      "max": 365,
+      "min": 7,
       "scope": "start"
     },
     {

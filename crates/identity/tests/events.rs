@@ -121,11 +121,11 @@ fn encryption_events_go_only_to_the_applications_own_device_commit_requests_neve
 
 #[test]
 fn every_event_declares_a_known_permission_device_or_never() {
-    assert_eq!(EVENTS.len(), 30);
+    assert_eq!(EVENTS.len(), 31);
     let mut names: Vec<&str> = EVENTS.iter().map(|(name, _)| *name).collect();
     names.sort();
     names.dedup();
-    assert_eq!(names.len(), 30);
+    assert_eq!(names.len(), EVENTS.len());
     for (name, need) in EVENTS {
         assert_eq!(declared(name), Some(need));
         match need {

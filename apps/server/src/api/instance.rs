@@ -554,6 +554,7 @@ pub fn well_known_routes() -> Router<AppState> {
     Router::new()
         .route("/.well-known/rchat", get(well_known))
         .route("/.well-known/jwks.json", get(jwks))
+        .route("/oauth/jwks", get(super::oauth::keys::oauth_jwks))
 }
 
 #[cfg(test)]

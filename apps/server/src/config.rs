@@ -226,6 +226,8 @@ pub struct Secrets {
     pub relay_secret: Option<Secret>,
     pub p2p_secret: Option<Secret>,
     pub bridge_secret: Option<Secret>,
+    pub oauth_signing_keys: Option<Secret>,
+    pub pairwise_key: Option<Secret>,
 }
 
 impl std::fmt::Debug for Secrets {
@@ -401,6 +403,8 @@ impl AppConfig {
                 relay_secret: secret(&e, &st::RELAY_SECRET)?,
                 p2p_secret: secret(&e, &st::P2P_SECRET)?,
                 bridge_secret: secret(&e, &st::BRIDGE_SECRET)?,
+                oauth_signing_keys: secret(&e, &st::OAUTH_SIGNING_KEYS)?,
+                pairwise_key: secret(&e, &st::PAIRWISE_KEY)?,
             },
             encryption: crate::crypt::ring::KeyConfig::load(lookup)?,
             backup_recipients: e
@@ -1826,6 +1830,8 @@ mod tests {
             relay_secret,
             p2p_secret,
             bridge_secret: _,
+            oauth_signing_keys: _,
+            pairwise_key: _,
         } = &config.secrets;
         assert_eq!(
             password_pepper.as_ref().map(|s| s.expose().as_str()),
@@ -1994,6 +2000,8 @@ mod tests {
             "S3_ACCESS_KEY_FILE",
             "PUSH_APNS_CREDENTIALS_FILE",
             "INSTANCE_SIGNING_KEY_FILE",
+            "OAUTH_SIGNING_KEYS_FILE",
+            "PAIRWISE_KEY_FILE",
             "ICE_SERVERS_FILE",
         ] {
             let message = AppConfig::from_map(&[(name, "/nonexistent/rchat")])
