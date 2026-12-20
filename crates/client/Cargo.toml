@@ -7,6 +7,7 @@ publish = false
 description = "The RChat client for Rust"
 
 [features]
+e2ee = ["dep:rchat-e2ee", "dep:rchat-settings", "dep:redb"]
 p2p = ["dep:rchat-p2p-native"]
 
 [[example]]
@@ -14,6 +15,9 @@ name = "peer_file"
 required-features = ["p2p"]
 
 [dependencies]
+rchat-settings = { path = "../settings", optional = true }
+rchat-e2ee = { path = "../e2ee", optional = true }
+redb = { version = "5", optional = true }
 rchat-content = { path = "../content" }
 rchat-p2p-native = { path = "../p2p-native", optional = true }
 base64 = "0.22"

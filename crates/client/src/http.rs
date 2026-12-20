@@ -200,6 +200,11 @@ impl Client {
         Url::parse(self.origin()).map_err(|_| Error::Origin)
     }
 
+    #[cfg(feature = "e2ee")]
+    pub(crate) fn same_session(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     pub(crate) fn managed(&self) -> bool {
         self.0.managed && !*self.0.ended.borrow()
     }
@@ -244,7 +249,7 @@ impl Client {
         self.0.data.as_deref()
     }
 
-    fn now_ms(&self) -> i64 {
+    pub(crate) fn now_ms(&self) -> i64 {
         let elapsed = (self.0.clock)()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();

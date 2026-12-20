@@ -27,7 +27,7 @@ type Scenario = (
   anotherPage: () => Promise<Page>
 ) => Promise<void>
 
-export async function scenarios(label: string, run: Scenario) {
+export async function scenarios(label: string, run: Scenario, env?: Record<string, string>) {
   const browser = await chromium.launch()
   try {
     for (const mobile of [false, true]) {
@@ -50,15 +50,18 @@ export async function scenarios(label: string, run: Scenario) {
           await page.addInitScript(theme => localStorage.setItem('rchat_theme', theme), colorScheme)
           return page
         }
-        await withSite(async site => {
-          try {
-            await run(site, await anotherPage(), mobile, anotherPage)
-            assert.deepEqual(errors, [])
-            console.log(viewport.width, colorScheme, label, 'passed')
-          } finally {
-            await Promise.all(pages.map(page => page.close()))
-          }
-        })
+        await withSite(
+          async site => {
+            try {
+              await run(site, await anotherPage(), mobile, anotherPage)
+              assert.deepEqual(errors, [])
+              console.log(viewport.width, colorScheme, label, 'passed')
+            } finally {
+              await Promise.all(pages.map(page => page.close()))
+            }
+          },
+          { env }
+        )
       }
     }
   } finally {

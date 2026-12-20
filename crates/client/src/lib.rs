@@ -6,6 +6,8 @@
 #![forbid(unsafe_code)]
 
 mod call;
+#[cfg(feature = "e2ee")]
+pub mod encryption;
 mod events;
 pub use events::{Commands, Context, Event, EventHandler, Events};
 mod gateway;

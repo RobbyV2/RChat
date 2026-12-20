@@ -91,6 +91,14 @@ async fn listen(
 
 Implement `on_message` and `on_command` on your `EventHandler`. The command receives a `Context` with the name, parsed arguments and original message. See `crates/client/examples/commands.rs` for a complete handler. For password sign-in, build without a token and use `client.sign_in(username, Secret::new(password), callback).await?`. Use the returned `SignedIn.client` for subsequent requests. The callback receives the available methods and returns a future yielding an optional `SecondFactor`.
 
+### Encrypted direct messages
+
+Enable the `e2ee` feature of `rchat-client`. Set a private `data_dir` on the client builder and sign in with a session. Personal tokens cannot register devices. Keep the directory private because it holds both the device records and their key.
+
+Call `client.encryption("Notebook", None).await?` to open your device. To set up the account's first device, pass `Some(confirmation)` with the sign-in proof in an `api::ReAuthBody`. For another device, show the code or QR payload from `device.approval()` only to someone signed in to your account on an approved device. Keep it out of logs. Check `device.ready().await?` after approval.
+
+Use the same signed-in client for the conversation and device. With a ready device, `client.dm("sam").await?.send_encrypted(&device, "hello").await?` sends an encrypted message. Call `message.decrypt(&device).await?` to read one. Both operations return an error if the device loses access. Call `device.close().await` before reopening the same directory.
+
 ## Peer identities
 
 Choose a private data directory and sign in to the instance that provides signaling. Each identity has a slot under the account's directory. Supply the local interface address you are willing to share with the peer. The native client refuses a configured HTTP proxy because it cannot carry WebRTC over that route. Leave `allowed_relays` empty unless you have approved extra relay hosts.
