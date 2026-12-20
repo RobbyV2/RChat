@@ -1,7 +1,9 @@
+import { answer, core } from './core_load'
 import type { P2pStore, RoomRecord } from './db'
 import { editOf, expiryMsOf, isRedactedBy, reactionsOf } from './dm'
 import type { EditContent, MsgContent } from './content'
 import {
+  counterKey,
   lessChannelPings,
   lessDmPings,
   isSealedPing,
@@ -270,27 +272,37 @@ export class PingLog {
         const current = await rooms.get(id)
         if (current) records.set(id, current)
       }
-      const readSeq = readSeqs([...records.values()])
-      const seen = new Set<string>()
-      for (const row of list) {
-        const p = opened.get(row.id)
-        if (
-          !p ||
-          p.room !== row.room ||
-          p.ch !== row.ch ||
-          p.thread !== row.thread ||
-          p.actor !== row.actor ||
-          p.seq !== row.seq ||
-          !pingUnread(row, readSeq)
+      // Send just the immutable metadata and the counters under this transaction's lock.
+      // Sealed boxes never cross the boundary.
+      const metadata = ({ id, room, ch, thread, actor, seq, seen }: PingRow) => ({
+        id,
+        room,
+        ch,
+        thread,
+        actor,
+        seq,
+        seen,
+      })
+      const counters = new Map<string, { peer?: string; seq: number }>()
+      for (const p of opened.values()) {
+        const room = records.get(p.room)
+        if (!room) continue
+        if (room.kind === 'dm' && p.ch === null)
+          counters.set(counterKey(p), { peer: room.peer, seq: room.readSeq })
+        if (room.kind === 'server' && p.ch !== null)
+          counters.set(counterKey(p), { seq: room.chans?.[p.ch]?.readSeq ?? 0 })
+      }
+      const ids = answer<string[]>(
+        core().markablePings(
+          JSON.stringify(list.filter(p => opened.has(p.id)).map(metadata)),
+          JSON.stringify([...opened.values()].map(metadata)),
+          JSON.stringify(Object.fromEntries(counters))
         )
-          continue
-        const room = updated.get(p.room) ?? records.get(p.room)
-        if (
-          !room ||
-          (p.ch === null ? room.kind !== 'dm' || room.peer !== p.actor : room.kind !== 'server')
-        )
-          continue
-        seen.add(p.id)
+      )
+      const seen = new Set(ids)
+      for (const id of seen) {
+        const p = opened.get(id)!
+        const room = updated.get(p.room) ?? records.get(p.room)!
         if (p.uncounted) continue
         const next =
           p.ch === null

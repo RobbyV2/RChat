@@ -1,3 +1,4 @@
+import { answer, core } from './core_load'
 import type { IDBPTransaction } from 'idb'
 import type { EventRecord, P2pSchema, P2pStore, RoomRecord } from './db'
 import type { PeerGroups } from './group_mentions'
@@ -24,20 +25,24 @@ export const pingOf = (
   uncounted = false
 ): PingRec => {
   const c = rec.wire.c as { key?: unknown } | null
-  return {
-    id: rec.id,
-    room,
-    ch,
-    kind,
-    ...(groups ? { groups, ...(uncounted ? { uncounted: true as const } : {}) } : {}),
-    actor: rec.sender,
-    at: rec.receivedAt,
-    seq: rec.seq,
-    emoji: kind === 'reaction' && typeof c?.key === 'string' ? c.key : null,
-    target: kind === 'reaction' ? (rec.target ?? null) : null,
-    seen: false,
-    thread,
-  }
+  return answer(
+    core().pingRecord(
+      JSON.stringify({
+        id: rec.id,
+        room,
+        ch,
+        kind,
+        groups,
+        uncounted,
+        actor: rec.sender,
+        at: rec.receivedAt,
+        seq: rec.seq,
+        emoji: typeof c?.key === 'string' ? c.key : null,
+        target: rec.target,
+        thread,
+      })
+    )
+  )
 }
 
 // The store of the device records of ping rows (sealed_db.ts).

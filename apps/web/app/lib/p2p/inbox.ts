@@ -1,3 +1,4 @@
+import { answer, core } from './core_load'
 import {
   DM_PLACE,
   P2P_INBOX,
@@ -152,17 +153,12 @@ export const addPings = <T extends PingBase>(
   now: number,
   lim: Pick<InboxLimits, 'pingsKept' | 'pingKeepMs'> = LOCAL.inbox
 ): T[] => {
-  const ids = new Set(list.map(p => p.id))
-  const all = [...list]
-  for (const p of add)
-    if (!ids.has(p.id)) {
-      ids.add(p.id)
-      all.push(p)
-    }
-  return all
-    .filter(p => now - p.at <= lim.pingKeepMs)
-    .sort(newerFirst)
-    .slice(0, lim.pingsKept)
+  const all = [...list, ...add]
+  const rows = JSON.stringify(all.map(p => [p.id, p.at]))
+  const order = answer<number[]>(
+    core().pingRetention(rows, list.length, now, lim.pingKeepMs, lim.pingsKept)
+  )
+  return order.map(i => all[i])
 }
 
 export const markSeen = <T extends PingBase>(list: T[], ids: ReadonlySet<string>): T[] =>

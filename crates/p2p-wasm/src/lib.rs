@@ -2,6 +2,7 @@
 //! first uses P2P. Bytes cross as byte arrays.
 
 mod events;
+mod history;
 mod proto;
 mod rooms;
 mod session;

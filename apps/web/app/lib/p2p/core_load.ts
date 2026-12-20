@@ -171,7 +171,72 @@ export interface SealPolicy {
   free(): void
 }
 
+export interface HistoryWalk {
+  request(): string | undefined
+  visit(id: string, depth: number, parents: string, size?: number): void
+  finish(): string
+  free(): void
+}
+
+export interface PurgeRule {
+  fields(): string
+  names(at: number, id: string, ts: number, author: string, thread?: string): boolean
+  free(): void
+}
+
+export interface SearchCandidates {
+  intersect(ids: string): void
+  any(): boolean
+  finish(room: string, max: number): string
+  free(): void
+}
+
+export interface EvictionScan {
+  more(): boolean
+  consider(body: string): boolean
+  take(bytes: number): void
+  finish(): string
+  free(): void
+}
+
 export interface P2pModule {
+  EvictionScan: new (
+    ballots: boolean,
+    need: number,
+    max: number,
+    walk: number,
+    grace: number,
+    now: number
+  ) => EvictionScan
+  historyRemoval(mode: string, unreadable: boolean, timed: boolean, purged: boolean): string
+  pingRecord(input: string): string
+  historyPosition(entry: string): string | undefined
+  historyFrontier(current: string, arrival: string): string
+  historyFull(current: string, incoming?: number): string | undefined
+  historyChain(current: string, id: string, seq: number, acl: boolean): string
+  evictionOrder(keys: string, amounts: string, me: string): string
+  HistoryWalk: new (
+    start: string,
+    stop: string,
+    targets: string,
+    steps: number,
+    count: number,
+    bytes: number
+  ) => HistoryWalk
+  copyReceipt(follow: string, original: string): string
+  expiresMs(sent: number, received: number, seconds: number): number | undefined
+  historyExpired(deadline: number | undefined, already: boolean, now: number): boolean
+  historyShorten(deadline: number | undefined, until: number | undefined): number | undefined
+  shareLive(rows: string, now: number, hourMs: number, hours: number): string
+  shareTotal(rows: string): string
+  shareAdd(rows: string, now: number, bytes: number, hourMs: number): string
+  withinShare(rows: string, bytes: number, fraction: number, cap: number, space: number): boolean
+  PurgeRule: { read(content: string): PurgeRule | undefined }
+  searchRowBytes(room: string, token: string, id: string, head: string): number
+  searchPlanned(words: string, held: string, max: number): string
+  SearchCandidates: new (rows: string, before?: string) => SearchCandidates
+  pingRetention(rows: string, existing: number, now: number, keepMs: number, max: number): string
+  markablePings(log: string, opened: string, counters: string): string
   storeSchema(): string
   searchRow(key: Uint8Array, id: number, room: string, word: string): string
   searchRows(key: Uint8Array, id: number, room: string, word: string, exact: number): string

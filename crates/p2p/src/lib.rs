@@ -3,6 +3,7 @@
 //! storage, links to peers and the instance's few calls, so the same code runs in a browser and
 //! natively.
 
+pub mod history;
 pub mod host;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;

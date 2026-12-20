@@ -1,7 +1,6 @@
-import { isEventId } from './content'
-import { isKeyId } from './keys'
+import { answer, core, type PurgeRule } from './core_load'
+import { jsonText } from './canonical'
 import { RateWindow } from './rate'
-import { arr, guarded, int, obj } from '../schema'
 
 // A purge deletes many messages of one channel (or one thread, or a direct conversation) at
 // once: the ones it lists, or the ones a time range covers. Whether it may delete a message is
@@ -40,38 +39,26 @@ export interface PurgeReq {
   except?: string[]
 }
 
-const NONE: ReadonlySet<string> = new Set()
+// Keep one parsed rule for all targets in a range walk. The rule's lifetime follows
+// its JS view and never extends to the records the client persists.
+const rules = new WeakMap<Purge, PurgeRule>()
 
-const eventIds = arr(guarded(isEventId, 'an event id'), { max: PURGE_IDS })
-
-const purgeContent = obj({
-  thread: guarded(isEventId, 'an event id').optional(),
-  ids: eventIds.refine(ids => ids.length >= 1, 'at least one id').optional(),
-  range: obj({
-    to: int({ min: 0 }),
-    from: int({ min: 0 }).optional(),
-    by: guarded(isKeyId, 'a key id').optional(),
-  }).optional(),
-  except: eventIds.optional(),
-})
-
-// The purge a content says, or null when it says none that can be read. Fields this version
-// does not know are left alone.
 export const readPurge = (c: unknown): Purge | null => {
-  const read = purgeContent.parse(c)
-  if (!read.ok) return null
-  const { ids, range, except } = read.value
-  const thread = read.value.thread ?? null
-  if ((ids !== undefined) === (range !== undefined)) return null
-  if (ids !== undefined)
-    return except === undefined ? { thread, ids: new Set(ids), range: null, except: NONE } : null
-  if (range === undefined) return null
-  return {
-    thread,
-    ids: null,
-    range: { to: range.to, from: range.from ?? null, by: range.by ?? null },
-    except: except === undefined ? NONE : new Set(except),
+  const rule = core().PurgeRule.read(jsonText(c))
+  if (!rule) return null
+  const fields = answer<{
+    thread: string | null
+    ids: string[] | null
+    range: PurgeRange | null
+    except: string[]
+  }>(rule.fields())
+  const view: Purge = {
+    ...fields,
+    ids: fields.ids && new Set(fields.ids),
+    except: new Set(fields.except),
   }
+  rules.set(view, rule)
+  return view
 }
 
 // The fields of a purge as they are signed, from a request. Throws on one that can't be read
@@ -110,11 +97,24 @@ export interface PurgeTarget {
 // Whether a purge signed at `at` names `t`: listed, or inside its range and thread, by the
 // author it asks for, and not left out. A range never reaches past the purge's own time.
 export const purgeNames = (p: Purge, at: number, t: PurgeTarget): boolean => {
-  if (p.ids) return p.ids.has(t.id)
-  const r = p.range
-  if (!r || p.except.has(t.id) || p.thread !== t.thread) return false
-  if (r.by !== null && r.by !== t.author) return false
-  return (r.from === null || r.from < t.ts) && t.ts <= Math.min(r.to, at)
+  let rule = rules.get(p)
+  if (!rule) {
+    // A copied view has no handle. Rebuild it from the same optional wire fields.
+    const range = p.range
+    rule = core().PurgeRule.read(
+      JSON.stringify({
+        thread: p.thread ?? undefined,
+        ids: p.ids ? [...p.ids] : undefined,
+        range: range
+          ? { to: range.to, from: range.from ?? undefined, by: range.by ?? undefined }
+          : undefined,
+        except: p.except.size ? [...p.except] : undefined,
+      })
+    )
+    if (!rule) return false
+    rules.set(p, rule)
+  }
+  return rule.names(at, t.id, t.ts, t.author, t.thread ?? undefined)
 }
 
 // Requests that together delete `ids`, at most `PURGE_IDS` each.
