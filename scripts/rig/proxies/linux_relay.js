@@ -14,6 +14,7 @@
     step = 'fixture'
     const {
       data: [first, second],
+      sessions,
       resuming,
     } = JSON.parse(document.getElementById('fixture').textContent)
     check(state.enabled, 'policy')
@@ -40,13 +41,13 @@
       return
     }
     check(!state.held && (!resuming || sessionStorage.getItem('resume') === 'yes'), 'policy')
-    for (const config of [first, second]) {
+    for (const [index, config] of [first, second].entries()) {
       step = 'network-check'
       const response = await fetch(config.origin + '/api/v1/network/self', { cache: 'no-store' })
       check(response.ok, 'upstream')
       const request = await response.json()
       check(request.client_address === '127.0.0.3', 'proxy-address')
-      let token
+      let token = sessions[index]
       const api = async (path, payload) => {
         const headers = {}
         if (token) headers.Authorization = 'Bearer ' + token
@@ -65,21 +66,30 @@
         check(reply.ok, 'upstream')
         return reply.json()
       }
-      step = 'login'
-      token = (
-        await api('auth/login', { username: config.username, password: 'fixture-strong-pass-8' })
-      ).token
+      if (!resuming) {
+        step = 'login'
+        token = (
+          await api('auth/login', { username: config.username, password: 'fixture-strong-pass-8' })
+        ).token
+      }
       check(!!token, 'upstream')
+      step = 'upload'
+      const form = new FormData()
+      const contents = 'test'.repeat(1024)
+      form.append('file', new Blob([contents], { type: 'text/plain' }), 'route.txt')
+      const media = await api('media', form)
+      check(media.size === contents.length && media.filename === 'route.txt', 'delivery')
       step = 'chat'
       const message = await api('channels/' + config.channel + '/messages', {
         content: 'route check',
+        media_id: media.id,
       })
-      check(message.content === 'route check', 'delivery')
-      step = 'upload'
-      const form = new FormData()
-      form.append('file', new Blob(['test'.repeat(1024)], { type: 'text/plain' }), 'route.txt')
-      const media = await api('media', form)
-      check(media.size === 4096 && media.filename === 'route.txt', 'delivery')
+      check(message.content === 'route check' && message.media?.id === media.id, 'delivery')
+      step = 'download'
+      const downloaded = await fetch(config.origin + '/api/v1/media/' + media.id, {
+        headers: { Authorization: 'Bearer ' + token },
+      })
+      check(downloaded.ok && (await downloaded.text()) === contents, 'delivery')
       step = 'ice-offer'
       const { ice_servers: iceServers } = await api('p2p/ice')
       const offer = iceServers.find(entry => entry.username)
