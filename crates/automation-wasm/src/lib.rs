@@ -1235,6 +1235,31 @@ pub fn automation_staff_windows(rows: &str, fresh: &str) -> String {
     ))
 }
 
+#[derive(Deserialize)]
+struct GiveawayInput {
+    entries: Vec<String>,
+    n: usize,
+    seed: String,
+    #[serde(default)]
+    past: Vec<String>,
+}
+
+#[wasm_bindgen]
+pub fn automation_giveaway_draw(input: &str) -> String {
+    let Some(input) = read::<GiveawayInput>(input) else {
+        return "[]".into();
+    };
+    let Some(seed) = rchat_automation::giveaway::seed_from_hex(&input.seed) else {
+        return "[]".into();
+    };
+    let winners = if input.past.is_empty() {
+        rchat_automation::giveaway::draw(&input.entries, input.n, &seed)
+    } else {
+        rchat_automation::giveaway::reroll(&input.entries, &input.past, input.n, &seed)
+    };
+    write(&winners)
+}
+
 #[wasm_bindgen]
 pub fn automation_quarantines(rows: &str, member_role: &str) -> String {
     write(&rchat_automation::safety::peer::holds(

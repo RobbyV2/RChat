@@ -108,6 +108,7 @@ export interface AutomationModule {
   automation_leaderboard(input: string): string
   automation_staff_windows(rows: string, fresh: string): string
   automation_quarantines(rows: string, member_role: string): string
+  automation_giveaway_draw(input: string): string
   Guards: new (input: string) => GuardsHandle
 }
 
@@ -729,6 +730,14 @@ export const quarantineSnapshots = (
   memberRole: string
 ): Record<string, Infer<typeof snapshot>> =>
   jsonOr(rules().automation_quarantines(JSON.stringify(rows), memberRole), record(snapshot), {})
+
+const giveawayResult = arr(str())
+export const giveawayDraw = (input: {
+  entries: string[]
+  n: number
+  seed: string
+  past?: string[]
+}) => jsonOr(rules().automation_giveaway_draw(JSON.stringify(input)), giveawayResult, [])
 
 export const levelOf = (xp: number) => rules().automation_level(xp)
 
