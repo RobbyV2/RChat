@@ -157,12 +157,17 @@ fn change(app: &AppHandle, change: Change) -> Result<(), &'static str> {
         return Err(INVALID);
     }
     let mut next = forwarder.policy();
-    let resuming = next.stored.paused() && !stored.paused();
+    let was_held = next.held().is_some();
+    let system_only = next.platform == Platform::SystemOnly;
+    if system_only && stored.paused() {
+        return Err("Holding traffic is unavailable on this device.");
+    }
     next.stored = stored;
     if next.held() == Some(Held::Unsupported) {
         return Err("This device cannot apply that proxy setting.");
     }
-    let new_page = next.proxy_set() && page.current().is_none();
+    let resuming = was_held && next.held().is_none();
+    let new_page = !system_only && next.proxy_set() && page.current().is_none();
     if new_page {
         tauri::async_runtime::block_on(page.prepare(&forwarder)).map_err(|_| SAVE)?;
     }
@@ -201,6 +206,21 @@ fn change(app: &AppHandle, change: Change) -> Result<(), &'static str> {
             window
                 .with_webview(move |view| super::linux::apply(&view.inner(), &page))
                 .map_err(|_| SAVE)?;
+        }
+        #[cfg(target_vendor = "apple")]
+        if !system_only && changes.reload_webview {
+            let page = page.inner().clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            window
+                .with_webview(move |view| {
+                    let _ = tx.send(super::apple::apply(Some(view.inner()), &page).is_some());
+                })
+                .map_err(|_| SAVE)?;
+            if rx.recv() != Ok(true) {
+                // A saved route may never continue using the previous data store.
+                let _ = window.destroy();
+                return Err(SAVE);
+            }
         }
         if reload {
             window.reload().map_err(|_| SAVE)?;

@@ -840,9 +840,31 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .initialization_script(init_script(&app.package_info().version.to_string()));
     // Install the launch route before Wry can navigate. The platform hook
     // below supplies the loopback exceptions and credential challenge handler.
+    #[cfg(any(windows, target_os = "linux"))]
     let builder = match app.state::<network::Page>().url() {
         Some(url) => builder.proxy_url(url),
         None => builder,
+    };
+    // A held device without webview proxy support must still load the bundled
+    // recovery UI. Its document can use shell IPC and local resources only.
+    let builder = {
+        use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
+        const RECOVERY: &str = concat!(
+            "connect-src 'self' ipc: http://ipc.localhost; ",
+            "img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'none'"
+        );
+        let routes = app.state::<rchat_forwarder::Forwarder>().inner().clone();
+        if routes.policy().platform == rchat_forwarder::route::Platform::SystemOnly {
+            builder.on_web_resource_request(move |_, response| {
+                if routes.policy().held().is_some() {
+                    response
+                        .headers_mut()
+                        .append(CONTENT_SECURITY_POLICY, HeaderValue::from_static(RECOVERY));
+                }
+            })
+        } else {
+            builder
+        }
     };
     #[cfg(windows)]
     let builder = {
@@ -1126,11 +1148,7 @@ pub fn run() {
                 route::{Platform, Policy},
             };
             let mut policy = Policy::new(network.stored().clone(), Platform::Runtime);
-            if cfg!(windows) {
-                policy.platform = Platform::Windows {
-                    launch_proxied: policy.proxy_set(),
-                };
-            }
+            policy.platform = network::platform(&handle, &policy);
             let keychain = std::sync::Arc::new(Keychain::new("default").expect("valid profile"));
             let forwarder = Forwarder::new(policy, keychain.clone());
             network::init(&handle, &forwarder)?;

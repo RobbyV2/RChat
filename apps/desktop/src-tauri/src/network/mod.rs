@@ -2,12 +2,35 @@
 pub mod commands;
 pub mod ice;
 use crate::lock;
-use rchat_forwarder::{Endpoint, Forwarder, Principal, relay::RelayPool};
+use rchat_forwarder::{
+    Endpoint, Forwarder, Principal,
+    relay::RelayPool,
+    route::{Platform, Policy},
+};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
+#[cfg(target_vendor = "apple")]
+mod apple;
 #[cfg(target_os = "linux")]
 mod linux;
+
+pub fn platform(_app: &AppHandle, _policy: &Policy) -> Platform {
+    #[cfg(windows)]
+    {
+        Platform::Windows {
+            launch_proxied: _policy.proxy_set(),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        #[cfg(target_vendor = "apple")]
+        if !apple::supported() {
+            return Platform::SystemOnly;
+        }
+        Platform::Runtime
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct Page(Arc<Mutex<Option<Arc<Endpoint>>>>);
@@ -17,6 +40,7 @@ impl Page {
         lock(&self.0).clone()
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn url(&self) -> Option<url::Url> {
         let endpoint = self.current()?;
         Some(
@@ -42,8 +66,12 @@ impl Page {
 
 pub fn init(app: &AppHandle, forwarder: &Forwarder) -> tauri::Result<()> {
     let page = Page::default();
-    if forwarder.policy().proxy_set() {
+    let policy = forwarder.policy();
+    if policy.proxy_set() && policy.platform != Platform::SystemOnly {
         tauri::async_runtime::block_on(page.prepare(forwarder))?;
+        #[cfg(target_vendor = "apple")]
+        apple::apply(None, &page)
+            .ok_or_else(|| std::io::Error::other("Cannot install WebKit proxy"))?;
     }
     commands::events(app, forwarder);
     app.manage(page);
