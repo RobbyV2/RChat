@@ -1,6 +1,7 @@
 'use client'
 
-import { Pressable } from './controls'
+import { Button, Pressable } from './controls'
+import { onboarding, type OnboardingAt } from '../lib/place/onboarding'
 
 import type { Person } from '../lib/people'
 import { Name, useNameLabels } from './name'
@@ -282,6 +283,24 @@ function Head({ item, masked }: { item: Extract<MemberItem, { kind: 'head' }>; m
   )
 }
 
+function WaitingCount({ at }: { at: OnboardingAt }) {
+  const count = useLive(at.waitingCount)
+  const moderates = useLive(at.moderates)
+  if (!moderates || !count) return null
+  return (
+    <Inset pad="xs">
+      <Button variant="tonal" onClick={at.openWaiting}>
+        Waiting ({count})
+      </Button>
+    </Inset>
+  )
+}
+
+function WaitingHeader() {
+  const at = useFeature(onboarding)
+  return isUnsupported(at) ? null : <WaitingCount at={at} />
+}
+
 // The member list of a hosted server or a P2P room: its groups, 50 members at a time, each row
 // with the member's menu.
 function MemberListView({ of }: { of: Members }) {
@@ -308,6 +327,7 @@ function MemberListView({ of }: { of: Members }) {
   return (
     <aside ref={ref} data-members aria-label="Members" className={asideCls}>
       {actor}
+      <WaitingHeader />
       <div style={{ height: range.before }} />
       {list.items
         .slice(range.start, range.end)

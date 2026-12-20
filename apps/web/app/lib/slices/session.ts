@@ -2591,6 +2591,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         channelLabelEpoch: 0,
         channelLabelEpochs: {},
         servers: {},
+        onboardingUpdates: {},
         members: {},
         hoisted: {},
         memberInfo: {},

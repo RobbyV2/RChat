@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { MyJoining, OnboardingConfig } from '../lib/automation_source'
 import { onboarding, type OnboardingAt } from '../lib/place/onboarding'
 import { isUnsupported } from '../lib/place/feature'
-import { useFeature } from '../lib/place/react'
+import { useFeature, useLive } from '../lib/place/react'
 import { missingLine } from '../lib/onboarding_text'
 import { useClock } from '../lib/client/react'
 import { Button, CheckRow, RadioRow } from './controls'
@@ -19,6 +19,9 @@ const REFRESH_MS = 30_000
 // (a P2P server's setup may arrive later) and after each step they take.
 function useJoining(at: OnboardingAt) {
   const clock = useClock()
+  const revision = useLive(at.revision)
+  const moderates = useLive(at.moderates)
+  useEffect(() => (moderates ? at.readCount() : undefined), [at, moderates])
   const [mine, setMine] = useState<MyJoining | null>(null)
   const [config, setConfig] = useState<OnboardingConfig | null>(null)
   const refresh = useCallback(() => {
@@ -34,7 +37,7 @@ function useJoining(at: OnboardingAt) {
   useEffect(() => {
     refresh()
     return clock.every(REFRESH_MS, refresh)
-  }, [refresh, clock])
+  }, [refresh, clock, revision])
   return { mine, setMine, config, refresh }
 }
 

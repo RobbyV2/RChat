@@ -7,7 +7,8 @@ import { peerPoll } from '../polls'
 import { shownPreviews } from '../sender_previews'
 import { visibleCards } from '../embed_removal'
 import { groupRows, shownGroups } from '../group_mentions'
-import { embedsShow, hookManagerBits } from '../acl/rules'
+import { embedsShow, hookManagerBits, ROLES } from '../acl/rules'
+import { waitingIds } from './admission'
 import { roomHooks } from '../hooks'
 import { withAlts } from '../../alt_text'
 import { outranks as above } from '../../perms'
@@ -326,6 +327,9 @@ export function serverView(
     online: list.online,
     ...(env.hiding?.() ? { hiding: true as const } : {}),
     joined: list.joined,
+    ...(me === 'join' && rt?.roster?.role && can(s, env.me, ROLES)
+      ? { waitingCount: waitingIds(s, rt.roster.role).length }
+      : {}),
     chans: r.chans ?? {},
     seq: r.lastSeq,
     gap: r.missing.length > 0 || (rt?.queue.pending() ?? 0) > 0,

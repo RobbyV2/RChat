@@ -349,6 +349,8 @@ export interface RChatState extends E2eeActions {
   channelLabelEpoch: number
   channelLabelEpochs: Record<string, number>
   servers: Record<string, ServerDetail>
+  // Onboarding revisions and moderator-only waiting counts are scoped to this session.
+  onboardingUpdates: Record<string, { revision?: number; pending?: number }>
   members: Record<string, Paged<Member>>
   // The member list's groups (roles shown separately, and everyone else) of open servers.
   hoisted: import('./member_groups').GroupPages

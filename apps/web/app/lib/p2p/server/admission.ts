@@ -292,6 +292,18 @@ export interface WaitingRow {
   answers: OnbAnswers
 }
 
+// The same queue backs the count and the moderator's list. The signed summary is
+// immutable and usually survives many presence-only updates.
+const queues = new WeakMap<Summary, { role: string; ids: string[] }>()
+export function waitingIds(s: Summary, role: string): string[] {
+  const cached = queues.get(s)
+  if (cached?.role === role) return cached.ids
+  const bridges = new Set(bridgesOf(s))
+  const ids = Object.keys(s.members).filter(ik => !bridges.has(ik) && waits(s, role, ik))
+  queues.set(s, { role, ids })
+  return ids
+}
+
 // The members of `room` who wait to be let in, the ones who joined first first, with the answers
 // this device got from them.
 export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingRow[]> {
@@ -302,9 +314,7 @@ export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingR
   const kept = new Map(((await readWaiting(cx))[room] ?? []).map(w => [w.ik, w]))
   const now = cx.clock.now()
   const rows: WaitingRow[] = []
-  const bridges = new Set(bridgesOf(s))
-  for (const ik of Object.keys(s.members)) {
-    if (bridges.has(ik) || !waits(s, role, ik)) continue
+  for (const ik of waitingIds(s, role)) {
     const w = kept.get(ik) ?? null
     const held = await heldIn(cx, room, role, ik)
     rows.push({

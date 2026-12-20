@@ -67,6 +67,7 @@ export type P2pDialog =
   | { kind: 'recover' }
 
 export type ServerTab =
+  | 'onboarding'
   | 'overview'
   | 'roles'
   | 'channels'

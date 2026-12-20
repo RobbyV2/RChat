@@ -23,6 +23,7 @@ import {
   Check,
   CheckCheck,
   FileClock,
+  DoorOpen,
   IdCard,
   Link,
   LogOut,
@@ -163,6 +164,15 @@ const peerTile = ({ target, identity }: ActionCtx) =>
 // The server a tile or header names, else the open one.
 const hostedTile = (ctx: ActionCtx) =>
   ctx.target.kind === 'server' ? railServer(ctx) : ctx.target.kind === 'none' ? ctx.server : null
+
+const waitingCount = (ctx: ActionCtx) => {
+  const peer = peerTile(ctx)
+  if (peer) return peer.v.waitingCount ?? 0
+  const server = hostedTile(ctx)
+  return server && hasPerm(myPerms(ctx.s, server), Perm.Kick)
+    ? (ctx.s.onboardingUpdates[server]?.pending ?? 0)
+    : 0
+}
 
 // A P2P server published through this site's bridge, for who manages it.
 const bridged = (ctx: ActionCtx) => {
@@ -664,6 +674,31 @@ export const placeActions: Action[] = [
       const server = hostedTile(ctx)
       if (server)
         ctx.acct.store.getState().openDialog({ kind: 'server_settings', server, section: 'safety' })
+    },
+  },
+  {
+    id: 'waiting_list',
+    title: 'Waiting list',
+    label: ctx => notAName(`Waiting (${waitingCount(ctx)})`),
+    icon: DoorOpen,
+    scope: 'server',
+    group: 'settings',
+    targets: ['server', 'p2p_server'],
+    order: 205,
+    available: ctx => waitingCount(ctx) > 0,
+    run: ctx => {
+      const peer = peerTile(ctx)
+      if (peer)
+        return peer.app.p2p.openDialog({
+          kind: 'server_settings',
+          room: peer.v.id,
+          tab: 'onboarding',
+        })
+      const server = hostedTile(ctx)
+      if (server)
+        ctx.acct.store
+          .getState()
+          .openDialog({ kind: 'server_settings', server, section: 'onboarding' })
     },
   },
   {

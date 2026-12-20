@@ -489,6 +489,8 @@ export interface ServerView {
   members: MemberView[]
   online: number
   joined: number
+  // Visible only to members who may grant roles.
+  waitingCount?: number
   chans: Record<string, import('../db').ChanCounts>
   // Arrival number of the newest stored event: it moves only when stored content changes.
   seq: number

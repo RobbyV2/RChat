@@ -17,7 +17,7 @@ import { managesAutomationsIn } from '../p2p/state'
 import { myPerms } from '../selectors'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
-import { fromStore, type Live } from './live'
+import { constant, fromStore, type Live } from './live'
 import type { HostedServer, P2pRoom } from './place'
 import { ops } from '../api/gen'
 
@@ -35,6 +35,10 @@ export interface OnboardingAt {
   source: OnboardingSource
   steps: JoinSteps
   waiting: WaitingList
+  revision: Live<number>
+  waitingCount: Live<number | null>
+  readCount(): () => void
+  openWaiting(): void
   // The viewer may change the onboarding.
   manages: Live<boolean>
   // The viewer may let people in and send them to the waiting room.
@@ -79,11 +83,45 @@ const hosted = (place: HostedServer): OnboardingAt => {
       ),
   }
   const detail = () => store.getState().servers[server]
+  const waiting = hostedWaiting(api, server)
   return {
     side: 'hosted',
     source: hostedOnboarding(api, server),
     steps: hostedJoinSteps(api, server),
-    waiting: hostedWaiting(api, server),
+    waiting,
+    revision: fromStore(store, s => s.onboardingUpdates[server]?.revision ?? 0),
+    waitingCount: fromStore(store, s => s.onboardingUpdates[server]?.pending ?? null),
+    readCount() {
+      const current = store.getState()
+      if (
+        current.onboardingUpdates[server]?.pending !== undefined ||
+        !hasPerm(myPerms(current, server), Perm.Kick)
+      )
+        return () => {}
+      let active = true
+      void waiting.list().then(
+        rows => {
+          if (!active) return
+          store.setState(s => {
+            const old = s.onboardingUpdates[server]
+            return old?.pending !== undefined || !hasPerm(myPerms(s, server), Perm.Kick)
+              ? {}
+              : {
+                  onboardingUpdates: {
+                    ...s.onboardingUpdates,
+                    [server]: { ...old, pending: rows.length },
+                  },
+                }
+          })
+        },
+        () => {}
+      )
+      return () => {
+        active = false
+      }
+    },
+    openWaiting: () =>
+      store.getState().openDialog({ kind: 'server_settings', server, section: 'onboarding' }),
     manages: fromStore(store, s => {
       const perms = myPerms(s, server)
       return hasPerm(perms, Perm.ManageAutomations) && hasPerm(perms, Perm.ManageChannels)
@@ -138,6 +176,10 @@ const peer = (place: P2pRoom): OnboardingAt => {
     source: p2pOnboarding(through, room),
     steps: p2pJoinSteps(through, room),
     waiting: p2pWaiting(through, room, nameOf),
+    revision: constant(0),
+    waitingCount: fromStore(app.useP2p, s => s.servers[room]?.waitingCount ?? null),
+    readCount: () => () => {},
+    openWaiting: () => app.p2p.openDialog({ kind: 'server_settings', room, tab: 'onboarding' }),
     manages: fromStore(app.useP2p, s => {
       const h = app.p2pServer.onboardingHost()
       return !!s.me && !!s.servers[room] && !!h && managesAutomationsIn(h.sumOf(room), s.me)

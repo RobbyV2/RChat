@@ -212,6 +212,7 @@ export const applyServerChange = (
     : s.voiceServers
   return {
     servers,
+    onboardingUpdates: renameKey(s.onboardingUpdates, old_name, server.name),
     channelLabelEpochs: renamed
       ? renameKey(s.channelLabelEpochs, old_name, server.name)
       : s.channelLabelEpochs,
@@ -545,6 +546,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     forgetServerRules(name)
     set(s => ({
       servers: keyed(s.servers, name, null),
+      onboardingUpdates: keyed(s.onboardingUpdates, name, null),
       members: keyed(s.members, name, null),
       hoisted: keyed<Record<string, Paged<Member>>>(s.hoisted, name, null),
       interacted: keyed(s.interacted, name, null),
@@ -2038,8 +2040,36 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       if (get().memberInfo[ev.server]) writeMemberInfo(ev.server, [[ev.member.username, ev.member]])
       if (self) void addServer(ev.server).catch(() => {})
     },
+    onboarding_changed: ev => {
+      set(s => ({
+        onboardingUpdates: {
+          ...s.onboardingUpdates,
+          [ev.server]: {
+            ...s.onboardingUpdates[ev.server],
+            revision: Math.max(ev.version, (s.onboardingUpdates[ev.server]?.revision ?? 0) + 1),
+          },
+        },
+      }))
+    },
+    pending_count: ev => {
+      set(s => ({
+        onboardingUpdates: {
+          ...s.onboardingUpdates,
+          [ev.server]: { ...s.onboardingUpdates[ev.server], pending: ev.count },
+        },
+      }))
+    },
     member_gate: ev => {
       if (get().me?.username !== ev.username || !get().servers[ev.server]) return
+      set(s => {
+        const current = s.onboardingUpdates[ev.server]
+        return {
+          onboardingUpdates: {
+            ...s.onboardingUpdates,
+            [ev.server]: { ...current, revision: (current?.revision ?? 0) + 1 },
+          },
+        }
+      })
       dropLinkCards()
       refetchServer(ev.server)
       if (ev.state === 'in') void get().loadMembers(ev.server, true)
