@@ -99,6 +99,22 @@ describe('desktop detection', () => {
 })
 
 describe('desktop notifier', () => {
+  test('only mobile schedules a generic reminder and cancels the same id after restart', async () => {
+    const { call, calls } = fakeInvoke({ notify_permission: () => 'granted' })
+    expect(desktopNotifier(call).reminder).toBeUndefined()
+    await desktopNotifier(call, true).reminder?.('alice', 'a', 42)
+    await desktopNotifier(call, true).reminder?.('bob', 'a', 42)
+    await desktopNotifier(call, true).reminder?.('alice', 'a', null)
+    const alarms = calls
+      .filter(c => c.cmd === 'notify_reminder')
+      .map(c => c.args as { id: number; at: number | null })
+    expect(alarms).toHaveLength(3)
+    expect(alarms[0].id).toBeGreaterThan(0)
+    expect(alarms[1].id).not.toBe(alarms[0].id)
+    expect(alarms[0]).toEqual({ id: alarms[0].id, at: 42 })
+    expect(alarms[2]).toEqual({ id: alarms[0].id, at: null })
+  })
+
   test('permission comes from the shell; notices and badges go to it', async () => {
     g.document = { title: 'RChat' }
     const { call, calls } = fakeInvoke({

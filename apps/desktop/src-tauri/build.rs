@@ -5,6 +5,7 @@ fn main() {
         "notify",
         "notify_permission",
         "notify_request",
+        "notify_reminder",
         "set_badge",
         "copy_text",
         "save_begin",

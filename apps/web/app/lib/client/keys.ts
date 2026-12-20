@@ -152,7 +152,7 @@ export class KeyScope {
 
   local(base: string) {
     const name = this.username()
-    if (name && (base === 'rchat_token' || base === 'rchat_last_dm'))
+    if (name && (base === 'rchat_token' || base === 'rchat_last_dm' || base === 'rchat_reminders'))
       return accountStorage(this.conn).key(base + ':' + name)
     if (base === 'rchat_p2p_identities' && name) return manifestKey(this.conn, name)
     return this.conn.scoped(name ? `${base}:${name}` : base)

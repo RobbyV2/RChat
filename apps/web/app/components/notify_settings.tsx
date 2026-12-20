@@ -47,8 +47,10 @@ export function DesktopSwitch() {
   const setDesktop = useStore(s => s.setDesktopNotify)
   const [help, setHelp] = useState<string | null>(null)
   const permission = useSyncExternalStore(subscribePermission, readPermission, serverPermission)
-  const blocked =
-    "Notifications are blocked for this site. Allow them in your browser's site settings, then try again."
+  const phone = !!notifications().reminder
+  const blocked = phone
+    ? 'Allow notifications in your device settings, then try again.'
+    : "Notifications are blocked for this site. Allow them in your browser's site settings, then try again."
 
   const toggle = (next: boolean) => {
     setHelp(null)
@@ -80,7 +82,7 @@ export function DesktopSwitch() {
   return (
     <>
       <SettingSwitch
-        label="Desktop notifications"
+        label={phone ? 'Device notifications' : 'Desktop notifications'}
         value={on && permission === 'granted'}
         onChange={toggle}
       />
@@ -91,8 +93,9 @@ export function DesktopSwitch() {
           </p>
         ) : (
           <p className="text-xs text-on-surface-variant">
-            Shows a system notification for anything that would pop up here, while this tab is in
-            the background. Streamer mode leaves out names and message text.
+            {phone
+              ? 'Shows alerts in the background. Reminders can arrive when the app is closed. Their notes stay in the app.'
+              : 'Shows a system notification for anything that would pop up here, while this tab is in the background. Streamer mode leaves out names and message text.'}
           </p>
         )}
       </SettingNotes>
@@ -238,7 +241,7 @@ export function NotificationsSection() {
   return (
     <Stack gap="2xl">
       <section>
-        <p className={sectionCls}>Desktop</p>
+        <p className={sectionCls}>{notifications().reminder ? 'This device' : 'Desktop'}</p>
         <DesktopSwitch />
       </section>
       {push && pushSupported() && <DevicePushSettings />}

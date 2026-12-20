@@ -13,6 +13,7 @@
     "allow-notify",
     "allow-notify-permission",
     "allow-notify-request",
+    "allow-notify-reminder",
     "allow-set-badge",
     "allow-pow-solve",
     "allow-pow-cancel",

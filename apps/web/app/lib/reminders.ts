@@ -3,8 +3,12 @@
 // which fire while the app runs and say "Missed reminder" for the ones that came due while it
 // was closed. Hosted reminders of readable messages and plain notes are held by the instance.
 
-import { arr, bool, num, obj, opt, str } from './schema'
-import { readLocal, versioned, writeLocal, type SettingPlace } from './settings'
+import { arr, bool, nullable, num, obj, opt, str } from './schema'
+import { readLocal, versioned, writeLocal } from './settings'
+import type { Notifier } from './platform/notifications'
+import type { KeyScope } from './client/keys'
+import type { RecordStore, Stored } from './platform/records'
+import { webRecords } from './platform/web_records'
 import type { Time } from './clock'
 
 export const NOTE_MAX = 500
@@ -99,71 +103,189 @@ export interface HeldReminder {
   delivered: boolean
 }
 
+const LIMIT = 500
+const pointer = opt(nullable(str({ max: 200 })))
 const held = obj({
   id: str({ min: 1, max: 64 }),
   dueAt: num(),
   note: str({ max: NOTE_MAX }),
-  room: opt(str({ max: 200 })),
-  channel: opt(str({ max: 200 })),
-  message: opt(str({ max: 200 })),
+  room: pointer,
+  channel: pointer,
+  message: pointer,
   delivered: opt(bool),
-})
+}).map((r): HeldReminder => ({
+  ...r,
+  room: r.room ?? null,
+  channel: r.channel ?? null,
+  message: r.message ?? null,
+  delivered: r.delivered ?? false,
+}))
 const codec = versioned(
   1,
-  obj({ list: arr(held, { max: 500 }) }).map(v =>
-    v.list.map(r => ({
-      id: r.id,
-      dueAt: r.dueAt,
-      note: r.note,
-      room: r.room ?? null,
-      channel: r.channel ?? null,
-      message: r.message ?? null,
-      delivered: r.delivered ?? false,
-    }))
-  ),
+  obj({ list: arr(held, { max: LIMIT }) }).map(v => v.list),
   list => ({ list }),
   [] as HeldReminder[]
 )
 
-export interface HeldReminders {
-  list: () => HeldReminder[]
-  add: (r: Omit<HeldReminder, 'delivered'>) => boolean
-  snooze: (id: string, dueAt: number) => boolean
-  remove: (id: string) => boolean
-  delivered: (id: string) => boolean
-}
+type ReminderRecord = HeldReminder & Stored
+const recordOf = (r: HeldReminder): ReminderRecord => ({ ...r, at: r.dueAt })
+const valid = (rows: readonly ReminderRecord[]) =>
+  rows.flatMap(row => {
+    const parsed = held.parse(row)
+    return parsed.ok ? [parsed.value] : []
+  })
 
-// The reminders this device holds for account `owner` (and a P2P identity), in local storage.
-export const heldReminders = (home: SettingPlace, owner: string): HeldReminders => {
-  const key = home.scoped(`rchat_reminders:${owner}`)
-  const list = () => codec.decode(readLocal(key))
-  const save = (next: HeldReminder[]) => writeLocal(key, next.length ? codec.encode(next) : null)
-  const change = (id: string, f: (r: HeldReminder) => HeldReminder) =>
-    save(list().map(r => (r.id === id ? f(r) : r)))
-  return {
-    list,
-    add: r => save([...list().filter(x => x.id !== r.id), { ...r, delivered: false }]),
-    snooze: (id, dueAt) => change(id, r => ({ ...r, dueAt, delivered: false })),
-    remove: id => save(list().filter(r => r.id !== id)),
-    delivered: id => change(id, r => ({ ...r, delivered: true })),
+export const reminderTable = (scope: string) => 'rchat_reminders:' + scope
+
+export async function forgetReminders(
+  scope: string,
+  alarm?: Notifier['reminder'],
+  records: RecordStore = webRecords
+) {
+  const name = reminderTable(scope)
+  const local = codec.decode(readLocal(name))
+  writeLocal(name, null)
+  const pending = new Set(local.filter(r => !r.delivered).map(r => r.id))
+  try {
+    if (alarm) {
+      const book = records.open<ReminderRecord>(name)
+      for (const row of valid(await book.list({ limit: LIMIT })))
+        if (!row.delivered) pending.add(row.id)
+    }
+  } finally {
+    if (alarm) await Promise.allSettled([...pending].map(id => alarm(scope, id, null)))
+    await records.remove(name)
   }
 }
 
-// Fires the held reminders of `book` as they come due, on `clock`: `tell` each once, with
-// `missed` for the ones already past due when this starts. Answers the stop.
+export const heldReminders = (
+  keys: Pick<KeyScope, 'local' | 'exactAccount'>,
+  records: RecordStore = webRecords,
+  alarm?: Notifier['reminder']
+) => {
+  const scope = keys.exactAccount()
+  const key = reminderTable(scope)
+  const legacy = keys.local('rchat_reminders')
+  const table = records.open<ReminderRecord>(key)
+  const local = () => codec.decode(readLocal(key) ?? readLocal(legacy))
+  const save = (rows: HeldReminder[]) => {
+    if (rows.length > LIMIT) throw new Error('You can keep up to 500 reminders on this device')
+    if (!writeLocal(key, rows.length ? codec.encode(rows) : null))
+      throw new Error('Could not save reminders on this device')
+    writeLocal(legacy, null)
+  }
+
+  // Keep the old list until every write commits. A second tab or an interrupted
+  // move must leave newer snoozes and already delivered reminders alone.
+  const open = async () => {
+    if (!(await table.durable())) {
+      if (readLocal(key) === null && readLocal(legacy) !== null) save(local())
+      return false
+    }
+    for (const source of [key, legacy]) {
+      const raw = readLocal(source)
+      if (raw === null) continue
+      for (const r of codec.decode(raw))
+        await table.revise(LIMIT, rows =>
+          readLocal(source) === raw && !rows.some(row => row.id === r.id) ? recordOf(r) : null
+        )
+      if (readLocal(source) === raw) writeLocal(source, null)
+    }
+    return true
+  }
+
+  const change = async (id: string, edit: (r?: HeldReminder) => HeldReminder | null) => {
+    let changed = false
+    if (await open()) {
+      await table.revise(LIMIT, rows => {
+        const next = edit(valid(rows).find(r => r.id === id))
+        changed = next !== null
+        return next && recordOf(next)
+      })
+    } else {
+      const rows = local()
+      const next = edit(rows.find(r => r.id === id))
+      if (next) {
+        save([...rows.filter(r => r.id !== id), next])
+        changed = true
+      }
+    }
+    return changed
+  }
+  const list = async () => ((await open()) ? valid(await table.list({ limit: LIMIT })) : local())
+  const schedule = async (id: string, at: number, stored: Promise<boolean>) => {
+    const changed = await stored
+    if (changed) await alarm?.(scope, id, at)
+    return changed
+  }
+  return {
+    list,
+    sync: async (now: number) => {
+      if (!alarm) return
+      for (const row of await list())
+        if (!row.delivered && row.dueAt > now) await alarm(scope, row.id, row.dueAt)
+    },
+    add: (r: Omit<HeldReminder, 'delivered'>) =>
+      schedule(
+        r.id,
+        r.dueAt,
+        change(r.id, () => ({ ...r, delivered: false }))
+      ),
+    snooze: (id: string, dueAt: number) =>
+      schedule(
+        id,
+        dueAt,
+        change(id, r => (r ? { ...r, dueAt, delivered: false } : null))
+      ),
+    remove: async (id: string) => {
+      if (await open()) await table.delete([id])
+      else save(local().filter(r => r.id !== id))
+      await alarm?.(scope, id, null)
+    },
+    delivered: ({ id, dueAt }: HeldReminder) =>
+      change(id, r => (r && !r.delivered && r.dueAt === dueAt ? { ...r, delivered: true } : null)),
+  }
+}
+
+export type HeldReminders = ReturnType<typeof heldReminders>
+
+// Mark a reminder delivered before telling the user. Only one open window can
+// claim it, and a reminder snoozed or dismissed during the check stays quiet.
 export const runHeld = (
   book: HeldReminders,
   clock: Pick<Time, 'now' | 'every'>,
-  tell: (r: HeldReminder, missed: boolean) => void
-): (() => void) => {
-  const fire = (missed: boolean) => {
-    const now = clock.now()
-    for (const r of book.list())
-      if (!r.delivered && r.dueAt <= now) {
-        book.delivered(r.id)
-        tell(r, missed)
+  tell: (r: HeldReminder, missed: boolean) => void,
+  failed: (error: unknown) => void
+) => {
+  let active = true
+  let checking = false
+  let first = true
+  let reported = false
+  const fire = async () => {
+    if (!active || checking) return
+    checking = true
+    try {
+      const now = clock.now()
+      for (const r of await book.list()) {
+        if (!active) return
+        if (!r.delivered && r.dueAt <= now && (await book.delivered(r)) && active) tell(r, first)
       }
+      first = false
+      reported = false
+    } catch (error) {
+      if (active && !reported) failed(error)
+      reported = true
+    } finally {
+      checking = false
+    }
   }
-  fire(true)
-  return clock.every(CHECK_MS, () => fire(false))
+  const ready = fire()
+  const cancel = clock.every(CHECK_MS, fire)
+  return {
+    ready,
+    stop: () => {
+      active = false
+      cancel()
+    },
+  }
 }
