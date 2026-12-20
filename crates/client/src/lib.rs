@@ -13,6 +13,10 @@ mod gateway;
 pub use gateway::{PeerFiles, Receipt};
 mod http;
 mod pace;
+#[cfg(feature = "p2p")]
+mod peer;
+#[cfg(feature = "p2p")]
+pub use peer::{Identity, PeerEvents, PeerOptions};
 mod places;
 pub use places::{Author, Channel, Member, Message, Place, PlaceKind};
 mod session;
@@ -73,6 +77,8 @@ pub enum Error {
     Content,
     Encrypted,
     Attachment,
+    #[cfg(feature = "p2p")]
+    Peer,
     Storage,
     Trust,
     Encode,
@@ -90,6 +96,8 @@ impl fmt::Display for Error {
             Self::Transport => "could not reach the instance",
             Self::Storage => "could not open private client storage",
             Self::Trust => "the instance trust check could not be completed",
+            #[cfg(feature = "p2p")]
+            Self::Peer => "peer operation unavailable",
             Self::Attachment => "peer attachment unavailable",
             Self::Content => "invalid message content",
             Self::Encrypted => "this message requires an encryption device",

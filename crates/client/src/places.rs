@@ -1,8 +1,12 @@
 //! Places and messages keep the client that obtained them.
+#[cfg(feature = "p2p")]
+use crate::peer::{PeerPlace, PeerPost};
 use crate::{
     Client, Error, Response, Result, api,
     wire::{self, WsEvent},
 };
+#[cfg(feature = "p2p")]
+use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tokio::sync::OnceCell;
@@ -114,6 +118,8 @@ impl Cache {
 pub struct Place {
     client: Client,
     details: Arc<Details>,
+    #[cfg(feature = "p2p")]
+    pub(crate) peer: Option<Arc<PeerPlace>>,
 }
 
 impl Client {
@@ -136,6 +142,8 @@ impl Client {
     fn remember(&self, details: Details) -> Place {
         Place {
             client: self.clone(),
+            #[cfg(feature = "p2p")]
+            peer: None,
             details: self.places().remember(details),
         }
     }
@@ -229,6 +237,8 @@ impl Client {
         });
         let place = Place {
             client: self.clone(),
+            #[cfg(feature = "p2p")]
+            peer: None,
             details,
         };
         Channel::new(place, channel, name).message(raw.clone(), Some(catch_up))
@@ -236,6 +246,22 @@ impl Client {
 }
 
 impl Place {
+    #[cfg(feature = "p2p")]
+    pub(crate) fn from_peer(client: Client, data: PeerPlace) -> Self {
+        let details = Details {
+            id: data.id.clone(),
+            name: data.name.clone(),
+            kind: data.kind,
+            channels: Vec::new(),
+            people: Vec::new(),
+        };
+        Self {
+            client,
+            details: Arc::new(details),
+            peer: Some(Arc::new(data)),
+        }
+    }
+
     pub fn id(&self) -> &str {
         &self.details.id
     }
@@ -247,6 +273,19 @@ impl Place {
     }
 
     pub fn channels(&self) -> Vec<Channel> {
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.peer {
+            return peer
+                .channels
+                .iter()
+                .map(|(id, name)| Channel {
+                    place: self.clone(),
+                    number: 0,
+                    id: id.clone(),
+                    name: name.clone(),
+                })
+                .collect();
+        }
         self.details
             .channels
             .iter()
@@ -256,6 +295,10 @@ impl Place {
 
     /// Each page is requested separately. Use the returned cursor for the next page.
     pub async fn members(&self, cursor: Option<String>) -> Result<Response<Vec<Member>>> {
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.peer {
+            return peer.identity.members(self.id(), cursor).await;
+        }
         if self.kind() == PlaceKind::Dm {
             if cursor.is_some() {
                 return Err(Error::Path);
@@ -336,12 +379,34 @@ impl Channel {
             id: raw.id.to_string(),
             author: (&raw.author).into(),
             channel: self.clone(),
-            raw: Arc::new(raw),
+            source: Source::Hosted(Arc::new(raw)),
             delivery,
         })
     }
 
+    #[cfg(feature = "p2p")]
+    pub(crate) fn peer_message(&self, post: PeerPost, delivery: Option<bool>) -> Message {
+        Message {
+            id: post.id.clone(),
+            author: post.author.clone(),
+            channel: self.clone(),
+            source: Source::Peer(Arc::new(post)),
+            delivery,
+        }
+    }
+
+    /// Share a file with the authenticated peer, using the same signed post as text.
+    #[cfg(feature = "p2p")]
+    pub async fn send_file(&self, content: &str, name: &str, bytes: Vec<u8>) -> Result<Message> {
+        let peer = self.place.peer.as_ref().ok_or(Error::Attachment)?;
+        peer.identity.send_file(self, content, name, bytes).await
+    }
+
     pub async fn send(&self, content: &str) -> Result<Message> {
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.place.peer {
+            return peer.identity.post(self, json!({"body":content})).await;
+        }
         self.post(content, None, None).await
     }
 
@@ -381,6 +446,10 @@ impl Channel {
 
     /// Up to 50 messages before the given id or the latest 50 if omitted.
     pub async fn history(&self, before: Option<i64>) -> Result<Vec<Message>> {
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.place.peer {
+            return peer.identity.history(self, None, before).await;
+        }
         let api = self.place.client.api();
         let call = if self.place.kind() == PlaceKind::Dm {
             api.dm_messages(
@@ -411,11 +480,18 @@ impl Channel {
 }
 
 #[derive(Clone)]
+enum Source {
+    Hosted(Arc<wire::Message>),
+    #[cfg(feature = "p2p")]
+    Peer(Arc<PeerPost>),
+}
+
+#[derive(Clone)]
 pub struct Message {
     channel: Channel,
     id: String,
     author: Author,
-    raw: Arc<wire::Message>,
+    source: Source,
     delivery: Option<bool>,
 }
 
@@ -430,7 +506,11 @@ impl Message {
         &self.author
     }
     pub fn content(&self) -> &str {
-        &self.raw.content
+        match &self.source {
+            Source::Hosted(raw) => &raw.content,
+            #[cfg(feature = "p2p")]
+            Source::Peer(post) => &post.text,
+        }
     }
     pub fn catch_up(&self) -> bool {
         self.delivery == Some(true)
@@ -438,22 +518,49 @@ impl Message {
     pub fn mentions(&self) -> Vec<String> {
         rchat_content::mentions::candidates(self.content())
     }
-    pub fn raw(&self) -> &wire::Message {
-        &self.raw
+    /// The hosted payload, if this message came from the instance.
+    pub fn raw(&self) -> Option<&wire::Message> {
+        match &self.source {
+            Source::Hosted(raw) => Some(raw),
+            #[cfg(feature = "p2p")]
+            Source::Peer(_) => None,
+        }
+    }
+    #[cfg(feature = "p2p")]
+    pub fn peer_raw(&self) -> Option<&Value> {
+        match &self.source {
+            Source::Peer(post) => Some(&post.raw),
+            _ => None,
+        }
+    }
+    /// A value to pass to history or replies as the exclusive upper bound.
+    pub fn before(&self) -> i64 {
+        match &self.source {
+            Source::Hosted(raw) => raw.id,
+            #[cfg(feature = "p2p")]
+            Source::Peer(post) => post.sequence,
+        }
     }
     fn client(&self) -> &Client {
         &self.channel.place.client
     }
 
     pub(crate) fn command_source(&self) -> bool {
-        self.delivery == Some(false)
-            && self.raw.kind == "user"
-            && self.raw.forward.is_none()
-            && self.raw.webhook.is_none()
-            && self.raw.follow.is_none()
-            && !self.raw.unreadable
-            && self.raw.e2ee.is_none()
-            && self.raw.edited_at.is_none()
+        if self.delivery != Some(false) {
+            return false;
+        }
+        let raw = match &self.source {
+            Source::Hosted(raw) => raw,
+            #[cfg(feature = "p2p")]
+            Source::Peer(post) => return post.local && post.raw["c"]["fwd"].is_null(),
+        };
+        raw.kind == "user"
+            && raw.forward.is_none()
+            && raw.webhook.is_none()
+            && raw.follow.is_none()
+            && !raw.unreadable
+            && raw.e2ee.is_none()
+            && raw.edited_at.is_none()
             && self
                 .client()
                 .places()
@@ -462,34 +569,66 @@ impl Message {
                 .is_some_and(|user| user.username == self.author.username)
     }
 
-    fn plain(&self) -> Result<()> {
-        if self.raw.e2ee.is_some() {
+    fn plain(&self) -> Result<&wire::Message> {
+        let raw = self.raw().ok_or(Error::Decode)?;
+        if raw.e2ee.is_some() {
             return Err(Error::Encrypted);
         }
-        Ok(())
+        Ok(raw)
+    }
+
+    #[cfg(feature = "p2p")]
+    fn peer_thread(&self) -> Option<&str> {
+        self.peer_raw()?["c"]["thread"].as_str()
     }
 
     pub async fn reply(&self, content: &str) -> Result<Self> {
-        self.plain()?;
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.channel.place.peer {
+            let mut body = json!({"body":content,"reply":self.id()});
+            if let Some(thread) = self.peer_thread() {
+                body["thread"] = thread.into();
+            }
+            return peer.identity.post(&self.channel, body).await;
+        }
+        let raw = self.plain()?;
         self.channel
-            .post(content, Some(self.raw.id), self.raw.thread_root_id)
+            .post(content, Some(raw.id), raw.thread_root_id)
             .await
     }
 
     /// Post under a top-level message or continue its existing thread.
     pub async fn thread(&self, content: &str) -> Result<Self> {
-        self.plain()?;
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.channel.place.peer {
+            return peer
+                .identity
+                .post(
+                    &self.channel,
+                    json!({"body":content, "thread":self.peer_thread().unwrap_or(self.id())}),
+                )
+                .await;
+        }
+        let raw = self.plain()?;
         self.channel
-            .post(
-                content,
-                None,
-                Some(self.raw.thread_root_id.unwrap_or(self.raw.id)),
-            )
+            .post(content, None, Some(raw.thread_root_id.unwrap_or(raw.id)))
             .await
     }
 
     pub async fn replies(&self, before: Option<i64>) -> Result<Vec<Self>> {
-        let root = self.raw.thread_root_id.unwrap_or(self.raw.id);
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.channel.place.peer {
+            return peer
+                .identity
+                .history(
+                    &self.channel,
+                    Some(self.peer_thread().unwrap_or(self.id())),
+                    before,
+                )
+                .await;
+        }
+        let raw = self.raw().ok_or(Error::Decode)?;
+        let root = raw.thread_root_id.unwrap_or(raw.id);
         let query = api::ThreadMessagesParams {
             before,
             limit: Some(50),
@@ -508,7 +647,11 @@ impl Message {
     }
 
     pub async fn edit(&self, content: &str) -> Result<Self> {
-        self.plain()?;
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.channel.place.peer {
+            return peer.identity.edit(self, content).await;
+        }
+        let raw = self.plain()?;
         self.client().validate(content).await?;
         let body = api::EditReq {
             content: Some(Some(content.to_owned())),
@@ -520,36 +663,51 @@ impl Message {
         let changed = self
             .client()
             .api()
-            .edit_message(self.raw.id, &body)
+            .edit_message(raw.id, &body)
             .send()
             .await?;
         self.channel.message(changed.value, None)
     }
 
     pub async fn delete(&self) -> Result<()> {
-        self.client()
-            .api()
-            .delete_message(self.raw.id)
-            .send()
-            .await?;
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.channel.place.peer {
+            return peer.identity.mark(self, "redact", json!({})).await;
+        }
+        let raw = self.raw().ok_or(Error::Decode)?;
+        self.client().api().delete_message(raw.id).send().await?;
         Ok(())
     }
 
     pub async fn react(&self, emoji: &str) -> Result<()> {
-        self.plain()?;
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.channel.place.peer {
+            return peer
+                .identity
+                .mark(self, "react", json!({"key":emoji,"on":true}))
+                .await;
+        }
+        let raw = self.plain()?;
         self.client()
             .api()
-            .add_reaction(self.raw.id, emoji)
+            .add_reaction(raw.id, emoji)
             .send()
             .await?;
         Ok(())
     }
 
     pub async fn unreact(&self, emoji: &str) -> Result<()> {
-        self.plain()?;
+        #[cfg(feature = "p2p")]
+        if let Some(peer) = &self.channel.place.peer {
+            return peer
+                .identity
+                .mark(self, "react", json!({"key":emoji,"on":false}))
+                .await;
+        }
+        let raw = self.plain()?;
         self.client()
             .api()
-            .remove_reaction(self.raw.id, emoji)
+            .remove_reaction(raw.id, emoji)
             .send()
             .await?;
         Ok(())
