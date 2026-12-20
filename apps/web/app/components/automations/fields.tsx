@@ -39,6 +39,7 @@ import { notAName } from '../../lib/label'
 export interface Picks {
   channels: PlaceChannel[]
   categories: Named[]
+  webhooks?: Named[]
   roles: PanelPick[]
   bundled?: Map<string, Set<string>>
   wireId: (id: string) => string | number
@@ -532,8 +533,16 @@ function FieldEditor({
       return (
         <ChannelPick label={f.label} value={v} picks={picks} here={picks.here} onChange={set} />
       )
+    case 'webhook':
     case 'category': {
       const current = idOf(v)
+      const list = f.kind === 'webhook' ? (picks.webhooks ?? []) : picks.categories
+      const prompt =
+        f.kind === 'webhook'
+          ? list.length
+            ? 'Pick a webhook'
+            : 'No outgoing webhooks available'
+          : 'Pick a category'
       return (
         <Labelled label={f.label}>
           <Select
@@ -544,14 +553,16 @@ function FieldEditor({
             disabled={off}
             onChange={e => set(e.target.value === '' ? 0 : picks.wireId(e.target.value))}
           >
-            {current === '' && <option value="">Pick a category</option>}
-            {picks.categories.map(c => (
+            {current === '' && <option value="">{prompt}</option>}
+            {list.map(c => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
-            {current !== '' && !picks.categories.some(c => c.id === current) && (
-              <option value={current}>A category that is gone</option>
+            {current !== '' && !list.some(c => c.id === current) && (
+              <option value={current}>
+                {f.kind === 'webhook' ? 'Webhook unavailable' : 'A category that is gone'}
+              </option>
             )}
           </Select>
         </Labelled>

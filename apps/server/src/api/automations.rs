@@ -401,6 +401,28 @@ async fn check(
         Ok(_) => Vec::new(),
         Err(list) => list.iter().map(|p| problem(&p.path, p.reason)).collect(),
     };
+    if compiled.is_ok() {
+        for (i, action) in body.actions.iter().enumerate() {
+            if let ActionKind::WebhookOut { hook } = &action.kind {
+                let valid = match hook {
+                    Id::Num(id) => crate::db::webhooks::enabled_owner(
+                        &mut *db.acquire().await?,
+                        access.name(),
+                        *id,
+                    )
+                    .await?
+                    .is_some(),
+                    _ => false,
+                };
+                if !valid {
+                    problems.push(problem(
+                        &format!("actions.{i}.hook"),
+                        "unknown_outgoing_webhook",
+                    ));
+                }
+            }
+        }
+    }
     if Settings::cached(db)
         .await
         .blocks(ProfanityTarget::RoleNames, &body.name)
@@ -766,7 +788,8 @@ fn met_name(m: rchat_automation::eval::Met) -> &'static str {
 /// Saves a new automation. Every channel it names must be one of the server's that you can
 /// view, every role one of its roles other than @everyone, and you must hold every permission
 /// its actions need: you become its owner and it runs with your rights. Giveaways, staff safety,
-/// voice rooms, feeds and outgoing webhooks are refused. Counters use the server's bounded
+/// voice rooms and feeds are refused. A webhook action sends trigger metadata to an enabled
+/// outgoing webhook of this server. Counters use the server's bounded
 /// counter quota. A locked automation
 /// (`options.locked`) can be saved only by the server's creator, or with no creator by Delete
 /// server holders. The name goes through the instance's profanity filter. Problems come back

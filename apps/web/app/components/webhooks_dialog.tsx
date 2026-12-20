@@ -27,7 +27,6 @@ import { copyText } from '../lib/clipboard'
 import { fullTimeOf, relativeTime } from '../lib/timestamps'
 import type { UserRef } from '../lib/types'
 import {
-  OUTGOING_EVENTS,
   deliveryText,
   eventLabel,
   nameProblem,
@@ -535,6 +534,7 @@ function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
 }
 
 function OutEditor({
+  choices,
   initial,
   urlHidden = false,
   busy,
@@ -542,6 +542,7 @@ function OutEditor({
   submitLabel,
   onCancel,
 }: {
+  choices: PlaceOutgoing['events']
   initial: OutForm
   urlHidden?: boolean
   busy: boolean
@@ -600,7 +601,7 @@ function OutEditor({
       <Stack as="fieldset" gap="2xs">
         <legend className="text-sm text-on-surface-variant">Events</legend>
         <Grid cols={{ base: 1, sm: 2 }} gap="none">
-          {OUTGOING_EVENTS.map(e => (
+          {choices.map(e => (
             <CheckRow
               key={e.key}
               checked={form.events.includes(e.key)}
@@ -919,6 +920,7 @@ function OutgoingList({ hooks }: { hooks: PlaceOutgoing }) {
           facts.editable &&
           (creating ? (
             <OutEditor
+              choices={hooks.events}
               initial={{ name: '', url: '', events: ['message.created'] }}
               busy={busy}
               submit={create}
@@ -1070,6 +1072,7 @@ function OutgoingList({ hooks }: { hooks: PlaceOutgoing }) {
                     )}
                     {editing === h.key && (
                       <OutEditor
+                        choices={hooks.events}
                         initial={{ name: h.name, url: h.urlHidden ? '' : h.url, events: h.events }}
                         urlHidden={h.urlHidden}
                         busy={busy}

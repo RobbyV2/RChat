@@ -17,6 +17,7 @@ export type FieldKind =
   | 'channel'
   | 'place'
   | 'category'
+  | 'webhook'
   | 'role'
   | 'roles'
   | 'words'
@@ -554,6 +555,13 @@ export const ACTIONS: readonly Spec[] = [
     group: 'moderation',
   },
   {
+    type: 'webhook_out',
+    label: 'Send event details to a webhook',
+    fields: [field('hook', 'Outgoing webhook', 'webhook')],
+    fresh: { hook: 0 },
+    group: 'messages',
+  },
+  {
     type: 'counter_add',
     label: 'Add to a counter',
     fields: [field('name', 'Counter', 'text'), field('amount', 'Amount', 'amount')],
@@ -873,7 +881,10 @@ export const unfilled = (x: unknown): number => {
   if (!isRec(x)) return 0
   return Object.entries(x).reduce(
     (n, [k, v]) =>
-      n + (['channel', 'category', 'role', 'hub_channel'].includes(k) && v === 0 ? 1 : unfilled(v)),
+      n +
+      (['channel', 'category', 'role', 'hub_channel', 'hook'].includes(k) && v === 0
+        ? 1
+        : unfilled(v)),
     0
   )
 }

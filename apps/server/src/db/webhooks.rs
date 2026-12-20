@@ -761,3 +761,53 @@ pub(crate) async fn finish(
         .await?;
     Ok(turned_off)
 }
+
+/// The destination must still be the enabled hook of this same server.
+pub(crate) async fn enabled_owner(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    hook: i64,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT creator FROM outgoing_webhooks WHERE server=$1 AND id=$2 AND enabled=1 AND creator IS NOT NULL AND (' ' || events || ' ') LIKE '% automation.action %'")
+        .bind(server).bind(hook).fetch_optional(conn).await
+}
+
+/// Persist the continuation with the queued row. Queue retention removes it by cascade.
+pub(crate) async fn preserve_cause(
+    conn: &mut sqlx::AnyConnection,
+    delivery: i64,
+    tag: &str,
+    cause: &str,
+    answers: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO webhook_causes(delivery_id, tag, cause, answers) VALUES($1, $2, $3, $4)",
+    )
+    .bind(delivery)
+    .bind(tag)
+    .bind(cause)
+    .bind(answers)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn cause_tag(db: &Db, delivery: i64) -> sqlx::Result<Option<Vec<u8>>> {
+    Ok(
+        sqlx::query_scalar::<_, String>("SELECT tag FROM webhook_causes WHERE delivery_id=$1")
+            .bind(delivery)
+            .fetch_optional(db)
+            .await?
+            .and_then(|s| hex::decode(s).ok()),
+    )
+}
+
+/// A delivery can come back before the sending task has received its HTTP response.
+pub(crate) async fn returned_cause(
+    db: &Db,
+    server: &str,
+    tag: &str,
+) -> sqlx::Result<Option<(String, Option<String>)>> {
+    sqlx::query_as("SELECT c.cause, c.answers FROM webhook_causes c JOIN webhook_deliveries d ON d.id=c.delivery_id JOIN outgoing_webhooks h ON h.id=d.hook_id WHERE c.tag=$1 AND h.server=$2 AND (d.claimed_at>0 OR d.attempts>0)")
+        .bind(tag).bind(server).fetch_optional(db).await
+}

@@ -32,7 +32,7 @@ import {
 } from '../../lib/automation_builder'
 import type { AutomationRow, AutomationRunLine, TryResult } from '../../lib/automation_source'
 import { refusalOf } from '../../lib/api_errors'
-import type { AutomationsAt } from '../../lib/place/automations'
+import type { AutomationsAt, Named } from '../../lib/place/automations'
 import { useLive } from '../../lib/place/react'
 import { time } from '../../lib/platform/time'
 import { whenText } from '../../lib/scheduled'
@@ -379,6 +379,19 @@ export function AutomationBuilder({
   const trigger = triggerOf(draft)
   const conditions = recsOf(draft.conditions)
   const actions = recsOf(draft.actions)
+  const needsWebhook = actions.some(a => a.type === 'webhook_out')
+  const [webhooks, setWebhooks] = useState<Named[]>([])
+  useEffect(() => {
+    if (!needsWebhook || !at.webhooks) return
+    let live = true
+    at.webhooks().then(
+      rows => live && setWebhooks(rows),
+      (e: unknown) => live && setError(errorText(e))
+    )
+    return () => {
+      live = false
+    }
+  }, [needsWebhook, at])
   const guard = trigger.guard === true
   const shape = JSON.stringify([trigger, conditions.length, actions.length])
   const offers = useMemo(() => {
@@ -399,6 +412,7 @@ export function AutomationBuilder({
   const picks: Picks = {
     channels: at.channels(),
     categories: at.categories(),
+    webhooks,
     roles,
     bundled: bundledRoles(
       (others ?? []).filter(a => a.enabled && a.id !== row?.id).map(a => a.body),

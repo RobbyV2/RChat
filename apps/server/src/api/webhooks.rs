@@ -63,6 +63,7 @@ use stored::HOSTED;
 pub(super) use stored::{PEER, Tables};
 
 pub(crate) mod application;
+pub(crate) mod automation;
 pub(crate) mod p2p;
 pub(crate) mod p2p_out;
 
@@ -1536,8 +1537,9 @@ pub(crate) async fn execute(
     let on = switched_on(&switches)?;
     let hook = hook_for(&on, &state.db, &id, &token).await?;
     paced(&state, &hook)?;
+    let cause = automation::returned(&state.db, &hook.server, req.headers()).await?;
     let (body, file) = read_execute(&state, &hook, req).await?;
-    let message = post(&state, &hook, body, file).await?;
+    let message = crate::automations::chain::within(cause, post(&state, &hook, body, file)).await?;
     Ok(match query.wait {
         true => Json(message).into_response(),
         false => StatusCode::NO_CONTENT.into_response(),
@@ -1930,7 +1932,8 @@ pub struct NewOutgoing {
     /// are refused unless the operator allowlists the host.
     pub url: String,
     /// At least one of `message.created`, `message.updated`, `message.deleted`,
-    /// `member.joined`, `member.left`, `reaction.added`, `reaction.removed`, `poll.ended`.
+    /// `member.joined`, `member.left`, `reaction.added`, `reaction.removed`, `poll.ended`,
+    /// `automation.action`.
     pub events: Vec<String>,
 }
 
@@ -2041,10 +2044,13 @@ async fn outgoing_rows(
         .collect()
 }
 
-fn check_events(list: &[String]) -> Result<String, ApiError> {
+fn check_events(list: &[String], hosted: bool) -> Result<String, ApiError> {
     let mut out: Vec<&str> = Vec::new();
     for e in list {
-        let Some(known) = EVENTS.iter().find(|k| **k == e.trim()) else {
+        let Some(known) = EVENTS
+            .iter()
+            .find(|k| **k == e.trim() && (hosted || **k != "automation.action"))
+        else {
             return Err(ApiError::invalid("Unknown event", "events"));
         };
         if !out.contains(known) {
@@ -2155,7 +2161,7 @@ pub(crate) async fn create_outgoing(
         return Err(ApiError::invalid("Name is required", "name"));
     }
     check_len(&hook_name, NAME_MAX, "Name")?;
-    let events = check_events(&events)?;
+    let events = check_events(&events, true)?;
     let url = check_url(&url).await?;
     let secret = new_secret();
     let actor = manager_actor(db, &access, &user).await?;
@@ -2266,7 +2272,7 @@ pub(crate) async fn update_outgoing(
         None => before.name.clone(),
     };
     let events = match events {
-        Some(list) => check_events(&list)?,
+        Some(list) => check_events(&list, true)?,
         None => before.events.join(" "),
     };
     let enabled = enabled.unwrap_or(before.enabled);
@@ -2681,6 +2687,14 @@ pub fn spawn(state: &AppState, deliver: bool) -> Vec<tokio::task::JoinHandle<()>
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Fact {
+    Automation {
+        server: String,
+        automation_id: i64,
+        trigger: String,
+        channel_id: Option<i64>,
+        message_id: Option<i64>,
+        at: i64,
+    },
     Created {
         server: String,
         id: i64,
@@ -2735,7 +2749,8 @@ enum Fact {
 impl Fact {
     fn server(&self) -> &str {
         match self {
-            Fact::Created { server, .. }
+            Fact::Automation { server, .. }
+            | Fact::Created { server, .. }
             | Fact::Updated { server, .. }
             | Fact::Deleted { server, .. }
             | Fact::Joined { server, .. }
@@ -2748,6 +2763,7 @@ impl Fact {
 
     fn event(&self) -> &'static str {
         match self {
+            Fact::Automation { .. } => "automation.action",
             Fact::Created { .. } => "message.created",
             Fact::Updated { .. } => "message.updated",
             Fact::Deleted { .. } => "message.deleted",
@@ -2787,9 +2803,11 @@ impl Fact {
                 thread_root_id,
                 ..
             } => Some((*id, *channel_id, *thread_root_id)),
-            Fact::Deleted { .. } | Fact::Joined { .. } | Fact::Left { .. } | Fact::Ping { .. } => {
-                None
-            }
+            Fact::Automation { .. }
+            | Fact::Deleted { .. }
+            | Fact::Joined { .. }
+            | Fact::Left { .. }
+            | Fact::Ping { .. } => None,
         }
     }
 }
@@ -3052,6 +3070,29 @@ async fn payload(
     let event = fact.event();
     type Built = Data<Message, UserRef, i64>;
     let built: Option<Built> = match fact {
+        Fact::Automation {
+            automation_id,
+            trigger,
+            channel_id,
+            message_id,
+            at,
+            ..
+        } => {
+            if let Some(channel) = channel_id
+                && !can_view(*channel).await?
+            {
+                return Ok(None);
+            }
+            if let Some(id) = message_id
+                && allowed(resolve_message(db, *id, Some(owner), &Proof::none()).await)?.is_none()
+            {
+                return Ok(None);
+            }
+            return Ok(Some((
+                event,
+                serde_json::json!({"automation_id":automation_id,"trigger":trigger,"channel_id":channel_id,"message_id":message_id,"at":at}),
+            )));
+        }
         Fact::Created { id, .. } | Fact::Updated { id, .. } => {
             readable_message(db, owner, *id).await?.map(Data::Message)
         }
@@ -3154,6 +3195,18 @@ impl<'a> Kept<'a> {
 /// Queues `fact` for `hook`. Only the fact is stored (ids, never content), sealed while its
 /// server stores content sealed.
 async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError> {
+    let mut tx = crate::db::begin_write(&state.db).await?;
+    queue_in(state, &mut tx, hook, fact).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn queue_in(
+    state: &AppState,
+    tx: &mut sqlx::AnyConnection,
+    hook: i64,
+    fact: &Fact,
+) -> Result<Option<i64>, ApiError> {
     let db = &state.db;
     let text = serde_json::to_string(fact).map_err(ApiError::internal)?;
     let t = state.clock.unix();
@@ -3161,16 +3214,15 @@ async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError>
         true => ("failed", None, Some("Payload too large"), Some(t)),
         false => ("pending", Some(text), None, None),
     };
-    let mut tx = crate::db::begin_write(db).await?;
     let kept = match &payload {
         Some(text) => {
             let source = seal::Source::Server(fact.server());
-            Some(Kept::of(db, &mut tx, source, text).await?)
+            Some(Kept::of(db, &mut *tx, source, text).await?)
         }
         None => None,
     };
     let queued = stored::queue(
-        &mut tx,
+        &mut *tx,
         hook,
         &stored::NewDelivery {
             event: fact.event(),
@@ -3184,10 +3236,9 @@ async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError>
     )
     .await?;
     if let (Some(kept), Some(id)) = (&kept, queued) {
-        kept.seal(&mut tx, HOSTED, DELIVERIES, id).await?;
+        kept.seal(&mut *tx, HOSTED, DELIVERIES, id).await?;
     }
-    tx.commit().await?;
-    Ok(())
+    Ok(queued)
 }
 
 /// Why a hook was turned off by the instance.
@@ -3278,6 +3329,7 @@ fn refusal_text(r: net_guard::Refusal) -> &'static str {
 }
 
 struct DeliveryRequest<'a> {
+    cause: Option<&'a [u8]>,
     url: &'a str,
     secret: &'a str,
     event: &'a str,
@@ -3295,6 +3347,7 @@ async fn send(
     request: DeliveryRequest<'_>,
 ) -> Attempt {
     let DeliveryRequest {
+        cause,
         url,
         secret,
         event,
@@ -3331,7 +3384,7 @@ async fn send(
     let Some(event) = known_event(event) else {
         return fail("request failed", started);
     };
-    let sent = client
+    let request = client
         .post(parsed)
         .header(header::CONTENT_TYPE, Value::Fixed("application/json"))
         .header(header::USER_AGENT, Value::Fixed(USER_AGENT))
@@ -3341,10 +3394,12 @@ async fn send(
         .header(
             "x-webhook-signature",
             Value::Digest("sha256=", &signed(secret, at, body)),
-        )
-        .body(body.to_vec())
-        .send()
-        .await;
+        );
+    let request = match cause {
+        Some(tag) => request.header("x-rchat-cause", Value::Digest("v1.", tag)),
+        None => request,
+    };
+    let sent = request.body(body.to_vec()).send().await;
     let mut resp = match sent {
         Ok(r) => r,
         Err(e) if e.is_timeout() => return fail("timed out", started),
@@ -3646,10 +3701,16 @@ pub(super) async fn attempt(
         .await?;
         return Ok(false);
     }
+    let cause = if tables.hooks() == HOSTED.hooks() && event == "automation.action" {
+        stored::cause_tag(db, id).await?
+    } else {
+        None
+    };
     let attempt = send(
         on,
         policy,
         DeliveryRequest {
+            cause: cause.as_deref(),
             url,
             secret,
             event,
@@ -5691,6 +5752,111 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn webhook_out_continues_the_saved_chain_only_once_even_after_a_retry() {
+        let events = vec![String::from("automation.action")];
+        assert_eq!(check_events(&events, true).unwrap(), "automation.action");
+        assert!(check_events(&events, false).is_err());
+        use crate::automations::{exec as worker, produce, queue as jobs, saved};
+
+        let (state, path, cid) = setup("wh_auto_echo").await;
+        let db = &state.db;
+        exec(
+            db,
+            "UPDATE settings SET value = '1' WHERE key = 'outgoing_webhooks'",
+        )
+        .await;
+        Settings::forget(db);
+        let incoming = create(&state, "owner", cid, "Echo")
+            .await
+            .expect("incoming");
+        let (port, seen) = receiver(vec![503, 200]).await;
+        let hook = outgoing_hook(
+            db,
+            &format!("http://127.0.0.1:{port}/in"),
+            "automation.action",
+            "owner",
+        )
+        .await;
+        let rule = |name: &str| {
+            json!({
+                "name": name,
+                "trigger": {"type": "message_sent", "channels": {"only": [{"channel": cid}]}},
+                "actions": [{"aid": "h", "type": "webhook_out", "hook": hook}],
+            })
+        };
+        let first = saved(&state, "rchat", "owner", rule("Forward")).await;
+        let event = produce::Event::new("message_sent", "original")
+            .at(produce::Spot {
+                channel: cid,
+                category: None,
+            })
+            .about("plain");
+        let mut tx = db.begin().await.expect("transaction");
+        let made = produce::event(&mut tx, &state, "rchat", &event)
+            .await
+            .expect("produce");
+        tx.commit().await.expect("commit");
+        assert_eq!(made.queued, [first]);
+        let claim = jobs::claim(db, &jobs::Claimable::of(&Settings::cached(db).await), 1)
+            .await
+            .expect("claim");
+        let job = &claim.jobs[0];
+        for _ in 0..2 {
+            assert_eq!(
+                worker::run(&state, job, claim.now).await,
+                worker::RunOutcome::Done
+            );
+        }
+        jobs::finish(db, &claim.token, job).await.expect("finish");
+        assert_eq!(int(db, "SELECT COUNT(*) FROM webhook_deliveries").await, 1);
+        let policy = local_policy();
+        assert_eq!(run_due(&state, &policy, now()).await.expect("try"), 1);
+        let next = int(db, "SELECT next_at FROM webhook_deliveries").await;
+        assert_eq!(run_due(&state, &policy, next).await.expect("retry"), 1);
+        let attempts = seen.await.expect("receiver");
+        let tag = &attempts[0].0["x-rchat-cause"];
+        assert_eq!(tag, &attempts[1].0["x-rchat-cause"]);
+        let sent: Value = serde_json::from_str(&attempts[0].1).expect("payload");
+        assert_eq!(sent["type"], "automation.action");
+        assert_eq!(sent["data"]["automation_id"], first);
+        assert_eq!(sent["data"]["channel_id"], cid);
+        assert!(sent["data"].get("content").is_none());
+        let echo = |header: &str| {
+            let req = Request::builder()
+                .method("POST")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-rchat-cause", header)
+                .body(Body::from(json!({"content":"delivered"}).to_string()))
+                .expect("request");
+            execute(
+                State(state.clone()),
+                Path((incoming.webhook.id.to_string(), incoming.token.clone())),
+                Query(ExecuteQuery { wait: false }),
+                req,
+            )
+        };
+        assert_eq!(
+            code(echo(&format!("v1.{}", "0".repeat(64))).await).0,
+            StatusCode::BAD_REQUEST
+        );
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-rchat-cause", tag.parse().expect("header"));
+        assert!(automation::returned(db, "another", &headers).await.is_err());
+        let second = saved(&state, "rchat", "owner", rule("Follow")).await;
+        let response = echo(tag).await.expect("echo");
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let jobs = jobs::claim(db, &jobs::Claimable::of(&Settings::cached(db).await), 10)
+            .await
+            .expect("follow-up");
+        assert_eq!(jobs.jobs.len(), 1, "the first rule must not trigger itself");
+        let follow = &jobs.jobs[0];
+        assert_eq!(follow.automation, Some(second));
+        assert_eq!(follow.cause.ids(), &[first]);
+        assert_eq!(follow.payload["answers"], "plain");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn deliveries_are_signed_retried_and_turn_off_after_failures() {
         let (state, path, _) = setup("wh_deliver").await;
         let db = &state.db;
@@ -6183,6 +6349,7 @@ mod tests {
             &On::fixture(),
             &policy,
             DeliveryRequest {
+                cause: None,
                 url: &format!("http://{host}:{port}/hook"),
                 secret: "whsec_test",
                 event: "ping",

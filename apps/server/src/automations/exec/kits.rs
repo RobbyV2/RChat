@@ -38,6 +38,17 @@ pub const STICKY_EVERY: i64 = 30;
 /// Reserve the SQLite writer or lock the Postgres server before reading a counter. The row,
 /// its replay keys and the jobs caused by a crossing are committed together.
 pub(super) async fn act(run: &Run<'_>, action: &Action) -> Result<Acted, ApiError> {
+    if let ActionKind::WebhookOut { hook } = &action.kind {
+        let Id::Num(id) = hook else {
+            return Ok(Acted::Skipped(Skip::Gone));
+        };
+        let key = queue::effect_key(
+            run.acts.id(),
+            &super::event_key(run.job).unwrap_or_else(|| run.job.id.to_string()),
+            &action.aid,
+        );
+        return crate::api::webhooks::automation::enqueue(run, *id, &key).await;
+    }
     let (name, who, set) = match &action.kind {
         ActionKind::CounterAdd { name, target, .. } => (name, target, None),
         ActionKind::CounterSet {

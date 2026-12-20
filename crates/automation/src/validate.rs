@@ -1508,7 +1508,9 @@ fn p2p(check: &mut Check, a: &Automation, rules: i64) {
         check.add("conditions", Reason::TooMany);
     }
     for (i, x) in a.actions.iter().enumerate() {
-        if matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS {
+        if matches!(x.kind, ActionKind::WebhookOut { .. })
+            || (matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS)
+        {
             check.add(&format!("actions.{i}"), Reason::NotAllowed);
         }
     }
@@ -1545,11 +1547,10 @@ fn unrun_trigger(t: &Trigger) -> bool {
 
 fn unrun_action(kind: &ActionKind) -> bool {
     match kind {
-        ActionKind::CounterAdd { .. } | ActionKind::CounterSet { .. } => false,
-        ActionKind::PostGiveaway
-        | ActionKind::Quarantine { .. }
-        | ActionKind::CreateRoom
-        | ActionKind::WebhookOut { .. } => true,
+        ActionKind::CounterAdd { .. }
+        | ActionKind::CounterSet { .. }
+        | ActionKind::WebhookOut { .. } => false,
+        ActionKind::PostGiveaway | ActionKind::Quarantine { .. } | ActionKind::CreateRoom => true,
         ActionKind::Block { .. }
         | ActionKind::DeleteMessage
         | ActionKind::Timeout { .. }
@@ -6518,6 +6519,16 @@ mod tests {
     }
 
     #[test]
+    fn an_automation_sends_webhooks_only_on_hosted_servers() {
+        let (hosted, p2p) = refused(serde_json::json!({
+            "name":"Forward", "trigger":{"type":"message_sent"},
+            "actions":[{"aid":"w","type":"webhook_out","hook":1}],
+        }));
+        assert!(hosted.is_empty());
+        assert_eq!(p2p, ["actions.0"]);
+    }
+
+    #[test]
     fn what_no_server_runs_is_refused_where_it_is_named_on_both_sides() {
         let notify = serde_json::json!({"aid": "n", "type": "notify", "text": "hi"});
         let cases = [
@@ -6552,10 +6563,9 @@ mod tests {
                 vec![
                     serde_json::json!({"aid": "a", "type": "counter_add", "name": "xp", "amount": {"fixed": 1}}),
                     serde_json::json!({"aid": "b", "type": "counter_set", "name": "xp", "value": 0}),
-                    serde_json::json!({"aid": "c", "type": "webhook_out", "hook": 1}),
                 ],
                 None,
-                vec!["actions.2"],
+                vec![],
             ),
             (
                 serde_json::json!({"type": "voice_joined"}),

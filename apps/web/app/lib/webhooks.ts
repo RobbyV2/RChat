@@ -51,6 +51,7 @@ export const OUTGOING_EVENTS: { key: string; label: string }[] = [
   { key: 'reaction.added', label: 'Reaction added' },
   { key: 'reaction.removed', label: 'Reaction removed' },
   { key: 'poll.ended', label: 'Poll ended' },
+  { key: 'automation.action', label: 'Automation action' },
 ]
 
 export const eventLabel = (key: string) =>
