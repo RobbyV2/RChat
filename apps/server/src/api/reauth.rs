@@ -343,6 +343,10 @@ pub enum Purpose {
     ApplicationSecret {
         id: String,
     },
+    /// Confirming the application named by a pending sign-in request.
+    ApplicationConsent {
+        id: String,
+    },
     /// Changing the password, after the current one.
     PasswordChange,
 }
@@ -375,6 +379,7 @@ impl Purpose {
             Purpose::NewRecoveryCodes => "recovery_codes",
             Purpose::PersonalToken => "personal_token",
             Purpose::ApplicationSecret { .. } => "application_secret",
+            Purpose::ApplicationConsent { .. } => "application_consent",
             Purpose::PasswordChange => "password_change",
         }
     }
@@ -394,7 +399,7 @@ impl Purpose {
             | Purpose::PersonalToken
             | Purpose::PasswordChange => "",
             Purpose::SignOutSessions { target } | Purpose::AdminResetTwoFactor { target } => target,
-            Purpose::ApplicationSecret { id } => id,
+            Purpose::ApplicationSecret { id } | Purpose::ApplicationConsent { id } => id,
             Purpose::AdminMoreTime { extension } => extension,
             Purpose::LinkIdp { provider } | Purpose::UnlinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
@@ -429,6 +434,7 @@ impl Purpose {
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
             | Purpose::ApplicationSecret { .. }
+            | Purpose::ApplicationConsent { .. }
             | Purpose::PersonalToken
             | Purpose::PasswordChange => false,
             Purpose::RevokeDevice { .. }
@@ -463,6 +469,7 @@ impl Purpose {
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
             | Purpose::ApplicationSecret { .. }
+            | Purpose::ApplicationConsent { .. }
             | Purpose::PersonalToken
             | Purpose::PasswordChange => false,
         }
@@ -479,6 +486,7 @@ impl Purpose {
             Purpose::TotpOff => signin::Purpose::TotpOff,
             Purpose::NewRecoveryCodes => signin::Purpose::NewRecoveryCodes,
             Purpose::ApplicationSecret { .. } => signin::Purpose::ApplicationSecret,
+            Purpose::ApplicationConsent { .. } => signin::Purpose::ApplicationConsentStrong,
             Purpose::PersonalToken => signin::Purpose::PersonalToken,
             Purpose::PasswordChange => signin::Purpose::PasswordChange,
             Purpose::AdminResetTwoFactor { .. } => signin::Purpose::AdminResetTwoFactor,
@@ -539,6 +547,20 @@ pub(crate) async fn check_at(
                 CODE_NEEDED,
                 "code",
             ))
+        }
+        single if matches!(purpose, Purpose::ApplicationConsent { .. }) => {
+            // An interactive prompt=login or max_age challenge updates the
+            // proof and time the provider reports in the resulting ID token.
+            let proof = match &single {
+                ReAuth::Password(_) => Proof::Pwd,
+                ReAuth::Phrase { .. } => Proof::Phrase,
+                ReAuth::FreshIdp { .. } => Proof::Sso,
+                ReAuth::FreshSession | ReAuth::Two(_) => {
+                    return Err(refused(Login::ConfirmWithPassword));
+                }
+            };
+            check_single(state, session, single, purpose, t).await?;
+            fresh_sign_in(state, session, &[proof], t).await
         }
         single => check_single(state, session, single, purpose, t).await,
     }

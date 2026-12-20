@@ -75,7 +75,7 @@ pub(super) fn list(s: String) -> Result<Vec<String>, ApiError> {
 }
 
 impl ApplicationSettings {
-    pub(super) fn from_row(r: &AnyRow) -> Result<Self, ApiError> {
+    pub(crate) fn from_row(r: &AnyRow) -> Result<Self, ApiError> {
         Ok(Self {
             name: r.try_get("name")?,
             description: r.try_get("description")?,

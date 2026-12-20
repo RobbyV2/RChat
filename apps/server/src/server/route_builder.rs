@@ -174,6 +174,7 @@ pub(crate) fn api_router(config: &AppConfig, state: AppState) -> Router {
     let well_known = match config.roles.api {
         true => limited(
             crate::api::instance::well_known_routes()
+                .merge(crate::api::instance::oauth_routes(&state, key.clone()))
                 .merge(crate::api::brand::asset_routes())
                 .with_state(state.clone()),
             key,

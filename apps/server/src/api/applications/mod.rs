@@ -9,7 +9,7 @@ mod owner_tests;
 pub(crate) mod proposals;
 pub(crate) mod restores;
 pub(crate) mod secrets;
-mod settings;
+pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
 
@@ -103,7 +103,7 @@ fn conflict(text: &str) -> ApiError {
     ApiError::conflict(StatusCode::CONFLICT, text)
 }
 
-async fn lock(conn: &mut AnyConnection, id: &str) -> Result<(), ApiError> {
+pub(crate) async fn lock(conn: &mut AnyConnection, id: &str) -> Result<(), ApiError> {
     let changed = sqlx::query(
         "UPDATE applications SET rev=rev WHERE id=$1 AND kind='oauth' AND deleted_at IS NULL",
     )

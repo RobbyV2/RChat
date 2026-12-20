@@ -476,6 +476,35 @@ export interface AuthResp {
   user: Me
 }
 
+export type AuthorizationDecision = {
+  approve: boolean
+  joins?: string[]
+  reauth?: ReAuthBody | null
+  remember_account?: boolean
+  scopes?: string[]
+  select_account?: boolean
+  servers?: string[]
+  webhook?: WebhookPick | null
+}
+
+export interface AuthorizationRequest {
+  application: ApplicationCard
+  covered: boolean
+  join_servers: string[]
+  login_hint: string | null
+  optional_scopes: string[]
+  prompts: string[]
+  reauthenticate: boolean
+  redirect_host: string
+  scopes: string[]
+  selected_scopes: string[]
+  selected_servers: string[]
+}
+
+export interface AuthorizationResult {
+  redirect_to: string
+}
+
 export interface AutomationChange {
   body?: Record<string, unknown> | null
   enabled?: boolean | null
@@ -2589,6 +2618,11 @@ export interface NotifyRule {
   suppressRoles?: boolean
 }
 
+export interface OAuthProblem {
+  error: string
+  error_description: string
+}
+
 export interface OkResp {
   ok: boolean
 }
@@ -3356,6 +3390,11 @@ export type PushKinds = {
   mentions?: boolean
   p2p_wakes?: boolean
   replies?: boolean
+}
+
+export interface PushedRequest {
+  expires_in: number
+  request_uri: string
 }
 
 export interface PutListing {
@@ -5087,6 +5126,11 @@ export interface WebhookPatch {
   name?: string | null
 }
 
+export type WebhookPick = {
+  channel: number
+  server: string
+}
+
 export type WebhookSecret = Webhook & {
   path: string
   token: string
@@ -5752,6 +5796,9 @@ export interface Decoded {
   AuditTarget: AuditTarget
   AuthInfo: AuthInfo
   AuthResp: AuthResp
+  AuthorizationDecision: AuthorizationDecision
+  AuthorizationRequest: AuthorizationRequest
+  AuthorizationResult: AuthorizationResult
   AutomationChange: AutomationChange
   AutomationRun: AutomationRun
   AutomationRuns: AutomationRuns
@@ -6058,6 +6105,7 @@ export interface Decoded {
   NotifyLevel: NotifyLevel
   NotifyMuteUntil: NotifyMuteUntil
   NotifyRule: NotifyRule
+  OAuthProblem: OAuthProblem
   OkResp: OkResp
   OnboardingChoice: OnboardingChoice
   OnboardingConfig: OnboardingConfig
@@ -6175,6 +6223,7 @@ export interface Decoded {
   PushDevice: PushDevice
   PushDocument: PushDocument
   PushKinds: PushKinds
+  PushedRequest: PushedRequest
   PutListing: PutListing
   QuietHours: QuietHours
   ReAuthBody: ReAuthBody
@@ -6392,6 +6441,7 @@ export interface Decoded {
   WebhookEdit: WebhookEdit
   WebhookInfo: WebhookInfo
   WebhookPatch: WebhookPatch
+  WebhookPick: WebhookPick
   WebhookSecret: WebhookSecret
   Welcome: Welcome
   Widget: Widget
@@ -6459,6 +6509,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AuditTarget: ref((): Schema<AuditTarget> => obj({ deleted: bool, id: orNull(int()), kind: str(), name: orNull(str()), staff: bool, user: orNull(ref(() => decode.UserRef)) }) as Schema<AuditTarget>),
   AuthInfo: ref((): Schema<AuthInfo> => obj({ client_return: orNull(bool), confirm_login: orNull(bool), password_login: bool, providers: arr(ref(() => decode.ProviderInfo)), registration: ref(() => decode.Registration) }) as Schema<AuthInfo>),
   AuthResp: ref((): Schema<AuthResp> => obj({ confirmation: orNull(ref(() => decode.Confirmation)), device: orNull(str()), end_session: orNull(bool), token: str(), trust: orNull(ref(() => decode.TrustGrant)), user: ref(() => decode.Me) }) as Schema<AuthResp>),
+  AuthorizationDecision: ref((): Schema<AuthorizationDecision> => obj({ approve: bool, joins: opt(arr(str())), reauth: opt(nullable(ref(() => decode.ReAuthBody))), remember_account: opt(bool), scopes: opt(arr(str())), select_account: opt(bool), servers: opt(arr(str())), webhook: opt(nullable(ref(() => decode.WebhookPick))) }) as Schema<AuthorizationDecision>),
+  AuthorizationRequest: ref((): Schema<AuthorizationRequest> => obj({ application: ref(() => decode.ApplicationCard), covered: bool, join_servers: arr(str()), login_hint: orNull(str()), optional_scopes: arr(str()), prompts: arr(str()), reauthenticate: bool, redirect_host: str(), scopes: arr(str()), selected_scopes: arr(str()), selected_servers: arr(str()) }) as Schema<AuthorizationRequest>),
+  AuthorizationResult: ref((): Schema<AuthorizationResult> => obj({ redirect_to: str() }) as Schema<AuthorizationResult>),
   AutomationChange: ref((): Schema<AutomationChange> => obj({ body: opt(nullable(jsonObject)), enabled: opt(nullable(bool)) }) as Schema<AutomationChange>),
   AutomationRun: ref((): Schema<AutomationRun> => obj({ at: int(), detail: jsonObject, id: int(), outcome: str() }) as Schema<AutomationRun>),
   AutomationRuns: ref((): Schema<AutomationRuns> => obj({ next: orNull(int()), runs: arr(ref(() => decode.AutomationRun)) }) as Schema<AutomationRuns>),
@@ -6789,6 +6842,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NotifyLevel: ref((): Schema<NotifyLevel> => choice('all', 'mentions', 'nothing') as Schema<NotifyLevel>),
   NotifyMuteUntil: ref((): Schema<NotifyMuteUntil> => union(choice('forever'), num()) as Schema<NotifyMuteUntil>),
   NotifyRule: ref((): Schema<NotifyRule> => obj({ level: opt(nullable(ref(() => decode.NotifyLevel))), muteUntil: opt(nullable(ref(() => decode.NotifyMuteUntil))), suppressEveryone: opt(bool), suppressRoles: opt(bool) }) as Schema<NotifyRule>),
+  OAuthProblem: ref((): Schema<OAuthProblem> => obj({ error: str(), error_description: str() }) as Schema<OAuthProblem>),
   OkResp: ref((): Schema<OkResp> => obj({ ok: bool }) as Schema<OkResp>),
   OnboardingChoice: ref((): Schema<OnboardingChoice> => obj({ channels: opt(arr(ref(() => decode.PlaceId))), description: opt(str()), emoji: opt(nullable(str())), id: opt(str()), label: opt(str()), roles: opt(arr(ref(() => decode.PlaceId))) }) as Schema<OnboardingChoice>),
   OnboardingConfig: ref((): Schema<OnboardingConfig> => obj({ application: opt(arr(ref(() => decode.OnboardingPrompt))), default_channels: opt(arr(ref(() => decode.PlaceId))), enabled: opt(bool), land_channel: opt(nullable(ref(() => decode.PlaceId))), may_give: opt(arr(ref(() => decode.PlaceId))), member_role: opt(nullable(ref(() => decode.PlaceId))), pending_view: opt(ref(() => decode.OnboardingPendingView)), questions: opt(arr(ref(() => decode.OnboardingQuestion))), requirements: opt(ref(() => decode.OnboardingRequirements)), rules: opt(ref(() => decode.OnboardingRules)), waiting_room: opt(arr(ref(() => decode.PlaceId))), waiting_talk: opt(bool), welcome: opt(ref(() => decode.OnboardingWelcome)) }) as Schema<OnboardingConfig>),
@@ -6906,6 +6960,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PushDevice: ref((): Schema<PushDevice> => obj({ created_at: int(), expires_at: orNull(int()), id: str(), label: str(), last_ok: orNull(int()), previews: bool, service: str(), sound: bool }) as Schema<PushDevice>),
   PushDocument: ref((): Schema<PushDocument> => obj({ channels: opt(record(ref(() => decode.NotifyRule))), dms: opt(record(ref(() => decode.NotifyRule))), kinds: opt(ref(() => decode.PushKinds)), quiet_hours: opt(nullable(ref(() => decode.QuietHours))), servers: opt(record(ref(() => decode.NotifyRule))), threads: opt(record(bool)), v: opt(int()) }) as Schema<PushDocument>),
   PushKinds: ref((): Schema<PushKinds> => obj({ calls: opt(bool), dms: opt(bool), friend_requests: opt(bool), mentions: opt(bool), p2p_wakes: opt(bool), replies: opt(bool) }) as Schema<PushKinds>),
+  PushedRequest: ref((): Schema<PushedRequest> => obj({ expires_in: int(), request_uri: str() }) as Schema<PushedRequest>),
   PutListing: ref((): Schema<PutListing> => obj({ about: opt(str()), by: opt(str()), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), sig: str(), ts: int() }) as Schema<PutListing>),
   QuietHours: ref((): Schema<QuietHours> => obj({ end: int(), start: int(), zone: str() }) as Schema<QuietHours>),
   ReAuthBody: ref((): Schema<ReAuthBody> => obj({ code: opt(nullable(str())), fresh_session: opt(nullable(bool)), idp: opt(nullable(ref(() => decode.IdpCode))), password: opt(nullable(str())), phrase: opt(nullable(ref(() => decode.PhraseProof))), recovery_code: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<ReAuthBody>),
@@ -7127,6 +7182,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   WebhookEdit: ref((): Schema<WebhookEdit> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))) }) as Schema<WebhookEdit>),
   WebhookInfo: ref((): Schema<WebhookInfo> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), id: int(), name: str() }) as Schema<WebhookInfo>),
   WebhookPatch: ref((): Schema<WebhookPatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: opt(nullable(int())), name: opt(nullable(str())) }) as Schema<WebhookPatch>),
+  WebhookPick: ref((): Schema<WebhookPick> => obj({ channel: int(), server: str() }) as Schema<WebhookPick>),
   WebhookSecret: ref((): Schema<WebhookSecret> => merged(ref(() => decode.Webhook), obj({ path: str(), token: str() })) as Schema<WebhookSecret>),
   Welcome: ref((): Schema<Welcome> => obj({ data: str(), epoch: int(), group_id: str(), id: int() }) as Schema<Welcome>),
   Widget: ref((): Schema<Widget> => merged(ref(() => decode.WidgetConfig), obj({ id: str(), read_key: orNull(str()), server: str() })) as Schema<Widget>),
@@ -7331,6 +7387,7 @@ export const ops = {
   application_removals: op<{ id: string }, never, never, ApplicationRemoval[], false>({ method: 'GET', path: '/applications/{id}/removals', ok: arr(ref(() => decode.ApplicationRemoval)), paged: false }),
   assertion: op<never, never, AssertionRequest, Assertion, false>({ method: 'POST', path: '/identity/assertion', ok: ref(() => decode.Assertion), paged: false }),
   assign_role: op<{ name: string; id: number }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/roles/{id}/assign', ok: ref(() => decode.OkResp), paged: false }),
+  authorization_request: op<{ handle: string }, never, never, AuthorizationRequest, false>({ method: 'GET', path: '/oauth/requests/{handle}', ok: ref(() => decode.AuthorizationRequest), paged: false }),
   backchannel_logout: op<{ provider: string }, never, URLSearchParams, never, false>({ method: 'POST', path: '/auth/oidc/{provider}/backchannel_logout', ok: null, paged: false }),
   ban_member: op<{ name: string }, never, BanReq, BanResp, false>({ method: 'POST', path: '/servers/{name}/bans', ok: ref(() => decode.BanResp), paged: false }),
   block_user: op<never, never, BlockReq, BlockedUser, false>({ method: 'POST', path: '/blocks', ok: ref(() => decode.BlockedUser), paged: false }),
@@ -7381,6 +7438,7 @@ export const ops = {
   create_share: op<never, never, NewConfigShare, ConfigShare, false>({ method: 'POST', path: '/config_shares', ok: ref(() => decode.ConfigShare), paged: false }),
   create_token: op<never, never, CreateToken, IssuedToken, false>({ method: 'POST', path: '/me/tokens', ok: ref(() => decode.IssuedToken), paged: false }),
   create_webhook: op<{ name: string }, never, NewWebhook, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks', ok: ref(() => decode.WebhookSecret), paged: false }),
+  decide_authorization: op<{ handle: string }, never, AuthorizationDecision, AuthorizationResult, false>({ method: 'POST', path: '/oauth/requests/{handle}/decision', ok: ref(() => decode.AuthorizationResult), paged: false }),
   delete_application: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   delete_automation: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_backup: op<{ ik: string }, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.OkResp), paged: false }),

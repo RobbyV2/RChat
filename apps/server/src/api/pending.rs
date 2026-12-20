@@ -19,6 +19,12 @@ pub(crate) enum Kind {
     SecondFactor,
     /// A new authenticator waiting for its first code.
     TotpEnrol,
+    /// A checked browser sign-in request waiting for consent.
+    Authorize,
+    /// A request pushed directly by an application.
+    Par,
+    /// A one-use authorization code, bound to the account and client.
+    Code,
 }
 
 impl Kind {
@@ -26,6 +32,9 @@ impl Kind {
         match self {
             Kind::SecondFactor => "second_factor",
             Kind::TotpEnrol => "totp_enrol",
+            Kind::Authorize => "authorize",
+            Kind::Par => "par",
+            Kind::Code => "code",
         }
     }
 
@@ -33,7 +42,8 @@ impl Kind {
     pub(crate) fn life(self) -> i64 {
         match self {
             Kind::SecondFactor => rchat_identity::signin::PENDING_SECS,
-            Kind::TotpEnrol => 600,
+            Kind::TotpEnrol | Kind::Authorize => 600,
+            Kind::Par | Kind::Code => 60,
         }
     }
 }
@@ -141,6 +151,27 @@ pub(crate) async fn owner(
     .fetch_optional(&mut *conn)
     .await?
     .ok_or_else(expired)
+}
+
+/// Read a checked authorization request for the consent page. Only a decision
+/// consumes it. The caller takes it again in the transaction creating the code.
+pub(crate) async fn inspect_authorization(
+    conn: &mut AnyConnection,
+    ring: &Ring,
+    handle: &str,
+    now: i64,
+) -> Result<Zeroizing<String>, ApiError> {
+    let id = stored_id(handle)?;
+    let record:Vec<u8>=sqlx::query_scalar("SELECT data_sealed FROM auth_pending WHERE id=$1 AND uid=0 AND kind='authorize' AND expires_at>$2")
+        .bind(&id).bind(now).fetch_optional(&mut *conn).await?.ok_or_else(expired)?;
+    Slot::Pending {
+        uid: 0,
+        id: &id,
+        kind: Kind::Authorize.name(),
+    }
+    .open(ring, conn, record)
+    .await
+    .map_err(|_| missing_key())
 }
 
 /// Takes the live step `handle` of `kind` of the account `uid` out of the table and opens it.
