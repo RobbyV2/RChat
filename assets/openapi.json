@@ -68558,7 +68558,8 @@
         "enum": [
           "roles",
           "run",
-          "command"
+          "command",
+          "moderation"
         ]
       },
       "FeedbackSpan": {

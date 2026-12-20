@@ -8,6 +8,11 @@ export type ButtonStyle = 'plain' | 'primary' | 'danger'
 export type ButtonPress =
   | { do: 'role'; role: number | string }
   | { do: 'run' }
+  | {
+      do: 'moderation'
+      action: 'unban' | 'let_in' | 'delete_message' | 'timeout'
+      target: number | string
+    }
   | { do: 'link'; url: string }
   | { do: 'jump'; channel: number | string }
 
@@ -47,6 +52,12 @@ const base = {
 const button = union(
   obj({ ...base, do: lit('role'), role: id }),
   obj({ ...base, do: lit('run') }),
+  obj({
+    ...base,
+    do: lit('moderation'),
+    action: choice('unban', 'let_in', 'delete_message', 'timeout'),
+    target: id,
+  }),
   obj({ ...base, do: lit('link'), url: str({ min: 1, max: 2000 }) }),
   obj({ ...base, do: lit('jump'), channel: id })
 )

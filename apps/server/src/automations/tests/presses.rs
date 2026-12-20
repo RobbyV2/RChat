@@ -375,3 +375,49 @@ async fn presses_are_limited_and_only_members_who_are_let_in_may_press() {
         strict.done().await;
     }
 }
+
+#[tokio::test]
+async fn an_alert_moderation_button_uses_the_presser_rights() {
+    for mut w in worlds("press_alert_moderation").await {
+        fixed(&mut w).await;
+        let id = save(
+            &w,
+            Some("alice"),
+            panel(
+                &w,
+                json!([[{"type": "button", "cid": "run", "label": "Run", "do": "run"}]]),
+            ),
+        )
+        .await;
+        let post = int(
+            w.db(),
+            &format!(
+                "INSERT INTO messages(channel_id, author, content, created_at, webhook_name) VALUES({}, '@auto:{}', 'Alert', 1, 'Alerts') RETURNING id",
+                w.general, id
+            ),
+        ).await;
+        let components = json!([[{
+            "type": "button",
+            "cid": "unban",
+            "label": "Unban",
+            "do": "moderation",
+            "action": "unban",
+            "target": "carol"
+        }]])
+        .to_string();
+        exec(
+            w.db(),
+            &format!(
+                "INSERT INTO automation_posts(message_id, server, components) VALUES({}, 'club', '{}')",
+                post,
+                components.replace('\'', "''")
+            ),
+        ).await;
+        // Bob has Kick and Delete messages, but deliberately no Ban permission.
+        let refused = press(&w, "bob", post, "unban", &[])
+            .await
+            .expect_err("without Ban");
+        assert_eq!(refused.status().as_u16(), 403);
+        w.done().await;
+    }
+}

@@ -236,6 +236,7 @@ export async function send(
     guest?: string
     // A runner's post for an automation doc: the doc and the post's slot. It mentions nobody.
     auto?: { via: string; slot: string }
+    components?: unknown
   }
 ) {
   const poll = msg.poll && !msg.fwd ? preparePoll(msg.poll, 0) : null
@@ -243,6 +244,7 @@ export async function send(
     body: poll?.question ?? msg.body,
     ch: msg.ch,
     ...(poll ? { poll: poll.def } : {}),
+    ...(msg.components !== undefined ? { components: msg.components } : {}),
   }
   const F = chanFactsOf(cx.sumOf(room))
   if (msg.forum) {
@@ -358,7 +360,8 @@ export async function edit(
   body: string,
   alts?: Record<string, string>,
   emb?: RichEmbed[],
-  auto?: { via: string; slot: string }
+  auto?: { via: string; slot: string },
+  components?: unknown
 ) {
   const r = await message(cx, room, target)
   const source = serverWire(r).c as MsgContent | null
@@ -371,6 +374,7 @@ export async function edit(
     ...(auto ? { ...viaField(auto.via), slot: auto.slot } : {}),
     ...(alts ? { alts } : {}),
     ...(emb ? { emb } : {}),
+    ...(components !== undefined ? { components } : {}),
   })
 }
 

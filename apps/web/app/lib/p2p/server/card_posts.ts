@@ -10,6 +10,7 @@ import type { ServerCtx } from './context'
 import { edit, send } from './messages'
 import { believedDoc, slotField, type PostRun } from './post_runs'
 import type { Carried } from './runner'
+import type { AutoEvent } from '../../automation'
 
 // The minute, an opaque target and an opaque effect name are sufficient to find
 // an earlier entry. The event key may contain private command arguments.
@@ -20,6 +21,36 @@ export interface CardRef {
   id: string
   count: number
   cap: number
+}
+
+const moderationComponents = (ev: AutoEvent): unknown[][] => {
+  const row: unknown[] = []
+  const member = ev.member?.name
+  const button = (cid: string, label: string, action: string, target: string, style: string) => ({
+    type: 'button',
+    cid,
+    label,
+    style,
+    do: 'moderation',
+    action,
+    target,
+  })
+  if (ev.kind === 'member_left' && ev.banned && member)
+    row.push(button('mod-unban', 'Unban', 'unban', member, 'primary'))
+  if (
+    (ev.kind === 'member_joined' || ev.kind === 'member_admitted') &&
+    member &&
+    ev.member?.gate === 1
+  )
+    row.push(button('mod-let-in', 'Let in', 'let_in', member, 'primary'))
+  if ((ev.kind === 'message_sent' || ev.kind === 'message_edited') && ev.message)
+    row.push(button('mod-delete', 'Delete message', 'delete_message', ev.message, 'danger'))
+  if (
+    (ev.kind === 'member_joined' || ev.kind === 'member_admitted' || ev.kind === 'member_left') &&
+    member
+  )
+    row.push(button('mod-timeout', 'Time out', 'timeout', member, 'danger'))
+  return row.length ? [row] : []
 }
 
 export const cardSlot = (record: EventRecord) => {
@@ -46,7 +77,8 @@ export function carryCard(
   r: PostRun,
   ch: string,
   aid: string,
-  item: string
+  item: string,
+  alert = false
 ) {
   let rooms = pending.get(cx)
   if (!rooms) {
@@ -55,7 +87,7 @@ export function carryCard(
   }
   const previous = rooms.get(room) ?? Promise.resolve()
   const current = previous
-    .then(() => append(cx, room, docs, r, ch, aid, item))
+    .then(() => append(cx, room, docs, r, ch, aid, item, alert))
     .catch((): Carried => 'failed')
   rooms.set(room, current)
   return current
@@ -123,7 +155,8 @@ async function append(
   r: PostRun,
   ch: string,
   aid: string,
-  item: string
+  item: string,
+  alert: boolean
 ): Promise<Carried> {
   const { cards, minute, prefix } = await existing(cx, room, docs, r, ch)
   const id = await effect(room, r, aid)
@@ -145,12 +178,13 @@ async function append(
   const next = gatherCard(made, known, prev?.body ?? '', count, item, LIMITS.body)
   const key = prefix + bucket
   const auto = { via: r.doc, slot: key + ':' + id }
+  const components = alert ? moderationComponents(r.event) : undefined
   // One writer edits its own card. On handover, the next writer signs a
   // continuation. Readers show the most recent root for that minute and target.
   if (prev?.root.sender === cx.me) {
-    await edit(cx, room, prev.root.id, next.text, undefined, undefined, auto)
+    await edit(cx, room, prev.root.id, next.text, undefined, undefined, auto, components)
   } else {
-    await send(cx, room, { ch, body: next.text, auto })
+    await send(cx, room, { ch, body: next.text, auto, ...(components ? { components } : {}) })
   }
   r.gathered?.push({ key, count, cap: next.ids, id: r.event.message ?? id })
   return 'done'

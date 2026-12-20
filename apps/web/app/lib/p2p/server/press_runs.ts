@@ -1,4 +1,5 @@
 import * as messagesOps from './messages'
+import * as admission from './admission'
 import { NO_RUNS, runsHere } from '../../automation_device'
 import {
   applyWant,
@@ -27,6 +28,7 @@ import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { believedDoc, slotField } from './post_runs'
 import { redact, send } from './messages'
+import * as rolesOps from './roles'
 import { assignRole, revokeRole } from './roles'
 import { ServerError } from './types'
 import { managesHere, take, type Taken, type Turn } from './runner'
@@ -127,6 +129,57 @@ export async function postPanel(cx: ServerCtx, room: string, doc: string) {
   for (const r of before) await redact(cx, room, r.id)
 }
 
+type Moderation = { action: 'unban' | 'let_in' | 'delete_message' | 'timeout'; target: string }
+
+const moderationOf = (c: Record<string, unknown>, cid: string): Moderation | null => {
+  const rows = c.components
+  if (!Array.isArray(rows)) return null
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue
+    for (const button of row) {
+      if (!isRecord(button) || button.type !== 'button' || button.cid !== cid) continue
+      const action = button.action
+      const target = button.target
+      if (
+        button.do === 'moderation' &&
+        (action === 'unban' ||
+          action === 'let_in' ||
+          action === 'delete_message' ||
+          action === 'timeout') &&
+        typeof target === 'string' &&
+        target.length > 0
+      )
+        return { action, target }
+    }
+  }
+  return null
+}
+
+async function moderate(cx: ServerCtx, room: string, action: Moderation): Promise<Pressing> {
+  switch (action.action) {
+    case 'unban':
+      await rolesOps.unban(cx, room, action.target)
+      return { kind: 'moderation' }
+    case 'let_in':
+      await admission.letIn(cx, room, action.target)
+      return { kind: 'moderation' }
+    case 'delete_message':
+      await messagesOps.redact(cx, room, action.target)
+      return { kind: 'moderation' }
+    case 'timeout':
+      await rolesOps.timeout(cx, room, action.target, 600)
+      return { kind: 'moderation' }
+  }
+}
+
+const alertAction = (aimed: Aimed): boolean => {
+  const actions = aimed.doc.doc.body.actions
+  return (
+    Array.isArray(actions) &&
+    actions.some(a => isRecord(a) && a.aid === aimed.aid && a.type === 'alert')
+  )
+}
+
 // The components of the runner post `target`, as the doc it was posted for holds them, and the
 // roles this device's member holds; null for a post that isn't one this device believes.
 export async function panelOf(cx: ServerCtx, room: string, target: string) {
@@ -135,8 +188,9 @@ export async function panelOf(cx: ServerCtx, room: string, target: string) {
   const s = cx.sumOf(room)
   const aimed = aimedAt(s, await roomDocs(cx, room), t)
   if (!aimed) return null
+  const raw = alertAction(aimed) ? contentOf(t).components : undefined
   return {
-    components: postComponents(aimed.doc.doc.body, aimed.aid),
+    components: raw ?? postComponents(aimed.doc.doc.body, aimed.aid),
     held: heldBy(s, cx.me),
   }
 }
@@ -148,6 +202,7 @@ const shownPost = (t: EventRecord | undefined, room: string): t is EventRecord =
 export type Pressing =
   | { kind: 'roles'; want: Want }
   | { kind: 'run' }
+  | { kind: 'moderation' }
   | { kind: 'nothing' }
   | { kind: 'refused' }
   | { kind: 'client' }
@@ -169,6 +224,8 @@ export async function press(
   const s = cx.sumOf(room)
   const aimed = aimedAt(s, await roomDocs(cx, room), t)
   if (!aimed) return { kind: 'missing' }
+  const custom = alertAction(aimed) ? moderationOf(contentOf(t), cid) : null
+  if (custom) return moderate(cx, room, custom)
   const got = componentPress(aimed.doc.doc.body, aimed.aid, cid, values, heldBy(s, cx.me))
   const ch = t.chan as string
   switch (got.pressed.kind) {

@@ -1558,7 +1558,7 @@ export interface FeedbackJump {
   message_id: number | null
 }
 
-export type FeedbackKind = 'roles' | 'run' | 'command'
+export type FeedbackKind = 'roles' | 'run' | 'command' | 'moderation'
 
 export interface FeedbackSpan {
   arg: string
@@ -6822,7 +6822,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Feed: ref((): Schema<Feed> => obj({ announcements: arr(ref(() => decode.Announcement)), next_change: orNull(int()), server_time: int() }) as Schema<Feed>),
   FeedbackBody: ref((): Schema<FeedbackBody> => obj({ jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.FeedbackKind), more: bool, only_you: bool, spans: arr(ref(() => decode.FeedbackSpan)), text: str() }) as Schema<FeedbackBody>),
   FeedbackJump: ref((): Schema<FeedbackJump> => obj({ channel_id: int(), message_id: orNull(int()) }) as Schema<FeedbackJump>),
-  FeedbackKind: ref((): Schema<FeedbackKind> => choice('roles', 'run', 'command') as Schema<FeedbackKind>),
+  FeedbackKind: ref((): Schema<FeedbackKind> => choice('roles', 'run', 'command', 'moderation') as Schema<FeedbackKind>),
   FeedbackSpan: ref((): Schema<FeedbackSpan> => obj({ arg: str(), end: int(), start: int() }) as Schema<FeedbackSpan>),
   Field: ref((): Schema<Field> => obj({ help: opt(nullable(str())), id: str(), kind: ref(() => decode.FieldKind), label: str(), max: opt(nullable(int())), min: opt(nullable(int())), options: opt(arr(ref(() => decode.Choice))), placeholder: opt(nullable(str())), reason: opt(bool), required: opt(bool), template: opt(nullable(str())) }) as Schema<Field>),
   FieldKind: ref((): Schema<FieldKind> => choice('short_text', 'long_text', 'single_choice', 'multiple_choice', 'checkbox', 'user', 'server', 'message') as Schema<FieldKind>),
