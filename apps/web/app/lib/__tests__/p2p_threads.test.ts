@@ -99,6 +99,25 @@ describe('search words', () => {
 })
 
 describe('search index', () => {
+  test('repeated author filters use each hit once and consume exactly one page', async () => {
+    const { a, room, ch } = await solo()
+    await a.servers.messages.send(room, { ch, body: 'first match' })
+    await a.servers.messages.send(room, { ch, body: 'second match' })
+    for (const q of ['', 'match']) {
+      const filter = query({ q, from: [a.node.ik, a.node.ik] })
+      const first = await a.servers.search(filter, null, 1)
+      expect(first.hits.map(h => h.m.body)).toEqual(['second match'])
+      expect(first.next).not.toBeNull()
+      const last = await a.servers.search(filter, first.next, 1)
+      expect(last.hits.map(h => h.m.body)).toEqual(['first match'])
+      expect((await a.servers.search(filter, null, 2)).hits.map(h => h.m.body)).toEqual([
+        'second match',
+        'first match',
+      ])
+      expect(last.next).toBeNull()
+    }
+  })
+
   test('built as messages arrive, edits count, newest first, paged with a cursor', async () => {
     const { a, room, ch } = await solo()
     await a.servers.messages.send(room, { ch, body: 'Reading Dune tonight' })

@@ -192,6 +192,30 @@ pub fn planned(words: &str, held: &str, max: usize) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen]
+pub struct SearchScan(search::Pool, search::Filter);
+
+#[wasm_bindgen]
+impl SearchScan {
+    #[wasm_bindgen(constructor)]
+    pub fn new(max: usize, filters: &str) -> Result<SearchScan, JsError> {
+        Ok(Self(search::Pool::new(max), from_str(filters)?))
+    }
+    pub fn recent(&mut self, room: String, id: String, sk: String) {
+        self.0.insert(search::Match { room, id, sk });
+    }
+    pub fn merge(&mut self, indexed: &str, more: bool) -> Result<(), JsError> {
+        self.0.merge(from_str(indexed)?, more);
+        Ok(())
+    }
+    pub fn take(&mut self) -> Result<String, JsError> {
+        Ok(to_string(&self.0.take())?)
+    }
+    pub fn allows(&self, ch: &str, sender: &str, file: bool, ms: f64) -> bool {
+        self.1.allows(ch, sender, file, ms)
+    }
+}
+
+#[wasm_bindgen]
 pub struct SearchCandidates(search::Candidates);
 
 #[wasm_bindgen]
