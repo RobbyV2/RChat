@@ -98,6 +98,14 @@ pub fn hmac(alg: Hash, key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
     }
 }
 
+/// Verify a full-length HMAC tag using the MAC implementation's comparison.
+pub fn verify_hmac_sha256(key: &[u8], bytes: &[u8], tag: &[u8; 32]) -> bool {
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
+        .unwrap_or_else(|_| unreachable!("HMAC takes a key of any length"));
+    mac.update(bytes);
+    mac.verify_slice(tag).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

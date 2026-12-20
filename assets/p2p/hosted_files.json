@@ -1,0 +1,55 @@
+{
+  "grant": {
+    "key": "41c3150761935a54207ccffc105ef1bf167f5fbabe7a3a57e54d0a2aaeeb9d04",
+    "token": "eyJ2IjoxLCJtIjo3LCJmIjoiZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmYiLCJyIjoiYm9iIiwiaCI6ImFsaWNlIiwiaHAiOiJwZWVyLWEiLCJycCI6InBlZXItYiIsImV4cCI6NDEwMjQ0NDgwMH0.L7mKruWXwN9UL2xjXyqzUCW88A_LJAfvWoJzRpWiLfo",
+    "file": "ffffffffffffffffffffffffffffffff",
+    "host": "alice",
+    "requester": "bob",
+    "local": "peer-a",
+    "remote": "peer-b",
+    "expires": 4102444800
+  },
+  "chunks": [
+    {
+      "size": 0,
+      "blocks": []
+    },
+    {
+      "size": 262145,
+      "blocks": [262144, 1]
+    },
+    {
+      "size": 524288,
+      "blocks": [262144, 262144]
+    }
+  ],
+  "downloads": [
+    {
+      "size": 3,
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "blocks": ["a", "bc"],
+      "result": "verified"
+    },
+    {
+      "size": 3,
+      "blocks": ["abc"],
+      "result": "unverified"
+    },
+    {
+      "size": 3,
+      "blocks": ["ab"],
+      "result": "short"
+    },
+    {
+      "size": 3,
+      "blocks": ["ab", "cd"],
+      "result": "over"
+    },
+    {
+      "size": 3,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "blocks": ["abc"],
+      "result": "mismatch"
+    }
+  ]
+}

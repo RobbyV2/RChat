@@ -119,6 +119,39 @@ impl Peer {
     pub fn id(&self) -> String {
         self.state.borrow().local.clone()
     }
+
+    /// Hosted attachments use a random per-transfer id, unrelated to any
+    /// local P2P identity. This peer never answers incoming offers.
+    pub(crate) async fn download(
+        config: Config,
+        local: String,
+        source: &crate::hosted::Source,
+        file: &str,
+    ) -> Result<(Self, mpsc::Receiver<LinkInput>, LinkId), Local> {
+        let plan = config.prepare().await?;
+        let hosts = relay_hosts(source.relays.clone()).map_err(Local::new)?;
+        if !plan.relay_only && hosts.iter().any(|h| !plan.allowed.contains(h)) {
+            return Err(Local::new("unapproved relay for hosted attachment"));
+        }
+        let socket = register::reserve(&plan, &local, &hex(&SystemRng.bytes::<16>()))
+            .await?
+            .ok_or_else(|| Local::new("PeerJS download id already in use"))?;
+        let metadata = serde_json::json!({"f":file,"t":source.token,"r":plan.declared});
+        let (peer, events) = Self::start(plan, local, socket);
+        let (tx, rx) = oneshot::channel();
+        let id = format!("dc_{}", hex(&SystemRng.bytes::<16>()));
+        link::start(
+            &peer.state,
+            source.peer_id.clone(),
+            id,
+            Channel::Bulk,
+            link::Start::Dial(tx, Some(metadata)),
+        )?;
+        let link = rx
+            .await
+            .map_err(|_| Local::new("attachment host unavailable"))??;
+        Ok((peer, events, link))
+    }
 }
 
 async fn signaling(state: &Shared, mut socket: Socket, mut outgoing: mpsc::Receiver<Incoming>) {
@@ -266,7 +299,7 @@ impl Links for Peer {
             }
             let (tx, rx) = oneshot::channel();
             let id = format!("dc_{}", hex(&SystemRng.bytes::<16>()));
-            link::start(&peer.state, to, id, channel, link::Start::Dial(tx))?;
+            link::start(&peer.state, to, id, channel, link::Start::Dial(tx, None))?;
             rx.await.map_err(|_| Local::new("peer-unavailable"))?
         }
     }

@@ -9,6 +9,7 @@ pub mod dm;
 pub mod files;
 pub mod history;
 pub mod host;
+pub mod hosted;
 pub mod inbox;
 pub mod node;
 pub mod server;

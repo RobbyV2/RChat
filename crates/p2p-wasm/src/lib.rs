@@ -6,6 +6,7 @@ mod dm;
 mod events;
 mod files;
 mod history;
+mod hosted;
 mod inbox;
 mod links;
 mod node;
