@@ -23,6 +23,8 @@ impl utoipa::Modify for Discriminators {
             return;
         };
         for (name, about) in [
+            ("ApplicationEdit", "Setting or action to change."),
+            ("RemovedSetting", "Kind of setting the owner can restore."),
             ("ExchangeResp", "Identifies the exchange result."),
             ("PlaceAddress", "Kind of hosted destination in the URL."),
             ("PreviewBlock", "Section to show on the server card."),
@@ -34,7 +36,12 @@ impl utoipa::Modify for Discriminators {
             };
             for variant in &mut variants.items {
                 if let RefOr::T(Schema::Object(object)) = variant
-                    && let Some(RefOr::T(Schema::Object(kind))) = object.properties.get_mut("kind")
+                    && let Some(RefOr::T(Schema::Object(kind))) =
+                        object.properties.get_mut(if name == "ApplicationEdit" {
+                            "change"
+                        } else {
+                            "kind"
+                        })
                 {
                     kind.description = Some(about.into());
                 }
@@ -253,6 +260,17 @@ impl Modify for Bearer {
         super::applications::list_applications,
         super::applications::register_application,
         super::applications::get_application,
+        super::applications::changes::edit_application,
+        super::applications::changes::delete_application,
+        super::applications::members::application_members,
+        super::applications::members::invite_application_member,
+        super::applications::members::remove_application_member,
+        super::applications::members::application_invitations,
+        super::applications::members::answer_application_invitation,
+        super::applications::proposals::votes::application_proposals,
+        super::applications::proposals::votes::vote_application,
+        super::applications::restores::application_removals,
+        super::applications::restores::restore_application,
         super::applications::application_card,
         super::applications::application_audit,
         super::applications::icons::application_icon,
@@ -743,6 +761,7 @@ impl Modify for Bearer {
     tags(
         (name="scim",description="Directory provisioning and discovery"),
         (name = "Widgets", description = "Embeddable chat and voice channels"),
+        (name = "Applications", description = "Register OAuth clients and manage their permissions, public identity, owners and credentials."),
         (name = "Auth", description = "Create accounts, sign in and out, recover with a backup phrase, and look up word-password hints."),
         (name = "Push", description = "Background notifications for devices that signed-in people opt in. The site publishes its application server key. Account routes manage the person's own rules and encrypted device registrations."),
         (name = "Account", description = "The signed-in user's own account: profile, preferences and password."),

@@ -164,6 +164,9 @@ pub(super) fn spawn(state: &AppState, held: &mut Held) {
     held.spawn(
         Schedule::new(600, 590_000).run(state.clone(), "db-sweep", async |job| {
             let state = job.state();
+            if let Err(e) = api::applications::proposals::sweep(state).await {
+                warn!("application sweep failed: {}", e.error());
+            }
             match db::sweep_stale(&state.db, &state.limits).await {
                 Ok(swept) if swept != db::Swept::default() => info!("swept stale rows: {swept:?}"),
                 Ok(_) => {}

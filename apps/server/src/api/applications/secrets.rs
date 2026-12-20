@@ -4,19 +4,27 @@ use rchat_identity::codes::{SecretKind, new_secret};
 use super::*;
 use crate::api::reauth::{self, Purpose, ReAuthBody};
 
+/// A handle for an active client secret. Its value cannot be read again.
 #[derive(Serialize, ToSchema)]
 pub struct SecretSummary {
+    /// Handle for revocation. It carries no credential.
     id: String,
+    /// Unix seconds when this secret was issued.
     created_at: i64,
+    /// Unix seconds of the latest successful use, absent until first use.
     last_used_at: Option<i64>,
 }
 
+/// New client secret. The response is the only copy returned by the site.
 #[derive(Serialize, ToSchema)]
 pub struct IssuedApplicationSecret {
+    /// Handle to use for revocation.
     id: String,
+    /// Confidential credential. Copy it before closing this response.
     pub(super) secret: String,
 }
 
+/// Fresh proof of the owner account for issuing or revoking a secret.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfirmSecret {
@@ -74,7 +82,7 @@ pub(super) async fn issue(
     Ok(IssuedApplicationSecret { id, secret })
 }
 
-async fn confirm(
+pub(super) async fn confirm(
     state: &AppState,
     session: &Session,
     id: &str,
@@ -109,16 +117,13 @@ async fn finish(
     mut tx: sqlx::Transaction<'static, sqlx::Any>,
     state: &AppState,
     id: &str,
+    uid: i64,
+    change: rchat_identity::owners::Change,
 ) -> Result<(), ApiError> {
-    sqlx::query("UPDATE applications SET rev=rev+1,updated_at=$1 WHERE id=$2")
-        .bind(state.clock.unix())
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    let users = recipients(&mut tx, id).await?;
-    tx.commit().await?;
-    changed(state, id, users);
-    Ok(())
+    proposals::revise(&mut tx, id, change, state.clock.unix()).await?;
+    let mut effects = proposals::Effects::default();
+    effects.tell(&mut tx, id, uid, change).await?;
+    effects.finish(tx, state, id).await
 }
 
 /// Issue a new application secret
@@ -140,11 +145,20 @@ pub(crate) async fn issue_application_secret(
 ) -> Result<Private<IssuedApplicationSecret>, ApiError> {
     let mut tx = confirm(&state, &session, &id, req.reauth).await?;
     let issued = issue(&mut tx, &id, session.user.uid, state.clock.unix()).await?;
-    finish(tx, &state, &id).await?;
+    finish(
+        tx,
+        &state,
+        &id,
+        session.user.uid,
+        rchat_identity::owners::Change::SecretIssue,
+    )
+    .await?;
     Ok(private(issued))
 }
 
 /// Revoke an application secret
+///
+/// Confirm the owner account again. Revoking one secret leaves any other active secret in service.
 #[utoipa::path(delete,path="/api/v1/applications/{id}/secrets/{key}",tag="Applications",request_body=ConfirmSecret,params(("id"=String,Path,description="Client identifier"),("key"=String,Path,description="Secret handle")),responses(
     (status=200,body=OkResp,description="Secret revoked"),
     (status=401,body=ApiErrorBody,description="Confirm your sign-in again"),
@@ -173,6 +187,21 @@ pub(crate) async fn revoke_application_secret(
         now,
     )
     .await?;
-    finish(tx, &state, &id).await?;
+    restores::record(
+        &mut tx,
+        &id,
+        session.user.uid,
+        now,
+        restores::RemovedSetting::Secret { id: key },
+    )
+    .await?;
+    finish(
+        tx,
+        &state,
+        &id,
+        session.user.uid,
+        rchat_identity::owners::Change::SecretRevoke,
+    )
+    .await?;
     Ok(ok())
 }

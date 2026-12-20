@@ -277,6 +277,7 @@
           "Applications"
         ],
         "summary": "List applications this account helps manage",
+        "description": "Returns the current roles of this account, ordered by application name. Invitations are listed separately.",
         "operationId": "list_applications",
         "responses": {
           "200": {
@@ -452,12 +453,66 @@
         }
       }
     },
+    "/api/v1/applications/invitations": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "List this account's invitations to manage applications",
+        "description": "Invitations expire after 14 days. The earliest deadline appears first.",
+        "operationId": "application_invitations",
+        "responses": {
+          "200": {
+            "description": "Invitations, soonest to expire first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApplicationInvitation"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Applications are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/applications/{id}": {
       "get": {
         "tags": [
           "Applications"
         ],
         "summary": "Get application settings",
+        "description": "An active member can read the settings. Only owners see the handles of active secrets.",
         "operationId": "get_application",
         "parameters": [
           {
@@ -510,6 +565,202 @@
         "x-rchat-scope": {
           "default": "never"
         }
+      },
+      "delete": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Delete an application and revoke its grants",
+        "description": "Applications with several owners require agreement. A deleted client id is\nnever reused, and its former name stays reserved for 30 days.",
+        "operationId": "delete_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted or proposed for deletion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners can delete an application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "patch": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Apply one setting change or propose it to fellow owners",
+        "description": "An owner can remove a permission or redirect alone. Adding one requires\nagreement. A developer can edit the description.",
+        "operationId": "edit_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Change applied or proposed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This role cannot make the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The setting changed or a name is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
       }
     },
     "/api/v1/applications/{id}/audit": {
@@ -518,6 +769,7 @@
           "Applications"
         ],
         "summary": "Review recent application changes",
+        "description": "An active member may inspect the last 100 changes, newest first. Secret values are never recorded here.",
         "operationId": "application_audit",
         "parameters": [
           {
@@ -653,6 +905,7 @@
           "Applications"
         ],
         "summary": "Set an application icon",
+        "description": "Upload a square PNG from 64 to 512 pixels wide, no larger than 256 KiB.",
         "operationId": "set_application_icon",
         "parameters": [
           {
@@ -691,11 +944,11 @@
         },
         "responses": {
           "200": {
-            "description": "Icon changed",
+            "description": "Icon changed or proposed",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkResp"
+                  "$ref": "#/components/schemas/ApplicationOutcome"
                 }
               }
             }
@@ -721,7 +974,7 @@
             }
           },
           "409": {
-            "description": "Other owners must agree",
+            "description": "Too many open proposals",
             "content": {
               "application/json": {
                 "schema": {
@@ -765,6 +1018,7 @@
           "Applications"
         ],
         "summary": "Restore an application's generated identicon",
+        "description": "Remove the uploaded PNG and use the generated icon based on the client id and icon color.",
         "operationId": "reset_application_icon",
         "parameters": [
           {
@@ -788,11 +1042,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Identicon restored",
+            "description": "Identicon restored or proposed",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkResp"
+                  "$ref": "#/components/schemas/ApplicationOutcome"
                 }
               }
             }
@@ -818,7 +1072,573 @@
             }
           },
           "409": {
-            "description": "Other owners must agree",
+            "description": "Too many open proposals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/{id}/invitation": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Accept or decline an invitation",
+        "description": "An owner's display name appears on the public card and consent screen.",
+        "operationId": "answer_application_invitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerApplicationInvitation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Invitation answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account ownership limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No current invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/{id}/members": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "List the people managing an application and pending invitations",
+        "description": "Members can review the account ids and roles of current members and invited people.",
+        "operationId": "application_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "People and their roles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApplicationPerson"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Invite an account to help manage an application",
+        "description": "Inviting another owner can require the other owners' approval. Only people\nthis account can already see can receive an invitation.",
+        "operationId": "invite_application_member",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteApplicationMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Invitation sent or proposed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may invite people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application or account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already invited or no more places",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Daily invitation limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/{id}/members/{uid}": {
+      "delete": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Remove a member or withdraw their invitation",
+        "description": "Removing a fellow owner requires agreement. To leave, use your own member id.",
+        "operationId": "remove_application_member",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "description": "Member id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Membership ended or removal proposed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may remove others",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An owner cannot leave or cannot be removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/{id}/proposals": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "List open proposals and recent votes on an application",
+        "description": "Members see open proposals first, then the most recent decisions, up to 50 in total.",
+        "operationId": "application_proposals",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open proposals followed by recent decisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApplicationProposal"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/{id}/proposals/{key}/vote": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Vote on a proposed application change",
+        "description": "The proposer starts with a yes vote. Only a counted owner can vote. An owner\nbeing removed cannot vote on that proposal.",
+        "operationId": "vote_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "Proposal id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteApplication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Latest proposal status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may vote",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such open proposal for this account",
             "content": {
               "application/json": {
                 "schema": {
@@ -901,6 +1721,210 @@
         },
         "security": [
           {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/{id}/removals": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "List settings an owner can still restore",
+        "description": "An owner can restore each removal once for up to 14 days. The original secret value is never available.",
+        "operationId": "application_removals",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recently removed settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApplicationRemoval"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may restore settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/{id}/removals/{key}/restore": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Restore a setting removed in the last 14 days",
+        "description": "Restoring a secret requires a fresh sign-in proof and returns a replacement credential once.",
+        "operationId": "restore_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "Removal id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreApplication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Restored, with a new credential if requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Confirm your sign-in to issue a replacement secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may restore settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such recent removal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The setting can no longer be restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
         ],
         "x-rchat-scope": {
           "default": "never"
@@ -1043,6 +2067,7 @@
           "Applications"
         ],
         "summary": "Revoke an application secret",
+        "description": "Confirm the owner account again. Revoking one secret leaves any other active secret in service.",
         "operationId": "revoke_application_secret",
         "parameters": [
           {
@@ -52102,6 +53127,20 @@
           }
         }
       },
+      "AnswerApplicationInvitation": {
+        "type": "object",
+        "description": "Decision on a pending invitation to help manage an application.",
+        "required": [
+          "accept"
+        ],
+        "properties": {
+          "accept": {
+            "type": "boolean",
+            "description": "Accept when true, decline when false."
+          }
+        },
+        "additionalProperties": false
+      },
       "AnswersReq": {
         "type": "object",
         "description": "Body of `PUT /servers/{name}/onboarding/answers`.",
@@ -52191,6 +53230,7 @@
       },
       "ApplicationAuditEntry": {
         "type": "object",
+        "description": "One recorded change to an application.",
         "required": [
           "id",
           "at",
@@ -52199,28 +53239,35 @@
         ],
         "properties": {
           "action": {
-            "type": "string"
+            "type": "string",
+            "description": "Recorded action, such as `create` or `secret.issued`."
           },
           "actor": {
             "type": [
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "Account id of the person who made the change, absent for automatic actions."
           },
           "at": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Unix seconds when this change was made."
           },
-          "detail": {},
+          "detail": {
+            "description": "Public details of the change, without credential values."
+          },
           "id": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Audit entry id in chronological order."
           }
         }
       },
       "ApplicationCard": {
         "type": "object",
+        "description": "Application details anyone can read before signing in.",
         "required": [
           "id",
           "name",
@@ -52234,186 +53281,802 @@
         "properties": {
           "created_at": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Unix seconds when the application was registered."
           },
           "description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Public application description of up to 500 characters."
           },
           "homepage_url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "HTTPS address of the application home page."
           },
           "icon_color": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Six-digit hex color for the generated icon, including the leading hash."
           },
           "icon_kind": {
-            "type": "string"
+            "type": "string",
+            "description": "Either the generated `identicon` or a custom `png`."
           },
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Public OAuth client identifier."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Public application name with 2 to 32 visible characters."
           },
           "owners": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Display names of active account owners."
           },
           "paused": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether sign-ins and use of existing tokens are paused."
           },
           "privacy_url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "HTTPS address of the privacy policy."
           },
           "rev": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Public identity revision to send when fetching the icon."
           },
           "terms_url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "HTTPS address of the terms of use."
           },
           "verified": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the site has verified the current application identity."
           }
         }
       },
       "ApplicationDetail": {
         "type": "object",
+        "description": "Settings visible to the people who manage this application.",
         "required": [
           "application",
           "settings",
-          "secrets"
+          "secrets",
+          "subject_group"
         ],
         "properties": {
           "application": {
-            "$ref": "#/components/schemas/ApplicationSummary"
+            "$ref": "#/components/schemas/ApplicationSummary",
+            "description": "Client identity and role of the requesting account."
           },
           "secrets": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SecretSummary"
-            }
+            },
+            "description": "Active secret handles, empty unless the caller is an owner."
           },
           "settings": {
-            "$ref": "#/components/schemas/ApplicationSettings"
+            "$ref": "#/components/schemas/ApplicationSettings",
+            "description": "Sign-in options, links and requested permissions."
+          },
+          "subject_group": {
+            "type": "string",
+            "description": "Client id used to derive pairwise account identifiers."
           }
         }
       },
+      "ApplicationEdit": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "description"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Public application description of up to 500 characters."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "name"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Public application name with 2 to 32 visible characters."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "icon_color"
+                ]
+              },
+              "icon_color": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Six-digit hex color for the generated icon, including the leading hash."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "links"
+                ]
+              },
+              "homepage_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "HTTPS address of the application home page."
+              },
+              "privacy_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "HTTPS address of the privacy policy."
+              },
+              "terms_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "HTTPS address of the terms of use."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "login_uri"
+                ]
+              },
+              "initiate_login_uri": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "HTTPS endpoint where the application starts a sign-in."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "uri",
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "add_redirect"
+                ]
+              },
+              "uri": {
+                "type": "string",
+                "description": "Exact sign-in callback address."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "uri",
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "remove_redirect"
+                ]
+              },
+              "uri": {
+                "type": "string",
+                "description": "Exact sign-in callback address."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "post_logout_uris",
+              "backchannel_session",
+              "change"
+            ],
+            "properties": {
+              "backchannel_session": {
+                "type": "boolean",
+                "description": "Whether a sign-out notification must identify the provider session."
+              },
+              "backchannel_uri": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "HTTPS endpoint that accepts sign-out notifications."
+              },
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "logout"
+                ]
+              },
+              "post_logout_uris": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Up to ten exact addresses to return to after sign-out."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "scope",
+              "optional",
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "add_scope"
+                ]
+              },
+              "optional": {
+                "type": "boolean",
+                "description": "Whether the person may leave the permission unticked."
+              },
+              "scope": {
+                "type": "string",
+                "description": "Permission name in the site catalog."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "scope",
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "remove_scope"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "description": "Permission name in the site catalog."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "client_type",
+              "grant_types",
+              "require_par",
+              "id_token_alg",
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "sign_in"
+                ]
+              },
+              "client_type": {
+                "type": "string",
+                "description": "Either `public` or `confidential`. Only confidential clients use secrets."
+              },
+              "grant_types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Supported flows from `authorization_code`, `refresh_token` and `device_code`."
+              },
+              "id_token_alg": {
+                "type": "string",
+                "description": "ID token signature algorithm, `RS256` by default or `ES256`."
+              },
+              "require_par": {
+                "type": "boolean",
+                "description": "Whether the client must push authorization requests before redirecting."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "application",
+              "change"
+            ],
+            "properties": {
+              "application": {
+                "type": "string",
+                "description": "Client id of another application all owners also own, or this client id to separate it."
+              },
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "subject_group"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "pause"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "Setting or action to change.",
+                "enum": [
+                  "resume"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A single setting to change. Owners vote on changes that expand access."
+      },
+      "ApplicationInvitation": {
+        "type": "object",
+        "description": "Pending invitation for the signed-in account.",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds after which the invitation is no longer valid."
+          },
+          "id": {
+            "type": "string",
+            "description": "Public OAuth client identifier."
+          },
+          "name": {
+            "type": "string",
+            "description": "Public application name with 2 to 32 visible characters."
+          },
+          "role": {
+            "type": "string",
+            "description": "This account's role in the application."
+          }
+        }
+      },
+      "ApplicationOutcome": {
+        "type": "object",
+        "description": "Whether a change took effect or awaits agreement.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "proposal_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Proposal id when agreement was needed, otherwise null."
+          },
+          "status": {
+            "type": "string",
+            "description": "Current decision, such as `open`, `applied`, `rejected` or `expired`."
+          }
+        }
+      },
+      "ApplicationPerson": {
+        "type": "object",
+        "description": "An account with a role or invitation for the application.",
+        "required": [
+          "uid",
+          "display_name",
+          "role",
+          "state",
+          "added_at"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when the person joined or received the invitation."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Name the person shows to other members."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds after which the invitation is no longer valid."
+          },
+          "inactive_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when a suspended member became inactive."
+          },
+          "role": {
+            "type": "string",
+            "description": "This account's role in the application."
+          },
+          "state": {
+            "type": "string",
+            "description": "Whether this membership is active, invited, inactive or lapsed."
+          },
+          "uid": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stable account id of this member or invited person."
+          }
+        }
+      },
+      "ApplicationProposal": {
+        "type": "object",
+        "description": "The proposed change, current voting threshold and decision.",
+        "required": [
+          "id",
+          "proposer",
+          "status",
+          "change",
+          "detail",
+          "yes",
+          "no",
+          "voters",
+          "need",
+          "created_at",
+          "closes_at",
+          "time_locked"
+        ],
+        "properties": {
+          "change": {
+            "type": "string",
+            "description": "Setting or membership change being proposed."
+          },
+          "closed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds of the final decision, absent while open."
+          },
+          "closes_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when an unanswered proposal expires or a time lock ends."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when the proposer cast the first yes vote."
+          },
+          "detail": {
+            "description": "The proposed setting or membership change to review before voting."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Proposal id to send when voting."
+          },
+          "need": {
+            "type": "integer",
+            "description": "Minimum number of yes votes to apply the proposal.",
+            "minimum": 0
+          },
+          "no": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Ids of the owners who voted against the change."
+          },
+          "proposer": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Account id of the owner who proposed the change."
+          },
+          "status": {
+            "type": "string",
+            "description": "Current decision, such as `open`, `applied`, `rejected` or `expired`."
+          },
+          "time_locked": {
+            "type": "boolean",
+            "description": "Whether this appearance change can proceed without further votes at the deadline."
+          },
+          "voters": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Account ids eligible to count toward this decision."
+          },
+          "yes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Ids of the owners who voted to apply the change."
+          }
+        }
+      },
+      "ApplicationRemoval": {
+        "type": "object",
+        "description": "A rollback available to an active owner.",
+        "required": [
+          "id",
+          "removed",
+          "by_uid",
+          "at",
+          "expires_at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when this change was made."
+          },
+          "by_uid": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Account id of the owner who removed this setting."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds after which this change cannot be reversed directly."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Removal id to use for a single restoration."
+          },
+          "removed": {
+            "$ref": "#/components/schemas/RemovedSetting",
+            "description": "The exact setting that can be restored."
+          }
+        }
+      },
+      "ApplicationRole": {
+        "type": "string",
+        "description": "Owners manage the client, developers can edit the description and viewers can inspect settings.",
+        "enum": [
+          "owner",
+          "developer",
+          "viewer"
+        ]
+      },
       "ApplicationSettings": {
         "type": "object",
+        "description": "The application identity, sign-in flow and permissions it may request.",
         "required": [
           "name"
         ],
         "properties": {
           "backchannel_session": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether a sign-out notification must identify the provider session."
           },
           "backchannel_uri": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "HTTPS endpoint that accepts sign-out notifications."
           },
           "client_type": {
-            "type": "string"
+            "type": "string",
+            "description": "Either `public` or `confidential`. Only confidential clients use secrets."
           },
           "description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Public application description of up to 500 characters."
           },
           "grant_types": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Supported flows from `authorization_code`, `refresh_token` and `device_code`."
           },
           "homepage_url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "HTTPS address of the application home page."
           },
           "icon_color": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Six-digit hex color for the generated icon, including the leading hash."
           },
           "id_token_alg": {
-            "type": "string"
+            "type": "string",
+            "description": "ID token signature algorithm, `RS256` by default or `ES256`."
           },
           "initiate_login_uri": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "HTTPS endpoint where the application starts a sign-in."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Public application name with 2 to 32 visible characters."
           },
           "optional_scopes": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Allowed permissions the person may leave out when granting access."
           },
           "post_logout_uris": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Up to ten exact addresses to return to after sign-out."
           },
           "privacy_url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "HTTPS address of the privacy policy."
           },
           "redirect_uris": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Up to ten exact callback addresses for sign-in."
           },
           "require_par": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the client must push authorization requests before redirecting."
           },
           "scopes": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Allowed permissions. The site includes `openid` and `profile`."
           },
           "terms_url": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "HTTPS address of the terms of use."
           }
         },
         "additionalProperties": false
       },
       "ApplicationSummary": {
         "type": "object",
+        "description": "Public identity and account role for a managed OAuth client.",
         "required": [
+          "member_id",
           "id",
           "name",
           "role",
@@ -52426,35 +54089,49 @@
         "properties": {
           "created_at": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Unix seconds when the application was registered."
           },
           "icon_color": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Six-digit hex color for the generated icon, including the leading hash."
           },
           "icon_kind": {
-            "type": "string"
+            "type": "string",
+            "description": "Either the generated `identicon` or a custom `png`."
           },
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Public OAuth client identifier."
+          },
+          "member_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stable account id of the person making this request."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Public application name with 2 to 32 visible characters."
           },
           "paused": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether sign-ins and use of existing tokens are paused."
           },
           "rev": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Revision incremented whenever the application changes."
           },
           "role": {
-            "type": "string"
+            "type": "string",
+            "description": "This account's role in the application."
           },
           "verified": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the site has verified the current application identity."
           }
         }
       },
@@ -54668,6 +56345,7 @@
       },
       "ConfirmSecret": {
         "type": "object",
+        "description": "Fresh proof of the owner account for issuing or revoking a secret.",
         "required": [
           "reauth"
         ],
@@ -54758,7 +56436,8 @@
       "CreateApplication": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/ApplicationSettings"
+            "$ref": "#/components/schemas/ApplicationSettings",
+            "description": "Sign-in options, links and requested permissions."
           },
           {
             "type": "object",
@@ -54772,7 +56451,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Settings for a new OAuth client registered by this account."
       },
       "CreateChannelReq": {
         "type": "object",
@@ -58766,6 +60446,25 @@
           }
         }
       },
+      "InviteApplicationMember": {
+        "type": "object",
+        "description": "Account and role to invite for the next 14 days.",
+        "required": [
+          "username",
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/ApplicationRole",
+            "description": "Role the person would receive by accepting."
+          },
+          "username": {
+            "type": "string",
+            "description": "Existing account visible to the caller."
+          }
+        },
+        "additionalProperties": false
+      },
       "InviteCard": {
         "$ref": "#/components/schemas/PreviewLayout",
         "description": "A card for an invite link. It cannot contain a member-only block."
@@ -58806,16 +60505,19 @@
       },
       "IssuedApplicationSecret": {
         "type": "object",
+        "description": "New client secret. The response is the only copy returned by the site.",
         "required": [
           "id",
           "secret"
         ],
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Handle to use for revocation."
           },
           "secret": {
-            "type": "string"
+            "type": "string",
+            "description": "Confidential credential. Copy it before closing this response."
           }
         }
       },
@@ -66097,13 +67799,15 @@
       },
       "RegisteredApplication": {
         "type": "object",
+        "description": "New client and its initial credentials. Save the secret immediately.",
         "required": [
           "client_id",
           "application"
         ],
         "properties": {
           "application": {
-            "$ref": "#/components/schemas/ApplicationDetail"
+            "$ref": "#/components/schemas/ApplicationDetail",
+            "description": "Initial settings and role of the first owner."
           },
           "client_id": {
             "type": "string",
@@ -66229,6 +67933,91 @@
             "description": "Soonest first: the ones not yet delivered, then the delivered ones."
           }
         }
+      },
+      "RemovedSetting": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "Kind of setting the owner can restore.",
+                "enum": [
+                  "pause"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "scope",
+              "optional",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "Kind of setting the owner can restore.",
+                "enum": [
+                  "scope"
+                ]
+              },
+              "optional": {
+                "type": "boolean",
+                "description": "Whether the person may leave the permission unticked."
+              },
+              "scope": {
+                "type": "string",
+                "description": "Permission name in the site catalog."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "uri",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "Kind of setting the owner can restore.",
+                "enum": [
+                  "redirect"
+                ]
+              },
+              "uri": {
+                "type": "string",
+                "description": "Exact sign-in callback address."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Revoked secret handle. Only a new secret can replace it."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of setting the owner can restore.",
+                "enum": [
+                  "secret"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A reversible change made by an owner."
       },
       "Replaces": {
         "type": "object",
@@ -66790,6 +68579,41 @@
             "type": "integer",
             "format": "int64",
             "description": "The reports that were open or in review and are closed now."
+          }
+        }
+      },
+      "RestoreApplication": {
+        "type": "object",
+        "description": "A restoration request. Only replacement secrets need new proof.",
+        "properties": {
+          "reauth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReAuthBody",
+                "description": "Required only to issue a replacement secret."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RestoredApplication": {
+        "type": "object",
+        "description": "Result of restoring a removed setting or replacing a secret.",
+        "properties": {
+          "replacement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssuedApplicationSecret",
+                "description": "The new credential, shown only once, only when replacing a secret."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -68425,6 +70249,7 @@
       },
       "SecretSummary": {
         "type": "object",
+        "description": "A handle for an active client secret. Its value cannot be read again.",
         "required": [
           "id",
           "created_at"
@@ -68432,17 +70257,20 @@
         "properties": {
           "created_at": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Unix seconds when this secret was issued."
           },
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Handle for revocation. It carries no credential."
           },
           "last_used_at": {
             "type": [
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "Unix seconds of the latest successful use, absent until first use."
           }
         }
       },
@@ -72336,6 +74164,20 @@
         ],
         "description": "The single channel and controls available to this viewer."
       },
+      "VoteApplication": {
+        "type": "object",
+        "description": "An owner vote on an open proposal.",
+        "required": [
+          "yes"
+        ],
+        "properties": {
+          "yes": {
+            "type": "boolean",
+            "description": "Vote in favor when true or against when false."
+          }
+        },
+        "additionalProperties": false
+      },
       "VoteReq": {
         "type": "object",
         "description": "A vote. Send `options` for `single`, `multiple`, `ranked` and `yes_no`, `value` for\n`rating`.",
@@ -72848,6 +74690,10 @@
     {
       "name": "Widgets",
       "description": "Embeddable chat and voice channels"
+    },
+    {
+      "name": "Applications",
+      "description": "Register OAuth clients and manage their permissions, public identity, owners and credentials."
     },
     {
       "name": "Auth",

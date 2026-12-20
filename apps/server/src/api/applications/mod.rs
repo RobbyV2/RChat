@@ -1,7 +1,13 @@
 //! Applications registered by signed-in accounts. Registration, membership, name
 //! reservation and the first credential commit together under the account lock.
+pub(crate) mod changes;
 pub(crate) mod icons;
+pub(crate) mod members;
 mod names;
+#[cfg(test)]
+mod owner_tests;
+pub(crate) mod proposals;
+pub(crate) mod restores;
 pub(crate) mod secrets;
 mod settings;
 #[cfg(test)]
@@ -89,6 +95,15 @@ async fn transaction(
 
 /// Lock the application before checking the caller's current membership.
 async fn acquire(conn: &mut AnyConnection, id: &str, uid: i64) -> Result<AnyRow, ApiError> {
+    lock(conn, id).await?;
+    member(conn, id, uid).await
+}
+
+fn conflict(text: &str) -> ApiError {
+    ApiError::conflict(StatusCode::CONFLICT, text)
+}
+
+async fn lock(conn: &mut AnyConnection, id: &str) -> Result<(), ApiError> {
     let changed = sqlx::query(
         "UPDATE applications SET rev=rev WHERE id=$1 AND kind='oauth' AND deleted_at IS NULL",
     )
@@ -98,11 +113,11 @@ async fn acquire(conn: &mut AnyConnection, id: &str, uid: i64) -> Result<AnyRow,
     if changed.rows_affected() == 0 {
         return Err(not_found());
     }
-    member(conn, id, uid).await
+    Ok(())
 }
 
 async fn member(conn: &mut AnyConnection, id: &str, uid: i64) -> Result<AnyRow, ApiError> {
-    sqlx::query("SELECT a.*,m.role FROM applications a JOIN application_members m ON a.id=m.app_id
+    sqlx::query("SELECT a.*,m.role,m.uid AS member_id FROM applications a JOIN application_members m ON a.id=m.app_id
             WHERE a.id=$1 AND m.uid=$2 AND m.state='active' AND m.seat='' AND a.deleted_at IS NULL AND a.kind='oauth'")
         .bind(id).bind(uid).fetch_optional(conn).await?.ok_or_else(not_found)
 }
@@ -152,30 +167,45 @@ fn changed(state: &AppState, id: &str, users: Vec<String>) {
     }
 }
 
+/// Settings for a new OAuth client registered by this account.
 #[derive(Deserialize, ToSchema)]
 pub struct CreateApplication {
     /// Only OAuth clients can be registered here. The site manages proxy applications.
     kind: String,
+    /// Sign-in options, links and requested permissions.
     #[serde(flatten)]
     settings: ApplicationSettings,
 }
 
+/// Public identity and account role for a managed OAuth client.
 #[derive(Serialize, ToSchema)]
 pub struct ApplicationSummary {
+    /// Stable account id of the person making this request.
+    member_id: i64,
+    /// Public OAuth client identifier.
     id: String,
+    /// Public application name with 2 to 32 visible characters.
     name: String,
+    /// This account's role in the application.
     role: String,
+    /// Either the generated `identicon` or a custom `png`.
     icon_kind: String,
+    /// Six-digit hex color for the generated icon, including the leading hash.
     icon_color: Option<String>,
+    /// Whether the site has verified the current application identity.
     verified: bool,
+    /// Whether sign-ins and use of existing tokens are paused.
     paused: bool,
+    /// Revision incremented whenever the application changes.
     rev: i64,
+    /// Unix seconds when the application was registered.
     created_at: i64,
 }
 
 impl ApplicationSummary {
     fn from_row(r: &AnyRow) -> Result<Self, ApiError> {
         Ok(Self {
+            member_id: r.try_get("member_id")?,
             id: r.try_get("id")?,
             name: r.try_get("name")?,
             role: r.try_get("role")?,
@@ -189,11 +219,17 @@ impl ApplicationSummary {
     }
 }
 
+/// Settings visible to the people who manage this application.
 #[derive(Serialize, ToSchema)]
 pub struct ApplicationDetail {
+    /// Client identity and role of the requesting account.
     application: ApplicationSummary,
+    /// Sign-in options, links and requested permissions.
     settings: ApplicationSettings,
+    /// Active secret handles, empty unless the caller is an owner.
     secrets: Vec<secrets::SecretSummary>,
+    /// Client id used to derive pairwise account identifiers.
+    subject_group: String,
 }
 
 async fn detail(conn: &mut AnyConnection, r: &AnyRow) -> Result<ApplicationDetail, ApiError> {
@@ -206,16 +242,19 @@ async fn detail(conn: &mut AnyConnection, r: &AnyRow) -> Result<ApplicationDetai
     Ok(ApplicationDetail {
         application,
         settings: ApplicationSettings::from_row(r)?,
+        subject_group: r.try_get("subject_group")?,
         secrets,
     })
 }
 
+/// New client and its initial credentials. Save the secret immediately.
 #[derive(Serialize, ToSchema)]
 pub struct RegisteredApplication {
     /// OAuth client identifier.
     client_id: String,
     /// Save immediately. The site retains only a digest.
     client_secret: Option<String>,
+    /// Initial settings and role of the first owner.
     application: ApplicationDetail,
 }
 
@@ -251,16 +290,7 @@ pub(crate) async fn register_application(
     let now = state.clock.unix();
     let id = identifier("app");
     let mut tx = transaction(&state, &session).await?;
-    let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM application_members m JOIN applications a ON a.id=m.app_id
-        WHERE m.uid=$1 AND m.role='owner' AND m.state IN ('active','inactive') AND a.deleted_at IS NULL")
-        .bind(uid).fetch_one(&mut *tx).await?;
-    if count >= state.limits.applications_per_account {
-        return Err(ApiError::limit(
-            StatusCode::FORBIDDEN,
-            "This account owns the maximum number of applications",
-            &registry::APPLICATIONS_PER_ACCOUNT,
-        ));
-    }
+    members::ownership_limit(&mut tx, uid, state.limits.applications_per_account).await?;
     let made: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM applications WHERE created_by=$1 AND created_at>$2",
     )
@@ -327,6 +357,8 @@ async fn store_settings(
 }
 
 /// List applications this account helps manage
+///
+/// Returns the current roles of this account, ordered by application name. Invitations are listed separately.
 #[utoipa::path(get,path="/api/v1/applications",tag="Applications",responses(
     (status=200,body=Vec<ApplicationSummary>,description="Applications and this account's roles"),
     (status=401,body=ApiErrorBody,description="Sign in with a session"),
@@ -337,7 +369,7 @@ pub(crate) async fn list_applications(
     AuthedSession(session): AuthedSession,
 ) -> Result<Private<Vec<ApplicationSummary>>, ApiError> {
     enabled(&state).await?;
-    let rows=sqlx::query("SELECT a.*,m.role FROM applications a JOIN application_members m ON m.app_id=a.id
+    let rows=sqlx::query("SELECT a.*,m.role,m.uid AS member_id FROM applications a JOIN application_members m ON m.app_id=a.id
         WHERE m.uid=$1 AND m.state='active' AND m.seat='' AND a.deleted_at IS NULL AND a.kind='oauth' ORDER BY a.name,a.id")
         .bind(session.user.uid).fetch_all(&state.db).await?;
     Ok(private(
@@ -348,6 +380,8 @@ pub(crate) async fn list_applications(
 }
 
 /// Get application settings
+///
+/// An active member can read the settings. Only owners see the handles of active secrets.
 #[utoipa::path(get,path="/api/v1/applications/{id}",tag="Applications",params(("id"=String,Path,description="Client identifier")),responses(
     (status=200,body=ApplicationDetail,description="Settings visible to an application member"),
     (status=404,body=ApiErrorBody,description="No such application for this account")
@@ -363,20 +397,34 @@ pub(crate) async fn get_application(
     Ok(private(detail(&mut conn, &row).await?))
 }
 
+/// Application details anyone can read before signing in.
 #[derive(Serialize, ToSchema)]
 pub struct ApplicationCard {
+    /// Public OAuth client identifier.
     id: String,
+    /// Public application name with 2 to 32 visible characters.
     name: String,
+    /// Public application description of up to 500 characters.
     description: Option<String>,
+    /// Either the generated `identicon` or a custom `png`.
     icon_kind: String,
+    /// Six-digit hex color for the generated icon, including the leading hash.
     icon_color: Option<String>,
+    /// HTTPS address of the application home page.
     homepage_url: Option<String>,
+    /// HTTPS address of the privacy policy.
     privacy_url: Option<String>,
+    /// HTTPS address of the terms of use.
     terms_url: Option<String>,
+    /// Display names of active account owners.
     owners: Vec<String>,
+    /// Whether the site has verified the current application identity.
     verified: bool,
+    /// Whether sign-ins and use of existing tokens are paused.
     paused: bool,
+    /// Unix seconds when the application was registered.
     created_at: i64,
+    /// Public identity revision to send when fetching the icon.
     rev: i64,
 }
 
@@ -415,16 +463,24 @@ pub(crate) async fn application_card(
     }))
 }
 
+/// One recorded change to an application.
 #[derive(Serialize, ToSchema)]
 pub struct ApplicationAuditEntry {
+    /// Audit entry id in chronological order.
     id: i64,
+    /// Unix seconds when this change was made.
     at: i64,
+    /// Account id of the person who made the change, absent for automatic actions.
     actor: Option<i64>,
+    /// Recorded action, such as `create` or `secret.issued`.
     action: String,
+    /// Public details of the change, without credential values.
     detail: Value,
 }
 
 /// Review recent application changes
+///
+/// An active member may inspect the last 100 changes, newest first. Secret values are never recorded here.
 #[utoipa::path(get,path="/api/v1/applications/{id}/audit",tag="Applications",params(("id"=String,Path,description="Client identifier")),responses(
     (status=200,body=Vec<ApplicationAuditEntry>,description="The most recent 100 changes, newest first"),
     (status=404,body=ApiErrorBody,description="No such application for this account")
