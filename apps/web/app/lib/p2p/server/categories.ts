@@ -1,16 +1,14 @@
 import * as views from './views'
-import { fromWire, outranks, widened } from '../../perms'
+import { CANT_TEXT } from '../flows'
 import { SEPARATOR_LABEL_MAX, type SidebarMove } from '../../categories'
 import { answer, core } from '../core_load'
 import type { CategoryStyle, SeparatorStyle } from '../../types'
-import { EVERYONE, rulesOf, tiered } from '../acl/rules'
-import { CATEGORIES_MAX, SEPARATORS_MAX, type OverSum, type Summary } from '../acl/summary'
-import { AGREED } from '../limits'
+import { CATEGORIES_MAX, SEPARATORS_MAX, toStored, type OverSum } from '../acl/summary'
 import { viewCan } from '../roles'
-import { P, channelOf, channelsOf, rankOf, roleRank } from '../state'
+import { P, channelOf, channelsOf, rankOf } from '../state'
 import type { ServerCtx } from './context'
-import { addChannel, setOverwrite } from './emit'
-import { ServerError, newShortId } from './types'
+import { channelRequest } from './emit'
+import { ServerError, newShortId, type NewChannel } from './types'
 
 // Categories of a room (`category`, one register per id), the category of each channel
 // (`chcat`, one per channel) and the separators of its channel list (`chsep`, one register per
@@ -19,24 +17,6 @@ import { ServerError, newShortId } from './types'
 const NO_CATEGORY = 'Unknown category'
 const RANKED_TEXT = "You can't copy the rules of a role or member ranked above you."
 const FULL_TEXT = 'A channel synced with this category has no room for another rule.'
-
-// Whether `me` may write an overwrite for `subj` (ranked above its subject; owners always): a
-// role that is gone or a member who left can always be cleared.
-const mayWrite = (s: Summary, me: string, subj: string) => {
-  if (s.owners.includes(me)) return true
-  const mine = tiered(rankOf(s, me))
-  if (subj === `r:${EVERYONE}`) return outranks(mine, tiered(roleRank(s, EVERYONE)))
-  if (subj.startsWith('r:'))
-    return !s.roles[subj.slice(2)] || outranks(mine, tiered(roleRank(s, subj.slice(2))))
-  const ik = subj.slice(2)
-  return s.members[ik]?.m !== 'join' || outranks(mine, tiered(rankOf(s, ik)))
-}
-
-const categoryOf = (cx: ServerCtx, room: string, id: string) => {
-  const c = cx.sumOf(room).categories?.[id]
-  if (!c) throw new ServerError(NO_CATEGORY)
-  return c
-}
 
 export { separatorContent } from './wire_helpers'
 
@@ -156,124 +136,130 @@ export async function moveInList(cx: ServerCtx, room: string, move: SidebarMove)
   await layout(cx, room, { op: 'move', ...move })
 }
 
-const sameOver = (a: OverSum | undefined, b: OverSum | undefined) =>
-  (a?.allow ?? 0) === (b?.allow ?? 0) && (a?.deny ?? 0) === (b?.deny ?? 0)
+type Target =
+  | { op: 'category'; cat: string; subj: string; rule: OverSum; reason?: string }
+  | { op: 'direct'; ch: string; subj: string; rule: OverSum; reason?: string }
+  | { op: 'create'; ch: string; cat: string; name: string; opts: NewChannel }
+  | { op: 'sync'; ch: string }
+  | { op: 'widen'; ch: string }
 
-// The channels that copy category `cat`'s overwrites.
-const copiesOf = (cx: ServerCtx, room: string, cat: string) =>
-  Object.entries(cx.sumOf(room).chcats ?? {})
-    .filter(([ch, c]) => c.cat === cat && c.sync && channelOf(cx.sumOf(room), ch))
-    .map(([ch]) => ch)
+const errors = {
+  missing: NO_CATEGORY,
+  channel: messages.channel,
+  permission: CANT_TEXT,
+  notPlaced: 'This channel is not in a category',
+  ranked: RANKED_TEXT,
+  full: FULL_TEXT,
+}
 
-// A category's overwrite for `subj` (allow and deny 0 clear it), then the same overwrite in every
-// channel that copies the category.
-export async function setCategoryOverwrite(
+// The rule lists are ordered. Project only members named in either list, and
+// only the one changed subject of each channel that might be a category copy.
+function permissionFacts(cx: ServerCtx, room: string, request: Target) {
+  const s = cx.sumOf(room)
+  const ch = 'ch' in request ? request.ch : undefined
+  const placement = ch ? s.chcats?.[ch] : undefined
+  const cat = 'cat' in request ? request.cat : placement?.cat
+  const before = ch ? Object.entries(s.overwrites?.[ch] ?? {}) : []
+  const after = cat ? Object.entries(s.overwrites?.[cat] ?? {}) : []
+  const people = Object.fromEntries(
+    [...before, ...after].flatMap(([subject]) => {
+      if (!subject.startsWith('u:')) return []
+      const m = s.members[subject.slice(2)]
+      return m ? [[subject, { m: m.m, rank: toStored(m.rank), roles: m.roles }]] : []
+    })
+  )
+  const copies =
+    request.op !== 'category'
+      ? []
+      : Object.entries(s.chcats ?? {}).map(([id, c]) => {
+          const rules = s.overwrites?.[id] ?? {}
+          return {
+            id,
+            cat: c.cat,
+            sync: c.sync,
+            live: !!channelOf(s, id),
+            count: Object.keys(rules).length,
+            rule: rules[request.subj],
+          }
+        })
+  const roles = Object.fromEntries(
+    Object.entries(s.roles).map(([id, r]) => [id, { pos: r.pos, bits: r.bits }])
+  )
+  return JSON.stringify({
+    nameMax: cx.local.server.nameMax,
+    rules: s.rules,
+    owner: s.owners.includes(cx.me),
+    rank: toStored(rankOf(s, cx.me)),
+    everyone: s.everyone,
+    roles,
+    people,
+    placement,
+    copies,
+    before,
+    after,
+    channel: ch ? s.channels[ch] : undefined,
+    category: cat && s.categories?.[cat] ? cat : undefined,
+  })
+}
+
+function applyPermissions(cx: ServerCtx, room: string, request: Exclude<Target, { op: 'widen' }>) {
+  return cx.locked(room, async () => {
+    await cx.ensureRt(room).loading
+    const action =
+      request.op === 'create'
+        ? {
+            op: 'create',
+            channel: channelRequest(cx, cx.sumOf(room), request.ch, request.name, request.opts),
+          }
+        : request
+    const result = answer<
+      { Ok: { kind: string; body: Record<string, unknown> }[] } | { Err: keyof typeof errors }
+    >(core().serverPermissions(JSON.stringify(action), permissionFacts(cx, room, request)))
+    if ('Err' in result) throw new ServerError(errors[result.Err])
+    for (const { kind, body } of result.Ok) await cx.emitNow(room, kind, () => body)
+  })
+}
+
+export function setCategoryOverwrite(
   cx: ServerCtx,
   room: string,
   cat: string,
   subj: string,
-  o: OverSum,
+  rule: OverSum,
   reason?: string
 ) {
-  categoryOf(cx, room, cat)
-  const adds = o.allow !== 0 || o.deny !== 0
-  for (const ch of copiesOf(cx, room, cat)) {
-    const ov = cx.sumOf(room).overwrites?.[ch] ?? {}
-    if (adds && !ov[subj] && Object.keys(ov).length >= AGREED.overwrites)
-      throw new ServerError(FULL_TEXT)
-  }
-  await setOverwrite(cx, room, cat, subj, o.allow, o.deny, reason)
-  for (const ch of copiesOf(cx, room, cat))
-    if (!sameOver(cx.sumOf(room).overwrites?.[ch]?.[subj], o))
-      await setOverwrite(cx, room, ch, subj, o.allow, o.deny)
+  return applyPermissions(cx, room, { op: 'category', cat, subj, rule, reason })
 }
 
-// A channel's own overwrite; a channel that copied its category's stops copying them.
-export async function setChannelOverwrite(
+export function setChannelOverwrite(
   cx: ServerCtx,
   room: string,
   ch: string,
   subj: string,
-  o: OverSum,
+  rule: OverSum,
   reason?: string
 ) {
-  await setOverwrite(cx, room, ch, subj, o.allow, o.deny, reason)
-  const cur = cx.sumOf(room).chcats?.[ch]
-  if (cur?.sync)
-    await cx.emit(room, 'chcat', () => ({ ...cur.extra, ch, cat: cur.cat, sync: false }))
+  return applyPermissions(cx, room, { op: 'direct', ch, subj, rule, reason })
 }
 
-// The channel's overwrites become its category's, and it copies them from then on.
-export async function syncChannel(cx: ServerCtx, room: string, ch: string) {
-  const cur = cx.sumOf(room).chcats?.[ch]
-  const cat = cur?.cat
-  if (!cat || !cx.sumOf(room).categories?.[cat])
-    throw new ServerError('This channel is not in a category')
-  const now = () => cx.sumOf(room).overwrites ?? {}
-  const subjects = new Set([...Object.keys(now()[ch] ?? {}), ...Object.keys(now()[cat] ?? {})])
-  for (const subj of subjects)
-    if (!sameOver(now()[ch]?.[subj], now()[cat]?.[subj]) && !mayWrite(cx.sumOf(room), cx.me, subj))
-      throw new ServerError(RANKED_TEXT)
-  for (const subj of subjects) {
-    const want = now()[cat]?.[subj]
-    if (!sameOver(now()[ch]?.[subj], want))
-      await setOverwrite(cx, room, ch, subj, want?.allow ?? 0, want?.deny ?? 0)
-  }
-  await cx.emit(room, 'chcat', () => ({ ...cur?.extra, ch, cat, sync: true }))
+export function syncChannel(cx: ServerCtx, room: string, ch: string) {
+  return applyPermissions(cx, room, { op: 'sync', ch })
 }
 
-// A new channel in category `cat`: unless private, it copies the category's overwrites.
 export async function addChannelIn(
   cx: ServerCtx,
   room: string,
   name: string,
   cat: string,
-  opts: import('./types').NewChannel = {}
+  opts: NewChannel = {}
 ) {
-  categoryOf(cx, room, cat)
-  const sync = !opts.restrictView
-  if (sync)
-    for (const subj of Object.keys(cx.sumOf(room).overwrites?.[cat] ?? {}))
-      if (!mayWrite(cx.sumOf(room), cx.me, subj)) throw new ServerError(RANKED_TEXT)
-  const ch = await addChannel(cx, room, name, opts)
-  if (sync)
-    for (const [subj, o] of Object.entries(cx.sumOf(room).overwrites?.[cat] ?? {}))
-      await setOverwrite(cx, room, ch, subj, o.allow, o.deny)
-  await cx.emit(room, 'chcat', () => ({ ch, cat, sync }))
+  const ch = newShortId()
+  await applyPermissions(cx, room, { op: 'create', ch, cat, name, opts })
   return ch
 }
 
-// Who syncing channel `ch` with its category lets see or send there who could not before
-// (`r:everyone`, `r:<role>`, `u:<member>`), through the shared rules.
 export function syncWidens(cx: ServerCtx, room: string, ch: string): string[] {
-  const s = cx.sumOf(room)
-  const cat = s.chcats?.[ch]?.cat
-  const c = channelOf(s, ch)
-  if (!cat || !c) return []
-  const rules = rulesOf(s.rules)
-  const rows = (o: Record<string, OverSum> | undefined) =>
-    Object.entries(o ?? {}).map(([subject, { allow, deny }]) => ({
-      subject,
-      allow: fromWire(allow, rules),
-      deny: fromWire(deny, rules),
-      merge: false,
-    }))
-  const roleBits = Object.fromEntries(
-    Object.entries(s.roles).map(([id, r]) => [`r:${id}`, fromWire(r.bits, rules)])
-  )
-  const members = [
-    ...Object.keys(s.overwrites?.[ch] ?? {}),
-    ...Object.keys(s.overwrites?.[cat] ?? {}),
-  ]
-    .filter(subj => subj.startsWith('u:'))
-    .map(subj => [subj, (s.members[subj.slice(2)]?.roles ?? []).map(R => `r:${R}`)])
-  return widened(
-    rows(s.overwrites?.[ch]),
-    rows(s.overwrites?.[cat]),
-    { subject: `r:${EVERYONE}`, bits: fromWire(s.everyone, rules) },
-    roleBits,
-    Object.fromEntries(members),
-    { restrictView: !!c.restrict_view, restrictSend: !!c.restrict_send, voice: c.kind === 'voice' },
-    rules
+  return answer<string[]>(
+    core().serverPermissions(undefined, permissionFacts(cx, room, { op: 'widen', ch }))
   )
 }

@@ -6,6 +6,7 @@ pub mod emit;
 pub mod layout;
 pub mod links;
 pub mod load;
+pub mod permissions;
 pub mod receive;
 pub mod roles;
 pub mod seals;

@@ -584,7 +584,24 @@ export const lastPlace = (s: Summary, lim: Parameters<typeof channelsOf>[1]) =>
     ...Object.values(s.separators ?? {}).map(p => p.pos)
   ) + 1
 
-// `restrictView`: only owners, Manage channels and overwrites that allow it may view it.
+// Ordinary creation and creation with category rules use the same locked channel draft.
+export function channelRequest(
+  cx: ServerCtx,
+  s: Summary,
+  id: string,
+  name: string,
+  opts: import('./types').NewChannel
+) {
+  return {
+    id,
+    name,
+    kind: opts.kind ?? 'text',
+    pos: Math.ceil(lastPlace(s, cx.local.display)),
+    restrict: !!opts.restrictView,
+    forums: FORUMS_ENABLED,
+  }
+}
+
 export function addChannel(
   cx: ServerCtx,
   room: string,
@@ -594,12 +611,7 @@ export function addChannel(
   const id = newShortId()
   return command(cx, room, s => ({
     op: 'addChannel',
-    id,
-    name,
-    kind: opts.kind ?? 'text',
-    pos: Math.ceil(lastPlace(s, cx.local.display)),
-    restrict: !!opts.restrictView,
-    forums: FORUMS_ENABLED,
+    ...channelRequest(cx, s, id, name, opts),
   })).then(() => id)
 }
 
