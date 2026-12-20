@@ -24,11 +24,14 @@ pub use {
     messages::*,
     people::*,
     places::*,
-    rchat_content::polls::{PollKind, PollResults, ShowResults},
+    rchat_content::polls::{
+        OptionCount, PollKind, PollOptionReq, PollReq, PollResults, RunoffRound, ShowResults,
+    },
     rchat_notify::{GroupKind, PingKind},
     rchat_place::{
         join::Mode as JoinMode,
         layout::{CategoryStyle, SeparatorStyle},
+        presence::Choice as PresenceChoice,
     },
     settings::*,
 };

@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 import { DOCUMENT, OUTPUT, generate, typeOf } from './gen_api'
+import { generateClients, clientOutputs, wireNames } from './gen_clients'
+import { endpoints } from './api_schema'
 
 describe('generated API types', () => {
   test('apps/web/app/lib/api/gen.ts is what the generator writes for assets/openapi.json', () => {
@@ -10,6 +12,23 @@ describe('generated API types', () => {
     if (have !== want)
       throw new Error('apps/web/app/lib/api/gen.ts is out of date: run `bun scripts/gen_api.ts`')
     expect(have).toBe(want)
+  })
+
+  test('Rust and Python use the current schemas and versioned operations', () => {
+    const doc = JSON.parse(readFileSync(DOCUMENT, 'utf8'))
+    const clients = generateClients(doc)
+    for (const language of ['rust', 'python'] as const) {
+      if (readFileSync(clientOutputs[language], 'utf8') !== clients[language])
+        throw Error('Run bun scripts/gen_api.ts to refresh ' + language + ' client types')
+    }
+    for (const name of wireNames()) {
+      expect(clients.rust).toContain('    ' + name + ',')
+      expect(clients.rust).not.toMatch(new RegExp('pub (?:struct|type|enum) ' + name + '\\b'))
+    }
+    for (const { id } of endpoints(doc)) {
+      expect(clients.rust).toContain('pub fn ' + id + '(')
+      expect(clients.python).toContain(JSON.stringify(id) + ',')
+    }
   })
 
   test('schemas become TypeScript types', () => {

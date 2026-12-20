@@ -5,7 +5,13 @@
 //! the caller selects a data directory.
 #![forbid(unsafe_code)]
 
+mod call;
 mod http;
+pub use call::{Api, Call, Operation};
+pub use reqwest::multipart;
+#[rustfmt::skip]
+#[path="gen.rs"]
+pub mod api;
 pub use http::{Client, ClientBuilder, Response};
 pub use rchat_wire as wire;
 pub use reqwest::Method;
