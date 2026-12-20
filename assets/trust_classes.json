@@ -65,8 +65,14 @@
       "GET /ready",
       "GET /settings"
     ],
-    "docs": ["GET /openapi.json"],
-    "image": ["GET /avatars/{id}/{size}", "GET /avatars/{id}/{size}/animated"],
+    "docs": [
+      "GET /openapi.json"
+    ],
+    "image": [
+      "GET /applications/{id}/icon",
+      "GET /avatars/{id}/{size}",
+      "GET /avatars/{id}/{size}/animated"
+    ],
     "navigation": [
       "GET /auth/oidc/{provider}/callback",
       "GET /auth/oidc/{provider}/start",
@@ -81,14 +87,20 @@
       "DELETE /webhooks/{id}/{token}/messages/{message_id}",
       "PATCH /webhooks/{id}/{token}/messages/{message_id}"
     ],
-    "socket": ["GET /move/relay", "GET /p2p/pipe", "GET /sfu/ws"]
+    "socket": [
+      "GET /move/relay",
+      "GET /p2p/pipe",
+      "GET /sfu/ws"
+    ]
   },
   "routes": {
     "create": [
+      "POST /applications",
       "POST /bridge/join",
       "POST /config_shares",
       "POST /dms",
       "POST /friends/requests",
+      "POST /me/tokens",
       "POST /messages/bulk_delete",
       "POST /p2p/hooks",
       "POST /p2p/hooks/{id}/token",
@@ -117,7 +129,9 @@
       "GET /media/{id}",
       "GET /messages/{id}/embeds/{ord}/image"
     ],
-    "realtime": ["GET /ws"],
+    "realtime": [
+      "GET /ws"
+    ],
     "search": [
       "GET /gifs/search",
       "GET /p2p/listing_search",
@@ -138,8 +152,11 @@
       "POST /servers/{name}/guest_access",
       "POST /widgets/{id}/guest-access"
     ],
-    "signin_all": ["POST /auth/register"],
+    "signin_all": [
+      "POST /auth/register"
+    ],
     "upload": [
+      "PUT /applications/{id}/icon",
       "PUT /me/avatar",
       "PUT /me/p2p_backup/{ik}",
       "POST /media",

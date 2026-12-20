@@ -501,7 +501,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 133: notice argument spans and the command run that produced each reply.
 /// 134: application and personal token grants, including scopes, expiry and revocation.
 /// 135: channel choices and the proof of work used to join a server.
-pub const SCHEMA_VERSION: i64 = 135;
+/// 136: application registration, owners, decisions, client secrets and audit.
+pub const SCHEMA_VERSION: i64 = 136;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

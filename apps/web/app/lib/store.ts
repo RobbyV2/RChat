@@ -74,6 +74,7 @@ export const IGNORED = [
   'scheduled_removed',
   'scheduled_updated',
   'notice',
+  'application_changed',
   'sessions_changed',
   'staff_view_opened',
   'seal_job_progress',

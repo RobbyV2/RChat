@@ -130,6 +130,24 @@ pub async fn sweep_stale(db: &Db, limits: &Limits) -> sqlx::Result<Swept> {
 pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Result<Swept> {
     delete_batched(
         db,
+        "DELETE FROM application_name_keys WHERE key IN (SELECT key FROM application_name_keys WHERE held_until <= $1 LIMIT $2)",
+        t,
+    )
+    .await?;
+    delete_batched(
+        db,
+        "DELETE FROM application_audit WHERE id IN (SELECT id FROM application_audit WHERE at <= $1 LIMIT $2)",
+        t - 365 * 86400,
+    )
+    .await?;
+    delete_batched(
+        db,
+        "DELETE FROM application_removals WHERE id IN (SELECT id FROM application_removals WHERE at <= $1 LIMIT $2)",
+        t - 14 * 86400,
+    )
+    .await?;
+    delete_batched(
+        db,
         "DELETE FROM auth_pending WHERE id IN (SELECT id FROM auth_pending WHERE expires_at <= $1 LIMIT $2)",
         t,
     )

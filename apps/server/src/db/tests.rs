@@ -12824,3 +12824,48 @@ async fn grant_tokens_upgrade_and_delete_with_the_grant() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn application_registry_upgrades_from_135_twice() {
+    on_each_database("application_registry_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE application_votes",
+            "DROP TABLE application_proposals",
+            "DROP TABLE application_removals",
+            "DROP TABLE application_members",
+            "DROP TABLE application_secrets",
+            "DROP TABLE application_icons",
+            "DROP TABLE application_audit",
+            "DROP TABLE application_name_keys",
+            "DROP TABLE applications",
+            "UPDATE settings SET value = '135' WHERE key = 'schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            for index in [
+                "idx_applications_orphaned", "idx_applications_creator",
+                "idx_application_members_uid", "idx_application_members_one_seat",
+                "idx_application_secrets_app", "idx_application_keys_held",
+                "idx_application_removals_app", "idx_application_proposals_open",
+                "idx_application_audit_app", "idx_application_audit_at",
+            ] {
+                assert_eq!(index_count(&db, index).await, 1, "{round} {index}");
+            }
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM applications").await, round);
+            if round == 0 {
+                sqlx::query("INSERT INTO applications(id,kind,name,subject_group,subject_key_v,created_at,updated_at) VALUES('app','oauth','Tool','app',1,1,1)")
+                    .execute(&db).await.expect("application");
+                sqlx::query("INSERT INTO application_members(app_id,uid,role,state,added_at) VALUES('app',1,'owner','active',1)")
+                    .execute(&db).await.expect("owner");
+            } else {
+                assert_eq!(count(&db, "SELECT COUNT(*) FROM application_members WHERE uid=1 AND role='owner'").await, 1);
+            }
+            close(&db).await;
+        }
+    }).await;
+}

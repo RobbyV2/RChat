@@ -788,6 +788,10 @@ pub(super) fn wants(
             friend: _,
             online: _,
         }
+        | WsEvent::ApplicationChanged {
+            username,
+            application: _,
+        }
         | WsEvent::SessionsChanged { username }
         | WsEvent::TwoFactorChanged { username, on: _ }
         | WsEvent::ProtectionsChanged {

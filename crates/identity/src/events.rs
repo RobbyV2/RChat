@@ -7,7 +7,7 @@ pub enum Declared {
     Never,
 }
 
-pub const EVENTS: [(&str, Declared); 30] = [
+pub const EVENTS: [(&str, Declared); 31] = [
     ("message_created", Declared::Scope("messages.read")),
     ("message_updated", Declared::Scope("messages.read")),
     ("message_deleted", Declared::Scope("messages.read")),
@@ -30,6 +30,7 @@ pub const EVENTS: [(&str, Declared); 30] = [
     ("e2ee_keypackages_low", Declared::Device),
     ("e2ee_commit_request", Declared::Never),
     ("security_notice", Declared::Never),
+    ("application_changed", Declared::Never),
     ("sessions_changed", Declared::Never),
     ("two_factor_changed", Declared::Never),
     ("protections_changed", Declared::Never),

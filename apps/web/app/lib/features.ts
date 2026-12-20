@@ -56,6 +56,8 @@ export const siteSettings = (wire: PublicSettings | SiteSettings): SiteSettings 
     ...switches,
     registration: registrationOf(sent.registration),
     server_joining: joiningOf(sent.server_joining),
+    application_registration:
+      sent.oauth_provider === true ? creationOf(sent.application_registration) : 'nobody',
     server_creation: creationOf(sent.server_creation),
     dm_creation: dmCreationOf(sent.dm_creation),
     ...profileSettings(sent),

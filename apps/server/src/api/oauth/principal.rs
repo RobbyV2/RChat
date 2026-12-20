@@ -101,6 +101,10 @@ pub(crate) async fn resolve(
          FROM grant_tokens t JOIN grants g ON g.id=t.grant_id JOIN users u ON u.uid=g.uid
          LEFT JOIN temp_passwords tp ON tp.username=u.username
          WHERE t.key=$1 AND g.kind=$2 AND t.kind=$3
+           AND (g.kind <> 'application' OR (
+                COALESCE((SELECT value FROM settings WHERE key='oauth_provider'), '1')='1'
+                AND EXISTS(SELECT 1 FROM applications a WHERE a.id=g.app_id AND a.kind='oauth'
+                           AND a.deleted_at IS NULL AND a.paused_at IS NULL)))
            AND (g.kind <> 'personal' OR COALESCE((SELECT value FROM settings WHERE key='personal_tokens'), '1')='1')
            AND t.revoked_at IS NULL AND g.revoked_at IS NULL
            AND (t.expires_at IS NULL OR t.expires_at > $4)

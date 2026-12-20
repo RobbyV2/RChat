@@ -788,6 +788,11 @@ pub enum WsEvent {
         friend: String,
         online: bool,
     },
+    /// One of the account's applications has changed. Refresh its settings.
+    ApplicationChanged {
+        username: String,
+        application: String,
+    },
     /// The account can refresh its sessions and sign-in notice.
     SessionsChanged {
         username: String,

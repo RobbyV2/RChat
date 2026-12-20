@@ -410,6 +410,10 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             username,
             privacy: _,
         }
+        | WsEvent::ApplicationChanged {
+            username,
+            application: _,
+        }
         | WsEvent::SessionsChanged { username }
         | WsEvent::TwoFactorChanged { username, on: _ }
         | WsEvent::ProtectionsChanged {
