@@ -37,6 +37,7 @@ const problemLine = (p: Problem) => `${p.path || 'setup'}: ${p.reason.replaceAll
 export function OnboardingSection({ place }: { place: OnboardingPlace }) {
   const at = onboardingOf(place)
   const manages = useLive(at.manages)
+  const revision = useLive(at.revision)
   const moderates = useLive(at.moderates)
   const [state, setState] = useState<OnboardingState | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -44,7 +45,7 @@ export function OnboardingSection({ place }: { place: OnboardingPlace }) {
     setFailed(null)
     at.source.load().then(setState, (e: unknown) => setFailed(errorText(e)))
   }, [at])
-  useEffect(load, [load])
+  useEffect(load, [load, revision])
   if (failed)
     return (
       <Row gap="sm">
@@ -55,8 +56,8 @@ export function OnboardingSection({ place }: { place: OnboardingPlace }) {
   if (!state) return <p className="text-sm text-on-surface-variant">Loading…</p>
   return (
     <Stack gap="2xl" data-onboarding-section>
-      <Editor at={at} state={state} manages={manages} onSaved={setState} />
       {moderates && <WaitingSection at={at} />}
+      <Editor key={state.version} at={at} state={state} manages={manages} onSaved={setState} />
     </Stack>
   )
 }
@@ -521,6 +522,7 @@ function Editor({
 // The members who wait to be let in, with what is left for each, their answers, and the steps a
 // moderator takes on them.
 function WaitingSection({ at }: { at: OnboardingAt }) {
+  const count = useLive(at.waitingCount)
   const askConfirm = useStore(s => s.askConfirm)
   const [notice, setNotice] = useState<string | null>(null)
   const [rows, setRows] = useState<WaitingMember[] | null>(null)
@@ -529,7 +531,7 @@ function WaitingSection({ at }: { at: OnboardingAt }) {
   const load = useCallback(() => {
     at.waiting.list().then(setRows, (e: unknown) => setError(errorText(e)))
   }, [at])
-  useEffect(load, [load])
+  useEffect(load, [load, count])
   const act = (id: string, run: () => Promise<void>) => {
     setBusy(id)
     setNotice(null)

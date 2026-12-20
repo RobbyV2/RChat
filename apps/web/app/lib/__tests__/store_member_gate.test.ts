@@ -26,12 +26,26 @@ beforeEach(() => {
     me: me('bob'),
     servers: { s: serverDetail('s') },
     members: {},
+    onboardingUpdates: {},
     hoisted: {},
   })
 })
 
 afterEach(() => {
   globalThis.fetch = realFetch
+})
+
+test('onboarding changes refresh only the named server and preserve the live count', () => {
+  dispatch({ type: 'pending_count', server: 's', count: 2 })
+  dispatch({ type: 'onboarding_changed', server: 's', version: 3 })
+  dispatch({ type: 'pending_count', server: 'another', count: 1 })
+  expect(st().onboardingUpdates).toEqual({
+    s: { pending: 2, revision: 3 },
+    another: { pending: 1 },
+  })
+  dispatch({ type: 'pending_count', server: 's', count: 0 })
+  expect(st().onboardingUpdates.s).toEqual({ pending: 0, revision: 3 })
+  expect(requests).toEqual([])
 })
 
 test('being let in reloads the server, so its channels and members show at once', async () => {
