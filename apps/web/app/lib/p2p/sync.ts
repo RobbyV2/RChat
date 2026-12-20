@@ -210,7 +210,24 @@ export class Link {
     readonly room: string,
     limits: SyncLimits
   ) {
-    this.protocol = new (core().SyncLink)(JSON.stringify(limits))
+    this.protocol = new (core().SyncLink)(
+      JSON.stringify({
+        requests: limits.requests,
+        responseBytes: limits.responseBytes,
+        wantLimit: limits.wantLimit,
+        getIds: limits.getIds,
+        fromMax: limits.fromMax,
+        headsMax: limits.headsMax,
+        headsAnswerMs: limits.headsAnswerMs,
+        horizon: limits.horizon,
+        pullLinks: limits.pullLinks,
+        rangesHeads: limits.rangesHeads,
+        pushEvents: limits.pushEvents,
+        pushBytes: limits.pushBytes,
+        pushQueueEvents: limits.pushQueueEvents,
+        pushQueueBytes: limits.pushQueueBytes,
+      })
+    )
   }
 }
 

@@ -6,7 +6,7 @@ import type { InstanceConnection } from '../instances'
 import type { IceCache } from '../ice'
 import { declaredHosts, hidesIp, unknownHosts, type RelayBook } from '../relays'
 import { LOCAL, type Local } from './limits'
-import { RateWindow } from './rate'
+import { core, type OfferGateCore } from './core_load'
 import { TransportError, type Listener, type OfferGuard, type Transport } from './node'
 import type { Pipe } from './session'
 import { logError } from '../log'
@@ -48,18 +48,14 @@ export const answerConfig = (hooked: boolean, book: RelayBook): RTCConfiguration
 // asked about only for a signed device of someone we'd talk to (node.ts OfferGuard); anything
 // else is dropped and the other side's dial times out.
 export class OfferGate {
-  private held = new Map<string, number>()
-  private heldAll = 0
-  private checks: RateWindow
+  private gate: OfferGateCore | null = null
 
   constructor(
     private book: RelayBook,
     private guard: () => OfferGuard | null,
     private now: () => number = () => time().now(),
     private limits: TransportLimits = LOCAL.transport
-  ) {
-    this.checks = new RateWindow(60_000, limits.checksPerMin)
-  }
+  ) {}
 
   offer(src: string, meta: unknown, answer: () => void) {
     const declared = field(meta, 'relays')
@@ -70,31 +66,18 @@ export class OfferGate {
     if (!ask) return answer()
     const hosts = declaredHosts(declared)
     const guard = this.guard()
-    if (hosts === null || !guard || !this.mayCheck()) return
+    if (hosts === null || !guard) return
+    // A device transfer can use this adapter before P2P starts. Only authenticated
+    // P2P offers need the gate.
+    const gate = (this.gate ??= new (core().OfferGate)())
+    if (!gate.check(this.now(), this.limits.checksPerMin)) return
     const who = guard.sender(src, field(meta, 'ask'), hosts)
-    if (
-      who === null ||
-      this.heldAll >= this.limits.heldMax ||
-      (this.held.get(who) ?? 0) >= this.limits.heldPerPeer
-    )
-      return
-    this.hold(who, 1)
-    const done = () => this.hold(who, -1)
+    if (who === null || !gate.hold(who, this.limits.heldMax, this.limits.heldPerPeer)) return
+    const done = () => gate.release(who)
     void this.book.consent(hosts, who).then(denied => {
       done()
       if (denied === null) answer()
     }, done)
-  }
-
-  private hold(who: string, n: number) {
-    this.heldAll += n
-    const left = (this.held.get(who) ?? 0) + n
-    if (left > 0) this.held.set(who, left)
-    else this.held.delete(who)
-  }
-
-  private mayCheck() {
-    return this.checks.hit(this.now())
   }
 }
 
@@ -126,7 +109,7 @@ const drainOf = (conn: DataConnection, lowMark: number) => () =>
     ch.addEventListener('close', done)
   })
 
-const pipeOf = (conn: DataConnection, lowMark: number): Pipe => {
+export const pipeOf = (conn: DataConnection, lowMark: number): Pipe => {
   const dataFns: ((d: Uint8Array) => void)[] = []
   const closeFns: (() => void)[] = []
   let closed = false
@@ -135,6 +118,11 @@ const pipeOf = (conn: DataConnection, lowMark: number): Pipe => {
     closed = true
     for (const fn of closeFns) fn()
   }
+  const close = () => {
+    if (closed) return
+    conn.close()
+    shut()
+  }
   conn.on('data', data => {
     if (closed) return
     if (data instanceof ArrayBuffer) dataFns.forEach(f => f(new Uint8Array(data)))
@@ -142,21 +130,29 @@ const pipeOf = (conn: DataConnection, lowMark: number): Pipe => {
       dataFns.forEach(f => f(new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()))
   })
   conn.on('close', shut)
-  conn.on('error', shut)
+  conn.on('error', close)
   return {
     remote: conn.peer,
     ...(conn.label === BULK_LABEL ? { kind: 'bulk' as const } : {}),
     drain: drainOf(conn, lowMark),
     send: data => {
-      if (closed) throw new Error('closed')
-      void conn.send(data)
+      // A channel can enter "closing" before PeerJS gets its close event. Once a
+      // frame is lost, retire the entire encrypted session so it reconnects.
+      if (closed || !conn.open || channelOf(conn)?.readyState !== 'open') {
+        close()
+        throw new Error('closed')
+      }
+      try {
+        const sent = conn.send(data)
+        if (sent) void sent.catch(close)
+      } catch (error) {
+        close()
+        throw error
+      }
     },
     onData: fn => void dataFns.push(fn),
     onClose: fn => void closeFns.push(fn),
-    close: () => {
-      conn.close()
-      shut()
-    },
+    close,
   }
 }
 

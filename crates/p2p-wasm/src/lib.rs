@@ -4,6 +4,7 @@
 mod events;
 mod history;
 mod links;
+mod node;
 mod proto;
 mod rooms;
 mod session;

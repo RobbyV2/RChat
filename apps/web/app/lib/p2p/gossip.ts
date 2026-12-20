@@ -215,7 +215,17 @@ export class Gossip {
   constructor(private deps: GossipDeps) {
     this.limits = { ...GOSSIP, ...LOCAL.gossip, ...deps.limits }
     this.frames = listFrames(this.limits)
-    this.overlay = new (core().GossipOverlay)(JSON.stringify(this.limits))
+    this.overlay = new (core().GossipOverlay)(
+      JSON.stringify({
+        preferMs: this.limits.preferMs,
+        preferMax: this.limits.preferMax,
+        askMs: this.limits.askMs,
+        busyMs: this.limits.busyMs,
+        typingMs: this.limits.typingMs,
+        typingRelayMs: this.limits.typingRelayMs,
+        typingPerSec: this.limits.typingPerSec,
+      })
+    )
     this.salt = String(deps.random())
   }
 

@@ -1,6 +1,6 @@
 import { lessDmPings, withCount } from './inbox'
 import { sharedRules } from '../perms'
-import { sha256 } from '../crypto/hash'
+import { core } from './core_load'
 import { time } from '../platform/time'
 import {
   peerPoll,
@@ -33,7 +33,6 @@ import { withAlts } from '../alt_text'
 import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
 import { emojiKey, fullTitle, reactionsFullFor, sameEmoji } from '../reactions'
-import { b64u, concat, utf8 } from './canonical'
 import {
   aimedAt,
   blankRoom,
@@ -87,7 +86,6 @@ import {
 } from './content'
 import { fmtSize } from '../bytes'
 import { maskCode } from '../mentions'
-import { keyBytes } from './keys'
 import type { P2pNode } from './node'
 import { writable } from './contacts'
 import { LOCAL, type Local } from './limits'
@@ -109,11 +107,9 @@ export const DM_TAG = 'rchat-p2p-dm1\0'
 
 // Deterministic, so there is no create event: both sides compute the same id.
 export const dmRoomId = (a: string, b: string) => {
-  const [lo, hi] = a < b ? [a, b] : [b, a]
-  const ka = keyBytes(lo)
-  const kb = keyBytes(hi)
-  if (!ka || !kb) throw new Error('bad identity key')
-  return b64u(sha256(concat(utf8(DM_TAG), ka, kb)))
+  const id = core().dmRoomId(a, b)
+  if (id === undefined) throw new Error('bad identity key')
+  return id
 }
 
 // limits.ts `dm` (pins, the page of messages, missed calls kept, auto-download), with the walks
