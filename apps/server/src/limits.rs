@@ -264,6 +264,7 @@ pub struct Limits {
     pub automation_regex_mib_per_server: i64,
     pub automation_guard_p99_us: i64,
     pub automation_cards_per_minute: i64,
+    pub automation_counters_per_server: i64,
     pub automation_schedule_min_minutes: i64,
     pub automation_delay_max_days: i64,
     pub automation_commands_per_server: i64,
@@ -448,8 +449,7 @@ fn p2p(e: &Env) -> anyhow::Result<(BTreeMap<String, f64>, Vec<String>)> {
 }
 
 impl Limits {
-    /// What the shared automation rules take as the instance's limits. Counters and voice rooms
-    /// are not offered, so none is allowed.
+    /// What the shared automation rules take as the instance's limits.
     pub fn automation_caps(&self) -> rchat_automation::validate::Caps {
         rchat_automation::validate::Caps {
             automations_per_server: self.automations_per_server as u32,
@@ -467,7 +467,7 @@ impl Limits {
             cards_per_minute: self.automation_cards_per_minute as u32,
             schedule_min_minutes: self.automation_schedule_min_minutes as u32,
             delay_max_days: self.automation_delay_max_days as u32,
-            counters_per_server: 0,
+            counters_per_server: self.automation_counters_per_server as u32,
             commands_per_server: self.automation_commands_per_server as u32,
             command_runs_per_minute: self.automation_command_runs_per_minute as u32,
             presses_per_10s: self.component_presses_per_10s as u32,
@@ -625,6 +625,7 @@ impl Limits {
             automation_regex_mib_per_server: e.get(&st::AUTOMATION_REGEX_MIB_PER_SERVER)?,
             automation_guard_p99_us: e.get(&st::AUTOMATION_GUARD_P99_US)?,
             automation_cards_per_minute: e.get(&st::AUTOMATION_CARDS_PER_MINUTE)?,
+            automation_counters_per_server: e.get(&st::AUTOMATION_COUNTERS_PER_SERVER)?,
             automation_schedule_min_minutes: e.get(&st::AUTOMATION_SCHEDULE_MIN_MINUTES)?,
             automation_delay_max_days: e.get(&st::AUTOMATION_DELAY_MAX_DAYS)?,
             automation_commands_per_server: e.get(&st::AUTOMATION_COMMANDS_PER_SERVER)?,
@@ -857,6 +858,7 @@ impl Limits {
             automation_regex_mib_per_server,
             automation_guard_p99_us,
             automation_cards_per_minute,
+            automation_counters_per_server,
             automation_schedule_min_minutes,
             automation_delay_max_days,
             automation_commands_per_server,
@@ -1362,6 +1364,10 @@ impl Limits {
                 set(automation_cards_per_minute),
             ),
             (
+                &st::AUTOMATION_COUNTERS_PER_SERVER.setting,
+                set(automation_counters_per_server),
+            ),
+            (
                 &st::AUTOMATION_SCHEDULE_MIN_MINUTES.setting,
                 set(automation_schedule_min_minutes),
             ),
@@ -1811,7 +1817,6 @@ mod tests {
         assert_eq!(
             Limits::default().automation_caps(),
             Caps {
-                counters_per_server: 0,
                 rooms_per_server: 0,
                 ..Caps::default()
             }
@@ -1834,6 +1839,7 @@ mod tests {
         for (name, value) in [
             ("AUTOMATIONS_PER_SERVER", "1001"),
             ("AUTOMATION_WORKERS", "0"),
+            ("AUTOMATION_COUNTERS_PER_SERVER", "101"),
             ("TICKETS_OPEN_PER_SERVER", "451"),
             ("ONBOARDING_SWEEP_SECS", "9"),
             ("REMINDERS_PER_ACCOUNT", "10001"),

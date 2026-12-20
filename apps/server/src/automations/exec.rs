@@ -17,7 +17,7 @@ pub(crate) use posts::moderates;
 use rchat_automation::access;
 use rchat_automation::budget;
 use rchat_automation::detect::{Detectors, Env};
-use rchat_automation::eval::{self, Checked, Id, Verdict};
+use rchat_automation::eval::{self, Checked, Id, Verdict, WithCounters};
 use rchat_automation::model::{Action, ActionKind, Automation, Place};
 use rchat_automation::onboarding::Gate;
 use rchat_automation::schedule::{self, Clock, Day};
@@ -998,11 +998,31 @@ async fn evaluate(
     ev: &mut eval::Event,
 ) -> sqlx::Result<Verdict> {
     super::facts::load(conn, state, server, ev).await?;
+    let mut counters = std::collections::BTreeMap::new();
+    if let Some(member) = &ev.member
+        && validate::flatten(&body.conditions)
+            .iter()
+            .any(|c| matches!(c, rchat_automation::model::Condition::Counter { .. }))
+    {
+        let rows = sqlx::query("SELECT name, value, window_hits FROM automation_counters WHERE server = $1 AND target = $2")
+            .bind(server).bind(&member.name).fetch_all(&mut *conn).await?;
+        for row in rows {
+            let name: String = row.try_get(0)?;
+            let hits: Vec<i64> =
+                serde_json::from_str(&row.try_get::<String, _>(2)?).unwrap_or_default();
+            let value = rchat_automation::counters::current(&name, row.try_get(1)?, &hits, ev.at);
+            counters.insert((name, member.name.clone()), value);
+        }
+    }
     let mut windows = state.automations.windows();
-    let mut stores = Detectors {
+    let mut detectors = Detectors {
         memory: &mut windows,
         scope: server,
         env: Here,
+    };
+    let mut stores = WithCounters {
+        stores: &mut detectors,
+        values: &counters,
     };
     Ok(eval::fires(&Id::Num(id), body, compiled, ev, &mut stores))
 }
@@ -1177,11 +1197,8 @@ async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
         | ActionKind::CounterSet { .. }
         | ActionKind::WebhookOut { .. }
         | ActionKind::CreateRoom
-        | ActionKind::PostGiveaway => kits(run, action),
+        | ActionKind::PostGiveaway => Box::pin(kits::act(run, action))
+            .await
+            .unwrap_or_else(|e| Acted::Failed(e.to_string())),
     }
-}
-
-/// Counters, outgoing webhooks, rooms and giveaways.
-fn kits(_run: &Run<'_>, _action: &Action) -> Acted {
-    Acted::Skipped(Skip::NotBuilt)
 }

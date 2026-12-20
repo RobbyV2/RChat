@@ -445,6 +445,17 @@ pub(super) async fn vars_of(run: &Run<'_>, channel: i64, ping: bool) -> sqlx::Re
     let mut values = std::collections::BTreeMap::new();
     values.insert("server".to_string(), server);
     values.insert("count".to_string(), count.to_string());
+    if let Some(ev) = run.ev
+        && let Some(value) = ev.counter_value
+    {
+        values.insert("value".into(), value.to_string());
+        if ev.counter.as_deref() == Some("xp") {
+            values.insert(
+                "level".into(),
+                rchat_automation::levels::level(value).to_string(),
+            );
+        }
+    }
     let at = run.ev.map_or(run.at, |ev| ev.at);
     if let Some((date, time)) = template::calendar(&run.automation.tz, at) {
         values.insert("date".into(), date);

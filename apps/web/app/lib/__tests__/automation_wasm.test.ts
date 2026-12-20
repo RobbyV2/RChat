@@ -429,7 +429,6 @@ for (const [name, build] of builds)
         )
       ).toEqual({
         problems: [
-          { path: 'actions.4', reason: 'not_allowed' },
           { path: 'actions.3.channel', reason: 'unknown_channel' },
           { path: 'actions.2', reason: 'missing_permission' },
           { path: 'actions.4', reason: 'missing_permission' },

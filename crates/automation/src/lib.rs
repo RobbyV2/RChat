@@ -6,6 +6,7 @@ pub mod access;
 pub mod budget;
 pub mod card;
 pub mod command;
+pub mod counters;
 pub mod detect;
 pub mod dry;
 mod entities;

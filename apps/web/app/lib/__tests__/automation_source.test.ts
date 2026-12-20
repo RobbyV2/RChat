@@ -447,13 +447,16 @@ describe('automations on a P2P server', () => {
         actions: [{ aid: 'a', type: 'send_message', channel: { channel: 'nope' }, text: 'Hi' }],
       })
     ).toEqual({ problems: [{ path: 'actions.0.channel', reason: 'unknown_channel' }] })
-    expect(
-      await mine.create({
-        ...greet,
-        actions: [{ aid: 'a', type: 'counter_add', name: 'xp', amount: { fixed: 1 } }],
-      })
-    ).toEqual({ problems: [{ path: 'actions.0', reason: 'not_allowed' }] })
     const admitted = { kind: 'member_admitted', at: 100, member: { name: a.node.ik } }
+    expect(
+      await mine.tryIt(
+        {
+          ...greet,
+          actions: [{ aid: 'a', type: 'counter_add', name: 'xp', amount: { fixed: 1 } }],
+        },
+        admitted
+      )
+    ).toMatchObject({ ok: { fires: true, actions: [{ aid: 'a', type: 'counter_add' }] } })
     expect(await mine.tryIt(greet, admitted)).toEqual({
       ok: {
         fires: true,

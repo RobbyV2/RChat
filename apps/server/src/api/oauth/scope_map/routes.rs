@@ -366,7 +366,7 @@ operations! {
         invite_metadata, list_interacted, list_members, search_members, mentions, search_servers,
         get_server, server_available, list_commands, get_standing_invite, server_location,
         get_onboarding, get_profile, get_system_messages, list_tickets, get_upload_expiry,
-        search_users, card, profile,
+        search_users, card, profile, get_leaderboard,
     ];
     MANAGE => [
         delete_category, rename_category, set_category_perm, clear_category_perm, delete_channel,
@@ -389,7 +389,7 @@ operations! {
         delete_webhook, update_webhook, reset_token, widget_list, widget_create, update,
     ];
     JOIN => [
-        put_answers, check_onboarding, agree_rules, pick_channels, see_welcome, complete_todo, prove_device,
+        set_leaderboard_hidden, put_answers, check_onboarding, agree_rules, pick_channels, see_welcome, complete_todo, prove_device,
     ];
     MODERATE => [
         pause, list_audit, list_bans, ban_member, unban_member, kick_member, unlock_member_profile,
@@ -403,7 +403,7 @@ operations! {
         update_outgoing, reset_secret, test_outgoing,
     ];
     MANAGE => [
-        remove_follower, delete_follow, list_automations, get_automation, list_outgoing,
+        remove_follower, delete_follow, list_automations, get_automation, member_counters, list_outgoing,
     ];
     AUTOMATE => [
         create_automation, pause_automations, try_automation, delete_automation, update_automation,

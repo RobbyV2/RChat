@@ -294,6 +294,9 @@ pub enum Trigger {
         value: i64,
         #[serde(default)]
         every: Option<u32>,
+        /// Match the XP curve instead of a fixed interval.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        levels: bool,
     },
     JoinRate {
         joins: u32,

@@ -1370,6 +1370,8 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Hosting limit: log, alert and report cards one automation posts each minute before one summary card, from 5 to 600.",
         ),
         shown(&AUTOMATION_CARDS_PER_MINUTE.setting, "60"),
+        n("# Hosting limit: distinct automation counter names per server, from 0 to 100."),
+        shown(&AUTOMATION_COUNTERS_PER_SERVER.setting, "10"),
         n(
             "# Hosting limit: shortest time in minutes between runs of a scheduled automation, from 1 to 1440.",
         ),

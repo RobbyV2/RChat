@@ -84,6 +84,7 @@ export const changeActions = (body: Record<string, unknown>, event?: AutoEvent):
 
 // One event of a doc, as its runners see it.
 export interface ChangeRun {
+  memberRole?: string | null
   s: Summary
   author: string
   me: string
@@ -136,7 +137,7 @@ const everyoneIn = (s: Summary, ch: string) =>
 // The name a rename gives, rendered by the shared template rules.
 const nameFor = (cx: ServerCtx, room: string, r: ChangeRun, a: ChangeAction) =>
   clip(
-    renderTemplate(a.text, varsOf(cx, room, r.s, r.event, r.tz, a.channel)).trim(),
+    renderTemplate(a.text, varsOf(cx, room, r.s, r.event, r.tz, a.channel, r.memberRole)).trim(),
     cx.local.server.nameMax
   )
 

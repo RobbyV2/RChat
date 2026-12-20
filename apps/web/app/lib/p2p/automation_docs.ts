@@ -146,6 +146,29 @@ export interface Docs {
 export const lockedDoc = (doc: AutoDoc) =>
   !doc.gone && isRecord(doc.body.options) && doc.body.options.locked === true
 
+// Apply the same quota when authoring and resolving docs. References inside nested any/not
+// conditions count once each, alongside writes and threshold triggers.
+export const withinCounterLimit = (bodies: Record<string, unknown>[]) => {
+  const names = new Set<string>()
+  const visit = (node: unknown) => {
+    if (!isRecord(node)) return
+    if (node.type === 'counter_reached' && typeof node.counter === 'string') names.add(node.counter)
+    if (
+      (node.type === 'counter' || node.type === 'counter_add' || node.type === 'counter_set') &&
+      typeof node.name === 'string'
+    )
+      names.add(node.name)
+    if (node.type === 'not') visit(node.of)
+    if (node.type === 'any' && Array.isArray(node.of)) node.of.forEach(visit)
+  }
+  for (const body of bodies) {
+    visit(body.trigger)
+    if (Array.isArray(body.conditions)) body.conditions.forEach(visit)
+    if (Array.isArray(body.actions)) body.actions.forEach(visit)
+  }
+  return names.size <= 10
+}
+
 // The docs that apply: per automation id and per onboarding part, the newest valid doc in the
 // reader's causal order whose author may manage automations in the final ACL state. A doc
 // whose author lost it, or that the shared rules refuse under the server's `rules`, is passed
@@ -187,6 +210,8 @@ export const resolveDocs = (
       if (!('ok' in read)) continue
       const next = { ...doc, body: read.ok }
       if (lockedDoc(next) && !owns(e.author)) continue
+      const others = [...autos.values()].filter(h => h.doc.id !== doc.id && !h.doc.gone)
+      if (!withinCounterLimit([...others.map(h => h.doc.body), next.body])) continue
       autos.set(doc.id, { ...held, doc: next })
     } else {
       const doc = parseOnb(e.content)

@@ -1,5 +1,6 @@
 import {
   card,
+  levelOf,
   collapseSlots,
   renderTemplate,
   topoOrder,
@@ -15,6 +16,7 @@ import { mayRun, type Standing } from '../automation_runner'
 import { viaOf } from '../automation_via'
 import { serverWire, type EventRecord } from '../db'
 import { chanFactsOf, channelOf, membersOf, nameOf, permsOf, rankOf } from '../state'
+import { assembled, memberRole, waits } from './admission'
 import type { ServerCtx } from './context'
 import { pin, react, send } from './messages'
 import { cardDone, carryCard, type CardRef } from './card_posts'
@@ -294,14 +296,19 @@ export function varsOf(
   s: Summary,
   event: AutoEvent,
   tz: unknown,
-  destination?: string | null
+  destination?: string | null,
+  role: string | null = null
 ) {
   const ik = event.member?.name
   const ch = event.channel ?? destination
   const values: Record<string, string> = {
     server: nameOf(s, cx.local.display)?.name ?? 'P2P server',
-    count: String(membersOf(s).filter(m => m.m === 'join').length),
+    count: String(membersOf(s).filter(m => m.m === 'join' && !waits(s, role, m.ik)).length),
     ...Object.fromEntries(Object.entries(event.argsShown ?? {}).map(([k, v]) => [`args.${k}`, v])),
+  }
+  if (event.counter_value !== undefined) {
+    values.value = String(event.counter_value)
+    if (event.counter === 'xp') values.level = String(levelOf(event.counter_value))
   }
   Object.assign(values, calendar(tz, event.at))
   if (ch) {
@@ -365,7 +372,8 @@ export async function carryPost(
   if (!CARDS.includes(a.kind) && (await postDone(cx, room, docs, r, a))) return 'skipped'
   const ch = whereOf(r, a) as string
   const auto = { via: r.doc, slot: slotOf(r.doc, r.eventKey, a.aid) }
-  const render = (t: string) => renderTemplate(t, varsOf(cx, room, r.s, r.event, r.tz, ch))
+  const render = (t: string) =>
+    renderTemplate(t, varsOf(cx, room, r.s, r.event, r.tz, ch, memberRole(assembled(docs), r.s)))
   const message = r.message
   try {
     switch (a.kind) {

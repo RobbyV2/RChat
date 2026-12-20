@@ -103,6 +103,8 @@ export interface AutomationModule {
   ): number | undefined
   OpCap: new () => OpCapHandle
   Detectors: new () => DetectorsHandle
+  CounterHistory: new (docs: string, rules: number) => CounterHistoryHandle
+  automation_level(xp: number): number
   Guards: new (input: string) => GuardsHandle
 }
 
@@ -673,6 +675,10 @@ export interface AutoEvent {
   reason?: string
   joins?: { count: number; seconds: number }
   cause?: string[]
+  // Counter events carry the named counter and its resulting value.
+  counter?: string
+  counter_value?: number
+  counter_before?: number
   component?: string
   values?: string[]
   // The command run, and its arguments by name.
@@ -694,6 +700,40 @@ const NO_FIRE: Verdict = { fires: false, trigger: false, chain: false, condition
 
 const rated = arr(obj({ key: str(), event: jsonObject }))
 
+interface CounterHistoryHandle {
+  derive(facts: string, fresh: string, now: number): string
+  free(): void
+}
+
+export const levelOf = (xp: number) => rules().automation_level(xp)
+
+const counterValues = arr(obj({ name: str(), target: str(), value: num() }))
+export type CounterValues = Infer<typeof counterValues>
+const projection = obj({
+  values: counterValues,
+  changes: arr(obj({ key: str(), source: str(), event: jsonObject })),
+  before: record(counterValues),
+})
+const NO_COUNTERS: Infer<typeof projection> = { values: [], changes: [], before: {} }
+
+export const counterHistory = (docs: { id: string; body: unknown }[], version: number) => {
+  const history = new (rules().CounterHistory)(JSON.stringify(docs), version)
+  return {
+    derive: (facts: { key: string; event: AutoEvent }[], fresh: string[], now: number) => {
+      const result = jsonOr(
+        history.derive(JSON.stringify(facts), JSON.stringify(fresh), now),
+        projection,
+        NO_COUNTERS
+      )
+      return {
+        ...result,
+        changes: result.changes.map(c => ({ ...c, event: c.event as unknown as AutoEvent })),
+      }
+    },
+    free: () => history.free(),
+  }
+}
+
 export interface FireInput {
   id: string
   body: unknown
@@ -704,6 +744,8 @@ export interface FireInput {
   draws: number[]
   // The day and wall-clock time of the event in the automation's time zone.
   local: { day: string; at: string } | null
+  // P2P counter values known to this device, keyed by counter and target.
+  counters?: { name: string; target: string; value: number }[]
 }
 
 const dryShape = obj({

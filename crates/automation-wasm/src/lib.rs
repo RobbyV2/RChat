@@ -880,6 +880,15 @@ struct StoredFire {
     draws: Vec<u8>,
     #[serde(default)]
     local: Option<StoredLocal>,
+    #[serde(default)]
+    counters: Vec<StoredCounter>,
+}
+
+#[derive(Deserialize)]
+struct StoredCounter {
+    name: String,
+    target: String,
+    value: i64,
 }
 
 #[derive(Deserialize)]
@@ -1001,6 +1010,7 @@ impl Detectors {
             mut event,
             draws,
             local,
+            counters,
         }) = read::<StoredFire>(input)
         else {
             return write(&Verdict::default());
@@ -1022,13 +1032,21 @@ impl Detectors {
         let Ok(compiled) = compiled else {
             return write(&Verdict::default());
         };
-        let mut stores = detect::Detectors {
+        let mut detectors = detect::Detectors {
             memory: &mut self.memory,
             scope,
             env: Given {
                 draws,
                 local: local.map(|l| (l.day, l.at)),
             },
+        };
+        let values = counters
+            .into_iter()
+            .map(|c| ((c.name, c.target), c.value))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut stores = eval::WithCounters {
+            stores: &mut detectors,
+            values: &values,
         };
         write(&eval::fires(&id, &body, &compiled, &event, &mut stores))
     }
@@ -1149,4 +1167,52 @@ impl Guards {
             &mut alone,
         ))
     }
+}
+
+/// A reader's replay of the held, admitted events in one P2P room. It never accepts a count
+/// supplied by a peer. Only the local reader marks which keys are just arriving.
+#[wasm_bindgen]
+pub struct CounterHistory {
+    history: rchat_automation::counters::History,
+    rules: i64,
+}
+
+#[wasm_bindgen]
+impl CounterHistory {
+    #[wasm_bindgen(constructor)]
+    pub fn new(docs: &str, rules: f64) -> CounterHistory {
+        let rules = rules as i64;
+        CounterHistory {
+            history: rchat_automation::counters::History::new(
+                read(docs).unwrap_or_default(),
+                rules,
+            ),
+            rules,
+        }
+    }
+
+    pub fn derive(&mut self, facts: &str, fresh: &str, now: f64) -> String {
+        let mut facts = read::<Vec<serde_json::Value>>(facts)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|f| serde_json::from_value::<rchat_automation::counters::Fact>(f).ok())
+            .collect::<Vec<_>>();
+        for fact in &mut facts {
+            if let Some(m) = &mut fact.event.member {
+                m.bits = from_wire(u32::try_from(m.bits).unwrap_or(0), self.rules);
+            }
+        }
+        let fresh = read(fresh).unwrap_or_default();
+        write(&rchat_automation::counters::derive(
+            &mut self.history,
+            facts,
+            &fresh,
+            now as i64,
+        ))
+    }
+}
+
+#[wasm_bindgen]
+pub fn automation_level(xp: f64) -> u32 {
+    rchat_automation::levels::level(xp as i64)
 }

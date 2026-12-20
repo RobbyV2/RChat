@@ -376,6 +376,7 @@ settings! {
     AUTOMATION_REGEX_MIB_PER_SERVER: Number<i64> = number(4, 1, 64);
     AUTOMATION_GUARD_P99_US: Number<i64> = number(300, 50, 5000);
     AUTOMATION_CARDS_PER_MINUTE: Number<i64> = number(60, 5, 600);
+    AUTOMATION_COUNTERS_PER_SERVER: Number<i64> = number(10, 0, 100);
     AUTOMATION_SCHEDULE_MIN_MINUTES: Number<i64> = number(10, 1, 1440);
     AUTOMATION_DELAY_MAX_DAYS: Number<i64> = number(7, 1, 90);
     AUTOMATION_COMMANDS_PER_SERVER: Number<i64> = number(50, 0, 200);

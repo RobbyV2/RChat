@@ -388,8 +388,6 @@ async fn a_save_lists_its_problems_and_refuses_what_no_server_runs() {
         assert_eq!(
             problems,
             pairs(&[
-                ("trigger", "not_allowed"),
-                ("actions.3", "not_allowed"),
                 ("actions.0.channel", "unknown_channel"),
                 ("actions.1.role", "unknown_role"),
                 ("actions.2", "missing_permission"),
@@ -687,5 +685,32 @@ async fn a_deleted_account_leaves_its_automations_without_an_owner_and_paused() 
             (Some("bob"), "ok")
         );
         assert_eq!(list_as(&w, "bob", "club").await.expect("list").version, 3);
+    }
+}
+
+#[tokio::test]
+async fn distinct_counters_are_bounded_across_docs_including_nested_conditions() {
+    for (state, _db) in each_db("automations_counter_cap").await {
+        let w = world(state).await;
+        let actions = (0..10).map(|i| json!({"aid":format!("a{i}"), "type":"counter_set","name":format!("p{i}"),"value":0})).collect::<Vec<_>>();
+        let full = body(
+            json!({"name":"Counters", "trigger":{"type":"member_admitted"}, "actions":actions}),
+        );
+        let saved = create_as(&w, "alice", "club", full.clone())
+            .await
+            .expect("at cap");
+        patch_as(&w, "alice", saved.id, None, Some(full))
+            .await
+            .expect("editing an existing name");
+        let eleventh = body(
+            json!({"name":"Overflow", "trigger":{"type":"member_admitted"},
+            "conditions":[{"type":"not","of":{"type":"counter","name":"another","at_least":2}}],
+            "actions":[{"aid":"a","type":"notify","text":"Hi"}]}),
+        );
+        let error = create_as(&w, "alice", "club", eleventh)
+            .await
+            .err()
+            .expect("past cap");
+        assert_eq!(refusal(error).0, StatusCode::BAD_REQUEST);
     }
 }
