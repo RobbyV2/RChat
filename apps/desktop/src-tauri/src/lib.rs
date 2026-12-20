@@ -1008,6 +1008,7 @@ pub fn run() {
             network::commands::network_state,
             network::commands::network_save,
             network::commands::network_pause,
+            network::ice::network_ice,
             pow::pow_solve,
             pow::pow_cancel,
             #[cfg(desktop)]

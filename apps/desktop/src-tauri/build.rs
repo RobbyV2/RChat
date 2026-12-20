@@ -21,6 +21,7 @@ fn main() {
         "network_state",
         "network_save",
         "network_pause",
+        "network_ice",
         "pow_solve",
         "pow_cancel",
         "config_pending",
