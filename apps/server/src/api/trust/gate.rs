@@ -410,6 +410,7 @@ async fn checked(state: AppState, key: ClientIp, mut req: Request, next: Next) -
         Class::Search => Action::Search,
         Class::Upload => Action::Upload,
         Class::Media => Action::Media,
+        Class::RelayTicket => Action::Realtime,
         Class::Signin => Action::Signin(username.as_deref()),
         Class::Register => Action::Register(username.as_deref().unwrap_or_default()),
         Class::Bulk(_) => Action::Bulk(bulk.expect("bulk request was parsed").ask()),

@@ -45,8 +45,11 @@ spec:
           env:
             - name: RCHAT_ROLES
               value: relay
+            # Allow only the cluster's proxy and health probes to reach TCP 3270 on this node.
             - name: HOST
-              value: 127.0.0.1
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
             - name: SERVER_PORT
               value: "3270"
             - name: DATABASE_URL
@@ -75,3 +78,15 @@ spec:
             requests:
               cpu: 100m
               memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rchat-relay
+spec:
+  selector:
+    app.kubernetes.io/name: rchat-relay
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3270

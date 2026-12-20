@@ -1876,6 +1876,9 @@ pub fn routes(
             get(crate::ws::handler).layer(axum::Extension(key.clone())),
         );
     }
+    if roles.relay {
+        router = router.route("/relay/stream", get(crate::relay::stream::relay_stream));
+    }
     if roles.sfu {
         router = router.route("/sfu/ws", get(crate::sfu::signal::sfu_socket));
     }
@@ -2718,6 +2721,7 @@ fn api_routes(
         .route("/network/self", get(network::network_self))
         .route("/identity/assertion", post(instance::assertion))
         .route("/p2p/ice", get(instance::ice))
+        .route("/relay/ticket", post(crate::relay::stream::relay_ticket))
         .route("/admin/settings", patch(admin::repair_settings))
         .route(
             "/servers/{name}/upload_expiry",

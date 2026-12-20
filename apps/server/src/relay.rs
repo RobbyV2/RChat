@@ -1,3 +1,5 @@
+pub(crate) mod stream;
+
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, RwLock, Weak};
@@ -173,6 +175,8 @@ pub struct RelayAdvert {
     pub host: Option<String>,
     pub port: u16,
     pub turn: bool,
+    pub stream: bool,
+    pub tls_port: Option<u16>,
 }
 
 impl RelayAdvert {
@@ -547,7 +551,34 @@ impl Shared {
     }
 
     /// Decides what happens to a decoded STUN message before the TURN server sees it.
+    fn inspect(
+        &self,
+        bytes: &[u8],
+        from: SocketAddr,
+        source: IpAddr,
+    ) -> Result<(), Option<Vec<u8>>> {
+        if ChannelData::is_channel_data(bytes) {
+            return self.turn.then_some(()).ok_or(None);
+        }
+        if !is_message(bytes) {
+            return Err(None);
+        }
+        let mut m = Message::new();
+        m.raw = bytes.to_vec();
+        m.decode().map_err(|_| None)?;
+        match self.screen_for(&m, from, source, Instant::now()) {
+            Verdict::Pass => Ok(()),
+            Verdict::Drop => Err(None),
+            Verdict::Refuse(code) => Err(error_response(&m, code)),
+        }
+    }
+
+    #[cfg(test)]
     fn screen(&self, m: &Message, from: SocketAddr, now: Instant) -> Verdict {
+        self.screen_for(m, from, from.ip(), now)
+    }
+
+    fn screen_for(&self, m: &Message, from: SocketAddr, source: IpAddr, now: Instant) -> Verdict {
         let MessageType { method, class } = m.typ;
         let wanted = match (class, method) {
             (CLASS_REQUEST, METHOD_BINDING) => true,
@@ -575,7 +606,7 @@ impl Shared {
             let admitted = self
                 .limiter
                 .lock()
-                .is_ok_and(|mut l| l.admit(from.ip(), holder, now));
+                .is_ok_and(|mut l| l.admit(source, holder, now));
             if !admitted || method != METHOD_BINDING && !self.make_room() {
                 return Verdict::Drop;
             }
@@ -1193,28 +1224,12 @@ impl Conn for Guard {
         let socket = self.socket()?;
         loop {
             let (n, from) = socket.recv_from(buf).await?;
-            if ChannelData::is_channel_data(&buf[..n]) {
-                match self.shared.turn {
-                    true => return Ok((n, from)),
-                    false => continue,
+            match self.shared.inspect(&buf[..n], from, from.ip()) {
+                Ok(()) => return Ok((n, from)),
+                Err(Some(raw)) => {
+                    let _ = socket.try_send_to(&raw, from);
                 }
-            }
-            if !is_message(&buf[..n]) {
-                continue;
-            }
-            let mut m = Message::new();
-            m.raw = buf[..n].to_vec();
-            if m.decode().is_err() {
-                continue;
-            }
-            match self.shared.screen(&m, from, Instant::now()) {
-                Verdict::Pass => return Ok((n, from)),
-                Verdict::Drop => {}
-                Verdict::Refuse(code) => {
-                    if let Some(raw) = error_response(&m, code) {
-                        let _ = socket.try_send_to(&raw, from);
-                    }
-                }
+                Err(None) => {}
             }
         }
     }
@@ -1263,6 +1278,7 @@ pub struct RelaySettings {
 /// A running relay. `close` stops it and waits; dropping the handle stops it too.
 pub struct Relay {
     shared: Arc<Shared>,
+    streams: stream::Streams,
     manager: Arc<Manager>,
     secret: String,
     stop: tokio::sync::watch::Sender<bool>,
@@ -1298,16 +1314,15 @@ async fn serve(
     manager: Arc<Manager>,
     auth: Arc<RestAuth>,
     mut stop: tokio::sync::watch::Receiver<bool>,
+    mut streams: tokio::sync::mpsc::Receiver<stream::Input>,
 ) {
     let conn: Arc<dyn Conn + Send + Sync> = guard.clone();
     let auth: Arc<dyn AuthHandler + Send + Sync> = auth;
-    let nonces = Arc::clone(&guard.shared.nonces);
     let mut buf = vec![0u8; INBOUND_MTU];
     let mut prune = tokio::time::interval(PRUNE_EVERY);
     prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        let got = tokio::select! {
-            biased;
+        let next = tokio::select! {
             changed = stop.changed() => match changed {
                 Ok(()) if !*stop.borrow_and_update() => continue,
                 Ok(()) | Err(_) => break,
@@ -1316,32 +1331,48 @@ async fn serve(
                 guard.shared.prune().await;
                 continue;
             }
-            got = guard.recv_from(&mut buf) => got,
-        };
-        let (n, src_addr) = match got {
-            Ok(got) => got,
-            Err(e) => {
-                tracing::warn!("relay: listener stopped: {e}");
-                break;
+            Some(input) = streams.recv() => Some(input),
+            got = guard.recv_from(&mut buf) => match got {
+                Ok((n, from)) => {
+                    dispatch(&manager, &auth, &guard.shared, Arc::clone(&conn), from, buf[..n].to_vec()).await;
+                    None
+                }
+                Err(e) => {
+                    tracing::warn!("relay: listener stopped: {e}");
+                    break;
+                }
             }
         };
-        let mut request = Request {
-            conn: Arc::clone(&conn),
-            src_addr,
-            buff: buf[..n].to_vec(),
-            allocation_manager: Arc::clone(&manager),
-            nonces: Arc::clone(&nonces),
-            auth_handler: Arc::clone(&auth),
-            realm: REALM.to_string(),
-            channel_bind_timeout: DEFAULT_LIFETIME,
-        };
-        if let Err(e) = request.handle_request().await {
-            tracing::debug!("relay: {e}");
+        if let Some(input) = next {
+            input.handle(&manager, &auth).await;
         }
-        drop_if_revoked(&guard.shared, &manager).await;
     }
     let _ = manager.close().await;
     guard.shut();
+}
+
+async fn dispatch(
+    manager: &Arc<Manager>,
+    auth: &Arc<dyn AuthHandler + Send + Sync>,
+    shared: &Shared,
+    conn: Arc<dyn Conn + Send + Sync>,
+    src_addr: SocketAddr,
+    buff: Vec<u8>,
+) {
+    let mut request = Request {
+        conn,
+        src_addr,
+        buff,
+        allocation_manager: Arc::clone(manager),
+        nonces: Arc::clone(&shared.nonces),
+        auth_handler: Arc::clone(auth),
+        realm: REALM.to_string(),
+        channel_bind_timeout: DEFAULT_LIFETIME,
+    };
+    if let Err(e) = request.handle_request().await {
+        tracing::debug!("relay: {e}");
+    }
+    drop_if_revoked(shared, manager).await;
 }
 
 impl Relay {
@@ -1393,8 +1424,10 @@ impl Relay {
             shared: Arc::clone(&shared),
         });
         let (stop, stopped) = tokio::sync::watch::channel(false);
-        let serving = tokio::spawn(serve(guard, Arc::clone(&manager), auth, stopped));
+        let (streams, incoming) = stream::Streams::new();
+        let serving = tokio::spawn(serve(guard, Arc::clone(&manager), auth, stopped, incoming));
         Ok(Relay {
+            streams,
             quotas: Arc::clone(&shared.quotas),
             shared,
             manager,
@@ -1415,6 +1448,7 @@ impl Relay {
         if let Ok(mut revoked) = self.shared.revoked.lock() {
             revoked.insert(opaque.to_string(), unix_now());
         }
+        self.streams.revoke(opaque);
         let names: HashSet<String> = self
             .manager
             .get_allocations_info(None)
@@ -1443,6 +1477,7 @@ impl Relay {
                     .collect()
             })
             .unwrap_or_default();
+        self.streams.users(&mut holders);
         if holders.is_empty() {
             return Ok(0);
         }
@@ -2806,6 +2841,194 @@ mod tests {
 
         fn class_of(m: &Option<Message>) -> Option<stun::message::MessageClass> {
             m.as_ref().map(|m| m.typ.class)
+        }
+
+        #[tokio::test]
+        async fn turns_reads_split_stream_packets_and_releases_the_allocation_on_disconnect() {
+            use arc_swap::ArcSwap;
+            use rustls::pki_types::{PrivatePkcs8KeyDer, ServerName};
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            use tokio_rustls::TlsConnector;
+
+            crate::install_tls_provider();
+            let key = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+            let leaf = key.cert.der().clone();
+            let tls = rustls::ServerConfig::builder()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![leaf.clone()],
+                    PrivatePkcs8KeyDer::from(key.signing_key.serialize_der()).into(),
+                )
+                .unwrap();
+            let mut roots = rustls::RootCertStore::empty();
+            roots.add(leaf).unwrap();
+            let mut client = rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            client.alpn_protocols = vec![b"stun.turn".to_vec()];
+            let relay = Arc::new(relay(false, 51300).await);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let task = tokio::spawn(stream::tls(
+                listener,
+                Arc::new(ArcSwap::from_pointee(tls)),
+                relay.clone(),
+                Default::default(),
+            ));
+            let _pending = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let connection = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let mut stream = TlsConnector::from(Arc::new(client))
+                .connect(ServerName::try_from("localhost").unwrap(), connection)
+                .await
+                .unwrap();
+            assert_eq!(stream.get_ref().1.alpn_protocol(), Some(&b"stun.turn"[..]));
+            let exchange =
+                async |stream: &mut tokio_rustls::client::TlsStream<tokio::net::TcpStream>,
+                       request: Message| {
+                    stream.write_all(&request.raw[..2]).await.unwrap();
+                    stream.write_all(&request.raw[2..]).await.unwrap();
+                    let mut answer = Message::new();
+                    answer.raw.resize(20, 0);
+                    stream.read_exact(&mut answer.raw).await.unwrap();
+                    let len = u16::from_be_bytes([answer.raw[2], answer.raw[3]]);
+                    answer.raw.resize(20 + usize::from(len), 0);
+                    stream.read_exact(&mut answer.raw[20..]).await.unwrap();
+                    answer.decode().unwrap();
+                    answer
+                };
+            tokio::time::timeout(Duration::from_secs(10), async {
+                let challenge = exchange(
+                    &mut stream,
+                    turn_request(METHOD_ALLOCATE, None, transport()),
+                )
+                .await;
+                let nonce = Nonce::get_from_as(&challenge, ATTR_NONCE).unwrap().text;
+                let alice = issue(SECRET, "alice", unix());
+                let result = exchange(
+                    &mut stream,
+                    turn_request(METHOD_ALLOCATE, Some((&alice, &nonce)), transport()),
+                )
+                .await;
+                assert_eq!(result.typ.class, CLASS_SUCCESS_RESPONSE);
+                assert_eq!(relay.quotas.allocations(), 1);
+                drop(stream);
+                until("the TLS connection released its allocation", || {
+                    relay.quotas.allocations() == 0
+                })
+                .await;
+            })
+            .await
+            .expect("TLS allocation");
+            relay.close().await;
+            task.await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_relay_stream_binds_each_allocation_to_the_ticket_and_releases_it() {
+            use crate::api::test_util::{done, temp_state};
+            use crate::instance::Instance;
+            use futures_util::{SinkExt, StreamExt};
+            use rchat_turn_stream::{Frame, PROTOCOL, Ticket, offered};
+            use tokio_tungstenite::{
+                connect_async,
+                tungstenite::{Message as Ws, client::IntoClientRequest},
+            };
+
+            let (mut state, path) = temp_state("stream_allocations").await;
+            state.instance = Instance::with_ice(IceConfig {
+                relay: Some(RelayAdvert {
+                    host: None,
+                    port: 3478,
+                    turn: true,
+                    stream: true,
+                    tls_port: None,
+                }),
+                ..Default::default()
+            });
+            let relay = Arc::new(relay(false, 51220).await);
+            state.relay = Some(relay.clone());
+            let app = axum::Router::new()
+                .route("/relay/stream", axum::routing::get(stream::relay_stream))
+                .with_state(state.clone());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("ws://{}/relay/stream", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let ticket = |name: &str| {
+                Ticket::issue(SECRET.as_bytes(), &opaque(SECRET, name), unix_now())
+                    .unwrap()
+                    .0
+            };
+            let request = |grant: &str| {
+                let mut req = url.as_str().into_client_request().unwrap();
+                req.headers_mut()
+                    .insert("sec-websocket-protocol", offered(grant).parse().unwrap());
+                req
+            };
+            let invalid = connect_async(request("bad")).await.unwrap_err();
+            assert!(
+                matches!(invalid, tokio_tungstenite::tungstenite::Error::Http(r) if r.status() == 404)
+            );
+            let grant = ticket("alice");
+            let (mut ws, response) = connect_async(request(&grant)).await.unwrap();
+            assert_eq!(response.headers()["sec-websocket-protocol"], PROTOCOL);
+            let binary = |frame: Frame<'_>| Ws::Binary(frame.encode().into());
+            let alice = issue(SECRET, "alice", unix());
+            for id in [4, 9] {
+                ws.send(binary(Frame::Open(id))).await.unwrap();
+                let first = turn_request(METHOD_ALLOCATE, None, transport());
+                ws.send(binary(Frame::Data(id, &first.raw))).await.unwrap();
+                let answer = ws.next().await.unwrap().unwrap().into_data();
+                let Some(Frame::Data(channel, body)) = Frame::read(&answer) else {
+                    panic!("expected a challenge");
+                };
+                assert_eq!(channel, id);
+                let mut challenge = Message::new();
+                challenge.raw = body.to_vec();
+                challenge.decode().unwrap();
+                let nonce = Nonce::get_from_as(&challenge, ATTR_NONCE).unwrap().text;
+                let auth = turn_request(METHOD_ALLOCATE, Some((&alice, &nonce)), transport());
+                ws.send(binary(Frame::Data(id, &auth.raw))).await.unwrap();
+                let answer = ws.next().await.unwrap().unwrap().into_data();
+                let Some(Frame::Data(channel, body)) = Frame::read(&answer) else {
+                    panic!("expected an allocation");
+                };
+                assert_eq!(channel, id);
+                let mut allocated = Message::new();
+                allocated.raw = body.to_vec();
+                allocated.decode().unwrap();
+                assert_eq!(allocated.typ.class, CLASS_SUCCESS_RESPONSE);
+            }
+            assert_eq!(relay.quotas.allocations(), 2);
+            ws.send(binary(Frame::Renew(&ticket("alice"))))
+                .await
+                .unwrap();
+            ws.send(binary(Frame::Close(4))).await.unwrap();
+            ws.send(binary(Frame::Open(4))).await.unwrap();
+            let reply = ws.next().await.unwrap().unwrap().into_data();
+            assert!(matches!(Frame::read(&reply), Some(Frame::Refused(4, _))));
+            until("only the closed session is released", || {
+                relay.quotas.allocations() == 1
+            })
+            .await;
+            let bob = issue(SECRET, "bob", unix());
+            let other = turn_request(METHOD_ALLOCATE, Some((&bob, "nonce")), transport());
+            ws.send(binary(Frame::Open(10))).await.unwrap();
+            ws.send(binary(Frame::Data(10, &other.raw))).await.unwrap();
+            let reply = ws.next().await.unwrap().unwrap().into_data();
+            assert!(matches!(Frame::read(&reply), Some(Frame::Refused(10, _))));
+            relay.revoke("alice").await;
+            assert!(!matches!(ws.next().await, Some(Ok(Ws::Binary(_)))));
+            until("all the account's allocations are gone", || {
+                relay.quotas.allocations() == 0
+            })
+            .await;
+            let revoked = connect_async(request(&grant)).await.unwrap_err();
+            assert!(
+                matches!(revoked, tokio_tungstenite::tungstenite::Error::Http(r) if r.status()==404)
+            );
+            server.abort();
+            relay.close().await;
+            done(state, path).await;
         }
 
         #[tokio::test]

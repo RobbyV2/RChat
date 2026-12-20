@@ -2269,6 +2269,8 @@ mod tests {
             host: host.map(str::to_string),
             port: 3478,
             turn,
+            stream: turn,
+            tls_port: None,
         }
     }
 
@@ -2285,6 +2287,19 @@ mod tests {
             ice(IceConfig::default()),
             serde_json::json!({"stun": [], "turn": false, "relay": false})
         );
+        let tls = ice(IceConfig {
+            relay: Some(crate::relay::RelayAdvert {
+                tls_port: Some(5349),
+                stream: false,
+                ..turn_relay(Some("2001:db8::7"), true)
+            }),
+            ..Default::default()
+        });
+        assert!(tls.get("stream").is_none());
+        assert_eq!(
+            tls["turns"],
+            serde_json::json!(["turns:[2001:db8::7]:5349"])
+        );
         let public = ice(IceConfig {
             public_stun: 3,
             ..Default::default()
@@ -2299,7 +2314,7 @@ mod tests {
                 relay: Some(turn_relay(None, true)),
                 ..Default::default()
             }),
-            serde_json::json!({"stun": ["stun:chat.example.com:3478"], "turn": true, "relay": true})
+            serde_json::json!({"stun": ["stun:chat.example.com:3478"], "turn": true, "relay": true, "stream": true})
         );
         assert_eq!(
             ice(IceConfig {
@@ -2392,7 +2407,7 @@ mod tests {
         assert_eq!(info["api_version"], "1.1");
         assert_eq!(
             info["ice"],
-            serde_json::json!({"stun": ["stun:relay.example.net:3478"], "turn": true, "relay": true})
+            serde_json::json!({"stun": ["stun:relay.example.net:3478"], "turn": true, "relay": true, "stream": true})
         );
         let anonymous = client
             .get(format!("{base}/api/p2p/ice"))
@@ -2409,6 +2424,31 @@ mod tests {
         assert_eq!(guest.status(), StatusCode::UNAUTHORIZED);
         let token = register(&client, &base, "Alice").await;
         let before = now();
+        let ticket_endpoint = format!("{base}/api/v1/relay/ticket");
+        assert_eq!(
+            client.post(&ticket_endpoint).send().await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let grant = json(
+            client
+                .post(ticket_endpoint)
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        let ticket = rchat_turn_stream::Ticket::verify(
+            secret.expose().as_bytes(),
+            grant["ticket"].as_str().unwrap(),
+            now() as u64,
+        )
+        .unwrap();
+        assert_eq!(
+            ticket.opaque(),
+            crate::relay::opaque(secret.expose(), "alice")
+        );
+        assert_eq!(grant["expires_at"], ticket.expires_at());
         let body = json(
             client
                 .get(format!("{base}/api/p2p/ice"))

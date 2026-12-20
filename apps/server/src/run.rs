@@ -282,6 +282,19 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     if let Some(settings) = config.relay()? {
         let relay = Arc::new(Relay::start(&settings, instance.relay_secret.expose()).await?);
         held.relay = Some(Arc::clone(&relay));
+        if let Some(port) = config.relay_tls_port {
+            let (_, cert) = tls
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("RELAY_TLS_PORT needs TLS"))?;
+            let address = SocketAddr::new(settings.bind.ip(), port);
+            let listener = tokio::net::TcpListener::bind(address).await?;
+            held.spawn(crate::relay::stream::tls(
+                listener,
+                Arc::clone(cert),
+                Arc::clone(&relay),
+                config.limits.clone(),
+            ));
+        }
         crate::relay::register(&relay);
         info!(
             "Relay: STUN{} on udp {}, relay ports {}-{}{}",
@@ -317,6 +330,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     let mut state = AppState::new(db, hub, config.s3().await?, bus, instance)
         .with_sfu(held.sfu.clone())
         .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?));
+    state.relay.clone_from(&held.relay);
     crate::api::two_factor::requirements::warn_if_no_admin(&state).await?;
     if (roles.api || roles.jobs)
         && (state.instance.pinned()

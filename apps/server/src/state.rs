@@ -36,6 +36,7 @@ pub struct AppState {
     pub(crate) compliance: Option<Arc<crate::e2ee::compliance::Archive>>,
     /// The media server, on the copy that runs it.
     pub(crate) sfu: Option<Arc<crate::sfu::Sfu>>,
+    pub(crate) relay: Option<Arc<crate::relay::Relay>>,
 }
 
 impl AppState {
@@ -74,6 +75,7 @@ impl AppState {
             clock: crate::clock::Clock::system(),
             compliance: None,
             sfu: None,
+            relay: None,
         }
         .with_limits(limits)
     }

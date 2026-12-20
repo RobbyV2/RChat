@@ -41,6 +41,17 @@ spec:
     - matches:
         - path:
             type: Exact
+            value: /api/relay/stream
+        - path:
+            type: Exact
+            value: /api/v1/relay/stream
+      timeouts: { request: 0s }
+      backendRefs:
+        - name: rchat-relay
+          port: 3000
+    - matches:
+        - path:
+            type: Exact
             value: /api/p2p/pipe
         - path:
             type: Exact

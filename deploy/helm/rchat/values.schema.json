@@ -120,6 +120,9 @@
         "gateway": {
           "$ref": "#/definitions/role"
         },
+        "relay": {
+          "$ref": "#/definitions/role"
+        },
         "search": {
           "$ref": "#/definitions/role"
         },

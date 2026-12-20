@@ -64,6 +64,9 @@ spec:
 {{- $routes := list -}}
 {{- range $row := ($r.Files.Get "routes.json" | fromJsonArray) -}}
   {{- $backend := ternary "all" $row.role (and $site.single (ne $row.role "deny")) -}}
+  {{- if and (eq $backend "relay") (not (hasKey (default dict $v.roles) "relay")) -}}
+    {{- $backend = "deny" -}}
+  {{- end -}}
   {{- $routes = append $routes (dict "path" $row.path "match" $row.match "name" $backend "socket" (default false $row.socket)) -}}
   {{- if $row.group -}}
     {{- range $key, $dest := $site.groups -}}

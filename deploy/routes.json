@@ -23,6 +23,12 @@
     "group": true
   },
   {
+    "path": "/api/relay/stream",
+    "match": "Exact",
+    "role": "relay",
+    "socket": true
+  },
+  {
     "path": "/api/p2p/pipe",
     "match": "Exact",
     "role": "api",
