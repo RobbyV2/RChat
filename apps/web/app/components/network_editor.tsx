@@ -18,6 +18,8 @@ import { ProxyChain } from './network_hops'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { PageHeading, PageRow } from './settings_page'
 import { useUnsaved } from './unsaved'
+import { longPress } from './context_menu'
+import { networkMenu } from './network_banner'
 
 export function DeviceProxy() {
   const load = useRequest(() => network.state(), [])
@@ -108,7 +110,7 @@ export function NetworkEditor({ state, initial }: { state: NetworkState; initial
       <PageRow id="user_device_proxy">
         <SettingNotes gap="md">
           <Row gap="sm" justify="between" wrap>
-            <span className="text-sm" role="status">
+            <span className="text-sm" role="status" {...longPress(networkMenu)}>
               {saved.paused
                 ? 'All traffic is on hold.'
                 : 'Applies to every account on this device.'}

@@ -1,4 +1,5 @@
 import { readStart } from './api/read_start'
+import { waitForNetwork } from './platform/network_status'
 import { shellInfo } from './platform/desktop'
 import type { WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
@@ -538,6 +539,8 @@ export class ApiClient {
     headers: Record<string, string>,
     sent: Sent | undefined
   ): Promise<Response> {
+    const held = waitForNetwork(url, init.signal)
+    if (held) return held.then(() => this.carry(url, init, headers, sent))
     const credentials = init.credentials ?? 'same-origin'
     const page = typeof location === 'undefined' ? null : location.href
     const body = init.body

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useStore } from '../lib/client/react'
 import { ask, ops } from '../lib/asks'
 import { webProxy } from '../lib/net/browser'
 import { inShell } from '../lib/platform'
@@ -32,7 +33,10 @@ function Address() {
 }
 
 function AddressCheck() {
-  const [check, setCheck] = useState(0)
+  const requested = useStore(
+    s => s.activeDialog?.kind === 'settings' && s.activeDialog.focus === 'network_check'
+  )
+  const [check, setCheck] = useState(requested ? 1 : 0)
   return (
     <PageRow id="user_network_check">
       <SettingNotes>

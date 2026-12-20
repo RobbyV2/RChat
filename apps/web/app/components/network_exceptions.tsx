@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useStore } from '../lib/client/react'
 import { ArrowUp, Trash2 } from 'lucide-react'
 import { liveSwitcherRows } from '../lib/client/switcher_rows'
 import { accountLabel, instanceName, labelWith, p2pName } from '../lib/names'
@@ -12,6 +13,7 @@ import { Grid, Inset, Row, Stack } from './layout'
 import { NameSelect, useNameLabels } from './name'
 import { SettingNotes } from './settings_fields'
 import { DialogActions, Sheet, smallFieldCls } from './ui'
+import { networkStatus } from '../lib/platform/network_status'
 
 const routes = { direct: 'No proxy', system: 'System settings', chain: 'My proxy chain' }
 
@@ -174,8 +176,12 @@ export function ProxyExceptions({
   rules: ProxyRule[]
   update: (rules: ProxyRule[]) => void
 }) {
-  const [editing, setEditing] = useState<number | null>(null)
+  const requested = useStore(
+    s => s.activeDialog?.kind === 'settings' && s.activeDialog.focus === 'proxy_exception'
+  )
+  const [editing, setEditing] = useState<number | null>(requested ? rules.length : null)
   const owners = useOwners()
+  const issue = networkStatus.getState().issue
   return (
     <Stack gap="xs">
       <SettingNotes>
@@ -217,7 +223,12 @@ export function ProxyExceptions({
       </SettingNotes>
       {editing !== null && (
         <EditRule
-          initial={rules[editing] ?? { use: 'direct' }}
+          initial={
+            rules[editing] ?? {
+              use: 'direct',
+              host: requested && issue?.kind === 'blocked' ? issue.host : undefined,
+            }
+          }
           owners={owners}
           close={() => setEditing(null)}
           apply={rule => {

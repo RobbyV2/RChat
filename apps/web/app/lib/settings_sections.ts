@@ -35,6 +35,8 @@ export type SettingsFocus =
   | 'display_name'
   | 'p2p_limits'
   | 'shortcuts'
+  | 'network_check'
+  | 'proxy_exception'
   | 'totp_on'
   | 'totp_off'
   | 'recovery_codes'
@@ -692,6 +694,8 @@ const FOCUS_SECTION: Record<SettingsFocus, SettingsSection> = {
   display_name: 'profile',
   p2p_limits: 'p2p',
   shortcuts: 'general',
+  network_check: 'network',
+  proxy_exception: 'network',
   totp_on: 'security',
   totp_off: 'security',
   recovery_codes: 'security',
