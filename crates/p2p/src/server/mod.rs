@@ -6,6 +6,7 @@ pub mod emit;
 pub mod links;
 pub mod load;
 pub mod receive;
+pub mod roles;
 pub mod seals;
 pub mod serve;
 pub mod storage;

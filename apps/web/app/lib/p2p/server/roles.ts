@@ -1,17 +1,10 @@
-import { validTimerSetting } from '../../message_timer'
+import { answer, core } from '../core_load'
+import { toStored } from '../acl/summary'
 import { stopTimers } from './disappear'
 import * as storage from './storage'
 import * as devices from './devices'
 import { sealNow } from './seals'
-import {
-  adminRules,
-  BAN_REASON_MAX,
-  skipsSlowMode,
-  timedBans,
-  timeouts,
-  TIMEOUT_MAX_MS,
-  type AdminFact,
-} from '../acl/rules'
+import { skipsSlowMode, type AdminFact } from '../acl/rules'
 import { countOf, dropCache, moveCounts, storedSize } from '../dag'
 import { evalKey } from '../eval_store'
 import { CANT_TEXT } from '../flows'
@@ -20,9 +13,7 @@ import { memberExtras } from '../../profile_fields'
 import {
   chanFactsOf,
   channelsOf,
-  managesRoleOf,
   permsOf,
-  P,
   memberOf,
   membersOf,
   membershipOf,
@@ -30,10 +21,66 @@ import {
 } from '../state'
 import { unindexRoom } from '../search'
 import type { ServerCtx } from './context'
-import { ServerError, NO_ROOM_TEXT, newRolePos, type Outgoing, type Retired } from './types'
-import { clip } from '../rate'
-import { reasonField } from '../../audit_format'
+import { ServerError, NO_ROOM_TEXT, type Outgoing, type Retired } from './types'
 import { type Via, viaField } from '../automation_via'
+import { roleMetaContent, type RoleMetaPatch } from './wire_helpers'
+export { roleMetaContent, type RoleMetaPatch }
+
+type Action =
+  | { op: 'create'; name: string; color: number | null; bits: number }
+  | { op: 'edit'; role: string; patch: RoleMetaPatch }
+  | { op: 'move'; role: string; pos: number }
+  | { op: 'bit'; role: string; bit: number; on: boolean }
+  | { op: 'delete'; role: string }
+  | { op: 'assign'; to: string; role: string; grandfather: boolean }
+  | { op: 'revoke'; to: string; role: string }
+  | { op: 'kick' | 'unban'; to: string }
+  | { op: 'ban'; to: string; wipe: boolean; seconds?: number; purgeH?: number }
+  | { op: 'timeout'; to: string; seconds: number }
+  | { op: 'admin'; to: string; admin: AdminFact | null }
+  | { op: 'leave' }
+
+const messages = {
+  permission: CANT_TEXT,
+  noSpace: NO_ROOM_TEXT,
+  timer: 'Choose a message timer from the list',
+  mention: 'Needs the Mention everyone and roles permission',
+}
+
+function change(cx: ServerCtx, room: string, action: Action, reason?: string, via?: Via) {
+  return cx.locked(room, async () => {
+    await cx.ensureRt(room).loading
+    const s = cx.sumOf(room)
+    const facts = {
+      me: cx.me,
+      rules: s.rules,
+      perms: permsOf(s, cx.me),
+      rank: toStored(rankOf(s, cx.me)),
+      nameMax: cx.local.server.roleNameMax,
+      step: cx.local.server.roleStep,
+      positions: action.op === 'create' ? Object.values(s.roles).map(r => r.pos) : undefined,
+      current: action.op === 'edit' ? s.roles[action.role] : undefined,
+      membership: 'to' in action ? membershipOf(s, action.to) : undefined,
+    }
+    const draft = new (core().ServerRoleWrite)(
+      JSON.stringify({ ...action, reason: reason?.toWellFormed?.() ?? reason, ...viaField(via) }),
+      JSON.stringify(facts)
+    )
+    try {
+      const refusal = draft.refusal()
+      if (refusal) throw new ServerError(messages[refusal])
+      return await cx.emitNow(
+        room,
+        draft.kind(),
+        (plan, signedMs) =>
+          answer<Record<string, unknown>>(draft.content(JSON.stringify(plan.seen), signedMs)),
+        { to: draft.target() }
+      )
+    } finally {
+      draft.free()
+    }
+  })
+}
 
 // A new role goes to the bottom of the list.
 export async function createRole(
@@ -42,49 +89,22 @@ export async function createRole(
   role: { name: string; color: number | null; bits: number },
   reason?: string
 ) {
-  const s = cx.sumOf(room)
-  const me = rankOf(s, cx.me)
-  const lim = cx.local.server
-  const pos = newRolePos(
-    Object.values(s.roles).map(r => r.pos),
-    me[0] === Infinity ? Infinity : me[0],
-    lim
+  return change(
+    cx,
+    room,
+    { op: 'create', name: role.name, color: role.color, bits: role.bits },
+    reason
   )
-  if (pos === null) throw new ServerError(NO_ROOM_TEXT)
-  const name = clip(role.name.trim(), lim.roleNameMax)
-  return cx.emit(room, 'role_create', () => ({
-    pos,
-    bits: role.bits,
-    ...(name ? { name } : {}),
-    ...(role.color !== null ? { color: role.color } : {}),
-    hoist: false,
-    ...reasonField(reason),
-  }))
 }
 
-import { roleMetaContent, type RoleMetaPatch } from './wire_helpers'
-export { roleMetaContent, type RoleMetaPatch }
-
-// How a role shows (`role_meta`).
-export async function editRole(cx: ServerCtx, room: string, role: string, patch: RoleMetaPatch) {
-  // Admitted by the generic rule: one we may not make would show nothing.
-  return cx.emit(room, 'role_meta', () => {
-    const s = cx.sumOf(room)
-    const r = s.roles[role]
-    if (!r || !managesRoleOf(s, cx.me, role)) throw new ServerError(CANT_TEXT)
-    if (patch.disappear_seconds !== undefined && !validTimerSetting(patch.disappear_seconds))
-      throw new ServerError('Choose a message timer from the list')
-    if (patch.ment && !r.ment && !(permsOf(s, cx.me) & P.MentionEveryone))
-      throw new ServerError('Needs the Mention everyone and roles permission')
-    return roleMetaContent(role, r, patch, cx.local.server.roleNameMax)
-  })
+export function editRole(cx: ServerCtx, room: string, role: string, patch: RoleMetaPatch) {
+  return change(cx, room, { op: 'edit', role, patch })
 }
 
 export function moveRole(cx: ServerCtx, room: string, role: string, pos: number, reason?: string) {
-  return cx.emit(room, 'role_move', () => ({ role, pos, ...reasonField(reason) }))
+  return change(cx, room, { op: 'move', role, pos }, reason)
 }
 
-// `role` may be `everyone`.
 export function setRoleBit(
   cx: ServerCtx,
   room: string,
@@ -93,11 +113,11 @@ export function setRoleBit(
   on: boolean,
   reason?: string
 ) {
-  return cx.emit(room, 'role_bits', () => ({ role, bit, on, ...reasonField(reason) }))
+  return change(cx, room, { op: 'bit', role, bit, on }, reason)
 }
 
 export function deleteRole(cx: ServerCtx, room: string, role: string, reason?: string) {
-  return cx.emit(room, 'role_del', () => ({ role, ...reasonField(reason) }))
+  return change(cx, room, { op: 'delete', role }, reason)
 }
 
 // `via`: the automation doc a runner gives it for, and when it is taken back.
@@ -109,13 +129,13 @@ export function assignRole(
   reason?: string,
   via?: Via
 ) {
-  return cx.emit(room, 'assign', () => ({ to: ik, role, ...reasonField(reason), ...viaField(via) }))
+  return change(cx, room, { op: 'assign', to: ik, role, grandfather: false }, reason, via)
 }
 
 // The onboarding Member role given to someone who was a member before the gate (`gf`): readers
 // show no welcome message for it.
 export function grandfatherRole(cx: ServerCtx, room: string, ik: string, role: string) {
-  return cx.emit(room, 'assign', () => ({ to: ik, role, gf: true }))
+  return change(cx, room, { op: 'assign', to: ik, role, grandfather: true })
 }
 
 // Taking a role from someone else carries the watermark of a removal. `via`: the automation doc
@@ -128,19 +148,7 @@ export function revokeRole(
   reason?: string,
   via?: Via
 ) {
-  if (ik === cx.me)
-    return cx.emit(room, 'revoke', () => ({
-      to: ik,
-      role,
-      ...reasonField(reason),
-      ...viaField(via),
-    }))
-  return cx.emit(
-    room,
-    'revoke',
-    plan => ({ to: ik, role, seen: plan.seen ?? {}, ...reasonField(reason), ...viaField(via) }),
-    { to: ik }
-  )
+  return change(cx, room, { op: 'revoke', to: ik, role }, reason, via)
 }
 
 // How long until we may post in `ch` again (slow mode): 0 when it's off or leaves us
@@ -155,16 +163,7 @@ export async function slowLeft(cx: ServerCtx, room: string, ch: string) {
 
 // Kicking someone invited withdraws the invite. `via`: the automation doc a runner kicks for.
 export function kick(cx: ServerCtx, room: string, ik: string, reason?: string, via?: string) {
-  if (membershipOf(cx.sumOf(room), ik) === 'invite')
-    return cx.emit(room, 'uninvite', () => ({ to: ik, ...reasonField(reason) }))
-  return cx.emit(
-    room,
-    'kick',
-    plan => ({ to: ik, seen: plan.seen ?? {}, ...reasonField(reason), ...viaField(via) }),
-    {
-      to: ik,
-    }
-  )
+  return change(cx, room, { op: 'kick', to: ik }, reason, via)
 }
 
 // `wipe`: "Also hide all their messages" (needs Manage messages).
@@ -181,28 +180,18 @@ export function ban(
   terms: { seconds?: number; purgeH?: number } = {},
   via?: Via
 ) {
-  const next = timedBans(cx.sumOf(room).rules)
-  return cx.emit(
+  return change(
+    cx,
     room,
-    'ban',
-    plan => ({
-      to: ik,
-      seen: plan.seen ?? {},
-      ...reasonField(reason),
-      ...(wipe ? { wipe: true } : {}),
-      ...(next && terms.seconds !== undefined
-        ? { until: Math.max(cx.clock.now(), plan.ts) + terms.seconds * 1000 }
-        : {}),
-      ...(next && wipe && terms.purgeH !== undefined ? { purge_h: terms.purgeH } : {}),
-      ...viaField(via),
-    }),
-    { to: ik }
+    { op: 'ban', to: ik, wipe, seconds: terms.seconds, purgeH: terms.purgeH },
+    reason,
+    via
   )
 }
 
 // `via`: the automation doc whose softban a runner lifts.
 export function unban(cx: ServerCtx, room: string, ik: string, via?: string) {
-  return cx.emit(room, 'unban', () => ({ to: ik, ...viaField(via) }))
+  return change(cx, room, { op: 'unban', to: ik }, undefined, via)
 }
 
 // Times a member out for `seconds` from the time it is signed, in rooms whose rules read
@@ -215,14 +204,9 @@ export function timeout(
   reason?: string,
   via?: string
 ) {
-  if (!timeouts(cx.sumOf(room).rules)) throw new ServerError(CANT_TEXT)
-  const ms = Math.min(Math.max(0, Math.floor(seconds)) * 1000, TIMEOUT_MAX_MS)
-  return cx.emit(room, 'timeout', plan => ({
-    to: ik,
-    until: Math.max(cx.clock.now(), plan.ts) + ms,
-    ...(reason && ms > 0 ? { reason: [...reason].slice(0, BAN_REASON_MAX).join('') } : {}),
-    ...viaField(via),
-  }))
+  if (!core().serverSupportsTimeout(cx.sumOf(room).rules ?? undefined))
+    throw new ServerError(CANT_TEXT)
+  return change(cx, room, { op: 'timeout', to: ik, seconds }, reason, via)
 }
 
 // Makes `ik` an admin with the management bits `bits` (wire) and, with `adm`, Manage admins;
@@ -234,13 +218,9 @@ export function setAdmin(
   admin: AdminFact | null,
   reason?: string
 ) {
-  if (!adminRules(cx.sumOf(room).rules)) throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'admin', () => ({
-    to: ik,
-    on: admin !== null,
-    ...(admin ? { bits: admin.bits, ...(admin.adm ? { adm: true } : {}) } : {}),
-    ...reasonField(reason),
-  }))
+  if (!core().serverSupportsAdmin(cx.sumOf(room).rules ?? undefined))
+    throw new ServerError(CANT_TEXT)
+  return change(cx, room, { op: 'admin', to: ik, admin }, reason)
 }
 
 // The signed leave's id, when we were in the server.
@@ -248,7 +228,7 @@ export async function leave(cx: ServerCtx, room: string): Promise<string | null>
   const m = cx.myMembership(room)
   // What we posted since our last seal is vouched for before we go.
   if (m === 'join') await sealNow(cx, room).catch(() => {})
-  const id = m === 'join' ? await cx.emit(room, 'leave', plan => ({ seen: plan.seen ?? {} })) : null
+  const id = m === 'join' ? await change(cx, room, { op: 'leave' }) : null
   if (id === null) cx.gossip.leave(room)
   await cx.updateRoom(room, cur => ({ ...cur, joining: null }))
   cx.changed(room)

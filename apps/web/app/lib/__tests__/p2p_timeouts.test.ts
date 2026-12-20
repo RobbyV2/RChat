@@ -465,10 +465,18 @@ describe('signing a timeout', () => {
   const ctx = (rules: number, now: number, planTs: number) => {
     const made: unknown[] = []
     const cx = {
-      sumOf: () => ({ rules }),
+      me: 'O',
+      local: LOCAL,
+      locked: (_room: string, run: () => Promise<unknown>) => run(),
+      ensureRt: () => ({ loading: null }),
+      sumOf: () => ({ ...emptySummary(), rules }),
       clock: { now: () => now },
-      emit: (room: string, t: string, make: (plan: { ts: number }) => unknown) => {
-        made.push([room, t, make({ ts: planTs })])
+      emitNow: (
+        room: string,
+        t: string,
+        make: (plan: { ts: number }, signedMs: number) => unknown
+      ) => {
+        made.push([room, t, make({ ts: planTs }, Math.max(now, planTs))])
         return Promise.resolve('id')
       },
     } as unknown as ServerCtx

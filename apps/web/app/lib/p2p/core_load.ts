@@ -395,7 +395,19 @@ export interface ServerLinks {
   free(): void
 }
 
+interface ServerRoleWrite {
+  refusal(): 'permission' | 'noSpace' | 'mention' | 'timer' | undefined
+  kind(): string
+  target(): string | undefined
+  content(seen: string | undefined, signedMs: number): string
+  free(): void
+}
+
 export interface P2pModule {
+  ServerRoleWrite: new (request: string, facts: string) => ServerRoleWrite
+  serverSupportsTimeout(version?: number): boolean
+  serverSupportsAdmin(version?: number): boolean
+  serverRolePosition(positions: string, cap: number, step: number): number | undefined
   ServerLinks: new (snapshot: string) => ServerLinks
   ServerRoster: new () => ServerRoster
   ServerSection: new () => ServerSection

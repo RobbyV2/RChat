@@ -85,9 +85,9 @@ const recorder = (s: Summary) => {
   const emit = (
     _room: string,
     t: string,
-    content: (plan: { seen?: object; ts: number }) => object
+    content: (plan: { seen?: object; ts: number }, signedMs: number) => object
   ) => {
-    ops.push({ t, c: content({ seen: {}, ts: NOW }) as Record<string, unknown> })
+    ops.push({ t, c: content({ seen: {}, ts: NOW }, NOW) as Record<string, unknown> })
     return Promise.resolve(`op${ops.length}`)
   }
   const cx = {

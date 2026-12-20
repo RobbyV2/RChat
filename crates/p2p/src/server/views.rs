@@ -17,9 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const PAGE: usize = 50;
 
 #[derive(Deserialize)]
-struct Position(f64, String);
+pub(super) struct Position(f64, String);
 impl Position {
-    fn rank(&self) -> Rank {
+    pub(super) fn rank(&self) -> Rank {
         match self.0 {
             BIG => rules::top(),
             n if n == -BIG => rules::neg(),
