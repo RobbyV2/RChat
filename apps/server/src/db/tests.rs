@@ -12811,6 +12811,7 @@ async fn grant_tokens_upgrade_and_delete_with_the_grant() {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
             "DROP TABLE grant_tokens",
+            "DROP TABLE grant_sessions",
             "DROP TABLE grants",
             "UPDATE settings SET value = '133' WHERE key = 'schema_version'",
         ] {
@@ -12900,6 +12901,32 @@ async fn oauth_keys_upgrade_from_136_twice() {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             assert_eq!(count(&db, "SELECT COUNT(*) FROM oauth_keys").await, 0);
             assert_eq!(count(&db, "SELECT COUNT(*) FROM pairwise_keys").await, 0);
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn grant_sessions_upgrade_from_137_twice() {
+    on_each_database("grant_sessions_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE grant_sessions",
+            "ALTER TABLE users DROP COLUMN profile_updated_at",
+            "UPDATE settings SET value='137' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM grant_sessions").await, 0);
+            sqlx::query("SELECT profile_updated_at FROM users LIMIT 1")
+                .execute(&db)
+                .await
+                .unwrap();
             close(&db).await;
         }
     })

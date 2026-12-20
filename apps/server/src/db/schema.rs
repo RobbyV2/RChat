@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS users(
   username TEXT PRIMARY KEY, display_name TEXT NOT NULL, password_hash TEXT NOT NULL,
   password_kind TEXT NOT NULL CHECK(password_kind IN ('text','words')),
   avatar_kind TEXT NOT NULL CHECK(avatar_kind IN ('identicon','color')), avatar_color TEXT, avatar_image TEXT, banner_color TEXT, bio TEXT,
-  is_site_admin {INT} NOT NULL DEFAULT 0, appear_offline {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, presence_seq {INT} NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at {INT}, suspended_at {INT}, username_key TEXT, username_key_alt TEXT, bio_sealed {BYTES}, reply_preference TEXT, uid {INT}, totp_at {INT});
+  is_site_admin {INT} NOT NULL DEFAULT 0, appear_offline {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, presence_seq {INT} NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at {INT}, suspended_at {INT}, username_key TEXT, username_key_alt TEXT, bio_sealed {BYTES}, reply_preference TEXT, uid {INT}, totp_at {INT}, profile_updated_at {INT});
 CREATE TABLE IF NOT EXISTS account_uids(uid {ID}, created_at {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS account_factors(id {ID}, uid {INT} NOT NULL, kind TEXT NOT NULL, label TEXT, secret_sealed {BYTES}, data TEXT, last_step {INT} NOT NULL DEFAULT -1, created_at {INT} NOT NULL, last_used_at {INT});
 CREATE INDEX IF NOT EXISTS idx_account_factors_uid ON account_factors(uid, kind);
@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS grants(id {ID}, uid {INT} NOT NULL, app_id TEXT, kind
 CREATE UNIQUE INDEX IF NOT EXISTS idx_grants_app ON grants(uid, app_id) WHERE kind = 'application' AND revoked_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_grants_uid ON grants(uid, kind);
 CREATE INDEX IF NOT EXISTS idx_grants_app_id ON grants(app_id) WHERE app_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS grant_sessions(sid TEXT PRIMARY KEY, grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, token_id TEXT, code_key TEXT UNIQUE, avatar_key TEXT, provider_mfa {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, ended_at {INT});
+CREATE INDEX IF NOT EXISTS idx_grant_sessions_token ON grant_sessions(token_id) WHERE token_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_grant_sessions_grant ON grant_sessions(grant_id);
+CREATE INDEX IF NOT EXISTS idx_grant_sessions_avatar ON grant_sessions(avatar_key) WHERE avatar_key IS NOT NULL;
 CREATE TABLE IF NOT EXISTS grant_tokens(key TEXT PRIMARY KEY, grant_id {INT} NOT NULL REFERENCES grants(id) ON DELETE CASCADE, kind TEXT NOT NULL, family TEXT, sid TEXT, scopes TEXT NOT NULL, offline {INT} NOT NULL DEFAULT 0, auth_time {INT}, amr TEXT, successor TEXT, family_started_at {INT}, created_at {INT} NOT NULL, expires_at {INT}, used_at {INT}, revoked_at {INT});
 CREATE INDEX IF NOT EXISTS idx_grant_tokens_grant ON grant_tokens(grant_id, kind);
 CREATE INDEX IF NOT EXISTS idx_grant_tokens_family ON grant_tokens(family) WHERE family IS NOT NULL;

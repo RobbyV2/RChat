@@ -401,10 +401,11 @@ pub(crate) async fn set_avatar_look(
     kind: &str,
     color: Option<&str>,
 ) -> sqlx::Result<()> {
-    sqlx::query("UPDATE users SET avatar_kind = $1, avatar_color = $2 WHERE username = $3")
+    sqlx::query("UPDATE users SET avatar_kind = $1, avatar_color = $2, profile_updated_at = $4 WHERE username = $3")
         .bind(kind)
         .bind(color)
         .bind(username)
+        .bind(crate::db::now())
         .execute(&mut *conn)
         .await?;
     Ok(())
@@ -479,12 +480,13 @@ pub(crate) async fn update_display_name(
 ) -> sqlx::Result<()> {
     let (key, alt) = crate::api::names::username_keys(username, name);
     sqlx::query(
-            "UPDATE users SET display_name = $1, username_key = $2, username_key_alt = $3 WHERE username = $4",
+            "UPDATE users SET display_name = $1, username_key = $2, username_key_alt = $3, profile_updated_at = $5 WHERE username = $4",
         )
         .bind(name)
         .bind(key)
         .bind(alt)
         .bind(username)
+        .bind(crate::db::now())
         .execute(conn)
         .await?;
     Ok(())

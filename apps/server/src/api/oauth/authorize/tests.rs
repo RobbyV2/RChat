@@ -24,24 +24,28 @@ use tower_service::Service;
 use url::{Url, form_urlencoded};
 
 const NOW: i64 = 1_800_000_000;
-const SITE: &str = "https://chat.example";
-const URI: &str = "https://reader.example/private/callback?keep=first";
-const VERIFIER: &str = "abcdefghijklmnopqrstuvwxyz123456789abcdefghijklmnopqrstuvwxyz";
+pub(in crate::api::oauth) const SITE: &str = "https://chat.example";
+pub(in crate::api::oauth) const URI: &str = "https://reader.example/private/callback?keep=first";
+pub(in crate::api::oauth) const VERIFIER: &str =
+    "abcdefghijklmnopqrstuvwxyz123456789abcdefghijklmnopqrstuvwxyz";
 
-fn pin(state: AppState) -> AppState {
+pub(in crate::api::oauth) fn pin(state: AppState) -> AppState {
     let mut instance = Instance::ephemeral();
     Arc::get_mut(&mut instance).unwrap().public_url = Some(SITE.parse().unwrap());
     state.with_instance(instance).with_clock(Clock::fixed(NOW))
 }
 
-async fn setup(state: &AppState, pushed: bool) -> (Router, String, String, String) {
+pub(in crate::api::oauth) async fn setup(
+    state: &AppState,
+    pushed: bool,
+) -> (Router, String, String, String) {
     let http = app(state).merge(
         crate::api::instance::oauth_routes(state, ClientIp(ProxyTrust::default()))
             .with_state(state.clone()),
     );
     let session = register(&http, "alice").await;
     let made=ok_body(&http,"POST","/applications",&session,json!({"kind":"oauth","name":"Reading list","redirect_uris":[URI],
-        "scopes":["openid","profile","friends"],"optional_scopes":["friends"],"require_par":pushed})).await;
+        "scopes":["openid","profile","friends","offline_access"],"optional_scopes":["friends"],"require_par":pushed})).await;
     (
         http,
         session,
@@ -50,7 +54,7 @@ async fn setup(state: &AppState, pushed: bool) -> (Router, String, String, Strin
     )
 }
 
-fn fields(id: &str) -> String {
+pub(in crate::api::oauth) fn fields(id: &str) -> String {
     let mut data = form_urlencoded::Serializer::new(String::new());
     data.extend_pairs([
         ("client_id", id),
@@ -68,7 +72,7 @@ fn fields(id: &str) -> String {
     data.finish()
 }
 
-async fn send(
+pub(in crate::api::oauth) async fn send(
     http: &Router,
     path: &str,
     form: Option<&str>,
@@ -97,7 +101,7 @@ async fn send(
     http.clone().call(req.body(body).unwrap()).await.unwrap()
 }
 
-async fn json_response(res: Response) -> Value {
+pub(in crate::api::oauth) async fn json_response(res: Response) -> Value {
     serde_json::from_slice(&to_bytes(res.into_body(), 65536).await.unwrap()).unwrap()
 }
 
@@ -111,7 +115,7 @@ fn location(response: &Response) -> Url {
         .unwrap()
 }
 
-fn request_path(response: &Response) -> String {
+pub(in crate::api::oauth) fn request_path(response: &Response) -> String {
     let address = location(response);
     assert_eq!(address.origin().ascii_serialization(), SITE);
     let handle = address
@@ -123,7 +127,7 @@ fn request_path(response: &Response) -> String {
     format!("/oauth/requests/{handle}")
 }
 
-fn parameter(url: &Url, name: &str) -> String {
+pub(in crate::api::oauth) fn parameter(url: &Url, name: &str) -> String {
     url.query_pairs()
         .find(|(k, _)| k == name)
         .unwrap()

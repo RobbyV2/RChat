@@ -570,6 +570,7 @@ pub(crate) fn oauth_routes(
         .route("/oauth/authorize", get(authorize).post(authorize_form))
         .route_layer(strict)
         .route("/oauth/par", post(push_authorization))
+        .route("/oauth/token", post(super::oauth::token::oauth_token))
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024))
 }
 

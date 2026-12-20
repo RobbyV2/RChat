@@ -145,9 +145,10 @@ pub(crate) async fn set_account_avatar(
     username: &str,
     id: Option<&str>,
 ) -> sqlx::Result<()> {
-    sqlx::query("UPDATE users SET avatar_image = $1 WHERE username = $2")
+    sqlx::query("UPDATE users SET avatar_image = $1, profile_updated_at = $3 WHERE username = $2")
         .bind(id)
         .bind(username)
+        .bind(crate::db::now())
         .execute(&mut *conn)
         .await?;
     Ok(())

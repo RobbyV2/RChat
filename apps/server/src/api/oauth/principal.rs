@@ -93,6 +93,7 @@ pub(crate) async fn resolve(
     };
     let now = state.clock.unix();
     let stored = secret_key(token);
+    let (born, used) = state.limits.session_cutoffs(now);
     let row = sqlx::query(
         "SELECT u.*, t.created_at AS token_created, t.scopes AS token_scopes,
                 t.expires_at AS token_expires, g.expires_at AS grant_expires,
@@ -108,6 +109,10 @@ pub(crate) async fn resolve(
            AND (g.kind <> 'personal' OR COALESCE((SELECT value FROM settings WHERE key='personal_tokens'), '1')='1')
            AND t.revoked_at IS NULL AND g.revoked_at IS NULL
            AND (t.expires_at IS NULL OR t.expires_at > $4)
+           AND (t.sid IS NULL OR t.offline=1 OR EXISTS(
+                SELECT 1 FROM grant_sessions gs JOIN tokens session_row ON COALESCE(session_row.session_id,session_row.token)=gs.token_id
+                WHERE gs.sid=t.sid AND gs.grant_id=g.id AND gs.ended_at IS NULL AND session_row.username=u.username
+                 AND session_row.created_at>=$5 AND (session_row.created_at>=$6 OR session_row.last_used_at>=$6)))
            AND (g.expires_at IS NULL OR g.expires_at > $4)
            AND u.suspended_at IS NULL AND u.password_hash <> '!purging'",
     )
@@ -115,6 +120,8 @@ pub(crate) async fn resolve(
     .bind(grant_kind)
     .bind(token_kind)
     .bind(now)
+    .bind(born)
+    .bind(used)
     .fetch_optional(&state.db)
     .await
     .map_err(auth_unavailable)?;

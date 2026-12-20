@@ -2,8 +2,10 @@
 
 pub(crate) mod authorize;
 pub(crate) mod client;
+pub(crate) mod id_token;
 pub mod keys;
 pub(crate) mod narrow;
 pub mod principal;
 pub(crate) mod requests;
 pub mod scope_map;
+pub(crate) mod token;

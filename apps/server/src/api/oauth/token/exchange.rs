@@ -1,0 +1,126 @@
+use super::*;
+use crate::api::oauth::requests::Code;
+use crate::api::pending::{self, Kind};
+use rchat_identity::pkce;
+
+async fn replay(
+    state: &AppState,
+    mut tx: sqlx::Transaction<'_, sqlx::Any>,
+    client: &Client,
+    key: &str,
+    now: i64,
+) -> Result<TokenResponse, Problem> {
+    let replay:Option<(String,String)>=sqlx::query_as("SELECT s.sid,u.username FROM grant_sessions s JOIN grants g ON g.id=s.grant_id JOIN users u ON u.uid=g.uid
+        WHERE s.code_key=$1 AND g.app_id=$2 AND s.ended_at IS NULL")
+        .bind(key).bind(&client.id).fetch_optional(&mut *tx).await?;
+    if let Some((sid, user)) = replay {
+        sqlx::query("UPDATE grant_sessions SET ended_at=$1 WHERE sid=$2")
+            .bind(now)
+            .bind(&sid)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE grant_tokens SET revoked_at=$1,successor=NULL WHERE sid=$2 AND revoked_at IS NULL")
+            .bind(now).bind(&sid).execute(&mut *tx).await?;
+        tx.commit().await?;
+        crate::api::sessions::revoked(state, &user);
+    }
+    Err(invalid_grant())
+}
+
+pub(super) async fn redeem(
+    state: &AppState,
+    client: &Client,
+    issuer: &str,
+    fields: &Fields,
+) -> Result<TokenResponse, Problem> {
+    let handle = fields.value("code");
+    if !matches!(
+        codes::secret_kind_of(handle),
+        Some(codes::TokenKind::Secret(SecretKind::Pending))
+    ) {
+        return Err(invalid_grant());
+    }
+    let now = state.clock.unix();
+    let key = db::secret_key(handle);
+    let keys = keys::current(state).await.map_err(|_| Problem::server())?;
+    let mut tx = db::begin_write(&state.db).await?;
+    check_client(&mut tx, client).await?;
+    let uid: Option<i64> = sqlx::query_scalar(
+        "SELECT uid FROM auth_pending WHERE app_id=$1 AND id=$2 AND kind='code' AND expires_at>$3",
+    )
+    .bind(&client.id)
+    .bind(&key)
+    .bind(now)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(uid) = uid else {
+        return replay(state, tx, client, &key, now).await;
+    };
+    if client.settings.client_type == "public" {
+        client::ceiling(state, &client.id).await?
+    }
+    let taken = pending::take(&mut tx, &state.crypt, Kind::Code, uid, handle, now)
+        .await
+        .map_err(|_| invalid_grant())?;
+    let code: Code = serde_json::from_str(&taken.data).map_err(|_| Problem::server())?;
+    if code.client_id != client.id
+        || code.issuer != issuer
+        || code.uid != uid
+        || code.rev != client.rev
+        || code.redirect != fields.value("redirect_uri")
+        || !pkce::verifier_ok(fields.value("code_verifier"), &code.challenge)
+    {
+        tx.commit().await?;
+        return Err(invalid_grant());
+    }
+    let scope: Option<String> = sqlx::query_scalar(
+        "SELECT scopes FROM grants WHERE id=$1 AND uid=$2 AND app_id=$3 AND revoked_at IS NULL",
+    )
+    .bind(code.grant_id)
+    .bind(uid)
+    .bind(&client.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let scope = scope.ok_or_else(invalid_grant)?;
+    if !code
+        .scopes
+        .iter()
+        .all(|s| client.allows(s) && scope.split_ascii_whitespace().any(|g| g == s))
+    {
+        return Err(invalid_grant());
+    }
+    let provider_mfa =
+        validate_session(&mut tx, state, code.grant_id, &code.session_id, now).await?;
+    if client.grants("refresh_token") {
+        let n:i64=sqlx::query_scalar("SELECT COUNT(DISTINCT family) FROM grant_tokens WHERE grant_id=$1 AND kind='refresh' AND used_at IS NULL AND revoked_at IS NULL AND expires_at>$2")
+            .bind(code.grant_id).bind(now).fetch_one(&mut *tx).await?;
+        if n >= 10 {
+            return Err(Problem::new(
+                "access_denied",
+                "Sign out another device before signing in",
+            ));
+        }
+    }
+    let family_id = crate::identity::random_id();
+    let family = Family {
+        id: &family_id,
+        started: now,
+        proof: Proof {
+            issuer,
+            client_id: &client.id,
+            grant_id: code.grant_id,
+            scopes: &code.scopes,
+            sid: &code.sid,
+            auth_time: code.auth_time,
+            amr: &code.amr,
+            provider_mfa,
+            nonce: code.nonce.as_deref(),
+        },
+    };
+    let (tokens, avatar) = family.issue(&mut tx, &keys, client, now).await?;
+    sqlx::query("INSERT INTO grant_sessions(sid,grant_id,token_id,code_key,avatar_key,provider_mfa,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)")
+        .bind(&code.sid).bind(code.grant_id).bind(&code.session_id).bind(&key).bind(avatar).bind(i64::from(provider_mfa)).bind(now).execute(&mut *tx).await?;
+    family.save(&mut tx, &tokens, now).await?;
+    tx.commit().await?;
+    Ok(tokens)
+}
