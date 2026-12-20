@@ -128,16 +128,18 @@ fn admin_settings_patch_refuses_security_controls() {
     );
     for control in rchat_settings::ALL {
         let Some(key) = control.key else { continue };
-        let security = !scopes::admin_patch_allowed(&[key]) || key.starts_with("protection_");
-        assert_eq!(control.security, security, "{key}");
         if control.security {
             denied(&grant, ID, settings_use(&[key]));
             denied(&grant, ID, settings_use(&[safe, key]));
+        } else {
+            assert_eq!(
+                token_route(&grant, ID, settings_use(&[key])),
+                TokenAnswer::Ok,
+                "{key}"
+            );
         }
     }
-    for key in scopes::SECURITY_CONTROLS {
-        denied(&grant, ID, settings_use(&[safe, key]));
-    }
+    denied(&grant, ID, settings_use(&[safe, "proxy_apps"]));
     denied(&grant, ID, settings_use(&[safe, "unknown"]));
 }
 
