@@ -3881,6 +3881,11 @@ export interface RoomVoiceUser {
   silenced?: boolean
 }
 
+export type RotateProviderKeys = {
+  reauth: ReAuthBody
+  stop_old?: boolean
+}
+
 export interface RotateReq {
   purposes?: string[] | null
   reauth: ReAuthBody
@@ -6247,6 +6252,7 @@ export interface Decoded {
   RoomQuote: RoomQuote
   RoomView: RoomView
   RoomVoiceUser: RoomVoiceUser
+  RotateProviderKeys: RotateProviderKeys
   RotateReq: RotateReq
   RotateToken: RotateToken
   Rotation: Rotation
@@ -6981,6 +6987,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoomQuote: ref((): Schema<RoomQuote> => obj({ author: orNull(str()), content: orNull(str()), id: str() }) as Schema<RoomQuote>),
   RoomView: ref((): Schema<RoomView> => obj({ channels: arr(ref(() => decode.RoomChannel)), color: orNull(int()), id: str(), members: orNull(int()), name: str() }) as Schema<RoomView>),
   RoomVoiceUser: ref((): Schema<RoomVoiceUser> => obj({ deafened: opt(bool), guest: opt(bool), id: str(), muted: opt(bool), name: str(), silenced: opt(bool) }) as Schema<RoomVoiceUser>),
+  RotateProviderKeys: ref((): Schema<RotateProviderKeys> => obj({ reauth: ref(() => decode.ReAuthBody), stop_old: opt(bool) }) as Schema<RotateProviderKeys>),
   RotateReq: ref((): Schema<RotateReq> => obj({ purposes: opt(nullable(arr(str()))), reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateReq>),
   RotateToken: ref((): Schema<RotateToken> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateToken>),
   Rotation: ref((): Schema<Rotation> => obj({ at: str(), ended: bool, left: int(), lost: opt(int()), moved: opt(int()), pass_at: opt(int()), purposes: arr(str()), started_at: int(), step: int() }) as Schema<Rotation>),
@@ -7662,6 +7669,7 @@ export const ops = {
   room_guest_status: op<{ publication: string; channel: string }, never, never, number | null, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/guest-messages', ok: nullable(int()), paged: false }),
   room_messages: op<{ publication: string; channel: string }, { before?: string | null }, never, RoomPage, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/messages', ok: ref(() => decode.RoomPage), paged: false }),
   room_view: op<{ publication: string }, never, never, RoomView, false>({ method: 'GET', path: '/rooms/{publication}', ok: ref(() => decode.RoomView), paged: false }),
+  rotate_provider_keys: op<never, never, RotateProviderKeys, OkResp, false>({ method: 'POST', path: '/admin/oauth/keys/rotate', ok: ref(() => decode.OkResp), paged: false }),
   rotate_token: op<{ id: number }, never, RotateToken, IssuedToken, false>({ method: 'POST', path: '/me/tokens/{id}/rotate', ok: ref(() => decode.IssuedToken), paged: false }),
   run_command: op<{ name: string; command: string }, never, RunCommandReq, FeedbackBody, false>({ method: 'POST', path: '/servers/{name}/commands/{command}/run', ok: ref(() => decode.FeedbackBody), paged: false }),
   search_gifs: op<never, { q: string; next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/search', ok: ref(() => decode.GifPage), paged: false }),

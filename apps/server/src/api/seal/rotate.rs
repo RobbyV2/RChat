@@ -59,9 +59,11 @@ enum Step {
     OutHooks,
     Pending,
     Factors,
+    OAuthKeys,
+    PairwiseKeys,
 }
 
-const STEPS: [Step; 21] = [
+const STEPS: [Step; 23] = [
     Step::Messages,
     Step::Polls,
     Step::Options,
@@ -83,6 +85,8 @@ const STEPS: [Step; 21] = [
     Step::OutHooks,
     Step::Pending,
     Step::Factors,
+    Step::OAuthKeys,
+    Step::PairwiseKeys,
 ];
 
 impl Step {
@@ -107,7 +111,9 @@ impl Step {
             | Step::Links
             | Step::OutHooks
             | Step::Pending
-            | Step::Factors => Purpose::Secrets,
+            | Step::Factors
+            | Step::OAuthKeys
+            | Step::PairwiseKeys => Purpose::Secrets,
             Step::Grams => Purpose::Search,
         }
     }
@@ -508,6 +514,8 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
             ("server_passwords", "link_code_sealed"),
             ("auth_pending", "data_sealed"),
             ("account_factors", "secret_sealed"),
+            ("oauth_keys", "private_sealed"),
+            ("pairwise_keys", "key_sealed"),
         ],
         Purpose::Media => {
             let files: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media WHERE seal_key = $1")
@@ -659,6 +667,14 @@ async fn one(state: &AppState, step: Step, retiring: &[u32], at: &str) -> Result
         Step::Factors => crate::crypt::secrets::account::reseal_factors(db, retiring, at)
             .await
             .map_err(ApiError::internal),
+        Step::OAuthKeys | Step::PairwiseKeys => crate::crypt::secrets::account::reseal_provider(
+            db,
+            retiring,
+            at,
+            step == Step::PairwiseKeys,
+        )
+        .await
+        .map_err(ApiError::internal),
         Step::Grams => grams(db, at).await,
     }
 }

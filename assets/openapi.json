@@ -1920,6 +1920,107 @@
         }
       }
     },
+    "/api/v1/admin/oauth/keys/rotate": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Rotate the OpenID provider's signing keys",
+        "description": "New keys appear in the public set immediately. They start signing after\nseven days unless the administrator explicitly stops the old keys now.",
+        "operationId": "rotate_provider_keys",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateProviderKeys"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The requested rotation took effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Confirm the administrator account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such administrator operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Keys come from configuration or a rotation is already pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/admin/onboarding/counts": {
       "get": {
         "tags": [
@@ -57868,6 +57969,64 @@
         }
       }
     },
+    "/oauth/jwks": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Get the OpenID provider's public signing keys",
+        "description": "Find the key whose `kid` matches the ID token. During rotation the set also\nincludes the incoming key and recently retired signing keys. Public readers\nmay cache the document for one hour.",
+        "operationId": "oauth_jwks",
+        "responses": {
+          "200": {
+            "description": "JSON Web Key Set with RSA and P-256 public keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No provider is available at this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/peerjs": {
       "get": {
         "tags": [
@@ -78047,6 +78206,24 @@
             "description": "Nobody plays their audio: they may not speak there, or the P2P server's moderators muted\nthem."
           }
         }
+      },
+      "RotateProviderKeys": {
+        "type": "object",
+        "description": "The choice between a scheduled rotation and immediate replacement.",
+        "required": [
+          "reauth"
+        ],
+        "properties": {
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "Confirm the signed-in administrator before changing the signing keys."
+          },
+          "stop_old": {
+            "type": "boolean",
+            "description": "Activate new keys immediately and remove the old keys from publication."
+          }
+        },
+        "additionalProperties": false
       },
       "RotateReq": {
         "type": "object",

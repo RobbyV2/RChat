@@ -4206,6 +4206,10 @@ fn api_routes(
         )
         .route("/admin/encryption/rotate", post(encryption::post_rotate))
         .route(
+            "/admin/oauth/keys/rotate",
+            post(oauth::keys::rotate_provider_keys),
+        )
+        .route(
             "/admin/servers/{name}/seal_forced",
             put(seal::put_server_forced),
         )

@@ -12869,3 +12869,26 @@ async fn application_registry_upgrades_from_135_twice() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn oauth_keys_upgrade_from_136_twice() {
+    on_each_database("oauth_keys_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE oauth_keys",
+            "DROP TABLE pairwise_keys",
+            "UPDATE settings SET value='136' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM oauth_keys").await, 0);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM pairwise_keys").await, 0);
+            close(&db).await;
+        }
+    })
+    .await;
+}

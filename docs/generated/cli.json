@@ -164,6 +164,13 @@
           "usage": "server keys new [OPTIONS]"
         },
         {
+          "about": "Print PAIRWISE_KEY for backup. Anyone who can read it can derive pairwise subjects",
+          "args": [],
+          "commands": [],
+          "name": "show-pairwise",
+          "usage": "server keys show-pairwise"
+        },
+        {
           "about": "Show where the keys come from, their fingerprints and the data keys they wrap",
           "args": [],
           "commands": [],

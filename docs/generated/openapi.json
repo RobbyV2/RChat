@@ -51773,6 +51773,64 @@
         }
       }
     },
+    "/oauth/jwks": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Get the OpenID provider's public signing keys",
+        "description": "Find the key whose `kid` matches the ID token. During rotation the set also\nincludes the incoming key and recently retired signing keys. Public readers\nmay cache the document for one hour.",
+        "operationId": "oauth_jwks",
+        "responses": {
+          "200": {
+            "description": "JSON Web Key Set with RSA and P-256 public keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No provider is available at this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/peerjs": {
       "get": {
         "tags": [

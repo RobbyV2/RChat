@@ -213,7 +213,7 @@ operations! {
 
     // Discovery, health, other protocols and public resources use their own credentials or none.
     NEVER => [
-        jwks, well_known, scrape, get_brand, get_asset, bridge_card, bridge_join,
+        jwks, well_known, oauth_jwks, scrape, get_brand, get_asset, bridge_card, bridge_join,
         bridge_publication, health, ready, instance, network_self, get_settings, about, socket, peerjs_challenge,
         new_id,
     ];
@@ -287,7 +287,7 @@ operations! {
     NEVER => [
         admin_put_brand_asset, admin_delete_brand_asset, admin_e2ee_compliance_export,
         admin_e2ee_problems, admin_encryption, admin_keys_backed_up, admin_confirm_copies,
-        admin_require_encryption, admin_rotate_keys, admin_pow_patch, admin_pow_rotate,
+        admin_require_encryption, admin_rotate_keys, rotate_provider_keys, admin_pow_patch, admin_pow_rotate,
         admin_export_reports, admin_require_server_encryption,
     ];
     NEVER => [

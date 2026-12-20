@@ -306,7 +306,7 @@ pub(crate) async fn register_application(
     }
     names::reserve(&mut tx, &id, &app.name, now).await?;
     sqlx::query("INSERT INTO applications(id,kind,name,subject_group,subject_key_v,created_by,created_at,updated_at)
-        VALUES($1,'oauth',$2,$1,1,$3,$4,$4)")
+        VALUES($1,'oauth',$2,$1,COALESCE((SELECT MAX(version) FROM pairwise_keys),1),$3,$4,$4)")
         .bind(&id).bind(&app.name).bind(uid).bind(now).execute(&mut *tx).await?;
     store_settings(&mut tx, &id, &app).await?;
     sqlx::query("INSERT INTO application_members(app_id,uid,role,state,added_by,added_at) VALUES($1,$2,'owner','active',$2,$3)")

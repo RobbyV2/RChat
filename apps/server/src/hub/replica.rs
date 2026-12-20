@@ -664,6 +664,7 @@ pub enum Op {
         addr: Option<String>,
     },
     Heartbeat,
+    OauthKeysChanged,
     /// What this copy runs and which root keys it holds, announced every `COPY_EVERY`.
     Copy {
         build: String,
@@ -764,6 +765,7 @@ impl Op {
                 relays: _,
             }
             | Op::Heartbeat
+            | Op::OauthKeysChanged
             | Op::VoiceJoin {
                 user: _,
                 conn: _,
@@ -2684,7 +2686,7 @@ impl Replica {
                 }
                 Outcome::Done
             }
-            Op::Heartbeat => Outcome::Done,
+            Op::Heartbeat | Op::OauthKeysChanged => Outcome::Done,
             Op::Copy {
                 build,
                 seal,

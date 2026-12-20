@@ -725,3 +725,38 @@ async fn a_rotation_seals_steps_in_progress_again_and_they_open_under_the_new_ke
         temp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn provider_signing_keys_and_subjects_survive_storage_key_rotation() {
+    use crate::api::oauth::keys;
+    use rchat_identity::{jose::Alg, subject::subject_of};
+    no_settle();
+    for (state, temp) in each_db_keyed("rotate_provider").await {
+        keys::initialize(&state, None, None).await.unwrap();
+        let first = keys::current(&state).await.unwrap();
+        let sub = subject_of(&first.pairwise, 1, "example", 7).unwrap();
+        let old = active(&state.db, Purpose::Secrets).await;
+        begin(&state, &[Purpose::Secrets]).await.unwrap();
+        assert!(run(&state).await.unwrap());
+        let new = active(&state.db, Purpose::Secrets).await;
+        assert_ne!(old, new);
+        assert_eq!(
+            key_ids(
+                &state.db,
+                "SELECT private_sealed FROM oauth_keys UNION SELECT key_sealed FROM pairwise_keys"
+            )
+            .await,
+            [new]
+        );
+        state.hub.oauth_keys_changed();
+        let after = keys::current(&state).await.unwrap();
+        assert_eq!(subject_of(&after.pairwise, 1, "example", 7).unwrap(), sub);
+        for alg in [Alg::Rs256, Alg::Es256] {
+            assert_eq!(
+                first.signing(alg).unwrap().kid(),
+                after.signing(alg).unwrap().kid()
+            );
+        }
+        temp.done(state).await;
+    }
+}

@@ -17,6 +17,10 @@ const FACTOR_COLUMN: &str = "secret";
 /// Where an account secret lives.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Slot<'a> {
+    /// Provider signing key, bound to its public key thumbprint.
+    OAuth { kid: &'a str },
+    /// Pairwise account identifier key, bound to its permanent version.
+    Pairwise { version: u32 },
     /// The key of an authenticator (`account_factors` row `id`).
     Authenticator { uid: i64, id: i64 },
     /// The data of a step in progress (`auth_pending`), under its stored key `id`.
@@ -30,6 +34,8 @@ pub(crate) enum Slot<'a> {
 impl Slot<'_> {
     fn location(self) -> (&'static str, &'static str, String) {
         match self {
+            Slot::OAuth { kid } => ("oauth_keys", "private", kid.to_owned()),
+            Slot::Pairwise { version } => ("pairwise_keys", "key", version.to_string()),
             Slot::Authenticator { uid, id } => {
                 (FACTOR_TABLE, FACTOR_COLUMN, format!("{uid}:totp:{id}"))
             }
@@ -170,6 +176,69 @@ pub(crate) async fn reseal_factors(db: &Db, retiring: &[u32], at: &str) -> anyho
         Some((last, ..)) if rows.len() as i64 == BATCH => Some(last.to_string()),
         _ => None,
     };
+    Ok(tally)
+}
+
+/// Provider signing and pairwise keys participate in the same rotation as
+/// authenticators, including the compare-and-swap against the old record.
+pub(crate) async fn reseal_provider(
+    db: &Db,
+    retiring: &[u32],
+    at: &str,
+    pairwise: bool,
+) -> anyhow::Result<Tally> {
+    let ring = crate::db::ring(db);
+    let mut conn = db.acquire().await?;
+    let conn = &mut *conn;
+    let (select, update) = if pairwise {
+        (
+            "SELECT CAST(version AS TEXT) AS binding,key_sealed FROM pairwise_keys WHERE CAST(version AS TEXT)>$1 ORDER BY binding LIMIT $2",
+            "UPDATE pairwise_keys SET key_sealed=$1 WHERE CAST(version AS TEXT)=$2 AND key_sealed=$3",
+        )
+    } else {
+        (
+            "SELECT kid,private_sealed FROM oauth_keys WHERE kid>$1 AND private_sealed IS NOT NULL ORDER BY kid LIMIT $2",
+            "UPDATE oauth_keys SET private_sealed=$1 WHERE kid=$2 AND private_sealed=$3",
+        )
+    };
+    let rows: Vec<(String, Vec<u8>)> = sqlx::query_as(select)
+        .bind(at)
+        .bind(BATCH)
+        .fetch_all(&mut *conn)
+        .await?;
+    let sealer = Sealer(ring.stored_data_key_on(conn, Purpose::Secrets).await?);
+    let mut tally = Tally::default();
+    for (binding, record) in &rows {
+        if !key_id(record).is_some_and(|k| retiring.contains(&k)) {
+            continue;
+        }
+        let slot = if pairwise {
+            Slot::Pairwise {
+                version: binding.parse()?,
+            }
+        } else {
+            Slot::OAuth { kid: binding }
+        };
+        let Ok(plain) = slot.open(&ring, conn, record.clone()).await else {
+            tally.add(Outcome::Lost);
+            continue;
+        };
+        let Sealer(active) = &sealer;
+        if !active.as_ref().is_some_and(|(k, _)| !retiring.contains(k)) {
+            tally.add(Outcome::Left);
+            continue;
+        }
+        sqlx::query(update)
+            .bind(slot.seal(&sealer, &plain)?)
+            .bind(binding)
+            .bind(record)
+            .execute(&mut *conn)
+            .await?;
+        tally.add(Outcome::Moved);
+    }
+    if rows.len() as i64 == BATCH {
+        tally.next = rows.last().map(|r| r.0.clone());
+    }
     Ok(tally)
 }
 

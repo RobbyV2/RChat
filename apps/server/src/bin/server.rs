@@ -297,6 +297,10 @@ mod tests {
         );
         assert_eq!(action(&["keys", "status"]), Some(KeysCommand::Status));
         assert_eq!(
+            action(&["keys", "show-pairwise"]),
+            Some(KeysCommand::ShowPairwise)
+        );
+        assert_eq!(
             action(&["keys", "export", "--out", "keys.json"]),
             Some(KeysCommand::Export {
                 out: "keys.json".into(),
