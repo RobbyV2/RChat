@@ -1906,11 +1906,19 @@ mod tests {
 
     #[test]
     fn every_name_the_config_reads_is_a_registry_setting() {
+        let secret = crate::db::temp_db_path("forward_secret");
+        std::fs::write(&secret, "test-proxy").expect("proxy secret");
         let given: HashMap<&str, &str> = [
             ("PUBLIC_URL", "https://chat.example.com"),
             ("OIDC_PROVIDERS", "okta"),
             ("OIDC_OKTA_ISSUER", "https://okta.example.com"),
             ("OIDC_OKTA_CLIENT_ID", "id"),
+            ("FORWARD_AUTH", "on"),
+            ("FORWARD_AUTH_PEERS", "192.0.2.10"),
+            ("FORWARD_AUTH_SECRET_FILE", secret.to_str().expect("path")),
+            ("FORWARD_AUTH_JWKS_URL", "https://proxy.example.com/keys"),
+            ("FORWARD_AUTH_ISSUER", "https://proxy.example.com"),
+            ("FORWARD_AUTH_AUDIENCE", "chat.example.com"),
             // These readers only ask for their credentials when enabled. Loading
             // the configuration does not read a web identity token or contact AWS.
             ("METRICS", "on"),
@@ -1923,11 +1931,17 @@ mod tests {
         .into_iter()
         .collect();
         let asked = std::cell::RefCell::new(std::collections::BTreeSet::new());
-        let lookup = |name: &str| {
-            asked.borrow_mut().insert(name.to_string());
-            given.get(name).map(|v| v.to_string())
-        };
-        AppConfig::load_with(&cli(None, None), &lookup).expect("config");
+        // Header and assertion providers read different settings.
+        for preset in ["authelia", "pomerium"] {
+            let lookup = |name: &str| {
+                asked.borrow_mut().insert(name.to_string());
+                match name {
+                    "FORWARD_AUTH_PRESET" => Some(preset.to_string()),
+                    _ => given.get(name).map(|v| v.to_string()),
+                }
+            };
+            AppConfig::load_with(&cli(None, None), &lookup).expect("config");
+        }
         let asked = asked.into_inner();
         let known = |name: &str| {
             let plain = name.strip_suffix("_FILE").unwrap_or(name);
