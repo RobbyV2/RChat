@@ -1863,6 +1863,83 @@
         }
       }
     },
+    "/api/v1/admin/onboarding/counts": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Count memberships subject to server onboarding",
+        "description": "Instance-wide counts for the confirmation before disabling server onboarding.\nOnly a site administrator can read them. General rate-limit bucket.",
+        "operationId": "gated_counts",
+        "responses": {
+          "200": {
+            "description": "Memberships by gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatedCounts"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller is not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "administration"
+            ],
+            "permissions": [
+              "admin"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/admin/overview": {
       "get": {
         "tags": [
@@ -51812,6 +51889,133 @@
         }
       }
     },
+    "/api/v1/servers/{name}/waiting/admit_all": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Let pending members in",
+        "description": "Lets in up to 500 pending members who joined before the confirmed time, oldest first.\nRequires Kick and a higher rank than each admitted member. Skips holds and rules locks.\nRecords one `member.admit_all` entry with the number admitted. General rate-limit bucket.",
+        "operationId": "admit_all",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdmitAllReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Number let in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmitAllResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Kick",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "moderation"
+            ],
+            "permissions": [
+              "moderation"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/servers/{name}/waiting/{username}/admit": {
       "post": {
         "tags": [
@@ -56694,6 +56898,34 @@
           }
         ],
         "description": "Request body of `POST /api/v1/admin/servers`."
+      },
+      "AdmitAllReq": {
+        "type": "object",
+        "description": "Only people who joined before this cut-off are covered by the confirmation.",
+        "required": [
+          "before"
+        ],
+        "properties": {
+          "before": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Exclusive upper bound on join time, in Unix seconds."
+          }
+        }
+      },
+      "AdmitAllResult": {
+        "type": "object",
+        "description": "How many pending members were admitted by this request.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number admitted, between 0 and 500."
+          }
+        }
       },
       "AdmitReq": {
         "type": "object",
@@ -62921,6 +63153,32 @@
           "held",
           "rules"
         ]
+      },
+      "GatedCounts": {
+        "type": "object",
+        "description": "Memberships affected by turning off the instance's server onboarding switch.",
+        "required": [
+          "pending",
+          "held",
+          "rules_locked"
+        ],
+        "properties": {
+          "held": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Memberships held by a moderator, even with onboarding off."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Memberships still waiting to finish joining."
+          },
+          "rules_locked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Memberships waiting for agreement to updated rules."
+          }
+        }
       },
       "Gif": {
         "type": "object",

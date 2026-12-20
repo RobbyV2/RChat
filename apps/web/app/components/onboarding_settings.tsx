@@ -7,7 +7,7 @@ import type { Problem } from '../lib/automation'
 import { onboardingOf, type OnboardingAt, type OnboardingPlace } from '../lib/place/onboarding'
 import { useLive } from '../lib/place/react'
 import { missingLine } from '../lib/onboarding_text'
-import { errorText } from '../lib/store'
+import { errorText, useStore } from '../lib/store'
 import { p2pName, personCalled } from '../lib/names'
 import { Name } from './name'
 import { Button, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
@@ -521,6 +521,8 @@ function Editor({
 // The members who wait to be let in, with what is left for each, their answers, and the steps a
 // moderator takes on them.
 function WaitingSection({ at }: { at: OnboardingAt }) {
+  const askConfirm = useStore(s => s.askConfirm)
+  const [notice, setNotice] = useState<string | null>(null)
   const [rows, setRows] = useState<WaitingMember[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -530,17 +532,51 @@ function WaitingSection({ at }: { at: OnboardingAt }) {
   useEffect(load, [load])
   const act = (id: string, run: () => Promise<void>) => {
     setBusy(id)
+    setNotice(null)
     setError(null)
     run()
       .then(load, (e: unknown) => setError(errorText(e)))
       .finally(() => setBusy(null))
   }
+  const pending = rows?.filter(w => w.state === 'pending' && w.joinedAt !== null) ?? []
+  const confirmAll = () => {
+    const n = pending.length
+    const before =
+      pending.reduce((t, w) => Math.max(t, w.joinedAt ?? 0), 0) + (at.side === 'hosted' ? 1000 : 1)
+    const limit = at.side === 'hosted' ? 500 : 50
+    askConfirm({
+      title: 'Let everyone in?',
+      body: `Let in ${n === 1 ? '1 pending member' : `up to ${Math.min(n, limit)} of ${n} pending members`} without completing the remaining steps? Members on hold and those you cannot moderate will stay in the queue.`,
+      confirm: 'Let everyone in',
+      action: () =>
+        act('*', async () => {
+          const count = await at.waiting.letInAll(before)
+          setNotice(
+            count === 0
+              ? 'No eligible members were admitted.'
+              : `Let in ${count} ${count === 1 ? 'member' : 'members'}.`
+          )
+        }),
+    })
+  }
   return (
     <Stack gap="sm" data-waiting-list>
       <Row gap="sm">
         <p className={`${sectionCls} flex-1`}>Waiting to be let in</p>
-        <Button onClick={load}>Refresh</Button>
+        <Button onClick={load} disabled={busy !== null}>
+          Refresh
+        </Button>
       </Row>
+      {pending.length > 0 && (
+        <Button variant="tonal" busy={busy === '*'} disabled={busy !== null} onClick={confirmAll}>
+          Let everyone in ({pending.length})
+        </Button>
+      )}
+      {notice && (
+        <p role="status" className="text-sm text-on-surface-variant">
+          {notice}
+        </p>
+      )}
       {rows === null ? (
         <p className="text-sm text-on-surface-variant">Loading…</p>
       ) : rows.length === 0 ? (

@@ -29,7 +29,9 @@ import {
   profanityTargetOn,
   strictFileNamesLocked,
 } from '../../lib/rules'
-import { useStore } from '../../lib/store'
+import { errorText, useStore } from '../../lib/store'
+import { ask, ops, sendTo } from '../../lib/asks'
+import { useAccount } from '../../lib/client/react'
 import type { SiteSettings, SiteSettingsPatch } from '../../lib/types'
 import { PageGroups, PageRow } from '../settings_page'
 import { SettingNotes, SettingRow, SettingSwitch } from '../settings_fields'
@@ -206,11 +208,34 @@ function TargetChecks({ row }: { row: AdminRow }) {
 }
 
 function SwitchControl({ row }: { row: SwitchRow }) {
+  const account = useAccount()
+  const askConfirm = useStore(s => s.askConfirm)
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const settings = useStore(s => s.settings)
   const updateSettings = useStore(s => s.updateSettings)
   const pinned = usePinned(row.key)
   const privateControl = useControl(row.key)
   const on = (settingOf(settings, row.key) ?? privateControl?.value === 'on') === true
+  const toggle = async (value: boolean) => {
+    const save = () => void updateSettings(patchOf(row.key, value))
+    if (row.key !== 'server_onboarding' || value) return save()
+    setError(null)
+    setChecking(true)
+    try {
+      const { pending, held, rules_locked } = await sendTo(account, ask.call(ops.gated_counts, {}))
+      askConfirm({
+        title: 'Turn off server onboarding?',
+        body: `Across all servers, ${pending} pending memberships will be let in and ${rules_locked} rules locks will be lifted until onboarding is turned back on. Moderator holds will stay in effect for ${held} memberships. All setups will be kept.`,
+        confirm: 'Turn off',
+        action: save,
+      })
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setChecking(false)
+    }
+  }
   const textOnly =
     row.key === 'p2p_attachments' && !settings.asset_uploads && !settings.p2p_attachments
   return (
@@ -220,10 +245,13 @@ function SwitchControl({ row }: { row: SwitchRow }) {
         hint={notAName(row.line)}
         value={on}
         disabled={
-          pinned || (row.key === 'profanity_strict_file_names' && strictFileNamesLocked(settings))
+          checking ||
+          pinned ||
+          (row.key === 'profanity_strict_file_names' && strictFileNamesLocked(settings))
         }
-        onChange={v => void updateSettings(patchOf(row.key, v))}
+        onChange={v => void toggle(v)}
       />
+      {error && <FieldError message={error} />}
       {!on && row.off && <Note>Off: {row.off}</Note>}
       {textOnly && <Note>Text only: no attachments, in P2P conversations too.</Note>}
     </>

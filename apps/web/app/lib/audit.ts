@@ -466,6 +466,10 @@ export function sentence(entry: AuditEntry): Part[] {
       return [...actor, t(' removed the timeout of '), ...user]
     case 'member.admit':
       return [...actor, t(' let in '), ...user]
+    case 'member.admit_all': {
+      const n = Number(entry.details.count)
+      return [...actor, t(` let in ${n} waiting ${n === 1 ? 'member' : 'members'}`)]
+    }
     case 'member.admit_override':
       return [...actor, t(' let in '), ...user, t(' past what was left for them')]
     case 'member.hold':

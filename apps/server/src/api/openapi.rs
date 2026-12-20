@@ -408,6 +408,7 @@ impl Modify for Bearer {
         super::onboarding::members::check_onboarding,
         super::onboarding::waiting::list_waiting,
         super::onboarding::waiting::admit,
+        super::onboarding::waiting::admit_all,
         super::onboarding::waiting::hold,
         super::automations::list_automations,
         super::automations::list_runs,
@@ -767,6 +768,7 @@ pub struct ApiDoc;
     paths(
         super::admin::patch_settings,
         super::admin::get_config,
+        super::admin::gated_counts,
         super::admin::get_report_forms,
         super::admin::put_report_forms,
         super::admin::list_reports,

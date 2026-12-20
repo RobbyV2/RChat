@@ -14,6 +14,7 @@ import { mayAdmit } from '../automation_runner'
 import { serverWire } from '../db'
 import type { Message } from '../frames'
 import { liveCerts, peerId } from '../keys'
+import { bridgesOf, gateBatch } from '../member_gate'
 import type { Session } from '../session'
 import { can, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state'
 import { ROLES, rulesOf } from '../acl/rules'
@@ -301,8 +302,9 @@ export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingR
   const kept = new Map(((await readWaiting(cx))[room] ?? []).map(w => [w.ik, w]))
   const now = cx.clock.now()
   const rows: WaitingRow[] = []
+  const bridges = new Set(bridgesOf(s))
   for (const ik of Object.keys(s.members)) {
-    if (!waits(s, role, ik)) continue
+    if (bridges.has(ik) || !waits(s, role, ik)) continue
     const w = kept.get(ik) ?? null
     const held = await heldIn(cx, room, role, ik)
     rows.push({
@@ -321,8 +323,36 @@ export async function letIn(cx: ServerCtx, room: string, ik: string) {
   const s = cx.sumOf(room)
   const role = memberRole(await configOf(cx, room), s)
   if (!role) throw new ServerError("This server doesn't let people in by a role")
-  if (!waits(s, role, ik)) return
+  if (bridgesOf(s).includes(ik) || !waits(s, role, ik)) return
   await assignRole(cx, room, ik, role)
+}
+
+// A batch acts on the confirmed pending queue. The signed event still checks the
+// assigning member's permissions and rank. Never override a hold that came in meanwhile.
+export async function letInAll(cx: ServerCtx, room: string, before: number): Promise<number> {
+  const role = memberRole(await configOf(cx, room), cx.sumOf(room))
+  if (!role) throw new ServerError("This server doesn't let people in by a role")
+  const names = (await waitingList(cx, room))
+    .filter(w => w.state === 'pending' && w.joinedAt !== null && w.joinedAt < before)
+    .map(w => w.ik)
+  let given = 0
+  for (const ik of gateBatch(names)) {
+    if (await heldIn(cx, room, role, ik)) continue
+    const s = cx.sumOf(room)
+    if (
+      !waits(s, role, ik) ||
+      bridgesOf(s).includes(ik) ||
+      (memberOf(s, ik)?.joinTs ?? Infinity) >= before
+    )
+      continue
+    try {
+      await assignRole(cx, room, ik, role)
+      given++
+    } catch (error) {
+      if (!(error instanceof ServerError)) throw error
+    }
+  }
+  return given
 }
 
 // A moderator's Send to the waiting room: this device takes the Member role from `ik`. Until a

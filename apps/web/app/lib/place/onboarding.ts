@@ -68,6 +68,8 @@ const hosted = (place: HostedServer): OnboardingAt => {
       sendTo(account, ask.call(ops.check_onboarding, { path: { name } })),
     waitingMembers: (name: string, cursor?: string) =>
       sendTo(account, ask.call(ops.list_waiting, { path: { name }, query: { cursor } })),
+    letInAll: (name: string, before: number) =>
+      sendTo(account, ask.call(ops.admit_all, { path: { name }, body: { before } })),
     letIn: (name: string, username: string, anyway: boolean) =>
       sendTo(account, ask.call(ops.admit, { path: { name, username }, body: { anyway } })),
     sendToWaitingRoom: (name: string, username: string, reason?: string) =>
@@ -124,12 +126,13 @@ const peer = (place: P2pRoom): OnboardingAt => {
         host().admission.answer(r, v, a),
       waitingList: (r: string) => host().admission.waitingList(r),
       letIn: (r: string, ik: string) => host().admission.letIn(r, ik),
+      letInAll: (r: string, before: number) => host().admission.letInAll(r, before),
       holdMember: (r: string, ik: string, reason?: string) =>
         host().admission.holdMember(r, ik, reason),
     },
   }
   const view = () => app.useP2p.getState().servers[room]
-  const nameOf = (ik: string) => view()?.members.find(m => m.ik === ik)?.name ?? ik.slice(0, 8)
+  const nameOf = (ik: string) => app.memberName(room, ik)
   return {
     side: 'p2p',
     source: p2pOnboarding(through, room),

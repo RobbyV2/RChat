@@ -308,6 +308,14 @@ describe('the waiting list of a P2P server', () => {
     expect(a.servers.views.view(room)?.joined).toBe(1)
     expect(await list.list()).toMatchObject([{ id: b.node.ik, state: 'held', missing: ['held'] }])
     await pump(clock, async () => (await steps.mine()).state === 'held', 'Bob sees the hold')
+    const cora = await makeMember(hub, 'Cora', clock)
+    await joinWithCode(clock, a, room, cora)
+    const joined = (await list.list()).find(w => w.id === cora.node.ik)?.joinedAt
+    expect(typeof joined).toBe('number')
+    expect(await list.letInAll(joined!)).toBe(0)
+    expect(await list.letInAll(joined! + 1)).toBe(1)
+    expect((await list.list()).map(w => w.state)).toEqual(['held'])
+    expect(a.servers.views.view(room)?.members.some(m => m.ik === cora.node.ik)).toBe(true)
     await steps.check()
     for (let i = 0; i < 5; i++) await pump(clock, () => true, 'time passes')
     expect(has()).toBe(false)
@@ -339,6 +347,10 @@ describe('the waiting list of a hosted server', () => {
           ? { items: [row('gail', 'held')], next: null }
           : { items: [row('frank', 'pending')], next: 'c1' },
       letIn: async (_: string, who: string, anyway: boolean) => calls.push(`in ${who} ${anyway}`),
+      letInAll: async (_: string, before: number) => {
+        calls.push(`all ${before}`)
+        return { count: 1 }
+      },
       sendToWaitingRoom: async (_: string, who: string, why?: string) =>
         calls.push(`hold ${who} ${why}`),
     }
@@ -356,6 +368,7 @@ describe('the waiting list of a hosted server', () => {
     ])
     await list.letIn('frank', true)
     await list.hold('gail', 'Spam')
-    expect(calls).toEqual(['in frank true', 'hold gail Spam'])
+    expect(await list.letInAll(6000)).toBe(1)
+    expect(calls).toEqual(['in frank true', 'hold gail Spam', 'all 6'])
   })
 })

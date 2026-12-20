@@ -290,7 +290,7 @@ operations! {
     ];
     ADMIN => [
         admin_list_announcements, admin_schedule_announcement, admin_remove_announcement,
-        admin_audit, admin_ban_user, admin_staff_view, admin_config, admin_delete_message,
+        admin_audit, admin_ban_user, admin_staff_view, admin_config, gated_counts, admin_delete_message,
         admin_overview, admin_pow, admin_pow_stats, admin_protections, admin_list_publications,
         admin_remove_publication, admin_get_report_forms, admin_put_report_forms,
         admin_list_report_mutes, admin_mute_reporter, admin_unmute_reporter, admin_list_reports,
@@ -375,7 +375,7 @@ operations! {
     MODERATE => [
         pause, list_audit, list_bans, ban_member, unban_member, kick_member, unlock_member_profile,
         reset_member_profile, moderators_without_two_factor, set_timeout, remove_timeout,
-        disconnect_guest, mute_guest, unmute_guest, list_waiting, admit, hold,
+        disconnect_guest, mute_guest, unmute_guest, list_waiting, admit, admit_all, hold,
     ];
 
     // Anything that copies server messages to another destination has a read requirement too.

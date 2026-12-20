@@ -335,6 +335,143 @@ pub(crate) async fn admit(
     Ok(Json(gate))
 }
 
+/// Only people who joined before this cut-off are covered by the confirmation.
+#[derive(Deserialize, ToSchema)]
+pub struct AdmitAllReq {
+    /// Exclusive upper bound on join time, in Unix seconds.
+    pub before: i64,
+}
+
+/// How many pending members were admitted by this request.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdmitAllResult {
+    /// Number admitted, between 0 and 500.
+    pub count: i64,
+}
+
+/// Let pending members in
+///
+/// Lets in up to 500 pending members who joined before the confirmed time, oldest first.
+/// Requires Kick and a higher rank than each admitted member. Skips holds and rules locks.
+/// Records one `member.admit_all` entry with the number admitted. General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/waiting/admit_all", tag = "Moderation",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body = AdmitAllReq,
+    responses((status = 200, description = "Number let in", body = AdmitAllResult),
+              (status = 400, description = "Invalid request", body = ApiErrorBody),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Kick", body = ApiErrorBody),
+              (status = 404, description = "No access to the server", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn admit_all(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    Json(req): Json<AdmitAllReq>,
+) -> Result<Json<AdmitAllResult>, ApiError> {
+    use crate::api::access::{plain_member_perms_in, ranks};
+    use rchat_perms::{
+        Mask,
+        hier::{self, Actor, Tier},
+    };
+    const CAP: usize = 500;
+    let db = &state.db;
+    let access = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
+    let granted = access.grant::<grants::Kick>(db).await?;
+    let server = granted.server();
+    let mine = access.actor(db).await?;
+    let now = state.clock.unix();
+    let mut tx = db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let guard = ranks::guard_in(&mut *tx, server).await?;
+    let member = ranks::rank_in(&mut tx, server, &user.username).await?;
+    let actor = Actor {
+        rank: if mine.rank.tier == Tier::Staff {
+            mine.rank
+        } else {
+            member
+        },
+        bits: mine.bits,
+    };
+    let mut staff = false;
+    let mut admitted = Vec::new();
+    let mut after = (i64::MIN, String::new());
+    // The limit is on admissions. A high-ranked member at the head of the queue must
+    // never prevent the next page of eligible members from being seen.
+    while admitted.len() < CAP {
+        let rows = sqlx::query("SELECT username, joined_at FROM members WHERE server = $1 AND gate = 1 AND joined_at < $2 AND (joined_at, username) > ($3, $4) ORDER BY joined_at, username LIMIT 500")
+            .bind(server).bind(req.before).bind(after.0).bind(&after.1)
+            .fetch_all(&mut *tx).await?;
+        let names = rows
+            .iter()
+            .map(|r| r.try_get::<String, _>(0))
+            .collect::<sqlx::Result<Vec<_>>>()?;
+        let placed = ranks::ranks_in(&mut tx, server, &names).await?;
+        for (row, name) in rows.iter().zip(names) {
+            after = (row.try_get(1)?, name.clone());
+            if name == user.username || !hier::outranks(&actor.rank, &placed[&name]) {
+                continue;
+            }
+            if guard {
+                let other = Actor {
+                    rank: placed[&name],
+                    bits: plain_member_perms_in(&mut tx, server, &name).await? as Mask,
+                };
+                if !hier::may_moderate(&actor, &other, 0, true) {
+                    continue;
+                }
+            }
+            staff |= !hier::outranks(&member, &placed[&name]);
+            let by = granted.actor().clone().staff_if(staff);
+            sqlx::query("UPDATE member_onboarding SET approved_by = $3, approved_at = $4 WHERE server = $1 AND username = $2")
+                .bind(server).bind(&name).bind(by.named()).bind(now).execute(&mut *tx).await?;
+            set_gate(&mut tx, server, &name, Gate::In, now).await?;
+            let notice = post_system(&mut tx, server, &name, SystemKind::Join, now).await?;
+            admitted.push((name, notice));
+            if admitted.len() == CAP {
+                break;
+            }
+        }
+        if rows.len() < CAP {
+            break;
+        }
+    }
+    let count = admitted.len() as i64;
+    if count > 0 {
+        let by = granted.actor().clone().staff_if(staff);
+        audit::record(
+            &mut tx,
+            Entry::new(server, &by, Action::MemberAdmitAll)
+                .details(Details::new().set("count", count)),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    let gate = MemberGate {
+        state: GateState::In,
+        missing: Vec::new(),
+    };
+    for (name, notice) in admitted {
+        announce_gate(&state, server, &name, &gate);
+        if let Err(e) = announce_join(
+            &state,
+            server,
+            access.lite().creator.as_deref(),
+            &name,
+            notice,
+        )
+        .await
+        {
+            tracing::warn!("failed to announce a bulk admission in {server}: {e:?}");
+        }
+    }
+    if count > 0 {
+        announce_count(&state, server).await;
+    }
+    Ok(Json(AdmitAllResult { count }))
+}
+
 fn gate_word(gate: Gate) -> &'static str {
     match gate {
         Gate::In => "in",

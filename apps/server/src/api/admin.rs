@@ -1331,6 +1331,41 @@ pub struct ConfigView {
     pub limits: Vec<LimitRow>,
 }
 
+/// Memberships affected by turning off the instance's server onboarding switch.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct GatedCounts {
+    /// Memberships still waiting to finish joining.
+    pub pending: i64,
+    /// Memberships held by a moderator, even with onboarding off.
+    pub held: i64,
+    /// Memberships waiting for agreement to updated rules.
+    pub rules_locked: i64,
+}
+
+/// Count memberships subject to server onboarding
+///
+/// Instance-wide counts for the confirmation before disabling server onboarding.
+/// Only a site administrator can read them. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/admin/onboarding/counts", tag = "Admin",
+    responses((status = 200, description = "Memberships by gate", body = GatedCounts),
+              (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody),
+              (status = 404, description = "The caller is not a site administrator", body = crate::api::ApiErrorBody),
+              (status = 429, description = "Too many requests", body = crate::api::ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn gated_counts(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+) -> Result<Json<GatedCounts>, ApiError> {
+    SiteAdmin::of(user)?;
+    let row = sqlx::query("SELECT COUNT(CASE WHEN gate = 1 THEN 1 END), COUNT(CASE WHEN gate = 2 THEN 1 END), COUNT(CASE WHEN gate = 3 THEN 1 END) FROM members WHERE gate IN (1, 2, 3)")
+        .fetch_one(&state.db).await?;
+    Ok(Json(GatedCounts {
+        pending: row.try_get(0)?,
+        held: row.try_get(1)?,
+        rules_locked: row.try_get(2)?,
+    }))
+}
+
 /// Get the configuration view
 ///
 /// Every control with its stored value and what the server configuration said at the last start
