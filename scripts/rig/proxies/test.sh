@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Only the pinned release download and image pull use the host network.
 set -euo pipefail
+# Include the app's client by passing the Linux binary built with
+# cargo build -p rchat-forwarder --example proxy_rig
+mount=()
+if [[ "$#" -gt 0 ]]; then
+  [[ -f "$1" && -x "$1" ]] || { echo "Expected the proxy_rig executable" >&2; exit 1; }
+  mount=(-v "$(realpath -- "$1"):/forwarder:ro")
+fi
 cd "$(dirname "$0")"
 version=v1.25.0
 arch="$(docker info --format '{{.Architecture}}')"
@@ -33,4 +40,4 @@ if [[ ! -s "$RCHAT_SS_ARCHIVE" ]] || ! verify_fixture "$RCHAT_SS_ARCHIVE"; then
   chmod 644 "$tmp"
   mv "$tmp" "$RCHAT_SS_ARCHIVE"
 fi
-docker compose --project-name "rchat-proxies-$$" run --rm --no-deps -T proxies
+docker compose --project-name "rchat-proxies-$$" run --rm --no-deps -T "${mount[@]}" proxies

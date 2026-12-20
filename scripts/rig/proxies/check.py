@@ -59,9 +59,26 @@ async def echo(reader, writer):
     assert await reader.readexactly(len(data)) == data
 
 
+async def forward(path, key):
+    child = await asyncio.create_subprocess_exec(
+        "/forwarder", *path, stdin=asyncio.subprocess.PIPE,
+        env={"SSL_CERT_FILE": "/work/cert.pem", "SSL_CERT_DIR": "/work/empty"},
+    )
+    try:
+        async with asyncio.timeout(15):
+            await child.communicate(key)
+            assert child.returncode == 0, path
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+    print("Rust forwarder:", " + ".join(path), "passed")
+
+
 async def check():
     os.umask(0o077)
     install()
+    native = os.access("/forwarder", os.X_OK)
     async with Rig().running() as rig:
         async with connect(PORTS["auth"]) as pair:
             assert await login(*pair, b"wrong") == b"\x01\x01"
@@ -96,12 +113,18 @@ async def check():
                 await echo(*pair)
                 assert rig.seen == expected
                 print(" + ".join(path), "remote names and binary echo passed")
+            if native:
+                rig.seen.clear()
+                await forward(path, rig.password)
+                assert rig.seen == expected
         for method in METHODS:
-            async with shadowsocks(method) as port:
+            async with shadowsocks(method) as (port, key):
                 async with connect(port) as pair:
                     await echo(*pair)
                     print(method, "binary echo passed")
-        assert rig.echoes == 7 + len(METHODS)
+                if native:
+                    await forward([method], key)
+        assert rig.echoes == (7 + len(METHODS)) * (2 if native else 1)
 
 
 if __name__ == "__main__":
