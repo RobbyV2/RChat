@@ -1,11 +1,11 @@
 'use client'
 
 import { ShieldAlert } from 'lucide-react'
-import { useStore } from 'zustand'
+import { useLive } from '../lib/place/react'
 import { openActionMenu } from '../lib/actions/menu'
 import { useAccount } from '../lib/client/react'
 import { unnamed } from '../lib/label'
-import { dismissNetworkNotice, networkStatus, setPaused } from '../lib/platform/network_status'
+import { dismissNetworkNotice, networkIssue, setPaused } from '../lib/platform/network_status'
 import type { ProxyEvent } from '../lib/platform/network'
 import { Banner, BannerAction } from './banner'
 import { Covered } from './covered'
@@ -100,7 +100,7 @@ export function NetworkNotice({
 
 export function NetworkBanner({ recover }: { recover?: () => void }) {
   const account = useAccount()
-  const issue = useStore(networkStatus, s => s.issue)
+  const issue = useLive(networkIssue)
   if (!issue) return null
   return (
     <NetworkNotice

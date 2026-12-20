@@ -21,7 +21,7 @@ export const networkActions: Action[] = [
     title: 'Check my visible IP address',
     icon: Search,
     secret: true,
-    available: () => inShell() && networkStatus.getState().issue?.kind !== 'held',
+    available: () => inShell() && networkStatus.get().issue?.kind !== 'held',
     run: ({ acct }) =>
       acct.store
         .getState()
@@ -33,9 +33,7 @@ export const networkActions: Action[] = [
     title: 'Hold all traffic now',
     icon: Pause,
     available: () =>
-      inShell() &&
-      networkStatus.getState().canPause &&
-      networkStatus.getState().issue?.kind !== 'held',
+      inShell() && networkStatus.get().canPause && networkStatus.get().issue?.kind !== 'held',
     run: () => setPaused(true),
   },
   {
@@ -44,7 +42,7 @@ export const networkActions: Action[] = [
     title: 'Resume network traffic',
     icon: Play,
     available: () => {
-      const { issue } = networkStatus.getState()
+      const { issue } = networkStatus.get()
       return inShell() && issue?.kind === 'held' && issue.why === 'paused'
     },
     run: () => setPaused(false),
