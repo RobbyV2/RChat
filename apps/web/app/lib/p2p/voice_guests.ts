@@ -2,10 +2,7 @@ import { answer, core, type ServerGuests } from './core_load'
 import { isRecord } from '../bytes'
 import { isGuestName } from '../guest_voice'
 import { isGuestId } from './guest_mod'
-import { isRoomId } from './signal'
-import { isShortId } from './state'
-import { readWith, type Read } from './strike'
-import { bool, guarded, int, lit, obj } from '../schema'
+import { readSignal } from './signal'
 
 // Guests in voice channels of published rooms. A guest has no P2P node: it talks to the instance
 // of a bridge the room lists, and that bridge, a member device, says who it seats where in
@@ -37,17 +34,7 @@ export interface GuestFrame {
   h?: true
 }
 
-const guestFrame = obj({
-  t: lit('gvguest'),
-  room: guarded(isRoomId, 'a room id'),
-  ch: guarded(isShortId, 'a channel id'),
-  g: guarded(isGuestId, 'a guest id'),
-  on: bool,
-  n: int({ min: 0 }),
-  h: bool.optional(),
-}).map(({ h, ...frame }): GuestFrame => ({ ...frame, ...(h === true ? { h: true as const } : {}) }))
-
-export const readGuestFrame = (x: unknown): Read<GuestFrame> => readWith(guestFrame, x, 'gvguest')
+export const readGuestFrame = (x: unknown) => readSignal<GuestFrame>('gvguest', x)
 
 // The guest id a `gvrtc` frame carries for its guest: absent, or null when it is malformed.
 export const rtcGuest = (x: unknown): string | undefined | null => {

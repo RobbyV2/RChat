@@ -1,12 +1,7 @@
-import { readPayload } from '../rtc_payload'
-import { declaredHosts } from '../relays'
+import { answer, core } from './core_load'
 import type { RtcTarget, Signaler } from '../rtc'
 import type { RtcPayload } from '../types'
-import { bytesOf } from './canonical'
-import { isCallId } from './content'
-import { isKeyId } from './keys'
-import { readWith, type Read } from './strike'
-import { bool, decoded, guarded, lit, obj, tagged } from '../schema'
+import { struck, type Read } from './strike'
 
 // Call signaling over the encrypted session with a contact: the media SDP and
 // candidates never pass the instance, so the DTLS fingerprints they carry are authenticated by
@@ -17,7 +12,7 @@ import { bool, decoded, guarded, lit, obj, tagged } from '../schema'
 // `call` op this version doesn't know is dropped without a strike, and only malformed known fields
 // make a frame invalid.
 
-export { CANDIDATE_MAX, SDP_MAX, readPayload } from '../rtc_payload'
+export { CANDIDATE_MAX, SDP_MAX } from '../rtc_payload'
 
 export interface RtcFrame {
   t: 'rtc'
@@ -41,53 +36,21 @@ export interface CallFrame {
   relays?: string[]
 }
 
-export const isRoomId = (x: unknown): x is string =>
-  typeof x === 'string' && bytesOf(x, 32) !== null
+type SignalKind = 'call' | 'rtc' | 'gvrtc' | 'gvoice' | 'gvkey' | 'gvrefuse' | 'gvguest'
 
-// A negotiation payload as a frame field.
-export const rtcPayload = decoded(readPayload, 'a negotiation payload')
-
-const rtcFrame = obj({
-  t: lit('rtc'),
-  to: guarded(isKeyId, 'a key id'),
-  target: obj({ p2pRoom: guarded(isRoomId, 'a room id') }),
-  call: guarded(isCallId, 'a call id'),
-  payload: rtcPayload,
-})
-
-export const readRtcFrame = (x: unknown): Read<RtcFrame> => readWith(rtcFrame, x, 'rtc')
-
-// The relay hosts a frame declares, as a frame field: none for null.
-export const callRelays = decoded(declaredHosts, 'relay hosts')
-
-const callFields = {
-  t: lit('call'),
-  id: guarded(isCallId, 'a call id'),
-  room: guarded(isRoomId, 'a room id'),
+export function readSignal<T>(kind: SignalKind, x: unknown): Read<T> {
+  const result = answer<{ v: T } | { unknown: true } | { malformed: string }>(
+    core().readPeerSignal(kind, JSON.stringify(x) ?? 'null')
+  )
+  return 'malformed' in result ? struck(result.malformed) : result
 }
-const plainCall = obj(callFields)
 
-// Relays are read only where this version uses them.
-const callFrame = tagged(
-  'op',
-  {
-    ring: obj({ ...callFields, video: bool, relays: callRelays.optional() }),
-    accept: obj({ ...callFields, relays: callRelays.optional() }),
-    decline: plainCall,
-    end: plainCall,
-    busy: plainCall,
-    taken: plainCall,
-  } satisfies Record<CallOp, unknown>,
-  { max: 32 }
-)
+export const signalPart = <T>(kind: 'payload' | 'aud' | 'vid' | 'sfu', x: unknown) =>
+  answer<T | null>(core().readPeerSignal(kind, JSON.stringify(x) ?? 'null'))
 
-// A `call` frame, `unknown` for a well-formed one whose op is newer than this version (dropped
-// without a strike), or the strike of its malformed field.
-export const readCallFrame = (x: unknown): Read<CallFrame> => {
-  const base = readWith(plainCall, x, 'call')
-  if ('strike' in base) return base
-  return readWith(callFrame, x, 'call')
-}
+export const readPayload = (x: unknown) => signalPart<RtcPayload>('payload', x)
+export const readRtcFrame = (x: unknown) => readSignal<RtcFrame>('rtc', x)
+export const readCallFrame = (x: unknown) => readSignal<CallFrame>('call', x)
 
 // The P2P side of rtc.ts's Signaler: each payload goes to the contact `to` (an identity key) as
 // an `rtc` frame of the current call, over the session the call is bound to.

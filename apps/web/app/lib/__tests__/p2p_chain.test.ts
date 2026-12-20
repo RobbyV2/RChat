@@ -89,7 +89,6 @@ import {
 } from '../p2p/keys'
 import { safetyDigits } from '../p2p/safety'
 import { SUITE } from '../crypto/suite'
-import { VOICE_TAG } from '../p2p/voice'
 import { ServerWorld } from './p2p_server_world'
 
 // The key chain as real records. V is made with a recovery key (rkV, the epoch-0
@@ -571,7 +570,7 @@ describe('P2P chain records', () => {
       TAG_SIG,
       'rchat-p2p-auth1\0',
       TAG.offer,
-      VOICE_TAG,
+      'rchat-p2p-voice1\0',
     ]
     expect(TAG2.succ1).toBe(TAG.succession)
     expect(new Set(tags).size).toBe(22)

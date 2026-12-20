@@ -22,55 +22,9 @@ fn mac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     mac.finalize().into_bytes().into()
 }
 
-// Relay hosts a hoster or caller declares for one file or call, so the other side can ask its
-// user before connecting through a relay it doesn't know. Only the host goes here, never a
-// port, a username or a credential.
-pub const RELAY_HOSTS_MAX: usize = 4;
-const RELAY_HOST_MAX: usize = 253;
-
-// A DNS name in ASCII (IDN names in punycode), an IPv4 address or a bracketed IPv6 address,
-// lowercased. A name whose last label is all digits must be a dotted-quad IPv4 address, as in
-// the client's check.
-pub fn relay_host(host: &str) -> Option<String> {
-    let host = host.to_ascii_lowercase();
-    if host.is_empty() || host.len() > RELAY_HOST_MAX {
-        return None;
-    }
-    if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-        return inner.parse::<std::net::Ipv6Addr>().is_ok().then_some(host);
-    }
-    let label = |l: &str| {
-        !l.is_empty()
-            && l.len() <= 63
-            && !l.starts_with('-')
-            && !l.ends_with('-')
-            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    };
-    if !host.split('.').all(label) {
-        return None;
-    }
-    let numeric = host
-        .rsplit('.')
-        .next()
-        .is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()));
-    let quad = host.split('.').count() == 4 && host.parse::<std::net::Ipv4Addr>().is_ok();
-    (!numeric || quad).then_some(host)
-}
-
-// Up to RELAY_HOSTS_MAX distinct valid hosts; anything else is refused.
-pub fn relay_hosts(hosts: Vec<String>) -> Result<Vec<String>, String> {
-    if hosts.len() > RELAY_HOSTS_MAX {
-        return Err("Too many relays".to_string());
-    }
-    let mut out: Vec<String> = Vec::new();
-    for host in hosts {
-        let host = relay_host(&host).ok_or_else(|| "Invalid relay host".to_string())?;
-        if !out.contains(&host) {
-            out.push(host);
-        }
-    }
-    Ok(out)
-}
+pub use rchat_p2p_proto::signal::relay_hosts;
+#[cfg(test)]
+pub use rchat_p2p_proto::signal::{RELAY_HOSTS_MAX, relay_host};
 
 // A PeerJS id as this app makes them: letters, digits, `-` and `_`.
 pub fn valid_peer_id(id: &str) -> bool {

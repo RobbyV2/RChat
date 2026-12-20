@@ -12,23 +12,13 @@ import { LOCAL } from '../p2p/limits'
 import type { Clock, Session } from '../p2p/session'
 import { instanceLocal } from '../p2p/user_limits'
 import {
-  AUDIO_TAG,
-  VIDEO_TAG,
-  audioBody,
-  videoBody,
   NO_VOICE,
-  SEAT_TAG,
-  seatBody,
-  SFU_TAG,
-  sfuBody,
   pastFit,
   readVoiceFrame,
   readVoiceKey,
   readVoiceRefuse,
   readVoiceRtc,
   Voice,
-  VOICE_TAG,
-  voiceBody,
   VoiceRoster,
   type VoiceFrame,
   type VoiceLimits,
@@ -38,6 +28,72 @@ import { frameOf, known } from './helpers/frames'
 import { openFrame, sealFrame } from '../sfu/e2ee'
 import type { FrameKeys } from '../sfu/keys'
 import { SWITCH_DELAY_MS } from '../e2ee/frame_keys'
+
+// Keep an independent copy of the pre-port wire projections. Frames signed by
+// older clients must verify and new frames must still work on those clients.
+const SEAT_TAG = 'rchat-p2p-voice-seat1\0'
+const seatBody = (f: { room: string; ch: string; n: number }, ik: string, joined: number) => ({
+  room: f.room,
+  ch: f.ch,
+  n: f.n,
+  ik,
+  joined,
+})
+
+const VOICE_TAG = 'rchat-p2p-voice1\0'
+const AUDIO_TAG = 'rchat-p2p-voice-audio1\0'
+const SFU_TAG = 'rchat-p2p-voice-sfu1\0'
+const VIDEO_TAG = 'rchat-p2p-voice-video1\0'
+
+// What a participant signs: its state, whoever passes it on. The body is a fixed projection of
+// the known fields: a field signed in a later version needs a new tag (or frame type), because
+// peers of this version would rebuild the smaller body, fail to verify it and strike, and
+// relayers drop unknown fields.
+const voiceBody = (
+  f: { room: string; ch: string; on: boolean; n: number; video?: boolean; relays?: string[] },
+  ik: string
+) => ({
+  room: f.room,
+  ch: f.ch,
+  on: f.on,
+  n: f.n,
+  video: f.video === true,
+  relays: f.relays ?? [],
+  ik,
+})
+
+// What a participant signs about its audio, bound to the frame's stamp.
+const audioBody = (
+  f: { room: string; ch: string; n: number; aud?: { m?: true; d?: true } },
+  ik: string
+) => ({
+  room: f.room,
+  ch: f.ch,
+  n: f.n,
+  ik,
+  m: f.aud?.m === true,
+  d: f.aud?.d === true,
+})
+
+// What a participant signs about its camera and screen share, bound to the frame's stamp.
+const videoBody = (
+  f: { room: string; ch: string; n: number; vid?: { c?: true; s?: true } },
+  ik: string
+) => ({
+  room: f.room,
+  ch: f.ch,
+  n: f.n,
+  ik,
+  c: f.vid?.c === true,
+  s: f.vid?.s === true,
+})
+
+// What a participant signs about the media server it can use, bound to the frame's stamp.
+const sfuBody = (
+  f: { room: string; ch: string; n: number },
+  ik: string,
+  a: { host: string; rid?: string; sid?: number }
+) => ({ room: f.room, ch: f.ch, n: f.n, ik, host: a.host, rid: a.rid ?? null, sid: a.sid ?? null })
 
 const ROOM = b64u(randomBytes(32))
 const CH = b64u(randomBytes(8))
@@ -379,6 +435,16 @@ describe('the voice roster', () => {
     expect(r.state(ROOM, ik, 134)?.dk).toBe('mobile')
     expect(r.apply(ROOM, ik, { ...first, dk: 'mobile', on: false, n: 135 }, 135, true)).toBe(true)
     expect(r.in(ROOM, CH, 135)).toEqual([])
+  })
+  test('an expired announcement stays expired after the member switched devices', () => {
+    const r = new VoiceRoster(30)
+    const desk = { ch: CH, n: 100, on: true, dk: 'desk' }
+    expect(r.apply(ROOM, 'member', desk, 100, true)).toBe(true)
+    expect(r.apply(ROOM, 'member', { ...desk, dk: 'mobile', n: 101 }, 101, true)).toBe(true)
+    expect(r.prune(132)).toEqual([ROOM])
+    expect(r.apply(ROOM, 'member', desk, 133, true)).toBe(false)
+    expect(r.state(ROOM, 'member', 133)).toBeNull()
+    expect(r.apply(ROOM, 'member', { ...desk, n: 134 }, 134, true)).toBe(true)
   })
   test('a late copy never undoes a newer frame, and silence expires', () => {
     const r = new VoiceRoster(60_000)

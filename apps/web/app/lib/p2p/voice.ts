@@ -1,20 +1,17 @@
 import type { CallClaim, ClaimMedia } from '../client/calls'
 import { voiceChannelFull, voiceLimitReached } from '../voice_capacity'
-import { isRecord } from '../bytes'
-import { declaredHosts } from '../relays'
 import type { MediaSelection } from '../negotiation'
 import type { RtcTarget, Signaler } from '../rtc'
 import type { RtcPayload } from '../types'
 import { b64u, bytesOf, randomBytes } from './canonical'
+import { answer, core, type VoiceSeats } from './core_load'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
-import { isKeyId, signTagged, verifyTagged, type Cert } from './keys'
+import type { Cert } from './keys'
 import type { Clock, Session } from './session'
-import { callRelays, isRoomId, rtcPayload } from './signal'
-import { isShortId } from './state'
-import { badSignature, readAs, readWith, struck, type Read, unentitled } from './strike'
-import { anything, bool, guarded, int, lit, obj } from '../schema'
-import { isP2pKeyId, P2pFrameKeys, P2P_SECRET_BYTES } from '../sfu/p2p_keys'
+import { readSignal, signalPart } from './signal'
+import { badSignature, struck, unentitled } from './strike'
+import { P2pFrameKeys, P2P_SECRET_BYTES } from '../sfu/p2p_keys'
 import {
   GuestRoster,
   guestIdOf,
@@ -82,7 +79,7 @@ export const NO_VOICE = "You can't join this voice channel."
 export const RELAY_DENIED_TEXT = 'Relay not allowed. Not connected to'
 
 // What a participant says about its own mic (`m`) and sound (`d`) when either is off, with its
-// device's signature over audioBody.
+// device's signature over those flags and its announcement's stamp.
 export interface VoiceAudio {
   m?: true
   d?: true
@@ -90,7 +87,7 @@ export interface VoiceAudio {
 }
 
 // What a participant says about its own camera (`c`) and screen share (`s`) when either is on,
-// with its device's signature over videoBody.
+// with its device's signature over those flags and its announcement's stamp.
 export interface VoiceVideo {
   c?: true
   s?: true
@@ -109,7 +106,7 @@ export interface VoiceFrame {
   relays?: string[]
   // Passed on: whose state it is (absent: the sender's own).
   ik?: string
-  // The participant's device and its signature over voiceBody.
+  // The participant's device and its signature over the base frame.
   dk: string
   sig: string
   aud?: VoiceAudio
@@ -140,128 +137,12 @@ interface VoiceSeat {
   sig: string
 }
 
-export const SEAT_TAG = 'rchat-p2p-voice-seat1\0'
-export const seatBody = (
-  f: { room: string; ch: string; n: number },
-  ik: string,
-  joined: number
-) => ({ room: f.room, ch: f.ch, n: f.n, ik, joined })
-
-export const VOICE_TAG = 'rchat-p2p-voice1\0'
-export const AUDIO_TAG = 'rchat-p2p-voice-audio1\0'
-export const SFU_TAG = 'rchat-p2p-voice-sfu1\0'
-export const VIDEO_TAG = 'rchat-p2p-voice-video1\0'
-
-// What a participant signs: its state, whoever passes it on. The body is a fixed projection of
-// the known fields: a field signed in a later version needs a new tag (or frame type), because
-// peers of this version would rebuild the smaller body, fail to verify it and strike, and
-// relayers drop unknown fields.
-export const voiceBody = (
-  f: { room: string; ch: string; on: boolean; n: number; video?: boolean; relays?: string[] },
-  ik: string
-) => ({
-  room: f.room,
-  ch: f.ch,
-  on: f.on,
-  n: f.n,
-  video: f.video === true,
-  relays: f.relays ?? [],
-  ik,
-})
-
-// What a participant signs about its audio, bound to the frame's stamp.
-export const audioBody = (
-  f: { room: string; ch: string; n: number; aud?: { m?: true; d?: true } },
-  ik: string
-) => ({
-  room: f.room,
-  ch: f.ch,
-  n: f.n,
-  ik,
-  m: f.aud?.m === true,
-  d: f.aud?.d === true,
-})
-
-// What a participant signs about its camera and screen share, bound to the frame's stamp.
-export const videoBody = (
-  f: { room: string; ch: string; n: number; vid?: { c?: true; s?: true } },
-  ik: string
-) => ({
-  room: f.room,
-  ch: f.ch,
-  n: f.n,
-  ik,
-  c: f.vid?.c === true,
-  s: f.vid?.s === true,
-})
-
-// What a participant signs about the media server it can use, bound to the frame's stamp.
-export const sfuBody = (
-  f: { room: string; ch: string; n: number },
-  ik: string,
-  a: { host: string; rid?: string; sid?: number }
-) => ({ room: f.room, ch: f.ch, n: f.n, ik, host: a.host, rid: a.rid ?? null, sid: a.sid ?? null })
-
-const isSig = (x: unknown): x is string => typeof x === 'string' && bytesOf(x, 64) !== null
-
-const HOST_MAX = 255
-const isHost = (x: unknown): x is string =>
-  typeof x === 'string' && x.length > 0 && x.length <= HOST_MAX && /^[a-z0-9.:[\]-]+$/.test(x)
-
-const isRid = (x: unknown): x is string => bytesOf(x, 32) !== null
-
-// `sfu`, or null when it is malformed (the frame stands without it).
-const sfuPart = obj({
-  host: guarded(isHost, 'a host'),
-  rid: guarded(isRid, 'a media room id').optional(),
-  sid: int({ min: 1 }).optional(),
-  sig: guarded(isSig, 'a signature'),
-})
-
-export const readVoiceSfu = (x: unknown): VoiceSfu | null => {
-  const read = sfuPart.parse(x)
-  return read.ok ? read.value : null
-}
-
-const isSecret = (x: unknown): x is string =>
-  typeof x === 'string' && bytesOf(x, P2P_SECRET_BYTES) !== null
-
-const voiceKey = obj({
-  t: lit('gvkey'),
-  room: guarded(isRoomId, 'a room id'),
-  ch: guarded(isShortId, 'a channel id'),
-  id: guarded(isP2pKeyId, 'a key number'),
-  k: guarded(isSecret, 'a frame secret'),
-})
-
-export const readVoiceKey = (x: unknown): Read<VoiceKey> => readWith(voiceKey, x, 'gvkey')
-
-const audioPart = obj({
-  m: bool.optional(),
-  d: bool.optional(),
-  sig: guarded(isSig, 'a signature'),
-})
-const videoPart = obj({
-  c: bool.optional(),
-  s: bool.optional(),
-  sig: guarded(isSig, 'a signature'),
-})
-
-// `aud`, or null when it is malformed (the frame stands without it).
-export const readVoiceAudio = (x: unknown): VoiceAudio | null => {
-  const read = audioPart.parse(x)
-  if (!read.ok) return null
-  const { m, d, sig } = read.value
-  return { ...(m === true ? { m: true } : {}), ...(d === true ? { d: true } : {}), sig }
-}
-
-// `vid`, or null when it is malformed (the frame stands without it).
-export const readVoiceVideo = (x: unknown): VoiceVideo | null => {
-  const read = videoPart.parse(x)
-  if (!read.ok) return null
-  const { c, s, sig } = read.value
-  return { ...(c === true ? { c: true } : {}), ...(s === true ? { s: true } : {}), sig }
-}
+// The optional extensions are authenticated independently. A malformed one
+// leaves its base frame intact.
+export const readVoiceSfu = (x: unknown) => signalPart<VoiceSfu>('sfu', x)
+export const readVoiceAudio = (x: unknown) => signalPart<VoiceAudio>('aud', x)
+export const readVoiceVideo = (x: unknown) => signalPart<VoiceVideo>('vid', x)
+export const readVoiceKey = (x: unknown) => readSignal<VoiceKey>('gvkey', x)
 
 export interface VoiceRtcFrame {
   t: 'gvrtc'
@@ -272,61 +153,7 @@ export interface VoiceRtcFrame {
   g?: string
 }
 
-// The parts signed apart (`aud`, `vid`, `sfu`, `seat`) are read after the frame: a malformed
-// one is left out and the frame stands.
-const voiceFrame = obj({
-  t: lit('gvoice'),
-  room: guarded(isRoomId, 'a room id'),
-  ch: guarded(isShortId, 'a channel id'),
-  on: bool,
-  n: int({ min: 0 }),
-  video: bool.optional(),
-  relays: callRelays.optional(),
-  ik: guarded(isKeyId, 'a key id').optional(),
-  dk: guarded(isKeyId, 'a key id'),
-  sig: guarded(isSig, 'a signature'),
-  aud: anything.optional(),
-  vid: anything.optional(),
-  sfu: anything.optional(),
-  seat: anything.optional(),
-})
-
-export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
-  const read = readWith(voiceFrame, x, 'gvoice')
-  if (!('v' in read)) return read
-  const { t, room, ch, on, n, video, relays, ik, dk, sig, aud, vid, seat, sfu } = read.v
-  const hosts = relays ?? []
-  const audio = aud === undefined ? null : readVoiceAudio(aud)
-  const shown = vid === undefined || !on ? null : readVoiceVideo(vid)
-  const advert = sfu === undefined || !on ? null : readVoiceSfu(sfu)
-  const joined = isRecord(seat) ? seat.joined : undefined
-  const ticket =
-    on &&
-    isRecord(seat) &&
-    isSig(seat.sig) &&
-    typeof joined === 'number' &&
-    Number.isSafeInteger(joined) &&
-    joined >= 0 &&
-    joined <= n
-      ? { joined, sig: seat.sig }
-      : null
-  return readAs({
-    t,
-    room,
-    ch,
-    on,
-    n,
-    ...(video === true ? { video: true } : {}),
-    ...(hosts.length ? { relays: hosts } : {}),
-    ...(ik !== undefined ? { ik } : {}),
-    dk,
-    sig,
-    ...(ticket ? { seat: ticket } : {}),
-    ...(audio ? { aud: audio } : {}),
-    ...(shown ? { vid: shown } : {}),
-    ...(advert ? { sfu: advert } : {}),
-  })
-}
+export const readVoiceFrame = (x: unknown) => readSignal<VoiceFrame>('gvoice', x)
 
 // `gvrefuse {room, ch, relays}`: we don't connect through these relays of yours, so the other
 // side stops trying (as a denied contact call ends on both sides).
@@ -337,32 +164,8 @@ export interface VoiceRefuse {
   relays: string[]
 }
 
-const relayHosts = guarded(
-  (x: unknown): x is unknown[] => Array.isArray(x) && declaredHosts(x) !== null,
-  'relay hosts'
-).map(relays => declaredHosts(relays) ?? [])
-
-const voiceRefuse = obj({
-  t: lit('gvrefuse'),
-  room: guarded(isRoomId, 'a room id'),
-  ch: guarded(isShortId, 'a channel id'),
-  relays: relayHosts,
-})
-
-export const readVoiceRefuse = (x: unknown): Read<VoiceRefuse> =>
-  readWith(voiceRefuse, x, 'gvrefuse')
-
-const voiceRtc = obj({
-  t: lit('gvrtc'),
-  to: guarded(isKeyId, 'a key id'),
-  target: obj({
-    p2pRoom: guarded(isRoomId, 'a room id'),
-    ch: guarded(isShortId, 'a channel id'),
-  }),
-  payload: rtcPayload,
-})
-
-export const readVoiceRtc = (x: unknown): Read<VoiceRtcFrame> => readWith(voiceRtc, x, 'gvrtc')
+export const readVoiceRefuse = (x: unknown) => readSignal<VoiceRefuse>('gvrefuse', x)
+export const readVoiceRtc = (x: unknown) => readSignal<VoiceRtcFrame>('gvrtc', x)
 
 export interface VoiceState {
   ch: string
@@ -388,11 +191,11 @@ export interface VoiceState {
 
 // Who is in which voice channel of each room, as far as we heard.
 export class VoiceRoster {
-  private rooms = new Map<string, Map<string, VoiceState>>()
-  // The newest stamp seen of each member, kept past expiry, so an old frame never comes back.
-  private high = new Map<string, Map<string, { n: number; direct?: { dk: string; n: number } }>>()
+  private readonly seats: VoiceSeats
 
-  constructor(private ttl: number) {}
+  constructor(ttl: number) {
+    this.seats = new (core().VoiceSeats)(ttl)
+  }
 
   // Takes a frame about `ik` (`direct`: from them): true when it changed what we had. Their own
   // word beats a passed-on one; a passed-on one never replaces it while it is fresh.
@@ -417,126 +220,43 @@ export class VoiceRoster {
     skew = 0,
     observedStart = now
   ) {
-    let map = this.rooms.get(room)
-    const cur = map?.get(ik)
-    const fresh = !!cur && now - cur.at <= this.ttl
-    if (fresh && cur.on && !f.on && (f.ch !== cur.ch || (f.dk && cur.dk && f.dk !== cur.dk)))
-      return false
-    let high = this.high.get(room)
-    const previous = high?.get(ik)
-    if (direct && f.dk && previous?.direct?.dk === f.dk && f.n <= previous.direct.n) return false
-    if (cur && direct && cur.direct && f.n <= cur.n) return false
-    if (cur && !direct && ((cur.direct && fresh) || f.n <= cur.n)) return false
-    if (!direct && f.n <= (previous?.n ?? -1)) return false
-    if (!map) {
-      map = new Map()
-      this.rooms.set(room, map)
-    }
-    if (!high) {
-      high = new Map()
-      this.high.set(room, high)
-    }
-    high.set(ik, {
-      n: Math.max(previous?.n ?? -1, f.n),
-      direct: direct && f.dk ? { dk: f.dk, n: f.n } : previous?.direct,
-    })
-    const stays = cur?.on && cur.ch === f.ch && now - cur.at <= this.ttl
-    const start = f.seat?.joined
-    const recent = start !== undefined && start >= now - this.ttl - skew && start <= now + skew
-    map.set(ik, {
-      ch: f.ch,
-      on: f.on,
-      n: f.n,
-      at: now,
-      since: stays ? cur.since : now,
-      joined: stays ? cur.joined : recent ? start : observedStart,
-      seat: f.seat ?? null,
-      video: f.video === true,
-      relays: f.relays ?? [],
-      direct,
-      dk: f.dk ?? '',
-      sig: f.sig ?? '',
-      aud: f.aud ?? null,
-      vid: f.vid ?? null,
-      sfu: f.sfu ?? null,
-    })
-    return true
+    return this.seats.apply(room, ik, JSON.stringify(f), now, direct, skew, observedStart)
   }
 
-  // Forgets what we haven't heard of within the time to live; the rooms someone left that way.
   prune(now: number): string[] {
-    const out: string[] = []
-    for (const [room, map] of this.rooms) {
-      let gone = false
-      for (const [ik, s] of map)
-        if (now - s.at > this.ttl) {
-          map.delete(ik)
-          if (s.on) gone = true
-        }
-      if (!map.size) this.rooms.delete(room)
-      if (gone) out.push(room)
-    }
-    return out
+    return answer(this.seats.prune(now))
   }
 
   state(room: string, ik: string, now: number): VoiceState | null {
-    const s = this.rooms.get(room)?.get(ik)
-    return s && s.on && now - s.at <= this.ttl ? s : null
+    return answer(this.seats.state(room, ik, now))
   }
 
-  *inChannel(room: string, ch: string, now: number) {
-    for (const entry of this.rooms.get(room) ?? []) {
-      const s = entry[1]
-      if (s.on && s.ch === ch && now - s.at <= this.ttl) yield entry
-    }
+  inChannel(room: string, ch: string, now: number) {
+    return answer<[string, VoiceState][]>(this.seats.entries(room, ch, now)).values()
   }
 
   count(room: string, ch: string, now: number) {
-    let count = 0
-    for (const s of this.rooms.get(room)?.values() ?? [])
-      if (s.on && s.ch === ch && now - s.at <= this.ttl) count++
-    return count
-  }
-
-  private ordered(states: [string, VoiceState][]) {
-    return states.sort(([a, x], [b, y]) => x.since - y.since || (a < b ? -1 : 1)).map(([ik]) => ik)
+    return this.seats.count(room, ch, now)
   }
 
   in(room: string, ch: string, now: number): string[] {
-    return this.ordered([...this.inChannel(room, ch, now)])
+    return answer(this.seats.channel(room, ch, now))
   }
 
-  // Everyone in a voice channel of the room, by channel.
   channels(room: string, now: number): Map<string, string[]> {
-    const byChannel = new Map<string, [string, VoiceState][]>()
-    for (const [ik, s] of this.rooms.get(room) ?? []) {
-      if (!s.on || now - s.at > this.ttl) continue
-      const list = byChannel.get(s.ch)
-      if (list) list.push([ik, s])
-      else byChannel.set(s.ch, [[ik, s]])
-    }
-    return new Map([...byChannel].map(([ch, list]) => [ch, this.ordered(list)]))
+    return new Map(answer<[string, string[]][]>(this.seats.channels(room, now)))
   }
 
-  // What they said themselves no longer outranks what is passed on (their session went).
   demote(room: string, ik: string) {
-    const s = this.rooms.get(room)?.get(ik)
-    if (s) s.direct = false
+    this.seats.demote(room, ik)
   }
 
   roomsOf(ik: string): string[] {
-    return [...this.rooms].filter(([, map]) => map.has(ik)).map(([room]) => room)
+    return answer(this.seats.roomsOf(ik))
   }
 
-  // A member left the room (`gone`: or may no longer be in its voice), or we did.
   forget(room: string, ik?: string, gone = false) {
-    if (ik === undefined) {
-      this.rooms.delete(room)
-      this.high.delete(room)
-      return
-    }
-    this.rooms.get(room)?.delete(ik)
-    if (gone) this.high.get(room)?.delete(ik)
+    this.seats.forget(room, ik, gone)
   }
 }
 
@@ -942,51 +662,28 @@ export class Voice implements Signaler {
   private own(m: Mine, on = true): VoiceFrame | null {
     const key = this.deps.signer()
     if (!key || (on && this.away)) return null
-    const me = this.deps.me()
-    const f = {
+    const { muted, deafened } = on ? this.deps.audio() : NO_AUDIO
+    const sfu = on ? m.sfu : null
+    const frame = {
+      t: 'gvoice',
       room: m.room,
       ch: m.ch,
+      dk: key.dk,
       on,
       n: this.next(),
-      ...(on && m.video ? { video: true } : {}),
-      ...(on && m.plan.declared.length ? { relays: m.plan.declared } : {}),
+      video: (on && m.video) || undefined,
+      relays: on && m.plan.declared.length ? m.plan.declared : undefined,
+      seat: on && m.limit > 0 ? { joined: m.joined } : undefined,
+      vid:
+        on && (m.camera || m.screen)
+          ? { c: m.camera || undefined, s: m.screen || undefined }
+          : undefined,
+      aud: muted || deafened ? { m: muted || undefined, d: deafened || undefined } : undefined,
+      sfu: sfu
+        ? { host: sfu.host, rid: sfu.rid ?? undefined, sid: sfu.sid ?? undefined }
+        : undefined,
     }
-    const sig = signTagged(key.sk, VOICE_TAG, voiceBody(f, me))
-    const frame: VoiceFrame = { t: 'gvoice', ...f, dk: key.dk, sig }
-    const sfu = on ? this.advert(m, f, key.sk) : null
-    if (sfu) frame.sfu = sfu
-    if (on && m.limit > 0) {
-      const sig = signTagged(key.sk, SEAT_TAG, seatBody(f, me, m.joined))
-      frame.seat = { joined: m.joined, sig }
-    }
-    if (on && (m.camera || m.screen)) {
-      const shown = {
-        ...(m.camera ? { c: true as const } : {}),
-        ...(m.screen ? { s: true as const } : {}),
-      }
-      const sig = signTagged(key.sk, VIDEO_TAG, videoBody({ ...f, vid: shown }, me))
-      frame.vid = { ...shown, sig }
-    }
-    const { muted, deafened } = on ? this.deps.audio() : NO_AUDIO
-    if (!muted && !deafened) return frame
-    const flags = {
-      ...(muted ? { m: true as const } : {}),
-      ...(deafened ? { d: true as const } : {}),
-    }
-    const audSig = signTagged(key.sk, AUDIO_TAG, audioBody({ ...f, aud: flags }, me))
-    return { ...frame, aud: { ...flags, sig: audSig } }
-  }
-
-  // What we say about the media server we can use, signed for the frame `f`.
-  private advert(m: Mine, f: { room: string; ch: string; n: number }, sk: Uint8Array) {
-    const s = m.sfu
-    if (!s) return null
-    const a = {
-      host: s.host,
-      ...(s.rid !== null ? { rid: s.rid } : {}),
-      ...(s.sid !== null ? { sid: s.sid } : {}),
-    }
-    return { ...a, sig: signTagged(sk, SFU_TAG, sfuBody(f, this.deps.me(), a)) }
+    return answer(core().signVoice(key.sk, this.deps.me(), JSON.stringify(frame)))
   }
 
   // Our frame to everyone who may hear it, with what it says about our audio noted.
@@ -1707,40 +1404,24 @@ export class Voice implements Signaler {
     if ('strike' in read) return s.strike(read.strike)
     if ('unknown' in read) return
     if (!from) return s.strike(unentitled('voice'))
-    const f = read.v
+    const frame = read.v
     if (!this.allow(s)) return
-    const { room, ch } = f
-    const ik = f.ik ?? from
+    const { room, ch } = frame
+    const ik = frame.ik ?? from
     if (ik === this.deps.me()) return
     if (!this.deps.member(room, from) || !this.deps.member(room, ik)) return
     if (!this.deps.isVoice(room, ch)) return
     const now = this.deps.clock.now()
-    const direct = f.ik === undefined
-    // Our own frames are signed by the device we send them from.
-    if (direct && f.dk !== s.remote?.dk) return
-    if (!direct && this.ownWordOnly(ik, f.dk, now)) return
-    if (!direct && f.n < now - this.limits.ttlMs - this.limits.skewMs) return
-    // A device the room doesn't list (yet) for them: dropped. A bad signature strikes, also one
-    // over what they say about their audio, which then goes alone.
-    if (!this.deps.device(room, ik, f.dk)) return
-    if (!verifyTagged(f.dk, VOICE_TAG, voiceBody(f, ik), f.sig))
-      return s.strike(badSignature('voice'))
-    if (f.aud && !verifyTagged(f.dk, AUDIO_TAG, audioBody(f, ik), f.aud.sig)) {
-      s.strike(badSignature('audio'))
-      delete f.aud
-    }
-    if (f.vid && !verifyTagged(f.dk, VIDEO_TAG, videoBody(f, ik), f.vid.sig)) {
-      s.strike(badSignature('video'))
-      delete f.vid
-    }
-    if (f.sfu && !verifyTagged(f.dk, SFU_TAG, sfuBody(f, ik, f.sfu), f.sfu.sig)) {
-      s.strike(badSignature('sfu'))
-      delete f.sfu
-    }
-    if (f.seat && !verifyTagged(f.dk, SEAT_TAG, seatBody(f, ik, f.seat.joined), f.seat.sig)) {
-      s.strike(badSignature('seat'))
-      delete f.seat
-    }
+    const direct = frame.ik === undefined
+    if (direct && frame.dk !== s.remote?.dk) return
+    if (!direct && this.ownWordOnly(ik, frame.dk, now)) return
+    if (!direct && frame.n < now - this.limits.ttlMs - this.limits.skewMs) return
+    if (!this.deps.device(room, ik, frame.dk)) return
+    const [f, invalid] = answer<[VoiceFrame | null, string[]]>(
+      core().verifyVoice(ik, JSON.stringify(frame))
+    )
+    for (const field of invalid) s.strike(badSignature(field))
+    if (!f) return
     if (!(await this.deps.allowed(room, ch, from))) return
     if (ik !== from && !(await this.deps.allowed(room, ch, ik))) return
     const was = this.roster.state(room, ik, now)

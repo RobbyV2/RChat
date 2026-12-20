@@ -13,6 +13,7 @@ mod proto;
 mod rooms;
 mod server;
 mod session;
+mod signal;
 mod store;
 mod sync;
 mod transfer;
