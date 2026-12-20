@@ -72,6 +72,7 @@ test('application identity only shows server relationships supplied to this acco
   const card: ApplicationCard = {
     ...app,
     owners: ['Lee'],
+    run_with: null,
     description: null,
     homepage_url: null,
     terms_url: null,

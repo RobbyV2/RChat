@@ -15,23 +15,33 @@ use crate::api::{SettingsExt as _, cursor_int, decode_cursor, encode_cursor};
 use crate::state::AppState;
 use rchat_settings::features::Automations as Switch;
 
+/// One member's standing for a public counter.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LeaderboardEntry {
+    /// Account name of the ranked member.
     pub username: String,
+    /// Current value of the counter.
     pub value: i64,
+    /// Position starting at one, with ties ordered by username.
     pub rank: i64,
     /// Only XP has levels.
     pub level: Option<u32>,
 }
 
+/// A page of public standings and the requesting member's position.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Leaderboard {
+    /// Counter used for this ranking.
     pub counter: String,
+    /// Available public counters, including the requested one.
     pub counters: Vec<String>,
+    /// Up to 50 visible members in rank order.
     pub entries: Vec<LeaderboardEntry>,
     /// The caller's rank even when off this page, or the rank they would have if shown.
     pub me: Option<LeaderboardEntry>,
+    /// Whether the requesting member has hidden their own standings.
     pub hidden: bool,
+    /// Cursor for the next page, absent on the last page.
     pub next: Option<String>,
 }
 
@@ -43,14 +53,19 @@ pub struct LeaderboardQuery {
     pub cursor: Option<String>,
 }
 
+/// The caller's visibility on all leaderboards in this server.
 #[derive(Deserialize, ToSchema)]
 pub struct LeaderboardHidden {
+    /// True to omit this member from public standings.
     pub hidden: bool,
 }
 
+/// A member's current automation counter, visible to automation managers.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MemberCounter {
+    /// Name assigned to the counter by an automation.
     pub name: String,
+    /// Current count after expired strikes have been removed.
     pub value: i64,
 }
 
