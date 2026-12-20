@@ -43,6 +43,9 @@ import { drain, memoryStorage } from './fixtures'
 
 const { relays: relayBook, createFileManager } = createTestMedia(home)
 
+const serving = (manager: P2pManager) =>
+  (manager as unknown as { serveGate: { active(): number } | null }).serveGate?.active() ?? 0
+
 const file = (expires_at: number | null): StoredFile => ({
   name: 'a.txt',
   mime: 'text/plain',
@@ -529,6 +532,7 @@ describe('p2p transfer', () => {
     const meta = (size: unknown) => ({ type: 'meta', id: 'f', mime: 'a/b', size })
     const chunk = (data: unknown) => ({ type: 'chunk', id: 'f', data })
     const big = 'P2P download failed: file too large'
+    expect(await hostile(3, { ...meta(3), id: 'unrelated' })).toBe('File not available')
     expect(await hostile(100, meta(101))).toBe(big)
     expect(await hostile(null, meta(26 * 1024 * 1024))).toBe(big)
     expect(await hostile(100, meta(-1))).toBe(big)
@@ -581,9 +585,23 @@ describe('p2p transfer', () => {
       answers.push(await replyTo(`greedy-${i}`, 'greedy'))
     expect(answers.filter(t => t === 'busy').length).toBe(2)
     expect(await replyTo('polite')).toBe('meta')
-    const busy = m as unknown as { serving: number }
-    busy.serving = SERVE_MAX
+    const clients = []
+    for (let i = 0; i < SERVE_MAX; i++) {
+      const { host } = pipe('hold-' + i)
+      const ready = Promise.withResolvers<void>()
+      host.send = async () => {
+        ready.resolve()
+        await new Promise(() => {})
+      }
+      x.serve(host)
+      await ask(x, host, { id: 'f', chunked: true })
+      await ready.promise
+      clients.push(host)
+    }
+    expect(serving(m)).toBe(SERVE_MAX)
     expect(await replyTo('late')).toBe('busy')
+    for (const host of clients) host.close()
+    expect(serving(m)).toBe(0)
   })
 
   test('the hoster serves only requests with a token for this file, this tab and this peer', async () => {
@@ -920,10 +938,9 @@ describe('p2p transfer', () => {
     x.serve(host)
     await ask(x, host, { id: 'f', chunked: true })
     await tick(10)
-    const state = m as unknown as { serving: number; servingBy: Map<string, number> }
-    expect([state.serving, host.open]).toEqual([1, true])
+    expect([serving(m), host.open]).toEqual([1, true])
     await tick(120)
-    expect([state.serving, state.servingBy.size, host.open, seen]).toEqual([0, 0, false, ['meta']])
+    expect([serving(m), host.open, seen]).toEqual([0, false, ['meta']])
   })
 
   test('a transfer past its deadline is cut off even when a send never returns', async () => {
@@ -939,10 +956,9 @@ describe('p2p transfer', () => {
     x.serve(host)
     await ask(x, host, { id: 'f', chunked: true })
     await tick(10)
-    const state = m as unknown as { serving: number }
-    expect(state.serving).toBe(1)
+    expect(serving(m)).toBe(1)
     await tick(80)
-    expect([state.serving, host.open]).toEqual([0, false])
+    expect([serving(m), host.open]).toEqual([0, false])
   })
 
   test('one peer holds at most a few transfers at once', async () => {
@@ -1014,7 +1030,7 @@ describe('p2p transfer', () => {
     await ask(x, quiet.host, { id: 'f', chunked: true, acks: true })
     await tick(400)
     expect([got.filter(t => t === 'chunk').length, quiet.host.open]).toEqual([window + 1, false])
-    expect((m as unknown as { serving: number }).serving).toBe(0)
+    expect(serving(m)).toBe(0)
     const whole = await fetchFrom(x, 'f').got
     expect(whole.blob.size).toBe(CHUNK_BYTES * (window + 4))
   })
@@ -1028,12 +1044,11 @@ describe('p2p transfer', () => {
     const sent: unknown[] = []
     const { got } = fetchFrom(x, 'f', {}, sent)
     const out = got.catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
-    const state = m as unknown as { serving: number }
     const chunks = () => sent.filter(s => (s as { type: string }).type === 'chunk').length
     for (let i = 0; i < 100 && chunks() <= window; i += 1) await tick(20)
-    expect(state.serving).toBe(1)
-    for (let i = 0; i < 100 && state.serving > 0; i += 1) await tick(20)
-    expect([chunks(), state.serving]).toEqual([window + 1, 0])
+    expect(serving(m)).toBe(1)
+    for (let i = 0; i < 100 && serving(m) > 0; i += 1) await tick(20)
+    expect([chunks(), serving(m)]).toEqual([window + 1, 0])
     stallWrites = false
     const result = await Promise.race([out, tick(50).then(() => 'pending')])
     expect(result === SLOW_STORE).toBe(false)

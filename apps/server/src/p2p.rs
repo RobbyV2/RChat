@@ -1,95 +1,13 @@
-// Short-lived tokens for P2P downloads. The server gives one to a user who can read a message
-// with a P2P attachment, together with the hoster's peer id. The hoster's app checks it before
-// it sends any bytes. Each hoster gets a key derived from the instance secret, its username and
-// its current peer id, so any replica can sign and the hoster can check without asking the
-// server. A new peer id gives a new key.
-
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use hmac::{Hmac, KeyInit, Mac};
-use serde::{Deserialize, Serialize};
-use sha2::Sha256;
-
-// How long a token stays valid, in seconds: enough to connect through a relay.
-pub const TOKEN_TTL: i64 = 120;
-const PEER_ID_MAX: usize = 64;
-
-fn mac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("hmac takes any key");
-    for part in parts {
-        mac.update(part);
-    }
-    mac.finalize().into_bytes().into()
-}
-
+// All hosts read the same download grants. Only the instance issues them.
+pub use rchat_p2p_proto::hosted::{Grant, TOKEN_TTL, host_key, issue, valid_peer_id, verify};
 pub use rchat_p2p_proto::signal::relay_hosts;
 #[cfg(test)]
 pub use rchat_p2p_proto::signal::{RELAY_HOSTS_MAX, relay_host};
 
-// A PeerJS id as this app makes them: letters, digits, `-` and `_`.
-pub fn valid_peer_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= PEER_ID_MAX
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
-pub fn host_key(secret: &str, hoster: &str, peer_id: &str) -> [u8; 32] {
-    mac(
-        secret.as_bytes(),
-        &[
-            b"rchat-p2p-host\0",
-            hoster.as_bytes(),
-            b"\0",
-            peer_id.as_bytes(),
-        ],
-    )
-}
-
-// What a token allows: `requester`, connecting from `requester_peer`, may fetch the file `p2p_id`
-// of message `message_id` from `hoster` at `hoster_peer`, until `exp` (unix seconds).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Grant {
-    pub v: u8,
-    #[serde(rename = "m")]
-    pub message_id: i64,
-    #[serde(rename = "f")]
-    pub p2p_id: String,
-    #[serde(rename = "r")]
-    pub requester: String,
-    #[serde(rename = "h")]
-    pub hoster: String,
-    #[serde(rename = "hp")]
-    pub hoster_peer: String,
-    #[serde(rename = "rp")]
-    pub requester_peer: String,
-    pub exp: i64,
-}
-
-// `payload.signature`, both base64url: the payload is the grant as JSON, the signature is
-// HMAC-SHA256 over the payload text with the hoster's key.
-pub fn issue(secret: &str, grant: &Grant) -> String {
-    let key = host_key(secret, &grant.hoster, &grant.hoster_peer);
-    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(grant).expect("grant serializes"));
-    let sig = mac(&key, &[payload.as_bytes()]);
-    format!("{payload}.{}", URL_SAFE_NO_PAD.encode(sig))
-}
-
-// The hoster's check (app/lib/p2p.ts does the same): a good signature, version 1, not expired.
-pub fn verify(key: &[u8; 32], token: &str, now: i64) -> Option<Grant> {
-    let (payload, sig) = token.split_once('.')?;
-    let sig = URL_SAFE_NO_PAD.decode(sig).ok()?;
-    let mut check = <Hmac<Sha256> as KeyInit>::new_from_slice(key).ok()?;
-    check.update(payload.as_bytes());
-    check.verify_slice(&sig).ok()?;
-    let grant: Grant = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
-    (grant.v == 1 && grant.exp > now).then_some(grant)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
     // The same cases as the client's cleanHost (relays.test.ts).
     const HOSTS: &str = "../web/app/lib/__tests__/fixtures/relay_hosts.json";

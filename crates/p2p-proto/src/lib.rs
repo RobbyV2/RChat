@@ -18,6 +18,7 @@ pub mod event2;
 pub mod frames;
 pub mod handshake;
 pub mod hashing;
+pub mod hosted;
 pub mod keys;
 pub mod limits;
 pub mod parse;

@@ -2,7 +2,7 @@ import Peer, { type DataConnection, type MediaConnection } from 'peerjs'
 import { openPeer } from './api/peer'
 import { onDeadline } from './deadline_list'
 import { backoffDelay } from './backoff'
-import { fromBase64, fromBase64Url, randomHex, toBase64 } from './bytes'
+import { fromBase64, randomHex, toBase64 } from './bytes'
 import { readLocal, writeLocal, type InstanceConnection } from './instances'
 import type { IceCache } from './ice'
 import {
@@ -17,7 +17,8 @@ import {
 } from './relays'
 import type { Cleaned } from './photo_details'
 import { blobs, type BlobWriter } from './platform'
-import { Sha256, validSha256 } from './sha256'
+import { validSha256 } from './sha256'
+import { core, ready, type HostedServeCore, type HostedUploadCore } from './p2p/core_load'
 import { kindOf, NEUTRAL_TYPE, safeType, SNIFF_BYTES, type PreviewKind } from './sniff'
 import { SpeakingDetector } from './vad'
 import { CallReports } from './call_reports'
@@ -144,13 +145,8 @@ export const CHUNK_BYTES = 256 * 1024
 // Older peers send and ask for a whole file in one message; that stays capped.
 export const LEGACY_MAX = 25 * 1024 * 1024
 const IDLE_MS = 30_000
-const BUFFERED_MAX = 16
-// The hoster gives up on a downloader whose buffer hasn't drained for this long, and on any
-// transfer slower than SERVE_RATE bytes a second overall, so stalled peers can't hold a slot.
 const STALL_MS = 20_000
-const SERVE_BASE_MS = 120_000
-const SERVE_RATE = 64 * 1024
-export const serveDeadline = (size: number) => SERVE_BASE_MS + (size / SERVE_RATE) * 1000
+export const serveDeadline = (size: number) => core().hostedDeadline(size)
 // A connection that never asks for a file is closed after this long.
 const ASK_MS = 15_000
 // A downloader that asks with acks reports the bytes it has stored, and the hoster sends at most
@@ -265,30 +261,13 @@ export interface CallBinding {
 interface ServeKey {
   peer: string
   raw: Uint8Array<ArrayBuffer>
-  key: Promise<CryptoKey> | null
   // Server clock minus ours, in seconds.
   offset: number
 }
 
-// What a download token grants; see src/p2p.rs.
-interface Grant {
-  v: number
-  m: number
-  f: string
-  r: string
-  h: string
-  hp: string
-  rp: string
-  exp: number
-}
-
-const readBase64Url = (text: string): Uint8Array<ArrayBuffer> | null => {
-  if (!/^[A-Za-z0-9_-]*$/.test(text)) return null
-  try {
-    return fromBase64Url(text)
-  } catch {
-    return null
-  }
+interface Serving {
+  acks: boolean
+  upload: HostedUploadCore | null
 }
 
 const fromHex = (text: string): Uint8Array<ArrayBuffer> | null => {
@@ -296,17 +275,6 @@ const fromHex = (text: string): Uint8Array<ArrayBuffer> | null => {
   const out = new Uint8Array(new ArrayBuffer(text.length / 2))
   for (let i = 0; i < out.length; i += 1) out[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16)
   return out
-}
-
-const validGrant = (g: unknown): g is Grant => {
-  if (typeof g !== 'object' || g === null) return false
-  const { v, m, f, r, h, hp, rp, exp } = g as Record<string, unknown>
-  return (
-    v === 1 &&
-    typeof m === 'number' &&
-    [f, r, h, hp, rp].every(x => typeof x === 'string' && x.length > 0) &&
-    typeof exp === 'number'
-  )
 }
 
 const NO_PATH: RTCConfiguration = { iceServers: [], iceTransportPolicy: 'relay' }
@@ -515,11 +483,9 @@ export class P2pManager {
   private legacy: Record<string, StoredFile> | null = null
   private got: Record<string, Received> | null = null
   private id: string | null = null
-  private serving = 0
-  private servingBy = new Map<string, number>()
+  private serveGate: HostedServeCore | null = null
   private stallMs = STALL_MS
   private deadlineMs = serveDeadline
-  private asks = new Map<string, number[]>()
   private placeholder: MediaStreamTrack | null = null
   private screenPlaceholder: MediaStreamTrack | null = null
   private silence: MediaStreamTrack | null = null
@@ -644,7 +610,8 @@ export class P2pManager {
     this.id = null
     this.serveKey = null
     this.announced = false
-    this.asks.clear()
+    this.serveGate?.free()
+    this.serveGate = null
     for (const [messageId, g] of this.grants) {
       g.timer?.()
       g.reject(new Error('File not available'))
@@ -935,7 +902,7 @@ export class P2pManager {
     const raw = fromHex(hex)
     if (raw === null || raw.length !== 32) return
     const offset = serverNow === null ? 0 : serverNow - nowS()
-    this.serveKey = { peer, raw, key: null, offset }
+    this.serveKey = { peer, raw, offset }
   }
 
   // Which user a download token was issued to, when it is good for file `id` from this
@@ -945,32 +912,10 @@ export class P2pManager {
     const user = this.user
     if (typeof token !== 'string' || token.length > TOKEN_MAX || !k || user === null) return null
     if (k.peer !== this.id) return null
-    const dot = token.indexOf('.')
-    const payload = token.slice(0, dot)
-    const sig = dot > 0 ? readBase64Url(token.slice(dot + 1)) : null
-    if (sig === null) return null
     try {
-      k.key ??= crypto.subtle.importKey('raw', k.raw, { name: 'HMAC', hash: 'SHA-256' }, false, [
-        'verify',
-      ])
-      const good = await crypto.subtle.verify(
-        'HMAC',
-        await k.key,
-        sig,
-        new TextEncoder().encode(payload)
-      )
-      const bytes = good ? readBase64Url(payload) : null
-      if (bytes === null) return null
-      const g: unknown = jsonOr(new TextDecoder().decode(bytes), jsonObject, null)
-      if (!validGrant(g)) return null
-      const ok =
-        g.f === id &&
-        g.h.toLowerCase() === user.toLowerCase() &&
-        g.hp === k.peer &&
-        g.hp === this.id &&
-        g.rp === from &&
-        g.exp > nowS() + k.offset
-      return ok ? g.r : null
+      await ready()
+      if (this.serveKey !== k || k.peer !== this.id) return null
+      return core().hostedTokenUser(k.raw, token, id, user, k.peer, from, nowS() + k.offset) ?? null
     } catch {
       return null
     }
@@ -1216,25 +1161,6 @@ export class P2pManager {
     this.announce()
   }
 
-  // Whether `peer` (the user a token was issued to) may start another transfer now: a few at a
-  // time overall, and a limited number of requests per user per minute.
-  private admit(peer: string) {
-    if (this.serving >= SERVE_MAX || (this.servingBy.get(peer) ?? 0) >= PEER_SERVE_MAX) return false
-    const now = time().now()
-    const recent = (this.asks.get(peer) ?? []).filter(t => now - t < 60_000)
-    if (recent.length >= ASKS_PER_MIN) {
-      this.asks.set(peer, recent)
-      return false
-    }
-    recent.push(now)
-    this.asks.set(peer, recent)
-    if (this.asks.size > 256) {
-      for (const [key, times] of this.asks)
-        if (!times.some(t => now - t < 60_000)) this.asks.delete(key)
-    }
-    return true
-  }
-
   // A request needs a token from the server for this file, this tab and the connecting peer.
   // Limits apply per user the token names. A slot is held from the request until the transfer
   // ends or the connection closes, whichever comes first, so a send stuck on a dead peer still
@@ -1242,16 +1168,16 @@ export class P2pManager {
   private serve(conn: DataConnection, offer: Offer = this.takeOffer(conn)) {
     const from = String(conn.peer)
     const epoch = this.epoch
-    let peer = from
     let answered = false
-    let held = false
+    let heldId: string | null = null
+    let held: string | null = null
+    const flow: Serving = { acks: false, upload: null }
     const release = () => {
-      if (!held) return
-      held = false
-      this.serving -= 1
-      const n = (this.servingBy.get(peer) ?? 1) - 1
-      if (n > 0) this.servingBy.set(peer, n)
-      else this.servingBy.delete(peer)
+      if (held === null) return
+      this.serveGate?.release(held)
+      held = null
+      flow.upload?.free()
+      flow.upload = null
     }
     let timer = time().after(ASK_MS, () => conn.close())
     const closed = () => {
@@ -1265,17 +1191,16 @@ export class P2pManager {
     }
     this.pendingTransfers.add(cancel)
     conn.on('close', closed)
-    // Bytes the downloader stored, or null when it doesn't send acks.
-    const flow: { acked: number | null } = { acked: null }
     conn.on('data', d => {
       const msg = d as WireMsg
-      if (answered && msg?.type === 'ack' && flow.acked !== null) {
-        if (Number.isSafeInteger(msg.got) && msg.got > flow.acked) flow.acked = msg.got
+      if (answered && msg?.type === 'ack') {
+        if (msg.id === heldId && typeof msg.got === 'number') flow.upload?.ack(msg.got)
         return
       }
       if (answered || msg?.type !== 'get' || typeof msg.id !== 'string') return
       answered = true
-      if (msg.acks === true) flow.acked = 0
+      heldId = msg.id
+      flow.acks = msg.acks === true
       timer?.()
       const id = msg.id
       void this.tokenUser(msg.token, id, from).then(user => {
@@ -1287,11 +1212,9 @@ export class P2pManager {
         // A file served through a chosen relay only goes to a connection answered on that plan.
         const planned = this.file(id)?.relay === undefined || offer.pinned === id
         if (user === null || !conn.open || !planned) return refuse('missing')
-        peer = user
-        if (!this.admit(peer)) return refuse('busy')
-        held = true
-        this.serving += 1
-        this.servingBy.set(peer, (this.servingBy.get(peer) ?? 0) + 1)
+        this.serveGate ??= new (core().HostedServe)()
+        if (!this.serveGate.admit(user, time().now())) return refuse('busy')
+        held = user
         void this.send(conn, id, msg.chunked === true, flow)
           .catch(() => conn.close())
           .finally(release)
@@ -1302,12 +1225,7 @@ export class P2pManager {
   // Current peers get chunks, so a large file streams and only a stall times out. 0.2.x peers (no
   // `chunked`) get one base64 message. We send the type the bytes are recognized as, so older
   // receivers never get an active type.
-  private async send(
-    conn: DataConnection,
-    id: string,
-    chunked: boolean,
-    flow: { acked: number | null }
-  ) {
+  private async send(conn: DataConnection, id: string, chunked: boolean, flow: Serving) {
     const epoch = this.epoch
     const f = servable(this.file(id), nowS())
     const blob = f ? await this.blob(id) : null
@@ -1318,7 +1236,7 @@ export class P2pManager {
     }
     const live = () => epoch === this.epoch && unexpired(f.expires_at, nowS())
     const mime = safeType(await headOf(blob))
-    if (!live()) return conn.close()
+    if (!live() || !conn.open) return conn.close()
     if (!chunked) {
       const data = f.data ?? (await blobToBase64(blob))
       if (live()) await conn.send({ type: 'file', id, name: f.name, mime, data })
@@ -1328,41 +1246,31 @@ export class P2pManager {
       time().now() + this.deadlineMs(blob.size),
       (f.expires_at ?? Infinity) * 1000
     )
+    flow.upload = new (core().HostedUpload)(blob.size, flow.acks, deadline, this.stallMs)
     const cutoff = time().after(deadline - time().now(), () => conn.close())
     const cancel = () => cutoff()
     this.pendingTransfers.add(cancel)
     try {
       await conn.send({ type: 'meta', id, mime, size: blob.size })
-      for (let at = 0; at < blob.size; at += CHUNK_BYTES) {
-        if (!(await this.drained(conn, deadline, () => at - (flow.acked ?? at)))) {
-          conn.close()
-          return
+      let at = 0
+      while (conn.open && flow.upload) {
+        const count = flow.upload.poll(time().now(), buffered(conn))
+        if (count === -2) return conn.close()
+        if (count === -1) {
+          await pause(20)
+          continue
         }
-        const data = await blob.slice(at, at + CHUNK_BYTES).arrayBuffer()
-        if (!live()) return conn.close()
+        if (count === 0) break
+        const data = await blob.slice(at, at + count).arrayBuffer()
+        if (!live() || !conn.open || !flow.upload) return conn.close()
         await conn.send({ type: 'chunk', id, data })
+        at += count
       }
-      if (live()) await conn.send({ type: 'end', id })
+      if (live() && conn.open && flow.upload) await conn.send({ type: 'end', id })
     } finally {
       this.pendingTransfers.delete(cancel)
       cancel()
     }
-  }
-
-  // Waits until the downloader takes what was sent (with acks: stores all but ACK_WINDOW).
-  // Returns false on a STALL_MS stall, a passed deadline or a closed connection.
-  private async drained(conn: DataConnection, deadline: number, unacked: () => number) {
-    let last = [buffered(conn), unacked()]
-    let moved = time().now()
-    while (conn.open && (last[0] > BUFFERED_MAX || last[1] > ACK_WINDOW)) {
-      const now = time().now()
-      if (now - moved > this.stallMs || now > deadline) return false
-      await pause(20)
-      const left = [buffered(conn), unacked()]
-      if (left[0] < last[0] || left[1] < last[1]) moved = time().now()
-      last = left
-    }
-    return conn.open && time().now() <= deadline
   }
 
   // Kept downloads by copy key. Entries from before copies were matched on their hoster and
@@ -1461,7 +1369,8 @@ export class P2pManager {
     const limit = size ?? LEGACY_MAX
     if (!Number.isSafeInteger(limit) || limit < 0)
       throw new Error('P2P download failed: file too large')
-    const expect = validSha256(sha256) ? sha256 : null
+    await ready()
+    const expect = validSha256(sha256) ? sha256 : undefined
     const copy = copyKey(id, hoster, sha256)
     const room = await blobs()
       .room()
@@ -1498,22 +1407,24 @@ export class P2pManager {
       let opened = false
       const lost = (text: string) =>
         new Error(!opened && plan.manual !== null ? failedText(plan.manual) : text)
-      const sha = new Sha256()
+      const receive = new (core().HostedDownload)(size ?? undefined, expect)
+      let consumed = false
       const head = new Uint8Array(SNIFF_BYTES)
       let headLen = 0
       let total: number | null = null
       let got = 0
       let state: 'open' | 'ending' | 'done' = 'open'
       let chain: Promise<void> = Promise.resolve()
-      // The writes not yet stored, in bytes; bounded by PENDING_MAX.
-      let pending = 0
-      let stored = 0
       // Set once the file is complete: settles after the writer finished (and the copy was kept).
       let ending: Promise<unknown> | null = null
       let timer: Cancel | null = null
       const finish = (err: Error | null, out?: Download) => {
         if (state === 'done') return
         state = 'done'
+        if (!consumed) {
+          consumed = true
+          receive.free()
+        }
         timer?.()
         timer = null
         stopExpiry()
@@ -1544,37 +1455,36 @@ export class P2pManager {
         )
       }
       const take = (bytes: Uint8Array) => {
-        sha.update(bytes)
+        receive.check(bytes.byteLength)
+        got = receive.chunk(bytes)
         if (headLen < SNIFF_BYTES) {
           const part = bytes.subarray(0, SNIFF_BYTES - headLen)
           head.set(part, headLen)
           headLen += part.length
         }
-        got += bytes.byteLength
-        pending += bytes.byteLength
-        if (pending > PENDING_MAX) {
-          finish(new Error(SLOW_STORE))
-          return
-        }
         chain = chain.then(async () => {
+          if (state === 'done') return
           await writer.write(bytes)
-          pending -= bytes.byteLength
-          stored += bytes.byteLength
-          if (state === 'open')
-            void Promise.resolve(conn.send({ type: 'ack', id, got: stored })).catch(() => {})
+          if (!consumed) {
+            const stored = receive.stored(bytes.byteLength)
+            if (state === 'open')
+              void Promise.resolve(conn.send({ type: 'ack', id, got: stored })).catch(() => {})
+          }
         })
         chain.catch(() => finish(new Error(NO_ROOM)))
         opts.onProgress?.(got, total ?? got)
       }
       const end = () => {
+        receive.end()
         state = 'ending'
         timer?.()
         const done = chain.then(async () => {
-          if (expect !== null && sha.hex() !== expect) throw new Error(MISMATCH)
+          if (consumed) throw new Error(CANCELED)
+          consumed = true
+          const verified = receive.finish()
           const type = safeType(head.subarray(0, headLen), opts.audio === true)
           const blob = await writer.finish(type)
           if (state === 'done' || !live()) throw new Error(CANCELED)
-          const verified = expect !== null
           this.keepReceived(copy, {
             id,
             hoster,
@@ -1613,47 +1523,38 @@ export class P2pManager {
       conn.on('data', d => {
         if (state !== 'open') return
         if (!live()) return canceled()
-        const msg = d as WireMsg
+        const msg = d as Extract<WireMsg, { id: string }>
         idle()
-        if (msg?.type === 'file' && total === null) {
-          const cap = Math.min(limit, LEGACY_MAX)
-          if (typeof msg.data !== 'string' || msg.data.length > Math.ceil(cap / 3) * 4) {
-            finish(new Error('P2P download failed: file too large'))
-            return
-          }
-          let bytes: Uint8Array
-          try {
-            bytes = fromBase64(msg.data)
-          } catch {
-            finish(new Error('P2P download failed: bad data'))
-            return
-          }
-          if (bytes.length > cap || (size !== null && bytes.length !== size)) {
-            finish(new Error('P2P download failed: wrong size'))
-            return
-          }
-          total = bytes.length
-          take(bytes)
-          end()
-        } else if (msg?.type === 'meta' && total === null) {
-          if (!Number.isSafeInteger(msg.size) || msg.size < 0 || msg.size > limit)
-            finish(new Error('P2P download failed: file too large'))
-          else if (size !== null && msg.size !== size)
-            finish(new Error('P2P download failed: wrong size'))
-          else total = msg.size
-        } else if (msg?.type === 'chunk' && total !== null) {
-          const data: unknown = msg.data
-          if (!(data instanceof ArrayBuffer || data instanceof Uint8Array))
-            finish(new Error('P2P download failed: bad data'))
-          else if (got + data.byteLength > total)
-            finish(new Error('P2P download failed: too much data'))
-          else take(data instanceof Uint8Array ? data : new Uint8Array(data))
-        } else if (msg?.type === 'end' && total !== null) {
-          if (got === total) end()
-          else finish(new Error('P2P download failed: incomplete file'))
-        } else if (msg?.type === 'busy') {
-          finish(new Error('The sender is busy, try again in a moment'))
-        } else finish(new Error('File not available'))
+        try {
+          if (msg?.id !== id) throw new Error('File not available')
+          if (msg.type === 'file' && total === null) {
+            const cap = receive.legacyCap()
+            if (typeof msg.data !== 'string' || msg.data.length > Math.ceil(cap / 3) * 4)
+              throw new Error('P2P download failed: file too large')
+            let bytes: Uint8Array
+            try {
+              bytes = fromBase64(msg.data)
+            } catch {
+              throw new Error('P2P download failed: bad data')
+            }
+            receive.meta(bytes.length, true)
+            total = bytes.length
+            take(bytes)
+            end()
+          } else if (msg.type === 'meta') {
+            receive.meta(typeof msg.size === 'number' ? msg.size : NaN, false)
+            total = msg.size
+          } else if (msg.type === 'chunk') {
+            const data: unknown = msg.data
+            if (!(data instanceof ArrayBuffer || data instanceof Uint8Array))
+              throw new Error('P2P download failed: bad data')
+            take(data instanceof Uint8Array ? data : new Uint8Array(data))
+          } else if (msg.type === 'end') end()
+          else if (msg.type === 'busy') throw new Error('The sender is busy, try again in a moment')
+          else throw new Error('File not available')
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)))
+        }
       })
       conn.on('close', () => {
         if (state === 'open') finish(lost('P2P download interrupted'))

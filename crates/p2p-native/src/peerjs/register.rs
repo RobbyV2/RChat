@@ -69,25 +69,31 @@ pub(super) async fn register(plan: &Plan, dk: &KeyPair) -> Result<(String, Socke
             Some(c) => keys::join_token(dk, &id, c),
             None => hex(&SystemRng.bytes::<8>()),
         };
-        let mut url = socket::endpoint(&plan.instance, "/peerjs/peerjs")?;
-        url.query_pairs_mut()
-            .append_pair("key", KEY)
-            .append_pair("id", &id)
-            .append_pair("token", &token);
-        let mut socket = socket::connect(url, None, FRAME_MAX, plan.wait).await?;
-        let first = timeout(plan.wait, socket.next())
-            .await
-            .map_err(|_| Local::new("PeerJS registration timed out"))?;
-        if let Some(Ok(Message::Text(frame))) = first
-            && let Ok(reply) = serde_json::from_str::<Value>(&frame)
-        {
-            match reply["type"].as_str() {
-                Some("OPEN") => return Ok((id, socket)),
-                Some("ID-TAKEN") => continue,
-                _ => (),
-            }
+        if let Some(socket) = reserve(plan, &id, &token).await? {
+            return Ok((id, socket));
         }
-        return Err(Local::new("PeerJS registration failed"));
     }
     Err(Local::new("PeerJS device id already in use"))
+}
+
+pub(super) async fn reserve(plan: &Plan, id: &str, token: &str) -> Result<Option<Socket>, Local> {
+    let mut url = socket::endpoint(&plan.instance, "/peerjs/peerjs")?;
+    url.query_pairs_mut()
+        .append_pair("key", KEY)
+        .append_pair("id", id)
+        .append_pair("token", token);
+    let mut socket = socket::connect(url, None, FRAME_MAX, plan.wait).await?;
+    let first = timeout(plan.wait, socket.next())
+        .await
+        .map_err(|_| Local::new("PeerJS registration timed out"))?;
+    if let Some(Ok(Message::Text(frame))) = first
+        && let Ok(reply) = serde_json::from_str::<Value>(&frame)
+    {
+        match reply["type"].as_str() {
+            Some("OPEN") => return Ok(Some(socket)),
+            Some("ID-TAKEN") => return Ok(None),
+            _ => (),
+        }
+    }
+    Err(Local::new("PeerJS registration failed"))
 }

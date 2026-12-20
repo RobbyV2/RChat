@@ -12,7 +12,10 @@ use tokio::{
 };
 
 pub(super) enum Start {
-    Dial(oneshot::Sender<Result<LinkId, Local>>),
+    Dial(
+        oneshot::Sender<Result<LinkId, Local>>,
+        Option<serde_json::Value>,
+    ),
     Answer(String),
 }
 
@@ -92,7 +95,11 @@ pub(super) fn start(
 }
 
 impl Job {
-    async fn open(&mut self, offer: Option<&str>) -> Result<DataPipe, Local> {
+    async fn open(
+        &mut self,
+        offer: Option<&str>,
+        hosted: Option<serde_json::Value>,
+    ) -> Result<DataPipe, Local> {
         let mut pipe = self.plan.pipe(self.channel).await?;
         let (kind, payload) = match offer {
             Some(sdp) => {
@@ -106,8 +113,8 @@ impl Job {
             None => (
                 OFFER,
                 json!({"type":"data","connectionId":self.connection,
-                "serialization":"raw","reliable":true,"label":rtc::label(self.channel),
-                "metadata":{"relays":self.plan.declared},
+                "serialization":if hosted.is_some() {"binary"}else{"raw"},"reliable":true,"label":rtc::label(self.channel),
+                "metadata":hosted.unwrap_or_else(||json!({"relays":self.plan.declared})),
                 "sdp":{"type":"offer","sdp":pipe.offer()?}}),
             ),
         };
@@ -165,10 +172,10 @@ impl Job {
         let wait = self.plan.wait;
         let link = self.link;
         let mut pipe = match action {
-            Start::Dial(mut reply) => {
+            Start::Dial(mut reply, hosted) => {
                 let result = tokio::select! {
                     _ = reply.closed() => return Ok(()),
-                    res = timeout(wait, self.open(None)) => res
+                    res = timeout(wait, self.open(None, hosted)) => res
                         .map_err(|_| Local::new("PeerJS dial timed out")).and_then(|r| r)
                 };
                 match result {
@@ -186,7 +193,7 @@ impl Job {
                 }
             }
             Start::Answer(sdp) => {
-                let pipe = timeout(wait, self.open(Some(&sdp)))
+                let pipe = timeout(wait, self.open(Some(&sdp), None))
                     .await
                     .map_err(|_| Local::new("PeerJS answer timed out"))??;
                 if !self.state.borrow().listening {

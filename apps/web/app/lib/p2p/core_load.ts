@@ -638,7 +638,49 @@ export interface MoveDumpCore {
   free(): void
 }
 
+export interface HostedServeCore {
+  admit(user: string, now: number): boolean
+  release(user: string): void
+  active(): number
+  free(): void
+}
+
+export interface HostedUploadCore {
+  ack(bytes: number): void
+  poll(now: number, buffered: number): number
+  free(): void
+}
+
+export interface HostedDownloadCore {
+  legacyCap(): number
+  meta(size: number, legacy: boolean): void
+  check(count: number): void
+  chunk(bytes: Uint8Array): number
+  stored(count: number): number
+  end(): void
+  finish(): boolean
+  free(): void
+}
+
 export interface P2pModule {
+  HostedServe: new () => HostedServeCore
+  HostedUpload: new (
+    bytes: number,
+    acks: boolean,
+    deadline: number,
+    stall: number
+  ) => HostedUploadCore
+  HostedDownload: new (bytes?: number, hash?: string) => HostedDownloadCore
+  hostedTokenUser(
+    key: Uint8Array,
+    token: string,
+    id: string,
+    user: string,
+    local: string,
+    from: string,
+    now: number
+  ): string | undefined
+  hostedDeadline(bytes: number): number
   MoveDump: new (max: number) => MoveDumpCore
   readPeerSignal(kind: string, text: string): string
   moveDumpHeader(id: string, at: number): string | undefined

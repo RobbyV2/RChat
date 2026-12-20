@@ -68,6 +68,24 @@ async fn resolve(dest: &Destination, interface: IpAddr) -> Option<SocketAddr> {
 }
 
 impl Config {
+    /// Use a direct host candidate on a caller-selected interface. The
+    /// caller can add approved ICE servers or a route policy before dialing.
+    pub fn direct(instance: Url, interface: IpAddr) -> Self {
+        Self {
+            instance,
+            interface,
+            owner: None,
+            policy: Policy::new(
+                rchat_route::parse_settings(None),
+                rchat_route::Platform::Runtime,
+            ),
+            servers: vec![],
+            allowed_relays: vec![],
+            relay_only: false,
+            limits: limits::registry().local([]),
+        }
+    }
+
     pub(super) async fn prepare(self) -> Result<Plan, Local> {
         let Self {
             instance,

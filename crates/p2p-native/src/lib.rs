@@ -6,6 +6,7 @@ pub mod bridge;
 mod eval;
 mod files;
 mod holder;
+pub mod hosted;
 pub mod peerjs;
 pub mod rtc;
 mod runner;
