@@ -1,9 +1,13 @@
+import { ask, sendTo } from '../asks'
+import { ops, type RoomView } from '../api/gen'
+import { encodeLink } from '../p2p/server/types'
+import type { RoomDraft } from '../widget_join'
 import { allowsAccountOrigin } from './hosted_policy'
 import { client } from './client'
 import type { AccountSession } from './session'
 import type { P2pApp } from '../p2p/app/runtime'
 
-export type PeerLink = { kind: 'contact' | 'invite'; code?: string }
+export type PeerLink = { kind: 'contact' | 'invite'; code?: string; draft?: RoomDraft }
 
 // Private peer codes have no instance URL. Leave decoding/signature validation to the peer app.
 export function peerCode(text: string): PeerLink | null {
@@ -86,4 +90,22 @@ export function openPeerLink(
   }
   overlay.store.getState().openDialog({ kind: 'peer_code', request })
   return true
+}
+
+// Resolve peers only inside the signed-in app, using the same listings as server search.
+// The frame can nominate a room, never a device to contact.
+export async function openRoomOffer(acct: AccountSession, view: RoomView, draft: RoomDraft) {
+  const session = acct.lifetime.sessionMark()
+  const matches = await sendTo(acct, ask.call(ops.search_listings, { query: { q: view.name } }))
+  if (
+    acct !== client.shown() ||
+    session !== acct.lifetime.sessionMark() ||
+    acct.rooms.useRooms.getState().open?.id !== view.id
+  )
+    return false
+  const found = matches.find(m => m.room === draft.setup.room)
+  const code = found
+    ? encodeLink({ v: 1, room: found.room, name: found.name, peers: found.peers })
+    : undefined
+  return openPeerLink(acct, { kind: 'invite', code, draft }, null)
 }

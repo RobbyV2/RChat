@@ -56,7 +56,7 @@ export function PeerCodeDialog({ request }: { request: PeerLinkRequest }) {
           {link.kind === 'contact' ? (
             <AddContactDialog code={link.code} routed={routed} />
           ) : (
-            <ServerNewDialog tab="join" code={link.code} routed={routed} />
+            <ServerNewDialog tab="join" code={link.code} draft={link.draft} routed={routed} />
           )}
         </P2pProvider>
       </AccountProvider>

@@ -26,6 +26,7 @@ import { micGate } from './mic_gate'
 import { PLAIN_SHARE } from './screen'
 import type { PressAction } from './voice_input'
 import { readJson } from './api/masks'
+import type { QuickAnswers } from './onboarding_steps'
 import { decode, ops } from './api/gen'
 import { arr, int, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
 import type { Cancel } from './clock'
@@ -184,6 +185,35 @@ export class WidgetConnection {
         ? guestSessionHeaders({ api: this.api }, this.metadata.server, this.storageKey)
         : {}),
     }
+  }
+  // This is the viewer's own session. No cookie, guest credential or P2P bridge identity
+  // can become a hosted member. Room discovery and the regular join both check access.
+  async quickSetup(server: string, signal: AbortSignal) {
+    if (!this.canJoin(server)) return null
+    return this.api.call(ops.get_onboarding, { path: { name: server }, signal })
+  }
+  private canJoin(server: string) {
+    return (
+      !this.stopped &&
+      !this.hideSend &&
+      this.signedIn &&
+      !this.ofRoom &&
+      this.mode === 'public_chat' &&
+      this.room?.server === server &&
+      this.room.quick_join
+    )
+  }
+  async quickJoin(server: string, account: string, onboarding: QuickAnswers) {
+    if (!this.canJoin(server) || account !== this.account) throw Error('Open this server again.')
+    const api = this.api
+    const result = await api.call(ops.join_server, {
+      path: { name: server },
+      body: { onboarding },
+    })
+    if (this.stopped || api !== this.api || this.room?.server !== server)
+      throw Error('Open this server again.')
+    await this.refresh()
+    return result.gate?.state ?? 'in'
   }
   get signedIn() {
     return this.account !== null

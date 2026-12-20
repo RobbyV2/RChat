@@ -1,5 +1,6 @@
 'use client'
 
+import { rememberAnswers, type RoomDraft } from '../../lib/widget_join'
 import { codeAreaCls } from '../code_box'
 import { Name, NameArea, NameInput } from '../name'
 import { p2pName, roomName } from '../../lib/names'
@@ -104,9 +105,11 @@ function ServerNewDialogBody({
   tab: first = 'create',
   code: given = '',
   routed,
+  draft,
 }: {
   tab?: NewTab
   code?: string
+  draft?: RoomDraft
   routed?: { close(): void; valid(): boolean; finish(): void }
 }) {
   const ownerAccount = useAccount()
@@ -153,6 +156,7 @@ function ServerNewDialogBody({
       return
     if (!room) setError(ownerAccount.store.getState().toast?.text ?? "Couldn't join")
     else {
+      if (draft) rememberAnswers(identity, room, draft)
       routed?.finish()
       // A code made for a channel opens it once the room shows it.
       const landing = peek && 'ch' in peek && typeof peek.ch === 'string' ? peek.ch : null

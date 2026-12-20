@@ -423,6 +423,7 @@ export async function onAnswer(cx: ServerCtx, m: Message, s: Session) {
   const st = cx.sumOf(room)
   if (cx.myMembership(room) !== 'join' || !admits(st, cx.me)) return reply(false)
   if (membershipOf(st, r.ik) !== 'join') return s.strike(unentitled('onb_answer'))
+  if (bridgesOf(st).includes(r.ik)) return reply(false)
   const docs = await roomDocs(cx, room).catch(() => null)
   const config = docs ? assembled(docs) : null
   const role = config ? memberRole(config, st) : null
@@ -468,6 +469,7 @@ export const admission = (
   pausable: false,
   moderation: false,
   allowed: s =>
+    !bridgesOf(s).includes(ik) &&
     author !== null &&
     mayAdmit(
       standingOf(s, author),

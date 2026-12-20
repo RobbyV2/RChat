@@ -3,6 +3,10 @@ import type { AclContent } from '../p2p/acl/rules'
 import type { Carried } from '../p2p/acl_room'
 import { emptySummary } from '../p2p/acl/summary'
 import { startBridge } from '../p2p/bridge/bridge'
+import { p2pOnboarding } from '../automation_source'
+import { runGate } from '../p2p/member_gate'
+import { joinAnswers } from '../onboarding_steps'
+import type { FrameOnboarding } from '../widgets'
 import type { VisitFrame, VisitMessage } from '../p2p/bridge/visits'
 import { actParts, effectHolds } from '../p2p/flows'
 import {
@@ -317,6 +321,78 @@ describe('frames through the bridge', () => {
         { id: string }[] | undefined
     return { clock, relay, member, bridge, owner, room, asked, reported }
   }
+
+  test('Quick join carries public steps to one person and never admits the bridge', async () => {
+    const { clock, member, bridge, owner, room, asked } = await world()
+    const ch = general(owner, room)
+    await owner.servers.emitter.setJoinMode(room, 'name', undefined, true)
+    await owner.servers.emitter.setVisitors(room, { read: true, chat: true })
+    const frame = await owner.servers.frames.saveFrame(room, null, {
+      ch,
+      mode: 'public_chat',
+      on: true,
+      composer: true,
+      origins: [SITE],
+    })
+    const gate = await runGate(
+      owner.servers,
+      room,
+      {
+        role: null,
+        name: 'Member',
+        waitingRooms: [ch],
+        talk: false,
+      },
+      10
+    )
+    const saved = await p2pOnboarding(owner.servers, room).save({
+      enabled: true,
+      member_role: gate.role,
+      pending_view: 'waiting_room',
+      waiting_room: [ch],
+      rules: { items: [{ id: 'one', text: 'Be kind' }] },
+      questions: [
+        {
+          id: 'why',
+          title: 'What interests you?',
+          required: true,
+          options: [{ id: 'art', label: 'Art', channels: [ch] }],
+        },
+        { id: 'later', title: 'Later', when: 'after', options: [{ id: 'o', label: 'Other' }] },
+      ],
+    })
+    expect('ok' in saved).toBe(true)
+    const read = async () =>
+      (await asked<{ onboarding?: FrameOnboarding }>('frame', frame))?.onboarding
+    await pump(
+      clock,
+      async () => (await read())?.questions.length === 1,
+      'the bridge shows the public steps'
+    )
+    const setup = (await read())!
+    expect(setup.room).toBe(room)
+    expect(setup.questions[0].options?.[0].channels).toEqual([])
+    const answer = joinAnswers(setup, true, { why: ['art'] })!
+    expect(answer).toEqual({ rules_version: 1, answers: { why: ['art'] } })
+    // Even a bridge running the regular admission client cannot collect Member.
+    void bridge.parts.servers.admission.answer(room, answer.rules_version, answer.answers)
+    const visitor = await member('Reader')
+    await joinWithCode(clock, owner, room, visitor)
+    await pump(
+      clock,
+      async () => (await visitor.servers.admission.myAdmission(room)).state === 'pending',
+      'only the reader waits'
+    )
+    void visitor.servers.admission.answer(room, answer.rules_version, answer.answers)
+    await pump(
+      clock,
+      () => owner.servers.sumOf(room).members[visitor.node.ik]?.roles.includes(gate.role) === true,
+      'the reader is admitted'
+    )
+    expect(owner.servers.sumOf(room).members[bridge.parts.node.ik].roles).not.toContain(gate.role)
+    await owner.servers.emitter.setJoinMode(room, 'invite')
+    await pump(clock, async () => !(await read()), 'the unlisted room stops offering quick join')
+  }, 120_000)
 
   test('the bridge reports the frames, answers for them and gives managers their links', async () => {
     const { clock, relay, member, bridge, owner, room, asked, reported } = await world()
