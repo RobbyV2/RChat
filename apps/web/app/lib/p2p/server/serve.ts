@@ -1,3 +1,4 @@
+import { answer, core } from '../core_load'
 import { getEvents } from '../dag'
 import { serverWire, type EventRecord } from '../db'
 import type { Wire } from '../event_v1'
@@ -17,13 +18,35 @@ import { cardRef } from '../../server_about'
 export function gate(cx: ServerCtx, room: string, ik: string): 'all' | 'joined' | 'acl' | 'none' {
   const s = cx.sumOf(room)
   const m = membershipOf(s, ik)
-  if (m === 'invite') return 'acl'
-  if (m !== 'join')
-    return cx.myMembership(room) === 'join' &&
-      (cx.redeeming(room, ik) || cutOut(s, ik, cx.clock.now(), cx.local.misc))
-      ? 'acl'
-      : 'none'
-  return historyFor(s, ik) === 'joined' ? 'joined' : 'all'
+  const passage =
+    m !== 'join' &&
+    m !== 'invite' &&
+    cx.myMembership(room) === 'join' &&
+    (cx.redeeming(room, ik) || cutOut(s, ik, cx.clock.now(), cx.local.misc))
+  return core().serverGate(m ?? '', passage, m === 'join' && historyFor(s, ik) === 'joined')
+}
+
+// Compute the response after any asynchronous ACL checks. Only metadata crosses the
+// boundary. Expiry is checked again against the time the answer will actually go out.
+function page(recs: EventRecord[], bytes: number, now: number, more: boolean, allowed?: boolean[]) {
+  const { indices, more: remaining } = answer<{ indices: number[]; more: boolean }>(
+    core().serverPage(
+      JSON.stringify(
+        recs.map((r, i) =>
+          allowed && !allowed[i]
+            ? { hidden: true, size: 0 }
+            : {
+                size: JSON.stringify(r.wire).length,
+                ...(allowed ? { seq: r.seq, deadline: r.disappearAt, expired: r.expired } : {}),
+              }
+        )
+      ),
+      bytes,
+      now,
+      more
+    )
+  )
+  return { events: indices.map(i => recs[i]), more: remaining }
 }
 
 // Which of `recs` belong to `ik`'s history under history `joined`: what the evaluator says, and
@@ -57,15 +80,7 @@ export async function walk(
   if (state) {
     const ids = await cx.host.diff(room, from, have, limit)
     const recs = await getEvents(cx.db, room, ids)
-    const out: EventRecord[] = []
-    let size = 0
-    for (const r of recs) {
-      const n = JSON.stringify(r.wire).length
-      if (out.length > 0 && size + n > bytes) return { events: out, more: true }
-      size += n
-      out.push(r)
-    }
-    return { events: out, more: ids.length >= limit }
+    return page(recs, bytes, cx.clock.now(), ids.length >= limit)
   }
   if (g === 'acl') return { events: [], more: false, denied: true }
   return walkContent(cx, link, from, have, limit, bytes, g === 'joined')
@@ -83,43 +98,43 @@ export async function walkContent(
   joined: boolean
 ): Promise<Walked> {
   const room = link.room
-  const stop = new Set(have)
-  const seen = new Set<string>()
-  const queue = from.filter(id => !stop.has(id))
+  const walk = new (core().HistoryWalk)(
+    JSON.stringify(from),
+    JSON.stringify(have),
+    'null',
+    cx.local.dag.walk,
+    limit,
+    Infinity
+  )
   const picked: EventRecord[] = []
-  let steps = 0
-  let more = false
-  while (queue.length) {
-    if (picked.length >= limit || steps >= cx.local.dag.walk) {
-      more = true
-      break
+  try {
+    for (let id = walk.request(); id !== undefined; id = walk.request()) {
+      const r = await cx.db.get('events', id)
+      if (!r || r.room !== room || r.layer !== 'c') continue
+      const include = !r.purged && !expired(r, cx.clock.now())
+      // Apply the byte limit after history and channel visibility have been resolved.
+      walk.visit(
+        id,
+        picked.length,
+        JSON.stringify(serverWire(r).ev.prev ?? []),
+        include ? 0 : undefined
+      )
+      if (include) picked.push(r)
     }
-    const id = queue.shift() as string
-    if (seen.has(id)) continue
-    seen.add(id)
-    steps += 1
-    const r = await cx.db.get('events', id)
-    if (!r || r.room !== room || r.layer !== 'c') continue
-    for (const p of serverWire(r).ev.prev ?? []) if (!stop.has(p) && !seen.has(p)) queue.push(p)
-    if (r.purged || expired(r, cx.clock.now())) continue
-    picked.push(r)
+  } catch (error) {
+    walk.free()
+    throw error
   }
+  const [, more] = answer<[string[], boolean]>(walk.finish())
   const ok = joined ? await inHistory(cx, room, link.ik, picked) : picked.map(() => true)
   const see = await viewable(cx, room, link.ik, picked)
-  const out: EventRecord[] = []
-  let size = 0
-  for (let i = 0; i < picked.length; i++) {
-    if (!ok[i] || !see[i] || expired(picked[i], cx.clock.now())) continue
-    const n = JSON.stringify(picked[i].wire).length
-    if (out.length > 0 && size + n > bytes) {
-      more = true
-      break
-    }
-    size += n
-    out.push(picked[i])
-  }
-  out.sort((a, b) => a.seq - b.seq)
-  return { events: out, more }
+  return page(
+    picked,
+    bytes,
+    cx.clock.now(),
+    more,
+    ok.map((visible, i) => visible && see[i])
+  )
 }
 
 export async function getFor(cx: ServerCtx, link: Link, ids: string[]) {
@@ -151,12 +166,13 @@ export function viewable(cx: ServerCtx, room: string, ik: string, recs: EventRec
 // gate checks each one); invitees get the ACL.
 export function pushable(cx: ServerCtx, link: Link, wire: Wire) {
   const g = gate(cx, link.room, link.ik)
-  if (g === 'none') return false
   const w = wire as unknown as WireV2
-  if (w.ev.L === 'a') return true
-  if (g !== 'all') return false
   const ch = typeof w.c?.ch === 'string' ? w.c.ch : w.c === null ? null : ''
-  return cx.rt(link.room)?.views.get(`${link.ik}\n${ch}`) === true
+  return core().serverPushable(
+    g,
+    w.ev.L === 'a',
+    cx.rt(link.room)?.views.get(`${link.ik}\n${ch}`) === true
+  )
 }
 
 // Who of the room's links may be sent our content of `ch` (null: without its body).

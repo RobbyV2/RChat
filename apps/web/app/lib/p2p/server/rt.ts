@@ -1,9 +1,9 @@
 import type { Summary } from '../acl/summary'
 import type { RateWindow } from '../rate'
 import type { Carried, Reapply } from '../acl_room'
-import type { CheckedWire2 } from '../event_v2'
+import type { ServerQueue } from '../core_load'
 import type { Reached } from '../flows'
-import type { Migrated, Parked, Mod } from './types'
+import type { Migrated, Mod } from './types'
 
 // Loading and receipt (load.ts, receive.ts). Also written by: the facade (`lock`), and the
 // modules that post or redeem a join (codes.ts, storage.ts, transfer.ts: `joinPosted`).
@@ -14,13 +14,8 @@ export interface SyncRt {
   lock: Promise<unknown>
   loading: Promise<void> | null
   joinPosted: boolean
-  // Events waiting for ACL parents, by id, and who waits on which parent.
-  pending: Map<string, Parked>
-  pendingBytes: number
-  waits: Map<string, Set<string>>
-  // Admitted events dated in the future, until local time reaches them.
-  held: Map<string, { wire: CheckedWire2; due: number; receivedAt: number }>
-  rejected: Set<string>
+  // Missing parents, future deliveries and bounded refusals are owned by the core.
+  queue: ServerQueue
   // Invites (add ids, by inviter) another member posted: a tick posts a mark, so the invitee's
   // join has the acknowledgement of a third member it needs (W3(e)), while the invite is
   // pending and its inviter a member; at most one per inviter per `server.vouchInviterMs` and one per room

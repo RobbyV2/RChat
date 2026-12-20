@@ -1,3 +1,4 @@
+import type { CheckedWire2 } from './event_v2'
 // The P2P core (`crates/p2p`), in its own module (`crates/p2p-wasm`) that a device loads when
 // an account first uses P2P. It has no JavaScript build: a device that cannot run WebAssembly
 // has no P2P.
@@ -299,7 +300,61 @@ export interface EvictionScan {
   free(): void
 }
 
+// The server room keeps checked objects by reference while waiting for ACL parents or time.
+export interface ServerQueue {
+  clear(): void
+  pending(): number
+  held(): number
+  rejected(id: string): boolean
+  waiting(id: string): boolean
+  barrier(id: string): boolean
+  first(id: string, now: number): number
+  missing(): string
+  park(id: string, wire: CheckedWire2, received: number, request: string): void
+  reject(id: string, keep: number): void
+  release(id: string): string
+  take(id: string): CheckedWire2 | undefined
+  hold(
+    id: string,
+    wire: CheckedWire2,
+    received: number,
+    device: string,
+    due: number,
+    max: number
+  ): void
+  due(now: number): string
+  resume(id: string): CheckedWire2 | undefined
+  free(): void
+}
+
+export interface CheckpointFetch {
+  take(from: string, at: number, n: number, size: number, max: number): number
+  free(): void
+}
+
 export interface P2pModule {
+  ServerQueue: new () => ServerQueue
+  serverTick(request: string, now: number, storeAt: number, wantAt: number): string
+  serverRestore(request: string): string
+  serverPurge(
+    hidden: string,
+    previous: string,
+    partial: boolean,
+    pressure: boolean,
+    now: number,
+    after: number
+  ): string
+  serverGate(
+    member: string,
+    passage: boolean,
+    joinedOnly: boolean
+  ): 'all' | 'joined' | 'acl' | 'none'
+  serverPushable(gate: string, acl: boolean, visible: boolean): boolean
+  serverPage(rows: string, bytes: number, now: number, more: boolean): string
+  CheckpointFetch: new () => CheckpointFetch
+  checkpointChunk(): number
+  checkpointWanted(request: string, now: number, retry: number): boolean
+  checkpointOffer(request: string): string | undefined
   EvictionScan: new (
     ballots: boolean,
     need: number,

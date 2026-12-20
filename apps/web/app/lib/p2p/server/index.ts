@@ -1,3 +1,4 @@
+import { answer, core } from '../core_load'
 import type { PingRec } from '../inbox'
 import { countWithPings } from '../ping_records'
 import { resumeSeal, stopSeals } from './seals'
@@ -662,6 +663,7 @@ export class Servers {
     for (const rt of this.rts.values()) {
       stopTimers(ctx(this), rt)
       stopSeals(ctx(this), rt)
+      rt.queue.clear()
     }
     this.voice.leave()
     this.followDelivery.stop()
@@ -685,11 +687,11 @@ export class Servers {
       if (r.joining) loader.maybeJoin(ctx(this), r.id)
       for (const ik of r.joining?.from ?? []) this.prefer(r.id, ik)
       const rt = this.rt(r.id)
-      if (rt?.held.size) {
-        const due = [...rt.held].filter(([, h]) => h.due <= now)
-        for (const [id, h] of due) {
-          rt.held.delete(id)
-          void this.receive.insert(r.id, id, h.wire, h.receivedAt).catch(() => {})
+      if (rt?.queue.held()) {
+        for (const id of answer<string[]>(rt.queue.due(now))) {
+          const received = rt.queue.first(id, now)
+          const wire = rt.queue.resume(id)
+          if (wire) void this.receive.insert(r.id, id, wire, received).catch(() => {})
         }
       }
       void this.lapseRedeems(r.id).catch(() => {})
@@ -802,11 +804,7 @@ export class Servers {
         loading: null,
         joinPosted: false,
         others: null,
-        pending: new Map(),
-        pendingBytes: 0,
-        waits: new Map(),
-        held: new Map(),
-        rejected: new Set(),
+        queue: new (core().ServerQueue)(),
         vouch: new Map(),
         vouchedAt: -Infinity,
         need: new Set(),
@@ -913,6 +911,7 @@ export class Servers {
     await tx.done
     if (r?.kind === 'server') {
       this.rooms.delete(room)
+      this.rt(room)?.queue.clear()
       this.rts.delete(room)
       this.host.drop(room)
     }
