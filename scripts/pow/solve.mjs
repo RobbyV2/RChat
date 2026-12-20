@@ -42,18 +42,37 @@ export const wire = nonces =>
 
 // The whole exchange against an instance. `session` is the account's session token, or null for
 // a guest. A sign-in token (`cls` 'signin') binds to the address and `username`.
-export const trust = async (base, session, cls = 'general', username = undefined) => {
-  const auth = session ? { Authorization: `Bearer ${session}` } : {}
-  const json = { 'Content-Type': 'application/json' }
-  const c = await fetch(`${base}/api/v1/pow/challenge`, {
-    method: 'POST',
-    headers: { ...auth, ...json },
-    body: JSON.stringify({ class: cls, username }),
-  }).then(r => r.json())
+/**
+ * @param {string} [username]
+ * @param {{headers?: Record<string,string>, minWork?: number}} [options]
+ */
+export const trust = async (base, session, cls = 'general', username = undefined, options = {}) => {
+  const headers = { ...options.headers, 'Content-Type': 'application/json' }
+  if (session) headers.Authorization = 'Bearer ' + session
+  const post = async (path, body) => {
+    const response = await fetch(base + '/api/v1/pow/' + path, {
+      method: 'POST',
+      headers,
+      redirect: 'error',
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error('Proof of work ' + path + ' returned HTTP ' + response.status)
+    }
+    return response.json()
+  }
+  const c = await post('challenge', { class: cls, username, min_work: options.minWork })
+  if (
+    c.alg !== 's256' ||
+    !Number.isInteger(c.k) ||
+    c.k < 1 ||
+    c.k > 64 ||
+    !c.challenge ||
+    !/^[1-9][0-9]{0,19}$/.test(c.target) ||
+    BigInt(c.target) >= 1n << 64n
+  )
+    throw new Error('Invalid proof of work challenge')
   const nonces = solve(c.challenge, c.k, BigInt(c.target))
-  return fetch(`${base}/api/v1/pow/token`, {
-    method: 'POST',
-    headers: { ...auth, ...json },
-    body: JSON.stringify({ challenge: c.challenge, nonces: wire(nonces) }),
-  }).then(r => r.json())
+  return post('token', { challenge: c.challenge, nonces: wire(nonces) })
 }
