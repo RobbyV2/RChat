@@ -28,7 +28,7 @@ import { errorText } from '../lib/slices/ctx'
 import { ProtectionBanner } from './protection_banner'
 import { SecondProof } from './settings/security/code_field'
 import { ModeratorReminders } from './server_safety'
-import { ServiceDescription } from './settings/developer/metadata'
+import { DeveloperApps } from './settings/developer/applications'
 import { ConnectedApps } from './settings/connected_apps'
 import { PersonalTokens } from './settings/security/tokens'
 import { FactorSettings } from './settings/security/two_factor'
@@ -1577,7 +1577,7 @@ function SectionBody({ section }: { section: SettingsSection }) {
     case 'developer':
       return (
         <PageRow id="user_developer">
-          <ServiceDescription />
+          <DeveloperApps />
         </PageRow>
       )
     case 'applications':
@@ -1646,12 +1646,7 @@ function Menu() {
   const kept = useStore(s => !s.settings.p2p && account.identities.offlineData().length > 0)
   const desktop = desktopInfo() !== null && inShell()
   const applications = useStore(s => s.settings.oauth_provider !== undefined)
-  const developer = useStore(
-    s =>
-      s.settings.oauth_provider === true &&
-      s.settings.application_metadata_documents === true &&
-      s.settings.application_registration !== 'nobody'
-  )
+  const developer = useStore(s => s.settings.oauth_provider === true)
   const shown = settingsSections({ signedIn, p2p: p2pOn || kept, desktop, applications, developer })
   const asked = useStore(s =>
     s.activeDialog?.kind === 'settings' ? (s.activeDialog.section ?? null) : null

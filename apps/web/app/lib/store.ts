@@ -458,6 +458,7 @@ export function createChatStore(acct: AccountSession) {
       automationsRev: {},
       commandsRev: {},
       grantsRevision: 0,
+      applicationsRevision: 0,
       sessionsRevision: 0,
       recoveryReminder: null,
       p2pHooksRev: 0,
@@ -607,6 +608,11 @@ export function createChatStore(acct: AccountSession) {
         if (scheduledHub.onEvent(ev)) return
         if (onlyYouHub.onEvent(ev)) return
         if (selectionHub.onEvent(ev)) return
+        if (ev.type === 'application_changed') {
+          if (ev.username === get().me?.username)
+            set(s => ({ applicationsRevision: s.applicationsRevision + 1 }))
+          return
+        }
         if (ev.type === 'grants_changed') {
           if (ev.username === get().me?.username)
             set(s => ({ grantsRevision: s.grantsRevision + 1 }))

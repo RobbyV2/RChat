@@ -24,6 +24,7 @@ export type ServerSettingsSection =
   | 'members'
   | 'bans'
   | 'integrations'
+  | 'applications'
   | 'audit'
   | 'delete'
 
@@ -45,6 +46,7 @@ export const SERVER_SECTION_LABELS: Record<ServerSettingsSection, string> = {
   members: 'Members',
   bans: 'Bans',
   integrations: 'Integrations',
+  applications: 'Applications',
   audit: 'Audit log',
   delete: 'Delete server',
 }
@@ -60,6 +62,7 @@ export interface ServerSettingsViewer {
   onboarding?: boolean
   // The site has automations on.
   automations?: boolean
+  applications?: boolean
   supportsTwoFactor?: boolean
   canRemoveRequirement?: boolean
 }
@@ -71,6 +74,7 @@ export const serverSettingsSections = ({
   profiles,
   onboarding = true,
   automations = true,
+  applications = false,
   supportsTwoFactor = true,
   canRemoveRequirement = false,
 }: ServerSettingsViewer): ServerSettingsSection[] => {
@@ -94,6 +98,7 @@ export const serverSettingsSections = ({
     members: can(Perm.ManageAdmins) || hasBit(perms, MEMBER_SEARCH_PERMS),
     bans: can(Perm.BanMembers),
     integrations: can(Perm.ManageWebhooks) || can(Perm.ManageChannels),
+    applications: applications && can(Perm.DeleteServer),
     audit: can(Perm.ViewAuditLog),
     delete: !builtin && can(Perm.DeleteServer),
   }
@@ -170,6 +175,10 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
   },
   bans: { label: 'Bans', keywords: ['banned', 'unban'] },
   integrations: { label: 'Webhooks', keywords: ['integrations', 'bots', 'events'] },
+  applications: {
+    label: 'Application seats and endorsements',
+    keywords: ['oauth', 'applications', 'owner', 'vote'],
+  },
   audit: { label: 'Audit log', keywords: ['history', 'changes'] },
   delete: { label: 'Delete server', keywords: ['remove'] },
 }

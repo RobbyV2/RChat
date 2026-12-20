@@ -6,6 +6,7 @@ import {
   BookOpen,
   CircleUserRound,
   Command,
+  CodeXml,
   Copy,
   Eye,
   EyeOff,
@@ -53,6 +54,7 @@ export const shownSections = (s: RChatState, acct: AccountSession, identity?: P2
   settingsSections({
     signedIn: signedIn(s),
     applications: s.settings.oauth_provider !== undefined,
+    developer: s.settings.oauth_provider === true,
     desktop: desktopInfo() !== null && inShell(),
     p2p:
       (s.settings.p2p && !!identity?.useP2p.getState().account) ||
@@ -63,6 +65,7 @@ const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
   profile: ['account', 'avatar', 'password', 'instance'],
   general: ['shortcuts', 'keybinds', 'keyboard', 'voice', 'video', 'connection'],
   p2p: ['peer-to-peer', 'contacts'],
+  developer: ['oauth', 'applications', 'client id', 'register', 'invitations'],
   applications: ['oauth', 'grants', 'permissions', 'activity', 'apps'],
   security: ['sessions', 'devices', 'sign out', 'logged in', 'IP address'],
   network: ['proxy', 'relay', 'IP address', 'WebRTC'],
@@ -436,6 +439,7 @@ export const settingsActions: Action[] = [
   section('security', 'Open security settings', MonitorSmartphone),
   ...securityActions,
   section('applications', 'Open connected applications', Blocks),
+  section('developer', 'Manage developer applications', CodeXml),
   section('general', 'Settings: General', SlidersHorizontal),
   section('notifications', 'Settings: Notifications', Bell),
   section('network', 'Settings: Network', Globe),

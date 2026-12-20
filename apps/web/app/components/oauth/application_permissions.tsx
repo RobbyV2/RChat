@@ -7,7 +7,7 @@ import { useAccount, useStore } from '../../lib/client/react'
 import { serviceHost } from '../../lib/identity/metadata'
 import { toggle } from '../../lib/identity/consent'
 import type { PermissionChoice } from '../../lib/identity/device'
-import { personCalled, serverName } from '../../lib/names'
+import { personCalled, serverName, serverCalled } from '../../lib/names'
 import { hasPerm, Perm } from '../../lib/perm_bits'
 import { Button, CheckRow, RadioRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
@@ -139,6 +139,18 @@ export function ApplicationIdentity({ application: app }: { application: Applica
       <p className="text-sm text-on-surface-variant">
         Registered {new Date(app.created_at * 1000).toLocaleDateString()}
       </p>
+      {app.run_with && (
+        <Row gap="xs" wrap>
+          <span className="text-sm">Run with</span>
+          <Name of={serverCalled(app.run_with)} />
+        </Row>
+      )}
+      {app.endorsed_by?.map(server => (
+        <Row key={server} gap="xs" wrap>
+          <span className="text-sm">Endorsed by</span>
+          <Name of={serverCalled(server)} />
+        </Row>
+      ))}
       {app.owners.length > 0 && (
         <Row gap="xs" wrap>
           <span className="text-sm">Owned by</span>
