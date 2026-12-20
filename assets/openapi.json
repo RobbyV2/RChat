@@ -44735,6 +44735,143 @@
         }
       }
     },
+    "/api/v1/servers/{name}/onboarding/channels": {
+      "put": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Save a member's channel list",
+        "description": "Changes the sidebar mode and adds or removes channels from the picked list. An id outside\nthe caller's view is refused like an unknown id. Showing all channels preserves the picks.\nMembers only. General rate-limit bucket.",
+        "operationId": "pick_channels",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelPicks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated sidebar choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown channel or conflicting choices; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server or onboarding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/servers/{name}/onboarding/check": {
       "post": {
         "tags": [
@@ -45091,6 +45228,249 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{name}/onboarding/todos/{id}": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Complete a custom guide to-do",
+        "description": "Marks a custom item done once. The built-in items come from the member's activity and\ncannot be marked manually. Members only. General rate-limit bucket.",
+        "operationId": "complete_todo",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Custom to-do id in the current guide",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated guide progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No such custom to-do; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server or onboarding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{name}/onboarding/welcome": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Record the first view of the server guide",
+        "description": "The client calls this when the member opens the welcome screen. Further views keep the\noriginal time. Members only. General rate-limit bucket.",
+        "operationId": "see_welcome",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current guide progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server or onboarding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -59123,6 +59503,14 @@
           }
         }
       },
+      "ChannelMode": {
+        "type": "string",
+        "description": "Whether the sidebar shows every channel the member can view or only their picks.",
+        "enum": [
+          "all",
+          "picked"
+        ]
+      },
       "ChannelPatch": {
         "type": "object",
         "description": "Request body for updating a channel. Every field is optional; omitted fields are left\nunchanged.",
@@ -59330,6 +59718,35 @@
             "type": "string",
             "description": "Who the rule applies to: `everyone`, `u:<username>` or `r:<role id>`.",
             "example": "r:12"
+          }
+        }
+      },
+      "ChannelPicks": {
+        "type": "object",
+        "description": "Body of `PUT /servers/{name}/onboarding/channels`.",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "hide": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Viewable channel ids to remove, including defaults."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ChannelMode",
+            "description": "Show all channels or use the picked list."
+          },
+          "show": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Viewable channel ids to add."
           }
         }
       },
@@ -67134,6 +67551,18 @@
             },
             "description": "What is left, in the order it is shown (see `MemberGate.missing`); empty once they are in."
           },
+          "mode": {
+            "$ref": "#/components/schemas/ChannelMode",
+            "description": "Which channels to show in the sidebar."
+          },
+          "picked": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Default and answer channels, with the caller's own additions and removals applied."
+          },
           "roles_added": {
             "type": "array",
             "items": {
@@ -67171,6 +67600,25 @@
           "state": {
             "$ref": "#/components/schemas/GateState",
             "description": "Where the caller stands."
+          },
+          "todos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Completed to-do ids from the current server guide, in guide order."
+          },
+          "welcome_due": {
+            "type": "boolean",
+            "description": "Whether this new member is due their first welcome."
+          },
+          "welcome_seen_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the caller first opened the welcome screen, in Unix seconds."
           }
         }
       },

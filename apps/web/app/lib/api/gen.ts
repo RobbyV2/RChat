@@ -639,6 +639,8 @@ export interface ChannelLinkQuery {
   servers?: string[]
 }
 
+export type ChannelMode = 'all' | 'picked'
+
 export interface ChannelPatch {
   announcement?: boolean | null
   auto_publish?: boolean | null
@@ -673,6 +675,12 @@ export interface ChannelPermSet {
   deny?: bigint | null
   mode?: PermMode | null
   subject: string
+}
+
+export interface ChannelPicks {
+  hide?: number[]
+  mode: ChannelMode
+  show?: number[]
 }
 
 export interface Choice {
@@ -2218,11 +2226,16 @@ export interface MyOnboarding {
   answers: Record<string, string[]>
   application: Record<string, string>
   missing: Record<string, unknown>[]
+  mode?: ChannelMode
+  picked?: number[]
   roles_added?: number[]
   roles_removed?: number[]
   rules_due: number | null
   rules_version: number | null
   state: GateState
+  todos?: string[]
+  welcome_due?: boolean
+  welcome_seen_at: number | null
 }
 
 export interface NewAccountReq {
@@ -5483,9 +5496,11 @@ export interface Decoded {
   ChannelLayout: ChannelLayout
   ChannelLink: ChannelLink
   ChannelLinkQuery: ChannelLinkQuery
+  ChannelMode: ChannelMode
   ChannelPatch: ChannelPatch
   ChannelPerm: ChannelPerm
   ChannelPermSet: ChannelPermSet
+  ChannelPicks: ChannelPicks
   Choice: Choice
   ClientMsg: ClientMsg
   CloseTicketReq: CloseTicketReq
@@ -6157,9 +6172,11 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ChannelLayout: ref((): Schema<ChannelLayout> => obj({ categories: arr(ref(() => decode.LayoutCategory)), separators: opt(arr(ref(() => decode.Separator))), uncategorized: arr(int()), version: int() }) as Schema<ChannelLayout>),
   ChannelLink: ref((): Schema<ChannelLink> => obj({ channel_id: int(), kind: str(), name: str(), own: bool, sensitive: bool, server: str(), server_name: str() }) as Schema<ChannelLink>),
   ChannelLinkQuery: ref((): Schema<ChannelLinkQuery> => obj({ current: opt(nullable(str())), query: str(), servers: opt(arr(str())) }) as Schema<ChannelLinkQuery>),
+  ChannelMode: ref((): Schema<ChannelMode> => choice('all', 'picked') as Schema<ChannelMode>),
   ChannelPatch: ref((): Schema<ChannelPatch> => obj({ announcement: opt(nullable(bool)), auto_publish: opt(nullable(bool)), disappear_seconds: opt(nullable(int())), follows_max: opt(nullable(int())), member_posts: opt(nullable(bool)), name: opt(nullable(str())), restrict_send: opt(nullable(bool)), restrict_view: opt(nullable(bool)), sensitive: opt(nullable(bool)), slowmode_seconds: opt(nullable(int())), text_only: opt(nullable(bool)), topic: opt(nullable(str())), user_limit: opt(nullable(int())) }) as Schema<ChannelPatch>),
   ChannelPerm: ref((): Schema<ChannelPerm> => obj({ allow: mask, can_read_history: bool, can_send: bool, can_view: bool, deny: mask, mode: ref(() => decode.PermMode), subject: str() }) as Schema<ChannelPerm>),
   ChannelPermSet: ref((): Schema<ChannelPermSet> => obj({ allow: opt(nullable(mask)), can_read_history: opt(nullable(bool)), can_send: opt(nullable(bool)), can_view: opt(nullable(bool)), deny: opt(nullable(mask)), mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<ChannelPermSet>),
+  ChannelPicks: ref((): Schema<ChannelPicks> => obj({ hide: opt(arr(int())), mode: ref(() => decode.ChannelMode), show: opt(arr(int())) }) as Schema<ChannelPicks>),
   Choice: ref((): Schema<Choice> => obj({ id: str(), label: str() }) as Schema<Choice>),
   ClientMsg: ref((): Schema<ClientMsg> => tagged('type', {
     auth: obj({ caps: opt(arr(str())), token: orNull(str()), trust: orNull(str()), type: choice('auth') }),
@@ -6402,7 +6419,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MoveRedeem: ref((): Schema<MoveRedeem> => obj({ grant: str(), sig: str() }) as Schema<MoveRedeem>),
   MoveSlot: ref((): Schema<MoveSlot> => obj({ code: str(), expires_at: int(), seat: str(), slot: str() }) as Schema<MoveSlot>),
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
-  MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState) }) as Schema<MyOnboarding>),
+  MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), mode: opt(ref(() => decode.ChannelMode)), picked: opt(arr(int())), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState), todos: opt(arr(str())), welcome_due: opt(bool), welcome_seen_at: orNull(int()) }) as Schema<MyOnboarding>),
   NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), servers: opt(arr(ref(() => decode.ServerEntry))), username: str() }) as Schema<NewAccountReq>),
   NewAutomation: ref((): Schema<NewAutomation> => obj({ body: jsonObject }) as Schema<NewAutomation>),
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
@@ -6978,6 +6995,7 @@ export const ops = {
   close_dm: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/dms/{id}/close', ok: ref(() => decode.OkResp), paged: false }),
   close_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/close', ok: ref(() => decode.Poll), paged: false }),
   close_ticket: op<{ id: number }, never, CloseTicketReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/close', ok: ref(() => decode.OkResp), paged: false }),
+  complete_todo: op<{ name: string; id: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/todos/{id}', ok: ref(() => decode.MyOnboarding), paged: false }),
   confirm_role_order: op<{ name: string }, never, RoleOrderConfirmReq, RoleOrderConfirmed, false>({ method: 'POST', path: '/servers/{name}/roles/order/confirm', ok: ref(() => decode.RoleOrderConfirmed), paged: false }),
   create_automation: op<{ name: string }, never, NewAutomation, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations', ok: ref(() => decode.ServerAutomation), paged: false }),
   create_category: op<{ name: string }, never, CategoryReq, Category, false>({ method: 'POST', path: '/servers/{name}/categories', ok: ref(() => decode.Category), paged: false }),
@@ -7202,6 +7220,7 @@ export const ops = {
   pause: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/pause-guest', ok: ref(() => decode.OkResp), paged: false }),
   pause_automations: op<{ name: string }, never, PauseAutomations, ServerAutomations, false>({ method: 'PUT', path: '/servers/{name}/automations/paused', ok: ref(() => decode.ServerAutomations), paged: false }),
   pause_invites: op<{ name: string }, never, PauseInvites, JoinPause, false>({ method: 'PUT', path: '/servers/{name}/invites/pause', ok: ref(() => decode.JoinPause), paged: false }),
+  pick_channels: op<{ name: string }, never, ChannelPicks, MyOnboarding, false>({ method: 'PUT', path: '/servers/{name}/onboarding/channels', ok: ref(() => decode.MyOnboarding), paged: false }),
   pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
   pipe: op<never, { id: string; to: string; kind?: string | null; answer?: number | null }, never, never, false>({ method: 'GET', path: '/p2p/pipe', ok: null, paged: false }),
   place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(ref(() => decode.PlaceLocation))), paged: false }),
@@ -7279,6 +7298,7 @@ export const ops = {
   search_messages: op<never, { q?: string | null; server?: string | null; channel_id?: number | null; from?: string | null; before?: number | null; after?: number | null; before_ts?: number | null; after_ts?: number | null; offset?: number | null; cursor?: string | null; servers?: string[] | null; not?: string[] | null; not_from?: string[] | null; has?: ('file' | 'image' | 'video' | 'link' | 'poll')[] | null; not_has?: ('file' | 'image' | 'video' | 'link' | 'poll')[] | null; mentions?: string | null; pinned?: boolean | null }, never, SearchResult[], true>({ method: 'GET', path: '/search', ok: arr(ref(() => decode.SearchResult)), paged: true }),
   search_servers: op<never, { q?: string | null }, never, ServerMatch[], false>({ method: 'GET', path: '/server_search', ok: arr(ref(() => decode.ServerMatch)), paged: false }),
   search_users: op<never, { q?: string | null; server?: string | null; limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/users/search', ok: arr(ref(() => decode.UserRef)), paged: false }),
+  see_welcome: op<{ name: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/welcome', ok: ref(() => decode.MyOnboarding), paged: false }),
   send_channel_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/channels/{id}/messages', ok: ref(() => decode.Message), paged: false }),
   send_dm_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/dms/{id}/messages', ok: ref(() => decode.Message), paged: false }),
   send_request: op<never, never, FriendReq, RequestOutcome, false>({ method: 'POST', path: '/friends/requests', ok: ref(() => decode.RequestOutcome), paged: false }),
