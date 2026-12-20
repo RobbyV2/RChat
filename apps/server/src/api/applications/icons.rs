@@ -1,9 +1,11 @@
 //! Uploaded icons use the same PNG and cache policy as brand images.
+use super::proposals::{ApplicationOutcome, Command, submit};
 use super::*;
 use crate::api::brand;
 use axum::body::Bytes;
 use axum::extract::Query;
 use axum::response::Response;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 #[derive(Deserialize)]
 pub struct Version {
@@ -57,53 +59,41 @@ pub(crate) async fn application_icon(
     ))
 }
 
-async fn set(
-    state: &AppState,
-    session: &Session,
+pub(super) async fn store(
+    conn: &mut AnyConnection,
     id: &str,
-    bytes: Option<Bytes>,
-) -> Result<Json<OkResp>, ApiError> {
-    enabled(state).await?;
-    let mut tx = transaction(state, session).await?;
-    let uid = session.user.uid;
-    owner(&acquire(&mut tx, id, uid).await?)?;
-    let owners:i64=sqlx::query_scalar("SELECT COUNT(*) FROM application_members WHERE app_id=$1 AND role='owner' AND state IN ('active','inactive')")
-        .bind(id).fetch_one(&mut *tx).await?;
-    if owners != 1 {
-        return Err(ApiError::conflict(
-            StatusCode::CONFLICT,
-            "The other owners must approve a change to this icon",
-        ));
-    }
-    let now = state.clock.unix();
+    bytes: Option<Vec<u8>>,
+    now: i64,
+) -> Result<(), ApiError> {
     let kind = if let Some(data) = bytes {
         check(&data)?;
         sqlx::query("INSERT INTO application_icons(app_id,data,updated_at) VALUES($1,$2,$3)
                 ON CONFLICT(app_id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at")
-            .bind(id).bind(data.to_vec()).bind(now).execute(&mut *tx).await?;
+            .bind(id).bind(data).bind(now).execute(&mut *conn).await?;
         "png"
     } else {
         sqlx::query("DELETE FROM application_icons WHERE app_id=$1")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await?;
         "identicon"
     };
-    sqlx::query("UPDATE applications SET icon_kind=$1,verified_at=NULL,rev=rev+1,identity_rev=identity_rev+1,updated_at=$2 WHERE id=$3")
-        .bind(kind).bind(now).bind(id).execute(&mut *tx).await?;
-    audit(&mut tx, id, uid, "update", json!({"fields":["icon"]}), now).await?;
-    let users = recipients(&mut tx, id).await?;
-    tx.commit().await?;
-    changed(state, id, users);
-    Ok(ok())
+    sqlx::query("UPDATE applications SET icon_kind=$1 WHERE id=$2")
+        .bind(kind)
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Set an application icon
+///
+/// Upload a square PNG from 64 to 512 pixels wide, no larger than 256 KiB.
 #[utoipa::path(put,path="/api/v1/applications/{id}/icon",tag="Applications",request_body(content=Vec<u8>,content_type="image/png"),params(("id"=String,Path,description="Client identifier")),responses(
-    (status=200,body=OkResp,description="Icon changed"),
+    (status=200,body=ApplicationOutcome,description="Icon changed or proposed"),
     (status=400,body=ApiErrorBody,description="Expected a square PNG, 64 to 512 pixels"),
     (status=404,body=ApiErrorBody,description="No such application for this account"),
-    (status=409,body=ApiErrorBody,description="Other owners must agree"),
+    (status=409,body=ApiErrorBody,description="Too many open proposals"),
     (status=413,body=ApiErrorBody,description="Image exceeds 256 KiB")
 ),security(("bearer"=[])))]
 pub(crate) async fn set_application_icon(
@@ -111,22 +101,33 @@ pub(crate) async fn set_application_icon(
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
     bytes: Bytes,
-) -> Result<Json<OkResp>, ApiError> {
-    set(&state, &session, &id, Some(bytes)).await
+) -> Result<Private<ApplicationOutcome>, ApiError> {
+    check(&bytes)?;
+    submit(
+        &state,
+        &session,
+        &id,
+        Command::Icon {
+            png: Some(STANDARD.encode(bytes)),
+        },
+    )
+    .await
 }
 
 /// Restore an application's generated identicon
+///
+/// Remove the uploaded PNG and use the generated icon based on the client id and icon color.
 #[utoipa::path(delete,path="/api/v1/applications/{id}/icon",tag="Applications",params(("id"=String,Path,description="Client identifier")),responses(
-    (status=200,body=OkResp,description="Identicon restored"),
+    (status=200,body=ApplicationOutcome,description="Identicon restored or proposed"),
     (status=404,body=ApiErrorBody,description="No such application for this account"),
-    (status=409,body=ApiErrorBody,description="Other owners must agree")
+    (status=409,body=ApiErrorBody,description="Too many open proposals")
 ),security(("bearer"=[])))]
 pub(crate) async fn reset_application_icon(
     State(state): State<AppState>,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
-) -> Result<Json<OkResp>, ApiError> {
-    set(&state, &session, &id, None).await
+) -> Result<Private<ApplicationOutcome>, ApiError> {
+    submit(&state, &session, &id, Command::Icon { png: None }).await
 }
 
 #[cfg(test)]

@@ -231,6 +231,10 @@ export interface Answer {
   value: unknown
 }
 
+export type AnswerApplicationInvitation = {
+  accept: boolean
+}
+
 export interface AnswersReq {
   answers: Record<string, string[]>
   application?: Record<string, string> | null
@@ -272,7 +276,106 @@ export interface ApplicationDetail {
   application: ApplicationSummary
   secrets: SecretSummary[]
   settings: ApplicationSettings
+  subject_group: string
 }
+
+export type ApplicationEdit = {
+  change: 'description'
+  description?: string | null
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never; uri?: never } | {
+  change: 'name'
+  name: string
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never; uri?: never } | {
+  change: 'icon_color'
+  icon_color?: string | null
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never; uri?: never } | {
+  change: 'links'
+  homepage_url?: string | null
+  privacy_url?: string | null
+  terms_url?: string | null
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; require_par?: never; scope?: never; uri?: never } | {
+  change: 'login_uri'
+  initiate_login_uri?: string | null
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never; uri?: never } | {
+  change: 'add_redirect'
+  uri: string
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never } | {
+  change: 'remove_redirect'
+  uri: string
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never } | {
+  backchannel_session: boolean
+  backchannel_uri?: string | null
+  change: 'logout'
+  post_logout_uris: string[]
+} & { application?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never; uri?: never } | {
+  change: 'add_scope'
+  optional: boolean
+  scope: string
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; terms_url?: never; uri?: never } | {
+  change: 'remove_scope'
+  scope: string
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; terms_url?: never; uri?: never } | {
+  change: 'sign_in'
+  client_type: string
+  grant_types: string[]
+  id_token_alg: string
+  require_par: boolean
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; description?: never; homepage_url?: never; icon_color?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; scope?: never; terms_url?: never; uri?: never } | {
+  application: string
+  change: 'subject_group'
+} & { backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never; uri?: never } | {
+  change: 'pause'
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never; uri?: never } | {
+  change: 'resume'
+} & { application?: never; backchannel_session?: never; backchannel_uri?: never; client_type?: never; description?: never; grant_types?: never; homepage_url?: never; icon_color?: never; id_token_alg?: never; initiate_login_uri?: never; name?: never; optional?: never; post_logout_uris?: never; privacy_url?: never; require_par?: never; scope?: never; terms_url?: never; uri?: never }
+
+export interface ApplicationInvitation {
+  expires_at: number
+  id: string
+  name: string
+  role: string
+}
+
+export interface ApplicationOutcome {
+  proposal_id: number | null
+  status: string
+}
+
+export interface ApplicationPerson {
+  added_at: number
+  display_name: string
+  expires_at: number | null
+  inactive_since: number | null
+  role: string
+  state: string
+  uid: number
+}
+
+export interface ApplicationProposal {
+  change: string
+  closed_at: number | null
+  closes_at: number
+  created_at: number
+  detail: unknown
+  id: number
+  need: number
+  no: number[]
+  proposer: number
+  status: string
+  time_locked: boolean
+  voters: number[]
+  yes: number[]
+}
+
+export interface ApplicationRemoval {
+  at: number
+  by_uid: number
+  expires_at: number
+  id: number
+  removed: RemovedSetting
+}
+
+export type ApplicationRole = 'owner' | 'developer' | 'viewer'
 
 export type ApplicationSettings = {
   backchannel_session?: boolean
@@ -299,6 +402,7 @@ export interface ApplicationSummary {
   icon_color: string | null
   icon_kind: string
   id: string
+  member_id: number
   name: string
   paused: boolean
   rev: number
@@ -1816,6 +1920,11 @@ export interface Invite {
   preview_sensitive: boolean
   server: ServerSummaryLite
   status: InviteStatus
+}
+
+export type InviteApplicationMember = {
+  role: ApplicationRole
+  username: string
 }
 
 export type InviteCard = PreviewLayout
@@ -3425,6 +3534,20 @@ export interface ReminderPage {
   reminders: Reminder[]
 }
 
+export type RemovedSetting = {
+  kind: 'pause'
+} & { id?: never; optional?: never; scope?: never; uri?: never } | {
+  kind: 'scope'
+  optional: boolean
+  scope: string
+} & { id?: never; uri?: never } | {
+  kind: 'redirect'
+  uri: string
+} & { id?: never; optional?: never; scope?: never } | {
+  id: string
+  kind: 'secret'
+} & { optional?: never; scope?: never; uri?: never }
+
 export interface Replaces {
   device_id: string
   sig: string
@@ -3554,6 +3677,14 @@ export interface RequiredView {
 
 export interface Resolved {
   count: number
+}
+
+export type RestoreApplication = {
+  reauth?: ReAuthBody | null
+}
+
+export interface RestoredApplication {
+  replacement: IssuedApplicationSecret | null
 }
 
 export interface RevokeLinks {
@@ -4887,6 +5018,10 @@ export type View = RoomMetadata & {
   video_off?: boolean
 }
 
+export type VoteApplication = {
+  yes: boolean
+}
+
 export interface VoteReq {
   options?: number[]
   value?: number | null
@@ -5585,11 +5720,19 @@ export interface Decoded {
   AnnotationReq: AnnotationReq
   Announcement: Announcement
   Answer: Answer
+  AnswerApplicationInvitation: AnswerApplicationInvitation
   AnswersReq: AnswersReq
   ApiErrorBody: ApiErrorBody
   ApplicationAuditEntry: ApplicationAuditEntry
   ApplicationCard: ApplicationCard
   ApplicationDetail: ApplicationDetail
+  ApplicationEdit: ApplicationEdit
+  ApplicationInvitation: ApplicationInvitation
+  ApplicationOutcome: ApplicationOutcome
+  ApplicationPerson: ApplicationPerson
+  ApplicationProposal: ApplicationProposal
+  ApplicationRemoval: ApplicationRemoval
+  ApplicationRole: ApplicationRole
   ApplicationSettings: ApplicationSettings
   ApplicationSummary: ApplicationSummary
   Approval: Approval
@@ -5808,6 +5951,7 @@ export interface Decoded {
   InstanceFx: InstanceFx
   InstanceInfo: InstanceInfo
   Invite: Invite
+  InviteApplicationMember: InviteApplicationMember
   InviteCard: InviteCard
   InviteLinkInfo: InviteLinkInfo
   InviteStatus: InviteStatus
@@ -6049,6 +6193,7 @@ export interface Decoded {
   RelayStatus: RelayStatus
   Reminder: Reminder
   ReminderPage: ReminderPage
+  RemovedSetting: RemovedSetting
   Replaces: Replaces
   ReplicaStatus: ReplicaStatus
   ReplyPreference: ReplyPreference
@@ -6069,6 +6214,8 @@ export interface Decoded {
   RequiredProtection: RequiredProtection
   RequiredView: RequiredView
   Resolved: Resolved
+  RestoreApplication: RestoreApplication
+  RestoredApplication: RestoredApplication
   RevokeLinks: RevokeLinks
   RevokeRecord: RevokeRecord
   RevokeReq: RevokeReq
@@ -6228,6 +6375,7 @@ export interface Decoded {
   UserRef: UserRef
   UsernameReq: UsernameReq
   View: View
+  VoteApplication: VoteApplication
   VoteReq: VoteReq
   WaitingMember: WaitingMember
   WakeRoute: WakeRoute
@@ -6278,13 +6426,21 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AnnotationReq: ref((): Schema<AnnotationReq> => obj({ env: str(), frank: str(), kind: str() }) as Schema<AnnotationReq>),
   Announcement: ref((): Schema<Announcement> => obj({ ends_at: int(), id: str(), message: str(), starts_at: int() }) as Schema<Announcement>),
   Answer: ref((): Schema<Answer> => obj({ id: str(), value: anything }) as Schema<Answer>),
+  AnswerApplicationInvitation: ref((): Schema<AnswerApplicationInvitation> => obj({ accept: bool }) as Schema<AnswerApplicationInvitation>),
   AnswersReq: ref((): Schema<AnswersReq> => obj({ answers: record(arr(str())), application: opt(nullable(record(str()))) }) as Schema<AnswersReq>),
   ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)), rule_message: orNull(str()), second_factor: orNull(ref(() => decode.SecondFactorStep)), setup: orNull(arr(str())) }) as Schema<ApiErrorBody>),
   ApplicationAuditEntry: ref((): Schema<ApplicationAuditEntry> => obj({ action: str(), actor: orNull(int()), at: int(), detail: anything, id: int() }) as Schema<ApplicationAuditEntry>),
   ApplicationCard: ref((): Schema<ApplicationCard> => obj({ created_at: int(), description: orNull(str()), homepage_url: orNull(str()), icon_color: orNull(str()), icon_kind: str(), id: str(), name: str(), owners: arr(str()), paused: bool, privacy_url: orNull(str()), rev: int(), terms_url: orNull(str()), verified: bool }) as Schema<ApplicationCard>),
-  ApplicationDetail: ref((): Schema<ApplicationDetail> => obj({ application: ref(() => decode.ApplicationSummary), secrets: arr(ref(() => decode.SecretSummary)), settings: ref(() => decode.ApplicationSettings) }) as Schema<ApplicationDetail>),
+  ApplicationDetail: ref((): Schema<ApplicationDetail> => obj({ application: ref(() => decode.ApplicationSummary), secrets: arr(ref(() => decode.SecretSummary)), settings: ref(() => decode.ApplicationSettings), subject_group: str() }) as Schema<ApplicationDetail>),
+  ApplicationEdit: ref((): Schema<ApplicationEdit> => union(obj({ change: choice('description'), description: opt(nullable(str())) }), obj({ change: choice('name'), name: str() }), obj({ change: choice('icon_color'), icon_color: opt(nullable(str())) }), obj({ change: choice('links'), homepage_url: opt(nullable(str())), privacy_url: opt(nullable(str())), terms_url: opt(nullable(str())) }), obj({ change: choice('login_uri'), initiate_login_uri: opt(nullable(str())) }), obj({ change: choice('add_redirect'), uri: str() }), obj({ change: choice('remove_redirect'), uri: str() }), obj({ backchannel_session: bool, backchannel_uri: opt(nullable(str())), change: choice('logout'), post_logout_uris: arr(str()) }), obj({ change: choice('add_scope'), optional: bool, scope: str() }), obj({ change: choice('remove_scope'), scope: str() }), obj({ change: choice('sign_in'), client_type: str(), grant_types: arr(str()), id_token_alg: str(), require_par: bool }), obj({ application: str(), change: choice('subject_group') }), obj({ change: choice('pause') }), obj({ change: choice('resume') })) as Schema<ApplicationEdit>),
+  ApplicationInvitation: ref((): Schema<ApplicationInvitation> => obj({ expires_at: int(), id: str(), name: str(), role: str() }) as Schema<ApplicationInvitation>),
+  ApplicationOutcome: ref((): Schema<ApplicationOutcome> => obj({ proposal_id: orNull(int()), status: str() }) as Schema<ApplicationOutcome>),
+  ApplicationPerson: ref((): Schema<ApplicationPerson> => obj({ added_at: int(), display_name: str(), expires_at: orNull(int()), inactive_since: orNull(int()), role: str(), state: str(), uid: int() }) as Schema<ApplicationPerson>),
+  ApplicationProposal: ref((): Schema<ApplicationProposal> => obj({ change: str(), closed_at: orNull(int()), closes_at: int(), created_at: int(), detail: anything, id: int(), need: int(), no: arr(int()), proposer: int(), status: str(), time_locked: bool, voters: arr(int()), yes: arr(int()) }) as Schema<ApplicationProposal>),
+  ApplicationRemoval: ref((): Schema<ApplicationRemoval> => obj({ at: int(), by_uid: int(), expires_at: int(), id: int(), removed: ref(() => decode.RemovedSetting) }) as Schema<ApplicationRemoval>),
+  ApplicationRole: ref((): Schema<ApplicationRole> => choice('owner', 'developer', 'viewer') as Schema<ApplicationRole>),
   ApplicationSettings: ref((): Schema<ApplicationSettings> => obj({ backchannel_session: opt(bool), backchannel_uri: opt(nullable(str())), client_type: opt(str()), description: opt(nullable(str())), grant_types: opt(arr(str())), homepage_url: opt(nullable(str())), icon_color: opt(nullable(str())), id_token_alg: opt(str()), initiate_login_uri: opt(nullable(str())), name: str(), optional_scopes: opt(arr(str())), post_logout_uris: opt(arr(str())), privacy_url: opt(nullable(str())), redirect_uris: opt(arr(str())), require_par: opt(bool), scopes: opt(arr(str())), terms_url: opt(nullable(str())) }) as Schema<ApplicationSettings>),
-  ApplicationSummary: ref((): Schema<ApplicationSummary> => obj({ created_at: int(), icon_color: orNull(str()), icon_kind: str(), id: str(), name: str(), paused: bool, rev: int(), role: str(), verified: bool }) as Schema<ApplicationSummary>),
+  ApplicationSummary: ref((): Schema<ApplicationSummary> => obj({ created_at: int(), icon_color: orNull(str()), icon_kind: str(), id: str(), member_id: int(), name: str(), paused: bool, rev: int(), role: str(), verified: bool }) as Schema<ApplicationSummary>),
   Approval: ref((): Schema<Approval> => obj({ secrets: str() }) as Schema<Approval>),
   ApproveReq: ref((): Schema<ApproveReq> => obj({ cert: ref(() => decode.Cert), reauth: opt(nullable(ref(() => decode.ReAuthBody))), secrets: opt(nullable(str())) }) as Schema<ApproveReq>),
   Assertion: ref((): Schema<Assertion> => obj({ expires_at: int(), iss: str(), sub: str(), token: str() }) as Schema<Assertion>),
@@ -6525,6 +6681,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   InstanceFx: ref((): Schema<InstanceFx> => obj({ seasons: ref(() => decode.AllowedSeasons) }) as Schema<InstanceFx>),
   InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: ref(() => decode.AuthInfo), e2ee: bool, e2ee_ds_key: orNull(str()), features: ref(() => decode.Features), fx: opt(ref(() => decode.InstanceFx)), host: str(), ice: ref(() => decode.Ice), id: str(), instance_url: str(), jwks_uri: str(), limits: ref(() => decode.Limits), mark_url: orNull(str()), name: str(), peerjs_url: opt(str()), public_url: str(), sfu: bool, software: str(), trust: opt(ref(() => decode.TrustInfo)), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
   Invite: ref((): Schema<Invite> => obj({ card: opt(ref(() => decode.InviteCard)), channel: orNull(ref(() => decode.Landing)), guests_only: opt(bool), inviter: orNull(ref(() => decode.UserRef)), member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(ref(() => decode.Message)), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: ref(() => decode.ServerSummaryLite), status: ref(() => decode.InviteStatus) }) as Schema<Invite>),
+  InviteApplicationMember: ref((): Schema<InviteApplicationMember> => obj({ role: ref(() => decode.ApplicationRole), username: str() }) as Schema<InviteApplicationMember>),
   InviteCard: ref((): Schema<InviteCard> => ref(() => decode.PreviewLayout) as Schema<InviteCard>),
   InviteLinkInfo: ref((): Schema<InviteLinkInfo> => obj({ code: str(), custom: opt(bool), path: str() }) as Schema<InviteLinkInfo>),
   InviteStatus: ref((): Schema<InviteStatus> => choice('member', 'banned', 'joinable', 'readable') as Schema<InviteStatus>),
@@ -6770,6 +6927,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RelayStatus: ref((): Schema<RelayStatus> => obj({ allocations: orNull(int()), enabled: bool, port: orNull(int()), turn: bool }) as Schema<RelayStatus>),
   Reminder: ref((): Schema<Reminder> => obj({ channel_id: orNull(int()), created_at: int(), delivered_at: orNull(int()), dm_id: orNull(int()), due_at: int(), id: int(), message_id: orNull(int()), note: str(), server: orNull(str()) }) as Schema<Reminder>),
   ReminderPage: ref((): Schema<ReminderPage> => obj({ next: orNull(str()), reminders: arr(ref(() => decode.Reminder)) }) as Schema<ReminderPage>),
+  RemovedSetting: ref((): Schema<RemovedSetting> => union(obj({ kind: choice('pause') }), obj({ kind: choice('scope'), optional: bool, scope: str() }), obj({ kind: choice('redirect'), uri: str() }), obj({ id: str(), kind: choice('secret') })) as Schema<RemovedSetting>),
   Replaces: ref((): Schema<Replaces> => obj({ device_id: str(), sig: str() }) as Schema<Replaces>),
   ReplicaStatus: ref((): Schema<ReplicaStatus> => obj({ healthy: bool, host: str(), lag_ms: orNull(int()) }) as Schema<ReplicaStatus>),
   ReplyPreference: ref((): Schema<ReplyPreference> => choice('mention', 'no_mention') as Schema<ReplyPreference>),
@@ -6790,6 +6948,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RequiredProtection: ref((): Schema<RequiredProtection> => obj({ deadline: orNull(int()), how: str(), key: str(), label: str(), state: str() }) as Schema<RequiredProtection>),
   RequiredView: ref((): Schema<RequiredView> => obj({ on: bool, pinned: bool }) as Schema<RequiredView>),
   Resolved: ref((): Schema<Resolved> => obj({ count: int() }) as Schema<Resolved>),
+  RestoreApplication: ref((): Schema<RestoreApplication> => obj({ reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<RestoreApplication>),
+  RestoredApplication: ref((): Schema<RestoredApplication> => obj({ replacement: orNull(ref(() => decode.IssuedApplicationSecret)) }) as Schema<RestoredApplication>),
   RevokeLinks: ref((): Schema<RevokeLinks> => obj({ created_by: str() }) as Schema<RevokeLinks>),
   RevokeRecord: ref((): Schema<RevokeRecord> => obj({ at: int(), sig: str() }) as Schema<RevokeRecord>),
   RevokeReq: ref((): Schema<RevokeReq> => obj({ reason: opt(nullable(str())), reauth: opt(nullable(ref(() => decode.ReAuthBody))), record: opt(nullable(ref(() => decode.RevokeRecord))) }) as Schema<RevokeReq>),
@@ -6949,6 +7109,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   UserRef: ref((): Schema<UserRef> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), display_name: str(), reply_preference: opt(ref(() => decode.ReplyPreference)), username: str() }) as Schema<UserRef>),
   UsernameReq: ref((): Schema<UsernameReq> => obj({ username: str() }) as Schema<UsernameReq>),
   View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), onboarding: orNull(ref(() => decode.FrameOnboarding)), participate: bool, quick_join: opt(bool), room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
+  VoteApplication: ref((): Schema<VoteApplication> => obj({ yes: bool }) as Schema<VoteApplication>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
   WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),
   WakeRoute: ref((): Schema<WakeRoute> => obj({ site: str(), target: str() }) as Schema<WakeRoute>),
@@ -7150,9 +7311,14 @@ export const ops = {
   admit: op<{ name: string; username: string }, never, AdmitReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/admit', ok: ref(() => decode.MemberGate), paged: false }),
   admit_all: op<{ name: string }, never, AdmitAllReq, AdmitAllResult, false>({ method: 'POST', path: '/servers/{name}/waiting/admit_all', ok: ref(() => decode.AdmitAllResult), paged: false }),
   agree_rules: op<{ name: string }, never, AgreeReq, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/rules', ok: ref(() => decode.MyOnboarding), paged: false }),
+  answer_application_invitation: op<{ id: string }, never, AnswerApplicationInvitation, OkResp, false>({ method: 'POST', path: '/applications/{id}/invitation', ok: ref(() => decode.OkResp), paged: false }),
   application_audit: op<{ id: string }, never, never, ApplicationAuditEntry[], false>({ method: 'GET', path: '/applications/{id}/audit', ok: arr(ref(() => decode.ApplicationAuditEntry)), paged: false }),
   application_card: op<{ id: string }, never, never, ApplicationCard, false>({ method: 'GET', path: '/applications/{id}/public', ok: ref(() => decode.ApplicationCard), paged: false }),
   application_icon: op<{ id: string }, { rev?: number | null }, never, never, false>({ method: 'GET', path: '/applications/{id}/icon', ok: null, paged: false }),
+  application_invitations: op<never, never, never, ApplicationInvitation[], false>({ method: 'GET', path: '/applications/invitations', ok: arr(ref(() => decode.ApplicationInvitation)), paged: false }),
+  application_members: op<{ id: string }, never, never, ApplicationPerson[], false>({ method: 'GET', path: '/applications/{id}/members', ok: arr(ref(() => decode.ApplicationPerson)), paged: false }),
+  application_proposals: op<{ id: string }, never, never, ApplicationProposal[], false>({ method: 'GET', path: '/applications/{id}/proposals', ok: arr(ref(() => decode.ApplicationProposal)), paged: false }),
+  application_removals: op<{ id: string }, never, never, ApplicationRemoval[], false>({ method: 'GET', path: '/applications/{id}/removals', ok: arr(ref(() => decode.ApplicationRemoval)), paged: false }),
   assertion: op<never, never, AssertionRequest, Assertion, false>({ method: 'POST', path: '/identity/assertion', ok: ref(() => decode.Assertion), paged: false }),
   assign_role: op<{ name: string; id: number }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/roles/{id}/assign', ok: ref(() => decode.OkResp), paged: false }),
   backchannel_logout: op<{ provider: string }, never, URLSearchParams, never, false>({ method: 'POST', path: '/auth/oidc/{provider}/backchannel_logout', ok: null, paged: false }),
@@ -7205,6 +7371,7 @@ export const ops = {
   create_share: op<never, never, NewConfigShare, ConfigShare, false>({ method: 'POST', path: '/config_shares', ok: ref(() => decode.ConfigShare), paged: false }),
   create_token: op<never, never, CreateToken, IssuedToken, false>({ method: 'POST', path: '/me/tokens', ok: ref(() => decode.IssuedToken), paged: false }),
   create_webhook: op<{ name: string }, never, NewWebhook, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks', ok: ref(() => decode.WebhookSecret), paged: false }),
+  delete_application: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   delete_automation: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_backup: op<{ ik: string }, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.OkResp), paged: false }),
   delete_category: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}', ok: ref(() => decode.OkResp), paged: false }),
@@ -7279,6 +7446,7 @@ export const ops = {
   e2ee_upload_keypackages: op<{ id: string }, never, KeyPackagesUp, KeyPackageCount, false>({ method: 'POST', path: '/e2ee/devices/{id}/keypackages', ok: ref(() => decode.KeyPackageCount), paged: false }),
   e2ee_user_devices: op<{ username: string }, { cursor?: string | null }, never, Directory, false>({ method: 'GET', path: '/e2ee/users/{username}/devices', ok: ref(() => decode.Directory), paged: false }),
   e2ee_welcomes: op<never, { after?: number | null }, never, Welcome[], false>({ method: 'GET', path: '/e2ee/welcomes', ok: arr(ref(() => decode.Welcome)), paged: false }),
+  edit_application: op<{ id: string }, never, ApplicationEdit, ApplicationOutcome, false>({ method: 'PATCH', path: '/applications/{id}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   edit_hook_message: op<{ id: string; token: string; message_id: string }, never, WebhookEdit, Message, false>({ method: 'PATCH', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: ref(() => decode.Message), paged: false }),
   edit_message: op<{ id: number }, never, EditReq, Message, false>({ method: 'PATCH', path: '/messages/{id}', ok: ref(() => decode.Message), paged: false }),
   end_peer_wakes: op<{ device: string; target: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/wakes/{device}/{target}', ok: ref(() => decode.OkResp), paged: false }),
@@ -7328,6 +7496,7 @@ export const ops = {
   hold: op<{ name: string; username: string }, never, HoldReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/hold', ok: ref(() => decode.MemberGate), paged: false }),
   ice: op<never, never, never, IceServers, false>({ method: 'GET', path: '/p2p/ice', ok: ref(() => decode.IceServers), paged: false }),
   instance: op<never, never, never, InstanceInfo, false>({ method: 'GET', path: '/instance', ok: ref(() => decode.InstanceInfo), paged: false }),
+  invite_application_member: op<{ id: string }, never, InviteApplicationMember, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/members', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   invite_metadata: op<{ name: string }, never, never, Invite, false>({ method: 'GET', path: '/invites/{name}/metadata', ok: ref(() => decode.Invite), paged: false }),
   issue_application_secret: op<{ id: string }, never, ConfirmSecret, IssuedApplicationSecret, false>({ method: 'POST', path: '/applications/{id}/secrets', ok: ref(() => decode.IssuedApplicationSecret), paged: false }),
   join_server: op<{ name: string }, never, JoinReq | null, ServerDetail, false>({ method: 'POST', path: '/servers/{name}/join', ok: ref(() => decode.ServerDetail), paged: false }),
@@ -7452,6 +7621,7 @@ export const ops = {
   register_mobile_push: op<never, never, RegisterMobile, PushDevice, false>({ method: 'POST', path: '/me/push/mobile', ok: ref(() => decode.PushDevice), paged: false }),
   register_push_subscription: op<never, never, RegisterDevice, PushDevice, false>({ method: 'POST', path: '/me/push/subscriptions', ok: ref(() => decode.PushDevice), paged: false }),
   relay_socket: op<never, { slot: string; seat: string }, never, never, false>({ method: 'GET', path: '/move/relay', ok: null, paged: false }),
+  remove_application_member: op<{ id: string; uid: number }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/members/{uid}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   remove_follower: op<{ id: number; follow_id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/followers/{follow_id}', ok: ref(() => decode.OkResp), paged: false }),
   remove_friend: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/users/{username}/friendship', ok: ref(() => decode.OkResp), paged: false }),
   remove_invite_code: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'DELETE', path: '/servers/{name}/invite/code', ok: ref(() => decode.InviteLinkInfo), paged: false }),
@@ -7467,12 +7637,13 @@ export const ops = {
   reprompt: op<{ name: string }, never, RepromptReq | null, ServerOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/reprompt', ok: ref(() => decode.ServerOnboarding), paged: false }),
   request: op<never, never, DeleteAccount, DeletionPending, false>({ method: 'POST', path: '/me/delete', ok: ref(() => decode.DeletionPending), paged: false }),
   request_peer_wake: op<never, never, PeerWake, never, false>({ method: 'POST', path: '/push/peer_wake', ok: null, paged: false }),
-  reset_application_icon: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/applications/{id}/icon', ok: ref(() => decode.OkResp), paged: false }),
+  reset_application_icon: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/icon', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   reset_hook_token: op<{ id: number }, never, never, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks/{id}/token', ok: ref(() => decode.P2pHookSecret), paged: false }),
   reset_member_profile: op<{ name: string; username: string }, never, ProfileReset, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/profile/reset', ok: ref(() => decode.OkResp), paged: false }),
   reset_out_secret: op<{ id: number }, never, never, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/secret', ok: ref(() => decode.P2pOutSecret), paged: false }),
   reset_secret: op<{ name: string; id: number }, never, SecretReset, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/secret', ok: ref(() => decode.OutgoingSecret), paged: false }),
   reset_token: op<{ name: string; id: number }, never, never, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks/{id}/token', ok: ref(() => decode.WebhookSecret), paged: false }),
+  restore_application: op<{ id: string; key: number }, never, RestoreApplication, RestoredApplication, false>({ method: 'POST', path: '/applications/{id}/removals/{key}/restore', ok: ref(() => decode.RestoredApplication), paged: false }),
   resume_invites: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invites/pause', ok: ref(() => decode.OkResp), paged: false }),
   retract_vote: op<{ id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
   revoke_admin: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/admins/{username}', ok: ref(() => decode.OkResp), paged: false }),
@@ -7507,7 +7678,7 @@ export const ops = {
   server_open: op<{ name: string }, never, never, Open, false>({ method: 'GET', path: '/servers/{name}/reports/open', ok: ref(() => decode.Open), paged: false }),
   session_notice: op<never, never, never, NoticeResponse, false>({ method: 'GET', path: '/me/sessions/notice', ok: ref(() => decode.NoticeResponse), paged: false }),
   set_admin_perms: op<{ name: string; username: string }, never, PermsReq, OkResp, false>({ method: 'PATCH', path: '/servers/{name}/admins/{username}/perms', ok: ref(() => decode.OkResp), paged: false }),
-  set_application_icon: op<{ id: string }, never, Blob, OkResp, false>({ method: 'PUT', path: '/applications/{id}/icon', ok: ref(() => decode.OkResp), paged: false }),
+  set_application_icon: op<{ id: string }, never, Blob, ApplicationOutcome, false>({ method: 'PUT', path: '/applications/{id}/icon', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   set_category_perm: op<{ id: number }, never, CategoryPermSet, OkResp, false>({ method: 'PUT', path: '/categories/{id}/perms', ok: ref(() => decode.OkResp), paged: false }),
   set_channel_perm: op<{ id: number }, never, ChannelPermSet, OkResp, false>({ method: 'PUT', path: '/channels/{id}/perms', ok: ref(() => decode.OkResp), paged: false }),
   set_everyone_perms: op<{ name: string }, never, EveryoneReq, EveryonePerms, false>({ method: 'PATCH', path: '/servers/{name}/everyone', ok: ref(() => decode.EveryonePerms), paged: false }),
@@ -7571,6 +7742,7 @@ export const ops = {
   upload_media: op<never, { place?: string | null; e2ee?: number | null; details?: PhotoDetails | null }, FormData, MediaRef, false>({ method: 'POST', path: '/media', ok: ref(() => decode.MediaRef), paged: false }),
   view: op<{ id: string }, never, never, View, false>({ method: 'GET', path: '/widgets/{id}/view', ok: ref(() => decode.View), paged: false }),
   vote: op<{ id: number }, never, VoteReq, Poll, false>({ method: 'PUT', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
+  vote_application: op<{ id: string; key: number }, never, VoteApplication, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/proposals/{key}/vote', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   webhook_info: op<{ id: string; token: string }, never, never, WebhookInfo, false>({ method: 'GET', path: '/webhooks/{id}/{token}', ok: ref(() => decode.WebhookInfo), paged: false }),
   widget_create: op<{ name: string }, never, WidgetConfig, Widget, false>({ method: 'POST', path: '/servers/{name}/widgets', ok: ref(() => decode.Widget), paged: false }),
   widget_guest_access: op<{ id: string }, never, GuestAccessReq, GuestGrant, false>({ method: 'POST', path: '/widgets/{id}/guest-access', ok: ref(() => decode.GuestGrant), paged: false }),

@@ -2617,6 +2617,7 @@ async fn drop_user_rows(
 ) -> sqlx::Result<()> {
     crate::e2ee::sessions::purge(tx, key, at).await?;
     forget_links(tx, key, at).await?;
+    super::applications::members::account_state(tx, key, false, at).await?;
     for sql in [
         "DELETE FROM messages WHERE author = $1",
         "UPDATE messages SET fwd_author = NULL WHERE fwd_author = $1",

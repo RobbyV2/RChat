@@ -677,6 +677,9 @@ pub(crate) async fn set_active_in(
     } else {
         sqlx::query("UPDATE users SET suspended_at=$2 WHERE username=$1 AND suspended_at IS NULL AND password_hash <> '!purging'").bind(username).bind(at).execute(&mut *tx).await?
     }.rows_affected() != 0;
+    if changed {
+        crate::api::applications::members::account_state(tx, username, active, at).await?;
+    }
     if changed && !active {
         crate::api::auth::end_sessions(tx, username, None, at).await?;
     }

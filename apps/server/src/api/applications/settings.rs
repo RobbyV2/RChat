@@ -8,33 +8,51 @@ use utoipa::ToSchema;
 
 use super::ApiError;
 
+/// The application identity, sign-in flow and permissions it may request.
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationSettings {
+    /// Public application name with 2 to 32 visible characters.
     pub name: String,
+    /// Public application description of up to 500 characters.
     pub description: Option<String>,
+    /// Six-digit hex color for the generated icon, including the leading hash.
     pub icon_color: Option<String>,
+    /// HTTPS address of the application home page.
     pub homepage_url: Option<String>,
+    /// HTTPS address of the privacy policy.
     pub privacy_url: Option<String>,
+    /// HTTPS address of the terms of use.
     pub terms_url: Option<String>,
+    /// HTTPS endpoint where the application starts a sign-in.
     pub initiate_login_uri: Option<String>,
+    /// Either `public` or `confidential`. Only confidential clients use secrets.
     #[serde(default = "confidential")]
     pub client_type: String,
+    /// Up to ten exact callback addresses for sign-in.
     #[serde(default)]
     pub redirect_uris: Vec<String>,
+    /// Up to ten exact addresses to return to after sign-out.
     #[serde(default)]
     pub post_logout_uris: Vec<String>,
+    /// HTTPS endpoint that accepts sign-out notifications.
     pub backchannel_uri: Option<String>,
+    /// Whether a sign-out notification must identify the provider session.
     #[serde(default)]
     pub backchannel_session: bool,
+    /// Allowed permissions. The site includes `openid` and `profile`.
     #[serde(default = "initial_scopes")]
     pub scopes: Vec<String>,
+    /// Allowed permissions the person may leave out when granting access.
     #[serde(default)]
     pub optional_scopes: Vec<String>,
+    /// Supported flows from `authorization_code`, `refresh_token` and `device_code`.
     #[serde(default = "initial_grants")]
     pub grant_types: Vec<String>,
+    /// Whether the client must push authorization requests before redirecting.
     #[serde(default)]
     pub require_par: bool,
+    /// ID token signature algorithm, `RS256` by default or `ES256`.
     #[serde(default = "rs256")]
     pub id_token_alg: String,
 }

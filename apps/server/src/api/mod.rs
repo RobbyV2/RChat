@@ -3485,7 +3485,45 @@ fn api_routes(
             "/applications",
             get(applications::list_applications).post(applications::register_application),
         )
-        .route("/applications/{id}", get(applications::get_application))
+        .route(
+            "/applications/{id}",
+            get(applications::get_application)
+                .patch(applications::changes::edit_application)
+                .delete(applications::changes::delete_application),
+        )
+        .route(
+            "/applications/{id}/members",
+            get(applications::members::application_members)
+                .post(applications::members::invite_application_member),
+        )
+        .route(
+            "/applications/{id}/members/{uid}",
+            delete(applications::members::remove_application_member),
+        )
+        .route(
+            "/applications/invitations",
+            get(applications::members::application_invitations),
+        )
+        .route(
+            "/applications/{id}/invitation",
+            post(applications::members::answer_application_invitation),
+        )
+        .route(
+            "/applications/{id}/proposals",
+            get(applications::proposals::votes::application_proposals),
+        )
+        .route(
+            "/applications/{id}/proposals/{key}/vote",
+            post(applications::proposals::votes::vote_application),
+        )
+        .route(
+            "/applications/{id}/removals",
+            get(applications::restores::application_removals),
+        )
+        .route(
+            "/applications/{id}/removals/{key}/restore",
+            post(applications::restores::restore_application),
+        )
         .route(
             "/applications/{id}/public",
             get(applications::application_card),
