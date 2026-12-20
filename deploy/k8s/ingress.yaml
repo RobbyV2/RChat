@@ -173,6 +173,24 @@ spec:
               service:
                 name: rchat-api
                 port: { number: 3000 }
+          - path: /.well-known/openid-configuration
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
+          - path: /oauth
+            pathType: Prefix
+            backend:
+              service:
+                name: rchat-api
+                port: { number: 3000 }
           - path: /peerjs
             pathType: Prefix
             backend:
