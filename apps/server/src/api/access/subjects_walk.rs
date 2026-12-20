@@ -737,7 +737,7 @@ pub(crate) async fn serve(state: &AppState) -> (String, tokio::task::JoinHandle<
     use crate::server::client_ip::ProxyTrust;
     use crate::server::route_builder::{api_router, resolve_versions};
     let mut config = AppConfig::without_frontend();
-    config.proxy_trust = ProxyTrust::Any;
+    config.proxy_trust = ProxyTrust::ANY;
     let app = resolve_versions(api_router(&config, state.clone()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

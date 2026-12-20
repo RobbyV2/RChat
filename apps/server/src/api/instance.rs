@@ -41,7 +41,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
     }
 }
 
-const VARY: &str = "Host, X-Forwarded-Host, X-Forwarded-Proto";
+const VARY: &str = "Host, X-Forwarded-Host, X-Forwarded-Proto, X-Forwarded-Port, Forwarded, X-Forwarded-For, X-Real-IP";
 
 fn discovery_response(state: &AppState, body: impl Serialize, max_age: u32) -> Response {
     let mut res = Json(body).into_response();
@@ -894,7 +894,7 @@ mod tests {
         assert_eq!(res.headers()[header::CACHE_CONTROL], "private, max-age=60");
         assert_eq!(
             res.headers()[header::VARY],
-            "Host, X-Forwarded-Host, X-Forwarded-Proto"
+            "Host, X-Forwarded-Host, X-Forwarded-Proto, X-Forwarded-Port, Forwarded, X-Forwarded-For, X-Real-IP"
         );
         let well_known = json(res).await;
         assert_eq!(well_known, info);
@@ -2077,6 +2077,26 @@ mod tests {
             ),
             "http://chat.example"
         );
+        let forwarded = [
+            ("host", "chat.example"),
+            (
+                "forwarded",
+                "for=192.0.2.8;proto=https;host=alt.example, for=10.0.0.1;host=internal.example",
+            ),
+            ("x-forwarded-port", "8443"),
+        ];
+        assert_eq!(origin(proxy, &forwarded), "https://alt.example:8443");
+        assert_eq!(origin(stranger, &forwarded), "http://chat.example");
+        assert_eq!(
+            origin(
+                proxy,
+                &[
+                    ("x-forwarded-host", "alt.example"),
+                    ("x-forwarded-port", "8080")
+                ]
+            ),
+            "http://chat.example"
+        );
         let info = state.instance.discovery(
             "https://chat.example",
             Features {
@@ -2138,7 +2158,7 @@ mod tests {
             assert_eq!(res.headers()[header::CACHE_CONTROL], cache, "{path}");
             assert_eq!(
                 res.headers()[header::VARY],
-                "Host, X-Forwarded-Host, X-Forwarded-Proto"
+                "Host, X-Forwarded-Host, X-Forwarded-Proto, X-Forwarded-Port, Forwarded, X-Forwarded-For, X-Real-IP"
             );
             if path != "/.well-known/jwks.json" {
                 assert_eq!(json(res).await["public_url"], "https://chat.example");

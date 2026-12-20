@@ -425,7 +425,8 @@ impl AppConfig {
         config.roles = config.resolve_roles()?;
         config.check_shared_state()?;
         config.proxy_trust =
-            ProxyTrust::from_config(config.trust_proxy, config.trusted_proxies.as_deref())?;
+            ProxyTrust::from_config(config.trust_proxy, config.trusted_proxies.as_deref())?
+                .with_header(e.value(&st::CLIENT_IP_HEADER).as_deref())?;
         if let Some(spec) = config.instance_signing_key.as_ref().map(Secret::expose)
             && !spec.trim().is_empty()
         {
@@ -1019,14 +1020,35 @@ mod tests {
     #[test]
     fn proxy_trust_is_resolved() {
         let load = |pairs: &[(&str, &str)]| AppConfig::load_from(&cli(None, None), env(pairs));
-        assert_eq!(load(&[]).unwrap().proxy_trust, ProxyTrust::Peer);
+        assert_eq!(load(&[]).unwrap().proxy_trust, ProxyTrust::default());
         assert_eq!(
             load(&[("TRUST_PROXY", "true")]).unwrap().proxy_trust,
-            ProxyTrust::Any
+            ProxyTrust::ANY
         );
         let listed = load(&[("TRUST_PROXY", "true"), ("TRUSTED_PROXIES", "10.0.0.0/8")]).unwrap();
-        assert!(matches!(listed.proxy_trust, ProxyTrust::Listed(_)));
+        assert!(matches!(
+            listed.proxy_trust.peers,
+            crate::server::client_ip::ProxyPeers::Listed(_)
+        ));
         assert!(load(&[("TRUSTED_PROXIES", "REPLACE-ME")]).is_err());
+        assert!(
+            load(&[("CLIENT_IP_HEADER", "x-wrong")])
+                .unwrap_err()
+                .to_string()
+                .contains("fastly-client-ip")
+        );
+        let cdn = load(&[
+            ("TRUSTED_PROXIES", "192.0.2.3"),
+            ("CLIENT_IP_HEADER", "CF-Connecting-IP"),
+        ])
+        .unwrap();
+        assert_eq!(
+            cdn.proxy_trust,
+            ProxyTrust::from_config(false, Some("192.0.2.3"))
+                .unwrap()
+                .with_header(Some("cf-connecting-ip"))
+                .unwrap()
+        );
     }
 
     #[test]

@@ -1503,7 +1503,7 @@ pub(crate) mod tests {
         use crate::server::route_builder::{api_router, resolve_versions};
         let (state, path) = crate::api::test_util::temp_state("both_prefixes").await;
         let mut config = AppConfig::without_frontend();
-        config.proxy_trust = ProxyTrust::Any;
+        config.proxy_trust = ProxyTrust::ANY;
         const UNROUTED: u16 = 418;
         let app = resolve_versions(
             api_router(&config, state.clone())

@@ -441,12 +441,15 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&REDIS_PREFIX.setting, "rchat"),
         n("# Entries kept in the realtime stream, 1000 to 100000000. Same value on all processes."),
         shown(&REDIS_HUB_MAXLEN.setting, "100000"),
-        n("# Proxy addresses or CIDR ranges. Their X-Forwarded-For gives the client address."),
+        n("# Proxy addresses or CIDR ranges that can report the client address."),
         shown(&TRUSTED_PROXIES.setting, "10.0.0.0/8,192.0.2.10"),
         n(
-            "# Trust the last X-Forwarded-For entry from any peer, for one proxy in front. Prefer TRUSTED_PROXIES.",
+            "# Trust one proxy from any address. Prefer TRUSTED_PROXIES.",
         ),
         shown(&TRUST_PROXY.setting, "false"),
+        n("# Read only x-forwarded-for, forwarded, x-real-ip, cf-connecting-ip, true-client-ip, fastly-client-ip or proxy-protocol."),
+        n("# Unset checks X-Forwarded-For, then X-Real-IP, then Forwarded. Have the proxy replace incoming headers."),
+        shown(&CLIENT_IP_HEADER.setting, "x-forwarded-for"),
         n(
             "# Docker only: on runs the separate PeerJS server in this container too. Default: only when",
         ),

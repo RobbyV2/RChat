@@ -7,10 +7,13 @@ sidebar:
 
 A proxy in front of the server serves one domain on port 443, forwarding every path to `SERVER_PORT` and passing WebSocket upgrades for `/api/ws`, `/api/v1/ws` and `/peerjs`. The app, API, realtime connections, P2P signaling and docs share this single address; only browser-to-browser WebRTC and the optional relay's UDP ports go elsewhere.
 
-Set on the server:
+Set the public address and trusted proxy addresses on the server.
 
 - `PUBLIC_URL`: the address people open, for example `https://chat.example.com`. The instance advertises `PUBLIC_URL` in `/api/v1/instance`, sign-in redirects and identity assertions. When unset, the instance uses the request host only if loopback or listed in `ALLOWED_HOSTS`.
-- `TRUSTED_PROXIES`: the proxy's address or CIDR range, so the server reads the client address from `X-Forwarded-For` for rate limits. When unset, every client counts as the proxy's address.
+- Set `TRUSTED_PROXIES` to the addresses or CIDR ranges of your proxies, separated by commas. Without a trusted proxy, the server uses the direct connection address.
+- Have the proxy replace client-supplied forwarding headers. For rate limits the server checks `X-Forwarded-For`, then `X-Real-IP`, then `Forwarded`. It walks a chain from the right until it reaches an address outside the trusted ranges.
+- Set `CLIENT_IP_HEADER` to read just one source. For HTTP proxies the choices are `x-forwarded-for`, `forwarded`, `x-real-ip`, `cf-connecting-ip`, `true-client-ip` and `fastly-client-ip`. A missing or invalid client address falls back to the connection address.
+- When `PUBLIC_URL` is unset, trusted proxies can supply `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Forwarded-Port`. When the address comes from `Forwarded`, its `host` and `proto` fill missing values. The public host and port must pass the same `ALLOWED_HOSTS` check.
 
 Other instances accept this instance's identity assertions only when `PUBLIC_URL` uses port 443.
 

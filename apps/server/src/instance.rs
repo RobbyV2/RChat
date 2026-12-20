@@ -344,33 +344,28 @@ impl Instance {
         if let Some(url) = &self.public_url {
             return trimmed(url);
         }
-        let proxied = peer.is_some_and(|ip| self.proxy_trust.trusts(ip.to_canonical()));
-        let first = |name: &str| {
-            headers
-                .get(name)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.split(',').next())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-        };
-        let raw = match proxied {
-            true => first("x-forwarded-host").or_else(|| first(header::HOST.as_str())),
-            false => first(header::HOST.as_str()),
-        };
+        let forwarded = self.proxy_trust.origin_headers(peer, headers);
+        let raw = forwarded
+            .host
+            .or_else(|| headers.get(header::HOST)?.to_str().ok());
         let host = raw
             .and_then(host_url)
+            .and_then(|mut url| {
+                if let Some(port) = forwarded.port {
+                    url.set_port(Some(port)).ok()?;
+                }
+                Some(url)
+            })
             .filter(|u| loopback(u) || self.allowed_hosts.iter().any(|a| a.matches(u)))
             .as_ref()
             .and_then(host_of)
             .or_else(|| self.allowed_hosts.first().map(AllowedHost::label))
             .unwrap_or_else(|| "localhost".to_string());
-        let proto = match proxied {
-            true => first("x-forwarded-proto")
-                .filter(|p| p.eq_ignore_ascii_case("https"))
-                .map(|_| "https"),
-            false => None,
-        }
-        .unwrap_or(if self.https { "https" } else { "http" });
+        let proto = if self.https || forwarded.https {
+            "https"
+        } else {
+            "http"
+        };
         format!("{proto}://{host}")
     }
 

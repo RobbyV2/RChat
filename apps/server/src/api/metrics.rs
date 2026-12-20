@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::secret::Secret;
-use crate::server::client_ip::{Cidr, ProxyTrust};
+use crate::server::client_ip::{Cidr, ClientIp, ProxyTrust};
 use crate::state::AppState;
 
 #[derive(Clone, Debug)]
@@ -73,12 +73,11 @@ impl Access {
             return false;
         };
         !proxy.trusts(ip)
-            && !headers.keys().any(|name| {
-                matches!(
-                    name.as_str(),
-                    "forwarded" | "x-real-ip" | "via" | "cf-connecting-ip"
-                ) || name.as_str().starts_with("x-forwarded-")
-            })
+            && !ClientIp::forwarded(headers)
+            && !headers.contains_key("via")
+            && !headers
+                .keys()
+                .any(|name| name.as_str().starts_with("x-forwarded-"))
             && self.peers.iter().any(|cidr| cidr.contains(ip))
     }
 }
@@ -247,7 +246,7 @@ mod tests {
             .unwrap()
             .metrics
             .unwrap();
-        assert!(!on.allows(peer, &HeaderMap::new(), &ProxyTrust::Peer));
+        assert!(!on.allows(peer, &HeaderMap::new(), &ProxyTrust::default()));
     }
 
     #[test]
@@ -261,13 +260,16 @@ mod tests {
         .metrics
         .unwrap();
         let peer = Some("10.40.20.1".parse().unwrap());
-        let direct = ProxyTrust::Peer;
+        let direct = ProxyTrust::default();
         assert!(access.allows(peer, &HeaderMap::new(), &direct));
-        assert!(!access.allows(peer, &HeaderMap::new(), &ProxyTrust::Any));
+        assert!(!access.allows(peer, &HeaderMap::new(), &ProxyTrust::ANY));
         assert!(!access.allows(None, &HeaderMap::new(), &direct));
         for h in [
             "x-forwarded-for",
             "x-real-ip",
+            "cf-connecting-ip",
+            "true-client-ip",
+            "fastly-client-ip",
             "x-forwarded-proto",
             "forwarded",
             "via",
@@ -278,9 +280,9 @@ mod tests {
             headers.insert(header::AUTHORIZATION, "Bearer unknown".parse().unwrap());
             assert!(!access.allows(peer, &headers, &direct));
             headers.insert(header::AUTHORIZATION, "Bearer scraper".parse().unwrap());
-            assert!(access.allows(peer, &headers, &ProxyTrust::Any));
+            assert!(access.allows(peer, &headers, &ProxyTrust::ANY));
             headers.append(header::AUTHORIZATION, "Bearer another".parse().unwrap());
-            assert!(!access.allows(peer, &headers, &ProxyTrust::Any));
+            assert!(!access.allows(peer, &headers, &ProxyTrust::ANY));
         }
     }
 
