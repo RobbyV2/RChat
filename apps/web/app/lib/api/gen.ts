@@ -1012,6 +1012,11 @@ export interface DeviceOut {
   device: Device
 }
 
+export interface DeviceProof {
+  challenge?: string
+  nonces?: string
+}
+
 export interface DeviceState {
   id: string
   keypackages: number
@@ -2455,6 +2460,7 @@ export interface OnboardingRequirements {
   member_minutes?: number
   pow_work?: number
   sso?: boolean
+  totp?: boolean
 }
 
 export interface OnboardingRule {
@@ -3074,6 +3080,13 @@ export interface ProfileReset {
 }
 
 export type ProfilesMode = 'all' | 'no_names' | 'off'
+
+export interface ProofOptions {
+  exempt_account_days: number
+  exempt_sso: boolean
+  general: number
+  maximum: number
+}
 
 export interface ProtectionCounts {
   grace: number
@@ -4011,6 +4024,7 @@ export interface ServerOnboarding {
   enabled: boolean
   me?: MyOnboarding
   owner: string | null
+  proof: ProofOptions | null
   rules_version: number
   status: string | null
   status_detail: string | null
@@ -5568,6 +5582,7 @@ export interface Decoded {
   DeviceLabel: DeviceLabel
   DeviceNew: DeviceNew
   DeviceOut: DeviceOut
+  DeviceProof: DeviceProof
   DeviceState: DeviceState
   Direction: Direction
   Directory: Directory
@@ -5883,6 +5898,7 @@ export interface Decoded {
   ProfilePolicy: ProfilePolicy
   ProfileReset: ProfileReset
   ProfilesMode: ProfilesMode
+  ProofOptions: ProofOptions
   ProtectionCounts: ProtectionCounts
   ProtectionScope: ProtectionScope
   ProtectionStatus: ProtectionStatus
@@ -6272,6 +6288,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DeviceLabel: ref((): Schema<DeviceLabel> => obj({ label: str() }) as Schema<DeviceLabel>),
   DeviceNew: ref((): Schema<DeviceNew> => obj({ cert: opt(nullable(ref(() => decode.Cert))), device_id: str(), history_pub: str(), keypackages: arr(str()), label: str(), last_resort: str(), replaces: opt(nullable(ref(() => decode.Replaces))), share: opt(nullable(str())), shared: opt(bool), signature_pub: str() }) as Schema<DeviceNew>),
   DeviceOut: ref((): Schema<DeviceOut> => obj({ device: ref(() => decode.Device) }) as Schema<DeviceOut>),
+  DeviceProof: ref((): Schema<DeviceProof> => obj({ challenge: opt(str()), nonces: opt(str()) }) as Schema<DeviceProof>),
   DeviceState: ref((): Schema<DeviceState> => obj({ id: str(), keypackages: int(), last_resort_at: orNull(int()), state: str() }) as Schema<DeviceState>),
   Direction: ref((): Schema<Direction> => choice('seal', 'unseal') as Schema<Direction>),
   Directory: ref((): Schema<Directory> => obj({ account: orNull(ref(() => decode.AccountRecord)), devices: arr(ref(() => decode.Device)), identity_pub: orNull(str()), identity_seq: orNull(int()), rotations: arr(ref(() => decode.RotationRecord)) }) as Schema<Directory>),
@@ -6490,7 +6507,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   OnboardingPrompt: ref((): Schema<OnboardingPrompt> => obj({ id: opt(str()), max: opt(int()), required: opt(bool), text: opt(str()) }) as Schema<OnboardingPrompt>),
   OnboardingQuestion: ref((): Schema<OnboardingQuestion> => obj({ help: opt(str()), id: opt(str()), kind: opt(ref(() => decode.OnboardingPick)), options: opt(arr(ref(() => decode.OnboardingChoice))), required: opt(bool), title: opt(str()), when: opt(ref(() => decode.OnboardingWhen)) }) as Schema<OnboardingQuestion>),
   OnboardingRecommended: ref((): Schema<OnboardingRecommended> => obj({ channel: opt(ref(() => decode.PlaceId)), emoji: opt(nullable(str())), text: opt(str()) }) as Schema<OnboardingRecommended>),
-  OnboardingRequirements: ref((): Schema<OnboardingRequirements> => obj({ account_age_minutes: opt(int()), approval: opt(bool), backup_phrase: opt(bool), member_minutes: opt(int()), pow_work: opt(int()), sso: opt(bool) }) as Schema<OnboardingRequirements>),
+  OnboardingRequirements: ref((): Schema<OnboardingRequirements> => obj({ account_age_minutes: opt(int()), approval: opt(bool), backup_phrase: opt(bool), member_minutes: opt(int()), pow_work: opt(int()), sso: opt(bool), totp: opt(bool) }) as Schema<OnboardingRequirements>),
   OnboardingRule: ref((): Schema<OnboardingRule> => obj({ id: opt(str()), text: opt(str()) }) as Schema<OnboardingRule>),
   OnboardingRules: ref((): Schema<OnboardingRules> => obj({ intro: opt(str()), items: opt(arr(ref(() => decode.OnboardingRule))), version: opt(int()) }) as Schema<OnboardingRules>),
   OnboardingTodo: ref((): Schema<OnboardingTodo> => obj({ channel: opt(nullable(ref(() => decode.PlaceId))), id: opt(str()), kind: opt(ref(() => decode.OnboardingTodoKind)), text: opt(str()) }) as Schema<OnboardingTodo>),
@@ -6587,6 +6604,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ProfilePolicy: ref((): Schema<ProfilePolicy> => choice('default', 'shared', 'friends', 'everyone') as Schema<ProfilePolicy>),
   ProfileReset: ref((): Schema<ProfileReset> => obj({ fields: arr(ref(() => decode.ProfileField)), lock_secs: opt(nullable(int())), reason: opt(nullable(str())) }) as Schema<ProfileReset>),
   ProfilesMode: ref((): Schema<ProfilesMode> => choice('all', 'no_names', 'off') as Schema<ProfilesMode>),
+  ProofOptions: ref((): Schema<ProofOptions> => obj({ exempt_account_days: int(), exempt_sso: bool, general: int(), maximum: int() }) as Schema<ProofOptions>),
   ProtectionCounts: ref((): Schema<ProtectionCounts> => obj({ grace: int(), grace_hours: int(), key: str(), met: int(), overdue: int(), scope: str() }) as Schema<ProtectionCounts>),
   ProtectionScope: ref((): Schema<ProtectionScope> => choice('off', 'admins', 'everyone') as Schema<ProtectionScope>),
   ProtectionStatus: ref((): Schema<ProtectionStatus> => obj({ next: orNull(str()), required: arr(ref(() => decode.RequiredProtection)), restricted: bool }) as Schema<ProtectionStatus>),
@@ -6720,7 +6738,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),
   ServerJoining: ref((): Schema<ServerJoining> => choice('everyone', 'invites', 'nobody') as Schema<ServerJoining>),
   ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<ServerMatch>),
-  ServerOnboarding: ref((): Schema<ServerOnboarding> => obj({ config: ref(() => decode.OnboardingConfig), enabled: bool, me: opt(ref(() => decode.MyOnboarding)), owner: orNull(str()), rules_version: int(), status: orNull(str()), status_detail: orNull(str()), version: int() }) as Schema<ServerOnboarding>),
+  ServerOnboarding: ref((): Schema<ServerOnboarding> => obj({ config: ref(() => decode.OnboardingConfig), enabled: bool, me: opt(ref(() => decode.MyOnboarding)), owner: orNull(str()), proof: orNull(ref(() => decode.ProofOptions)), rules_version: int(), status: orNull(str()), status_detail: orNull(str()), version: int() }) as Schema<ServerOnboarding>),
   ServerOptions: ref((): Schema<ServerOptions> => obj({ channels: opt(nullable(ref(() => decode.StartChannels))), join: opt(nullable(ref(() => decode.JoinMode))), listed: opt(nullable(bool)), notices: opt(nullable(bool)), public_read: opt(nullable(bool)), standing_link: opt(nullable(bool)), upload_expiry: opt(nullable(ref(() => decode.UploadExpiry))) }) as Schema<ServerOptions>),
   ServerPassword: ref((): Schema<ServerPassword> => obj({ channel_id: orNull(int()), created_at: int(), created_by: orNull(str()), expires_at: orNull(int()), guests_only: opt(bool), id: int(), kind: ref(() => decode.PasswordKind), label: orNull(str()), link: orNull(ref(() => decode.InviteLinkInfo)), max_uses: orNull(int()), status: ref(() => decode.PasswordStatus), stopped: orNull(ref(() => decode.LinkStop)), tail: orNull(str()), uses: int() }) as Schema<ServerPassword>),
   ServerPasswords: ref((): Schema<ServerPasswords> => obj({ closed: bool, next: orNull(int()), passwords: arr(ref(() => decode.ServerPassword)), permanent: bool, protected: bool }) as Schema<ServerPasswords>),
@@ -7274,6 +7292,7 @@ export const ops = {
   press_component: op<{ id: number; cid: string }, never, PressReq, FeedbackBody, false>({ method: 'POST', path: '/messages/{id}/components/{cid}', ok: ref(() => decode.FeedbackBody), paged: false }),
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),
+  prove_device: op<{ name: string }, never, DeviceProof, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/pow', ok: ref(() => decode.MyOnboarding), paged: false }),
   publish_message: op<{ id: number }, never, never, Published, false>({ method: 'POST', path: '/messages/{id}/publish', ok: ref(() => decode.Published), paged: false }),
   push_config: op<never, never, never, PushConfig, false>({ method: 'GET', path: '/push/config', ok: ref(() => decode.PushConfig), paged: false }),
   push_out_events: op<{ id: number }, never, P2pOutEvents, P2pOutQueued, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/events', ok: ref(() => decode.P2pOutQueued), paged: false }),

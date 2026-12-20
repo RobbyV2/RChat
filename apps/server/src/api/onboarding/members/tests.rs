@@ -742,3 +742,146 @@ async fn the_welcome_is_seen_once_and_only_custom_items_can_be_checked_off() {
         assert!(club.guide("alice").await.todos.is_empty());
     }
 }
+
+#[tokio::test]
+async fn an_authenticator_is_required_before_automatic_admission() {
+    for (state, _db) in each_db("onb_totp").await {
+        let club = Club::new(state).await;
+        club.save(Requirements {
+            totp: true,
+            ..Requirements::default()
+        })
+        .await;
+        club.join(Some(json!({"rules_version":1,"answers":{"why":["art"]}})))
+            .await
+            .expect("join");
+        assert_eq!(club.guide("frank").await.missing, [Missing::Totp]);
+        exec(
+            &club.state.db,
+            "UPDATE users SET totp_at=1 WHERE username='frank'",
+        )
+        .await;
+        assert_eq!(club.agree(1).await.unwrap().state, GateState::In);
+    }
+}
+
+#[tokio::test]
+async fn proof_cost_tracks_instance_limits_and_only_exempt_requests_skip_a_solve() {
+    use crate::api::trust::{
+        TrustInfo,
+        testing::{store, turn_on},
+    };
+    for (state, _db) in each_db("onb_proof").await {
+        let club = Club::new(state).await;
+        turn_on(&club.state).await;
+        store(
+            &club.state,
+            &[("pow_work_max", "8192"), ("pow_exempt_account_days", "0")],
+        )
+        .await;
+        club.save(Requirements {
+            pow_work: 1 << 20,
+            ..Requirements::default()
+        })
+        .await;
+        club.join(Some(json!({"rules_version":1,"answers":{"why":["art"]}})))
+            .await
+            .expect("join");
+        assert_eq!(
+            club.guide("frank").await.missing,
+            [Missing::Pow { work: 8192 }]
+        );
+        store(&club.state, &[("pow_work_max", "4096")]).await;
+        let prove = |info| {
+            proof::prove_device(
+                State(club.state.clone()),
+                Authed(mem_user("frank", false)),
+                Path("club".into()),
+                HeaderMap::new(),
+                Some(axum::Extension(info)),
+                Json(proof::DeviceProof::default()),
+            )
+        };
+        for info in [TrustInfo::NotNeeded, TrustInfo::General { lvl: 999999 }] {
+            assert_eq!(
+                prove(info).await.unwrap().0.missing,
+                [Missing::Pow { work: 4096 }]
+            );
+        }
+        assert_eq!(
+            prove(TrustInfo::Exempt).await.unwrap().0.state,
+            GateState::In
+        );
+        store(&club.state, &[("pow", "0")]).await;
+        club.leave().await;
+        exec(
+            &club.state.db,
+            "UPDATE member_onboarding SET pow_at=NULL WHERE username='frank'",
+        )
+        .await;
+        club.join(None).await.expect("rejoin");
+        assert_eq!(club.gate().await, 0);
+    }
+}
+
+#[tokio::test]
+async fn a_device_proof_is_credited_to_one_membership_only() {
+    use crate::api::trust::testing::{Who, post, serve, sign_up, solved, store, turn_on};
+    for (state, _db) in each_db("onb_spent").await {
+        let club = Club::new(state).await;
+        let state = &club.state;
+        let served = serve(state).await;
+        let from = "192.0.2.4";
+        let viewer = Who::account(from, &sign_up(&served, from, "lucy").await);
+        turn_on(state).await;
+        store(state, &[("pow_who", "none"), ("pow_signin", "0")]).await;
+        exec(&state.db, "INSERT INTO servers(name, display_name, creator, created_at) VALUES('second', 'Second', 'alice', 1)").await;
+        add_member(&state.db, "second", "alice", 1, 0, 1).await;
+        for server in ["club", "second"] {
+            let _ = crate::api::onboarding::put_onboarding(
+                State(state.clone()),
+                Authed(mem_user("alice", false)),
+                Path(server.to_owned()),
+                Json(Onboarding {
+                    enabled: true,
+                    requirements: Requirements {
+                        pow_work: 2048,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            )
+            .await
+            .expect("set a proof requirement");
+            let joined = post(
+                &served,
+                &viewer,
+                &format!("/servers/{server}/join"),
+                json!({}),
+            )
+            .await;
+            assert_eq!(joined.status, 200, "{}", joined.body);
+            assert_eq!(joined.body["gate"]["state"], "pending");
+        }
+        let answer = solved(&served, &viewer, json!({"min_work": 2048})).await;
+        let first = post(
+            &served,
+            &viewer,
+            "/servers/club/onboarding/pow",
+            answer.clone(),
+        )
+        .await;
+        assert_eq!(first.status, 200, "{}", first.body);
+        assert_eq!(first.body["state"], "in");
+        let next = post(&served, &viewer, "/servers/second/onboarding/pow", answer).await;
+        assert_eq!(next.status, 400, "{}", next.body);
+        assert_eq!(
+            one(
+                &state.db,
+                "SELECT gate FROM members WHERE server = 'second' AND username = 'lucy'"
+            )
+            .await,
+            1
+        );
+    }
+}

@@ -49,6 +49,9 @@ pub struct ServerOnboarding {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = members::MyOnboarding, required = false)]
     pub me: Option<members::MyOnboarding>,
+    /// The proof-of-work choices and exemptions for a hosted manager, while enabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proof: Option<members::proof::ProofOptions>,
 }
 
 /// What a server keeps of its onboarding.
@@ -154,6 +157,11 @@ pub(crate) async fn get_onboarding(
         }
         (_, _) => None,
     };
+    let proof = if manage.is_some() {
+        members::proof::options(&state).await
+    } else {
+        None
+    };
     let (owner, status, status_detail) = match manage {
         Some(_) => (
             owner,
@@ -174,6 +182,7 @@ pub(crate) async fn get_onboarding(
         status,
         status_detail,
         me,
+        proof,
     }))
 }
 
@@ -364,6 +373,13 @@ async fn save(
 ) -> Result<ServerOnboarding, ApiError> {
     let server = automations.server();
     let actor = automations.actor();
+    let settings = crate::api::trust::settings::PowSettings::cached(&state.db, &state.limits).await;
+    if config.requirements.pow_work > 0 {
+        config.requirements.pow_work = config
+            .requirements
+            .pow_work
+            .clamp(settings.core.work_general, settings.core.work_max);
+    }
     let now = state.clock.unix();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, server).await?;
@@ -416,6 +432,7 @@ async fn save(
         status_detail: None,
         config,
         me: None,
+        proof: members::proof::options(state).await,
     })
 }
 
@@ -512,6 +529,7 @@ pub(crate) async fn reprompt(
         status: Some(status.unwrap_or_else(|| "ok".to_string())),
         status_detail,
         me: None,
+        proof: members::proof::options(&state).await,
     }))
 }
 

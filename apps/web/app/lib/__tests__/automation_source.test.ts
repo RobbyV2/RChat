@@ -31,6 +31,7 @@ const stored = (o: Partial<ServerOnboarding> = {}): ServerOnboarding => ({
   rules_version: 2,
   config: { enabled: true, rules: { version: 2, intro: '', items: [] } },
   owner: 'alice',
+  proof: null,
   status: 'ok',
   status_detail: null,
   ...o,

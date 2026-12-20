@@ -3711,6 +3711,10 @@ fn api_routes(
             post(onboarding::members::guide::complete_todo),
         )
         .route(
+            "/servers/{name}/onboarding/pow",
+            post(onboarding::members::proof::prove_device),
+        )
+        .route(
             "/servers/{name}/onboarding/check",
             post(onboarding::members::check_onboarding),
         )

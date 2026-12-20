@@ -57,8 +57,8 @@ pub(crate) async fn set_setting(
 }
 
 /// The stored values of the settings among `keys`.
-pub(crate) async fn settings_among(
-    db: &Db,
+pub(crate) async fn settings_among<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
     keys: &[&'static str],
 ) -> sqlx::Result<HashMap<String, String>> {
     let mut stored = HashMap::new();

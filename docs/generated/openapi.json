@@ -38999,6 +38999,143 @@
         }
       }
     },
+    "/api/v1/servers/{name}/onboarding/pow": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Prove this device for one server",
+        "description": "Redeems one general challenge for a pending membership. Only this server receives credit.\nAn empty object checks for a network or account exemption, returning the current checklist\nwhen the caller still needs a solution. Members only. General rate-limit bucket.",
+        "operationId": "prove_device",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Where the caller stands now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, insufficient or already spent challenge; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server or onboarding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "join"
+            ],
+            "permissions": [
+              "servers.join"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/servers/{name}/onboarding/reprompt": {
       "post": {
         "tags": [
@@ -54047,6 +54184,22 @@
           }
         }
       },
+      "DeviceProof": {
+        "type": "object",
+        "description": "Body of `POST /servers/{name}/onboarding/pow`.",
+        "properties": {
+          "challenge": {
+            "type": "string",
+            "description": "A general challenge requested with the minimum work from the checklist.",
+            "default": ""
+          },
+          "nonces": {
+            "type": "string",
+            "description": "The solution encoded as for the trust token endpoint.",
+            "default": ""
+          }
+        }
+      },
       "DeviceState": {
         "type": "object",
         "description": "This session's device.",
@@ -59023,7 +59176,7 @@
             "items": {
               "type": "object"
             },
-            "description": "What is left, in the order it is shown: objects with a `kind` (`held` with `hold`, `by`\nand `at`; `account_age` and `member_time` with `ready_at`; `backup_phrase`; `sso`; `pow`\nwith `work`; `rules` with `version`; `questions` and `application` with `ids`;\n`approval`)."
+            "description": "What is left, in the order it is shown: objects with a `kind` (`held` with `hold`, `by`\nand `at`; `account_age` and `member_time` with `ready_at`; `backup_phrase`; `sso`; `totp`; `pow`\nwith `work`; `rules` with `version`; `questions` and `application` with `ids`;\n`approval`)."
           },
           "state": {
             "$ref": "#/components/schemas/GateState",
@@ -60689,7 +60842,8 @@
               "backup_phrase": false,
               "member_minutes": 0,
               "pow_work": 0,
-              "sso": false
+              "sso": false,
+              "totp": false
             }
           },
           "rules": {
@@ -60876,6 +61030,11 @@
           "sso": {
             "type": "boolean",
             "description": "Whether the account must sign in with single sign-on.",
+            "default": false
+          },
+          "totp": {
+            "type": "boolean",
+            "description": "Whether the member needs an authenticator on their account.",
             "default": false
           }
         }
@@ -63680,6 +63839,40 @@
           "no_names",
           "off"
         ]
+      },
+      "ProofOptions": {
+        "type": "object",
+        "description": "What the instance allows the onboarding editor to request.",
+        "required": [
+          "general",
+          "maximum",
+          "exempt_account_days",
+          "exempt_sso"
+        ],
+        "properties": {
+          "exempt_account_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Accounts at least this many days old are exempt. Zero turns this exemption off.",
+            "minimum": 0
+          },
+          "exempt_sso": {
+            "type": "boolean",
+            "description": "Whether accounts signed in with single sign-on are exempt."
+          },
+          "general": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The base cost of one general challenge.",
+            "minimum": 0
+          },
+          "maximum": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most work a member can be asked for.",
+            "minimum": 0
+          }
+        }
       },
       "ProtectionScope": {
         "type": "string",
@@ -67807,6 +68000,17 @@
               "null"
             ],
             "description": "Who saved it last; for callers with Manage automations, and empty for staff."
+          },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProofOptions",
+                "description": "The proof-of-work choices and exemptions for a hosted manager, while enabled."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rules_version": {
             "type": "integer",

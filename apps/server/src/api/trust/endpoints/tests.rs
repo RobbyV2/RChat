@@ -51,7 +51,7 @@ async fn nothing_answers_while_proof_of_work_is_off() {
             json!({"kind": "off_site", "control": "pow"})
         );
     }
-    let off = redeem(&state, &HeaderMap::new(), "c1.1.e30.AAAA", "")
+    let off = redeem(&state, &HeaderMap::new(), "c1.1.e30.AAAA", "", 0)
         .await
         .expect_err("off");
     assert_eq!(off.status().as_u16(), 404);
@@ -541,6 +541,7 @@ async fn redeemed(
             &headers_of(who),
             solution["challenge"].as_str().expect("challenge"),
             solution["nonces"].as_str().expect("nonces"),
+            0,
         ),
     )
     .await
