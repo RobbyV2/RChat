@@ -187,6 +187,7 @@ pub enum Cap {
     ConfigShares,
     SfuCalls,
     SigninBodyKib,
+    BulkChangesBodyKib,
 }
 
 impl Cap {
@@ -212,6 +213,7 @@ impl Cap {
             Cap::ConfigShares => "config_shares",
             Cap::SfuCalls => "sfu_calls",
             Cap::SigninBodyKib => "signin_body_kib",
+            Cap::BulkChangesBodyKib => "bulk_changes_body_kib",
         }
     }
 }
@@ -873,6 +875,7 @@ mod tests {
             Cap::BrandImageBytes,
             Cap::SfuCalls,
             Cap::SigninBodyKib,
+            Cap::BulkChangesBodyKib,
         ] {
             assert!(
                 rchat_settings::ALL

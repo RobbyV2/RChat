@@ -17,5 +17,5 @@ pub mod stats;
 pub(crate) mod testing;
 
 pub use endpoints::redeem;
-pub use gate::{SigninPaid, TrustGrant, TrustInfo, TrustLevel, require_level};
+pub use gate::{Priced, SigninPaid, TrustGrant, TrustInfo, TrustLevel, require_level};
 pub use state::{KeyShown, TrustState};

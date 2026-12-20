@@ -47,8 +47,18 @@ pub enum Class {
     Signin,
     /// A sign-in class request that spends every attempt its token has left.
     Register,
-    Bulk,
+    Bulk(BulkRoute),
     Exempt(Why),
+}
+
+/// Where the gate reads the size of a bulk request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BulkRoute {
+    Messages,
+    MediaBatch,
+    MediaRange,
+    Changes,
+    SingleChange,
 }
 
 impl Class {
@@ -63,7 +73,7 @@ impl Class {
             Class::Media => "media",
             Class::Realtime => "realtime",
             Class::Signin | Class::Register => "signin",
-            Class::Bulk => "bulk",
+            Class::Bulk(_) => "bulk",
             Class::Exempt(_) => "exempt",
         }
     }
@@ -99,6 +109,11 @@ pub fn classify(method: &Method, path: &str) -> Class {
             Class::Exempt(Why::Socket)
         }
         (true, _, _, ["ws"]) => Class::Realtime,
+        (true, _, _, ["bulk", "media", _]) => Class::Bulk(BulkRoute::MediaRange),
+        (true, _, _, ["bulk", _, "messages"]) => Class::Bulk(BulkRoute::Messages),
+        (true, _, _, ["bulk", _, "changes"]) => Class::Bulk(BulkRoute::SingleChange),
+        (_, true, _, ["bulk", "media"]) => Class::Bulk(BulkRoute::MediaBatch),
+        (_, true, _, ["bulk", "changes"]) => Class::Bulk(BulkRoute::Changes),
         (_, true, _, ["auth", "register"]) => Class::Register,
         (
             _,

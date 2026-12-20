@@ -9,6 +9,99 @@ use crate::state::AppState;
 
 const NEWER: &str = "This instance needs a newer version of the app";
 
+#[tokio::test]
+async fn bulk_handlers_get_the_request_size_the_gate_charges_for() {
+    use super::{BulkAsk, Class, Priced, classify};
+    use axum::body::{Body, to_bytes};
+    use axum::http::Request;
+    let changes = json!({"scopes": vec![json!({"scope":"c:12"}); 21]}).to_string();
+    for (method, path, range, body, expected, cost) in [
+        (
+            "GET",
+            "/bulk/c:12/messages",
+            "",
+            "",
+            BulkAsk::Page { messages: 2000 },
+            20,
+        ),
+        (
+            "GET",
+            "/bulk/c:12/messages?after=9&limit=%31%30%31",
+            "",
+            "",
+            BulkAsk::Page { messages: 101 },
+            2,
+        ),
+        (
+            "GET",
+            "/bulk/c:12/messages?limit=10000",
+            "",
+            "",
+            BulkAsk::Page { messages: 5000 },
+            50,
+        ),
+        ("POST", "/bulk/media", "", "[]", BulkAsk::MediaBatch, 8),
+        (
+            "GET",
+            "/bulk/media/3",
+            "bytes=0-1048576",
+            "",
+            BulkAsk::MediaRange { bytes: 1048577 },
+            2,
+        ),
+        (
+            "GET",
+            "/bulk/media/3",
+            "bytes=0-1,3-4",
+            "",
+            BulkAsk::MediaRange { bytes: 8 << 20 },
+            8,
+        ),
+        (
+            "GET",
+            "/bulk/c:12/changes",
+            "",
+            "",
+            BulkAsk::Changes { scopes: 1 },
+            1,
+        ),
+        (
+            "POST",
+            "/bulk/changes",
+            "",
+            changes.as_str(),
+            BulkAsk::Changes { scopes: 21 },
+            2,
+        ),
+    ] {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("range", range)
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let Class::Bulk(route) = classify(req.method(), req.uri().path()) else {
+            panic!("unclassified bulk request: {method} {path}");
+        };
+        let (req, priced) = Priced::read(route, req).await.unwrap();
+        assert_eq!(priced.ask(), expected);
+        assert_eq!(priced.ask().cost(), cost);
+        assert_eq!(req.extensions().get::<Priced<BulkAsk>>(), Some(&priced));
+        assert_eq!(to_bytes(req.into_body(), 65536).await.unwrap(), body);
+    }
+}
+
+#[tokio::test]
+async fn bulk_changes_rejects_invalid_or_oversized_lists_before_pricing() {
+    use super::{Body, BulkRoute, Priced, Request};
+    for (body, status) in [("{}".to_owned(), 400), (" ".repeat(65537), 413)] {
+        let refusal = Priced::read(BulkRoute::Changes, Request::new(Body::from(body)))
+            .await
+            .unwrap_err();
+        assert_eq!(refusal.status(), status);
+    }
+}
+
 async fn started(tag: &str) -> (AppState, std::path::PathBuf, Served) {
     let (state, path) = temp_state(tag).await;
     let state = state.with_clock(crate::clock::Clock::fixed(AT));

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::asker::{self, Asker};
-use super::classes::{Class, classify};
+use super::classes::{BulkRoute, Class, classify};
 use super::settings::PowSettings;
 use crate::api::{ApiError, ResolvedCaller, media_cookie, resolve_caller};
 use crate::server::client_ip::ClientIp;
@@ -22,6 +22,62 @@ use crate::state::AppState;
 
 /// The most a sign-in class request may send: the gate reads its body for the username.
 pub const SIGNIN_BODY_MAX: usize = 16 * 1024;
+
+/// A handler uses this extension for its limits, including when the caller is exempt.
+/// Only the gate constructs it, from the same value it hands to the meter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Priced<T>(T);
+
+impl Priced<BulkAsk> {
+    pub fn ask(self) -> BulkAsk {
+        self.0
+    }
+
+    async fn read(route: BulkRoute, mut req: Request) -> Result<(Request, Self), Box<Response>> {
+        let ask = match route {
+            BulkRoute::Messages => {
+                let query = req.uri().query().unwrap_or_default();
+                let limit = url::form_urlencoded::parse(query.as_bytes())
+                    .find_map(|(key, value)| (key == "limit").then_some(value));
+                BulkAsk::page(limit.as_deref())
+            }
+            BulkRoute::MediaBatch => BulkAsk::MediaBatch,
+            BulkRoute::MediaRange => {
+                let mut ranges = req.headers().get_all(axum::http::header::RANGE).iter();
+                let value = ranges.next().and_then(|v| v.to_str().ok());
+                BulkAsk::range(value.filter(|_| ranges.next().is_none()))
+            }
+            BulkRoute::SingleChange => BulkAsk::changes(1),
+            BulkRoute::Changes => {
+                let (parts, body) = req.into_parts();
+                let bytes = axum::body::to_bytes(body, 64 * 1024).await.map_err(|_| {
+                    Box::new(
+                        ApiError::limit(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            "Bulk changes requests are at most 64 KiB",
+                            crate::api::error::Cap::BulkChangesBodyKib,
+                        )
+                        .into_response(),
+                    )
+                })?;
+                #[derive(Deserialize)]
+                struct Changes {
+                    scopes: Vec<serde::de::IgnoredAny>,
+                }
+                let changes = serde_json::from_slice::<Changes>(&bytes).map_err(|_| {
+                    Box::new(
+                        ApiError::invalid("Expected a list of scopes", "scopes").into_response(),
+                    )
+                })?;
+                req = Request::from_parts(parts, Body::from(bytes));
+                BulkAsk::changes(changes.scopes.len())
+            }
+        };
+        let priced = Self(ask);
+        req.extensions_mut().insert(priced);
+        Ok((req, priced))
+    }
+}
 
 /// What the gate decided for a request, for a handler that wants more than the gate asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,11 +307,22 @@ async fn counted(state: &AppState, class: Class, username: Option<&str>, answer:
 
 pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next: Next) -> Response {
     let settings = PowSettings::cached(&state.db, &state.limits).await;
-    if !settings.core.enabled {
+    if !settings.core.enabled && !req.uri().path().starts_with("/bulk/") {
         return next.run(req).await;
     }
     let class = classify(req.method(), req.uri().path());
-    if matches!(class, Class::Exempt(_) | Class::Realtime) {
+    let bulk = if let Class::Bulk(route) = class {
+        match Priced::read(route, req).await {
+            Ok((request, priced)) => {
+                req = request;
+                Some(priced)
+            }
+            Err(refusal) => return *refusal,
+        }
+    } else {
+        None
+    };
+    if !settings.core.enabled || matches!(class, Class::Exempt(_) | Class::Realtime) {
         return next.run(req).await;
     }
     let _flight = state.trust.score.fly();
@@ -318,7 +385,7 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         Class::Media => Action::Media,
         Class::Signin => Action::Signin(username.as_deref()),
         Class::Register => Action::Register(username.as_deref().unwrap_or_default()),
-        Class::Bulk => Action::Bulk(BulkAsk::page(None)),
+        Class::Bulk(_) => Action::Bulk(bulk.expect("bulk request was parsed").ask()),
         Class::Exempt(_) | Class::Realtime => return next.run(req).await,
     };
     let asker = Asker::of(req.headers(), caller.as_ref());
