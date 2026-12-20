@@ -1,12 +1,9 @@
-// Optimizes the wasm modules with the pinned binaryen, in place: the crypto, encryption and P2P
-// modules and the picture codec for speed, the rules modules and the photo details reader for
-// size. Runs after wasm-pack (`bun run
-// build:wasm`), which leaves its modules as rustc wrote them. The modules to optimize are the
-// arguments (for speed), or the ones in apps/web/public/wasm.
+// Optimize the wasm-pack outputs in place with the pinned Binaryen. Pass individual
+// files or run without arguments to rebuild all modules under apps/web/public/wasm.
 import { $ } from 'bun'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { writeWasmOutput } from './wasm_js'
 
 const root = resolve(import.meta.dir, '..')
@@ -15,14 +12,26 @@ export const SIZE_FLAGS = ['-Oz', '--strip-debug', '--strip-producers'] as const
 export const OPTIMIZED = {
   rchat_crypto_wasm: OPT_FLAGS,
   rchat_e2ee_wasm: OPT_FLAGS,
-  rchat_p2p_wasm: OPT_FLAGS,
+  // Deduplicate similar Rust specializations after the hot paths have been inlined.
+  rchat_p2p_wasm: [
+    ...OPT_FLAGS,
+    '--merge-similar-functions',
+    '--duplicate-function-elimination',
+    '--remove-unused-module-elements',
+  ],
   rchat_picture_wasm: OPT_FLAGS,
   rchat_wasm: SIZE_FLAGS,
   rchat_automation_wasm: SIZE_FLAGS,
   rchat_media_strip_wasm: SIZE_FLAGS,
 } as const
 
-export const optimize = async (file: string, flags: readonly string[] = OPT_FLAGS) => {
+// An individual rebuild must produce the same bytes as a full web build.
+export const flagsFor = (file: string): readonly string[] => {
+  const name = basename(file, '_bg.wasm')
+  return Object.hasOwn(OPTIMIZED, name) ? OPTIMIZED[name as keyof typeof OPTIMIZED] : OPT_FLAGS
+}
+
+export const optimize = async (file: string, flags: readonly string[] = flagsFor(file)) => {
   const work = mkdtempSync(join(tmpdir(), 'wasm-opt-'))
   try {
     const out = join(work, 'out.wasm')
@@ -36,7 +45,7 @@ export const optimize = async (file: string, flags: readonly string[] = OPT_FLAG
 if (import.meta.main) {
   const given = process.argv.slice(2)
   const jobs: [string, readonly string[]][] = given.length
-    ? given.map(file => [file, OPT_FLAGS])
+    ? given.map(file => [file, flagsFor(file)])
     : Object.entries(OPTIMIZED).map(([name, flags]) => [
         join(root, 'apps', 'web', 'public', 'wasm', `${name}_bg.wasm`),
         flags,

@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, relative, resolve } from 'node:path'
 import { BUILDS } from './build_stamp'
+import { flagsFor, OPT_FLAGS, OPTIMIZED } from './wasm_opt'
 
 const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
 
@@ -270,7 +271,15 @@ printf damaged > "$2"`
       'wasm-pack build crates/p2p-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release'
     expect(read('package.json')).toContain(`${pack} && `)
     expect(read('Dockerfile')).toContain(`RUN ${pack}\n`)
-    expect(read('scripts/wasm_opt.ts')).toContain('rchat_p2p_wasm: OPT_FLAGS')
+    expect(OPTIMIZED.rchat_p2p_wasm).toEqual([
+      ...OPT_FLAGS,
+      '--merge-similar-functions',
+      '--duplicate-function-elimination',
+      '--remove-unused-module-elements',
+    ])
+    for (const [name, flags] of Object.entries(OPTIMIZED))
+      expect(flagsFor(join('/build', `${name}_bg.wasm`))).toEqual(flags)
+    expect(flagsFor('unknown.wasm')).toEqual(OPT_FLAGS)
     expect(read('scripts/wasm_dev.ts')).toContain("'crates/p2p-wasm'")
     expect(read('scripts/wasm_js.ts')).not.toContain('rchat_p2p_wasm')
   })
