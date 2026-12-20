@@ -114,7 +114,7 @@ pub(crate) async fn get_leaderboard(
         Some(raw) => {
             let parts = decode_cursor(&raw, 2)?;
             let at = cursor_int(&parts[1])?;
-            if parts[0] != counter || at < 0 || at > i64::MAX - 51 {
+            if parts[0] != counter || !(0..=i64::MAX - 51).contains(&at) {
                 return Err(ApiError::invalid("Invalid cursor", "cursor"));
             }
             at
