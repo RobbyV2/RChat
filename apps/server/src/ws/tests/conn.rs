@@ -51,7 +51,7 @@ async fn an_overflowed_inbox_drops_stale_events_and_resyncs() {
     }
     router.deliver(WsEvent::MemberJoined {
         server: s("club"),
-        member: Member {
+        member: Box::new(Member {
             user: message().author,
             is_admin: false,
             is_creator: false,
@@ -62,7 +62,7 @@ async fn an_overflowed_inbox_drops_stale_events_and_resyncs() {
             invited_by: None,
             timeout: None,
             profile: None,
-        },
+        }),
     });
     let first = inbox.rx.recv().await.unwrap();
     assert!(matches!(first.ev, WsEvent::MemberLeft { .. }));

@@ -55,7 +55,8 @@ pub(super) async fn refuse(socket: &mut axum::extract::ws::WebSocket) {
         message: CLOSE_TRUST.1.to_string(),
         reason: crate::api::ApiError::trust_required("general", None)
             .reason()
-            .cloned(),
+            .cloned()
+            .map(Box::new),
         request: None,
     };
     if let Ok(text) = serde_json::to_string(&refused) {

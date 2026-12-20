@@ -2696,7 +2696,7 @@ pub(crate) async fn found_for(
     .await?;
     state.hub.broadcast(WsEvent::MemberJoined {
         server: key.clone(),
-        member,
+        member: Box::new(member),
     });
     let access = resolve_server(&state.db, &key, Some(admin), &Proof::none()).await?;
     Ok(Json(CreatedServer {
@@ -3671,7 +3671,7 @@ pub(crate) async fn add_for(
         .await?;
         state.hub.broadcast(WsEvent::MemberJoined {
             server: key.clone(),
-            member,
+            member: Box::new(member),
         });
         announce_system(state, &key, notice).await;
     }
@@ -3786,7 +3786,7 @@ pub(crate) async fn announce_join(
     let joined = member.map(|member| {
         state.hub.broadcast(WsEvent::MemberJoined {
             server: key.to_owned(),
-            member,
+            member: Box::new(member),
         });
     });
     let timeout = running_timeouts(&state.db, key, &[username.to_owned()], state.clock.unix())
