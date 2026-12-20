@@ -77,6 +77,30 @@ async fn signed_history_rejects_tampering_and_replay_and_keeps_ids() {
             .await
             .is_err()
     );
+
+    let (reply, _) = room.ingest(&first, &local, at, true, false).await.unwrap();
+    let edit = room
+        .sign(&first, "edit", &json!({"body":"changed","target":reply}))
+        .await
+        .unwrap();
+    let (edited, _) = room.ingest(&first, &edit, at, true, false).await.unwrap();
+    let deletion = room
+        .sign(&first, "redact", &json!({"target":reply}))
+        .await
+        .unwrap();
+    room.ingest(&first, &deletion, at, true, false)
+        .await
+        .unwrap();
+    let mut rows = Vec::new();
+    room.export(&mut rows);
+    let exported = |id: &str| &rows.iter().find(|(_, row, _)| row["id"] == id).unwrap().1;
+    for id in [&reply, &edited] {
+        let row = exported(id);
+        assert_eq!(row["redacted"], true);
+        assert!(row["wire"]["c"].is_null());
+        assert_eq!(event1::claimed_id(&row["wire"]).as_ref(), Some(id));
+    }
+    assert_eq!(exported(&expected)["wire"]["c"]["body"], "hello");
 }
 
 #[tokio::test]
