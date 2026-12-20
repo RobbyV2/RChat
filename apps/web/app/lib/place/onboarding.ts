@@ -21,6 +21,7 @@ import { constant, fromStore, type Live } from './live'
 import type { HostedServer, P2pRoom } from './place'
 import { ops } from '../api/gen'
 import { roomGuide, serverGuide } from './guide'
+import { proveMembership } from './onboarding_proof'
 
 // A server's onboarding as its screens use it, the same on both sides: the config (read, saved,
 // asked again), the viewer's own way in, and the waiting list its moderators act on. Ids are
@@ -35,6 +36,8 @@ export interface OnboardingAt {
   side: 'hosted' | 'p2p'
   source: OnboardingSource
   steps: JoinSteps
+  prove?: (signal: AbortSignal, progress: (fraction: number) => void) => Promise<void>
+  setupTotp?: () => void
   guide: ReturnType<typeof serverGuide>
   threadChannel: Live<string | null>
   waiting: WaitingList
@@ -91,6 +94,9 @@ const hosted = (place: HostedServer): OnboardingAt => {
   const steps = hostedJoinSteps(api, server)
   return {
     side: 'hosted',
+    prove: (signal, progress) => proveMembership(account, server, signal, progress),
+    setupTotp: () =>
+      store.getState().openDialog({ kind: 'settings', section: 'security', focus: 'totp_on' }),
     source,
     steps,
     threadChannel: fromStore(store, s =>

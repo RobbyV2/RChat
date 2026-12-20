@@ -55,6 +55,7 @@ export type { OnboardingConfig }
 
 export interface OnboardingState {
   me?: MyJoining
+  proof?: ServerOnboarding['proof']
   enabled: boolean
   // Goes up on every save of a hosted config; null on a P2P server, whose parts change one by one.
   version: number | null
@@ -89,6 +90,7 @@ export interface HostedOnboardingApi {
 
 const hostedState = (o: ServerOnboarding): OnboardingState => ({
   ...(o.me ? { me: hostedJoining(o.me) } : {}),
+  ...(o.proof ? { proof: o.proof } : {}),
   enabled: o.enabled,
   version: o.version,
   rulesVersion: o.rules_version,

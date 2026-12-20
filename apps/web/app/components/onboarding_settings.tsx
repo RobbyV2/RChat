@@ -7,6 +7,7 @@ import type { Problem } from '../lib/automation'
 import { onboardingOf, type OnboardingAt, type OnboardingPlace } from '../lib/place/onboarding'
 import { useLive } from '../lib/place/react'
 import { missingLine } from '../lib/onboarding_text'
+import { solveTime } from '../lib/place/onboarding_proof'
 import { errorText, useStore } from '../lib/store'
 import { p2pName, personCalled } from '../lib/names'
 import { Name } from './name'
@@ -245,6 +246,20 @@ function Editor({
               disabled={locked}
               onChange={sso => set({ requirements: { ...req, sso } })}
             />
+            <SettingSwitch
+              label="Their account has two-factor turned on"
+              value={req.totp === true}
+              disabled={locked}
+              onChange={totp => set({ requirements: { ...req, totp } })}
+            />
+            {state.proof && (
+              <ProofChoice
+                policy={state.proof}
+                value={req.pow_work ?? 0}
+                disabled={locked}
+                change={pow_work => set({ requirements: { ...req, pow_work } })}
+              />
+            )}
           </Stack>
         )}
       </Stack>
@@ -636,6 +651,53 @@ function WaitingSection({ at }: { at: OnboardingAt }) {
         ))
       )}
       <FieldError message={error} />
+    </Stack>
+  )
+}
+
+function ProofChoice({
+  policy,
+  value,
+  disabled,
+  change,
+}: {
+  policy: NonNullable<OnboardingState['proof']>
+  value: number
+  disabled: boolean
+  change: (work: number) => void
+}) {
+  const levels = new Map<number, string>()
+  for (const [factor, label] of [
+    [1, 'Low'],
+    [4, 'Medium'],
+    [16, 'High'],
+  ] as const) {
+    const work = Math.min(policy.general * factor, policy.maximum)
+    if (!levels.has(work)) levels.set(work, label)
+  }
+  const cost = value ? Math.max(policy.general, Math.min(policy.maximum, value)) : 0
+  if (cost && !levels.has(cost)) levels.set(cost, 'Current')
+  const days = policy.exempt_account_days
+  return (
+    <Stack gap="sm">
+      <Select
+        label="Prove this device"
+        value={cost}
+        disabled={disabled}
+        onChange={e => change(Number(e.target.value))}
+      >
+        <option value={0}>Off</option>
+        {[...levels].map(([work, label]) => (
+          <option key={work} value={work}>
+            {label} ({solveTime(work)})
+          </option>
+        ))}
+      </Select>
+      <p className="text-xs text-on-surface-variant">
+        {days > 0 && `Accounts at least ${days} ${days === 1 ? 'day' : 'days'} old skip this. `}
+        {policy.exempt_sso && 'Single sign-on accounts skip this. '}
+        Trusted networks are exempt.
+      </p>
     </Stack>
   )
 }

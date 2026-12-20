@@ -1,11 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MyJoining, OnboardingConfig } from '../lib/automation_source'
 import { onboarding, type OnboardingAt } from '../lib/place/onboarding'
 import { isUnsupported } from '../lib/place/feature'
 import { useFeature, useLive } from '../lib/place/react'
 import { missingLine } from '../lib/onboarding_text'
+import { solveTime } from '../lib/place/onboarding_proof'
 import { useClock } from '../lib/client/react'
 import { Button, CheckRow, RadioRow } from './controls'
 import { GateNote } from './gate_note'
@@ -105,7 +106,33 @@ function JoinSteps({
   const step = (run: () => Promise<MyJoining>) => {
     void runAction(() => run().then(onDone))
   }
-  const left = mine.missing.map(m => missingLine(m)).filter((line): line is string => line !== null)
+  const work = mine.missing.find(item => item.kind === 'pow')?.work
+  const twoFactor = mine.missing.some(item => item.kind === 'totp')
+  const [fraction, setFraction] = useState<number | null>(null)
+  const active = useRef<AbortController | null>(null)
+  useEffect(() => () => active.current?.abort(), [])
+  const prove = () => {
+    if (!at.prove || busy) return
+    const solve = at.prove
+    void runAction(async () => {
+      const controller = new AbortController()
+      active.current = controller
+      setFraction(0)
+      try {
+        await solve(controller.signal, setFraction)
+        if (!controller.signal.aborted) onDone(await at.steps.mine())
+      } catch (e) {
+        if (!controller.signal.aborted) throw e
+      } finally {
+        active.current = null
+        setFraction(null)
+      }
+    })
+  }
+  const left = mine.missing
+    .filter(item => item.kind !== 'totp' && item.kind !== 'pow')
+    .map(m => missingLine(m))
+    .filter((line): line is string => line !== null)
   const toggle = (q: string, choice: string, one: boolean) =>
     setPicks(p => {
       const had = p[q] ?? []
@@ -200,6 +227,29 @@ function JoinSteps({
             </ul>
           </Stack>
         )}
+        {twoFactor && at.setupTotp && (
+          <Button
+            variant="tonal"
+            onClick={() => {
+              onClose()
+              at.setupTotp?.()
+            }}
+          >
+            Turn on two-factor
+          </Button>
+        )}
+        {typeof work === 'number' &&
+          at.prove &&
+          (fraction === null ? (
+            <Button variant="tonal" disabled={busy} onClick={prove}>
+              Prove this device ({solveTime(work)})
+            </Button>
+          ) : (
+            <Row gap="sm">
+              <progress aria-label="Proving this device" max={1} value={fraction} />
+              <Button onClick={() => active.current?.abort()}>Cancel</Button>
+            </Row>
+          ))}
         <FieldError message={error} />
         <Row gap="sm" justify="end">
           <Button busy={busy} onClick={() => step(() => at.steps.check())}>
