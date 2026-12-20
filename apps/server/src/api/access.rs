@@ -6395,6 +6395,8 @@ mod tests {
                     .replace("{guest}", "@guest:00000000000000aa")
                     .replace("{follow_id}", "1")
                     .replace("{aid}", "1")
+                    .replace("{app}", "app_hush")
+                    .replace("{key}", "1")
                     .replace("{cid}", "go")
                     .replace("{command}", "go");
                 assert!(!filled.contains('{'), "{route}: an unfilled part");
