@@ -115,7 +115,7 @@ export function PasswordReveal({
 }
 
 // A server by name, found among every server of the instance.
-function ServerSearch({
+export function ServerSearch({
   taken,
   disabled,
   onPick,
@@ -170,7 +170,7 @@ function ServerSearch({
 }
 
 // The roles of `server`, each a toggle.
-function RoleToggles({
+export function RoleToggles({
   server,
   roles,
   onChange,

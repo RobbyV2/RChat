@@ -1060,7 +1060,37 @@ pub(crate) mod tests {
         ),
     ];
 
-    const UNDOCUMENTED: [(&str, &str, &str); 2] = [
+    const UNDOCUMENTED: [(&str, &str, &str); 8] = [
+        (
+            "get",
+            "/_rchat/proxy/auth/{kind}",
+            "private subrequest from the configured reverse proxy",
+        ),
+        (
+            "get",
+            "/_rchat/proxy/start",
+            "protected site's browser redirect to sign in",
+        ),
+        (
+            "get",
+            "/_rchat/proxy/callback",
+            "protected site's OAuth callback, handled by the proxy",
+        ),
+        (
+            "get",
+            "/_rchat/proxy/sign_out",
+            "clears the protected site's browser cookie",
+        ),
+        (
+            "get",
+            "/_rchat/proxy/denied",
+            "access denied HTML page at the protected site",
+        ),
+        (
+            "get",
+            "/_rchat/proxy/needs_two_factor",
+            "second factor HTML page at the protected site",
+        ),
         (
             "get",
             "/api/v1/openapi.json",
