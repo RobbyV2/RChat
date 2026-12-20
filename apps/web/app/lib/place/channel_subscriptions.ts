@@ -8,7 +8,8 @@ import { serverAdminPerms } from '../selectors'
 import { Perm, hasPerm } from '../types'
 import { hostedSwitches } from './features'
 import type { HostedServer, P2pRoom } from './place'
-import { followManagerBits } from '../p2p/acl/rules'
+import { followManagerBits, P } from '../p2p/acl/rules'
+import { viewCan } from '../p2p/roles'
 
 export interface FollowDestination {
   server: string
@@ -221,6 +222,11 @@ export function peerSubscriptions(place: P2pRoom): Subscriptions {
     (view()!.owners.includes(current().me ?? '') || (view()!.perms & followManagerBits()) !== 0)
   const known = (ch: string) => view()?.channels.find(c => c.id === ch)
   const lists = (ch: string) => sv.followingLists(room, ch)
+  // P2P Manage channels belongs to the room. Channel masks only carry channel permissions.
+  const canSeeFollowers = (ch: string) => {
+    const v = view()
+    return !!v && viewCan(v, P.ManageChannels) && !!known(ch)
+  }
   return {
     localChannels: () =>
       view()
@@ -237,9 +243,8 @@ export function peerSubscriptions(place: P2pRoom): Subscriptions {
       roomSwitches(view()?.features, null, known(ch)?.features ?? {}, false).part('follow_out') !==
         null,
     canManage: ch => !!known(ch) && manages(),
-    canSeeFollowers: ch => !!known(ch) && hasPerm(known(ch)?.perms ?? 0n, Perm.ManageChannels),
-    count: ch =>
-      hasPerm(known(ch)?.perms ?? 0n, Perm.ManageChannels) ? lists(ch).followers.length : null,
+    canSeeFollowers,
+    count: ch => (canSeeFollowers(ch) ? lists(ch).followers.length : null),
     targets: async (offset = 0) => {
       const eligible = Object.entries(current().servers).filter(
         ([id, s]) =>
