@@ -269,8 +269,7 @@ const flag = (a: CliArg) => {
 const commandLines = (cmd: CliCommand, path: string[], depth: number): string[] => {
   const name = [...path, cmd.name].join(' ')
   const out = [
-    `${'#'.repeat(depth)} ${name}`,
-    '',
+    ...(depth > 1 ? [`${'#'.repeat(depth)} ${name}`, ''] : []),
     ...(cmd.about ? [sentence(cmd.about), ''] : []),
     '```sh',
     cmd.usage,
@@ -280,7 +279,7 @@ const commandLines = (cmd: CliCommand, path: string[], depth: number): string[] 
   if (cmd.args.length > 0) {
     for (const a of cmd.args)
       out.push(
-        `- ${code(flag(a))}${a.required ? ' (required)' : ''}${a.help ? `: ${sentence(a.help)}` : ''}`
+        `- ${code(flag(a))}${a.required ? ' (required)' : ''}${a.help ? ` — ${sentence(a.help)}` : ''}`
       )
     out.push('')
   }
@@ -289,20 +288,49 @@ const commandLines = (cmd: CliCommand, path: string[], depth: number): string[] 
   return out
 }
 
-export function renderCli(cli: CliCommand): string {
+export function renderCli(cli: CliCommand): [string, string][] {
+  const page = (title: string, about: string, lines: string[]) =>
+    [
+      '---',
+      `title: ${JSON.stringify(title)}`,
+      `description: ${JSON.stringify(about)}`,
+      '---',
+      '',
+      ...lines,
+    ]
+      .join('\n')
+      .trimEnd()
+      .concat('\n')
+  const groups = cli.commands.map(cmd => {
+    const title = `${cli.name} ${cmd.name}`
+    const about = cmd.about ? sentence(cmd.about) : title
+    return {
+      file: `commands/${cmd.name}.md`,
+      link: `- [${code(title)}](/docs/reference/commands/${cmd.name}/) — ${about}`,
+      text: page(title, about, [
+        '[All commands and global flags](/docs/reference/command-line/)',
+        '',
+        ...commandLines(cmd, [cli.name], 1),
+      ]),
+    }
+  })
+  const index = page('Command line', "The server binary's commands and flags.", [
+    'Run `/app/server` in the Docker image. From source, use `cargo run --bin server --` followed by the arguments. Add `--help` to any command for its usage.',
+    '',
+    '## Commands',
+    '',
+    ...groups.map(g => g.link),
+    '',
+    '## Global flags',
+    '',
+    'Flags override the corresponding environment settings.',
+    '',
+    ...commandLines({ ...cli, commands: [] }, [], 1),
+  ])
   return [
-    '---',
-    'title: Command line',
-    "description: The server binary's commands and flags.",
-    '---',
-    '',
-    "This page is generated from the server's command line definition. Flags override the settings of the same meaning in the environment. From source, run the binary with `cargo run --bin server --` followed by its arguments; in the Docker image it is `/app/server`.",
-    '',
-    ...commandLines(cli, [], 2),
+    ['command-line.md', index],
+    ...groups.map(({ file, text }): [string, string] => [file, text]),
   ]
-    .join('\n')
-    .trimEnd()
-    .concat('\n')
 }
 
 const root = join(import.meta.dir, '..', '..')
@@ -312,7 +340,7 @@ export function writeReference(out = join(import.meta.dir, '..', 'src/content/do
   const pages: [string, string][] = [
     ['settings.md', renderSettings(parseRegistry(JSON.parse(read('assets/settings.json'))))],
     ['permissions.md', renderPermissions(JSON.parse(read('assets/perm_bits.json')) as Bit[])],
-    ['command-line.md', renderCli(JSON.parse(read('docs/generated/cli.json')) as CliCommand)],
+    ...renderCli(JSON.parse(read('docs/generated/cli.json')) as CliCommand),
   ]
   for (const [file, text] of pages) {
     const path = join(out, file)

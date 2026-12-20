@@ -128,14 +128,25 @@ describe('permissions reference', () => {
 describe('command line reference', () => {
   test('commands, usage and flags come from the committed description', () => {
     const cli = JSON.parse(read('docs/generated/cli.json')) as CliCommand
-    const page = renderCli(cli)
-    expect(page).toContain('## server\n')
-    expect(page).toContain('### server user\n')
-    expect(page).toContain('#### server user create\n')
-    expect(page).toContain('#### server user reset-password\n')
-    expect(page).toContain('- `-p, --port <PORT>`: Server port.')
-    expect(page).toContain('- `<NAME>` (required): The username.')
-    expect(page).toContain('server user create [OPTIONS] <NAME>')
+    const pages = new Map(renderCli(cli))
+    expect(pages.size).toBe(cli.commands.length + 1)
+    const index = pages.get('command-line.md')!
+    expect(index).toContain('- `-p, --port <PORT>` — Server port.')
+    for (const group of cli.commands) {
+      expect(index).toContain(`[\`server ${group.name}\`](/docs/reference/commands/${group.name}/)`)
+      const page = pages.get(`commands/${group.name}.md`)!
+      expect(page).toContain('/docs/reference/command-line/')
+      expect(page).toContain(group.usage)
+      for (const cmd of group.commands) {
+        expect(page).toContain(`## server ${group.name} ${cmd.name}\n`)
+        expect(page).toContain(cmd.usage)
+        expect(index).not.toContain(cmd.usage)
+      }
+    }
+    const user = pages.get('commands/user.md')!
+    expect(user).toContain('- `<NAME>` (required) — The username.')
+    expect(user).toContain('server user create [OPTIONS] <NAME>')
+    expect(user).not.toContain('server db migrate')
   })
 
   test('the committed descriptions parse', () => {
