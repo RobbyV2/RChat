@@ -56,9 +56,12 @@ fn ports(pid: u32, table: &str, held: &HashSet<u64>, state: Option<&str>) -> Vec
 }
 
 fn open(server: &Server) -> Open {
+    inspect(server).expect("the server's descriptors")
+}
+
+fn inspect(server: &Server) -> std::io::Result<Open> {
     let pid = server.child.id();
-    let held: HashSet<u64> = fs::read_dir(format!("/proc/{pid}/fd"))
-        .expect("the server's descriptors")
+    let held: HashSet<u64> = fs::read_dir(format!("/proc/{pid}/fd"))?
         .filter_map(|entry| fs::read_link(entry.ok()?.path()).ok())
         .filter_map(|link| {
             link.to_str()?
@@ -74,7 +77,7 @@ fn open(server: &Server) -> Open {
     udp.extend(ports(pid, "udp6", &held, None));
     listeners.sort_unstable();
     udp.sort_unstable();
-    Open { listeners, udp }
+    Ok(Open { listeners, udp })
 }
 
 fn healthy(port: u16) -> bool {
@@ -115,8 +118,12 @@ fn start(name: &str, settings: &[(&str, &str)]) -> Server {
             None if Instant::now() > deadline => panic!("the server never answered: {}", said()),
             None => {}
         }
-        if open(&server).listeners.iter().any(|port| healthy(*port)) {
-            return server;
+        // During exec, Linux can briefly refuse access to the child's descriptors.
+        match inspect(&server) {
+            Ok(open) if open.listeners.iter().any(|port| healthy(*port)) => return server,
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {}
+            Err(err) => panic!("could not inspect the server: {err}"),
         }
         std::thread::sleep(Duration::from_millis(100));
     }
