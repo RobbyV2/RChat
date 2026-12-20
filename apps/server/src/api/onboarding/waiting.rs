@@ -1,6 +1,7 @@
 //! The waiting list of a server: members who are not let in yet, as Kick holders see them, and
 //! the two moderator steps on them: Let in, and Send to the waiting room (a hold).
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, RawQuery, State};
 use rchat_automation::onboarding::{self as onb, Gate, Missing};

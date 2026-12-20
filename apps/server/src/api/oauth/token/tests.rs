@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::SettingsExt as _;
 use crate::api::{
     oauth::{
         authorize::tests::{

@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;

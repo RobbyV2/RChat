@@ -7,9 +7,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use utoipa::ToSchema;
 
 use crate::api::access::not_found;
 use crate::api::admin::SiteAdmin;
@@ -57,48 +56,7 @@ pub const URL_MAX: usize = 500;
 /// The most bytes one brand image holds.
 pub const IMAGE_MAX_BYTES: usize = 1024 * 1024;
 
-/// A link the app shows with its about text and under the sign-in form.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct Link {
-    /// 1 to 32 characters.
-    #[schema(example = "Help")]
-    pub label: String,
-    /// An `https` address.
-    #[schema(example = "https://help.example.com")]
-    pub url: String,
-}
-
-/// An instance the app suggests when someone adds one.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct Suggestion {
-    /// The instance's address: an `http` or `https` origin.
-    #[schema(example = "https://chat.example.com")]
-    pub url: String,
-    /// Up to 32 characters; may be empty.
-    #[serde(default)]
-    #[schema(example = "Example")]
-    pub label: String,
-}
-
-/// Whether the instance's suggestions come after the app's own list or replace it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum SuggestionMode {
-    #[default]
-    Add,
-    Replace,
-}
-
-/// The instances the app suggests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct Suggestions {
-    /// `add` (after the list the app was built with) or `replace` (instead of it).
-    #[serde(default)]
-    pub mode: SuggestionMode,
-    /// Up to 20 instances.
-    #[serde(default)]
-    pub list: Vec<Suggestion>,
-}
+pub use rchat_wire::{Brand, Link, Suggestion, SuggestionMode, Suggestions};
 
 /// A line of text as a brand control stores it: trimmed, `min` to `max` characters, without
 /// control characters. With `lines` it may hold line breaks.
@@ -308,33 +266,6 @@ impl Stored {
                 .collect(),
         }
     }
-}
-
-/// The brand of this instance and of the app it serves.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct Brand {
-    /// The instance's name, as in `GET /api/v1/instance`.
-    #[schema(example = "Example Chat")]
-    pub instance_name: String,
-    /// The name of the app this instance serves: its own, or the instance's name.
-    #[schema(example = "Example Chat")]
-    pub app_name: String,
-    /// Up to 16 characters, for home screens.
-    #[schema(example = "Example")]
-    pub short_name: String,
-    /// Plain text about the app, up to 1,000 characters; empty when unset.
-    pub about: String,
-    /// Up to 4 links.
-    pub links: Vec<Link>,
-    /// Plain text to show under the sign-in form, up to 300 characters; empty when unset.
-    pub login_note: String,
-    /// The instances the app suggests when someone adds one.
-    pub suggestions: Suggestions,
-    /// The uploaded images by kind (`logo`, `mark-32`, `mark-180`, `mark-192`, `mark-512`,
-    /// `mark-maskable`), each as a path on this instance with its version. A kind that is
-    /// missing has no image: the app shows its own.
-    #[schema(example = json!({"logo": "/brand/logo.png?v=3f2a9c1e5b7d0a46"}))]
-    pub assets: BTreeMap<String, String>,
 }
 
 /// A brand image: the logo, or the mark at one of the sizes the app needs.

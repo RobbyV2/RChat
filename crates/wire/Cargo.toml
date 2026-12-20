@@ -5,9 +5,20 @@ edition.workspace = true
 publish = false
 
 [features]
-schema = ["dep:utoipa"]
+default = ["events"]
+events = ["dep:rchat-automation", "dep:rchat-content", "dep:rchat-notify", "dep:rchat-perms", "dep:rchat-place", "dep:rchat-settings", "dep:time"]
+schema = ["events", "dep:utoipa", "rchat-automation/schema", "rchat-content/schema", "rchat-notify/schema", "rchat-place/schema"]
+cli = ["events", "dep:clap"]
 
 [dependencies]
+clap = { version = "4", features = ["derive"], optional = true }
+rchat-automation = { path = "../automation", default-features = false, optional = true }
+rchat-content = { path = "../content", optional = true }
+rchat-notify = { path = "../notify", optional = true }
+rchat-perms = { path = "../perms", optional = true }
+rchat-place = { path = "../place", optional = true }
+rchat-settings = { path = "../settings", optional = true }
+time = { version = "0.3", features = ["parsing"], optional = true }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 utoipa = { version = "6", optional = true }

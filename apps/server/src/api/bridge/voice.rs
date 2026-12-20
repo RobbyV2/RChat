@@ -7,9 +7,8 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, MutexGuard};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 
 use super::relay::{Question, Runtime, Unanswered};
 use crate::api::access::RoomSeat;
@@ -18,7 +17,7 @@ use crate::state::AppState;
 use crate::ws::WsEvent;
 
 /// The most people one `room_voice` event lists.
-pub(crate) const ROOM_VOICE_MAX: usize = 128;
+pub(crate) use rchat_wire::ROOM_VOICE_MAX;
 /// The largest negotiation step passed on, as JSON.
 const SIGNAL_MAX: usize = 16 * 1024;
 /// The most moderated guests of one room a report is read for.
@@ -28,28 +27,7 @@ const MODERATED_MAX: usize = 100;
 pub(crate) const GUESTS_NO_VOICE: &str = "Guests can't use voice in this server";
 pub(crate) const VOICE_ENDED: &str = "Voice disconnected";
 
-/// Someone in a voice channel of a published P2P server, as a guest there sees them.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct RoomVoiceUser {
-    /// A member's P2P identity key, or a guest's voice name (`@guest:` and 16 hex digits).
-    pub id: String,
-    /// The name they show in the P2P server, or `Guest` and the start of a guest's id. Not
-    /// filtered.
-    pub name: String,
-    /// A guest.
-    #[serde(default)]
-    pub guest: bool,
-    /// They said their mic is off.
-    #[serde(default)]
-    pub muted: bool,
-    /// They said their sound is off.
-    #[serde(default)]
-    pub deafened: bool,
-    /// Nobody plays their audio: they may not speak there, or the P2P server's moderators muted
-    /// them.
-    #[serde(default)]
-    pub silenced: bool,
-}
+pub use rchat_wire::RoomVoiceUser;
 
 struct Seated {
     seq: u64,

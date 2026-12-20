@@ -1,3 +1,4 @@
+use crate::api::PublicSettingsExt as _;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use base64::Engine;

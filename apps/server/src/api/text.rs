@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use crate::api::access::DmWrite;
 use crate::api::polls::PollReq;
 use crate::api::{ApiError, ProfanityTarget, Settings};

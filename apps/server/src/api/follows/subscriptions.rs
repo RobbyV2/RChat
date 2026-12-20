@@ -127,16 +127,7 @@ pub struct Follower {
     pub state: FollowStateView,
 }
 
-/// Subscription counts shown only to managers of a destination channel.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct FollowCounts {
-    /// Subscriptions currently delivering new publications.
-    pub live: i64,
-    /// Subscriptions waiting for a switch or for their owner's access.
-    pub paused: i64,
-    /// Subscriptions permanently stopped and retained until removal.
-    pub ended: i64,
-}
+pub use rchat_wire::FollowCounts;
 
 /// One page of subscriptions owned by a destination text channel.
 #[derive(Serialize, ToSchema)]

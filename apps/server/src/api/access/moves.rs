@@ -2,6 +2,7 @@
 //! one way a grant row is written, and only `redeem` makes a `Redeemed`, the one way a session
 //! of a move is issued. A grant lives only while the session that made it does.
 
+use crate::api::SettingsExt as _;
 use rchat_crypto::pairing;
 use rchat_crypto::sig::{Signature, VerifyingKey};
 use rchat_settings::features::DeviceMove;

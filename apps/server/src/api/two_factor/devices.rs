@@ -2,6 +2,7 @@
 //! device's secret skips the code next to the right password, for `two_factor_remember_days`
 //! from then. Never for re-auth, recovery or a provider sign-in.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use rchat_identity::codes::{self, SecretKind, TokenKind};

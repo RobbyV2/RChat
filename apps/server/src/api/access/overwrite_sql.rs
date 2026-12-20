@@ -2,6 +2,7 @@
 //! rules and the viewer's roles in one go. Every expression is about the `channels` row named
 //! `c` and reads each rule the way `PermRow::evaluated` does.
 
+use crate::api::SettingsExt as _;
 use rchat_perms::masks::{BASE, HISTORY, SEND_GROUP, VIEW};
 use rchat_perms::{Mask, eval};
 

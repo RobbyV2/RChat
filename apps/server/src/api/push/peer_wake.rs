@@ -1,5 +1,6 @@
 //! An account's devices accept content-free nudges from named peer identities. The browser
 //! relay receives the same encrypted "New messages" notice for every accepted sender.
+use crate::api::SettingsExt as _;
 use axum::{
     Json,
     extract::{Path, State},

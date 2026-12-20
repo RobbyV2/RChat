@@ -4,9 +4,11 @@
 use super::WsEvent;
 use super::calls::voice_on;
 use crate::api::Settings;
+use crate::api::SettingsExt as _;
 use crate::api::access::ResolvedRoom;
 use crate::api::access::rooms::follow_room;
 use crate::api::bridge::voice::{GUESTS_NO_VOICE, Guest, SeatHeld, ended};
+use crate::api::guest_switch::GuestSwitch as _;
 use crate::state::AppState;
 
 /// What an account is told: voice in published servers is for guests.

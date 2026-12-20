@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::sync::{Arc, LazyLock, RwLock};
 
 use argon2::password_hash::phc::PasswordHash;
@@ -949,7 +950,7 @@ pub(crate) async fn announce_account(state: &AppState, user: &User, joined: Join
         state.hub.broadcast(WsEvent::MemberJoined {
             server: server.clone(),
             member: Box::new(Member {
-                user: UserRef::from_user(user),
+                user: UserRef::from(user),
                 is_admin: false,
                 is_creator: false,
                 online: false,
@@ -964,7 +965,7 @@ pub(crate) async fn announce_account(state: &AppState, user: &User, joined: Join
         announce_system(state, &server, notice).await;
     }
     state.hub.broadcast(WsEvent::UserRegistered {
-        user: UserRef::from_user(user),
+        user: UserRef::from(user),
     });
 }
 
@@ -1725,7 +1726,7 @@ pub(crate) async fn patch_me(
     }
     tx.commit().await?;
     let stored = stored_account(&state, &user.username).await?;
-    let user_ref = UserRef::from_user(&stored);
+    let user_ref = UserRef::from(&stored);
     let renamed = display_name
         .as_ref()
         .is_some_and(|n| *n != user.display_name);
@@ -1765,7 +1766,7 @@ async fn stored_account(state: &AppState, username: &str) -> Result<User, ApiErr
 /// `user` as the answer to a change of their own profile.
 pub(crate) async fn me_updated(db: &Db, user: User) -> Result<MeUpdated, ApiError> {
     Ok(MeUpdated {
-        user: UserRef::from_user(&user),
+        user: UserRef::from(&user),
         bio: crate::crypt::copies::bio_of(db, &user).await?,
         banner_color: user.banner_color,
         appear_offline: user.appear_offline,
@@ -1780,7 +1781,7 @@ pub(crate) async fn profile_changed(
 ) -> Result<MeUpdated, ApiError> {
     let stored = stored_account(state, username).await?;
     state.hub.broadcast(WsEvent::UserUpdated {
-        user: UserRef::from_user(&stored),
+        user: UserRef::from(&stored),
         scope: crate::api::access::user_scope(&state.read(), &stored.username).await,
     });
     me_updated(&state.db, stored).await

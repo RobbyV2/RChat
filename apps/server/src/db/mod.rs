@@ -40,7 +40,6 @@ pub(crate) mod webhooks;
 pub use accounts::{NewUser, NotAdded, insert_user, lock_new_usernames};
 pub(crate) use accounts::{ban_name, live_users, p2p_counts};
 
-use serde::{Deserialize, Serialize};
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
@@ -94,93 +93,29 @@ pub(crate) use touch::{grant_touch_queued, token_touch_queued};
 /// only, so no second verifier is kept.
 pub const NO_EXTRA_HASH: &str = "!lookup";
 
-crate::stored::text_enum! {
-    /// How an avatar is drawn: `identicon` is a pattern generated from the username (on the
-    /// `avatar_color` background when one is set), `color` is a solid `avatar_color` circle.
-    #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum AvatarKind {
-        Identicon = "identicon",
-        Color = "color",
-    }
+pub use rchat_wire::{AvatarKind, ChannelKind, MediaKind, ReplyPreference};
+
+pub(crate) fn avatar_kind(s: &str) -> sqlx::Result<AvatarKind> {
+    AvatarKind::from_text(s)
+        .ok_or_else(|| sqlx::Error::Decode(format!("invalid avatar_kind: {s}").into()))
 }
 
-impl AvatarKind {
-    pub fn parse(s: &str) -> sqlx::Result<AvatarKind> {
-        AvatarKind::from_text(s)
-            .ok_or_else(|| sqlx::Error::Decode(format!("invalid avatar_kind: {s}").into()))
-    }
+/// The choice in a row that selected `reply_preference`.
+pub(crate) fn reply_preference(row: &AnyRow) -> sqlx::Result<Option<ReplyPreference>> {
+    Ok(ReplyPreference::stored(
+        row.try_get::<Option<String>, _>("reply_preference")?
+            .as_deref(),
+    ))
 }
 
-/// How an account asks to be answered: `mention` to be pinged by replies to its messages,
-/// `no_mention` to be answered without a ping.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ReplyPreference {
-    Mention,
-    NoMention,
+pub(crate) fn channel_kind(s: &str) -> sqlx::Result<ChannelKind> {
+    ChannelKind::from_text(s)
+        .ok_or_else(|| sqlx::Error::Decode(format!("invalid channel kind: {s}").into()))
 }
 
-impl ReplyPreference {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ReplyPreference::Mention => "mention",
-            ReplyPreference::NoMention => "no_mention",
-        }
-    }
-
-    /// The stored choice; a value this build does not know reads as no preference.
-    pub fn stored(s: Option<&str>) -> Option<ReplyPreference> {
-        match s {
-            Some("mention") => Some(ReplyPreference::Mention),
-            Some("no_mention") => Some(ReplyPreference::NoMention),
-            Some(_) | None => None,
-        }
-    }
-
-    /// The choice in a row that selected `reply_preference`.
-    pub fn of_row(row: &AnyRow) -> sqlx::Result<Option<ReplyPreference>> {
-        Ok(ReplyPreference::stored(
-            row.try_get::<Option<String>, _>("reply_preference")?
-                .as_deref(),
-        ))
-    }
-}
-
-crate::stored::text_enum! {
-    /// `text` channels hold messages; `voice` channels hold voice and video calls.
-    #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum ChannelKind {
-        Text = "text",
-        Voice = "voice",
-    }
-}
-
-impl ChannelKind {
-    pub fn parse(s: &str) -> sqlx::Result<ChannelKind> {
-        ChannelKind::from_text(s)
-            .ok_or_else(|| sqlx::Error::Decode(format!("invalid channel kind: {s}").into()))
-    }
-}
-
-crate::stored::text_enum! {
-    /// `server`: uploaded through `POST /api/v1/media` and stored by the instance. `p2p`: kept in the
-    /// sender's browser and shared peer to peer while they are online; the server stores only the
-    /// metadata.
-    #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum MediaKind {
-        Server = "server",
-        P2p = "p2p",
-    }
-}
-
-impl MediaKind {
-    pub fn parse(s: &str) -> sqlx::Result<MediaKind> {
-        MediaKind::from_text(s)
-            .ok_or_else(|| sqlx::Error::Decode(format!("invalid media kind: {s}").into()))
-    }
+pub(crate) fn media_kind(s: &str) -> sqlx::Result<MediaKind> {
+    MediaKind::from_text(s)
+        .ok_or_else(|| sqlx::Error::Decode(format!("invalid media kind: {s}").into()))
 }
 
 #[derive(Clone)]
@@ -345,7 +280,7 @@ impl User {
             display_name: row.try_get("display_name")?,
             password_hash: row.try_get("password_hash")?,
             password_kind: row.try_get("password_kind")?,
-            avatar_kind: AvatarKind::parse(&row.try_get::<String, _>("avatar_kind")?)?,
+            avatar_kind: crate::db::avatar_kind(&row.try_get::<String, _>("avatar_kind")?)?,
             avatar_color: row.try_get("avatar_color")?,
             avatar_image: row.try_get("avatar_image")?,
             banner_color: row.try_get("banner_color")?,
@@ -376,7 +311,7 @@ impl User {
                 Some("provider") => Some(rchat_identity::signin::SsoMode::Provider),
                 _ => None,
             },
-            reply_preference: match ReplyPreference::of_row(row) {
+            reply_preference: match crate::db::reply_preference(row) {
                 Err(sqlx::Error::ColumnNotFound(_)) => None,
                 read => read?,
             },

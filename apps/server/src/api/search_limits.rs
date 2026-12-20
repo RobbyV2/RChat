@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};

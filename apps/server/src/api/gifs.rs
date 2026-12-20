@@ -2,6 +2,7 @@
 //! operator's key, and the files of the results are fetched through `GET /api/v1/gifs/file`, so
 //! the provider sees this server only, never who searched or who looks.
 
+use crate::api::SettingsExt as _;
 use std::sync::RwLock;
 
 use axum::Json;

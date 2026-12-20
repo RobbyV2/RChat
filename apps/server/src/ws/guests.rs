@@ -1,3 +1,5 @@
+use crate::api::SettingsExt as _;
+use crate::api::guest_switch::GuestSwitch as _;
 use std::time::Duration;
 
 use super::CallKind;

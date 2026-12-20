@@ -21,68 +21,7 @@ const PAGE_MAX: i64 = 50;
 /// The most notices one request marks seen.
 const SEEN_MAX: usize = 100;
 
-/// Where a notice came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum NoticeKind {
-    /// An automation of a server: its `notify` action, or what a press came to while you had
-    /// no connection open.
-    Automation,
-    /// A reminder you set came due.
-    Reminder,
-    /// A scheduled message could not be sent.
-    Scheduled,
-    /// Something happened to the account's own security: a sign-in with the backup phrase or a
-    /// recovery code, codes turned on or off, new recovery codes, wrong codes after the right
-    /// password, a new remembered device. Never dropped for newer notices.
-    Security,
-}
-
-impl NoticeKind {
-    fn name(self) -> &'static str {
-        match self {
-            NoticeKind::Automation => "automation",
-            NoticeKind::Reminder => "reminder",
-            NoticeKind::Scheduled => "scheduled",
-            NoticeKind::Security => "security",
-        }
-    }
-
-    fn parse(s: &str) -> Option<NoticeKind> {
-        match s {
-            "automation" => Some(NoticeKind::Automation),
-            "reminder" => Some(NoticeKind::Reminder),
-            "scheduled" => Some(NoticeKind::Scheduled),
-            "security" => Some(NoticeKind::Security),
-            _ => None,
-        }
-    }
-}
-
-/// A reply only you see.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct Notice {
-    /// Its id, for dismissing it.
-    pub id: i64,
-    /// The server it came from; `null` once that server is gone.
-    pub server: Option<String>,
-    /// The channel it belongs to, where it shows at the end of the list; `null` when none.
-    pub channel_id: Option<i64>,
-    /// Where it came from.
-    pub kind: NoticeKind,
-    /// What it says.
-    pub text: String,
-    /// UTF-16 ranges of substituted values, absent for notices saved before this feature.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(required = false)]
-    pub spans: Option<Vec<FeedbackSpan>>,
-    /// Where it points; `null` when nowhere.
-    pub jump: Option<FeedbackJump>,
-    /// Unix seconds when it was made.
-    pub created_at: i64,
-    /// Whether you dismissed it.
-    pub seen: bool,
-}
+pub use rchat_wire::{Notice, NoticeKind};
 
 /// A notice to make.
 pub struct NewNotice<'a> {

@@ -4,6 +4,7 @@
 pub(crate) mod guide;
 pub(crate) mod proof;
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use rchat_automation::model::Id;
@@ -49,27 +50,7 @@ pub(crate) enum Joining<'a> {
     Managed,
 }
 
-/// Where a member stands: `in`, `pending` (not let in yet), `held` (a moderator has to let them
-/// in) or `rules` (they have to agree to the updated rules).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum GateState {
-    In,
-    Pending,
-    Held,
-    Rules,
-}
-
-impl From<Gate> for GateState {
-    fn from(gate: Gate) -> GateState {
-        match gate {
-            Gate::In => GateState::In,
-            Gate::Pending => GateState::Pending,
-            Gate::Held => GateState::Held,
-            Gate::RulesLock => GateState::Rules,
-        }
-    }
-}
+pub use rchat_wire::GateState;
 
 /// A member who isn't let in yet: where they stand and what is left.
 #[derive(Clone, Debug, PartialEq, Serialize, ToSchema)]

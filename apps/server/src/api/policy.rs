@@ -1,9 +1,7 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::time::Instant;
-
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
 use crate::api::access::perms::{held_roles, role_named};
 use crate::api::error::Control;
@@ -11,157 +9,15 @@ use crate::api::reports::forms::{self, ReportForms};
 use crate::api::{ApiError, SETTINGS_TTL, Settings};
 use crate::db::{Db, User, pool_key};
 
-crate::stored::text_enum! {
-    /// Who can approve a new RChat session from another signed-in device.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "snake_case")]
-    pub enum DeviceSignIn {
-        On = "on",
-        NotAdmins = "not_admins",
-        #[default]
-        Off = "off",
-    }
-}
-impl DeviceSignIn {
-    pub const KEY: &'static str = rchat_settings::items::DEVICE_SIGN_IN.key();
-}
-
-crate::stored::text_enum! {
-    /// Who may create servers with `POST /api/v1/servers`: `everyone`, `nobody`, or `some` (the
-    /// accounts and role holders the instance lists). `can_create_servers` in `GET /api/v1/me`
-    /// says what it means for the caller.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum ServerCreation {
-        #[default]
-        Everyone = "everyone",
-        Nobody = "nobody",
-        Some = "some",
-    }
-}
-
-impl ServerCreation {
-    pub const KEY: &str = rchat_settings::items::SERVER_CREATION.key();
-    pub const ENV: &str = rchat_settings::items::SERVER_CREATION.env();
-}
-
-crate::stored::text_enum! {
-    /// How people get into servers by themselves: `everyone` may join any server they can open,
-    /// `invites` needs a server password or a ticket (a server without a password can't be joined
-    /// or opened by its name alone), `nobody` turns joining off (only members open servers).
-    /// Members stay in their servers either way.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum ServerJoining {
-        #[default]
-        Everyone = "everyone",
-        Invites = "invites",
-        Nobody = "nobody",
-    }
-}
-
-impl ServerJoining {
-    pub const KEY: &str = rchat_settings::items::SERVER_JOINING.key();
-    pub const ENV: &str = rchat_settings::items::SERVER_JOINING.env();
-}
-
-crate::stored::text_enum! {
-    /// Who needs a proof-of-work trust token for the API: `both` (accounts and people without
-    /// one), `guests`, `accounts` or `none`.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum PowWho {
-        #[default]
-        Both = "both",
-        Guests = "guests",
-        Accounts = "accounts",
-        None = "none",
-    }
-}
-
-impl PowWho {
-    pub const KEY: &str = rchat_settings::items::POW_WHO.key();
-    pub const ENV: &str = rchat_settings::items::POW_WHO.env();
-}
-
-crate::stored::text_enum! {
-    /// Who may start a direct conversation with `POST /api/v1/dms`: `everyone`, `friends` (only
-    /// with a friend) or `nobody`. Conversations that exist keep working, and so does the self DM.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum DmCreation {
-        #[default]
-        Everyone = "everyone",
-        Friends = "friends",
-        Nobody = "nobody",
-    }
-}
-
-impl DmCreation {
-    pub const KEY: &str = rchat_settings::items::DM_CREATION.key();
-    pub const ENV: &str = rchat_settings::items::DM_CREATION.env();
-}
-
-crate::stored::text_enum! {
-    /// Who must have a protection: `off` (nobody), `admins` (the people who run this site) or `everyone`.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum ProtectionScope {
-        #[default]
-        Off = "off",
-        Admins = "admins",
-        Everyone = "everyone",
-    }
-}
-
-impl ProtectionScope {
-    pub const TOTP: &str = rchat_settings::items::PROTECTION_TOTP.key();
-    pub const PHRASE: &str = rchat_settings::items::PROTECTION_BACKUP_PHRASE.key();
-    pub const TOTP_GRACE: &str = rchat_settings::items::PROTECTION_TOTP_GRACE_HOURS.key();
-    pub const PHRASE_GRACE: &str =
-        rchat_settings::items::PROTECTION_BACKUP_PHRASE_GRACE_HOURS.key();
-}
-
-crate::stored::text_enum! {
-    /// What an account that signed in with a temporary password must do: `required` (its sessions
-    /// can only change the password, read the account and sign out) or `encouraged` (it works as
-    /// usual until the temporary password expires, then as under `required`).
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "lowercase")]
-    pub enum TempChange {
-        #[default]
-        Required = "required",
-        Encouraged = "encouraged",
-    }
-}
-
-impl TempChange {
-    pub const KEY: &str = rchat_settings::items::TEMP_PASSWORD_CHANGE.key();
-    pub const ENV: &str = rchat_settings::items::TEMP_PASSWORD_CHANGE.env();
-}
+pub use rchat_wire::{
+    Builtin, DeviceSignIn, DmCreation, PowWho, ProtectionScope, ServerCreation, ServerJoining,
+    TempChange,
+};
 
 /// The control that says how many hours a temporary password signs in for; 0 is forever.
 pub const TEMP_PASSWORD_HOURS: &str = rchat_settings::items::TEMP_PASSWORD_HOURS.key();
 /// The longest a temporary password signs in for, in hours.
 pub const TEMP_PASSWORD_HOURS_MAX: i64 = rchat_settings::items::TEMP_PASSWORD_HOURS.max();
-
-/// Whether the instance still has the built-in server it started with.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Builtin {
-    #[default]
-    Kept,
-    Removed,
-}
-
-impl Builtin {
-    pub(crate) fn from_stored(value: Option<&str>) -> Self {
-        match value {
-            Some("removed") => Self::Removed,
-            _ => Self::Kept,
-        }
-    }
-}
 
 /// The control that lists the servers every new account joins, by key and in order.
 pub const DEFAULT_SERVERS: &str = rchat_settings::items::DEFAULT_SERVERS.key();
@@ -603,6 +459,7 @@ pub(crate) async fn listed(db: &Db, user: &User, entries: &[Creator]) -> Result<
 
 #[cfg(test)]
 mod tests {
+    use crate::api::{PublicSettingsExt as _, SettingsExt as _};
     use axum::Json;
     use axum::extract::State;
     use axum::http::StatusCode;

@@ -1,5 +1,6 @@
 //! Grants subscribe to the owner's feed without becoming a signed-in device.
 //! Only trust renewal, transport control and permitted viewing requests go upstream.
+use crate::api::SettingsExt as _;
 use std::sync::Arc;
 
 use axum::extract::ws::{Message as Frame, Utf8Bytes, WebSocket};

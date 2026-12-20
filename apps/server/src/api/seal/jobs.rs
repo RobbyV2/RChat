@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
@@ -33,63 +33,7 @@ const RETRIES: u32 = 3;
 
 pub(crate) const BAD_PLACE: &str = "place must be s:<server>, d:<dm id> or *";
 
-crate::stored::text_enum! {
-    /// What a job does to the stored messages of its place.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-    #[serde(rename_all = "snake_case")]
-    pub enum Direction {
-        /// Stores encrypted what the place stored plain before it encrypted new messages.
-        Seal = "seal",
-        /// Stores encrypted messages plain again.
-        Unseal = "unseal",
-    }
-}
-
-/// Where a job is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum JobState {
-    Running,
-    Done,
-    Failed,
-}
-
-impl JobState {
-    fn parse(text: &str) -> Option<JobState> {
-        match text {
-            "running" => Some(JobState::Running),
-            "done" => Some(JobState::Done),
-            "failed" => Some(JobState::Failed),
-            _ => None,
-        }
-    }
-}
-
-/// A job over the stored messages of one place.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct SealJob {
-    /// The job's id.
-    pub id: i64,
-    /// `s:<server>`, `d:<dm id>` or `*` (every place).
-    #[schema(example = "s:club")]
-    pub place: String,
-    /// What it does.
-    pub direction: Direction,
-    /// The newest message id when the job started: it covers messages up to it.
-    pub upto: i64,
-    /// The message id it has finished up to.
-    pub done: i64,
-    /// The message id before the first one of the place it covers, while it runs (0 once it
-    /// ended): how far it got is `(done - from) / (upto - from)`.
-    #[serde(default)]
-    pub from: i64,
-    /// Whether it runs, ended, or stopped on an error.
-    pub state: JobState,
-    /// Unix seconds.
-    pub created_at: i64,
-    /// Unix seconds, once it ended.
-    pub finished_at: Option<i64>,
-}
+pub use rchat_wire::{Direction, JobState, SealJob};
 
 /// The place of a job.
 #[derive(Clone, Debug, PartialEq, Eq)]

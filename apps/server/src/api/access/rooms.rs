@@ -1,5 +1,6 @@
 //! P2P rooms published through the instance's bridge, as people outside them read them.
 
+use crate::api::SettingsExt as _;
 use rchat_perms::masks::{GUEST_CHAT, GUEST_VOICE, HISTORY, VIEW};
 use rchat_perms::registry::value;
 use rchat_perms::{Mask, visitor};

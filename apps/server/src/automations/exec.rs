@@ -8,6 +8,7 @@ mod posts;
 mod roles;
 mod undo;
 
+use crate::api::SettingsExt as _;
 pub use channels::{Placed, RENAME_EVERY};
 pub use moderation::Allowed;
 pub use posts::AutoPost;

@@ -1,4 +1,5 @@
 use super::{ApiError, Settings, UserRef, admin, auth, names, policy::Policy};
+use crate::api::SettingsExt as _;
 use crate::{
     db::{self, AvatarKind, NO_PASSWORD_HASH, User},
     limits::http,
@@ -483,7 +484,7 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
         auth::announce_account(&state, &user, joined).await
     } else if renamed {
         state.hub.broadcast(WsEvent::UserUpdated {
-            user: UserRef::from_user(&user),
+            user: UserRef::from(&user),
             scope: super::access::user_scope(&state.db, &user.username).await,
         });
     }

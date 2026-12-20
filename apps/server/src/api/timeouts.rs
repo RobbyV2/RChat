@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::Row;
 use utoipa::ToSchema;
 
@@ -33,16 +33,7 @@ pub struct TimeoutReq {
     pub reason: Option<String>,
 }
 
-/// A timeout that is running now.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct MemberTimeout {
-    /// When it ends, in unix seconds.
-    pub until: i64,
-    /// Seconds left when the response or event was made.
-    pub remaining: i64,
-    /// The reason the moderator gave.
-    pub reason: Option<String>,
-}
+pub use rchat_wire::MemberTimeout;
 
 /// Running timeouts of `usernames` in `server`.
 pub(crate) async fn running_timeouts(

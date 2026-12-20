@@ -1,11 +1,12 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::Row;
-use utoipa::{IntoParams, ToSchema};
+use utoipa::IntoParams;
 
 use crate::api::access::{Proof, ReactRight, ReactionTarget, resolve_message};
 use crate::api::messages::{Quotes, load_message};
@@ -24,19 +25,7 @@ use crate::ws::WsEvent;
 pub const REACTIONS_MAX: i64 = rchat_content::reactions::REACTIONS_MAX as i64;
 const REACTORS_MAX: i64 = 100;
 
-/// One emoji on a message.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct Reaction {
-    /// The emoji, as sent by the reactors (skin tones included), for example U+1F44D (thumbs
-    /// up).
-    pub emoji: String,
-    /// How many users reacted with it.
-    pub count: i64,
-    /// Whether the caller is one of them.
-    pub me: bool,
-    /// When the first of them reacted; reactions are listed in this order.
-    pub first_at: i64,
-}
+pub use rchat_wire::Reaction;
 
 /// Reactor list paging.
 #[derive(Clone, Copy, Deserialize, IntoParams)]

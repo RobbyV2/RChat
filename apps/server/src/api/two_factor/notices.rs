@@ -2,9 +2,7 @@
 //! account alone. A sign-in with the backup phrase or a recovery code also alerts every live
 //! connection of the account at once.
 
-use serde::{Deserialize, Serialize};
 use sqlx::AnyConnection;
-use utoipa::ToSchema;
 
 use crate::api::ApiError;
 use crate::api::notices::{self, NewNotice, Notice, NoticeKind};
@@ -12,17 +10,7 @@ use crate::api::sessions::RequestClient;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
-/// What a security alert to the account's connections is about.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Alert {
-    /// A sign-in with the backup phrase.
-    PhraseSignIn,
-    /// A sign-in with a recovery code.
-    RecoveryCodeSignIn,
-    /// A site admin reset the authenticator.
-    AdminTwoFactorReset,
-}
+pub use rchat_wire::Alert;
 
 /// Something to tell the account about its security.
 pub(crate) enum Security {

@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::fmt::Write;
 
 use axum::Json;
@@ -2213,6 +2214,7 @@ mod tests {
         media_view_ok, next_part, paced, read_chunks, read_json_part, read_small, reading_slot,
         save_within, share_held, share_kib, store_media, sweep, take_room, wanted_range,
     };
+    use crate::api::SettingsExt as _;
     use crate::api::access::Proof;
     use crate::api::form_heads::HEAD_MAX;
     use crate::api::test_util::{done, mem_user, temp_state};

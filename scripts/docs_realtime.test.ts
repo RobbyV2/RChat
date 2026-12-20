@@ -35,7 +35,7 @@ const INTERNAL = ['user_shown', 'tokens_revoked']
 
 describe('realtime events page', () => {
   test('lists every event the server sends, and only those', () => {
-    const events = variants(read('apps/server/src/ws/event.rs'), 'WsEvent')
+    const events = variants(read('crates/wire/src/event.rs'), 'WsEvent')
     const table = listed('Events the server sends', 1)
     expect(INTERNAL.filter(e => events.includes(e))).toEqual(INTERNAL)
     expect(events.filter(e => !INTERNAL.includes(e) && !table.has(e))).toEqual([])

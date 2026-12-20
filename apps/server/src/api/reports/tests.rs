@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use crate::db::now;
 use std::path::PathBuf;
 

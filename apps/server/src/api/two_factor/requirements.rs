@@ -3,6 +3,7 @@
 //! required for it, and whether it is past that grace. The rules are the shared ones of
 //! `rchat_identity::protections`; this module reads their inputs and keeps the grace rows.
 
+use crate::api::SettingsExt as _;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 

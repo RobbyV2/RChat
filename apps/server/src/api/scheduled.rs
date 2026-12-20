@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::HashMap;
 
 use axum::Json;
@@ -17,9 +18,8 @@ use crate::api::features::Feature;
 use crate::api::messages::{SendReq, SendTo, check_reply, send_to};
 use crate::api::rich_embeds::{Cards, RichEmbed, parse_embeds};
 use crate::api::{
-    ApiError, ApiErrorBody, Authed, Message, OkResp, ProfanityTarget, Settings, UserRef, allowed,
-    check_len, check_profanity, cursor_int, decode_cursor, encode_cursor, ok, user_from, user_refs,
-    yes,
+    ApiError, ApiErrorBody, Authed, Message, OkResp, ProfanityTarget, Settings, allowed, check_len,
+    check_profanity, cursor_int, decode_cursor, encode_cursor, ok, user_from, user_refs, yes,
 };
 use crate::crypt::body::Scope;
 use crate::db::{Db, User, get_user};
@@ -57,17 +57,7 @@ const TOO_SOON: &str = "Pick a time at least 1 minute ahead";
 const TOO_LATE: &str = "Pick a time within a year";
 const ONE_PLACE: &str = "Give one of channel_id, dm_id and thread_root_id";
 
-/// Where a scheduled message is: `waiting` for its time (also while slow mode holds it, with
-/// `error` saying so), `sending` right now, `failed` with `error` saying why, or `paused`: held
-/// back since the account's sessions were ended, until its owner resumes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ScheduledStatus {
-    Waiting,
-    Sending,
-    Failed,
-    Paused,
-}
+pub use rchat_wire::{ScheduledMedia, ScheduledMessage, ScheduledPlace, ScheduledStatus};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stored {
@@ -109,79 +99,6 @@ impl Stored {
             Stored::Sent => None,
         }
     }
-}
-
-/// Names of the place of a scheduled message that you can open now.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct ScheduledPlace {
-    /// Lowercase name of the server; `null` for a DM.
-    pub server: Option<String>,
-    /// The server's name as shown; `null` for a DM.
-    pub server_name: Option<String>,
-    /// The channel's name (for a thread, its root's channel); `null` for a DM.
-    pub channel_name: Option<String>,
-    /// The other person of a DM; `null` in a server.
-    pub dm_user: Option<UserRef>,
-}
-
-/// A message this site sends for you later.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct ScheduledMessage {
-    /// Its id.
-    pub id: i64,
-    /// Where it goes: `c<channel_id>`, `t<root_id>` for a thread reply or `d<dm_id>`.
-    #[schema(example = "c12")]
-    pub scope: String,
-    /// The channel; for a thread reply in a channel, the root's channel. `null` in a DM.
-    pub channel_id: Option<i64>,
-    /// The DM conversation; for a thread reply in a DM, the root's. `null` in a channel.
-    pub dm_id: Option<i64>,
-    /// For a thread reply, the thread's root message.
-    pub thread_root_id: Option<i64>,
-    /// The message it replies to.
-    pub reply_to: Option<i64>,
-    /// With `reply_to`: whether the reply pings the quoted message's author.
-    pub mention_reply: bool,
-    /// Its text.
-    pub content: String,
-    /// The uploaded file it carries.
-    #[serde(default)]
-    pub media: Option<ScheduledMedia>,
-    /// Its poll, as it was given.
-    #[serde(default)]
-    #[schema(value_type = Option<crate::api::polls::PollReq>)]
-    pub poll: Option<serde_json::Value>,
-    /// The rich embeds attached to the draft.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub embeds: Vec<RichEmbed>,
-    /// When it is sent (unix seconds), as you picked it.
-    pub at: i64,
-    /// When the server looks at it next (unix seconds): `at`, or later while slow mode holds it
-    /// or after a server failure.
-    pub next_at: i64,
-    /// Where it is.
-    pub status: ScheduledStatus,
-    /// Why it failed, or `Waiting for slow mode` while slow mode holds it.
-    pub error: Option<String>,
-    /// Names of its place you can open now; `null` when you can't open it, and in events.
-    pub place: Option<ScheduledPlace>,
-    /// When it was scheduled.
-    pub created_at: i64,
-    /// When it last changed.
-    pub updated_at: i64,
-}
-
-/// The uploaded file of a scheduled message.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct ScheduledMedia {
-    /// The file's id, from `POST /api/v1/media`.
-    pub id: String,
-    /// Its name.
-    pub filename: String,
-    /// Whether it is sent behind a spoiler.
-    pub spoiler: bool,
-    /// The description of the image.
-    pub alt: Option<String>,
 }
 
 /// A message to schedule. Give exactly one of `channel_id`, `dm_id` and `thread_root_id`.

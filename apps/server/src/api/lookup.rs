@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::api::SettingsExt as _;
 use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::time::Instant;

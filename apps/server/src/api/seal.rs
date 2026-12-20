@@ -1,6 +1,7 @@
 //! Encrypted storage of servers and DMs: the switches, the site's requirement, the state a
 //! write follows, and the sweep for rows a sealed place got stored plain.
 
+use crate::api::PublicSettingsExt as _;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -44,23 +45,7 @@ pub const FORCED: &str = "Required by this site";
 pub(crate) const SITE_SQL: &str =
     "COALESCE((SELECT CAST(value AS BIGINT) FROM settings WHERE key = 'seal_site_from'), 0)";
 
-/// Whether a server or DM stores new messages encrypted.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct SealView {
-    /// New messages are stored encrypted, by the place's own switch or because the site
-    /// requires it.
-    pub on: bool,
-    /// The site requires it, so the switch can't be turned off.
-    pub forced: bool,
-    /// The place's own switch, whatever the site requires.
-    #[serde(default)]
-    pub own: bool,
-    /// The site requires it of this server in particular; false for a DM. With
-    /// `encryption_required` of the settings, a client keeps `on` and `forced` current when only
-    /// the site-wide requirement changes.
-    #[serde(default)]
-    pub server_forced: bool,
-}
+pub use rchat_wire::SealView;
 
 /// What seals a place: its own switch, a requirement on its server, and the site's. Each is 0
 /// when off, else the first message id it covers.

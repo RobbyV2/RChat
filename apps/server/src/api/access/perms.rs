@@ -2,7 +2,6 @@ use rchat_perms::eval::{self, Channel, Mode, Ow, Who};
 use rchat_perms::hier::{self, Actor, Rank, Tier};
 use rchat_perms::rules::HOSTED;
 use rchat_perms::{Mask, delta, masks};
-use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::any::AnyRow;
 
@@ -410,47 +409,7 @@ where
     .is_some())
 }
 
-/// A channel rule as stored. A rule with both masks 0 is read from its three flags.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PermRow {
-    pub subject: String,
-    pub view: bool,
-    pub send: bool,
-    pub history: bool,
-    #[serde(default)]
-    pub allow: i64,
-    #[serde(default)]
-    pub deny: i64,
-    #[serde(default)]
-    pub merge: bool,
-}
-
-impl PermRow {
-    pub fn evaluated(&self) -> (Ow, Mode) {
-        let PermRow {
-            subject,
-            view,
-            send,
-            history,
-            allow,
-            deny,
-            merge,
-        } = self;
-        let mode = match merge {
-            true => Mode::Merge,
-            false => Mode::Override,
-        };
-        eval::derived_row(
-            *allow as Mask,
-            *deny as Mask,
-            mode,
-            *view,
-            *send,
-            *history,
-            subject.starts_with("u:"),
-        )
-    }
-}
+pub use rchat_wire::{PermRow, Restrict};
 
 /// The columns `perm_row` reads, of the `channel_perms` table named `alias`.
 pub fn perm_columns(alias: &str) -> String {
@@ -504,21 +463,11 @@ pub fn reflag(allow: i64, deny: i64, was: [bool; 3], now: [bool; 3]) -> (i64, i6
     )
 }
 
-/// Which actions of a channel need an explicit allow from one of its rules (`restrict_view`,
-/// `restrict_send`).
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Restrict {
-    pub view: bool,
-    pub send: bool,
-}
-
-impl Restrict {
-    pub fn read(r: &AnyRow, at: usize) -> sqlx::Result<Restrict> {
-        Ok(Restrict {
-            view: r.try_get::<i64, _>(at)? != 0,
-            send: r.try_get::<i64, _>(at + 1)? != 0,
-        })
-    }
+pub(crate) fn read_restrict(r: &AnyRow, at: usize) -> sqlx::Result<Restrict> {
+    Ok(Restrict {
+        view: r.try_get::<i64, _>(at)? != 0,
+        send: r.try_get::<i64, _>(at + 1)? != 0,
+    })
 }
 
 /// The rules of one channel as the evaluator reads them for `standing`.

@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::time::Duration;
 use tokio::time::Instant;
 

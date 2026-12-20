@@ -5,6 +5,7 @@ pub(crate) mod approval;
 mod poll;
 #[cfg(test)]
 mod tests;
+use crate::api::SettingsExt as _;
 pub(crate) use approval::{decide_device, review_device};
 pub(super) use poll::poll;
 

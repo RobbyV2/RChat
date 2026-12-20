@@ -23,7 +23,8 @@ fn the_wire_schemas_match_the_api() {
         CallPhase,
         ClientMsg,
         RefusedRequest,
-        RelaySet
+        RelaySet,
+        WsEvent
     )))]
     struct Messages;
 
@@ -110,5 +111,42 @@ fn refusals_preserve_their_details_and_denials_can_omit_a_reason() {
     ] {
         let parsed = serde_json::from_value::<rchat_wire::ApiErrorBody>(value.clone()).unwrap();
         assert_eq!(value, serde_json::to_value(parsed).unwrap());
+    }
+}
+
+#[cfg(feature = "events")]
+#[test]
+fn every_event_round_trips_without_exposing_routing_data() {
+    use rchat_wire::{WsEvent, to_bus_json};
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/server/src/ws/tests/wire_vectors.json");
+    let vectors: Value =
+        serde_json::from_slice(&std::fs::read(source).expect("read events")).expect("events");
+    let pairs = vectors.as_object().expect("pairs");
+    assert_eq!(
+        pairs.len(),
+        schemas()["WsEvent"]["oneOf"]
+            .as_array()
+            .expect("events")
+            .len()
+    );
+    for (name, pair) in pairs {
+        let bus = pair["bus"].as_str().expect("bus bytes");
+        let client = pair["client"].as_str().expect("client bytes");
+        let routed: WsEvent =
+            serde_json::from_str(bus).unwrap_or_else(|e| panic!("{name} on bus: {e}"));
+        assert_eq!(to_bus_json(&routed).expect("serialize bus"), bus, "{name}");
+        assert_eq!(
+            serde_json::to_string(&routed).expect("serialize client"),
+            client,
+            "{name}"
+        );
+        let received: WsEvent =
+            serde_json::from_str(client).unwrap_or_else(|e| panic!("{name} on client: {e}"));
+        assert_eq!(
+            serde_json::to_string(&received).expect("write client"),
+            client,
+            "{name}"
+        );
     }
 }

@@ -25,34 +25,7 @@ pub const PINGS_MAX: i64 = 1000;
 pub const RETRACTED: i64 = 2;
 const EXCERPT_MAX: usize = 200;
 
-/// A notification for one user, delivered live as the `ping` WebSocket event. Unseen pings are
-/// counted per scope in `GET /api/v1/unreads` and marked seen by `POST /api/v1/read`.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct Ping {
-    /// Ping id, increasing over time.
-    pub id: i64,
-    /// What caused the ping.
-    pub kind: PingKind,
-    /// `c<channel id>` (thread replies use their channel and set `thread_root_id`), `d<dm id>`,
-    /// or `friends` for friend requests and accepted requests.
-    #[schema(example = "c12")]
-    pub scope: String,
-    /// Server of a channel scope; `null` for DMs.
-    pub server: Option<String>,
-    /// The message that pinged, or that was reacted to; 0 in the `friends` scope.
-    pub message_id: i64,
-    /// Root message when the ping is about a thread reply. Thread pings count toward their
-    /// channel scope but are only marked seen by reading the thread (`t<root id>`).
-    pub thread_root_id: Option<i64>,
-    /// Who caused the ping.
-    pub actor: UserRef,
-    /// The reaction emoji for `reaction` pings.
-    pub emoji: Option<String>,
-    /// Start of the message text, at most 200 characters.
-    pub excerpt: String,
-    /// When the ping was created.
-    pub created_at: i64,
-}
+pub use rchat_wire::{GroupMention, Ping, ThreadPings};
 
 /// Where a pinging message lives.
 #[derive(Clone, Copy)]
@@ -204,7 +177,7 @@ pub async fn insert_pings(
                 server: server.clone(),
                 message_id: message.id,
                 thread_root_id: message.thread_root_id,
-                actor: UserRef::from_user(actor),
+                actor: UserRef::from(*actor),
                 emoji: emoji.clone(),
                 excerpt: if message.expires_at.is_some() {
                     super::disappearing::PLACEHOLDER.to_owned()
@@ -463,15 +436,6 @@ pub async fn ping_message_for(
 
 /// Most group-mentioned messages counted per user (like `PINGS_MAX`).
 pub const GROUP_PINGS_MAX: i64 = PINGS_MAX;
-
-/// An `@everyone`, `@here` or role mention that pinged.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct GroupMention {
-    /// Who it addresses.
-    pub kind: GroupKind,
-    /// The role for `role` mentions; `null` otherwise.
-    pub role_id: Option<i64>,
-}
 
 /// `messages.group_mentions`: `everyone`, `here` and `r<role id>`, space separated.
 pub fn stored_group_mentions(list: &[GroupMention]) -> Option<String> {
@@ -830,21 +794,6 @@ pub async fn mark_seen(
         0 => None,
         _ => Some(until),
     })
-}
-
-/// Unseen pings of one thread in a scope.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct ThreadPings {
-    /// The thread's root message.
-    pub root_id: i64,
-    /// Unseen pings on its replies.
-    pub pings: i64,
-    /// Highest unseen ping id among them.
-    pub pings_until: i64,
-    /// Highest unseen direct-mention ping id in this thread, or 0 when there is none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = i64)]
-    pub mention_until: Option<i64>,
 }
 
 /// Unseen pings of a user in one scope.

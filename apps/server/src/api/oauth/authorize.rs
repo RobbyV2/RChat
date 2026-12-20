@@ -5,6 +5,7 @@ pub(crate) mod params;
 pub(in crate::api) mod tests;
 
 use super::client::{self, Client, Fields, Problem, private};
+use crate::api::SettingsExt as _;
 use crate::{
     api::{
         ApiError,

@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

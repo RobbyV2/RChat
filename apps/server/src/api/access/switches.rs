@@ -16,15 +16,7 @@ use utoipa::ToSchema;
 use crate::api::profiles::ProfilesMode;
 use crate::api::{ApiError, Settings};
 
-/// One explicit choice of a server or channel: a feature turned on or off there. A feature
-/// without a choice follows its default.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct FeatureChoice {
-    /// The feature's key (`attachments`, `calls`, ...).
-    pub key: String,
-    /// Whether the place turned it on (`true`) or off (`false`).
-    pub on: bool,
-}
+pub use rchat_wire::FeatureChoice;
 
 /// The features turned on or off in a place, by key. Keys the place has no level for are
 /// refused.

@@ -2,12 +2,17 @@ use crate::api::Settings;
 use crate::api::access::switches::On;
 use rchat_settings::features::{GuestChat, GuestVoice};
 
-impl Settings {
-    pub fn guest_chat(&self) -> Option<On<'_, GuestChat>> {
+pub(crate) trait GuestSwitch {
+    fn guest_chat(&self) -> Option<On<'_, GuestChat>>;
+    fn guest_voice(&self) -> Option<On<'_, GuestVoice>>;
+}
+
+impl GuestSwitch for Settings {
+    fn guest_chat(&self) -> Option<On<'_, GuestChat>> {
         On::at_site(self)
     }
 
-    pub fn guest_voice(&self) -> Option<On<'_, GuestVoice>> {
+    fn guest_voice(&self) -> Option<On<'_, GuestVoice>> {
         On::at_site(self)
     }
 }

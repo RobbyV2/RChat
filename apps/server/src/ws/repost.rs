@@ -1,3 +1,4 @@
+use crate::api::PublicSettingsExt as _;
 use std::time::Duration;
 
 use super::calls::finalize_call_log;
@@ -503,14 +504,14 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
         WsEvent::UserUpdated { user, scope } => {
             let user = get_user(db, &user.username).await.ok().flatten()?;
             Some(WsEvent::UserUpdated {
-                user: UserRef::from_user(&user),
+                user: UserRef::from(&user),
                 scope,
             })
         }
         WsEvent::UserRegistered { user } => {
             let user = get_user(db, &user.username).await.ok().flatten()?;
             Some(WsEvent::UserRegistered {
-                user: UserRef::from_user(&user),
+                user: UserRef::from(&user),
             })
         }
         WsEvent::Banned { username } => match get_user(db, &username).await {

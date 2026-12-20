@@ -1,6 +1,7 @@
 //! Account recovery from a site admin's session or the host console. Both clear the same
 //! account state, including proofs waiting for a second step, under the same account lock.
 
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use rchat_identity::protections::{self, Key, MAX_GRACE_HOURS, State as KeyState};

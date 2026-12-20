@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use axum::{
     Json,
     extract::{Path, Query, State},

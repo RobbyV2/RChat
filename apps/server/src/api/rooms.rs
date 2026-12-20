@@ -69,57 +69,7 @@ pub struct RoomView {
     pub channels: Vec<RoomChannel>,
 }
 
-/// Who wrote a message of a published P2P server.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct RoomAuthor {
-    /// Their P2P identity key, or `hook:` and a webhook's id.
-    pub id: String,
-    /// The name they show in the P2P server. Not filtered.
-    pub name: String,
-    /// Whether a webhook of the P2P server posted it.
-    #[serde(default)]
-    pub hook: bool,
-    /// Whether a guest posted it through the bridge. `id` is then `guest:` and the guest's id.
-    #[serde(default)]
-    pub guest: bool,
-}
-
-/// The message a message of a published P2P server answers.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct RoomQuote {
-    /// The quoted message's id.
-    pub id: String,
-    /// The name of who wrote it, or null when the bridge does not hold it.
-    #[serde(default)]
-    pub author: Option<String>,
-    /// Its first line, at most 300 characters; null when it was deleted or is not held.
-    #[serde(default)]
-    pub content: Option<String>,
-}
-
-/// A message of a published P2P server as a visitor reads it. The instance passes it on as its
-/// bridge shows it and filters nothing.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct RoomMessage {
-    /// The message's id in the P2P server.
-    pub id: String,
-    /// Who wrote it.
-    pub author: RoomAuthor,
-    /// The text, at most 16384 characters.
-    pub content: String,
-    /// When it was sent, Unix seconds.
-    pub created_at: i64,
-    /// When a timed post disappears, Unix seconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(required = false)]
-    pub expires_at: Option<i64>,
-    /// When it was last edited, Unix seconds.
-    #[serde(default)]
-    pub edited_at: Option<i64>,
-    /// The message it answers.
-    #[serde(default)]
-    pub reply_to: Option<RoomQuote>,
-}
+pub use rchat_wire::{RoomAuthor, RoomMessage, RoomQuote};
 
 /// A page of messages of a published P2P server's channel.
 #[derive(Clone, Debug, PartialEq, Serialize, ToSchema)]

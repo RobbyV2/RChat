@@ -1,6 +1,7 @@
 //! Only manually supplied codes are accepted on these authenticated JSON
 //! routes. Even an existing grant cannot skip the review and approval step.
 use super::*;
+use crate::api::SettingsExt as _;
 use device::{Approver, DeviceControl, DeviceRequest, Refusal};
 use requests::{AuthorizationDecision, Private, grants, private};
 

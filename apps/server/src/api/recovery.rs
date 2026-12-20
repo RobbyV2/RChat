@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use crate::api::reauth::SetupSession;
 use axum::Json;
 use axum::extract::State;

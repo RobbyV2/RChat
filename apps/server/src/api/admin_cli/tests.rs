@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::http::StatusCode;
 use serde_json::{Value, json};

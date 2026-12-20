@@ -1,5 +1,6 @@
 //! A served API for the trust tests: requests from chosen addresses and devices, and a solver.
 
+use crate::api::SettingsExt as _;
 use std::net::SocketAddr;
 
 use serde_json::{Value, json};

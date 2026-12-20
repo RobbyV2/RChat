@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Json;

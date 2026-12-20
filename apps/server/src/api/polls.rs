@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -40,56 +41,7 @@ pub const UPDATE_EVERY: Duration = Duration::from_secs(1);
 /// Due polls one deadline sweep closes.
 const CLOSE_BATCH: i64 = 500;
 
-/// One option of a poll.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct PollOption {
-    /// Option id, used in votes and counts.
-    pub id: i64,
-    /// The option text.
-    pub text: String,
-    /// The emoji shown before the text, or `null`.
-    pub emoji: Option<String>,
-}
-
-/// A poll as one viewer sees it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct Poll {
-    /// What kind of vote it takes.
-    pub kind: PollKind,
-    /// The question (also the message's `content`).
-    #[schema(example = "Where do we eat?")]
-    pub question: String,
-    /// In display order; empty for `rating`.
-    pub options: Vec<PollOption>,
-    /// Nobody can list who voted for what.
-    pub anonymous: bool,
-    /// Who may see the counts.
-    pub show_results: ShowResults,
-    /// Voters may change or take back their vote while it is open.
-    pub allow_change: bool,
-    /// Members who can vote may add options while it is open.
-    pub allow_add: bool,
-    /// For `multiple` the fewest options a vote must pick; 1 for other kinds.
-    pub min_choices: i64,
-    /// For `multiple` the most options a vote may pick; 1 for other kinds.
-    pub max_choices: i64,
-    /// For `rating`, 5 or 10; `null` otherwise.
-    pub scale: Option<i64>,
-    /// Unix seconds of the deadline; `null` without one.
-    pub closes_at: Option<i64>,
-    /// No more votes: closed early or past the deadline.
-    pub closed: bool,
-    /// How many people voted.
-    pub voters: i64,
-    /// The counts, or `null` while they are hidden from this viewer (see `show_results`).
-    pub results: Option<PollResults>,
-    /// The viewer's own vote: option ids (in rank order for `ranked`), or the score for
-    /// `rating`. `null` when they did not vote, and in WebSocket events.
-    pub mine: Option<Vec<i64>>,
-    /// A copy made when the poll was forwarded: it never changes and takes no votes.
-    #[serde(default)]
-    pub snapshot: bool,
-}
+pub use rchat_wire::{Poll, PollOption};
 
 /// A vote. Send `options` for `single`, `multiple`, `ranked` and `yes_no`, `value` for
 /// `rating`.

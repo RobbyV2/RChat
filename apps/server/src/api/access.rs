@@ -1,3 +1,5 @@
+use crate::api::SettingsExt as _;
+use crate::api::guest_switch::GuestSwitch as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -51,8 +53,8 @@ use joining::Joined;
 use keys::ServerKey;
 use overwrite_sql::{denied_to_some_sql, everyone_stage_sql, overwrite_sql, private_sql};
 use perms::{
-    ChannelAccess, Perm, PermRow, Restrict, Standing, VISITOR_CAPS, bit_name, can_grant,
-    channel_mask, everyone_mask, held, perm_columns, perm_row,
+    ChannelAccess, Perm, PermRow, Standing, VISITOR_CAPS, bit_name, can_grant, channel_mask,
+    everyone_mask, held, perm_columns, perm_row,
 };
 use rchat_perms::hier::{self, Rank, Tier};
 use rchat_perms::{Mask, masks, visitor};
@@ -764,7 +766,7 @@ impl ServerAccess {
             && !self.member_in(conn, username).await?
         {
             return Err(match pause {
-                Some(pause) => pause.refusal(),
+                Some(pause) => super::pause_refusal(&pause),
                 None => ApiError::perm("This invite lets people visit as guests", "member"),
             });
         }
@@ -785,7 +787,7 @@ impl ServerAccess {
         .bind(self.name())
         .fetch_one(conn)
         .await?;
-        Ok(crate::api::JoinPause::active(at, until, t))
+        Ok(crate::api::join_pause(at, until, t))
     }
 
     /// A site admin adds someone, whatever the server's pause says.
@@ -811,7 +813,7 @@ impl ServerAccess {
         t: i64,
     ) -> Result<GuestPass<'_>, ApiError> {
         match self.pause_locked(conn, t).await? {
-            Some(p) => Err(p.refusal()),
+            Some(p) => Err(super::pause_refusal(&p)),
             None => Ok(GuestPass { access: self }),
         }
     }
@@ -1216,11 +1218,7 @@ async fn lite_with_features(
         hide_members,
         icon_image: row.try_get(at + 18)?,
         mod_totp: row.try_get::<i64, _>(at + 21)? != 0,
-        joins_paused: crate::api::JoinPause::active(
-            row.try_get(at + 19)?,
-            row.try_get(at + 20)?,
-            now(),
-        ),
+        joins_paused: crate::api::join_pause(row.try_get(at + 19)?, row.try_get(at + 20)?, now()),
         features,
         profiles_mode,
         guest_chat,
@@ -2108,7 +2106,7 @@ impl ServerAccess {
                 &standing,
                 Some(id),
                 everyone,
-                Restrict::read(r, 1)?,
+                crate::api::access::perms::read_restrict(r, 1)?,
                 voice,
                 false,
             );
@@ -2363,7 +2361,7 @@ impl ServerAccess {
             features: channel_features(db, id).await?,
             staff,
             id,
-            kind: ChannelKind::parse(&row.try_get::<String, _>(1)?)?,
+            kind: crate::db::channel_kind(&row.try_get::<String, _>(1)?)?,
             name: row.try_get(2)?,
             slowmode: row.try_get(3)?,
             user_limit: row.try_get(6)?,
@@ -2601,7 +2599,7 @@ async fn configured_channel(
         },
         staff: false,
         id,
-        kind: ChannelKind::parse(&r.try_get::<String, _>(0)?)?,
+        kind: crate::db::channel_kind(&r.try_get::<String, _>(0)?)?,
         name: r.try_get(1)?,
         slowmode: r.try_get(2)?,
         user_limit: r.try_get(27)?,
@@ -3355,41 +3353,9 @@ impl<'a> VoteRight<'a> {
     }
 }
 
-/// The audience and side effects of a reaction follow the line being reacted to.
-/// Kept on the bus so a reconnect or a delayed removal needs no message body.
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
-pub struct ReactionLine {
-    pub(crate) created_at: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) expires_at: Option<i64>,
-    kind: ReactionKind,
-}
+pub use rchat_wire::{ReactionLine, ViewRules};
 
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
-enum ReactionKind {
-    Post,
-    System,
-    Membership,
-}
-
-impl ReactionLine {
-    #[cfg(test)]
-    pub(crate) fn posted(created_at: i64) -> Self {
-        Self {
-            created_at,
-            expires_at: None,
-            kind: ReactionKind::Post,
-        }
-    }
-
-    pub(crate) fn post(self) -> bool {
-        matches!(self.kind, ReactionKind::Post)
-    }
-
-    pub(crate) fn membership(self) -> bool {
-        matches!(self.kind, ReactionKind::Membership)
-    }
-}
+use rchat_wire::ReactionKind;
 
 /// A readable, plain message of a kind with reactions. Enough to remove one's own reaction.
 #[derive(Clone, Copy)]
@@ -3690,7 +3656,7 @@ async fn message_row(db: &Db, id: i64) -> Result<MsgScope, ApiError> {
         kind: r.try_get(7)?,
         author: r.try_get(3)?,
         media_id: r.try_get(4)?,
-        media_kind: MediaKind::parse(&r.try_get::<String, _>(5)?)?,
+        media_kind: crate::db::media_kind(&r.try_get::<String, _>(5)?)?,
         created_at: r.try_get(6)?,
         server: None,
         dm_users: None,
@@ -4292,7 +4258,7 @@ pub(crate) async fn member_channel_rights(
     let mut out = HashMap::with_capacity(channels.len());
     for r in &channels {
         let (id, server): (i64, String) = (r.try_get(0)?, r.try_get(1)?);
-        let restrict = Restrict::read(r, 2)?;
+        let restrict = crate::api::access::perms::read_restrict(r, 2)?;
         let everyone = everyone_mask(r.try_get(4)?);
         if !standings.contains_key(&server) {
             let found = standing(db, &server, Some(&member), VISITOR_CAPS).await?;
@@ -4352,23 +4318,6 @@ pub(crate) async fn ws_channel_seen(
         }
         Some(_) | None => Ok((view, None)),
     }
-}
-
-/// The view rules of a channel (`restrict_view` and its overrides), taken before it is deleted
-/// so `channel_deleted` and the `layout_changed` after it reach only those who could view it.
-/// Routing only, never sent to a client.
-#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct ViewRules {
-    pub restrict: Restrict,
-    pub rules: Vec<PermRow>,
-    /// The @everyone mask of the channel's server; a node that does not send it means the
-    /// default.
-    #[serde(default)]
-    pub everyone: Option<i64>,
-    /// The channel; a node that does not send it shows the channel to nobody who is limited to
-    /// a waiting room.
-    #[serde(default)]
-    pub channel: Option<i64>,
 }
 
 /// The current view rules of channel `cid`, for `ws_view_under` once it is gone.
@@ -5163,7 +5112,7 @@ async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>
             Channel {
                 id,
                 name: r.try_get(1)?,
-                kind: ChannelKind::parse(&r.try_get::<String, _>(2)?)?,
+                kind: crate::db::channel_kind(&r.try_get::<String, _>(2)?)?,
                 slowmode_seconds: r.try_get(3)?,
                 disappear_seconds: r.try_get::<Option<i64>, _>(17)?.filter(|t| *t > 0),
                 user_limit: r.try_get(12)?,

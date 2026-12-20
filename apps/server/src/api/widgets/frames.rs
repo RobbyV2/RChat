@@ -3,6 +3,8 @@
 //! keeps for each one an id, the parent origins it may be framed by and the secret its sessions
 //! and read keys come from. What a frame shows is always what the bridge answers at that moment.
 
+use crate::api::SettingsExt as _;
+use crate::api::guest_switch::GuestSwitch as _;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};

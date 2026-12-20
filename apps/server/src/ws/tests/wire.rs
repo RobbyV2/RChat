@@ -100,7 +100,7 @@ const GUESSES: [fn() -> Value; 8] = [
 /// The fields each variant declares, read from its definition, by `type` tag.
 fn declared() -> std::collections::HashMap<String, Vec<String>> {
     let src = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ws/event.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/wire/src/event.rs"),
     )
     .expect("event source");
     let body = &src[src.find("pub enum WsEvent {").expect("enum")..];

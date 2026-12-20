@@ -1,5 +1,7 @@
 //! Turning features on and off in a server or a channel, through the access gate.
 
+#[cfg(test)]
+use crate::api::SettingsExt as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use rchat_settings::features::{self as fs, FeatureSwitch, Level, Link};

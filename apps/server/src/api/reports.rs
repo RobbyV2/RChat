@@ -3,6 +3,7 @@ pub mod forms;
 #[cfg(test)]
 mod tests;
 
+use crate::api::SettingsExt as _;
 pub(crate) use crate::db::reports::snapshot;
 use crate::db::reports::{limits, query, store, text};
 

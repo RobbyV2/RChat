@@ -1,5 +1,6 @@
 use super::flow::{self, AppCode, Confirmation};
 use crate::api::ApiError;
+use crate::api::SettingsExt as _;
 #[cfg(test)]
 use crate::db::now;
 use crate::state::AppState;
@@ -501,7 +502,7 @@ pub(crate) async fn after_login(
         auth::announce_account(state, user, joined).await;
     } else if renamed {
         state.hub.broadcast(WsEvent::UserUpdated {
-            user: UserRef::from_user(user),
+            user: UserRef::from(user),
             scope: crate::api::access::user_scope(&state.read(), username).await,
         });
     }

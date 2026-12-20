@@ -9,6 +9,7 @@ pub(crate) mod ready;
 pub(crate) mod requirements;
 pub(crate) mod sign_in;
 
+use crate::api::SettingsExt as _;
 use crate::api::reauth::SetupSession;
 use axum::Json;
 use axum::extract::State;

@@ -1,3 +1,4 @@
+use crate::api::SettingsExt as _;
 use std::net::SocketAddr;
 
 use axum::http::StatusCode;
