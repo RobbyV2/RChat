@@ -587,6 +587,11 @@ pub(crate) fn oauth_routes(
     });
     Router::new()
         .route("/oauth/authorize", get(authorize).post(authorize_form))
+        .route(
+            "/oauth/logout",
+            get(super::oauth::logout::request_logout)
+                .post(super::oauth::logout::request_logout_form),
+        )
         .route_layer(strict)
         .route(
             "/oauth/register",

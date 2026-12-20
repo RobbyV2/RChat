@@ -2751,6 +2751,7 @@ async fn drop_user_rows(
     at: i64,
 ) -> sqlx::Result<()> {
     crate::e2ee::sessions::purge(tx, key, at).await?;
+    super::oauth::backchannel::remove_account(tx, key, at).await?;
     forget_links(tx, key, at).await?;
     super::applications::members::account_state(tx, key, false, at).await?;
     for sql in [

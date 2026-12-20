@@ -2027,6 +2027,15 @@ fn api_routes(
             "/oauth/servers/{key}/member",
             get(oauth::servers::approved_member),
         )
+        .route("/oauth/logout/{handle}", get(oauth::logout::review_logout))
+        .route(
+            "/oauth/logout/{handle}/decision",
+            post(oauth::logout::confirm_logout),
+        )
+        .route(
+            "/applications/{id}/deliveries",
+            get(applications::logout_deliveries),
+        )
         .route("/oauth/device", post(oauth::device::review_device))
         .route("/oauth/device/decision", post(oauth::device::decide_device))
         .route(

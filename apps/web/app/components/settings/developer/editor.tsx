@@ -17,8 +17,17 @@ import { ConfirmSecret, CopyValue, type CredentialAction } from './credentials'
 import { AppPeople, Proposals } from './people'
 import { SignIn, SignInLink } from './sign_in'
 import { TrySignIn } from './try_sign_in'
+import { Deliveries } from './deliveries'
 
-const tabs = ['Overview', 'Sign-in', 'Sign-in link', 'People', 'Proposals', 'Audit'] as const
+const tabs = [
+  'Overview',
+  'Sign-in',
+  'Sign-in link',
+  'People',
+  'Proposals',
+  'Audit',
+  'Deliveries',
+] as const
 type Tab = (typeof tabs)[number]
 
 type Action = () => Promise<ApplicationOutcome | void>
@@ -330,7 +339,9 @@ function Workspace({
         automatic
         value={tab}
         options={tabs
-          .filter(value => value !== 'Sign-in link' || app.role !== 'viewer')
+          .filter(
+            value => app.role !== 'viewer' || (value !== 'Sign-in link' && value !== 'Deliveries')
+          )
           .map(value => ({ value, label: value }))}
         onChange={pick}
       />
@@ -365,6 +376,7 @@ function Workspace({
               {tab === 'People' && <AppPeople editor={editor} members={members} back={back} />}
               {tab === 'Proposals' && <Proposals editor={editor} members={members} />}
               {tab === 'Audit' && <Audit id={id} revision={revision} />}
+              {tab === 'Deliveries' && app.role !== 'viewer' && <Deliveries id={id} />}
             </Stack>
           )
         }}

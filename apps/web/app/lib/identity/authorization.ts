@@ -5,6 +5,9 @@ import { decision, type PermissionChoice } from './device'
 export const authorizationHandle = (path: string | undefined) =>
   path?.match(/^\/authorize\/(rcs_[a-zA-Z0-9_-]{43})\/?$/)?.[1] ?? null
 
+export const logoutHandle = (path: string | undefined) =>
+  path?.match(/^\/logout\/(rcs_[a-zA-Z0-9_-]{43})\/?$/)?.[1] ?? null
+
 export const accountPreference = (origin: string, id: string) =>
   'rchat_consent_account@' + origin + '/' + id
 

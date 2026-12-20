@@ -328,6 +328,7 @@ async fn end(
             .await?;
     }
     cancel_codes(&mut tx, uid, &app).await?;
+    super::oauth::backchannel::end(&mut tx, id, None, remove, now).await?;
     if remove && hooks {
         super::webhooks::application::remove(&mut tx, id, &session.user.username, &app).await?;
     }

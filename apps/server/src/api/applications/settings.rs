@@ -152,6 +152,9 @@ impl ApplicationSettings {
             ("backchannel_uri", &self.backchannel_uri),
         ] {
             if let Some(uri) = value {
+                if key == "backchannel_uri" && crate::api::oauth::backchannel::test_address(uri) {
+                    continue;
+                }
                 check_redirect(uri, ClientType::Confidential).map_err(|_| {
                     ApiError::invalid(
                         "Enter an HTTPS address without credentials or a fragment",

@@ -376,6 +376,7 @@ pub(crate) async fn delete_application(
 }
 
 pub(super) async fn delete(conn: &mut AnyConnection, id: &str, now: i64) -> Result<(), ApiError> {
+    crate::api::oauth::backchannel::remove_app(conn, id, now).await?;
     for sql in [
         "UPDATE applications SET deleted_at=$1 WHERE id=$2",
         "UPDATE grant_tokens SET revoked_at=$1 WHERE grant_id IN (SELECT id FROM grants WHERE app_id=$2) AND revoked_at IS NULL",

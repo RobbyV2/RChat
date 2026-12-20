@@ -1132,6 +1132,10 @@ ConfigShare = TypedDict("ConfigShare", {
     "id": str,
 })
 
+ConfirmLogout = TypedDict("ConfirmLogout", {
+    "also_site": bool,
+})
+
 ConfirmSecret = TypedDict("ConfirmSecret", {
     "reauth": ReAuthBody,
 })
@@ -2457,6 +2461,16 @@ LoginReq = TypedDict("LoginReq", {
     "words": NotRequired[list[str] | None],
 })
 
+LogoutDelivery = TypedDict("LogoutDelivery", {
+    "attempts": int,
+    "created_at": int,
+    "finished_at": NotRequired[int | None],
+    "id": int,
+    "last_code": NotRequired[int | None],
+    "last_error": NotRequired[str | None],
+    "status": str,
+})
+
 LogoutForm = TypedDict("LogoutForm", {
     "logout_token": str,
 })
@@ -2464,6 +2478,16 @@ LogoutForm = TypedDict("LogoutForm", {
 LogoutResp = TypedDict("LogoutResp", {
     "end_session_url": NotRequired[str | None],
     "ok": bool,
+})
+
+LogoutResult = TypedDict("LogoutResult", {
+    "redirect_to": NotRequired[str | None],
+})
+
+LogoutReview = TypedDict("LogoutReview", {
+    "hinted": bool,
+    "matches": bool,
+    "name": str,
 })
 
 Me = TypedDict("Me", {
@@ -6619,6 +6643,7 @@ OperationId = Literal[
     "application_admin_request",
     "request_application_admin",
     "application_audit",
+    "logout_deliveries",
     "request_endorsement",
     "withdraw_endorsement",
     "application_icon",
@@ -6872,6 +6897,8 @@ OperationId = Literal[
     "network_self",
     "review_device",
     "decide_device",
+    "review_logout",
+    "confirm_logout",
     "authorization_request",
     "decide_authorization",
     "approved_servers",

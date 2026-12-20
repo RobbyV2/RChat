@@ -654,3 +654,57 @@ async fn audit_entries(
     }
     Ok(out)
 }
+
+/// One sign-out notice, excluding the account, endpoint, session and signed token.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct LogoutDelivery {
+    /// Unique delivery number.
+    id: i64,
+    /// Pending, delivered or failed.
+    status: String,
+    /// Number of attempts made.
+    attempts: i64,
+    /// HTTP status of the most recent response, if any.
+    last_code: Option<i64>,
+    /// Public reason for a delivery failure without any response body.
+    last_error: Option<String>,
+    /// Unix seconds when the sign-out was queued.
+    created_at: i64,
+    /// Unix seconds when delivery succeeded or retries ended.
+    finished_at: Option<i64>,
+}
+
+/// List recent application sign-out notices
+///
+/// Owners and developers can review up to 100 notices from the last seven days.
+/// No sign-in details, account identities or address values are disclosed.
+#[utoipa::path(get,path="/api/v1/applications/{id}/deliveries",tag="Applications",params(("id"=String,Path,description="Application identifier")),responses(
+    (status=200,body=Vec<LogoutDelivery>,description="Sign-out attempts, newest first"),
+    (status=404,body=ApiErrorBody,description="No such application for this account")
+),security(("bearer"=[])))]
+pub(crate) async fn logout_deliveries(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+) -> Result<Private<Vec<LogoutDelivery>>, ApiError> {
+    enabled(&state).await?;
+    let mut conn = state.db.acquire().await?;
+    let app = member(&mut conn, &id, session.user.uid).await?;
+    if !matches!(
+        app.try_get::<String, _>("role")?.as_str(),
+        "developer" | "owner"
+    ) {
+        return Err(not_found());
+    }
+    Ok(private(
+        sqlx::query_as(
+            "SELECT l.id,l.status,l.attempts,l.last_code,l.last_error,l.created_at,l.finished_at
+        FROM logout_deliveries l JOIN logout_destinations d ON d.id=l.hook_id
+        WHERE d.app_id=$1 AND l.created_at>$2 ORDER BY l.id DESC LIMIT 100",
+        )
+        .bind(id)
+        .bind(state.clock.unix() - 604800)
+        .fetch_all(&mut *conn)
+        .await?,
+    ))
+}
