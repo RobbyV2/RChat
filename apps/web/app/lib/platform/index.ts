@@ -56,7 +56,7 @@ export {
 const shell = inShell()
 const mobile = shell && mobileOs() !== null
 
-let notifier: Notifier = shell ? desktopNotifier(invoke) : webNotifier
+let notifier: Notifier = shell ? desktopNotifier(invoke, mobile) : webNotifier
 
 export const notifications = () => notifier
 

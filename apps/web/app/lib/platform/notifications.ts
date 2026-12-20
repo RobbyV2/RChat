@@ -27,6 +27,8 @@ export interface Notifier {
   requestPermission: () => Promise<Permission>
   // Null when the platform refused to show it.
   show: (opts: NoticeOptions) => NoticeHandle | null
+  // Schedule, replace or cancel a device-held reminder. Only mobile shells support this.
+  reminder?: (scope: string, id: string, at: number | null) => Promise<void>
   // Calls back when the permission changes outside the app (e.g. revoked in site settings).
   onPermissionChange: (cb: (p: Permission) => void) => () => void
   // Unseen notification count on the app icon; 0 clears it.

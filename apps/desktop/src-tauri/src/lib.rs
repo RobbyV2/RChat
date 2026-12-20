@@ -385,6 +385,43 @@ fn notify_request(app: AppHandle) -> Result<&'static str, String> {
         .map_err(|e| plain(e, "Could not ask for notifications"))
 }
 
+// The operating system gets no message text, account name or note.
+#[cfg(mobile)]
+#[tauri::command(async)]
+fn notify_reminder(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    id: i32,
+    at: Option<i64>,
+) -> Result<(), String> {
+    use tauri_plugin_notification::Schedule;
+    let plugin = app.notification();
+    let failed = |e| plain(e, "Could not schedule the reminder");
+    plugin.cancel(vec![id]).map_err(failed)?;
+    let Some(ms) = at else {
+        return Ok(());
+    };
+    if shell.settings().mute_notifications
+        || plugin.permission_state().map_err(failed)? != PermissionState::Granted
+    {
+        return Ok(());
+    }
+    let date = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
+        .map_err(|_| "Invalid reminder time".to_string())?;
+    plugin
+        .builder()
+        .id(id)
+        .title("Reminder")
+        .body("Open the app to see your reminder.")
+        .schedule(Schedule::At {
+            date,
+            repeating: false,
+            allow_while_idle: false,
+        })
+        .show()
+        .map_err(failed)
+}
+
 // Phones show the count in the page title only; the systems keep their own app badges.
 #[tauri::command]
 fn set_badge(app: AppHandle, count: u32) {
@@ -929,6 +966,8 @@ pub fn run() {
             notify,
             notify_permission,
             notify_request,
+            #[cfg(mobile)]
+            notify_reminder,
             set_badge,
             copy_text,
             save_begin,

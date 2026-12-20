@@ -22,6 +22,7 @@ rchat-desktop-core = { path = "../core", default-features = false }
 rchat-pow = { path = "../../../crates/pow" }
 tauri = { workspace = true }
 tauri-plugin-notification = "2.8"
+time = "0.3"
 tauri-plugin-opener = "2.7"
 tauri-plugin-clipboard-manager = "2.5"
 tauri-plugin-dialog = "2.8"
@@ -39,7 +40,6 @@ tokio = { version = "1", features = ["macros", "sync"] }
 base64 = "0.23"
 minisign-verify = "0.3"
 semver = "1"
-time = "0.3"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2"

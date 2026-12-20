@@ -17,14 +17,14 @@ import { whenText } from '../lib/scheduled'
 import { errorText, useStore } from '../lib/store'
 import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { Loaded, More, useAction, usePages } from './loaded'
+import { Loaded, More, Refreshed, useAccountWork, useAction, usePages } from './loaded'
 
 // A system notification for a reminder while the app is in the background, as the account's
 // notification choices allow; streamer mode leaves out the note.
 const alertDesktop = (acct: AccountSession, title: string, note: string, tag: string) => {
   const s = acct.store.getState()
   const system = notifications()
-  if (!s.notifyPrefs.desktop || system.permission() !== 'granted') return
+  if (system.reminder || !s.notifyPrefs.desktop || system.permission() !== 'granted') return
   if (typeof document === 'undefined') return
   if (document.visibilityState === 'visible' && document.hasFocus()) return
   system.show({ title, body: s.streamer ? '' : note, tag, onClick: () => {} })
@@ -35,13 +35,28 @@ const alertDesktop = (acct: AccountSession, title: string, note: string, tag: st
 export function HeldReminderRunner() {
   const acct = useAccount()
   const me = useStore(s => s.me?.username ?? null)
+  const enabled = useStore(s => s.notifyPrefs.desktop)
+  useEffect(() => {
+    if (!me || !notifications().reminder) return
+    const sync = () =>
+      void heldOf(acct)
+        .sync(acct.time.now())
+        .catch((e: unknown) => acct.store.getState().showToast(errorText(e)))
+    sync()
+    return notifications().onPermissionChange(sync)
+  }, [acct, me, enabled])
   useEffect(() => {
     if (!me) return
-    return runHeld(heldOf(acct), acct.time, (r, missed) => {
-      const title = missed ? 'Missed reminder' : 'Reminder'
-      toastOn(acct)(r.note ? `${title}: ${r.note}` : title)
-      alertDesktop(acct, title, r.note, `reminder:${r.id}`)
-    })
+    return runHeld(
+      heldOf(acct),
+      acct.time,
+      (r, missed) => {
+        const title = missed ? 'Missed reminder' : 'Reminder'
+        toastOn(acct)(r.note ? `${title}: ${r.note}` : title)
+        alertDesktop(acct, title, r.note, `reminder:${r.id}`)
+      },
+      e => acct.store.getState().showToast(errorText(e))
+    ).stop
   }, [acct, me])
   return null
 }
@@ -80,6 +95,7 @@ function ReminderRow({ line, onChanged }: { line: ReminderLine; onChanged: () =>
 export function RemindersList() {
   const acct = useAccount()
   const [rev, setRev] = useState(0)
+  const [device] = useAccountWork(heldReminderLines, [rev])
   const changed = () => setRev(n => n + 1)
   const [load] = usePages(
     cursor => hostedReminderPage(acct, cursor),
@@ -87,43 +103,39 @@ export function RemindersList() {
     [acct, rev],
     { showEmpty: false }
   )
-  const held = heldReminderLines(acct)
   return (
     <Stack gap="sm" data-reminders>
-      {held.length > 0 && (
-        <Stack gap="2xs" as="ul" aria-label="Reminders on this device">
-          {held.map(line => (
-            <ReminderRow key={line.key} line={line} onChanged={changed} />
-          ))}
-        </Stack>
-      )}
-      <Loaded
-        load={load}
-        what="reminders"
-        empty={
-          held.length ? null : (
-            <p className="text-sm text-on-surface-variant">
-              No reminders. Use Remind me on a message.
-            </p>
-          )
-        }
-      >
-        {pages => (
-          <Stack gap="sm">
-            {pages.items.length === 0 && held.length === 0 && (
-              <p className="text-sm text-on-surface-variant">
-                No reminders. Use Remind me on a message.
-              </p>
+      <Refreshed load={device} known={[]} what="reminders on this device">
+        {(held, notice) => (
+          <>
+            {notice}
+            {held.length > 0 && (
+              <Stack gap="2xs" as="ul" aria-label="Reminders on this device">
+                {held.map(line => (
+                  <ReminderRow key={line.key} line={line} onChanged={changed} />
+                ))}
+              </Stack>
             )}
-            <Stack gap="2xs" as="ul" aria-label="Reminders">
-              {pages.items.map(line => (
-                <ReminderRow key={line.key} line={line} onChanged={changed} />
-              ))}
-            </Stack>
-            <More pages={pages} label="Load more" />
-          </Stack>
+            <Loaded load={load} what="reminders" empty={null}>
+              {pages => (
+                <Stack gap="sm">
+                  {pages.items.length === 0 && !held.length && !notice && (
+                    <p className="text-sm text-on-surface-variant">
+                      No reminders. Use Remind me on a message.
+                    </p>
+                  )}
+                  <Stack gap="2xs" as="ul" aria-label="Reminders">
+                    {pages.items.map(line => (
+                      <ReminderRow key={line.key} line={line} onChanged={changed} />
+                    ))}
+                  </Stack>
+                  <More pages={pages} label="Load more" />
+                </Stack>
+              )}
+            </Loaded>
+          </>
         )}
-      </Loaded>
+      </Refreshed>
     </Stack>
   )
 }

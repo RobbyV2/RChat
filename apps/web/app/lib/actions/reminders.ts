@@ -2,6 +2,7 @@ import { AlarmClock } from 'lucide-react'
 import { ops, type Reminder } from '../api/gen'
 import { operation, sendTo } from '../asks'
 import type { AccountSession } from '../client/session'
+import { notifications } from '../platform'
 import { notAName } from '../names'
 import {
   aheadText,
@@ -19,10 +20,24 @@ import type { Action, ActionCtx, ArgStep, Feedback } from './types'
 // isn't encrypted, and a note alone, are held by the instance; a P2P message or an encrypted one
 // by this device.
 
-// Who the account's device-held reminders belong to.
-export const heldOwner = (acct: AccountSession) => acct.store.getState().me?.username ?? 'guest'
-
-export const heldOf = (acct: AccountSession) => heldReminders(acct.conn, heldOwner(acct))
+export const heldOf = (acct: AccountSession) => {
+  const alarm = notifications().reminder
+  const mark = acct.lifetime.sessionMark()
+  return heldReminders(
+    acct.keys,
+    undefined,
+    alarm &&
+      (async (scope, id, at) => {
+        if (mark.aborted) return
+        const enabled = acct.store.getState().notifyPrefs.desktop
+        try {
+          await alarm(scope, id, enabled ? at : null)
+        } catch {
+          if (!mark.aborted) toastOn(acct)('Could not update the phone notification')
+        }
+      })
+  )
+}
 
 const idOf = (acct: AccountSession) =>
   `${acct.time.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`
@@ -91,7 +106,7 @@ export async function remind(
   if (about?.kind === 'held') {
     const held = heldOf(acct)
     const id = idOf(acct)
-    held.add({
+    await held.add({
       id,
       dueAt,
       note: clean,
@@ -216,8 +231,7 @@ export const hostedReminderPage = (acct: AccountSession, cursor: string | null) 
 
 // The reminders this device holds for the account, the ones not yet delivered first, soonest
 // first.
-export const heldReminderLines = (acct: AccountSession) =>
-  heldOf(acct)
-    .list()
+export const heldReminderLines = async (acct: AccountSession) =>
+  (await heldOf(acct).list())
     .sort((a, b) => Number(a.delivered) - Number(b.delivered) || a.dueAt - b.dueAt)
     .map(r => heldLine(acct, r))
