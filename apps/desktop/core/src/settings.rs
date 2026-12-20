@@ -376,7 +376,7 @@ pub fn load(dir: &Path) -> Settings {
 
 // The file can hold the server's database address and secrets, so on Unix only its owner may
 // read it. Windows keeps it under the user's own profile.
-fn private_file(path: &Path) -> std::io::Result<fs::File> {
+pub(crate) fn private_file(path: &Path) -> std::io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

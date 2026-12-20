@@ -9,7 +9,9 @@ use std::num::NonZeroU16;
 pub use admission::{Admitted, Denied, Entry, admit};
 pub use rchat_netguard as guard;
 use rchat_netguard::{Destination, Host};
-pub use settings::{CHAINS, Hop, Kind, MAX_FILE, MAX_RULES, Protocol, Stored, Tag, parse_settings};
+pub use settings::{
+    CHAINS, Hop, Kind, MAX_FILE, MAX_RULES, Protocol, Stored, Tag, parse_settings, settings_bytes,
+};
 use settings::{Mode, Settings};
 use url::Url;
 

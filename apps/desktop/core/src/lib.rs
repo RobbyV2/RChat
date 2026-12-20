@@ -4,6 +4,7 @@ pub mod badge;
 pub mod capture;
 pub mod close;
 pub mod launch;
+pub mod network;
 pub mod pixmap;
 #[cfg(all(feature = "server", not(any(target_os = "android", target_os = "ios"))))]
 pub mod server;

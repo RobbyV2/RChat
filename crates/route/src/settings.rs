@@ -1,7 +1,7 @@
 use std::num::NonZeroU16;
 
 use rchat_netguard::Host;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::{Engine, Held};
@@ -153,7 +153,7 @@ impl Stored {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Raw {
     v: u64,
     mode: String,
@@ -165,7 +165,7 @@ struct Raw {
     paused: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct RawHop {
     id: String,
     kind: String,
@@ -184,17 +184,25 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(d).map(Some)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct RawRule {
-    #[serde(default, deserialize_with = "present")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     host: Option<String>,
-    #[serde(default, deserialize_with = "present")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     tag: Option<RawTag>,
     #[serde(rename = "use")]
     use_: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct RawTag {
     kind: String,
     id: String,
@@ -391,6 +399,20 @@ fn parse(raw: &[u8]) -> Result<Settings, Held> {
         rules,
         paused,
     })
+}
+
+/// Encode the fields understood by this version. Unknown fields provided by a
+/// page (including credentials) never reach the settings file or a later page.
+pub fn settings_bytes(raw: Option<&[u8]>, paused: Option<bool>) -> Result<Vec<u8>, Held> {
+    let bytes = raw.unwrap_or(br#"{"v":1,"mode":"direct","chain":[]}"#);
+    parse(bytes)?;
+    let mut fields: Raw = serde_json::from_slice(bytes).map_err(|_| Held::Unreadable)?;
+    if let Some(paused) = paused {
+        fields.paused = paused;
+    }
+    let result = serde_json::to_vec(&fields).map_err(|_| Held::Unreadable)?;
+    parse(&result)?;
+    Ok(result)
 }
 
 pub fn parse_settings(raw: Option<&[u8]>) -> Stored {
