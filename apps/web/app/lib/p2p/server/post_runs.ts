@@ -209,7 +209,7 @@ export function readPosts(
   deps: ReadonlyMap<string, readonly string[]>
 ) {
   const claimed = recs.filter(r => r.type === 'msg' && viaOf(contentOf(r)) !== null)
-  const named = new Map<string, string>()
+  const named = new Map<string, { auto: string; autoId: string }>()
   const hidden = new Set<string>()
   if (!claimed.length) return { hidden, named }
   const held = new Map(claimed.map(r => [r.id, believedDoc(s, docs, r)]))
@@ -234,7 +234,7 @@ export function readPosts(
   for (const r of claimed) if (!shown.has(r.id)) hidden.add(r.id)
   for (const id of out.labelled) {
     const h = held.get(id)
-    if (h) named.set(id, docName(h))
+    if (h) named.set(id, { auto: docName(h), autoId: h.doc.id })
   }
   return { hidden, named }
 }

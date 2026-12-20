@@ -16,6 +16,8 @@ import {
 import type { AutomationRow, AutomationState } from '../../lib/automation_source'
 import {
   automationsOf,
+  clearRequestedAutomation,
+  requestedAutomation,
   type AutomationsAt,
   type AutomationsPlace,
 } from '../../lib/place/automations'
@@ -195,6 +197,10 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
   const changed = useLive(at.changed)
   const [state, setState] = useState<AutomationState | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
+  const [requested, setRequested] = useState(() => requestedAutomation(place))
+  useEffect(() => {
+    if (requested) clearRequestedAutomation(place, requested)
+  }, [place, requested])
   const [view, setView] = useState<View>({ kind: 'list' })
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
@@ -214,6 +220,11 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
       next: rest,
       step: rest.length ? `1 of ${p.automations.length}` : null,
     })
+  }
+  const linked = requested && state?.automations.find(a => a.id === requested)
+  if (linked && manages) {
+    setRequested(undefined)
+    edit({ row: linked, start: linked.body, next: [], step: null })
   }
   if (view.kind === 'presets')
     return <PresetGallery at={at} onBack={() => setView({ kind: 'list' })} onPick={pick} />
@@ -271,6 +282,11 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
   const setMemory = (on: boolean) => settle(at.source.setRoleMemory(on))
   return (
     <Stack gap="lg" data-automations-section>
+      {requested && !linked && (
+        <p role="status" className="text-sm text-on-surface-variant">
+          This automation is unavailable.
+        </p>
+      )}
       <Row gap="sm" wrap justify="end">
         <Button icon={LayoutGrid} onClick={() => setView({ kind: 'presets' })}>
           Presets

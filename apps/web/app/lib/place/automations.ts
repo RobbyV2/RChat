@@ -12,7 +12,7 @@ import { MENTION, RULES_VERSION } from '../p2p/acl/rules'
 import { mayRemember } from '../p2p/server/memory_runs'
 import { isOwner, managesAutomationsIn } from '../p2p/state'
 import type { PanelPick } from '../automation_builder'
-import { myPerms } from '../selectors'
+import { myPerms, serverAdminPerms } from '../selectors'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
 import { constant, fromStore, type Live } from './live'
@@ -99,7 +99,13 @@ const hosted = (place: HostedServer): AutomationsAt => {
   return {
     side: 'hosted',
     source: hostedAutomations(api, server),
-    manages: fromStore(store, s => hasPerm(myPerms(s, server), Perm.ManageAutomations)),
+    manages: fromStore(
+      store,
+      s =>
+        server !== 'rchat' &&
+        s.settings.automations !== false &&
+        hasPerm(serverAdminPerms(s, server), Perm.ManageAutomations)
+    ),
     locks: fromStore(store, s => {
       const creator = s.servers[server]?.creator ?? null
       const me = s.me?.username ?? null
@@ -214,4 +220,41 @@ export const automationsOf = (place: AutomationsPlace): AutomationsAt => {
   const here = featureAt(automations, place)
   if (isUnsupported(here)) throw new Error(here.line)
   return here
+}
+
+export const editAutomation = (place: AutomationsPlace, id: string) => {
+  if (!automationsOf(place).manages.get()) return null
+  return () => {
+    if (place.kind === 'hostedServer')
+      place.account.store.getState().openDialog({
+        kind: 'server_settings',
+        server: place.server,
+        section: 'automations',
+        automation: id,
+      })
+    else
+      place.app.p2p.openDialog({
+        kind: 'server_settings',
+        room: place.room,
+        tab: 'automations',
+        automation: id,
+      })
+  }
+}
+
+export const requestedAutomation = (place: AutomationsPlace) => {
+  if (place.kind === 'hostedServer') {
+    const at = place.account.store.getState().activeDialog
+    return at?.kind === 'server_settings' && at.server === place.server ? at.automation : undefined
+  }
+  const at = place.app.useP2p.getState().dialog
+  return at?.kind === 'server_settings' && at.room === place.room ? at.automation : undefined
+}
+
+// Once the section is open, navigating back to it should show the list.
+export const clearRequestedAutomation = (place: AutomationsPlace, id: string) => {
+  if (requestedAutomation(place) !== id) return
+  if (place.kind === 'hostedServer')
+    place.account.store.getState().openDialog({ kind: 'server_settings', server: place.server })
+  else place.app.p2p.openDialog({ kind: 'server_settings', room: place.room })
 }

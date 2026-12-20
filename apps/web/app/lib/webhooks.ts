@@ -28,6 +28,12 @@ const AUTO = '@auto:'
 export const isAutomationAuthor = (username: string | null | undefined) =>
   typeof username === 'string' && username.startsWith(AUTO)
 
+export const automationIdOf = (username: string): string | null => {
+  if (!isAutomationAuthor(username)) return null
+  const id = username.slice(AUTO.length)
+  return /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : null
+}
+
 // An author who posts under a key rather than as an account: a webhook or an automation.
 export const isKeyedAuthor = (username: string | null | undefined) =>
   isWebhookAuthor(username) || isAutomationAuthor(username)

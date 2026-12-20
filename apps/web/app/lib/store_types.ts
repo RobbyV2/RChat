@@ -187,7 +187,12 @@ export type ActiveDialog =
   | { kind: 'move'; role?: 'new' | 'old' }
   | { kind: 'add_server'; join?: string; locked?: boolean; tab?: 'create' | 'join' }
   | { kind: 'app_preview'; server: string }
-  | { kind: 'server_settings'; server: string; section?: ServerSettingsSection }
+  | {
+      kind: 'server_settings'
+      server: string
+      section?: ServerSettingsSection
+      automation?: string
+    }
   | { kind: 'audit_log'; server: string }
   | { kind: 'channel_features'; server: string; channel: number; fromSettings?: true }
   | { kind: 'perms'; server: string; channel?: number; category?: number }

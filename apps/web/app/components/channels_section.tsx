@@ -1,6 +1,10 @@
 'use client'
 
 import { PrivateMark } from './channel_marks'
+import { automationChannelRefs, ready } from '../lib/automation'
+import { automationsOf, editAutomation, type AutomationsAt } from '../lib/place/automations'
+import type { AutomationRow } from '../lib/automation_source'
+import { Refreshed, useRequest } from './loaded'
 import { useId, useState } from 'react'
 import { Clock, Hash, Trash2, Volume2 } from 'lucide-react'
 import { enterKey } from '../lib/keys'
@@ -215,11 +219,13 @@ function ChannelCard({
   settings,
   row,
   state,
+  users,
 }: {
   place: ChannelPlace
   settings: ChannelSettings
   row: ChannelRow
   state: ChannelSettingsState
+  users?: AutomationRow[]
 }) {
   const say = useNameLabels()
   const [rules, setRules] = useState(false)
@@ -293,6 +299,16 @@ function ChannelCard({
           <Button onClick={() => setRules(!rules)} aria-expanded={rules}>
             {rules ? 'Hide permissions' : 'Permissions'}
           </Button>
+        </Row>
+      )}
+      {!!users?.length && (
+        <Row gap="sm" wrap data-channel-automations>
+          <Line>Used by</Line>
+          {users.map(a => (
+            <Button key={a.id} onClick={editAutomation(place, a.id) ?? undefined}>
+              <Masked text={a.name} />
+            </Button>
+          ))}
         </Row>
       )}
       {!state.canManage && row.topic && <Line>{row.topic}</Line>}
@@ -447,8 +463,58 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
   )
 }
 
+type ByChannel = Map<string, AutomationRow[]>
+
+function ManagedChannels({
+  place,
+  settings,
+  state,
+  at,
+}: {
+  place: ChannelPlace
+  settings: ChannelSettings
+  state: ChannelSettingsState
+  at: AutomationsAt
+}) {
+  const changed = useLive(at.changed)
+  const load = useRequest(async () => {
+    const { automations } = await at.source.list()
+    const byChannel: ByChannel = new Map()
+    if (automations.length) await ready()
+    for (const row of automations) {
+      for (const ch of automationChannelRefs(row.body)) {
+        const list = byChannel.get(ch)
+        if (list) list.push(row)
+        else byChannel.set(ch, [row])
+      }
+    }
+    return byChannel
+  }, [at, changed])
+  return (
+    <Refreshed load={load} known={new Map()} what="the automations using these channels">
+      {(byChannel, notice) => (
+        <>
+          {notice}
+          {state.rows.map(row => (
+            <ChannelCard
+              key={row.key}
+              place={place}
+              settings={settings}
+              row={row}
+              state={state}
+              users={byChannel.get(row.key)}
+            />
+          ))}
+        </>
+      )}
+    </Refreshed>
+  )
+}
+
 function Body({ place, settings }: { place: ChannelPlace; settings: ChannelSettings }) {
   const state = useLive(settings.state)
+  const at = automationsOf(place)
+  const manages = useLive(at.manages)
   if (!state.ready) return null
   return (
     <Stack data-channels-section gap="md">
@@ -466,9 +532,13 @@ function Body({ place, settings }: { place: ChannelPlace; settings: ChannelSetti
       {state.rows.some(r => r.kind === 'text' && (state.canManage || r.disappearSeconds > 0)) && (
         <MessageTimerHelp />
       )}
-      {state.rows.map(r => (
-        <ChannelCard key={r.key} place={place} settings={settings} row={r} state={state} />
-      ))}
+      {manages && state.inSettings ? (
+        <ManagedChannels place={place} settings={settings} state={state} at={at} />
+      ) : (
+        state.rows.map(r => (
+          <ChannelCard key={r.key} place={place} settings={settings} row={r} state={state} />
+        ))
+      )}
       {state.canManage ? (
         <Creators settings={settings} state={state} />
       ) : (

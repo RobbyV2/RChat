@@ -17,6 +17,7 @@ export interface MessageAt {
   published: boolean
   reply(): void
   edit(): void
+  editAutomation: (() => void) | null
   setPreviewsHidden(hidden: boolean): void
   // A forwarded copy's original, and the server it is in, where they can be opened.
   openOriginal: (() => void) | null
