@@ -265,9 +265,12 @@ const DELAY_CHOICES = RELEASE_DELAYS.map(ms => ({ value: String(ms), label: rele
 
 // Takes the next key or gamepad button pressed (Escape stops) and hands over its bind.
 function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop: () => void }) {
+  const prompt = useRef<HTMLParagraphElement>(null)
   const done = useRef({ onBind, onStop })
   done.current = { onBind, onStop }
   useEffect(() => {
+    // Choosing push to talk can start the recorder from the device settings above.
+    prompt.current?.scrollIntoView({ block: 'nearest' })
     micGate.setRecording(true)
     let state: Recording = RECORDING
     const step = (type: 'down' | 'up') => (e: KeyboardEvent) => {
@@ -336,7 +339,7 @@ function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop:
     }
   }, [])
   return (
-    <p role="status" className="text-sm text-primary">
+    <p ref={prompt} role="status" className="text-sm text-primary">
       {inShell() && desktopInfo()
         ? 'Press a key, a middle or side mouse button, or a gamepad button.'
         : 'Press a key or a gamepad button.'}{' '}
@@ -416,7 +419,7 @@ export function ActionKeys({
   )
 }
 
-function SystemShortcutSettings({
+export function SystemShortcutSettings({
   input,
   save,
 }: {
@@ -656,11 +659,16 @@ function StreamWatchSetting() {
   )
 }
 
-export function VoiceInputSetting() {
+export function VoiceInputSetting({
+  recordingTalk,
+  onRecord,
+}: {
+  recordingTalk: boolean
+  onRecord: (action: 'talk' | null) => void
+}) {
   const devices = useAccount().voiceDevices
   const input = useVoiceInput()
   const coarse = useMedia(COARSE_QUERY)
-  const [recording, setRecording] = useState<KeyAction | null>(null)
   useEffect(() => loadVoiceInput(), [])
   const save = (next: VoiceInput) => saveVoiceInput(next)
   const ptt = input.mode === 'ptt'
@@ -673,16 +681,16 @@ export function VoiceInputSetting() {
         options={INPUT_MODE_CHOICES}
         onChange={mode => {
           save(withMode(input, mode))
-          if (mode === 'ptt' && input.binds.talk.length === 0 && !coarse) setRecording('talk')
+          onRecord(mode === 'ptt' && input.binds.talk.length === 0 && !coarse ? 'talk' : null)
         }}
       />
       {ptt && (
         <SettingNotes>
-          {needsKey(input) && recording !== 'talk' && (
+          {needsKey(input) && !recordingTalk && (
             <p className="text-xs text-on-surface-variant">
               {coarse
                 ? 'Hold the talk button in the call to speak.'
-                : 'Set a push to talk key. Until then, nothing you say is sent.'}
+                : 'Set a push to talk key in Keyboard shortcuts. Until then, nothing you say is sent.'}
             </p>
           )}
           <Choice
@@ -705,20 +713,6 @@ export function VoiceInputSetting() {
           <MicTest />
         </SettingNotes>
       )}
-      <SettingNotes>
-        <p className={sectionCls}>Voice keybinds</p>
-        {actionsFor(input.mode).map(action => (
-          <ActionKeys
-            key={action}
-            action={action}
-            input={input}
-            recording={recording === action}
-            onRecord={setRecording}
-            save={save}
-          />
-        ))}
-        <SystemShortcutSettings input={input} save={save} />
-      </SettingNotes>
       <SettingNotes>
         <p className={sectionCls}>Camera view</p>
         <CameraViewSettings />

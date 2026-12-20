@@ -131,7 +131,9 @@ async fn lock_kind(conn: &mut AnyConnection, id: &str, proxy: bool) -> Result<()
 
 async fn member(conn: &mut AnyConnection, id: &str, uid: i64) -> Result<AnyRow, ApiError> {
     sqlx::query("SELECT a.*,m.role,m.uid AS member_id,
-            COALESCE((SELECT value FROM settings WHERE key='application_admin_scope'),'0') AS admin_scope
+            COALESCE((SELECT value FROM settings WHERE key='application_admin_scope'),'0') AS admin_scope,
+            CAST(CASE WHEN (SELECT value FROM settings WHERE key='application_encrypted_access')='1'
+              AND (SELECT value FROM settings WHERE key='e2ee')='1' THEN 1 ELSE 0 END AS BIGINT) AS encrypted_scope
             FROM applications a JOIN application_members m ON a.id=m.app_id
             WHERE a.id=$1 AND m.uid=$2 AND m.state='active' AND m.seat='' AND a.deleted_at IS NULL AND a.kind='oauth'")
         .bind(id).bind(uid).fetch_optional(conn).await?.ok_or_else(not_found)
@@ -389,7 +391,11 @@ async fn register_owned(
     metadata: Option<(&str, i64)>,
 ) -> Result<RegisteredApplication, ApiError> {
     app.name = names::check(state, &app.name).await?;
-    app.validate()?;
+    let settings = Settings::cached(&state.db).await;
+    app.validate_edit(
+        false,
+        settings.e2ee && settings.application_encrypted_access,
+    )?;
     let user = match &owner {
         RegistrationOwner::Session(session) => &session.user,
         RegistrationOwner::Personal(caller) => &caller.user,

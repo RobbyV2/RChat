@@ -19,15 +19,23 @@ import { VOICE_CHANNEL_FULL } from '../../voice_capacity'
 import { sessionStore, shareOrigin } from '../../instances'
 import { probeAddress } from '../../ice'
 import { keepAsker } from '../keep'
-import { dbName, P2pStore } from '../db'
+import { dbName, dmRootOf, P2pStore } from '../db'
 import { dropSealed } from '../sealed_drop'
 import { resumeEarlier } from '../seal_earlier'
 import { replacing, resumeRekey } from '../device_rekey'
 import { followSiteSeal, vaultOf } from '../sealed_db'
-import { BadgeKeeper, Badges, peersCanCheck, readSlots } from '../badge'
+import { BadgeKeeper, Badges, ownBadgeView, peersCanCheck, readSlots } from '../badge'
 import { fingerprint, keyId } from '../keys'
 import type { AddResult } from '../contacts'
-import { dmRoomId, Dms, loadDmThread, loadMessages, loadPins } from '../dm'
+import {
+  dmRoomId,
+  Dms,
+  loadAround,
+  loadDmThread,
+  loadDmThreadAround,
+  loadMessages,
+  loadPins,
+} from '../dm'
 import { expired } from '../disappear'
 import { PingLog } from '../ping_log'
 import { freeSpace, storageSpace } from '../files'
@@ -44,7 +52,8 @@ import type { Outgoing } from '../server/types'
 import { runtimeLimits } from '../user_limits'
 import { LOCAL, type Local } from '../limits'
 import type { P2pDialog } from './store'
-import { publishViews, readerViews } from './reader'
+import { inboxPublisher } from './reader_inbox'
+import { publishViews, readerSnapshot, readerViews } from './reader'
 import { readerPages, serveReaderPage, type ReaderPage, type ReaderQuery } from './reader_pages'
 import type { IdentityScope, P2pParts } from './scope'
 import { loaded } from '../../perms'
@@ -175,7 +184,7 @@ export function createAccountPart(
     post: (m: { badges: true }) => void
   ) => {
     const v = n.view()
-    parts.badge.tellBadge(useP2p.getState().badge, v.badge, post)
+    const badge = parts.badge.tellBadge(useP2p.getState().badge, ownBadgeView(v.badge), post)
     useP2p.setState({
       status: v.status,
       ik: v.ik,
@@ -193,7 +202,7 @@ export function createAccountPart(
       movedAt: v.movedAt,
       movingAt: v.movingAt,
       alertAt: v.alertAt,
-      badge: v.badge,
+      badge,
       elsewhere: false,
       error: v.status === 'squatted' ? squatted(homeLabel()) : null,
     })
@@ -242,7 +251,8 @@ export function createAccountPart(
     publishing?.stop()
     publishing = null
     state.reader?.pages?.follow(null)
-    state.reader?.store.close()
+    parts.inbox.clearHeld()
+    state.reader?.store?.close()
     put.reader(null)
     state.data?.close()
     put.data(null)
@@ -317,29 +327,83 @@ export function createAccountPart(
   // A reader follows the holder's snapshots and patches. Keep the local read path for a
   // previous-version leader, a frozen tab or a browser with no BroadcastChannel.
   const read = async (username: string, live: () => boolean) => {
-    try {
-      const s = await P2pStore.open(dbFor(username), () => {
-        if (state.reader?.store === s) stopReader()
+    const name = dbFor(username)
+    let local: P2pStore | null = null
+    let opening: Promise<P2pStore | null> | null = null
+    let installed = false
+    const current = (): boolean => live() && (!installed || state.reader?.open === open)
+    // Even opening a sealed store initializes the vault. Keep a live reader
+    // off IndexedDB until a local fallback or an explicit file read needs it.
+    // Multiple pages can time out together when the holder goes to sleep.
+    const open = async (): Promise<P2pStore | null> => {
+      if (!current()) return null
+      if (local) return local
+      opening ??= P2pStore.open(name, () => {
+        if (state.reader?.open === open) stopReader()
       })
-      if (!s) return
-      const self = await s.self()
-      if (!live() || !self) return s.close()
+        .then(store => {
+          if (!current() || store?.closed) {
+            store?.close()
+            return null
+          }
+          return (local = store)
+        })
+        .catch(() => null)
+        .finally(() => {
+          opening = null
+        })
+      return opening
+    }
+    let pendingChannel: ReturnType<typeof dataChannel> = null
+    let fallback: P2pStore | null = null
+    try {
+      const ch = (pendingChannel = dataChannel(username))
+      // Loading the full self record would also clone the private signing
+      // keys into the reader. A live holder already has the public view.
+      const first = ch && (await readerSnapshot(ch))
+      const s = (fallback = first ? null : await open())
+      const self = s && (await s.self().catch(() => null))
+      const me = first?.me ?? (self && keyId(self.ik.pk))
+      if (!live() || s?.closed || !me) return
       stopReader()
       put.limits(state.identityLimits(username))
-      const me = keyId(self.ik.pk)
-      const ch = dataChannel(username)
       const views = readerViews(useP2p, me, ch)
       const pages = readerPages(me, ch, (room, channel) =>
         parts.viewing.peerVisible(useP2p.getState(), room, channel)
       )
-      put.reader({ store: s, me, pages })
-      const current = () => live() && state.reader?.store === s
+      put.reader({
+        get store() {
+          return local
+        },
+        open,
+        me,
+        pages,
+      })
+      installed = true
       let seeded: () => void = () => {}
       const snapshot = new Promise<void>(resolve => {
         seeded = resolve
       })
       let roomUpdates = Promise.resolve()
       if (ch) {
+        const applyView = (update: unknown) => {
+          if (!current()) return
+          const before = useP2p.getState()
+          if (!views.receive(update)) return
+          if (pages.holder !== views.pageStream) parts.inbox.clearHeld()
+          pages.follow(views.pageStream, views.inbox, views.links, views.details)
+          seeded()
+          const after = useP2p.getState()
+          if (before.badges !== after.badges) parts.badge.watchBadges(after.badges)
+          if (!pages.active || !before.reader) return
+          const room = after.chat?.room
+          if (
+            room &&
+            (before.rooms[room] !== after.rooms[room] ||
+              before.servers[room] !== after.servers[room])
+          )
+            parts.calls.scheduleRefresh(room)
+        }
         ch.onmessage = e => {
           if (!current()) return
           const msg = e.data as {
@@ -350,54 +414,45 @@ export function createAccountPart(
             call?: unknown
             badges?: unknown
             inbox?: unknown
+            changed?: unknown
           } | null
           if (!msg || typeof msg !== 'object') return
           if (msg.viewsAvailable === me) return ch.postMessage({ ask: 'view', me })
           if (msg && 'page' in msg) return pages.receive(msg.page)
-          if (msg && 'view' in msg) {
-            roomUpdates = roomUpdates
-              .then(() => {
-                if (!current()) return
-                const before = useP2p.getState()
-                if (!views.receive(msg.view)) return
-                pages.follow(views.pageStream)
-                seeded()
-                if (!pages.active || !before.reader) return
-                const after = useP2p.getState()
-                const room = after.chat?.room
-                if (
-                  room &&
-                  (before.rooms[room] !== after.rooms[room] ||
-                    before.servers[room] !== after.servers[room])
-                )
-                  parts.calls.scheduleRefresh(room)
-              })
-              .catch(() => {})
+          if ('changed' in msg) {
+            const ids = pages.changed(msg)
+            if (ids) parts.inbox.heldTouched(ids)
+            return
+          }
+          if ('view' in msg) {
+            roomUpdates = roomUpdates.then(() => applyView(msg.view)).catch(() => {})
             return
           }
           if (msg && 'call' in msg)
             return useP2p.setState({ callElsewhere: parts.calls.elsewhereCall(msg.call) })
           if (msg && 'inbox' in msg) return useP2p.setState(st => ({ pingLog: st.pingLog + 1 }))
-          if (msg && 'badges' in msg)
-            return void Promise.all([readSlots(s), s.self()]).then(
-              ([slots, me]) => {
-                if (state.reader?.store !== s) return
+          if ('badges' in msg && !views.badges)
+            return void open()
+              .then(async db => {
+                if (!db || !current() || views.badges) return
+                const [slots, self] = await Promise.all([readSlots(db), db.self()])
+                if (!current() || views.badges) return
                 parts.badge.mirrorBadges(Object.fromEntries(slots))
-                // Our own badge changed in the leading tab too.
-                if (me) useP2p.setState({ badge: me.badge ?? null })
-              },
-              () => {}
-            )
+                if (self) useP2p.setState({ badge: ownBadgeView(self.badge) })
+              })
+              .catch(() => {})
           const room = msg?.room
           if (typeof room !== 'string' || pages.active) return
           roomUpdates = roomUpdates
             .then(async () => {
               if (!current() || pages.active) return
+              const db = await open()
+              if (!db || !current() || pages.active) return
               if (views.live) {
                 const { chat, pins, thread } = useP2p.getState()
                 if (chat?.room !== room && pins?.room !== room && thread?.room !== room) return
               } else {
-                const contacts = await readContacts(s)
+                const contacts = await readContacts(db)
                 if (!current()) return
                 useP2p.setState(contacts)
               }
@@ -407,16 +462,19 @@ export function createAccountPart(
         }
         put.data(ch)
         ch.postMessage({ ask: 'call' })
-        ch.postMessage({ ask: 'view', me })
-        await Promise.race([snapshot, pause(400)])
+        if (first) applyView(first)
+        else {
+          ch.postMessage({ ask: 'view', me })
+          await Promise.race([snapshot, pause(200)])
+        }
       }
       if (!current()) return
-      if (!views.live) {
+      if (!views.live && self && s) {
         // A late snapshot must win over the fallback reads.
         roomUpdates = roomUpdates.then(async () => {
           if (!current() || views.live) return
           const contacts = await readContacts(s)
-          if (!current()) return
+          if (!current() || views.live) return
           useP2p.setState({ name: self.profile.name, ...contacts })
           await parts.dms.refreshRooms()
         })
@@ -428,16 +486,23 @@ export function createAccountPart(
         me,
         ik: me,
         fingerprint: fingerprint(me),
-        badge: self.badge ?? null,
+        ...(!views.badges && self ? { badge: ownBadgeView(self.badge) } : {}),
       })
-      const slots = await readSlots(s)
-      if (!live() || state.reader?.store !== s) return
-      parts.badge.mirrorBadges(Object.fromEntries(slots))
+      if (!views.badges && s) {
+        const slots = await readSlots(s)
+        if (!current()) return
+        if (!views.badges) parts.badge.mirrorBadges(Object.fromEntries(slots))
+      }
       useP2p.setState({ countsLoaded: {} })
       const chat = useP2p.getState().chat
       if (chat) await parts.dms.loadChat(chat.room, chat.peer)
     } catch {
       // The leader's copy is all there is; this tab just shows the notice.
+    } finally {
+      if (!installed) {
+        pendingChannel?.close()
+        fallback?.close()
+      }
     }
   }
 
@@ -866,7 +931,12 @@ export function createAccountPart(
         }
         parts.servers.serverArrived(a)
       })
-      sv.onAimed(targets => parts.inbox.heldTouched(targets))
+      const changed = (targets: string[]) => {
+        if (state.node !== n) return
+        publishing?.changed(targets)
+        parts.inbox.heldTouched(targets)
+      }
+      sv.onAimed(changed)
       sv.onTyping(room => parts.servers.scheduleServer(room))
       put.calls(c)
       n.use({
@@ -890,13 +960,52 @@ export function createAccountPart(
         const channel = state.data
         const publisher = publishViews(useP2p, channel, n.ik)
         publishing = publisher
+        const inbox = inboxPublisher(parts.inbox.p2pPings, parts.inbox.p2pPings.visible)
         const loadPage = async (q: ReaderQuery): Promise<ReaderPage | null> => {
           const { room, ch, kind, opts } = q
           const st = useP2p.getState()
           if (!st.countsLoaded || st.reader || st.me !== n.ik) return null
+          const peer = st.rooms[room]?.peer
+          const visible = () =>
+            ch
+              ? parts.viewing.peerVisible(useP2p.getState(), room, ch)
+              : !!peer &&
+                useP2p.getState().rooms[room]?.peer === peer &&
+                dmRoomId(n.ik, peer) === room
+          if (!visible()) return null
+          const limits = state.limits
+          if (kind === 'threads') {
+            const threads = await parts.servers.p2pThread.list({ room, ch: ch ?? null })
+            return visible() ? { threads, messages: [], more: false } : null
+          }
+          if (kind === 'unread') {
+            const r = await s.firstMessageAfter(room, q.seq, n.ik, ch)
+            return r && visible() && !expired(r, time().now())
+              ? { messages: [], more: false, unread: { id: r.id, ts: r.effTs } }
+              : null
+          }
+          if (kind === 'around') {
+            const rec = await s.event(q.id)
+            if (!rec || rec.room !== room || rec.chan !== ch || expired(rec, time().now()))
+              return null
+            const root = ch
+              ? await sv.messages.threadOf(q.id)
+              : await dmRootOf(rec, id => s.event(id))
+            if (!root) {
+              const page = ch
+                ? await sv.views.loadAround(room, ch, q.id)
+                : await loadAround(s.db, room, n.ik, peer, q.id, limits)
+              return visible() ? page : null
+            }
+            const head = await s.event(root)
+            if (!head || head.room !== room || head.chan !== ch || expired(head, time().now()))
+              return null
+            const page = ch
+              ? await sv.views.loadThreadAround(room, root, q.id)
+              : await loadDmThreadAround(s.db, room, root, n.ik, peer, q.id, limits)
+            return page && visible() ? { ...page, thread: root } : null
+          }
           if (ch) {
-            const visible = () => parts.viewing.peerVisible(useP2p.getState(), room, ch)
-            if (!visible()) return null
             if (kind === 'thread' && (await s.event(q.root))?.chan !== ch) return null
             const page =
               kind === 'thread'
@@ -906,9 +1015,6 @@ export function createAccountPart(
                   : await sv.loadChannel(room, ch, opts)
             return visible() ? page : null
           }
-          const peer = st.rooms[room]?.peer
-          if (!peer || dmRoomId(n.ik, peer) !== room) return null
-          const limits = state.limits
           if (kind === 'thread') {
             const event = await s.event(q.root)
             if (!event || expired(event, time().now())) return null
@@ -922,8 +1028,9 @@ export function createAccountPart(
         }
         channel.onmessage = e => {
           if (state.calls !== c) return
-          const msg = e.data as { ask?: unknown; me?: unknown } | null
+          const msg = e.data as { ask?: unknown; me?: unknown; id?: unknown } | null
           if (msg?.ask === 'call') parts.calls.publishCall(c)
+          if (msg?.ask === 'snapshot' && typeof msg.id === 'string') publisher.request(msg.id)
           if (msg?.ask === 'view' && msg.me === n.ik) publishing?.request()
           if (msg?.ask === 'page')
             void serveReaderPage(
@@ -932,7 +1039,15 @@ export function createAccountPart(
               publisher.stream,
               channel,
               loadPage,
-              () => publishing === publisher && state.node === n
+              () => publishing === publisher && state.node === n,
+              inbox,
+              parts.inbox.serveLink,
+              async ({ h, size }) => {
+                const rec = await s.db.get('blobs', h)
+                return rec?.done && rec.h === h && rec.size === size
+                  ? { h, size, done: true, own: rec.own, type: rec.type }
+                  : null
+              }
             )
         }
       }
@@ -949,7 +1064,7 @@ export function createAccountPart(
         }
         parts.dms.arrived(a)
       })
-      d.onAimed(targets => parts.inbox.heldTouched(targets))
+      d.onAimed(changed)
       void d.recheckOutbox().catch(() => {})
       void d.expireDue().catch(() => {})
       void s

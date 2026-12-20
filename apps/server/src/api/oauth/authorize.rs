@@ -30,6 +30,11 @@ use zeroize::Zeroizing;
 
 const PAR_PREFIX: &str = "urn:ietf:params:oauth:request_uri:";
 
+pub(super) async fn encrypted_allowed(state: &AppState) -> bool {
+    let settings = crate::api::Settings::cached(&state.db).await;
+    settings.e2ee && settings.application_encrypted_access
+}
+
 pub(super) async fn put<T: Serialize>(
     conn: &mut AnyConnection,
     sealer: &Sealer,
@@ -154,6 +159,7 @@ async fn begin(
         return Ok(local_error("This application is not known here"));
     };
     let now = state.clock.unix();
+    let encrypted_allowed = encrypted_allowed(state).await;
     let sealer = Sealer::of(&state.db).await.map_err(ApiError::internal)?;
     let mut tx = db::begin_write(&state.db).await?;
     let checked = if let Some(uri) = fields.get("request_uri") {
@@ -171,7 +177,7 @@ async fn begin(
         };
         let checked: Authorization =
             serde_json::from_str(&taken.data).map_err(ApiError::internal)?;
-        if !checked.live(&client, &issuer) {
+        if !checked.live(&client, &issuer, encrypted_allowed) {
             return Ok(invalid());
         }
         checked
@@ -182,7 +188,7 @@ async fn begin(
                 "This application sent a return address it did not register",
             ));
         }
-        match Authorization::check(&client, &fields, issuer.clone(), false) {
+        match Authorization::check(&client, &fields, issuer.clone(), false, encrypted_allowed) {
             Ok(checked) => checked,
             Err(e) => {
                 return Ok(see_other(params::redirect(
@@ -232,7 +238,8 @@ pub(crate) async fn push_authorization(
         if fields.get("request_uri").is_some() {
             return Err(Problem::invalid("Do not nest pushed requests"));
         }
-        let checked = Authorization::check(&client, &fields, issuer, true)?;
+        let encrypted_allowed = encrypted_allowed(&state).await;
+        let checked = Authorization::check(&client, &fields, issuer, true, encrypted_allowed)?;
         let sealer = Sealer::of(&state.db).await.map_err(|_| Problem::server())?;
         let mut tx = db::begin_write(&state.db).await?;
         let handle = put(

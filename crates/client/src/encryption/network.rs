@@ -6,7 +6,7 @@ use rchat_e2ee::device::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-pub(super) struct Network(pub(super) Client);
+pub(super) struct Network(pub(super) Client, pub(super) Option<String>);
 
 fn failed(error: Error) -> NetError {
     match error {
@@ -47,6 +47,23 @@ macro_rules! result {
 macro_rules! routes {
     ($($name:ident($($arg:ident: $ty:ty),*) -> [$($out:ty)?] = $op:literal, $path:expr, $query:expr $(, $payload:ident)?;)*) => {
         impl Net for Network {
+            async fn me(&self) -> Answer<api::E2eeMe> {
+                let name=if self.1.is_some() {"e2ee_application_state"} else {"e2ee_me"};
+                let bytes=self.request(name,None,json!({}),RawBody::Empty).await?;
+                if self.1.is_some() {
+                    let device=crate::call::json::<api::DeviceState>(bytes).map_err(failed)?;
+                    Ok(api::E2eeMe{account:None,device:Some(device)})
+                } else {
+                    crate::call::json(bytes).map_err(failed)
+                }
+            }
+
+            async fn announce_certificates(&self, id:&str, version:u8) -> Answer<()> {
+                if self.1.is_some(){ return Ok(()); }
+                self.request("e2ee_rename_device",Some(("id",id.into())),json!({}),RawBody::Json(json!({"cert_versions":version}))).await?;
+                Ok(())
+            }
+
             $(
                 async fn $name(&self, $($arg: $ty),*) -> Answer<routes!(@output $($out)?)> {
                     let body = routes!(@payload $($payload)?);
@@ -69,7 +86,6 @@ macro_rules! routes {
 }
 
 routes! {
-    me() -> [api::E2eeMe] = "me", None, json!({});
     put_identity(body: &api::IdentityPut) -> [api::IdentityOut] = "put_identity", None, json!({}), body;
     register_device(body: &api::DeviceNew) -> [api::DeviceOut] = "register_device", None, json!({}), body;
     bind_challenge(id: &str) -> [api::BindChallenge] = "bind_challenge", Some(("id", id.into())), json!({});

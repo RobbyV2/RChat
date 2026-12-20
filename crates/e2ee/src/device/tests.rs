@@ -227,6 +227,7 @@ fn older_storage(seed: u64) -> (Rc<Mem>, SimHost, Rc<RefCell<Server>>) {
 
 fn old_device() -> Device {
     Device {
+        chat_list: None,
         id: OLD_ID.into(),
         username: "alice".into(),
         kind: "device".into(),
@@ -239,6 +240,8 @@ fn old_device() -> Device {
         signature_pub: bare(5),
         history_pub: bare(6),
         cert: Some(api::Cert {
+            v: None,
+            app: None,
             issued_at: 1,
             identity_seq: 1,
             sig: codec::b64u(&[0; 64]),
@@ -500,6 +503,7 @@ fn hybrid(n: u8) -> SignatureKeys {
 
 fn device(id: &str, state: &str) -> Device {
     Device {
+        chat_list: None,
         id: id.into(),
         username: "alice".into(),
         kind: "device".into(),
@@ -537,6 +541,8 @@ fn the_own_key_alarm_needs_a_verifiable_rotation_to_stay_silent() {
     by.approved_at = Some(1);
     by.label = Some("Laptop".into());
     by.cert = Some(api::Cert {
+        v: None,
+        app: None,
         issued_at: 1,
         identity_seq: 1,
         sig: String::new(),
@@ -669,6 +675,8 @@ fn a_new_key_certifies_the_remaining_devices_again_and_skips_revoked_ones() {
         id: "ee".repeat(16),
         signature_pub: codec::b64u(hybrid(61).public()),
         cert: Some(api::Cert {
+            v: None,
+            app: None,
             issued_at: 1,
             identity_seq: 1,
             sig: codec::b64u(&[0; 64]),

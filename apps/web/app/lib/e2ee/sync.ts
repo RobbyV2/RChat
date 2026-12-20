@@ -7,6 +7,7 @@ import {
   int,
   nullable,
   obj,
+  opt,
   str,
   tagged,
   type Infer,
@@ -45,6 +46,8 @@ export type PolicyLeaf = Infer<typeof POLICY_LEAF>
 const HOLDS = obj({
   // Unacknowledged unapproved devices of the DM peer.
   dmUnapproved: arr(str()),
+  // Application names verified by the worker for this DM.
+  dmApplications: opt(arr(obj({ device: str({ min: 1 }), name: str({ min: 1 }) }))),
   // Unapproved leaves of this account, other than this device.
   ownUnapproved: arr(POLICY_LEAF),
   serverUnapproved: int(),

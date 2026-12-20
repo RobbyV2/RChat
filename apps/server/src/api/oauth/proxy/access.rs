@@ -171,14 +171,29 @@ async fn lookup(
     };
     let now = state.clock.unix();
     let (born, used) = state.limits.session_cutoffs(now);
-    let rows = sqlx::query(
+    let host_key = hint("__Host-");
+    let domain_key = hint("");
+    // An IN list builds a temporary index on SQLite. Usually the browser
+    // supplies a single cookie, so one primary-key seek is enough.
+    let keys = if host_key.is_some() && domain_key.is_some() {
+        "IN ($1,$2)"
+    } else {
+        "= COALESCE($1,$2)"
+    };
+    // SQLite with STAT4 replans this join whenever a bare host or application
+    // parameter is rebound. Cast the parameters so it reuses the indexed plan.
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT a.id,a.proxy,a.rev,a.paused_at,a.subject_group,a.subject_key_v,
             p.key AS session_key,p.host,p.sid,p.grant_id,p.two_kinds,p.last_seen_at,
-            u.*,COALESCE(u.profile_updated_at,u.created_at) AS updated_at,
+            u.uid,u.username,u.display_name,u.password_hash,u.password_kind,
+            u.avatar_kind,u.avatar_color,u.avatar_image,u.banner_color,u.bio,
+            u.is_site_admin,u.appear_offline,u.created_at,u.recovery_pub,u.recovery_set_at,
+            u.suspended_at,u.bio_sealed,u.reply_preference,u.totp_at,
+            COALESCE(u.profile_updated_at,u.created_at) AS updated_at,
             t.sso_two_factor,t.amr AS sso_amr,tp.issued_at AS temp_issued_at,tp.expires_at AS temp_expires_at,
             CASE WHEN t.token IS NOT NULL AND s.sid IS NOT NULL AND g.id IS NOT NULL THEN 1 ELSE 0 END AS live
         FROM proxy_hosts h JOIN applications a ON a.id=h.app_id
-        LEFT JOIN proxy_sessions p ON p.app_id=a.id AND p.key IN ($1,$2) AND p.expires_at>$3 AND p.last_seen_at>$4
+        LEFT JOIN proxy_sessions p ON p.app_id=a.id AND p.key {keys} AND p.expires_at>$3 AND p.last_seen_at>$4
         LEFT JOIN users u ON u.uid=p.uid AND u.suspended_at IS NULL AND u.password_hash<>'!purging'
         LEFT JOIN grants g ON g.id=p.grant_id AND g.kind='application' AND g.uid=u.uid AND g.app_id=p.app_id
             AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>$3)
@@ -186,9 +201,9 @@ async fn lookup(
         LEFT JOIN tokens t ON t.token=p.provider AND t.username=u.username
             AND t.created_at>=$5 AND (t.created_at>=$6 OR t.last_used_at>=$6)
         LEFT JOIN temp_passwords tp ON tp.username=u.username
-        WHERE h.host=$7 AND a.id=$8 AND a.kind='proxy' AND a.deleted_at IS NULL
-            AND NOT EXISTS(SELECT 1 FROM proxy_hosts other WHERE other.host=$9)")
-        .bind(hint("__Host-")).bind(hint("")).bind(now).bind(now-IDLE)
+        WHERE h.host=CAST($7 AS TEXT) AND a.id=CAST($8 AS TEXT) AND a.kind='proxy' AND a.deleted_at IS NULL
+            AND NOT EXISTS(SELECT 1 FROM proxy_hosts other WHERE other.host=$9)")))
+        .bind(host_key).bind(domain_key).bind(now).bind(now-IDLE)
         .bind(born).bind(used).bind(host).bind(application).bind(internal)
         .fetch_all(&db::reader(&state.db)).await?;
     let Some(row) = rows.first() else {

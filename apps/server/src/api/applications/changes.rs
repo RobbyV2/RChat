@@ -191,10 +191,13 @@ impl ApplicationEdit {
         // Leaving an approved permission in place must not block unrelated
         // changes while the site switch is off. Every addition requires both.
         let adding_admin = matches!(self, Self::AddScope{scope,..} if scope=="admin");
+        let adding_encrypted =
+            matches!(self,Self::AddScope{scope,..} if scope.starts_with("encrypted."));
         app.validate_edit(
             !adding_admin
                 || (row.try_get::<i64, _>("may_ask_admin")? != 0
                     && row.try_get::<String, _>("admin_scope")? == "1"),
+            !adding_encrypted || row.try_get::<i64, _>("encrypted_scope")? == 1,
         )?;
         if let Self::RemoveScope { scope } = self
             && app.scopes.contains(scope)
@@ -223,6 +226,7 @@ impl ApplicationEdit {
                     .bind(&id)
                     .execute(&mut *conn)
                     .await?;
+                crate::e2ee::application::disable(conn, Some(&id), None, now).await?;
                 restores::record(conn, &id, uid, now, restores::RemovedSetting::Pause).await?;
             }
             Self::Resume => {
@@ -312,6 +316,9 @@ pub(crate) async fn narrow_grants(
     scope: &str,
     now: i64,
 ) -> Result<(), ApiError> {
+    if scope == "encrypted.read" {
+        crate::e2ee::application::disable(conn, Some(id), None, now).await?;
+    }
     let rows: Vec<(i64, String)> =
         sqlx::query_as("SELECT id,scopes FROM grants WHERE app_id=$1 AND revoked_at IS NULL")
             .bind(id)
@@ -377,6 +384,7 @@ pub(crate) async fn delete_application(
 
 pub(super) async fn delete(conn: &mut AnyConnection, id: &str, now: i64) -> Result<(), ApiError> {
     crate::api::oauth::backchannel::remove_app(conn, id, now).await?;
+    crate::e2ee::application::disable(conn, Some(id), None, now).await?;
     for sql in [
         "UPDATE applications SET deleted_at=$1 WHERE id=$2",
         "UPDATE grant_tokens SET revoked_at=$1 WHERE grant_id IN (SELECT id FROM grants WHERE app_id=$2) AND revoked_at IS NULL",

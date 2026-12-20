@@ -1,46 +1,15 @@
 // Map facade intents to the signed write resolved by the room core. Read only the
 // affected register under the room lock, including when another tab has just written.
-import type { FeatureChoices } from '../../features/state'
-import type { P2pMemberListChange } from '../../member_list'
-import type { RoomColorsChange } from '../../server_colors'
+import { isRecord } from '../../bytes'
 import type { Summary } from '../acl/summary'
-import type { AnnouncementChange } from '../announcements'
-import type { IntakeChange } from '../channel_follows'
-import { answer, core } from '../core_load'
+import type { ServerCommand, ServerResolution } from '../bindings'
 import { FILE_KEEP_TEXT } from '../file_expiry'
 import { CANT_TEXT } from '../flows'
 import { GUEST_MOD_CANT_KICK, GUEST_MOD_CANT_TEXT } from '../guest_mod'
-import { permsOf, type HistoryVis, type SystemContent } from '../state'
-import { VISITORS_FULL_TEXT, type VisitorsChange } from '../visitors'
+import { permsOf } from '../state'
+import { VISITORS_FULL_TEXT } from '../visitors'
 import type { ServerCtx } from './context'
-import { ServerError, type ChannelPatch, type PeerChannelKind } from './types'
-
-type Command =
-  | { op: 'guest'; g: string; action: 'pause' | 'mute' | 'unmute' | 'disconnect'; now: number }
-  | { op: 'setName'; name: string; color?: number | null }
-  | { op: 'setSystem'; system: SystemContent }
-  | { op: 'setHistory'; history: HistoryVis }
-  | { op: 'setStore'; on: boolean; earlier: boolean }
-  | { op: 'setMemberList'; change: P2pMemberListChange }
-  | { op: 'setColors'; change: RoomColorsChange }
-  | { op: 'setFeatures'; change: FeatureChoices }
-  | { op: 'setChannelFeatures'; ch: string; change: FeatureChoices }
-  | { op: 'setAnnouncement'; ch: string; change: AnnouncementChange }
-  | { op: 'setChannelIntake'; ch: string; change: IntakeChange }
-  | { op: 'setVisitors'; change: VisitorsChange }
-  | { op: 'setFileKeep'; keep: number }
-  | { op: 'setRoleMemory'; memory: boolean }
-  | { op: 'setAutomationsPaused'; paused: boolean }
-  | {
-      op: 'addChannel'
-      id: string
-      name: string
-      pos: number
-      kind: PeerChannelKind
-      restrict: boolean
-      forums: boolean
-    }
-  | { op: 'editChannel'; ch: string; patch: ChannelPatch; via?: Record<string, unknown> }
+import { ServerError } from './types'
 
 const messages = {
   permission: CANT_TEXT,
@@ -57,14 +26,25 @@ const messages = {
   timer: 'Choose a message timer for a text channel',
   voiceOnly: 'Only voice channels have a user limit',
 }
-type Resolution =
-  | { Ok: { kind: string; body: Record<string, unknown> } }
-  | { Err: keyof typeof messages | { voiceLimit: { max: number } } }
+
+type Write = Extract<ServerResolution, { Ok: unknown }>['Ok']
+
+// The worker plans changes only. The current identity signs each result in
+// order while its room lock is held, and never resumes after stopping.
+export async function commitWrites(cx: ServerCtx, room: string, writes: Write[]) {
+  let last = ''
+  for (const { kind, body } of writes) {
+    if (cx.stopped) throw new ServerError('The session ended')
+    if (!isRecord(body)) throw new ServerError(CANT_TEXT)
+    last = await cx.emitNow(room, kind, () => body)
+  }
+  return last
+}
 
 export function command(
   cx: ServerCtx,
   room: string,
-  request: Command | ((s: Summary) => Command),
+  request: ServerCommand | ((s: Summary) => ServerCommand),
   register?: (s: Summary) => Record<string, unknown> | undefined | null
 ) {
   return cx.locked(room, async () => {
@@ -85,9 +65,7 @@ export function command(
       current: register?.(s),
       channel: 'ch' in intent ? s.channels[intent.ch] : undefined,
     }
-    const result = answer<Resolution>(
-      core().serverCommand(JSON.stringify(intent), JSON.stringify(facts))
-    )
+    const result = await cx.deps.node.workers.command('serverCommand', intent, facts)
     if ('Err' in result) {
       const err = result.Err
       throw new ServerError(
@@ -96,7 +74,6 @@ export function command(
           : `Enter a whole number from 0 to ${err.voiceLimit.max}.`
       )
     }
-    const { kind, body } = result.Ok
-    return cx.emitNow(room, kind, () => body)
+    return commitWrites(cx, room, [result.Ok])
   })
 }

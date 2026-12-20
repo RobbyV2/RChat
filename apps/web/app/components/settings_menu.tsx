@@ -41,11 +41,19 @@ import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
 
 import { AnnouncementSetting } from './announcements'
-import { ActionKeys, VoiceInputSetting, useVoiceInput } from './voice_input'
+import { ActionKeys, SystemShortcutSettings, VoiceInputSetting, useVoiceInput } from './voice_input'
 import { APP_ACTION_INFO, APP_ACTIONS, type AppSection } from '../lib/keybinds'
 import { actionsFor, type KeyAction, type VoiceInput } from '../lib/voice_input'
 import { saveVoiceInput } from '../lib/voice_keys'
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   Bell,
@@ -107,6 +115,7 @@ import { SnippetSettings } from './snippets'
 import { SNIPPETS_ENABLED } from '../lib/personal/availability'
 import { AnimationsSetting } from './animations_setting'
 import { FxSettings } from './fx/fx_settings'
+import { useFx } from './fx/fx_layer'
 import { useFunCommands } from './fx/fx_shell'
 import { StyleSettings } from './fx/style_settings'
 import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
@@ -130,6 +139,7 @@ import { keepsPhotoDetails, photoDetailsSetting } from '../lib/photo_details'
 import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
 import { PageHeading, PageRow, SettingsPage, type PageSection } from './settings_page'
+import { SettingsSectionVisible } from './settings_section_visible'
 import { AccountTrustRow, DeviceCheckSettings } from './trust/trust_settings'
 import { Dialog, FieldError, sectionCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
@@ -851,8 +861,8 @@ function SignInSection() {
   const logout = useStore(s => s.logout)
   const closeDialog = useStore(s => s.closeDialog)
   return (
-    <section>
-      <p className={sectionCls}>Sign-in</p>
+    <Stack as="section" gap="lg">
+      <h2 className="text-sm font-medium text-on-surface">Sign-in</h2>
       <Stack gap="xl" align="start">
         {signedIn && <AccountMethods key={accountKey} />}
         <ButtonLink
@@ -869,7 +879,7 @@ function SignInSection() {
           {signedIn ? 'Log out' : 'Exit guest mode'}
         </ButtonLink>
       </Stack>
-    </section>
+    </Stack>
   )
 }
 
@@ -1200,7 +1210,13 @@ function ProfileSection() {
   )
 }
 
-function GeneralSection() {
+function GeneralSection({ funEffects }: { funEffects: boolean }) {
+  const visible = useContext(SettingsSectionVisible)
+  const [recording, setRecording] = useState<KeyAction | null>(null)
+  // Visited settings stay mounted. A hidden recorder must never capture a key.
+  useEffect(() => {
+    if (!visible) setRecording(null)
+  }, [visible])
   const relays = useStore(s => s.me !== null)
   const theme = useStore(s => s.theme)
   const setTheme = useStore(s => s.setTheme)
@@ -1213,10 +1229,10 @@ function GeneralSection() {
       <section>
         <PageHeading>Voice and video</PageHeading>
         <PageRow id="user_voice_input">
-          <VoiceInputSetting />
+          <VoiceInputSetting recordingTalk={recording === 'talk'} onRecord={setRecording} />
         </PageRow>
       </section>
-      <KeyboardShortcutsSection />
+      <KeyboardShortcutsSection recording={recording} onRecord={setRecording} />
       <ConnectionSection />
       <DeviceCheckSettings />
       {relays && (
@@ -1236,19 +1252,23 @@ function GeneralSection() {
             onChange={v => setTheme(v ? 'light' : 'dark')}
           />
         </PageRow>
-        <PageRow id="user_style">
-          <StyleSettings />
-        </PageRow>
+        {funEffects && (
+          <PageRow id="user_style">
+            <StyleSettings />
+          </PageRow>
+        )}
         <AnimationsSetting />
         <AvatarModeSetting />
         <AnimateModeSetting />
       </section>
-      <section>
-        <PageHeading>Fun effects</PageHeading>
-        <PageRow id="user_fun">
-          <FxSettings />
-        </PageRow>
-      </section>
+      {funEffects && (
+        <section>
+          <PageHeading>Fun effects</PageHeading>
+          <PageRow id="user_fun">
+            <FxSettings />
+          </PageRow>
+        </section>
+      )}
       <PageRow id="user_streamer">
         <SettingSwitch
           label="Streamer mode"
@@ -1321,36 +1341,40 @@ const KEY_SECTIONS: { section: AppSection; title: string }[] = [
   { section: 'app', title: 'App' },
 ]
 
-// The actions whose keys a person may change, by section, the voice actions of the input mode
-// last. The keys are kept on this device.
-function KeyActionList() {
+interface KeyRecording {
+  recording: KeyAction | null
+  onRecord: (action: KeyAction | null) => void
+}
+
+// Voice goes first so its keys stay near the input mode setting.
+function KeyActionList({ recording, onRecord }: KeyRecording) {
   const input = useVoiceInput()
-  const [recording, setRecording] = useState<KeyAction | null>(null)
   const save = (next: VoiceInput) => saveVoiceInput(next)
-  const group = (title: string, actions: readonly KeyAction[]) => (
+  const group = (title: string, actions: readonly KeyAction[], note?: React.ReactNode) => (
     <Stack key={title} gap="sm">
-      <p className={sectionCls}>{title}</p>
+      <h3 className="text-sm font-medium text-on-surface">{title}</h3>
       {actions.map(action => (
         <ActionKeys
           key={action}
           action={action}
           input={input}
           recording={recording === action}
-          onRecord={setRecording}
+          onRecord={onRecord}
           save={save}
         />
       ))}
+      {note}
     </Stack>
   )
   return (
     <Stack gap="lg">
+      {group('Voice', actionsFor(input.mode), <SystemShortcutSettings input={input} save={save} />)}
       {KEY_SECTIONS.map(({ section, title }) =>
         group(
           title,
           APP_ACTIONS.filter(a => APP_ACTION_INFO[a].section === section)
         )
       )}
-      {group('Voice', actionsFor(input.mode))}
     </Stack>
   )
 }
@@ -1385,7 +1409,7 @@ function ShortcutList() {
   )
 }
 
-function KeyboardShortcutsSection() {
+function KeyboardShortcutsSection(recorder: KeyRecording) {
   return (
     <PageRow id="user_shortcuts">
       <section>
@@ -1398,9 +1422,11 @@ function KeyboardShortcutsSection() {
                 the keys below. Spoilers are written as ||text|| and stay hidden until clicked,
                 unless Show spoilers is set to Always.
               </p>
-              <KeyActionList />
-              <p className={sectionCls}>Other keys</p>
-              <ShortcutList />
+              <KeyActionList {...recorder} />
+              <Stack gap="sm">
+                <h3 className="text-sm font-medium text-on-surface">Other keys</h3>
+                <ShortcutList />
+              </Stack>
             </Stack>
           </div>
         </SettingNotes>
@@ -1554,12 +1580,12 @@ function SecuritySection() {
   )
 }
 
-function SectionBody({ section }: { section: SettingsSection }) {
+function SectionBody({ section, funEffects }: { section: SettingsSection; funEffects: boolean }) {
   switch (section) {
     case 'profile':
       return <ProfileSection />
     case 'general':
-      return <GeneralSection />
+      return <GeneralSection funEffects={funEffects} />
     case 'display':
       return <DisplaySection />
     case 'notifications':
@@ -1639,6 +1665,7 @@ function SectionBody({ section }: { section: SettingsSection }) {
 
 function Menu() {
   const account = useAccount()
+  const funEffects = useFx() !== null
 
   const closeDialog = useStore(s => s.closeDialog)
   const signedIn = useStore(s => s.me !== null && !s.guest)
@@ -1692,9 +1719,9 @@ function Menu() {
     label: SECTION_LABELS[id],
     icon: SECTION_ICONS[id],
     group: SECTION_GROUPS[id],
-    rows: settingsRows(id, { signedIn, desktop, shell: inShell(), security }),
+    rows: settingsRows(id, { signedIn, desktop, shell: inShell(), security, funEffects }),
     outline: true,
-    render: () => <SectionBody section={id} />,
+    render: () => <SectionBody section={id} funEffects={funEffects} />,
   }))
   const open = (id: string | null, at?: string) => {
     setPicked(id === null ? null : (shown.find(s => s === id) ?? shown[0]))

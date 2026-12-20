@@ -91,6 +91,7 @@ const CALLS = [
   'openContent',
   'sweepWindows',
   'newIdentity',
+  'certifyApplication',
   'certifySelf',
   'certifyHeld',
   'rotateTo',

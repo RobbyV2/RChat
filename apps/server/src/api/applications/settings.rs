@@ -98,10 +98,14 @@ impl ApplicationSettings {
     }
 
     pub(crate) fn validate(&mut self) -> Result<(), ApiError> {
-        self.validate_edit(false)
+        self.validate_edit(false, false)
     }
 
-    pub(super) fn validate_edit(&mut self, allow_admin: bool) -> Result<(), ApiError> {
+    pub(super) fn validate_edit(
+        &mut self,
+        allow_admin: bool,
+        allow_encrypted: bool,
+    ) -> Result<(), ApiError> {
         let client = match self.client_type.as_str() {
             "public" => ClientType::Public,
             "confidential" => ClientType::Confidential,
@@ -201,11 +205,14 @@ impl ApplicationSettings {
                 "optional_scopes",
             ));
         }
-        if self
-            .scopes
-            .iter()
-            .any(|s| (s == "admin" && !allow_admin) || s.starts_with("encrypted."))
-        {
+        if self.scopes.iter().any(|s| {
+            (s == "admin" && !allow_admin)
+                || (s.starts_with("encrypted.")
+                    && (!allow_encrypted
+                        || self.client_type != "confidential"
+                        || !self.grant_types.iter().any(|g| g == "authorization_code")
+                        || !self.scopes.iter().any(|s| s == "encrypted.read")))
+        }) {
             return Err(ApiError::invalid(
                 "This application cannot request that permission",
                 "scopes",

@@ -7,69 +7,79 @@ import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { scenarios } from './browser'
 
+import type { Site } from './instance'
+
+export async function encryptedPair(
+  { base, api, register, password }: Site,
+  first: Page,
+  anotherPage: () => Promise<Page>
+) {
+  const owner = await register('owner')
+  const alice = await register('alice')
+  await register('bob')
+  const dm = await api<{ id: number }>('/dms', 'POST', alice, { username: 'bob' })
+  const login = async (page: Page, name: string) => {
+    page.setDefaultTimeout(30_000)
+    await page.goto(base + '/login/')
+    await page.getByRole('textbox', { name: 'Username' }).fill(name)
+    await page.getByLabel('Password', { exact: true }).fill(password)
+    const registered = page.waitForResponse(
+      response =>
+        response.url().endsWith('/e2ee/devices') &&
+        response.ok() &&
+        response.request().method() === 'POST'
+    )
+    await page.locator('form button[type=submit]').last().click()
+    await registered
+    return page
+  }
+  const a = await login(first, 'alice')
+  const b = await login(await anotherPage(), 'bob')
+  await Promise.all(
+    [a, b].map(async page => {
+      const synced = page.waitForResponse(
+        response => new URL(response.url()).pathname.endsWith('/e2ee/welcomes') && response.ok()
+      )
+      await page.goto(base + '/dm/' + dm.id + '/')
+      await synced
+    })
+  )
+  for (const page of [a, b]) {
+    const lock = page.locator('[data-dm-lock="off"]:visible, [data-dm-lock="on"]:visible').first()
+    await lock.waitFor()
+    if ((await lock.getAttribute('data-dm-lock')) === 'off') await lock.click()
+    await page.locator('[data-dm-lock="on"]:visible').first().waitFor({ timeout: 90_000 })
+  }
+  const send = async (page: Page, text: string) => {
+    const field = page.locator('textarea[data-composer="hosted"]:visible').first()
+    await field.fill(text)
+    await field.press('Enter')
+    const confirm = page.getByRole('dialog').getByRole('button', { name: 'Send encrypted' })
+    const sent = page.locator('[data-row]', { hasText: text }).last()
+    await confirm.or(sent).first().waitFor()
+    if (await confirm.isVisible()) await confirm.click()
+  }
+  const read = (page: Page, text: string) =>
+    page
+      .locator('[data-row]', { hasText: text })
+      .last()
+      .locator('[data-e2ee-body="ok"]')
+      .waitFor({ timeout: 90_000 })
+  await send(a, 'begin encrypted conversation')
+  await read(b, 'begin encrypted conversation')
+  console.log('Browser devices joined the encrypted DM')
+
+  return { owner, a, b, alice, dm, send, read }
+}
+
 async function run() {
   await scenarios(
     'Encrypted Rust client',
-    async ({ base, api, register, password }, first, mobile, anotherPage) => {
+    async (site, first, mobile, anotherPage) => {
       const dir = await mkdtemp(join(tmpdir(), 'rchat-devices-'))
       try {
-        await register('owner')
-        const alice = await register('alice')
-        await register('bob')
-        const dm = await api<{ id: number }>('/dms', 'POST', alice, { username: 'bob' })
-        const login = async (page: Page, name: string) => {
-          page.setDefaultTimeout(30_000)
-          await page.goto(base + '/login/')
-          await page.getByRole('textbox', { name: 'Username' }).fill(name)
-          await page.getByLabel('Password', { exact: true }).fill(password)
-          const registered = page.waitForResponse(
-            response =>
-              response.url().endsWith('/e2ee/devices') &&
-              response.ok() &&
-              response.request().method() === 'POST'
-          )
-          await page.locator('form button[type=submit]').last().click()
-          await registered
-          return page
-        }
-        const a = await login(first, 'alice')
-        const b = await login(await anotherPage(), 'bob')
-        await Promise.all(
-          [a, b].map(async page => {
-            const synced = page.waitForResponse(
-              response =>
-                new URL(response.url()).pathname.endsWith('/e2ee/welcomes') && response.ok()
-            )
-            await page.goto(base + '/dm/' + dm.id + '/')
-            await synced
-          })
-        )
-        for (const page of [a, b]) {
-          const lock = page
-            .locator('[data-dm-lock="off"]:visible, [data-dm-lock="on"]:visible')
-            .first()
-          await lock.waitFor()
-          if ((await lock.getAttribute('data-dm-lock')) === 'off') await lock.click()
-          await page.locator('[data-dm-lock="on"]:visible').first().waitFor({ timeout: 90_000 })
-        }
-        const send = async (page: Page, text: string) => {
-          const field = page.locator('textarea[data-composer="hosted"]:visible').first()
-          await field.fill(text)
-          await field.press('Enter')
-          const confirm = page.getByRole('dialog').getByRole('button', { name: 'Send encrypted' })
-          const sent = page.locator('[data-row]', { hasText: text }).last()
-          await confirm.or(sent).first().waitFor()
-          if (await confirm.isVisible()) await confirm.click()
-        }
-        const read = (page: Page, text: string) =>
-          page
-            .locator('[data-row]', { hasText: text })
-            .last()
-            .locator('[data-e2ee-body="ok"]')
-            .waitFor({ timeout: 90_000 })
-        await send(a, 'begin encrypted conversation')
-        await read(b, 'begin encrypted conversation')
-        console.log('Browser devices joined the encrypted DM')
+        const { base, password, api } = site
+        const { a, b, alice, dm, send, read } = await encryptedPair(site, first, anotherPage)
         const child = Bun.spawn(
           process.env.RCHAT_DEVICE_BIN
             ? [process.env.RCHAT_DEVICE_BIN, '--ignored', '--nocapture']

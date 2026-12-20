@@ -96,13 +96,7 @@ pub(crate) async fn external_commit(
         return Err(not_allowed().into());
     }
     let signature_pub = super::sig_key(&row.1, "signature_pub")?;
-    let pending_remove = sqlx::query("SELECT 1 FROM e2ee_pending WHERE group_id = $1 AND op = 'remove' AND urgent = 1 AND proposal_ref IS NOT NULL AND epoch = $2")
-        .bind(&gid)
-        .bind(group.epoch)
-        .fetch_optional(db)
-        .await?
-        .is_some();
-    if pending_remove {
+    if super::groups::removal_pending(db, &gid, group.epoch).await? {
         return Err(ApiError::conflict(StatusCode::CONFLICT, TRY_AGAIN).into());
     }
     if group.epoch != req.epoch {
@@ -141,7 +135,7 @@ pub(crate) async fn external_commit(
         (None, []) => false,
         (_, _) => return Err(not_allowed().into()),
     };
-    if !shaped || !(resync || (own_old.is_none() && late_add)) {
+    if !shaped || !(resync || (device.application.is_none() && own_old.is_none() && late_add)) {
         return Err(not_allowed().into());
     }
     view.check_group_info(&group_info, &checked)

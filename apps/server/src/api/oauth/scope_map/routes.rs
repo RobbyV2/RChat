@@ -290,9 +290,10 @@ operations! {
         e2ee_put_backup_items, e2ee_register_device, e2ee_rename_device, e2ee_approval,
         e2ee_approve, e2ee_bind_challenge, e2ee_bind, e2ee_revoke, e2ee_share, e2ee_create_group,
         e2ee_me, e2ee_put_account, e2ee_put_identity,
+        e2ee_application_device, e2ee_register_application_device, e2ee_update_application_device,
     ];
     DEVICE => [
-        e2ee_dm_group, e2ee_upload_keypackages, e2ee_group, e2ee_commit, e2ee_external_commit,
+        e2ee_application_state, e2ee_dm_group, e2ee_upload_keypackages, e2ee_group, e2ee_commit, e2ee_external_commit,
         e2ee_group_info, e2ee_handshakes, e2ee_leave, e2ee_members, e2ee_problem, e2ee_rejoin,
         e2ee_self_update, e2ee_tree, e2ee_user_devices, e2ee_welcomes, e2ee_delete_welcome,
     ];

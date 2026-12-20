@@ -138,7 +138,17 @@ async fn moderation_is_session_only_and_never_restores_a_removed_grant() {
         let info = ok_body(&http, "GET", &detail, &staff, Value::Null).await;
         assert_eq!(info["owners"][0]["username"], "alice");
         assert!(!info.to_string().contains(&secret));
+        let mut changes = state.hub.subscribe();
+        let mut grant_changes = || {
+            std::iter::from_fn(|| changes.try_recv().ok())
+                .filter_map(|event| match event {
+                    crate::ws::WsEvent::GrantsChanged { username } => Some(username),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
         ok_body(&http, "POST", &path, &staff, json!({"action":"pause"})).await;
+        assert_eq!(grant_changes(), ["alice"]);
         assert_eq!(
             call(&http, "PATCH", &edit, &owner, json!({"change":"resume"}))
                 .await
@@ -165,6 +175,9 @@ async fn moderation_is_session_only_and_never_restores_a_removed_grant() {
                 json!({"action":"permission","scope":"friends","enabled":enabled}),
             )
             .await;
+            if !enabled {
+                assert_eq!(grant_changes(), ["alice"]);
+            }
             let info = ok_body(&http, "GET", &detail, &staff, Value::Null).await;
             assert_eq!(
                 info["scopes_off"],
@@ -222,6 +235,7 @@ async fn moderation_is_session_only_and_never_restores_a_removed_grant() {
         .unwrap();
         assert_eq!(count, 1);
         ok_body(&http, "POST", &path, &staff, json!({"action":"delete"})).await;
+        assert_eq!(grant_changes(), ["alice"]);
         assert_eq!(
             call(&http, "GET", &detail, &staff, Value::Null).await.0,
             StatusCode::NOT_FOUND

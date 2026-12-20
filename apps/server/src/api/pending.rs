@@ -27,6 +27,8 @@ pub(crate) enum Kind {
     ProxyFlow,
     /// A request pushed directly by an application.
     Par,
+    /// The account's device approval for a confidential application.
+    EncryptedAccess,
     /// A one-use authorization code, bound to the account and client.
     Code,
 }
@@ -41,6 +43,7 @@ impl Kind {
             Kind::ProxyFlow => "proxy_flow",
             Kind::Par => "par",
             Kind::Code => "code",
+            Kind::EncryptedAccess => "e2ee_access_review",
         }
     }
 
@@ -50,6 +53,7 @@ impl Kind {
             Kind::SecondFactor => rchat_identity::signin::PENDING_SECS,
             Kind::TotpEnrol | Kind::Authorize | Kind::Logout | Kind::ProxyFlow => 600,
             Kind::Par | Kind::Code => 60,
+            Kind::EncryptedAccess => 24 * 60 * 60,
         }
     }
 }

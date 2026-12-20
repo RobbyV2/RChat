@@ -163,7 +163,7 @@ function Card({
       aria-labelledby={id}
       className={`min-w-0 rounded-3xl bg-surface-container-low ${className}`}
     >
-      <Surface tone="plain" radius="none" pad="lg" gap="2xs">
+      <Surface tone="plain" radius="none" pad="lg" gap="md">
         <Line>
           <Row gap="sm">
             <span className="text-on-surface-variant">{icon}</span>
@@ -1524,7 +1524,7 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
       </AccountProvider>
       <Grid cols={{ base: 1, lg: 2 }} gap="lg" align="start">
         <Card title="Unread" icon={<Bell size={18} />}>
-          <Stack gap="2xs">
+          <Stack gap="md">
             {actors.map(a => (
               <ActorScope key={a.key} actor={a}>
                 <GroupUnread actor={a} />

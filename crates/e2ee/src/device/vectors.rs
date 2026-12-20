@@ -148,6 +148,8 @@ impl TrustView for TrustData {
 #[test]
 fn the_leaf_policy_reaches_the_browsers_verdicts() {
     let v = json(POLICY);
+    let server = Server::new("alice", 1);
+    let core = run(Core::start(SimHost::new(&server, "s1", 1), true)).unwrap();
     let cases = v["cases"].as_array().unwrap();
     assert!(cases.len() >= 20);
     for c in cases {
@@ -175,6 +177,7 @@ fn the_leaf_policy_reaches_the_browsers_verdicts() {
             })
             .collect();
         let ctx = PolicyCtx {
+            gid: "",
             group: &group,
             dm_participants: dm.as_deref(),
             server_public_now: of(&c["server_public_now"]),
@@ -183,7 +186,7 @@ fn the_leaf_policy_reaches_the_browsers_verdicts() {
             self_device: c["self_device"].as_str().unwrap(),
             self_key: c["self_key"].as_str().unwrap(),
         };
-        let made = run(check_leaves(&leaves, &ctx, |username: String| {
+        let made = run(check_leaves(&core, &leaves, &ctx, |username: String| {
             let found = set.get(&username).map(of::<Directory>);
             async move { found }
         }));

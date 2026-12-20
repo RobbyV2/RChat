@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const PAGE: usize = 50;
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(super) struct Position(f64, String);
 impl Position {
     pub(super) fn rank(&self) -> Rank {

@@ -6,6 +6,9 @@ use std::collections::HashMap;
 use std::future::Future;
 
 use super::api::{Device, Directory};
+use super::application;
+use super::core::Core;
+use super::host::Host;
 use crate::codec::{self, Identity, Kind, NO_USERNAME, RChatGroup};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +50,7 @@ impl TrustView for DirectoryTrust {
 }
 
 pub struct PolicyCtx<'a, T: TrustView> {
+    pub gid: &'a str,
     pub group: &'a RChatGroup,
     /// The DM's participants; `None` for a server's group.
     pub dm_participants: Option<&'a [String]>,
@@ -61,7 +65,9 @@ pub struct PolicyCtx<'a, T: TrustView> {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Holds {
-    /// Unacknowledged unapproved devices of the DM peer.
+    /// Verified application names keyed by the device awaiting acknowledgement.
+    pub dm_applications: Vec<(String, String)>,
+    /// Devices of the DM peer awaiting acknowledgement.
     pub dm_unapproved: Vec<String>,
     /// Unapproved leaves of this account, other than this device.
     pub own_unapproved: Vec<PolicyLeaf>,
@@ -75,6 +81,8 @@ pub enum Rule {
     ChangedKey = 1,
     /// The credential names nobody.
     Identity = 2,
+    /// An application leaf without a current signed selection for this group.
+    Application = 3,
     /// A guest in a DM, or in a server that is not public.
     Guest = 4,
     /// A compliance member the group does not name.
@@ -101,6 +109,9 @@ fn verify(sig: &str, msg: &[u8], key: &str) -> bool {
 /// Whether `d`'s certificate verifies under the identity key `aek` (base64url) for a leaf of
 /// `kind`.
 pub fn cert_verifies(kind: Kind, d: &Device, aek: &str) -> bool {
+    if application::marked(d) {
+        return kind == Kind::Device && application::checked(&d.username, d, aek).is_some();
+    }
     let (Some(cert), Some(sig), Some(history)) = (
         d.cert.as_ref(),
         codec::unb64u(&d.signature_pub),
@@ -147,7 +158,8 @@ fn approved_only(dir: Option<&Directory>, username: &str, aek: Option<&str>) -> 
 /// Checks `leaves` against the group's rules. `directory` answers an account's directory entry
 /// (`-` for the compliance member), or `None` when it has none or the lookup failed; each
 /// account is looked up once.
-pub async fn check_leaves<T, F, Fut>(
+pub async fn check_leaves<T, F, Fut, H: Host>(
+    core: &Core<H>,
     leaves: &[PolicyLeaf],
     ctx: &PolicyCtx<'_, T>,
     directory: F,
@@ -219,6 +231,26 @@ where
             .trust
             .aek(&leaf.username)
             .or_else(|| dir.and_then(|d| d.identity_pub.clone()));
+        let listed = dir.and_then(|d| d.devices.iter().find(|d| d.id == leaf.device));
+        if core.knows_application(&leaf.device) || listed.is_some_and(application::marked) {
+            core.withhold_application(&leaf.device);
+            let Some(grant) = listed
+                .filter(|d| d.signature_pub == leaf.signature_pub)
+                .and_then(|d| application::checked(&leaf.username, d, aek.as_deref()?))
+            else {
+                return Verdict::Stop(Rule::Application);
+            };
+            let names_group = grant.chats().names(ctx.gid, dm);
+            let name = grant.application().name.clone();
+            if !core.remember_application(grant).await.unwrap_or(false) || !names_group {
+                return Verdict::Stop(Rule::Application);
+            }
+            if dm && leaf.username != ctx.self_username && !ctx.trust.acked(&leaf.device) {
+                holds.dm_applications.push((leaf.device.clone(), name));
+                holds.dm_unapproved.push(leaf.device.clone());
+            }
+            continue;
+        }
         if let (Some(dir), Some(aek)) = (dir, aek.as_deref())
             && certified(dir, leaf, aek, true)
         {

@@ -1,4 +1,6 @@
 import * as views from './views'
+import { commitWrites } from './command'
+import type { LayoutCommand, PermissionFacts } from '../bindings'
 import { CANT_TEXT } from '../flows'
 import { SEPARATOR_LABEL_MAX, type SidebarMove } from '../../categories'
 import { answer, core } from '../core_load'
@@ -33,15 +35,6 @@ export interface SeparatorPatch {
   pos?: number
 }
 
-type LayoutChange =
-  | { op: 'createCategory'; id: string; name: string }
-  | { op: 'editCategory'; id: string; patch: CategoryPatch }
-  | { op: 'deleteCategory' | 'deleteSeparator'; id: string }
-  | { op: 'createSeparator'; id: string; label: string; style: SeparatorStyle; cat: string | null }
-  | { op: 'editSeparator'; id: string; patch: SeparatorPatch }
-  | { op: 'place'; ch: string; cat: string | null }
-  | ({ op: 'move' } & SidebarMove)
-
 const messages = {
   category: NO_CATEGORY,
   separator: 'Unknown separator',
@@ -54,10 +47,7 @@ const messages = {
   position: 'Move a channel or category to make room.',
 }
 
-type Writes =
-  { Ok: { kind: string; body: Record<string, unknown> }[] } | { Err: keyof typeof messages }
-
-function layout(cx: ServerCtx, room: string, request: LayoutChange) {
+function layout(cx: ServerCtx, room: string, request: LayoutCommand) {
   return cx.locked(room, async () => {
     await cx.ensureRt(room).loading
     const s = cx.sumOf(room)
@@ -84,13 +74,9 @@ function layout(cx: ServerCtx, room: string, request: LayoutChange) {
       channels,
       manager: !!view && viewCan(view, P.ManageChannels),
     }
-    const edits = answer<Writes>(
-      core().serverLayout(JSON.stringify(request), JSON.stringify(state))
-    )
+    const edits = await cx.deps.node.workers.command('serverLayout', request, state)
     if ('Err' in edits) throw new ServerError(messages[edits.Err])
-    let last = ''
-    for (const { kind, body } of edits.Ok) last = await cx.emitNow(room, kind, () => body)
-    return last
+    return commitWrites(cx, room, edits.Ok)
   })
 }
 
@@ -154,7 +140,7 @@ const errors = {
 
 // The rule lists are ordered. Project only members named in either list, and
 // only the one changed subject of each channel that might be a category copy.
-function permissionFacts(cx: ServerCtx, room: string, request: Target) {
+function permissionFacts(cx: ServerCtx, room: string, request: Target): PermissionFacts {
   const s = cx.sumOf(room)
   const ch = 'ch' in request ? request.ch : undefined
   const placement = ch ? s.chcats?.[ch] : undefined
@@ -165,7 +151,9 @@ function permissionFacts(cx: ServerCtx, room: string, request: Target) {
     [...before, ...after].flatMap(([subject]) => {
       if (!subject.startsWith('u:')) return []
       const m = s.members[subject.slice(2)]
-      return m ? [[subject, { m: m.m, rank: toStored(m.rank), roles: m.roles }]] : []
+      return m
+        ? [[subject, { m: m.m, rank: toStored<[number, string]>([...m.rank]), roles: m.roles }]]
+        : []
     })
   )
   const copies =
@@ -185,11 +173,11 @@ function permissionFacts(cx: ServerCtx, room: string, request: Target) {
   const roles = Object.fromEntries(
     Object.entries(s.roles).map(([id, r]) => [id, { pos: r.pos, bits: r.bits }])
   )
-  return JSON.stringify({
+  return {
     nameMax: cx.local.server.nameMax,
     rules: s.rules,
     owner: s.owners.includes(cx.me),
-    rank: toStored(rankOf(s, cx.me)),
+    rank: toStored<[number, string]>([...rankOf(s, cx.me)]),
     everyone: s.everyone,
     roles,
     people,
@@ -199,7 +187,7 @@ function permissionFacts(cx: ServerCtx, room: string, request: Target) {
     after,
     channel: ch ? s.channels[ch] : undefined,
     category: cat && s.categories?.[cat] ? cat : undefined,
-  })
+  }
 }
 
 function applyPermissions(cx: ServerCtx, room: string, request: Exclude<Target, { op: 'widen' }>) {
@@ -208,15 +196,17 @@ function applyPermissions(cx: ServerCtx, room: string, request: Exclude<Target, 
     const action =
       request.op === 'create'
         ? {
-            op: 'create',
+            op: 'create' as const,
             channel: channelRequest(cx, cx.sumOf(room), request.ch, request.name, request.opts),
           }
         : request
-    const result = answer<
-      { Ok: { kind: string; body: Record<string, unknown> }[] } | { Err: keyof typeof errors }
-    >(core().serverPermissions(JSON.stringify(action), permissionFacts(cx, room, request)))
+    const result = await cx.deps.node.workers.command(
+      'serverPermissions',
+      action,
+      permissionFacts(cx, room, request)
+    )
     if ('Err' in result) throw new ServerError(errors[result.Err])
-    for (const { kind, body } of result.Ok) await cx.emitNow(room, kind, () => body)
+    await commitWrites(cx, room, result.Ok)
   })
 }
 
@@ -260,6 +250,9 @@ export async function addChannelIn(
 
 export function syncWidens(cx: ServerCtx, room: string, ch: string): string[] {
   return answer<string[]>(
-    core().serverPermissions(undefined, permissionFacts(cx, room, { op: 'widen', ch }))
+    core().serverPermissions(
+      undefined,
+      JSON.stringify(permissionFacts(cx, room, { op: 'widen', ch }))
+    )
   )
 }

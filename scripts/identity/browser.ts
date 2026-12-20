@@ -3,7 +3,7 @@ import { chromium, type Page } from 'playwright-core'
 import { auditIssues, describeAudit } from '../../apps/web/app/lib/layout_audit'
 import { layoutIssues, describeIssue } from '../../apps/web/app/lib/layout_check'
 import { measure } from '../layout_audit_measure'
-import { withSite, type Site } from './instance'
+import { freePort, withSite, type Site } from './instance'
 
 export const layoutCheck = async (page: Page) => {
   await page.evaluate(async () => {
@@ -27,7 +27,11 @@ type Scenario = (
   anotherPage: () => Promise<Page>
 ) => Promise<void>
 
-export async function scenarios(label: string, run: Scenario, env?: Record<string, string>) {
+export async function scenarios(
+  label: string,
+  run: Scenario,
+  env?: Record<string, string> | ((port: number) => Record<string, string>)
+) {
   const browser = await chromium.launch()
   try {
     for (const mobile of [false, true]) {
@@ -50,6 +54,7 @@ export async function scenarios(label: string, run: Scenario, env?: Record<strin
           await page.addInitScript(theme => localStorage.setItem('rchat_theme', theme), colorScheme)
           return page
         }
+        const port = await freePort()
         await withSite(
           async site => {
             try {
@@ -60,7 +65,7 @@ export async function scenarios(label: string, run: Scenario, env?: Record<strin
               await Promise.all(pages.map(page => page.close()))
             }
           },
-          { env }
+          { port, env: typeof env === 'function' ? env(port) : env }
         )
       }
     }

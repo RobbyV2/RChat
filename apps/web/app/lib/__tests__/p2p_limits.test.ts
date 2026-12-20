@@ -21,7 +21,7 @@ import pinned from './fixtures/p2p_local_limits.json'
 
 // The P2P limits registry: AGREED holds the agreed values, the copies outside it follow it, LOCAL holds
 // every device-local value as fixtures/p2p_local_limits.json pins it (but for the P2P server
-// auto-download, 10 MB), and the instance's copy of the registry is current.
+// auto-download, 10 MB), and the generated registry round-trips to the server's source.
 
 const ASSET = fileURLToPath(new URL('../../../../../assets/p2p_limits.json', import.meta.url))
 const flat = flatLocal
@@ -58,6 +58,16 @@ describe('P2P limits registry', () => {
     expect(LIMITS2.ap).toBe(AGREED.ap)
     expect(MAX_PARENTS).toBe(AGREED.ap)
     expect(STATE_LIMITS.codesPerMember).toBe(AGREED.codesPerDev)
+  })
+
+  test('generated defaults stay immutable across device-specific overrides', () => {
+    expect(Object.isFrozen(AGREED)).toBe(true)
+    expect(Object.isFrozen(LOCAL.node.backoff)).toBe(true)
+    expect(Object.isFrozen(RANGES['node.backoff.1'])).toBe(true)
+    expect(Object.isFrozen(REFRESH[0].refresh)).toBe(true)
+    const device = localDefaults()
+    device.node.backoff[1] = 90_000
+    expect(localDefaults().node.backoff[1]).toBe(60_000)
   })
 
   test('LOCAL holds the pinned values, with a 10 MB server auto-download', () =>

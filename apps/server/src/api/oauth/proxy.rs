@@ -247,6 +247,7 @@ pub(crate) async fn start(
     let id = &site.app.id;
     let pending = authorize::put(&mut tx, &sealer, Kind::ProxyFlow, 0, id, &flow, now).await?;
     let request = Authorization {
+        e2ee_device: None,
         client_id: id.clone(),
         rev: site.rev,
         issuer: issuer.clone(),

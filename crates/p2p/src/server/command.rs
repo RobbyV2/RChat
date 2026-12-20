@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use super::emit;
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Facts {
     rules: Option<i64>,
@@ -29,6 +30,7 @@ pub struct Facts {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum GuestAction {
     Pause,
@@ -38,6 +40,7 @@ pub enum GuestAction {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Command {
     Guest {
@@ -101,6 +104,7 @@ pub enum Command {
 }
 
 #[derive(Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Refusal {
     Permission,
@@ -120,12 +124,14 @@ pub enum Refusal {
 }
 
 #[derive(Serialize, Debug)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Write {
     pub kind: &'static str,
     pub body: Value,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct NewChannel {
     pub id: String,
     name: String,
@@ -423,6 +429,52 @@ impl Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The browser worker protocol comes from the exact Rust inputs and
+    // output of serverCommand. No schema code ships in the WebAssembly.
+    #[test]
+    fn command_schema() {
+        use crate::server::{layout, permissions, roles};
+
+        fn schema<T: schemars::JsonSchema>() -> schemars::schema::Schema {
+            let mut settings = schemars::r#gen::SchemaSettings::draft07();
+            settings.inline_subschemas = true;
+            settings.into_generator().subschema_for::<T>()
+        }
+        let expected = json!({
+            "LayoutCommand": schema::<layout::Change>(),
+            "LayoutFacts": schema::<layout::Layout>(),
+            "LayoutResolution": schema::<Result<Vec<Write>, layout::Refusal>>(),
+            "PermissionCommand": schema::<permissions::Action>(),
+            "PermissionFacts": schema::<permissions::Facts>(),
+            "PermissionResolution": schema::<Result<Vec<Write>, permissions::Refusal>>(),
+            "RoleCommand": schema::<roles::Change>(),
+            "RoleFacts": schema::<roles::Facts>(),
+            "ServerCommand": schema::<Command>(),
+            "ServerFacts": schema::<Facts>(),
+            "ServerResolution": schema::<Result<Write, Refusal>>(),
+        });
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/p2p/server_command.json");
+        let saved = std::fs::read(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+        if saved.as_ref() == Some(&expected) {
+            return;
+        }
+        if std::env::var_os("UPDATE_FIXTURES").is_some() {
+            std::fs::write(
+                &path,
+                serde_json::to_string_pretty(&expected).unwrap() + "\n",
+            )
+            .unwrap();
+            return;
+        }
+        panic!(
+            "Run UPDATE_FIXTURES=1 cargo test -p rchat-p2p --lib command_schema, \
+             format assets/p2p/server_command.json and run bun scripts/p2p_bindings.ts"
+        );
+    }
 
     fn resolve(cmd: Value, perms: u32, current: Value, channel: Value) -> Result<Write, Refusal> {
         serde_json::from_value::<Command>(cmd)

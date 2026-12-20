@@ -34,10 +34,37 @@ pub struct Grant {
     /// Personal tokens have no application.
     pub application: Option<String>,
     pub scopes: BTreeSet<String>,
+    pub(crate) encryption: Option<crate::e2ee::application::Access>,
     /// None means unconstrained. An explicit empty set means no server.
     pub servers: Option<BTreeSet<String>>,
     level: Level,
     register_apps: bool,
+}
+
+impl Grant {
+    /// A subscribed device can join and leave approved chats. Each event
+    /// is checked against the current selection and membership interval.
+    pub(crate) fn same_authorization(&self, other: &Self) -> bool {
+        let Self {
+            id,
+            expires_at,
+            application,
+            scopes,
+            encryption,
+            servers,
+            level,
+            register_apps,
+        } = self;
+        id == &other.id
+            && expires_at == &other.expires_at
+            && application == &other.application
+            && scopes == &other.scopes
+            && servers == &other.servers
+            && level == &other.level
+            && register_apps == &other.register_apps
+            && encryption.as_ref().map(|a| a.device())
+                == other.encryption.as_ref().map(|a| a.device())
+    }
 }
 
 impl Principal {
@@ -181,6 +208,17 @@ pub(crate) async fn resolve(
     // site admin's plain-member token must still meet the site-admin policy.
     two_factor::requirements::check(&state.db, &user, now).await?;
     let id = row.try_get("grant_id").map_err(auth_unavailable)?;
+    let encryption = if application.is_some() && scopes.contains("encrypted.read") {
+        crate::e2ee::application::resolve(&state.db, id, now)
+            .await
+            .map_err(auth_unavailable)?
+    } else {
+        None
+    };
+    if encryption.is_none() {
+        scopes.remove("encrypted.read");
+        scopes.remove("encrypted.send");
+    }
     let last = row.try_get("grant_used_at").map_err(auth_unavailable)?;
     crate::db::session_records::record_grant_use(state, id, last)
         .await
@@ -197,6 +235,7 @@ pub(crate) async fn resolve(
         id,
         expires_at,
         application,
+        encryption,
         scopes,
         servers,
         level,

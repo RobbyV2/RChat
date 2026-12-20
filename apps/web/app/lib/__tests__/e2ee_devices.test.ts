@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Device } from '../api/gen'
-import { alarmText, deviceLabel, unapprovedAlarms } from '../e2ee/devices'
+import { alarmText, applicationOf, deviceLabel, unapprovedAlarms } from '../e2ee/devices'
 import { alarms, E2EE_EMPTY } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
 
@@ -11,6 +11,7 @@ const device = (o: Partial<Device>): Device => ({
   signature_pub: '',
   history_pub: '',
   cert: null,
+  chat_list: null,
   label: 'Phone',
   state: 'pending',
   revoked_reason: null,
@@ -64,4 +65,18 @@ test('a device is named by its browser and system, and alarms read as sentences'
   expect(alarmText({ kind: 'own_key_replaced', at: 1, label: 'Laptop' }, 'May 1')).toContain(
     'replaced on May 1 by Laptop'
   )
+})
+
+test('only a v2 certificate names the application', () => {
+  const cert = {
+    v: 2,
+    app: { id: 'pixel', name: 'Pixel Board' },
+    identity_seq: 2,
+    issued_at: 1,
+    sig: 'sig',
+  }
+  expect(applicationOf(device({ cert }))).toEqual(cert.app)
+  const older = { ...cert, v: 1 }
+  const empty = { ...cert, app: { ...cert.app, name: '' } }
+  for (const cert of [older, empty, null]) expect(applicationOf(device({ cert }))).toBeNull()
 })

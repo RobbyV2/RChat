@@ -5,6 +5,7 @@ import type { Device, UserRef } from '../../lib/api/gen'
 import { openActionMenu } from '../../lib/actions/menu'
 import { useAccount, useStore } from '../../lib/client/react'
 import { unb64u } from '../../lib/e2ee/bytes'
+import { applicationOf } from '../../lib/e2ee/devices'
 import { MISMATCH_TEXT, checkVerifyQr, safetyNumber, verifyQr } from '../../lib/e2ee/safety'
 import { stateOf } from '../../lib/e2ee/trust'
 import { personName } from '../../lib/names'
@@ -16,7 +17,6 @@ import { DeviceRows } from '../device_list'
 import { Stack } from '../layout'
 import { Name } from '../name'
 import { TrustShield } from '../trust_mark'
-import { Masked } from '../ui'
 import {
   EmojiPanel,
   VerifyAlert,
@@ -25,7 +25,7 @@ import {
   type VerifyMode,
   type VerifyResult,
 } from '../verify_dialog'
-import { markOf, metaOf } from './e2ee_settings'
+import { DeviceName, markOf, metaOf } from './e2ee_settings'
 
 const MODES: readonly VerifyMode[] = ['number', 'show', 'scan', 'emoji']
 
@@ -109,7 +109,7 @@ export function VerifyPerson({
         kind: 'e2ee_peer_device',
         username: user.username,
         id: d.id,
-        label: d.label,
+        label: applicationOf(d)?.name ?? d.label,
         blocked: record?.blocked_devices.includes(d.id) ?? false,
       },
       {},
@@ -180,10 +180,10 @@ export function VerifyPerson({
                   const blocked = record?.blocked_devices.includes(d.id) ?? false
                   return {
                     key: d.id,
-                    label: <Masked text={d.label ?? 'Unnamed device'} />,
+                    label: <DeviceName device={d} />,
                     mine: false,
                     meta: metaOf(d),
-                    ...(blocked ? { mark: 'Blocked' } : markOf(d) ? { mark: markOf(d) } : {}),
+                    mark: blocked ? 'Blocked' : markOf(d),
                     data: { 'data-e2ee-peer-device': blocked ? 'blocked' : d.state },
                     menu: menu(d),
                     action: (

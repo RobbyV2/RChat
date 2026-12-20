@@ -276,3 +276,96 @@ async fn a_full_group_takes_no_adds() {
     );
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn applications_wait_for_all_members_and_leave_urgently_when_the_grant_ends() {
+    use super::devices::{DeviceLabel, rename};
+    use crate::api::reauth::AuthedSession;
+    use axum::Json;
+    use axum::extract::{Path, State};
+    use axum::http::StatusCode;
+    let (state, path, alice, bob, gid, _mls) = live("application_versions").await;
+    let t = state.clock.unix();
+    crate::api::test_util::site_sets(
+        &state,
+        json!({"e2ee":true, "application_encrypted_access":true}),
+    )
+    .await;
+    let db = &state.db;
+    let mut board = Dev::new("alice", 7);
+    let public = board.body(t, None);
+    sqlx::query("INSERT INTO applications(id,kind,name,subject_group,subject_key_v,created_at,updated_at) VALUES('board','oauth','Board','board',1,1,1)")
+        .execute(db).await.unwrap();
+    let grant:i64=sqlx::query_scalar("INSERT INTO grants(uid,app_id,kind,scopes,e2ee_device_id,created_at,updated_at) SELECT uid,'board','application','encrypted.read',$1,$2,$2 FROM users WHERE username='alice' RETURNING id")
+        .bind(&board.id).bind(t).fetch_one(db).await.unwrap();
+    sqlx::query("INSERT INTO e2ee_devices(id,username,signature_pub,history_pub,cert,state,created_at,last_seen_at,app_grant,app_id,cert_version,cert_versions) VALUES($1,'alice',$2,$3,'{}','active',1,1,$4,'board',2,2)")
+        .bind(&board.id).bind(public["signature_pub"].as_str().unwrap()).bind(public["history_pub"].as_str().unwrap()).bind(grant).execute(db).await.unwrap();
+    sqlx::query("INSERT INTO e2ee_app_chats(device_id,grant_id,seq,list,sig,at,updated_at) VALUES($1,$2,1,$3,'sig',1,1)")
+        .bind(&board.id).bind(grant).bind(vec![1u8]).execute(db).await.unwrap();
+    sqlx::query("INSERT INTO e2ee_app_device_groups(device_id,group_id,added_at) VALUES($1,$2,1)")
+        .bind(&board.id)
+        .bind(&gid)
+        .execute(db)
+        .await
+        .unwrap();
+    let update = |name: &str, token: &str, id: &str, version: u8| {
+        rename(
+            State(state.clone()),
+            super::E2eeOn(()),
+            AuthedSession(session(&state, name, token, 0)),
+            Path(id.to_owned()),
+            Json(DeviceLabel {
+                label: None,
+                cert_versions: Some(version),
+            }),
+        )
+    };
+    assert_eq!(
+        super::tests::refused(update("alice", "ta", &alice.id, 3).await)
+            .unwrap()
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    for (token, id) in [("another", &alice.id), ("ta", &board.id)] {
+        assert_eq!(
+            super::tests::refused(update("alice", token, id, 2).await)
+                .unwrap()
+                .0,
+            StatusCode::NOT_FOUND
+        );
+    }
+    let _ = update("alice", "ta", &alice.id, 2).await.unwrap();
+    assert!(pending(&state, &gid, &board.id).await.is_none());
+    let _ = update("bob", "tb", &bob.id, 2).await.unwrap();
+    assert_eq!(
+        pending(&state, &gid, &board.id).await,
+        Some(("add".into(), 1, false))
+    );
+    let _ = update("bob", "tb", &bob.id, 1).await.unwrap();
+    assert!(pending(&state, &gid, &board.id).await.is_none());
+    let _ = update("bob", "tb", &bob.id, 2).await.unwrap();
+    crate::e2ee::sessions::settle(&state).await.unwrap();
+    let active: String = sqlx::query_scalar("SELECT state FROM e2ee_devices WHERE id=$1")
+        .bind(&board.id)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(active, "active");
+    sqlx::query("UPDATE grants SET revoked_at=$1 WHERE id=$2")
+        .bind(t)
+        .bind(grant)
+        .execute(db)
+        .await
+        .unwrap();
+    crate::e2ee::sessions::settle(&state).await.unwrap();
+    assert!(pending(&state, &gid, &board.id).await.is_none());
+    let reason: String = sqlx::query_scalar(
+        "SELECT revoked_reason FROM e2ee_devices WHERE id=$1 AND state='revoked'",
+    )
+    .bind(&board.id)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    assert_eq!(reason, "retired");
+    done(state, path).await;
+}

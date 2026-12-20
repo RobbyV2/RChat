@@ -145,7 +145,7 @@ export interface SignedInner {
 }
 
 export type Opened =
-  | ({ ok: true } & SignedInner)
+  | ({ ok: true; application?: string } & SignedInner)
   // Signed by `signer`, but naming another account or device as its sender.
   | ({ ok: false; reason: 'sender' } & SignedInner)
   | { ok: false; reason: 'group' | 'epoch' | 'decrypt' | 'signature' | 'frank' | 'timer' }

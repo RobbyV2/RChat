@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { hybrid } from './fixtures/hybrid_keys'
 import { open, seal } from './helpers/envelope'
 import type { Message } from '../api/gen'
-import { messageInner, openMessage, type ContentDeps } from '../e2ee/content'
+import { messageInner, openMessage, proofOf, type ContentDeps } from '../e2ee/content'
 import { type AadFields, type Inner } from '../e2ee/envelope'
 
 const root = new Uint8Array(32).fill(7)
@@ -81,6 +81,23 @@ test('a sealed message opens and shows its text', async () => {
     expect(shown.text).toBe('hello there')
     expect(shown.mismatch).toBe(false)
   }
+})
+
+test('only a verified signer can supply an application name', async () => {
+  const { env, frank } = await sealed({ ...inner(), application: 'Claimed' })
+  const m = message(env, frank)
+  const d = deps()
+  expect(await openMessage(m, d)).not.toHaveProperty('application')
+  const verified: ContentDeps = {
+    ...d,
+    open: async (...args) => ({ ...(await d.open(...args)), application: 'Reading list' }),
+  }
+  expect(await openMessage(m, verified)).toMatchObject({ kind: 'ok', application: 'Reading list' })
+  expect(await proofOf(m, verified)).not.toHaveProperty('application')
+  const other = await sealed(inner({ from: 'carol' }))
+  const mismatch = await openMessage(message(other.env, other.frank), verified)
+  expect(mismatch).toMatchObject({ kind: 'ok', mismatch: true })
+  expect(mismatch).not.toHaveProperty('application')
 })
 
 test('a wrong signer shows that it could not be verified', async () => {

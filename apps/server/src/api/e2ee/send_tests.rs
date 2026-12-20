@@ -328,6 +328,15 @@ async fn content_waits_for_the_other_side_and_for_removals() {
         removal.reason().and_then(|r| r.device.clone()).as_deref(),
         Some("cd")
     );
+    sqlx::query("UPDATE e2ee_pending SET reason='retired', proposal_ref=NULL, epoch=NULL WHERE device_id='x'")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let queued = post(&state, "alice", "ta", dm, body.clone())
+        .await
+        .err()
+        .expect("waits for application removal");
+    assert_eq!(kind_of(&queued).2.as_deref(), Some("removal_pending"));
     sqlx::query("DELETE FROM e2ee_pending WHERE device_id = 'x'")
         .execute(&state.db)
         .await

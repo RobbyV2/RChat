@@ -50,18 +50,39 @@ impl Principal {
             .is_none_or(|grant| grant.scopes.contains(scope))
     }
 
-    pub(crate) fn media(&self, scope: &MsgScope) -> bool {
+    pub(crate) async fn reads_encrypted(
+        &self,
+        db: &crate::db::Db,
+        scope: &MsgScope,
+    ) -> sqlx::Result<bool> {
+        let Some(grant) = self.grant() else {
+            return Ok(true);
+        };
+        let Some(access) = &grant.encryption else {
+            return Ok(false);
+        };
+        let body: Option<(String, i64)> =
+            sqlx::query_as("SELECT group_id, epoch FROM e2ee_bodies WHERE message_id=$1")
+                .bind(scope.id())
+                .fetch_optional(db)
+                .await?;
+        Ok(body.is_some_and(|(gid, epoch)| access.reads(&gid, epoch, scope.dm_id())))
+    }
+
+    pub(crate) async fn media(&self, db: &crate::db::Db, scope: &MsgScope) -> sqlx::Result<bool> {
         if self.grant().is_none() {
-            return true;
+            return Ok(true);
         }
         if scope.channel_id().is_none() && scope.dm_id().is_none() {
-            return false;
+            return Ok(false);
         }
-        self.require(
-            "download_media",
-            place(scope.dm_id().is_some(), scope.e2ee()),
-        )
-        .is_ok()
+        Ok(self
+            .require(
+                "download_media",
+                place(scope.dm_id().is_some(), scope.e2ee()),
+            )
+            .is_ok()
+            && (!scope.e2ee() || self.reads_encrypted(db, scope).await?))
     }
 
     pub(crate) fn at_message(&self, id: &str, message: &ResolvedMessage) -> Result<(), ApiError> {

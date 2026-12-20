@@ -87,6 +87,7 @@ test('grant commands stay out of the command history', () => {
   expect(actions.map(a => a.id)).toEqual([
     'grant.activity',
     'grant.change',
+    'grant.encrypted',
     'grant.sign_out',
     'grant.remove',
   ])

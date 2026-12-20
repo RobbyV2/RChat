@@ -1,3 +1,4 @@
+import { CATEGORY_STYLES, SEPARATOR_STYLES, SEPARATOR_LABEL_MAX } from './p2p/acl/constants.gen'
 import { unnamed, type Label, type NameLabeller, type NameValue } from './names'
 import type { CategoryView, ChannelView, SeparatorView, ServerView } from './p2p/server/types'
 import type {
@@ -25,16 +26,13 @@ export const categoryOfZone = (zone: string): number | null | undefined => {
 export const categoryKey = (id: number) => `cat:${id}`
 export const separatorKey = (id: number | string) => `sep:${id}`
 
-export const CATEGORY_STYLES = ['default', 'dots', 'line'] as const satisfies CategoryStyle[]
-export const SEPARATOR_STYLES = ['dots', 'line', 'plain'] as const satisfies SeparatorStyle[]
+export { CATEGORY_STYLES, SEPARATOR_STYLES, SEPARATOR_LABEL_MAX }
 export const STYLE_NAMES: Record<CategoryStyle | SeparatorStyle, string> = {
   default: 'Plain caps',
   dots: 'Dotted line',
   line: 'Solid line',
   plain: 'No line',
 }
-// Separator labels, in characters.
-export const SEPARATOR_LABEL_MAX = 100
 
 // A style as received or stored; anything unknown reads as the default.
 export const categoryStyleOf = (x: unknown): CategoryStyle =>

@@ -92,6 +92,13 @@ pub async fn envelope(
         group.try_get(3)?,
     );
     let invalid = || ApiError::invalid(INVALID, "e2ee");
+    if device
+        .application
+        .as_ref()
+        .is_some_and(|a| !a.reads(&gid, epoch, Some(dm)))
+    {
+        return Err(ApiError::insufficient_scope("encrypted.send"));
+    }
     let bytes = URL_SAFE_NO_PAD.decode(env).map_err(|_| invalid())?;
     let env = Envelope::decode(&bytes).map_err(|_| invalid())?;
     if hex::encode(&env.group_id) != gid {
@@ -112,6 +119,9 @@ pub async fn envelope(
             .fetch_optional(db)
             .await?;
     if sender.as_deref() != Some(device.id.as_str()) {
+        if device.application.is_some() {
+            return Err(ApiError::insufficient_scope("encrypted.send"));
+        }
         return Err(invalid());
     }
     if env.timer != timer || (timer != 0 && !TIMERS.contains(&timer)) {
@@ -125,12 +135,7 @@ pub async fn envelope(
             return Err(invalid());
         }
     }
-    let removal = sqlx::query("SELECT 1 FROM e2ee_pending WHERE group_id = $1 AND op = 'remove' AND urgent = 1 AND proposal_ref IS NOT NULL AND epoch = $2")
-        .bind(&gid)
-        .bind(epoch)
-        .fetch_optional(db)
-        .await?;
-    if removal.is_some() {
+    if super::groups::removal_pending(db, &gid, epoch).await? {
         return Err(ApiError::encryption(
             "Removal pending",
             "removal_pending",

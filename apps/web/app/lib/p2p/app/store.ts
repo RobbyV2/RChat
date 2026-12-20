@@ -8,8 +8,8 @@ import { readLocal, sessionStore, writeLocal } from '../../instances'
 import { emptyLayout, type Layout } from '../../nav_layout'
 import type { AlertInput } from '../../notices'
 import { EMPTY_NOTIFY, type NotifyPrefs } from '../../notify'
-import type { OwnBadge, P2pStore } from '../db'
-import type { BadgeKeeper, Badges, BadgeSlot } from '../badge'
+import type { P2pStore } from '../db'
+import type { BadgeKeeper, Badges, BadgeView, OwnBadgeView } from '../badge'
 import type { Contact } from '../contacts'
 import type { AutoPause, Dms, MissedCall, P2pMessage } from '../dm'
 import type { PingLog } from '../ping_log'
@@ -293,11 +293,11 @@ export interface P2pState {
   // Order and folders of P2P servers in the rail (their own, apart from instance servers).
   layout: Layout
   // Account badges of contacts and server members, by identity key, and our own.
-  badges: Record<string, BadgeSlot>
+  badges: Record<string, BadgeView>
   // The bridge of this device's instance, once its signed statement checked out: its identity,
   // the instance's host, and whether it is in as many servers as it may be.
   bridge: { ik: string; host: string; full: boolean } | null
-  badge: OwnBadge | null
+  badge: OwnBadgeView | null
   badgeBusy: boolean
   badgeError: string | null
   // Goes up whenever the inbox's noted pings change (in this tab or the one that runs P2P).
@@ -622,7 +622,12 @@ export function createStorePart(scope: IdentityScope) {
 
   // The holder supplies views. Keep the store for legacy holders, local
   // operations (such as export), and recovery when the holder is frozen.
-  type Reader = { store: P2pStore; me: string; pages?: ReturnType<typeof readerPages> }
+  type Reader = {
+    readonly store: P2pStore | null
+    open?: () => Promise<P2pStore | null>
+    me: string
+    pages?: ReturnType<typeof readerPages>
+  }
   let currentReader: Reader | null = null
 
   let currentData: {

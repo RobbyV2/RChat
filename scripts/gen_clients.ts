@@ -1,6 +1,7 @@
 // The non-web clients use the same operation ids, paths and response choices as the web app.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   BASE,
   REF,
@@ -13,7 +14,7 @@ import {
   type Node,
 } from './api_schema'
 
-const root = join(import.meta.dir, '..')
+const root = fileURLToPath(new URL('../', import.meta.url))
 export const clientOutputs = {
   rust: join(root, 'crates/client/src/gen.rs'),
   python: join(root, 'crates/client-py/python/rchat/_api.pyi'),

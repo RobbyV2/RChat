@@ -95,11 +95,16 @@ export function emit(
   return cx.locked(room, () => cx.emitNow(room, t, make, opts))
 }
 
+export type BuildContent = (
+  plan: Plan,
+  signedMs: number
+) => Record<string, unknown> | Promise<Record<string, unknown>>
+
 export async function emitNow(
   cx: ServerCtx,
   room: string,
   t: string,
-  make: (plan: Plan, signedMs: number) => Record<string, unknown>,
+  make: BuildContent,
   opts: EmitOpts = {}
 ): Promise<string> {
   const author = await readAuthor(cx)
@@ -143,7 +148,17 @@ export async function emitNow(
       plan = await cx.host.plan(room, req)
     }
     const signedMs = core().serverSignedMs(cx.clock.now(), plan.ts, opts.afterMs)
-    return emitOne(cx, room, t, make(plan, signedMs), L, chain, plan, signedMs)
+    const content = make(plan, signedMs)
+    return emitOne(
+      cx,
+      room,
+      t,
+      content instanceof Promise ? await content : content,
+      L,
+      chain,
+      plan,
+      signedMs
+    )
   })
   if (L === 'c') await owe(cx, room, t)
   return id
@@ -532,7 +547,12 @@ export async function setChannelIntake(
   ch: string,
   change: IntakeChange
 ) {
-  return command(cx, room, { op: 'setChannelIntake', ch, change }, s => s.intake?.[ch])
+  return command(
+    cx,
+    room,
+    { op: 'setChannelIntake', ch, change: { ...change } },
+    s => s.intake?.[ch]
+  )
 }
 
 export async function setAnnouncement(
@@ -541,7 +561,7 @@ export async function setAnnouncement(
   ch: string,
   change: AnnouncementChange
 ) {
-  return command(cx, room, { op: 'setAnnouncement', ch, change }, s => s.annc?.[ch])
+  return command(cx, room, { op: 'setAnnouncement', ch, change: { ...change } }, s => s.annc?.[ch])
 }
 
 // Only a manager of channels can change a live channel's own choices.
@@ -569,7 +589,7 @@ export function setHistory(cx: ServerCtx, room: string, vis: HistoryVis) {
 }
 
 export function setSystem(cx: ServerCtx, room: string, sys: SystemContent) {
-  return command(cx, room, { op: 'setSystem', system: sys }, s => s.settings)
+  return command(cx, room, { op: 'setSystem', system: { ...sys } }, s => s.settings)
 }
 
 // The place after every channel and separator of the room's channel list.

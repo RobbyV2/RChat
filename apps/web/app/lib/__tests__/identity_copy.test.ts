@@ -21,6 +21,7 @@ test('account identity helpers and their sign-in adapter are present', () => {
     'binding.ts',
     'consent.ts',
     'device.ts',
+    'encrypted_access.ts',
     'grants.ts',
     'link_template.ts',
     'metadata.ts',

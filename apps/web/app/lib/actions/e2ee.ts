@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { backupOffered, dmLockOf, dmSendOf } from '../slices/e2ee'
 import { e2eeSupported } from '../sfu/e2ee'
+import { applicationOf } from '../e2ee/devices'
 import { sealedDm } from '../e2ee/search'
 import { notAName } from '../names'
 import type { RChatState } from '../store_types'
@@ -104,7 +105,10 @@ export const e2eeActions: Action[] = [
     scope: 'global',
     targets: ['e2ee_device'],
     order: 105,
-    available: ctx => deviceOf(ctx) !== null,
+    available: ctx => {
+      const d = deviceOf(ctx)
+      return !!d && !ctx.s.e2ee.own.some(row => row.id === d.id && applicationOf(row))
+    },
     run: ctx => {
       const d = deviceOf(ctx)
       if (d) ctx.acct.store.getState().e2eeDialog({ kind: 'rename', id: d.id, label: d.label })

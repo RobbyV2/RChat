@@ -37,9 +37,30 @@ export interface BadgeSlot {
   todo: { token: string; tried: number } | null
 }
 
+// Only these display fields are needed in a reader tab. Signed bindings and
+// pending tokens stay with the badge keeper and its persisted slots.
+export interface BadgeView {
+  ik: string
+  ok: Pick<Binding, 'sub' | 'checked' | 'exp'> | null
+  todo: { tried: number } | null
+}
+export type OwnBadgeView = Omit<OwnBadge, 'token'> & { confirmed: boolean }
+
+export const ownBadgeView = (badge: OwnBadge | null | undefined): OwnBadgeView | null => {
+  if (!badge) return null
+  const { on, ik, sub, at, exp, token } = badge
+  return { on, ik, sub, at, exp, confirmed: !!token }
+}
+
+export const badgeView = ({ ik, ok, todo }: BadgeView): BadgeView => ({
+  ik,
+  ok: ok && { sub: ok.sub, checked: ok.checked, exp: ok.exp },
+  todo: todo && { tried: todo.tried },
+})
+
 export type BadgeState = 'confirmed' | 'expired' | 'unchecked'
 
-export const badgeState = (slot: BadgeSlot | undefined, now: number): BadgeState | null => {
+export const badgeState = (slot: BadgeView | undefined, now: number): BadgeState | null => {
   return slot ? (core().badgeState(slot.ok?.exp, !!slot.todo, now) ?? null) : null
 }
 

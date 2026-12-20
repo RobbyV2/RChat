@@ -50,6 +50,7 @@ export const devicesLine = (devices: number) =>
 export const grantLabels = {
   activity: 'What it did as you',
   change: 'Change what it can do',
+  encrypted: 'Give or change encrypted access',
   sign_out: 'Sign out everywhere',
   remove: 'Remove',
 }
@@ -57,7 +58,7 @@ export type GrantAction = keyof typeof grantLabels
 const MENU = [
   { id: 'grant.activity', label: grantLabels.activity },
   { id: 'grant.change', label: grantLabels.change },
-  { id: 'grant.encrypted', label: 'Give or change encrypted access' },
+  { id: 'grant.encrypted', label: grantLabels.encrypted },
   { id: 'grant.sign_out', label: grantLabels.sign_out },
   { id: 'grant.remove', label: grantLabels.remove },
   { id: 'grant.report', label: 'Report' },
@@ -130,14 +131,17 @@ export const canUncheck = (scope: string) => scope !== 'openid' && scope !== 'pr
 // first sign-in. Only the choices which were actually approved can return.
 export function changePermission(allowed: string[], picked: string[], scope: string, on: boolean) {
   if (!canUncheck(scope) || !allowed.includes(scope)) return picked
-  return toggle(picked, scope, on, { allowed, optional: allowed.filter(canUncheck) }).filter(key =>
-    allowed.includes(key)
+  if (scope === 'encrypted.send' && on && !picked.includes('encrypted.read')) return picked
+  const next = toggle(picked, scope, on, { allowed, optional: allowed.filter(canUncheck) }).filter(
+    key => allowed.includes(key)
   )
+  return next.includes('encrypted.read') ? next : next.filter(key => key !== 'encrypted.send')
 }
 
 export function narrower(grant: Access, edit: Access): Access {
   const keep = (old: string[], next: string[]) => old.filter(x => next.includes(x))
   let scopes = grant.scopes.filter(s => !canUncheck(s) || edit.scopes.includes(s))
+  if (!scopes.includes('encrypted.read')) scopes = scopes.filter(s => s !== 'encrypted.send')
   const joins = keep(grant.joins, edit.joins)
   // An empty list on a join permission means any server. Clearing a
   // previously limited selection instead removes the permission.

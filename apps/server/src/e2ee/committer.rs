@@ -65,11 +65,11 @@ async fn candidates(
     skip: Option<&str>,
 ) -> Result<Vec<Candidate>, ApiError> {
     let rows = match group.state.as_str() {
-        "creating" => sqlx::query("SELECT d.id, d.username, 0 FROM e2ee_devices d JOIN e2ee_spaces s ON s.id = $1 JOIN dms m ON m.id = s.dm_id WHERE d.username IN (m.user_a, m.user_b) AND d.kind = 'device' AND d.state <> 'revoked' AND d.session IS NOT NULL")
+        "creating" => sqlx::query("SELECT d.id, d.username, 0 FROM e2ee_devices d JOIN e2ee_spaces s ON s.id = $1 JOIN dms m ON m.id = s.dm_id WHERE d.username IN (m.user_a, m.user_b) AND d.kind = 'device' AND d.state <> 'revoked' AND d.app_id IS NULL AND d.session IS NOT NULL")
             .bind(&group.space_id)
             .fetch_all(&state.db)
             .await?,
-        _ => sqlx::query("SELECT l.device_id, l.username, l.last_commit_at FROM e2ee_leaves l JOIN e2ee_devices d ON d.id = l.device_id WHERE l.group_id = $1 AND l.kind = 'device' AND d.state <> 'revoked' AND d.session IS NOT NULL AND NOT EXISTS(SELECT 1 FROM e2ee_pending p WHERE p.group_id = l.group_id AND p.device_id = l.device_id AND p.op = 'remove' AND p.proposal_ref IS NOT NULL)")
+        _ => sqlx::query("SELECT l.device_id, l.username, l.last_commit_at FROM e2ee_leaves l JOIN e2ee_devices d ON d.id = l.device_id WHERE l.group_id = $1 AND l.kind = 'device' AND d.state <> 'revoked' AND d.app_id IS NULL AND d.session IS NOT NULL AND NOT EXISTS(SELECT 1 FROM e2ee_pending p WHERE p.group_id = l.group_id AND p.device_id = l.device_id AND p.op = 'remove' AND p.proposal_ref IS NOT NULL)")
             .bind(&group.id)
             .fetch_all(&state.db)
             .await?,

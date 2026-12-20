@@ -42,6 +42,7 @@ const SWITCHES = [
   'two_factor',
   'oauth_provider',
   'application_admin_scope',
+  'application_encrypted_access',
   'application_metadata_documents',
   'personal_tokens',
   'personal_tokens_never_expire',
@@ -142,6 +143,21 @@ describe('feature switches', () => {
     for (const key of SWITCHES.filter(k => !kept.includes(k)))
       expect([key, s[key as keyof SiteSettings]]).toEqual([key, false])
     expect(passwordSignup(s)).toBe(true)
+  })
+
+  test('application access to encrypted chats needs an explicit opt-in', () => {
+    const read = (value: unknown) =>
+      siteSettings({
+        ...older,
+        application_encrypted_access: value,
+      } as SiteSettings).application_encrypted_access
+    expect([read(undefined), read('on'), read(1), read(false), read(true)]).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ])
   })
 
   test('the switches are read as sent, and bad values fall back', () => {

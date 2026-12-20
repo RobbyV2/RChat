@@ -38,6 +38,9 @@ import { AccountPicker } from './account_picker'
 import { ReportApplication } from './report_application'
 import { ApplicationIdentity, ApplicationPermissions } from './application_permissions'
 import { JoinPicker, selectedJoins } from './server_picker'
+import { EncryptedAccessPicker, useApplicationChoices } from './encrypted_access'
+import { approveApplication } from '../../lib/e2ee/applications'
+import { chatSelection } from '../../lib/identity/encrypted_access'
 
 function useVisibleDelay() {
   const [ready, enable] = useState(false)
@@ -85,12 +88,25 @@ function Consent({
     servers: request.selected_servers,
     webhook: null,
   })
+  const encrypted = choice.scopes.includes('encrypted.read')
+  const sendEncrypted = choice.scopes.includes('encrypted.send')
+  const choices = useApplicationChoices(encrypted && !!me && !switching)
+  const [selectedChats, setSelectedChats] = useState<string[]>([])
+  const selection = chatSelection(choices, selectedChats)
+  const encryptedBlocked =
+    (sendEncrypted && !encrypted) ||
+    (encrypted && (!request.e2ee_device || selection.kind === 'blocked'))
+  const [resume, setResume] = useState<(() => Promise<void>) | null>(null)
   const [joinChoice, changeJoins] = useState({ named: request.join_servers, only: false, text: '' })
   const joins = selectedJoins(request.join_servers, joinChoice)
   const [confirm, setConfirm] = useState(false)
   const [done, finish] = useState(false)
   const { run, error, busy } = useAction()
   const heading = useRef<HTMLHeadingElement>(null)
+  const confirmation = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (confirm) confirmation.current?.focus()
+  }, [confirm])
   const mounted = useRef(false)
   const started = useRef(false)
   const visible = useVisibleDelay()
@@ -133,12 +149,24 @@ function Consent({
       accountPath(path, routeOwnerFor(next))
     )
   }
+  const redirect = async (address: string) => {
+    if (!current()) return
+    if (trial) return trial.complete(address)
+    if (inShell()) {
+      await openInBrowser(address)
+      if (current()) finish(true)
+    } else window.location.replace(address)
+  }
   const submit = async (body: AuthorizationDecision, interactive = false) => {
     if (!current()) return
     if (
       interactive &&
       body.approve &&
-      (!visible || document.visibilityState !== 'visible' || !me || setupRequired(me))
+      (!visible ||
+        document.visibilityState !== 'visible' ||
+        !me ||
+        setupRequired(me) ||
+        encryptedBlocked)
     )
       throw new Error('Review the request again before approving.')
     const result = await sendTo(
@@ -147,12 +175,32 @@ function Consent({
     )
     if (!current()) return
     const address = checkedReturn(result.redirect_to, request.redirect_host)
-    if (trial) return trial.complete(address)
-    if (body.approve && interactive && username) writeLocal(preference, remember ? username : null)
-    if (inShell()) {
-      await openInBrowser(address)
-      if (current()) finish(true)
-    } else window.location.replace(address)
+    if (body.approve && interactive && username && !trial)
+      writeLocal(preference, remember ? username : null)
+    if (
+      interactive &&
+      body.approve &&
+      body.scopes?.includes('encrypted.read') &&
+      request.e2ee_device &&
+      result.encrypted_review &&
+      selection.kind === 'ready'
+    ) {
+      try {
+        await approveApplication(
+          account,
+          result.encrypted_review,
+          { id: application.id, name: application.name },
+          request.e2ee_device,
+          selection.groups
+        )
+      } catch {
+        // Consent is single use. Keep the checked return address so the person can finish
+        // sign-in and review the pending application on an approved device.
+        if (current()) setResume(() => () => redirect(address))
+        return
+      }
+    }
+    await redirect(address)
   }
   const auto = automaticDecision(request, !!me, options.mustChoose)
   const silent = request.prompts.includes('none')
@@ -168,6 +216,23 @@ function Consent({
     } else heading.current?.focus()
   }, [])
   if (done) return <p role="status">Continue in your browser.</p>
+  if (resume)
+    return (
+      <Stack gap="md">
+        <p role="alert">
+          Sign-in was approved, but encrypted access couldn’t be confirmed. Check Connected
+          applications on an approved device within 24 hours.
+        </p>
+        {error && <FieldError message={error} />}
+        <Button
+          variant="filled"
+          disabled={busy}
+          onClick={() => void run(resume, { text: errorText })}
+        >
+          Continue to <Masked text={application.name} />
+        </Button>
+      </Stack>
+    )
   if ((automatic || switching) && !error) return <p role="status">Checking this sign-in…</p>
   if (silent && error) return <FieldError message={error} />
   const allow = () => {
@@ -180,7 +245,7 @@ function Consent({
     (!choice.webhook && choice.scopes.includes('webhook.incoming'))
   return (
     <SetupGate>
-      <Stack gap="lg">
+      <Stack gap="lg" place={trial ? undefined : 'min-h-0 overflow-y-auto overscroll-contain'}>
         <h1 tabIndex={-1} ref={heading} className="text-xl font-semibold">
           Sign in with RChat
         </h1>
@@ -212,10 +277,28 @@ function Consent({
               available={request.scopes}
               optional={request.optional_scopes}
               choice={choice}
-              change={change}
+              change={next => {
+                if (!next.scopes.includes('encrypted.read')) setSelectedChats([])
+                change(next)
+              }}
               isAdmin={me.is_site_admin}
             />
           )}
+          {me && sendEncrypted && !encrypted && (
+            <FieldError message="Allow reading encrypted chats before sending in them." />
+          )}
+          {me &&
+            encrypted &&
+            (request.e2ee_device ? (
+              <EncryptedAccessPicker
+                choices={choices}
+                selected={selectedChats}
+                change={setSelectedChats}
+                send={sendEncrypted}
+              />
+            ) : (
+              <FieldError message="The application did not provide its encryption device. Start sign-in again." />
+            ))}
           {me && choice.scopes.includes('servers.join') && (
             <JoinPicker
               suggestions={request.join_servers}
@@ -243,11 +326,13 @@ function Consent({
           </Row>
         </Stack>
         {error && <FieldError message={error} />}
-        {confirm ? (
+        {confirm && (
           <SignInLinks>
             {(links, list) => (
               <Stack
                 gap="sm"
+                ref={confirmation}
+                tabIndex={-1}
                 onKeyDownCapture={e => {
                   if (e.key === 'Enter') e.preventDefault()
                 }}
@@ -263,41 +348,42 @@ function Consent({
               </Stack>
             )}
           </SignInLinks>
-        ) : (
-          <Surface
-            radius="none"
-            pad="sm"
-            gap="none"
-            safe="bottom"
-            tone="plain"
-            look="bg-surface"
-            place="sticky bottom-0"
-          >
-            <Row wrap gap="sm" justify="end">
-              <Button
-                size="md"
-                disabled={busy}
-                onClick={() => void run(() => submit({ approve: false }), { text: errorText })}
-              >
-                Cancel
-              </Button>
-              {me && (
-                <Button
-                  size="md"
-                  variant="filled"
-                  disabled={!visible || busy || blocked}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') e.preventDefault()
-                  }}
-                  onClick={allow}
-                >
-                  Allow <Masked text={application.name} />
-                </Button>
-              )}
-            </Row>
-          </Surface>
         )}
       </Stack>
+      {!confirm && (
+        <Surface
+          radius="none"
+          pad="sm"
+          gap="none"
+          safe="bottom"
+          tone="plain"
+          look="bg-surface"
+          place="shrink-0"
+        >
+          <Row wrap gap="sm" justify="end">
+            <Button
+              size="md"
+              disabled={busy}
+              onClick={() => void run(() => submit({ approve: false }), { text: errorText })}
+            >
+              Cancel
+            </Button>
+            {me && (
+              <Button
+                size="md"
+                variant="filled"
+                disabled={!visible || busy || blocked || encryptedBlocked}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') e.preventDefault()
+                }}
+                onClick={allow}
+              >
+                Allow <Masked text={application.name} />
+              </Button>
+            )}
+          </Row>
+        </Surface>
+      )}
     </SetupGate>
   )
 }
@@ -343,7 +429,13 @@ export function ConsentPage({ handle }: { handle: string }) {
   return (
     <Stack as="main" gap="none" place="h-app overflow-y-auto overscroll-contain" look="safe-x">
       <SlowCheckDialog />
-      <Surface tone="plain" radius="lg" pad="lg" gap="md" place="w-full max-w-lg self-center">
+      <Surface
+        tone="plain"
+        radius="lg"
+        pad="lg"
+        gap="md"
+        place="w-full max-w-lg self-center min-h-0 max-h-full"
+      >
         <Loaded load={ready} what="your account">
           {() => (
             <RequestPage

@@ -29,6 +29,7 @@ import { ServerIcon } from '../server_about'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Dialog, FieldError, Masked } from '../ui'
 import { GrantHistory } from './grant_activity'
+import { EncryptedGrantDialog } from './encrypted_grant'
 
 function ChangeAccess({
   grant,
@@ -45,7 +46,9 @@ function ChangeAccess({
       <ScopePicker
         available={grant.scopes}
         selected={edit.scopes}
-        optional={canUncheck}
+        optional={key =>
+          canUncheck(key) && (key !== 'encrypted.send' || edit.scopes.includes('encrypted.read'))
+        }
         isAdmin={grant.scopes.includes('admin')}
         change={(key, on) =>
           set({ ...edit, scopes: changePermission(grant.scopes, edit.scopes, key, on) })
@@ -100,6 +103,8 @@ function GrantDialog({
   const current = useConfirmation()
   const { busy, error, run } = useAction()
   const [edit, set] = useState<Access>(grant)
+  if (action === 'encrypted')
+    return <EncryptedGrantDialog grant={grant} close={close} refresh={refresh} />
   const path = { id: grant.id }
   const confirm = () =>
     void run(
@@ -192,6 +197,17 @@ function GrantRow({
   choose(choice: Choice): void
 }) {
   const app = grant.application
+  const pending = !grant.e2ee_device_id && !!grant.encrypted_review_until
+  const approved = useStore(
+    s =>
+      s.settings.oauth_provider === true &&
+      s.settings.application_encrypted_access === true &&
+      s.settings.e2ee === true &&
+      s.e2ee.device?.state === 'active' &&
+      s.e2ee.holdsKey &&
+      !s.e2ee.keyAlarm
+  )
+  const encrypted = !app.paused && approved && (pending || !!grant.e2ee_device_id)
   const account = useAccount()
   const current = useConfirmation()
   const pick = (action: GrantAction) => {
@@ -202,7 +218,7 @@ function GrantRow({
       openActionMenu(
         x,
         y,
-        { kind: 'application_grant', now: current, select: pick },
+        { kind: 'application_grant', now: current, select: pick, encrypted },
         undefined,
         account
       )
@@ -295,6 +311,25 @@ function GrantRow({
           </li>
         )}
       </Stack>
+      {(pending || grant.e2ee_device_id) && (
+        <Stack gap="xs" text="sm">
+          {pending && grant.encrypted_review_until && (
+            <p>
+              <Masked text={app.name} /> asks to read your encrypted chats. Review by{' '}
+              {new Date(grant.encrypted_review_until * 1000).toLocaleString()}.
+            </p>
+          )}
+          {encrypted ? (
+            <Button size="sm" place="self-start" onClick={() => pick('encrypted')}>
+              {pending ? 'Review' : 'Change encrypted access'}
+            </Button>
+          ) : (
+            <p>
+              Open Connected applications on an approved encryption device to review these chats.
+            </p>
+          )}
+        </Stack>
+      )}
       <Row gap="sm" wrap>
         <Button size="sm" onClick={() => pick('activity')}>
           {grantLabels.activity}

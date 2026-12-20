@@ -1,4 +1,5 @@
-import { answer, core } from '../core_load'
+import { core } from '../core_load'
+import type { RoleCommand as Action } from '../bindings'
 import { toStored } from '../acl/summary'
 import { stopTimers } from './disappear'
 import * as storage from './storage'
@@ -6,7 +7,7 @@ import * as devices from './devices'
 import { sealNow } from './seals'
 import { skipsSlowMode, type AdminFact } from '../acl/rules'
 import { countOf, dropCache, moveCounts, storedSize } from '../dag'
-import { evalKey } from '../eval_store'
+import { evalKey } from '../acl/records'
 import { CANT_TEXT } from '../flows'
 import { cleanName } from '../keys'
 import { needsGrant } from '../member_gate'
@@ -27,21 +28,6 @@ import { type Via, viaField } from '../automation_via'
 import { roleMetaContent, type RoleMetaPatch } from './wire_helpers'
 export { roleMetaContent, type RoleMetaPatch }
 
-type Action =
-  | { op: 'create'; name: string; color: number | null; bits: number }
-  | { op: 'edit'; role: string; patch: RoleMetaPatch }
-  | { op: 'move'; role: string; pos: number }
-  | { op: 'bit'; role: string; bit: number; on: boolean }
-  | { op: 'delete'; role: string }
-  | { op: 'assign'; to: string; role: string; grandfather: boolean }
-  | { op: 'revoke'; to: string; role: string }
-  | { op: 'kick'; to: string }
-  | { op: 'unban'; to: string; expiry?: number }
-  | { op: 'ban'; to: string; wipe: boolean; seconds?: number; purgeH?: number }
-  | { op: 'timeout'; to: string; seconds: number }
-  | { op: 'admin'; to: string; admin: AdminFact | null }
-  | { op: 'leave' }
-
 const messages = {
   permission: CANT_TEXT,
   noSpace: NO_ROOM_TEXT,
@@ -61,7 +47,7 @@ async function changeNow(cx: ServerCtx, room: string, action: Action, reason?: s
     me: cx.me,
     rules: s.rules,
     perms: permsOf(s, cx.me),
-    rank: toStored(rankOf(s, cx.me)),
+    rank: toStored<[number, string]>([...rankOf(s, cx.me)]),
     nameMax: cx.local.server.roleNameMax,
     step: cx.local.server.roleStep,
     positions: action.op === 'create' ? Object.values(s.roles).map(r => r.pos) : undefined,
@@ -70,22 +56,26 @@ async function changeNow(cx: ServerCtx, room: string, action: Action, reason?: s
     banUntil: action.op === 'unban' ? memberOf(s, action.to)?.banUntil : undefined,
     now: action.op === 'unban' ? cx.clock.now() : undefined,
   }
-  const draft = new (core().ServerRoleWrite)(
-    JSON.stringify({ ...action, reason: reason?.toWellFormed?.() ?? reason, ...viaField(via) }),
-    JSON.stringify(facts)
+  const draft = await cx.deps.node.workers.role(
+    { ...action, reason: reason?.toWellFormed?.() ?? reason, ...viaField(via) },
+    facts
   )
   try {
-    const refusal = draft.refusal()
-    if (refusal) throw new ServerError(messages[refusal])
+    if ('Err' in draft.plan) throw new ServerError(messages[draft.plan.Err])
+    if (cx.stopped) throw new ServerError('The session ended')
+    const { kind, target } = draft.plan.Ok
     return await cx.emitNow(
       room,
-      draft.kind(),
-      (plan, signedMs) =>
-        answer<Record<string, unknown>>(draft.content(JSON.stringify(plan.seen), signedMs)),
-      { to: draft.target() }
+      kind,
+      async (plan, signedMs) => {
+        const body = await draft.content({ seen: plan.seen, signedMs })
+        if (cx.stopped) throw new ServerError('The session ended')
+        return body
+      },
+      { to: target }
     )
   } finally {
-    draft.free()
+    draft.close()
   }
 }
 

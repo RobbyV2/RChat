@@ -100,6 +100,21 @@ pub(crate) async fn dm_group(
     let db = &state.db;
     let dm = resolve_dm(db, id, &user).await?;
     crate::e2ee::require_on(db).await?;
+    if let Some(access) = &device.application {
+        let gid = access
+            .group_for(dm.id())
+            .ok_or_else(crate::api::access::not_found)?;
+        let space = space_of(db, dm.id())
+            .await?
+            .ok_or_else(crate::api::access::not_found)?;
+        return Ok(Json(DmGroup {
+            space,
+            group: SpaceGroup {
+                id: gid.to_owned(),
+                state: "live".into(),
+            },
+        }));
+    }
     let peer = dm
         .users()
         .iter()

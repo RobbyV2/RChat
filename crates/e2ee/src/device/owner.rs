@@ -267,7 +267,14 @@ impl<H: Host> Core<H> {
         };
         let mut nonce = [0u8; 12];
         self.host().random(&mut nonce);
+        let _turn = self.turns().take(meta::APPLICATIONS).await;
+        if !self.applications_allow(&g, gid, scope)? {
+            return Ok(None);
+        }
         let sealed = self.with_mls(|m| {
+            if m.epoch(&g) != Some(epoch) {
+                return None;
+            }
             content::seal(&root, &f, inner, |msg| m.sign(msg), Pad::Standard, nonce)
         })?;
         Ok(sealed.map(|s| SealedContent {

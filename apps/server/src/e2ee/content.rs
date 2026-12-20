@@ -7,7 +7,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sqlx::Row;
 
 use crate::api::{ApiError, Message, placeholders};
-use crate::db::Db;
+use crate::db::{Db, User};
 
 /// The text an encrypted message stores in `content`, for apps that can't open it.
 pub const PLACEHOLDER: &str = "This message is end-to-end encrypted. Update the app to read it.";
@@ -26,11 +26,19 @@ pub fn update_to_post() -> ApiError {
 
 pub use rchat_wire::{Annotation, MessageE2ee};
 
+/// Internal event construction precedes filtering for each socket. REST pages
+/// are assembled for a particular viewer, including the credentials they used.
+pub(crate) enum Reader<'a> {
+    Internal,
+    Viewer(Option<&'a User>),
+}
+
 /// Fills `e2ee` of the messages whose row is marked encrypted (`encrypted`, in the same
 /// order) from their stored bodies, and moves their file into it: `media` stays `null` for
 /// them, so apps that can't open them show only `content`, the placeholder.
 pub(crate) async fn attach(
     db: &Db,
+    reader: Reader<'_>,
     msgs: &mut [Message],
     encrypted: &[bool],
 ) -> Result<(), ApiError> {
@@ -43,6 +51,22 @@ pub(crate) async fn attach(
     if ids.is_empty() {
         return Ok(());
     }
+    let access = match reader {
+        Reader::Internal => None,
+        Reader::Viewer(Some(viewer)) if viewer.principal.grant().is_none() => None,
+        Reader::Viewer(viewer) => {
+            let Some(access) = viewer
+                .and_then(|u| u.principal.grant())
+                .and_then(|g| g.encryption.as_ref())
+            else {
+                for (message, _) in msgs.iter_mut().zip(encrypted).filter(|(_, e)| **e) {
+                    message.media = None;
+                }
+                return Ok(());
+            };
+            Some(access)
+        }
+    };
     let sql = format!(
         "SELECT message_id, group_id, epoch, sender_leaf, device_id, timer, env, frank, expires_at FROM e2ee_bodies WHERE message_id IN ({})",
         placeholders(1, ids.len())
@@ -69,14 +93,27 @@ pub(crate) async fn attach(
             },
         );
     }
-    let mut carried = crate::api::e2ee::annotations::carried(db, &ids).await?;
+    let visible: Vec<_> = msgs
+        .iter()
+        .filter(|m| {
+            bodies.get(&m.id).is_some_and(|body| {
+                access.is_none_or(|a| a.reads(&body.group, body.epoch, m.dm_id))
+            })
+        })
+        .map(|m| m.id)
+        .collect();
+    let mut carried = crate::api::e2ee::annotations::carried(db, &visible).await?;
     for (m, _) in msgs.iter_mut().zip(encrypted).filter(|(_, e)| **e) {
         let media = m.media.take();
         m.e2ee = bodies
             .remove(&m.id)
+            .filter(|body| access.is_none_or(|a| a.reads(&body.group, body.epoch, m.dm_id)))
             .map(|body| MessageE2ee { media, ..body });
         if let Some((list, more)) = carried.remove(&m.id) {
-            m.annotations = list;
+            m.annotations = list
+                .into_iter()
+                .filter(|a| access.is_none_or(|access| access.reads(&a.group, a.epoch, m.dm_id)))
+                .collect();
             m.annotations_more = more;
         }
     }

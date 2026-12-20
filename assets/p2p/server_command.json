@@ -1,0 +1,1240 @@
+{
+  "LayoutCommand": {
+    "oneOf": [
+      {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["createCategory"],
+            "type": "string"
+          }
+        },
+        "required": ["id", "name", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["editCategory"],
+            "type": "string"
+          },
+          "patch": true
+        },
+        "required": ["id", "op", "patch"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["deleteCategory"],
+            "type": "string"
+          }
+        },
+        "required": ["id", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "cat": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["createSeparator"],
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "label", "op", "style"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["editSeparator"],
+            "type": "string"
+          },
+          "patch": true
+        },
+        "required": ["id", "op", "patch"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["deleteSeparator"],
+            "type": "string"
+          }
+        },
+        "required": ["id", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "cat": {
+            "type": ["string", "null"]
+          },
+          "ch": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["place"],
+            "type": "string"
+          }
+        },
+        "required": ["ch", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "category": {
+            "type": ["string", "null"]
+          },
+          "index": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": ["category", "channel", "separator"],
+            "type": "string"
+          },
+          "op": {
+            "enum": ["move"],
+            "type": "string"
+          }
+        },
+        "required": ["index", "key", "kind", "op"],
+        "type": "object"
+      }
+    ]
+  },
+  "LayoutFacts": {
+    "properties": {
+      "categories": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "channels": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "manager": {
+        "default": false,
+        "type": "boolean"
+      },
+      "nameMax": {
+        "format": "uint",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "placements": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "separators": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "required": ["categories", "channels", "nameMax", "placements", "separators"],
+    "type": "object"
+  },
+  "LayoutResolution": {
+    "oneOf": [
+      {
+        "properties": {
+          "Ok": {
+            "items": {
+              "properties": {
+                "body": true,
+                "kind": {
+                  "type": "string"
+                }
+              },
+              "required": ["body", "kind"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["Ok"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "Err": {
+            "enum": [
+              "category",
+              "separator",
+              "channel",
+              "item",
+              "tooManyCategories",
+              "tooManySeparators",
+              "label",
+              "manager",
+              "position"
+            ],
+            "type": "string"
+          }
+        },
+        "required": ["Err"],
+        "type": "object"
+      }
+    ]
+  },
+  "PermissionCommand": {
+    "oneOf": [
+      {
+        "properties": {
+          "op": {
+            "enum": ["category"],
+            "type": "string"
+          },
+          "reason": {
+            "type": ["string", "null"]
+          },
+          "rule": {
+            "properties": {
+              "allow": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "deny": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "required": ["allow", "deny"],
+            "type": "object"
+          },
+          "subj": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "rule", "subj"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "ch": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["direct"],
+            "type": "string"
+          },
+          "reason": {
+            "type": ["string", "null"]
+          },
+          "rule": {
+            "properties": {
+              "allow": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "deny": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "required": ["allow", "deny"],
+            "type": "object"
+          },
+          "subj": {
+            "type": "string"
+          }
+        },
+        "required": ["ch", "op", "rule", "subj"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "ch": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["sync"],
+            "type": "string"
+          }
+        },
+        "required": ["ch", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "channel": {
+            "properties": {
+              "forums": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "pos": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "restrict": {
+                "type": "boolean"
+              }
+            },
+            "required": ["forums", "id", "kind", "name", "pos", "restrict"],
+            "type": "object"
+          },
+          "op": {
+            "enum": ["create"],
+            "type": "string"
+          }
+        },
+        "required": ["channel", "op"],
+        "type": "object"
+      }
+    ]
+  },
+  "PermissionFacts": {
+    "properties": {
+      "after": {
+        "items": {
+          "items": [
+            {
+              "type": "string"
+            },
+            {
+              "properties": {
+                "allow": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "deny": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": ["allow", "deny"],
+              "type": "object"
+            }
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "before": {
+        "items": {
+          "items": [
+            {
+              "type": "string"
+            },
+            {
+              "properties": {
+                "allow": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "deny": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": ["allow", "deny"],
+              "type": "object"
+            }
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "category": {
+        "type": ["string", "null"]
+      },
+      "channel": true,
+      "copies": {
+        "items": {
+          "properties": {
+            "cat": {
+              "type": ["string", "null"]
+            },
+            "count": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "id": {
+              "type": "string"
+            },
+            "live": {
+              "type": "boolean"
+            },
+            "rule": {
+              "properties": {
+                "allow": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "deny": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": ["allow", "deny"],
+              "type": ["object", "null"]
+            },
+            "sync": {
+              "type": "boolean"
+            }
+          },
+          "required": ["count", "id", "live", "sync"],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "everyone": {
+        "format": "uint32",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "nameMax": {
+        "format": "uint",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "owner": {
+        "type": "boolean"
+      },
+      "people": {
+        "additionalProperties": {
+          "properties": {
+            "m": {
+              "type": "string"
+            },
+            "rank": {
+              "items": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "roles": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": ["m", "rank", "roles"],
+          "type": "object"
+        },
+        "type": "object"
+      },
+      "placement": true,
+      "rank": {
+        "items": [
+          {
+            "format": "double",
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "roles": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "rules": {
+        "format": "int64",
+        "type": ["integer", "null"]
+      }
+    },
+    "required": [
+      "after",
+      "before",
+      "copies",
+      "everyone",
+      "nameMax",
+      "owner",
+      "people",
+      "rank",
+      "roles"
+    ],
+    "type": "object"
+  },
+  "PermissionResolution": {
+    "oneOf": [
+      {
+        "properties": {
+          "Ok": {
+            "items": {
+              "properties": {
+                "body": true,
+                "kind": {
+                  "type": "string"
+                }
+              },
+              "required": ["body", "kind"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["Ok"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "Err": {
+            "enum": ["missing", "notPlaced", "ranked", "full", "channel", "permission"],
+            "type": "string"
+          }
+        },
+        "required": ["Err"],
+        "type": "object"
+      }
+    ]
+  },
+  "RoleCommand": {
+    "oneOf": [
+      {
+        "properties": {
+          "bits": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "color": {
+            "format": "int64",
+            "type": ["integer", "null"]
+          },
+          "name": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["create"],
+            "type": "string"
+          }
+        },
+        "required": ["bits", "name", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["edit"],
+            "type": "string"
+          },
+          "patch": true,
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "patch", "role"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["move"],
+            "type": "string"
+          },
+          "pos": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "pos", "role"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "bit": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "op": {
+            "enum": ["bit"],
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": ["bit", "on", "op", "role"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["delete"],
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "role"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "grandfather": {
+            "type": "boolean"
+          },
+          "op": {
+            "enum": ["assign"],
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": ["grandfather", "op", "role", "to"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["revoke"],
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "role", "to"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["kick"],
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "to"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["ban"],
+            "type": "string"
+          },
+          "purgeH": {
+            "format": "int64",
+            "type": ["integer", "null"]
+          },
+          "seconds": {
+            "format": "int64",
+            "type": ["integer", "null"]
+          },
+          "to": {
+            "type": "string"
+          },
+          "wipe": {
+            "type": "boolean"
+          }
+        },
+        "required": ["op", "to", "wipe"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "expiry": {
+            "format": "int64",
+            "type": ["integer", "null"]
+          },
+          "op": {
+            "enum": ["unban"],
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "to"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["timeout"],
+            "type": "string"
+          },
+          "seconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "seconds", "to"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "admin": {
+            "properties": {
+              "adm": {
+                "type": "boolean"
+              },
+              "bits": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "required": ["adm", "bits"],
+            "type": ["object", "null"]
+          },
+          "op": {
+            "enum": ["admin"],
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "to"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["leave"],
+            "type": "string"
+          }
+        },
+        "required": ["op"],
+        "type": "object"
+      }
+    ],
+    "properties": {
+      "reason": {
+        "type": ["string", "null"]
+      },
+      "via": true
+    },
+    "type": "object"
+  },
+  "RoleFacts": {
+    "properties": {
+      "banUntil": {
+        "format": "int64",
+        "type": ["integer", "null"]
+      },
+      "current": true,
+      "me": {
+        "type": "string"
+      },
+      "membership": {
+        "type": ["string", "null"]
+      },
+      "nameMax": {
+        "format": "uint",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "now": {
+        "format": "double",
+        "type": ["number", "null"]
+      },
+      "perms": {
+        "format": "uint32",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "positions": {
+        "items": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "type": ["array", "null"]
+      },
+      "rank": {
+        "items": [
+          {
+            "format": "double",
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "rules": {
+        "format": "int64",
+        "type": ["integer", "null"]
+      },
+      "step": {
+        "format": "int64",
+        "type": "integer"
+      }
+    },
+    "required": ["me", "nameMax", "perms", "rank", "step"],
+    "type": "object"
+  },
+  "ServerCommand": {
+    "oneOf": [
+      {
+        "properties": {
+          "action": {
+            "enum": ["pause", "mute", "unmute", "disconnect"],
+            "type": "string"
+          },
+          "g": {
+            "type": "string"
+          },
+          "now": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "op": {
+            "enum": ["guest"],
+            "type": "string"
+          }
+        },
+        "required": ["action", "g", "now", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "color": {
+            "format": "int64",
+            "type": ["integer", "null"]
+          },
+          "name": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["setName"],
+            "type": "string"
+          }
+        },
+        "required": ["name", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "history": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["setHistory"],
+            "type": "string"
+          }
+        },
+        "required": ["history", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["setSystem"],
+            "type": "string"
+          },
+          "system": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": ["op", "system"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "earlier": {
+            "type": "boolean"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "op": {
+            "enum": ["setStore"],
+            "type": "string"
+          }
+        },
+        "required": ["earlier", "on", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "change": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "op": {
+            "enum": ["setMemberList"],
+            "type": "string"
+          }
+        },
+        "required": ["change", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "change": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "op": {
+            "enum": ["setColors"],
+            "type": "string"
+          }
+        },
+        "required": ["change", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "change": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "op": {
+            "enum": ["setFeatures"],
+            "type": "string"
+          }
+        },
+        "required": ["change", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "ch": {
+            "type": "string"
+          },
+          "change": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "op": {
+            "enum": ["setChannelFeatures"],
+            "type": "string"
+          }
+        },
+        "required": ["ch", "change", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "ch": {
+            "type": "string"
+          },
+          "change": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "op": {
+            "enum": ["setAnnouncement"],
+            "type": "string"
+          }
+        },
+        "required": ["ch", "change", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "ch": {
+            "type": "string"
+          },
+          "change": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "op": {
+            "enum": ["setChannelIntake"],
+            "type": "string"
+          }
+        },
+        "required": ["ch", "change", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "keep": true,
+          "op": {
+            "enum": ["setFileKeep"],
+            "type": "string"
+          }
+        },
+        "required": ["keep", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "change": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "op": {
+            "enum": ["setVisitors"],
+            "type": "string"
+          }
+        },
+        "required": ["change", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "op": {
+            "enum": ["setAutomationsPaused"],
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": ["op", "paused"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "memory": {
+            "type": "boolean"
+          },
+          "op": {
+            "enum": ["setRoleMemory"],
+            "type": "string"
+          }
+        },
+        "required": ["memory", "op"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "forums": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["addChannel"],
+            "type": "string"
+          },
+          "pos": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "restrict": {
+            "type": "boolean"
+          }
+        },
+        "required": ["forums", "id", "kind", "name", "op", "pos", "restrict"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "ch": {
+            "type": "string"
+          },
+          "op": {
+            "enum": ["editChannel"],
+            "type": "string"
+          },
+          "patch": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "via": {
+            "additionalProperties": true,
+            "type": ["object", "null"]
+          }
+        },
+        "required": ["ch", "op", "patch"],
+        "type": "object"
+      }
+    ]
+  },
+  "ServerFacts": {
+    "properties": {
+      "admins": {
+        "type": "boolean"
+      },
+      "channel": {
+        "additionalProperties": true,
+        "type": ["object", "null"]
+      },
+      "current": {
+        "additionalProperties": true,
+        "description": "Only the register and, for a channel command, the channel being changed.",
+        "type": ["object", "null"]
+      },
+      "joined": {
+        "default": false,
+        "type": "boolean"
+      },
+      "nameMax": {
+        "format": "uint",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "owner": {
+        "type": "boolean"
+      },
+      "perms": {
+        "format": "uint32",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "rules": {
+        "format": "int64",
+        "type": ["integer", "null"]
+      },
+      "voiceMax": {
+        "format": "int64",
+        "type": ["integer", "null"]
+      }
+    },
+    "required": ["admins", "nameMax", "owner", "perms"],
+    "type": "object"
+  },
+  "ServerResolution": {
+    "oneOf": [
+      {
+        "properties": {
+          "Ok": {
+            "properties": {
+              "body": true,
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": ["body", "kind"],
+            "type": "object"
+          }
+        },
+        "required": ["Ok"],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "Err": {
+            "oneOf": [
+              {
+                "enum": [
+                  "permission",
+                  "unknownGuest",
+                  "guestTimeout",
+                  "guestKick",
+                  "fileKeep",
+                  "visitorsFull",
+                  "announcement",
+                  "intake",
+                  "features",
+                  "unknownChannel",
+                  "textOnly",
+                  "timer",
+                  "voiceOnly"
+                ],
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "voiceLimit": {
+                    "properties": {
+                      "max": {
+                        "format": "int64",
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["max"],
+                    "type": "object"
+                  }
+                },
+                "required": ["voiceLimit"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "required": ["Err"],
+        "type": "object"
+      }
+    ]
+  }
+}

@@ -6,7 +6,7 @@ import type { Admitted, Drops } from './acl_room'
 import type { Summary } from './acl/summary'
 import { LOCAL, type Local } from './limits'
 import { PURGE_PER_DAY, purgeNames, readPurge } from './purge'
-import { headerContent } from './acl/storage'
+import { headerContent } from './acl/records'
 import {
   purgeShareKey,
   shareAdd,

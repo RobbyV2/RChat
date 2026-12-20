@@ -3,6 +3,385 @@ import type { CheckedWire2 } from './event_v2'
 import type { LocalNotice } from './server/notices'
 import type { RtcFrame } from './signal'
 
+export type LayoutCommand =
+  | {
+      id: string
+      name: string
+      op: 'createCategory'
+    }
+  | {
+      id: string
+      op: 'editCategory'
+      patch: unknown
+    }
+  | {
+      id: string
+      op: 'deleteCategory'
+    }
+  | {
+      cat?: string | null
+      id: string
+      label: string
+      op: 'createSeparator'
+      style: string
+    }
+  | {
+      id: string
+      op: 'editSeparator'
+      patch: unknown
+    }
+  | {
+      id: string
+      op: 'deleteSeparator'
+    }
+  | {
+      cat?: string | null
+      ch: string
+      op: 'place'
+    }
+  | {
+      category?: string | null
+      index: number
+      key: string
+      kind: 'category' | 'channel' | 'separator'
+      op: 'move'
+    }
+
+export type LayoutFacts = {
+  categories: Record<string, unknown>
+  channels: Record<string, unknown>
+  manager?: boolean
+  nameMax: number
+  placements: Record<string, unknown>
+  separators: Record<string, unknown>
+}
+
+export type LayoutResolution =
+  | {
+      Ok: {
+        body: unknown
+        kind: string
+      }[]
+    }
+  | {
+      Err:
+        | 'category'
+        | 'separator'
+        | 'channel'
+        | 'item'
+        | 'tooManyCategories'
+        | 'tooManySeparators'
+        | 'label'
+        | 'manager'
+        | 'position'
+    }
+
+export type PermissionCommand =
+  | {
+      op: 'category'
+      reason?: string | null
+      rule: {
+        allow: number
+        deny: number
+      }
+      subj: string
+    }
+  | {
+      ch: string
+      op: 'direct'
+      reason?: string | null
+      rule: {
+        allow: number
+        deny: number
+      }
+      subj: string
+    }
+  | {
+      ch: string
+      op: 'sync'
+    }
+  | {
+      channel: {
+        forums: boolean
+        id: string
+        kind: string
+        name: string
+        pos: number
+        restrict: boolean
+      }
+      op: 'create'
+    }
+
+export type PermissionFacts = {
+  after: [
+    string,
+    {
+      allow: number
+      deny: number
+    },
+  ][]
+  before: [
+    string,
+    {
+      allow: number
+      deny: number
+    },
+  ][]
+  category?: string | null
+  channel?: unknown
+  copies: {
+    cat?: string | null
+    count: number
+    id: string
+    live: boolean
+    rule?: {
+      allow: number
+      deny: number
+    } | null
+    sync: boolean
+  }[]
+  everyone: number
+  nameMax: number
+  owner: boolean
+  people: Record<
+    string,
+    {
+      m: string
+      rank: [number, string]
+      roles: string[]
+    }
+  >
+  placement?: unknown
+  rank: [number, string]
+  roles: Record<string, unknown>
+  rules?: number | null
+}
+
+export type PermissionResolution =
+  | {
+      Ok: {
+        body: unknown
+        kind: string
+      }[]
+    }
+  | {
+      Err: 'missing' | 'notPlaced' | 'ranked' | 'full' | 'channel' | 'permission'
+    }
+
+export type RoleCommand = (
+  | {
+      bits: number
+      color?: number | null
+      name: string
+      op: 'create'
+    }
+  | {
+      op: 'edit'
+      patch: unknown
+      role: string
+    }
+  | {
+      op: 'move'
+      pos: number
+      role: string
+    }
+  | {
+      bit: number
+      on: boolean
+      op: 'bit'
+      role: string
+    }
+  | {
+      op: 'delete'
+      role: string
+    }
+  | {
+      grandfather: boolean
+      op: 'assign'
+      role: string
+      to: string
+    }
+  | {
+      op: 'revoke'
+      role: string
+      to: string
+    }
+  | {
+      op: 'kick'
+      to: string
+    }
+  | {
+      op: 'ban'
+      purgeH?: number | null
+      seconds?: number | null
+      to: string
+      wipe: boolean
+    }
+  | {
+      expiry?: number | null
+      op: 'unban'
+      to: string
+    }
+  | {
+      op: 'timeout'
+      seconds: number
+      to: string
+    }
+  | {
+      admin?: {
+        adm: boolean
+        bits: number
+      } | null
+      op: 'admin'
+      to: string
+    }
+  | {
+      op: 'leave'
+    }
+) & {
+  reason?: string | null
+  via?: unknown
+}
+
+export type RoleFacts = {
+  banUntil?: number | null
+  current?: unknown
+  me: string
+  membership?: string | null
+  nameMax: number
+  now?: number | null
+  perms: number
+  positions?: number[] | null
+  rank: [number, string]
+  rules?: number | null
+  step: number
+}
+
+export type ServerCommand =
+  | {
+      action: 'pause' | 'mute' | 'unmute' | 'disconnect'
+      g: string
+      now: number
+      op: 'guest'
+    }
+  | {
+      color?: number | null
+      name: string
+      op: 'setName'
+    }
+  | {
+      history: string
+      op: 'setHistory'
+    }
+  | {
+      op: 'setSystem'
+      system: Record<string, unknown>
+    }
+  | {
+      earlier: boolean
+      on: boolean
+      op: 'setStore'
+    }
+  | {
+      change: Record<string, unknown>
+      op: 'setMemberList'
+    }
+  | {
+      change: Record<string, unknown>
+      op: 'setColors'
+    }
+  | {
+      change: Record<string, unknown>
+      op: 'setFeatures'
+    }
+  | {
+      ch: string
+      change: Record<string, unknown>
+      op: 'setChannelFeatures'
+    }
+  | {
+      ch: string
+      change: Record<string, unknown>
+      op: 'setAnnouncement'
+    }
+  | {
+      ch: string
+      change: Record<string, unknown>
+      op: 'setChannelIntake'
+    }
+  | {
+      keep: unknown
+      op: 'setFileKeep'
+    }
+  | {
+      change: Record<string, unknown>
+      op: 'setVisitors'
+    }
+  | {
+      op: 'setAutomationsPaused'
+      paused: boolean
+    }
+  | {
+      memory: boolean
+      op: 'setRoleMemory'
+    }
+  | {
+      forums: boolean
+      id: string
+      kind: string
+      name: string
+      op: 'addChannel'
+      pos: number
+      restrict: boolean
+    }
+  | {
+      ch: string
+      op: 'editChannel'
+      patch: Record<string, unknown>
+      via?: Record<string, unknown> | null
+    }
+
+export type ServerFacts = {
+  admins: boolean
+  channel?: Record<string, unknown> | null
+  current?: Record<string, unknown> | null
+  joined?: boolean
+  nameMax: number
+  owner: boolean
+  perms: number
+  rules?: number | null
+  voiceMax?: number | null
+}
+
+export type ServerResolution =
+  | {
+      Ok: {
+        body: unknown
+        kind: string
+      }
+    }
+  | {
+      Err:
+        | 'permission'
+        | 'unknownGuest'
+        | 'guestTimeout'
+        | 'guestKick'
+        | 'fileKeep'
+        | 'visitorsFull'
+        | 'announcement'
+        | 'intake'
+        | 'features'
+        | 'unknownChannel'
+        | 'textOnly'
+        | 'timer'
+        | 'voiceOnly'
+        | {
+            voiceLimit: {
+              max: number
+            }
+          }
+    }
+
 export class AclRooms {
   free(): void
   [Symbol.dispose](): void

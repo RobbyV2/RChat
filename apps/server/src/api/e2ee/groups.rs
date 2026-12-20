@@ -22,6 +22,20 @@ use crate::state::AppState;
 const INVALID_GROUP: &str = "Invalid group";
 const TAKEN: &str = "The group is already set up";
 
+/// Withdrawing an application's access stops sends as soon as the owner saves
+/// the selection, even before a member has received the removal proposal.
+pub(super) async fn removal_pending(db: &Db, gid: &str, epoch: i64) -> sqlx::Result<bool> {
+    Ok(sqlx::query(
+        "SELECT 1 FROM e2ee_pending WHERE group_id=$1 AND op='remove' AND urgent=1
+        AND (reason='retired' OR (proposal_ref IS NOT NULL AND epoch=$2))",
+    )
+    .bind(gid)
+    .bind(epoch)
+    .fetch_optional(db)
+    .await?
+    .is_some())
+}
+
 /// An encryption group as a device in it sees it.
 #[derive(Serialize, ToSchema)]
 pub struct GroupView {
@@ -96,12 +110,7 @@ pub(crate) async fn get_group(
     if !seen {
         return Err(not_found());
     }
-    let removal_pending = sqlx::query("SELECT 1 FROM e2ee_pending WHERE group_id = $1 AND op = 'remove' AND urgent = 1 AND proposal_ref IS NOT NULL AND epoch = $2")
-        .bind(&group.id)
-        .bind(group.epoch)
-        .fetch_optional(db)
-        .await?
-        .is_some();
+    let removal_pending = removal_pending(db, &group.id, group.epoch).await?;
     let space = sqlx::query("SELECT generation, dm_id FROM e2ee_spaces WHERE id = $1")
         .bind(&group.space_id)
         .fetch_one(db)
@@ -639,6 +648,19 @@ pub(crate) async fn accept_commit(
     let leaves = view.leaves().map_err(|_| invalid())?;
     let checked = view.check_commit(&commit).map_err(|_| invalid())?;
     let staged = checked.staged.clone();
+    if device.application.is_some() {
+        use rchat_identity::application_device::{Commit, application_commit_ok};
+        if group.request_device.as_deref() != Some(device.id.as_str())
+            || group.request_kind.as_deref() != Some("commit")
+            || !staged.path
+            || !staged.by_value.is_empty()
+            || !staged.added.is_empty()
+            || !staged.removed.is_empty()
+            || !application_commit_ok(Commit::SelfUpdate, staged.refs.len())
+        {
+            return Err(ApiError::invalid(crate::e2ee::policy::NOT_ALLOWED, "commit").into());
+        }
+    }
     let mut claimed: Vec<Vec<u8>> = req
         .refs
         .iter()
@@ -707,19 +729,26 @@ pub(crate) async fn accept_commit(
     };
     let new_epoch = req.epoch + 1;
     let mut tx = db.begin().await?;
+    if !invited.is_empty()
+        && let Some(target) = crate::e2ee::driver::target(&mut tx, gid, now).await?
+        && invited.iter().any(|i| !target.contains(&i.device))
+    {
+        return Err(invalid().into());
+    }
     let pending_removes: Vec<(String, i64)> = sqlx::query_as("SELECT p.proposal_ref, h.id FROM e2ee_pending p JOIN e2ee_handshakes h ON h.group_id = p.group_id AND h.epoch = p.epoch AND h.proposal_ref = p.proposal_ref WHERE p.group_id = $1 AND p.op = 'remove' AND p.urgent = 1 AND p.epoch = $2 AND h.id > $3")
         .bind(gid)
         .bind(req.epoch)
         .bind(req.after)
         .fetch_all(&mut *tx)
         .await?;
-    let moved = sqlx::query("UPDATE e2ee_groups SET epoch = $3, public_state = $4, group_info = $5, last_epoch_at = $6, request_kind = NULL, request_device = NULL, request_at = NULL WHERE id = $1 AND epoch = $2 AND state = 'live'")
+    let moved = sqlx::query("UPDATE e2ee_groups SET epoch = $3, public_state = $4, group_info = $5, last_epoch_at = $6, request_kind = NULL, request_device = NULL, request_at = NULL WHERE id = $1 AND epoch = $2 AND state = 'live' AND ($7 = '' OR (request_device=$7 AND request_kind='commit'))")
         .bind(gid)
         .bind(req.epoch)
         .bind(new_epoch)
         .bind(&blob)
         .bind(&group_info)
         .bind(now)
+        .bind(device.application.as_ref().map_or("", |a| a.device()))
         .execute(&mut *tx)
         .await?
         .rows_affected();

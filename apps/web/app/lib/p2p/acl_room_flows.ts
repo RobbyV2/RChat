@@ -10,15 +10,8 @@ import {
   type AclEv,
   type AdminFact,
 } from './acl/rules'
-import {
-  categoriesOf,
-  chcatsOf,
-  dict,
-  overwritesOf,
-  rolesOf,
-  separatorsOf,
-  type RoleSum,
-} from './acl/summary'
+import { dict, type RoleSum } from './acl/summary'
+import { categoriesOf, chcatsOf, overwritesOf, rolesOf, separatorsOf } from './acl/summary_oracle'
 import type { RoomCtx } from './acl_room_ctx'
 import type { Carried, Disowned, Reapply } from './acl_room'
 import { AGREED } from './limits'

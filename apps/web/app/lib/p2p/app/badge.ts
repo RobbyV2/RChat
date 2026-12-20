@@ -1,7 +1,6 @@
 import { sessionStore } from '../../instances'
 import { verifyBinding } from '../../identity/binding'
-import type { OwnBadge } from '../db'
-import type { BadgeSlot } from '../badge'
+import type { BadgeView, OwnBadgeView } from '../badge'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
 import type { Cancel } from '../../clock'
@@ -46,8 +45,7 @@ export function createBadgePart(parts: Pick<P2pParts, 'store' | 'calls'>, scope:
   let expiryTimer: Cancel | null = null
 
   // The badges into the view, and again when the next one expires ("Confirmation expired").
-  const mirrorBadges = (all: Record<string, BadgeSlot>) => {
-    useP2p.setState({ badges: all })
+  const watchBadges = (all: Record<string, BadgeView>) => {
     expiryTimer?.()
     expiryTimer = null
     const now = time().now()
@@ -60,6 +58,11 @@ export function createBadgePart(parts: Pick<P2pParts, 'store' | 'calls'>, scope:
       )
   }
 
+  const mirrorBadges = (all: Record<string, BadgeView>) => {
+    useP2p.setState({ badges: all })
+    watchBadges(all)
+  }
+
   const scheduleBadges = () => {
     if (badgeTimer !== null) return
     badgeTimer = time().after(30, () => {
@@ -68,13 +71,15 @@ export function createBadgePart(parts: Pick<P2pParts, 'store' | 'calls'>, scope:
     })
   }
 
-  // Our own badge changed here: tabs that only read hear it (they re-read it on `badges`).
+  // Older readers still need a hint to re-read the badge after a change.
   const tellBadge = (
-    was: OwnBadge | null,
-    now: OwnBadge | null,
+    was: OwnBadgeView | null,
+    now: OwnBadgeView | null,
     post: (m: { badges: true }) => void
   ) => {
-    if (JSON.stringify(was ?? null) !== JSON.stringify(now ?? null)) post({ badges: true })
+    if (JSON.stringify(was) === JSON.stringify(now)) return was
+    post({ badges: true })
+    return now
   }
 
   // ----- Account badge -----
@@ -113,5 +118,14 @@ export function createBadgePart(parts: Pick<P2pParts, 'store' | 'calls'>, scope:
     badgeTimer = null
     expiryTimer = null
   })
-  return { badgeLocal, checkBinding, accountSub, mirrorBadges, scheduleBadges, tellBadge, p2pBadge }
+  return {
+    badgeLocal,
+    checkBinding,
+    accountSub,
+    mirrorBadges,
+    watchBadges,
+    scheduleBadges,
+    tellBadge,
+    p2pBadge,
+  }
 }

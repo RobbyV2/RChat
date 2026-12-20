@@ -4,13 +4,8 @@ import { AGREED } from '../p2p/limits'
 import { joinWithCode, makeMember, pump, type Member } from './p2p_server_net'
 import { Hub, ManualClock } from './p2p_net'
 import { CHANNELS, P } from '../p2p/acl/rules'
-import {
-  CATEGORIES_MAX,
-  SEPARATORS_MAX,
-  categoriesOf,
-  chcatsOf,
-  separatorsOf,
-} from '../p2p/acl/summary'
+import { CATEGORIES_MAX, SEPARATORS_MAX } from '../p2p/acl/summary'
+import { categoriesOf, chcatsOf, separatorsOf } from '../p2p/acl/summary_oracle'
 import { loadPerms } from './helpers/perms'
 import { roomGroups } from '../categories'
 

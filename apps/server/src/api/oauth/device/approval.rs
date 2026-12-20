@@ -344,6 +344,7 @@ pub(crate) async fn decide_device(
         let previous = grants::previous(&mut tx, uid, client, now).await?;
         let grant_id = grants::store(&mut tx, uid, None, client, &selection, previous, now).await?;
         Decision::Application(Box::new(Code {
+            encrypted_device: None,
             grant_id,
             uid,
             client_id: client.id.clone(),

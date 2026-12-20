@@ -1056,6 +1056,10 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&APP_ADMIN_SCOPE.setting, "off"),
         n(
+            "# Admin page: let people grant applications access to selected encrypted chats, on or off.",
+        ),
+        shown(&APP_ENCRYPTED_ACCESS.setting, "off"),
+        n(
             "# Admin page: allow people to adopt applications from public HTTPS metadata documents, on or off.",
         ),
         shown(&APP_METADATA_DOCUMENTS.setting, "off"),

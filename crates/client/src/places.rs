@@ -283,21 +283,8 @@ impl Place {
             return Err(Error::Path);
         }
         let channel = self.channels().into_iter().next().ok_or(Error::Decode)?;
-        let sealed = device.seal(&self.client, channel.number, content).await?;
-        let body = api::SendReq {
-            e2ee: Some(Some(sealed)),
-            ..Channel::body(String::new(), None)
-        };
-        let sent = self
-            .client
-            .api()
-            .send_dm_message(channel.number, &body)
-            .send()
-            .await?
-            .value;
-        if sent.e2ee.is_none() {
-            return Err(Error::Encrypted);
-        }
+        device.check(&self.client)?;
+        let sent = device.send_dm(channel.number, content).await?;
         channel.message(sent, None)
     }
 
@@ -457,7 +444,7 @@ impl Channel {
         self.message(call.send().await?.value, None)
     }
 
-    fn body(content: String, reply: Option<i64>) -> api::SendReq {
+    pub(crate) fn body(content: String, reply: Option<i64>) -> api::SendReq {
         api::SendReq {
             content,
             reply_to: reply.map(Some),

@@ -2,6 +2,7 @@ import { cryptoModule, ready as cryptoReady } from '../crypto/load'
 import { loadPermissionRules, rulesBase } from '../perms_load'
 import { core, p2pModule, ready as coreReady, type AclRoomsCore } from './core_load'
 import { serveSession, type SessionJob } from './session_port'
+import { serveCommand, type CommandJob, type RoleJob } from './command_port'
 import { hashBlob } from './hashing'
 import { runKdfJob, type KdfJob } from './kdf_job'
 import { serveRoomPort, type RoomJob, type RoomError } from './room_port'
@@ -15,6 +16,7 @@ import { isFrameJob, onTransform, runFrameJob, type TransformEvent } from '../sf
 // instance the same bootstrap URL (two worker scripts behind one bootstrap URL can get each
 // other's code in Chromium).
 // - The node's session engines. Each link uses one dedicated MessagePort.
+// - Signed server changes are planned in Rust against the room's locked snapshot.
 // - Hashing attachments, so a large file never blocks the UI. In: `{id, file}`; out:
 //   `{id, progress: [done, total]}`, then `{id, ok: Hashed}` or `{id, err}`.
 // - This worker's sub-workers each serve one ACL port.
@@ -112,7 +114,9 @@ const scope = self as unknown as { onrtctransform: ((e: TransformEvent) => void)
 scope.onrtctransform = onTransform
 
 self.onmessage = (
-  e: MessageEvent<HashJob | SessionJob | RoomJob | HostRequest | KdfJob | { e2ee: unknown }>
+  e: MessageEvent<
+    HashJob | SessionJob | CommandJob | RoleJob | RoomJob | HostRequest | KdfJob | { e2ee: unknown }
+  >
 ) => {
   const m = e.data
   if (isFrameJob(m)) {
@@ -121,6 +125,8 @@ self.onmessage = (
     evaluator(m.evaluator, m.port)
   } else if ('roomPort' in m) {
     serveRoomPort(m.roomPort, roomRequest)
+  } else if ('commandPort' in m) {
+    void serveCommand(m)
   } else if ('sessionPort' in m) {
     void coreReady(p2pModule(m.base, undefined, m.compiled)).then(
       () => serveSession(m.sessionPort),

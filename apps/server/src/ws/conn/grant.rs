@@ -50,12 +50,16 @@ impl Subscription {
         self.user.principal.picks(server)
     }
 
-    async fn live(&self, state: &AppState, token: &str) -> bool {
-        Self::resolve(state, token).await.is_some_and(|fresh| {
+    async fn current(&self, state: &AppState, token: &str) -> Option<Self> {
+        Self::resolve(state, token).await.filter(|fresh| {
             fresh.user.uid == self.user.uid
                 && fresh.user.username == self.user.username
-                && fresh.grant == self.grant
+                && fresh.grant.same_authorization(&self.grant)
         })
+    }
+
+    async fn live(&self, state: &AppState, token: &str) -> bool {
+        self.current(state, token).await.is_some()
     }
 
     async fn channel(&self, state: &AppState, id: i64) -> bool {
@@ -94,13 +98,26 @@ impl Subscription {
         }
     }
 
-    async fn accepts(&self, state: &AppState, event: &WsEvent) -> bool {
+    async fn accepts(&self, state: &AppState, event: &WsEvent, token: &str) -> bool {
+        if event.needs_e2ee() {
+            // Group membership and the signed selection can change while connected.
+            if !scope_map::permits(event, &self.grant.scopes, true) {
+                return false;
+            }
+            return self.current(state, token).await.is_some_and(|fresh| {
+                fresh
+                    .grant
+                    .encryption
+                    .as_ref()
+                    .is_some_and(|access| access.signal(event))
+            });
+        }
         // Poll votes and thread reads carry only a message id. Resolve its home
         // before checking the permission, including for threads in a DM.
         if let Some(id) = scope_map::read_root(event) {
             return self.message(state, id).await;
         }
-        if !scope_map::permits(event, &self.grant.scopes, false) || event.needs_e2ee() {
+        if !scope_map::permits(event, &self.grant.scopes, false) {
             return false;
         }
         match event {
@@ -196,6 +213,7 @@ pub(super) async fn run(
     token: &str,
     proof: Option<&str>,
     upgrade: &trust::Upgrade,
+    e2ee: bool,
 ) {
     let Some(sub) = Subscription::resolve(state, token).await else {
         send(socket, close_frame(ENDED)).await;
@@ -223,6 +241,7 @@ pub(super) async fn run(
     let Some(mut access) = sub.access(state).await else {
         return;
     };
+    access.e2ee = e2ee && sub.grant.encryption.is_some();
     state.hub.reconcile(conn, &access.topics(), 0);
     if !sub.live(state, token).await {
         send(socket, close_frame(ENDED)).await;
@@ -261,7 +280,7 @@ pub(super) async fn run(
                 if matches!(ev, WsEvent::TokensRevoked{..}|WsEvent::ProtectionsChanged{..}|WsEvent::Banned{..}|WsEvent::SettingsChanged{..}) && !sub.live(state,token).await{break}
                 let Some(wants)=on_event(state,conn,&mut access,ev).await else{break};
                 if access.retry.pending(){break}
-                if wants && sub.accepts(state,ev).await {
+                if wants && sub.accepts(state,ev,token).await {
                     if sub.grant.expires_at.is_some_and(|t|t<=state.clock.unix()){break}
                     let Some(frame)=projected(state,&mut access,&fanned).await else{break};
                     if let Some(frame)=frame && !send(socket,Frame::Text(frame)).await{return}

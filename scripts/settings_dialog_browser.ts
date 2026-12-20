@@ -172,7 +172,13 @@ const open = async (
     })
   })
   await page.goto(`https://settings.test/${device ? '?device' : anim ? '?anim' : ''}#${hash}`)
-  await page.locator('main > *').first().waitFor({ state: 'attached' })
+  try {
+    await page.locator('main > *').first().waitFor({ state: 'attached' })
+  } catch (failure) {
+    if (errors.length)
+      throw new AggregateError(errors, `Could not open ${hash}`, { cause: failure })
+    throw failure
+  }
   if (anim) await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
   return { page, errors, configRequests: () => configRequests }
 }
@@ -526,7 +532,13 @@ try {
   // Every dialog fits both screens in both themes.
   for (const viewport of [DESKTOP, PHONE])
     for (const scheme of ['dark', 'light'] as const)
-      for (const hash of ['settings/general', 'settings/network', 'server', 'p2p/channels']) {
+      for (const hash of [
+        'settings/general',
+        'settings/profile',
+        'settings/network',
+        'server',
+        'p2p/channels',
+      ]) {
         const { page, errors, configRequests } = await open(browser, hash, { viewport, scheme })
         const box = await page.locator('[role="dialog"]').boundingBox()
         assert(box)
@@ -534,6 +546,26 @@ try {
           assert.deepEqual([box.x, box.width], [0, PHONE.width])
           assert.equal(Math.round(box.y + box.height), PHONE.height)
         } else assert.equal(box.width, 1120)
+        if (hash === 'settings/general') {
+          const shortcuts = page.locator('#row-user_shortcuts')
+          await shortcuts.getByRole('button', { name: 'Add a key' }).first().waitFor()
+          const relays = page.locator('#row-user_relays')
+          const lefts = await relays
+            .locator('h2, p, form input')
+            .evaluateAll(nodes => nodes.slice(0, 3).map(n => n.getBoundingClientRect().left))
+          assert.equal(lefts.length, 3)
+          assert(
+            lefts.every(left => left === lefts[0]),
+            JSON.stringify(lefts)
+          )
+        }
+        if (hash === 'settings/general' || hash === 'settings/profile') {
+          if (hash === 'settings/profile')
+            await page.getByRole('heading', { name: 'Sign-in methods' }).waitFor()
+          const { audit, layout, frame } = await measure(page)
+          assert.deepEqual(layoutIssues(layout, frame).map(describeIssue), [])
+          assert.deepEqual(auditIssues(audit).map(describeAudit), [])
+        }
         if (hash === 'settings/network') {
           const proxy = page.locator('#row-user_web_proxy [role="switch"]')
           const address = page.getByText('2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff')
@@ -582,6 +614,40 @@ try {
         assert.deepEqual(errors, [])
         await page.close()
       }
+
+  // Push to talk starts the same recorder as the keyboard shortcuts list. A hidden
+  // settings section must release its listener so it cannot capture the next key.
+  for (const viewport of [DESKTOP, PHONE]) {
+    const { page, errors } = await open(browser, 'settings/general', { viewport })
+    const keys = page.locator('#row-user_shortcuts')
+    const prompt = page.getByText(/Press a key or a gamepad button/)
+    const talk = page.getByRole('radio', { name: 'Push to talk', exact: true })
+    if (viewport === PHONE) {
+      await talk.tap()
+      assert.equal(await prompt.count(), 0)
+      await keys.getByRole('button', { name: 'Set a push to talk key' }).tap()
+    } else await talk.click()
+    await prompt.waitFor()
+    assert.equal(await keys.getByText(/Escape cancels/).count(), 1)
+    assert(
+      await prompt.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        const pane = el.closest('[data-settings-scroll="content"]')!.getBoundingClientRect()
+        return box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1
+      })
+    )
+    await page.keyboard.press('F9')
+    await keys.getByRole('button', { name: 'Remove F9 from Push to talk' }).waitFor()
+    await keys.getByRole('button', { name: 'Add a key' }).first().click()
+    await prompt.waitFor()
+    if (viewport === PHONE) await page.getByRole('button', { name: 'Back' }).tap()
+    else await page.locator('[data-settings-section="information"]').click()
+    await prompt.waitFor({ state: 'detached' })
+    await page.keyboard.press('Escape')
+    assert.equal(await dialogs(page), 0)
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
 
   // A real scrolling page under the modal catches wheel input escaping either edge.
   for (const viewport of [DESKTOP, PHONE]) {
@@ -656,17 +722,20 @@ try {
     await page.locator('[data-settings-part="user_streamer"]').click()
     await page.locator('#row-user_streamer').waitFor()
     assert.equal(await page.locator('[data-setting-row][data-flash]').count(), 0)
-    await page.locator('[data-settings-part="user_relays"]').click()
+    const relayLink = page.locator('[data-settings-part="user_relays"]')
+    await relayLink.click()
     const relay = page.locator('#row-user_relays')
     assert.equal(await relay.getAttribute('data-flash'), null)
-    const lefts = await relay
-      .locator('h2, p, form input')
-      .evaluateAll(nodes => nodes.slice(0, 3).map(n => n.getBoundingClientRect().left))
-    assert.equal(lefts.length, 3)
-    assert(
-      lefts.every(left => left === lefts[0]),
-      JSON.stringify(lefts)
+    for (const target of [relayLink, relay]) {
+      assert.equal(await target.evaluate(el => el.matches(':focus-visible')), false)
+      assert.equal(await target.evaluate(el => getComputedStyle(el).outlineStyle), 'none')
+    }
+    assert.equal(
+      await relay.evaluate(el => getComputedStyle(el).backgroundColor),
+      'rgba(0, 0, 0, 0)'
     )
+    await page.keyboard.press('ArrowUp')
+    assert(await page.locator('nav :focus-visible').count())
     // Repeated searches move focus to the selected row each time.
     for (let i = 0; i < 2; i++) {
       await page.getByRole('combobox', { name: 'Search settings' }).fill('light theme')

@@ -31,7 +31,7 @@ export interface StoredEval {
   ev: SavedEval
 }
 
-export const evalKey = (room: string) => `eval:${room}`
+export { evalKey } from './acl/records'
 
 const enc = new TextEncoder()
 

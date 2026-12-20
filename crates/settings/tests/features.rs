@@ -149,6 +149,11 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("oauth_provider", "FEATURE_OAUTH_PROVIDER", true),
             ("application_admin_scope", "APP_ADMIN_SCOPE", false),
             (
+                "application_encrypted_access",
+                "APP_ENCRYPTED_ACCESS",
+                false
+            ),
+            (
                 "application_metadata_documents",
                 "APP_METADATA_DOCUMENTS",
                 false

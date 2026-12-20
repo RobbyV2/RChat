@@ -1,13 +1,15 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { DmLock } from '../../components/e2ee/dm_lock'
+import { DeviceName, markOf } from '../../components/e2ee/e2ee_settings'
+import { DmLock, HoldSheet } from '../../components/e2ee/dm_lock'
 import type { Device, Directory } from '../api/gen'
 import { AccountProvider } from '../client/react'
 import { ManualTime } from '../clock'
 import { toggle, withLocal } from '../e2ee/dm_mode'
 import { HostedDm, HostedServer, P2pDm, P2pRoom, type Place } from '../place/place'
 import { Secret } from '../secret'
-import { dmLockOf, dmViewOf, watchDmPeer } from '../slices/e2ee'
+import { SYNC_EVENT } from '../e2ee/sync'
+import { confirmHeldSend, dmLockOf, dmViewOf, watchDmPeer, type HeldSend } from '../slices/e2ee'
 import type { InstanceInfo } from '../types'
 import { dmWith, user } from './fixtures'
 import { createPeerFixture } from './peer_fixture'
@@ -23,6 +25,7 @@ const phone: Device = {
   history_pub: '',
   signature_pub: '',
   cert: null,
+  chat_list: null,
   created_at: 1,
   approved_at: null,
   revoked_at: null,
@@ -53,6 +56,111 @@ function openDm() {
 }
 
 const page = (hidden = false) => Object.assign(new EventTarget(), { hidden })
+
+test('the application mark and name come from the certificate, even after revocation', () => {
+  const a = openDm()
+  const cert = {
+    v: 2,
+    app: { id: 'pixel', name: 'Pixel Board' },
+    identity_seq: 2,
+    issued_at: 1,
+    sig: 'sig',
+  }
+  const row = (device: Device) =>
+    renderToStaticMarkup(
+      <AccountProvider session={a}>
+        <DeviceName device={device} />
+      </AccountProvider>
+    )
+  const revoked = { ...phone, cert, state: 'revoked', revoked_reason: 'retired' }
+  const label = row(revoked)
+  expect(label).toContain('data-e2ee-application')
+  expect(label).toContain('Pixel Board')
+  expect(label).toContain('an application of')
+  expect(label).toContain('bob')
+  expect(label).not.toContain('Phone')
+  expect(markOf(revoked)).toBe('Revoked (retired)')
+  expect(row(phone)).toBe('Phone')
+})
+
+test('each verified application in a DM needs its own acknowledgement', async () => {
+  const a = openDm()
+  const state = a.store.getState
+  const apps = [
+    { device: 'first', name: 'Pixel Board' },
+    { device: 'second', name: 'Calendar' },
+  ]
+  const parsed = SYNC_EVENT.parse({
+    kind: 'holds',
+    gid: 'group',
+    holds: {
+      dmUnapproved: ['first', 'second'],
+      dmApplications: apps,
+      ownUnapproved: [],
+      serverUnapproved: 0,
+    },
+  })
+  if (!parsed.ok || parsed.value.kind !== 'holds') throw new Error('Missing hold event')
+  const accepted: string[] = []
+  const record = () => ({
+    username: 'bob',
+    first_aek: 'bob-key',
+    identity_seq: 1,
+    account_at: 1,
+    approved_only: false,
+    acked_devices: [...accepted],
+    blocked_devices: [],
+  })
+  let sent = 0
+  const hold: HeldSend = {
+    dm: dm.id,
+    peer: 'bob',
+    reason: 'new_device',
+    plain: () => {
+      throw new Error('Unexpected plaintext send')
+    },
+    encrypted: () => {
+      sent++
+    },
+  }
+  a.store.setState({
+    e2ee: {
+      ...state().e2ee,
+      hold,
+      owned: true,
+      trust: { bob: record() },
+      dms: { [dm.id]: 'group' },
+      peers: { bob: { live: ['first', 'second'], pending: [] } },
+      holds: { group: parsed.value.holds },
+    },
+    e2eeConfirm: async (_, device) => {
+      if (!device) throw new Error('Missing application')
+      accepted.push(device.id)
+      a.store.setState({ e2ee: { ...state().e2ee, trust: { bob: record() } } })
+    },
+  })
+  for (const [i, app] of apps.entries()) {
+    expect(sent).toBe(0)
+    expect(dmViewOf(state(), dm).unackedApplication).toEqual(app)
+    // React reads the store's initial snapshot during server rendering.
+    Object.assign(a.store.getInitialState(), state())
+    const markup = renderToStaticMarkup(
+      <AccountProvider session={a}>
+        <HoldSheet />
+      </AccountProvider>
+    )
+    expect(markup).toContain(app.name)
+    expect(markup).toContain('It can read new messages')
+    expect(markup).not.toContain('Send without encryption')
+    expect(state().e2ee.hold?.reason).toBe('new_device')
+    state().e2eeHold(null)
+    await confirmHeldSend(a, hold, app.device)
+    expect(accepted).toHaveLength(i + 1)
+  }
+  expect(dmViewOf(state(), dm).unackedApplication).toBeUndefined()
+  expect(state().e2ee.hold).toBeNull()
+  expect(sent).toBe(1)
+})
 
 test('the composer shows the lock of the conversation on screen', () => {
   const a = openDm()

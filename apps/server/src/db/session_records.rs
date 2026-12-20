@@ -5,6 +5,7 @@ use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use sqlx::AnyConnection;
 
+use crate::api::notices::{self, NewNotice, NoticeKind};
 use crate::db::secret_key;
 use crate::identity::random_id;
 
@@ -281,9 +282,28 @@ pub(crate) async fn record_grant_use(
     let (exact, network) = RequestClient::address(mode)
         .map(|address| address.store(mode))
         .unwrap_or_default();
+    let retired = crate::e2ee::application::retire_idle(&mut tx, id, now).await?;
     sqlx::query("UPDATE grants SET last_address=$1,last_network=$2,address_at=$3,last_used_at=$4 WHERE id=$5 AND (last_used_at IS NULL OR last_used_at<=$6)")
         .bind(exact).bind(&network).bind(network.as_ref().map(|_|now)).bind(now).bind(id).bind(due).execute(&mut *tx).await?;
-    tx.commit().await
+    tx.commit().await?;
+    if let Some((username, name)) = retired {
+        notices::send(
+            state,
+            &NewNotice {
+                username: &username,
+                server: None,
+                channel_id: None,
+                kind: NoticeKind::Security,
+                text: &format!(
+                    "The application \"{name}\" no longer reads encrypted chats because it was not used for 90 days. Give access again if needed."
+                ),
+                jump: None,
+            },
+        )
+        .await?;
+        crate::api::grants::changed(state, &username);
+    }
+    Ok(())
 }
 
 pub(crate) async fn apply_address_policy(conn: &mut AnyConnection) -> sqlx::Result<()> {

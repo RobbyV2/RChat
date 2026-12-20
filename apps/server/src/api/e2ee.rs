@@ -10,6 +10,7 @@ use crate::db::{Db, secret_key};
 use crate::state::AppState;
 
 pub mod annotations;
+pub mod applications;
 pub mod backup;
 pub mod compliance;
 pub mod devices;
@@ -22,6 +23,8 @@ pub mod welcomes;
 
 #[cfg(test)]
 mod annotation_tests;
+#[cfg(test)]
+mod application_tests;
 #[cfg(test)]
 mod approval_tests;
 #[cfg(test)]
@@ -83,10 +86,44 @@ pub struct E2eeDevice {
     pub id: String,
     pub username: String,
     pub state: String,
+    application: Option<crate::e2ee::application::Access>,
     _on: E2eeOn,
 }
 
 impl E2eeDevice {
+    fn from_grant(user: &crate::db::User, on: E2eeOn) -> Result<Self, ApiError> {
+        let access = user
+            .principal
+            .grant()
+            .and_then(|g| g.encryption.as_ref())
+            .ok_or_else(|| ApiError::insufficient_scope("encrypted.read"))?;
+        Ok(Self {
+            id: access.device().to_owned(),
+            username: user.username.clone(),
+            state: "active".into(),
+            application: Some(access.clone()),
+            _on: on,
+        })
+    }
+
+    pub(crate) async fn sender(
+        db: &Db,
+        user: &crate::db::User,
+        token: &str,
+    ) -> Result<Self, ApiError> {
+        let on = E2eeOn::of(db).await?;
+        if let Some(grant) = user.principal.grant() {
+            if !grant.scopes.contains("encrypted.send") {
+                return Err(ApiError::insufficient_scope("encrypted.send"));
+            }
+            return Self::from_grant(user, on);
+        }
+        bound_device(db, on, token)
+            .await?
+            .filter(|d| d.username == user.username)
+            .ok_or_else(|| ApiError::invalid(REGISTER_FIRST, "device"))
+    }
+
     /// The switch this device was made under.
     pub(crate) fn on(&self) -> E2eeOn {
         self._on
@@ -98,6 +135,7 @@ impl E2eeDevice {
             id,
             username: "-".to_string(),
             state: "active".to_string(),
+            application: None,
             _on: on,
         }
     }
@@ -112,6 +150,20 @@ impl FromRequestParts<AppState> for E2eeDevice {
     ) -> Result<E2eeDevice, ApiError> {
         let on = E2eeOn::of(&state.db).await?;
         let Authed(user) = Authed::from_request_parts(parts, state).await?;
+        if user.principal.grant().is_some() {
+            let device = Self::from_grant(&user, on)?;
+            let axum::extract::Path(params) = axum::extract::Path::<
+                std::collections::HashMap<String, String>,
+            >::from_request_parts(parts, state)
+            .await
+            .map_err(|_| crate::api::access::not_found())?;
+            if let Some(gid) = params.get("gid")
+                && !device.application.as_ref().is_some_and(|a| a.lists(gid))
+            {
+                return Err(crate::api::access::not_found());
+            }
+            return Ok(device);
+        }
         let token = bearer_token(&parts.headers).ok_or_else(unauthorized)?;
         bound_device(&state.db, on, token)
             .await?
@@ -123,7 +175,7 @@ impl FromRequestParts<AppState> for E2eeDevice {
 /// The id, account and state of the live device bound to the session of `token`.
 async fn device_row(db: &Db, token: &str) -> sqlx::Result<Option<(String, String, String)>> {
     sqlx::query_as(
-        "SELECT id, username, state FROM e2ee_devices WHERE session = $1 AND state <> 'revoked'",
+        "SELECT id, username, state FROM e2ee_devices WHERE session = $1 AND app_id IS NULL AND state <> 'revoked'",
     )
     .bind(secret_key(token))
     .fetch_optional(db)
@@ -142,6 +194,7 @@ pub(crate) async fn bound_device(
             id,
             username,
             state,
+            application: None,
             _on: on,
         }))
 }

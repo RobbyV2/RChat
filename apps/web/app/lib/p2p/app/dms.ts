@@ -58,6 +58,8 @@ export function createDmsPart(
   // ----- Direct messages -----
 
   const dbNow = () => state.store ?? state.reader?.store ?? null
+  // Only call this after trying the holder. Explicit file reads use it too.
+  const readDb = async () => dbNow() ?? state.reader?.open?.() ?? null
 
   const meNow = () => state.node?.ik ?? state.reader?.me ?? null
   // Conversations marked unread while open: read marks wait until the reader passes a newer
@@ -71,13 +73,15 @@ export function createDmsPart(
   // The home app can be reused for another account while a storage read is pending.
   const currentSession = () => {
     const signal = scope.resetSignal()
-    const store = dbNow()
-    const holder = state.reader?.pages?.holder
+    const store = state.store
+    const reader = state.reader
+    const holder = reader?.pages?.holder
     return () =>
       !signal.aborted &&
       scope.current() &&
-      dbNow() === store &&
-      state.reader?.pages?.holder === holder
+      state.store === store &&
+      state.reader === reader &&
+      reader?.pages?.holder === holder
   }
 
   const summary = (r: RoomRecord): RoomSummary => ({
@@ -128,7 +132,6 @@ export function createDmsPart(
 
   // A page of the open conversation or channel.
   const chatPage = async (chat: P2pChat, o: PageOpts) => {
-    const s = dbNow()
     const me = meNow()
     const remote = state.reader?.pages?.read({
       room: chat.room,
@@ -144,6 +147,7 @@ export function createDmsPart(
       return state.servers
         ? state.servers.loadChannel(chat.room, chat.ch, o)
         : Promise.resolve(null)
+    const s = await readDb()
     return s && me
       ? loadMessages(s.db, chat.room, me, chat.peer, o, state.limits)
       : Promise.resolve(null)
@@ -180,9 +184,8 @@ export function createDmsPart(
 
   const loadChat = async (room: string, peer: string, keep = false) => {
     const current = currentSession()
-    const s = dbNow()
     const me = meNow()
-    if (!s || !me) return
+    if (!me) return
     const cur = useP2p.getState().chat
     if (!cur || cur.room !== room) return
     if (cur.ch && !state.reader?.pages?.active) return parts.servers.loadChannel(room, cur.ch, keep)
@@ -199,18 +202,19 @@ export function createDmsPart(
         opts: { limit },
       })
       if (!current() || revision !== refreshRevision) return
-      if (remote === undefined && cur.ch) {
+      const s = remote === undefined && !cur.ch ? await readDb() : null
+      if (!current() || revision !== refreshRevision) return
+      if (remote === undefined && !s) {
         const now = useP2p.getState().chat
         if (now === cur && now.loading) useP2p.setState({ chat: { ...now, loading: false } })
         return
       }
-      const { messages, more } =
-        remote === undefined
-          ? await loadMessages(s.db, room, me, peer, { limit }, state.limits)
-          : (remote ?? { messages: [], more: false })
+      const { messages, more } = s
+        ? await loadMessages(s.db, room, me, peer, { limit }, state.limits)
+        : (remote ?? { messages: [], more: false })
       if (!current()) return
       const missed = parts.calls.readMissed(
-        remote === undefined
+        s
           ? await s.meta<unknown>(parts.calls.missedKey(room)).catch(() => undefined)
           : remote?.missed
       )
@@ -241,8 +245,6 @@ export function createDmsPart(
 
   const refreshRoom = async (room: string) => {
     const current = currentSession()
-    const s = dbNow()
-    if (!s) return
     if (state.servers?.isServer(room)) return parts.servers.refreshServer(room)
     if (state.reader?.pages?.active) {
       const { chat, pins, thread } = useP2p.getState()
@@ -253,6 +255,8 @@ export function createDmsPart(
       ])
       return
     }
+    const s = dbNow()
+    if (!s) return
     const r = await s.room(room).catch(() => null)
     if (!current() || r === null) return
     const reader = state.reader
@@ -329,7 +333,7 @@ export function createDmsPart(
         useP2p.setState({ pins: { room, list } })
       return
     }
-    const s = dbNow()
+    const s = await readDb()
     const me = meNow()
     const peer = useP2p.getState().rooms[room]?.peer ?? useP2p.getState().chat?.peer
     if (!s || !me || !peer) return
@@ -677,10 +681,9 @@ export function createDmsPart(
     async loadOlderPage() {
       const current = currentSession()
       const st = useP2p.getState()
-      const s = dbNow()
       const me = meNow()
       const chat = st.chat
-      if (!s || !me || !chat || !chat.more || chat.loading) return
+      if (!me || !chat || !chat.more || chat.loading) return
       useP2p.setState({ chat: { ...chat, loading: true } })
       const first = chat.messages[0]
       const page = await chatPage(chat, { before: first?.sortKey }).catch(() => null)
@@ -748,27 +751,39 @@ export function createDmsPart(
     async jumpTo(id: string) {
       const current = currentSession()
       const st = useP2p.getState()
-      const s = dbNow()
       const me = meNow()
       const chat = st.chat
-      if (!s || !me || !chat) return
-      const root = chat.ch
-        ? await state.servers?.messages.threadOf(id).catch(() => null)
-        : await s
-            .event(id)
-            .then(r => (r ? dmRootOf(r, x => s.event(x)) : null))
-            .catch(() => null)
-      if (!current()) return
-      if (root) return parts.servers.p2pThread.open(root, id)
+      if (!me || !chat) return
       if (!chat.messages.some(m => m.id === id)) {
-        const sv = state.servers
-        const around = await (
-          chat.ch
-            ? sv
-              ? sv.views.loadAround(chat.room, chat.ch, id)
-              : Promise.resolve(null)
-            : loadAround(s.db, chat.room, me, chat.peer, id, state.limits)
-        ).catch(() => null)
+        let around = await state.reader?.pages?.read({
+          kind: 'around',
+          room: chat.room,
+          ch: chat.ch,
+          id,
+        })
+        if (!current()) return
+        if (around?.thread)
+          return parts.servers.readerThread(chat.room, chat.ch ?? null, around.thread, around, id)
+        if (around === undefined) {
+          const s = await readDb()
+          if (!s || !current()) return
+          const sv = state.servers
+          const root = chat.ch
+            ? await sv?.messages.threadOf(id).catch(() => null)
+            : await s
+                .event(id)
+                .then(r => (r ? dmRootOf(r, x => s.event(x)) : null))
+                .catch(() => null)
+          if (!current()) return
+          if (root) return parts.servers.p2pThread.open(root, id)
+          around = await (
+            chat.ch
+              ? sv
+                ? sv.views.loadAround(chat.room, chat.ch, id)
+                : Promise.resolve(null)
+              : loadAround(s.db, chat.room, me, chat.peer, id, state.limits)
+          ).catch(() => null)
+        }
         if (!around) return
         const now = useP2p.getState().chat
         if (!current() || now?.room !== chat.room || now.ch !== chat.ch) return
@@ -1184,11 +1199,21 @@ export function createDmsPart(
     // The open conversation's first unread message (in storage when not loaded), for its banner.
     async firstUnread(): Promise<{ id: string; ts: number } | null> {
       const chat = useP2p.getState().chat
-      const s = dbNow()
+      const current = currentSession()
       const me = meNow()
-      if (!chat || !chat.readSeq || !s || !me) return null
+      if (!chat || !chat.readSeq || !me) return null
+      const remote = await state.reader?.pages?.read({
+        room: chat.room,
+        ch: chat.ch,
+        kind: 'unread',
+        seq: chat.readSeq,
+      })
+      if (!current()) return null
+      if (remote !== undefined) return remote?.unread ?? null
+      const s = await readDb()
+      if (!s || !current()) return null
       const r = await s.firstMessageAfter(chat.room, chat.readSeq, me, chat.ch).catch(() => null)
-      return r ? { id: r.id, ts: r.effTs } : null
+      return r && current() ? { id: r.id, ts: r.effTs } : null
     },
 
     // Marks the open conversation read and drops its new messages line and banner.
@@ -1228,6 +1253,7 @@ export function createDmsPart(
   return {
     currentSession,
     dbNow,
+    readDb,
     meNow,
     refreshRooms,
     refreshWindow,

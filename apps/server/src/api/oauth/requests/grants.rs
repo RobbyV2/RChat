@@ -127,6 +127,9 @@ pub(in crate::api::oauth) async fn store(
             .execute(&mut *conn)
             .await?;
         }
+        // A new decision supersedes any pending approval for this grant.
+        // A replacement application leaf requires its own signed selection.
+        crate::e2ee::application::disable(conn, None, Some(old.id), now).await?;
         crate::api::grants::narrow_tokens(conn, old.id, &scopes).await?;
         sqlx::query("UPDATE grants SET scopes=$1,servers=$2,joins=$3,hosts=$4,app_rev=$5,updated_at=$6,last_used_at=$6 WHERE id=$7")
             .bind(scopes).bind(servers).bind(joins).bind(serde_json::to_string(&hosts).map_err(ApiError::internal)?)

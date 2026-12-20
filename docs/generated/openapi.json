@@ -10532,6 +10532,385 @@
         }
       }
     },
+    "/api/v1/e2ee/application_devices": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Register an application's encryption device",
+        "description": "The session holds the account key and signs both the application identity and chat selection.\nThe application's keys must be the ones submitted in the pushed authorization request.",
+        "operationId": "e2ee_register_application_device",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptionRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The registered device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid certificate, selection or device limit; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No pending review here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The selection or device changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many device changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/e2ee/application_devices/{grant}": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Review an application's encryption device",
+        "description": "Only an approved session of the grant owner can fetch the public keys.\nA pending review expires after 24 hours.",
+        "operationId": "e2ee_application_device",
+        "parameters": [
+          {
+            "name": "grant",
+            "in": "path",
+            "description": "Grant number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device or review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDevice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No review or device for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "put": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Update an application's signed chat selection",
+        "description": "Only a newer signed selection is accepted. An empty list retires the application device.",
+        "operationId": "e2ee_update_application_device",
+        "parameters": [
+          {
+            "name": "grant",
+            "in": "path",
+            "description": "Grant number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptionSignedChats"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or signature; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The chat list changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/e2ee/application_state": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Get the application's encryption device",
+        "description": "Only the application bound to this device can read its KeyPackage stock.\nRequires encrypted.read. The response contains no backup or approval data.",
+        "operationId": "e2ee_application_state",
+        "responses": {
+          "200": {
+            "description": "The application's device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks encrypted access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No active application device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "encrypted_content"
+            ],
+            "permissions": [
+              "encrypted.read"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/e2ee/backup": {
       "get": {
         "tags": [
@@ -11162,8 +11541,8 @@
         "tags": [
           "End-to-end encryption"
         ],
-        "summary": "Rename a device",
-        "description": "Renames a live device of your account. Requires a bearer token. General rate-limit bucket.",
+        "summary": "Update a device",
+        "description": "Renames a personal device or announces certificate support for the current device.\nSupply one field per request. Requires a session. General rate-limit bucket.",
         "operationId": "e2ee_rename_device",
         "parameters": [
           {
@@ -11207,7 +11586,7 @@
             }
           },
           "400": {
-            "description": "A name that isn't 1 to 64 visible characters; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "An invalid name, certificate version or combination of fields; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -59068,6 +59447,48 @@
           }
         }
       },
+      "ApplicationDevice": {
+        "type": "object",
+        "description": "Public keys of an application awaiting approval, or the current signed selection.",
+        "required": [
+          "application",
+          "keys",
+          "send"
+        ],
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/EncryptionApplication",
+            "description": "Registered application requesting access."
+          },
+          "chat_list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncryptionSignedChats",
+                "description": "Current selection, absent before approval."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keys": {
+            "$ref": "#/components/schemas/EncryptionApplicationKeys",
+            "description": "Public keys the application proved it submitted."
+          },
+          "review_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when the pending request expires, absent after approval."
+          },
+          "send": {
+            "type": "boolean",
+            "description": "Whether the application may also send encrypted messages."
+          }
+        }
+      },
       "ApplicationEdit": {
         "oneOf": [
           {
@@ -60288,6 +60709,17 @@
             "type": "boolean",
             "description": "The selected account has already approved the whole request."
           },
+          "e2ee_device": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncryptionApplicationKeys",
+                "description": "Public device keys pushed directly by the application."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "join_servers": {
             "type": "array",
             "items": {
@@ -60354,6 +60786,14 @@
           "redirect_to"
         ],
         "properties": {
+          "encrypted_review": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Grant awaiting a signed selection on an approved device."
+          },
           "redirect_to": {
             "type": "string",
             "description": "Replace the current page with this address after the decision."
@@ -61444,6 +61884,17 @@
           "sig"
         ],
         "properties": {
+          "app": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncryptionApplication",
+                "description": "Registered application identified by a version 2 certificate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "identity_seq": {
             "type": "integer",
             "format": "int64",
@@ -61457,6 +61908,15 @@
           "sig": {
             "type": "string",
             "description": "The signature, with its suite id, base64url without padding."
+          },
+          "v": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Version 2 binds the application's registered id and name after the device keys.",
+            "minimum": 0
           }
         }
       },
@@ -62339,6 +62799,21 @@
             "format": "int64",
             "description": "Live sign-ins, counting each rotating token family once."
           },
+          "e2ee_device_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Application encryption device, once approved."
+          },
+          "encrypted_review_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when a pending encryption review expires."
+          },
           "granted_at": {
             "type": "integer",
             "format": "int64",
@@ -62876,6 +63351,17 @@
               }
             ]
           },
+          "chat_list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncryptionSignedChats",
+                "description": "For an application device, the group and channel list signed by its account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "integer",
             "format": "int64",
@@ -62977,6 +63463,17 @@
             "$ref": "#/components/schemas/Cert",
             "description": "Its certificate under the new key."
           },
+          "chat_list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncryptionSignedChats",
+                "description": "The same chat selection signed by the new account key, for an application."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "device_id": {
             "type": "string",
             "description": "A live device of the account."
@@ -63018,13 +63515,22 @@
       },
       "DeviceLabel": {
         "type": "object",
-        "description": "A device's new name.",
-        "required": [
-          "label"
-        ],
+        "description": "Change a device name or announce the certificate versions this session understands.",
         "properties": {
+          "cert_versions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Highest supported version, 1 or 2. Only the bound session can announce it.",
+            "minimum": 0
+          },
           "label": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "1 to 64 visible characters, shown only to its account."
           }
         }
@@ -63222,7 +63728,7 @@
       },
       "DeviceState": {
         "type": "object",
-        "description": "This session's device.",
+        "description": "The device bound to this session or application.",
         "required": [
           "id",
           "state",
@@ -63902,6 +64408,148 @@
           "text": {
             "type": "string",
             "description": "At most 2048 characters, not blank."
+          }
+        }
+      },
+      "EncryptionApplication": {
+        "type": "object",
+        "description": "The registered application identity signed into a device certificate.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Public client identifier."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name when the account approved the device."
+          }
+        }
+      },
+      "EncryptionApplicationKeys": {
+        "type": "object",
+        "description": "Public keys of the encryption device proposed by an application.",
+        "required": [
+          "device_id",
+          "signature_pub",
+          "history_pub"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "A new device identifier, 32 lowercase hexadecimal characters."
+          },
+          "history_pub": {
+            "type": "string",
+            "description": "History public key including its suite id, base64url without padding."
+          },
+          "signature_pub": {
+            "type": "string",
+            "description": "MLS signature public key including its suite id, base64url without padding."
+          }
+        }
+      },
+      "EncryptionChat": {
+        "type": "object",
+        "description": "An encrypted group and the channels sharing its keys.",
+        "required": [
+          "group_id",
+          "channels"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Every channel sharing this group's key. Empty for a DM."
+          },
+          "group_id": {
+            "type": "string",
+            "description": "Group identifier, 32 lowercase hexadecimal characters."
+          }
+        }
+      },
+      "EncryptionChatList": {
+        "type": "object",
+        "description": "The complete selection approved for one application device.",
+        "required": [
+          "seq",
+          "at",
+          "groups"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when the account signed this selection.",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EncryptionChat"
+            },
+            "description": "Every approved group. An empty selection retires the device."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Positive sequence number, increasing with each change.",
+            "minimum": 0
+          }
+        }
+      },
+      "EncryptionRegistration": {
+        "type": "object",
+        "description": "A device certificate and its separately signed list of chats.",
+        "required": [
+          "grant",
+          "keys",
+          "cert",
+          "chat_list"
+        ],
+        "properties": {
+          "cert": {
+            "$ref": "#/components/schemas/Cert",
+            "description": "Certificate binding the application name and id to this device."
+          },
+          "chat_list": {
+            "$ref": "#/components/schemas/EncryptionSignedChats",
+            "description": "The complete selection of approved chats."
+          },
+          "grant": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grant number returned by consent or Connected applications."
+          },
+          "keys": {
+            "$ref": "#/components/schemas/EncryptionApplicationKeys",
+            "description": "The public keys from the pushed request."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EncryptionSignedChats": {
+        "type": "object",
+        "description": "A chat selection signed with the account identity key.",
+        "required": [
+          "list",
+          "sig"
+        ],
+        "properties": {
+          "list": {
+            "$ref": "#/components/schemas/EncryptionChatList",
+            "description": "The signed selection in its original order."
+          },
+          "sig": {
+            "type": "string",
+            "description": "Account signature with its suite id, base64url without padding."
           }
         }
       },
@@ -79218,6 +79866,10 @@
           "application_admin_scope": {
             "type": "boolean",
             "description": "Approved applications can ask for permission to manage this site."
+          },
+          "application_encrypted_access": {
+            "type": "boolean",
+            "description": "People can grant applications access to selected encrypted chats."
           },
           "application_metadata_documents": {
             "type": "boolean",

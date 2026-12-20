@@ -5,6 +5,7 @@
 use sqlx::{AnyConnection, Row};
 
 use crate::api::ApiError;
+use crate::api::notices::{self, NewNotice, NoticeKind};
 use crate::e2ee::driver::{Change, changed};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -23,15 +24,17 @@ pub async fn revoke(
     reason: &str,
     now: i64,
 ) -> sqlx::Result<bool> {
-    let done = sqlx::query("UPDATE e2ee_devices SET state = 'revoked', revoked_reason = $3, revoked_at = $4, label = NULL, session = NULL, approval = NULL, share = NULL WHERE id = $1 AND username = $2 AND state <> 'revoked'")
+    let done: Option<Option<i64>> = sqlx::query_scalar("UPDATE e2ee_devices SET state = 'revoked', revoked_reason = CASE WHEN app_id IS NOT NULL THEN 'retired' ELSE $3 END, revoked_at = $4, label = NULL, session = NULL, approval = NULL, share = NULL WHERE id = $1 AND username = $2 AND state <> 'revoked' RETURNING app_grant")
         .bind(id)
         .bind(username)
         .bind(reason)
         .bind(now)
-        .execute(&mut *conn)
-        .await?
-        .rows_affected();
-    Ok(done == 1)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if let Some(Some(grant)) = done {
+        super::application::unbind(conn, id, grant, now).await?;
+    }
+    Ok(done.is_some())
 }
 
 /// Revokes every live device of `username` for `reason`, keeping tombstones. The devices it
@@ -107,9 +110,32 @@ pub async fn settle(state: &AppState) -> Result<usize, ApiError> {
         .bind(BATCH)
         .fetch_all(db)
         .await?;
-    let mut revoked: Vec<(String, String)> = Vec::new();
+    let retired_devices = super::application::retire_ended(db, now, BATCH).await?;
+    for (username, _, name) in &retired_devices {
+        let notice = notices::send(
+            state,
+            &NewNotice {
+                username,
+                server: None,
+                channel_id: None,
+                kind: NoticeKind::Security,
+                text: &format!(
+                    "The application \"{name}\" no longer reads encrypted chats because it was not used for 90 days. Give access again if needed."
+                ),
+                jump: None,
+            },
+        )
+        .await
+        .map_err(ApiError::from)?;
+        let _ = notice;
+    }
+    let mut revoked: Vec<(String, String)> = retired_devices
+        .into_iter()
+        .map(|(username, id, _)| (username, id))
+        .collect();
+    let retired = revoked.len();
     let idle_since = now - i64::from(state.limits.e2ee_device_idle_days) * 86_400;
-    let idle = sqlx::query("SELECT id, username FROM e2ee_devices WHERE session IS NULL AND state <> 'revoked' AND kind = 'device' AND last_seen_at < $1 LIMIT $2")
+    let idle = sqlx::query("SELECT id, username FROM e2ee_devices WHERE session IS NULL AND app_id IS NULL AND state <> 'revoked' AND kind = 'device' AND last_seen_at < $1 LIMIT $2")
         .bind(idle_since)
         .bind(BATCH)
         .fetch_all(db)
@@ -140,7 +166,7 @@ pub async fn settle(state: &AppState) -> Result<usize, ApiError> {
         }
     }
     drop(conn);
-    let changed_devices = ended.len() + idle.len();
+    let changed_devices = ended.len() + idle.len() + retired;
     let mut by_user: std::collections::BTreeMap<String, Vec<(String, &str)>> = Default::default();
     for (username, id) in revoked {
         by_user.entry(username).or_default().push((id, "revoked"));

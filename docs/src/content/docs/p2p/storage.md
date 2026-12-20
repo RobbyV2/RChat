@@ -7,7 +7,7 @@ sidebar:
 
 ## On each device
 
-The web app keeps one IndexedDB database per instance and account. The browser adapter in `apps/web/app/lib/p2p/db.ts` uses the store definitions in `crates/p2p/src/store/schema.rs`. The native client keeps its records in redb and protects private data with its local vault. A new profile or device receives history when you sync with a peer or import an export.
+The web app keeps a separate IndexedDB database for each P2P identity on each account and instance. The browser adapter in `apps/web/app/lib/p2p/db.ts` uses the store definitions in `crates/p2p/src/store/schema.rs`. The native client keeps its records in redb and protects private data with its local vault. A new profile or device receives history when you sync with a peer or import an export.
 
 | Store                                   | What it holds                                                                                     |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -21,6 +21,14 @@ The web app keeps one IndexedDB database per instance and account. The browser a
 | `meta`                                  | Settings and checks this browser made, such as account badge results.                             |
 
 Browsers may evict site data under storage pressure. The app requests persistent storage (`navigator.storage.persist()`), though Safari on iPhone and iPad may still clear site data after 7 days without a visit; an installed app retains data longer. Settings → Sync config exports an encrypted copy of an identity, and the app shows the space P2P data takes in Settings → P2P.
+
+## Using the same identity in several tabs
+
+One tab holds the browser's Web Lock for the identity and runs its connections. Other tabs can read different conversations and keep their own drafts. Select **Use here** to move the connections to the current tab and send messages from it. When the active tab closes, a waiting tab takes over.
+
+The active tab sends a snapshot and numbered updates over `BroadcastChannel`. A tab that misses an update requests a fresh snapshot. It asks separately for the messages, threads, pins and Inbox previews it needs. If the active tab is suspended or runs an older version, readers can still show locally stored history. See `apps/web/app/lib/p2p/app/reader.ts` and `reader_pages.ts` in the same directory.
+
+In browsers with worker support, `apps/web/app/lib/p2p/p2p.worker.ts` handles peer sessions over a dedicated `MessagePort` per link. It also plans changes to channels, permissions and roles using the Rust code in `crates/p2p/src/server/`. Child workers evaluate room permissions. The active tab signs accepted changes and writes them to IndexedDB.
 
 ## On the instance
 

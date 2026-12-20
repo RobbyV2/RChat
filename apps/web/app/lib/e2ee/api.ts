@@ -8,6 +8,11 @@ type Query<O> = ArgsOf<O> extends { query?: infer Q } ? Q : never
 
 export const e2eeApi = {
   me: () => operation(ops.e2ee_me, {}),
+  applicationDevice: (grant: number) => operation(ops.e2ee_application_device, { path: { grant } }),
+  registerApplication: (body: Body<typeof ops.e2ee_register_application_device>) =>
+    operation(ops.e2ee_register_application_device, { body }),
+  updateApplication: (grant: number, body: Body<typeof ops.e2ee_update_application_device>) =>
+    operation(ops.e2ee_update_application_device, { path: { grant }, body }),
   putIdentity: (body: Body<typeof ops.e2ee_put_identity>) =>
     operation(ops.e2ee_put_identity, { body }),
   putAccount: (body: Body<typeof ops.e2ee_put_account>) =>

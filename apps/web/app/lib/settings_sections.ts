@@ -316,7 +316,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_voice_input',
       label: 'Voice and video devices',
-      line: 'Choose a microphone, speakers and camera. Set input mode, noise suppression, sensitivity and voice keys.',
+      line: 'Choose a microphone, speakers and camera. Set input mode, noise suppression and sensitivity.',
       keywords: [
         'push to talk',
         'ptt',
@@ -329,7 +329,6 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'headset',
         'speakers',
         'webcam',
-        'keybinds',
         'release delay',
         'camera view',
         'hide my camera',
@@ -347,7 +346,18 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       id: 'user_shortcuts',
       label: 'Keyboard shortcuts',
       line: 'Change navigation, app and voice shortcuts on this device.',
-      keywords: ['keys', 'keybinds', 'keyboard', 'shortcuts', 'hotkeys', 'bindings'],
+      keywords: [
+        'keys',
+        'keybinds',
+        'keyboard',
+        'shortcuts',
+        'hotkeys',
+        'bindings',
+        'voice keys',
+        'push to talk',
+        'push to mute',
+        'system-wide keys',
+      ],
     },
     {
       id: 'user_relays',
@@ -661,11 +671,13 @@ export const settingsRows = (
     desktop,
     shell = desktop,
     security,
+    funEffects = true,
   }: {
     signedIn: boolean
     desktop: boolean
     shell?: boolean
     security?: { on: boolean; enrol: boolean; phrase: boolean; tokens?: boolean }
+    funEffects?: boolean
   }
 ): SearchRow[] =>
   (section === 'desktop' && !desktop ? [] : ROWS[section])
@@ -675,6 +687,7 @@ export const settingsRows = (
         : row.id !== 'user_device_proxy' && row.id !== 'user_proxy_rules'
     )
     .filter(r => signedIn || !r.account)
+    .filter(r => funEffects || (r.id !== 'user_fun' && r.id !== 'user_style'))
     .filter(r => {
       if (!security) return true
       if (r.id === 'user_two_factor') return security.enrol || security.on

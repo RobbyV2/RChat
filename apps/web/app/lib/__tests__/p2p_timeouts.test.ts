@@ -12,7 +12,8 @@ import {
   timeoutEnds,
 } from '../p2p/acl/rules'
 import { TIMEOUT_CONTENT } from '../p2p/event_v2'
-import { buildSummary, emptySummary, type Summary } from '../p2p/acl/summary'
+import { emptySummary, type Summary } from '../p2p/acl/summary'
+import { buildSummary } from '../p2p/acl/summary_oracle'
 import type { RoomRecord } from '../p2p/db'
 import { actParts, CANT_TEXT, effectHolds, refusalText, TIMED_OUT_TEXT } from '../p2p/flows'
 import { LOCAL } from '../p2p/limits'
@@ -29,6 +30,8 @@ import {
 import { endWatch, peerTimeout, timedOutIn } from '../timeouts'
 import { AclWorld, devOwner } from './p2p_acl_world'
 import { timeout as signTimeout } from '../p2p/server/roles'
+import { PeerWorkers } from '../p2p/peer_workers'
+import type { BuildContent } from '../p2p/server/emit'
 import type { ServerCtx } from '../p2p/server/context'
 import { Hub, makeMember, ManualClock } from './p2p_server_net'
 
@@ -467,17 +470,15 @@ describe('signing a timeout', () => {
     const cx = {
       me: 'O',
       local: LOCAL,
+      deps: { node: { workers: new PeerWorkers() } },
       locked: (_room: string, run: () => Promise<unknown>) => run(),
       ensureRt: () => ({ loading: null }),
       sumOf: () => ({ ...emptySummary(), rules }),
       clock: { now: () => now },
-      emitNow: (
-        room: string,
-        t: string,
-        make: (plan: { ts: number }, signedMs: number) => unknown
-      ) => {
-        made.push([room, t, make({ ts: planTs }, Math.max(now, planTs))])
-        return Promise.resolve('id')
+      emitNow: async (room: string, t: string, make: BuildContent) => {
+        const plan = { ap: [], aclSeq: 1, seq: 1, ts: planTs }
+        made.push([room, t, await make(plan, Math.max(now, planTs))])
+        return 'id'
       },
     } as unknown as ServerCtx
     return { cx, made }
