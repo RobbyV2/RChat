@@ -77,6 +77,7 @@ export interface XferRt {
   // as read (undefined: read it again), and whether it is done and compared.
   carriedMembers?: Set<string>
   migrated?: Migrated | null
+  migrateRevision?: number
   migrateChecked?: boolean
   // Following an upgrade, and the new owner carrying the old copy over, in flight; the
   // new copy's `migrate` content and how its member list differs from the old copy's.

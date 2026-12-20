@@ -1,12 +1,57 @@
 //! One room's local state and storage choices. Keep checked wires opaque so resuming a
 //! held delivery cannot reconstruct or drop any fields in the host's original object.
-use rchat_p2p::server::{bans, devices, receive, storage};
+use rchat_p2p::server::{bans, devices, receive, storage, transfer};
 use serde_json::{from_str, to_string};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct ServerQueue(receive::Waiting<JsValue>);
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerTransferMarks(transfer::Marks);
+
+#[wasm_bindgen]
+impl ServerTransferMarks {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerTransferMarks {
+        Self::default()
+    }
+    pub fn note(&mut self, dev: String, seq: f64) {
+        self.0.note(dev, seq as i64)
+    }
+    pub fn chunks(self, members: &str, bans: &str, per: usize) -> Result<String, JsError> {
+        Ok(to_string(&self.0.chunks(
+            from_str(members)?,
+            from_str(bans)?,
+            per,
+        ))?)
+    }
+}
+
+#[wasm_bindgen(js_name=serverMigrated)]
+pub fn migrated(owners: &str, records: &str) -> Result<String, JsError> {
+    let owners: Vec<String> = from_str(owners)?;
+    let records: Vec<(String, serde_json::Value)> = from_str(records)?;
+    Ok(to_string(&transfer::read(&owners, &records))?)
+}
+
+#[wasm_bindgen(js_name=serverMigrationDiff)]
+pub fn migration_diff(expected: &str, actual: &str) -> Result<String, JsError> {
+    Ok(to_string(&transfer::changed(
+        from_str(expected)?,
+        from_str(actual)?,
+    ))?)
+}
+
+#[wasm_bindgen(js_name=serverCarryAck)]
+pub fn carry_ack(state: &str, now: f64) -> Result<String, JsError> {
+    Ok(to_string(&transfer::acknowledgement(
+        &from_str(state)?,
+        now,
+    ))?)
+}
 
 #[wasm_bindgen]
 impl ServerQueue {

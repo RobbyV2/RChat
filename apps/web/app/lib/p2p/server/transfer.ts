@@ -16,6 +16,7 @@ import {
 import { emptySummary, type MemberSum, type RoleSum, type Summary } from '../acl/summary'
 import type { Carried } from '../acl_room'
 import { b64u, canonical, randomBytes } from '../canonical'
+import { answer, core } from '../core_load'
 import { blankRoom } from '../dag'
 import { serverWire, type Carry } from '../db'
 import { CARD_KIND, cardRef, p2pAbout, withoutCardEvent } from '../../server_about'
@@ -51,7 +52,7 @@ import {
 import { switchPages } from '../../features/register'
 import type { ServerCtx } from './context'
 import { SYNC_TEXT, OLD_GONE_TEXT, ServerError, type Migrated } from './types'
-import { type Rt, syncPart, xferPart } from './rt'
+import { type Rt, type XferRt, syncPart, xferPart } from './rt'
 import { clip } from '../rate'
 import { roomDocs } from './docs'
 import { mapAutomationRoles, ONB_PARTS } from '../../automation'
@@ -920,40 +921,39 @@ export async function carriedOf(cx: ServerCtx, from: string, up: string) {
 // `migrate` content: the members and bans the upgrade carries, and the last message
 // seq of each device we hold in the old copy, in chunks within the size of an ACL event.
 export async function migrateChunks(cx: ServerCtx, from: string, s: Carried) {
-  const marks: Record<string, number> = {}
   const recs = await cx.db.getAllFromIndex(
     'events',
     'room_seq',
     IDBKeyRange.bound([from, -Infinity], [from, Infinity])
   )
-  for (const r of recs)
-    if (r.layer === 'c' && r.dev && r.dseq !== undefined)
-      marks[r.dev] = Math.max(marks[r.dev] ?? -1, r.dseq)
-  const out: Record<string, unknown>[] = []
-  const split = <T>(kind: string, list: T[], each: number) => {
-    const of = Math.max(1, Math.ceil(list.length / each))
-    for (let n = 0; n < of; n++)
-      out.push({ kind, n, of, list: list.slice(n * each, (n + 1) * each) })
+  const marks = new (core().ServerTransferMarks)()
+  try {
+    for (const r of recs)
+      if (r.layer === 'c' && r.dev && r.dseq !== undefined) marks.note(r.dev, r.dseq)
+  } catch (error) {
+    marks.free()
+    throw error
   }
-  const per = cx.local.server.migratePer
-  split('members', [...s.members].sort(), per)
-  split('bans', [...s.bans].sort(), per)
-  split('marks', Object.entries(marks), per)
-  return out
+  return answer<Record<string, unknown>[]>(
+    marks.chunks(JSON.stringify(s.members), JSON.stringify(s.bans), cx.local.server.migratePer)
+  )
 }
 
 // The `migrate` content an owner of this copy posted, once every chunk is here, and
 // whether the carry-over said it is done.
 export async function migratedOf(cx: ServerCtx, room: string): Promise<Migrated | null> {
   const rt = cx.ensureRt(room)
-  if (rt.migrated !== undefined) return rt.migrated
-  const out = await readMigrated(cx, room)
-  xferPart(rt).migrated = out
-  return out
+  while (rt.migrated === undefined) {
+    const before = rt.migrateRevision
+    const out = await readMigrated(cx, room)
+    if (rt.migrateRevision === before) xferPart(rt).migrated = out
+  }
+  return rt.migrated
 }
 
 // A new `migrate` chunk: read and compared again.
 export function migrateArrived(cx: ServerCtx, rt: Rt) {
+  xferPart(rt).migrateRevision = (rt.migrateRevision ?? 0) + 1
   xferPart(rt).migrated = undefined
   xferPart(rt).migrateChecked = false
 }
@@ -965,33 +965,10 @@ export async function readMigrated(cx: ServerCtx, room: string): Promise<Migrate
     'room_type_sort',
     IDBKeyRange.bound([room, 'migrate', ''], [room, 'migrate', '\uffff'])
   )
-  const parts = new Map<string, { of: number; got: Map<number, unknown[]> }>()
-  for (const r of recs) {
-    if (!s.owners.includes(r.sender)) continue
-    const c = (serverWire(r).c as { chunk?: unknown } | null)?.chunk
-    if (!isRecord(c) || typeof c.kind !== 'string' || !Array.isArray(c.list)) continue
-    const n = c.n
-    const of = c.of
-    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(of)) continue
-    const p = parts.get(c.kind) ?? { of: of as number, got: new Map() }
-    p.got.set(n as number, c.list)
-    parts.set(c.kind, p)
-  }
-  const all = (kind: string) => {
-    const p = parts.get(kind)
-    if (!p || p.got.size < p.of) return null
-    return [...p.got.keys()].sort((a, b) => a - b).flatMap(n => p.got.get(n) ?? [])
-  }
-  const members = all('members')
-  const bans = all('bans')
-  const marks = all('marks')
-  if (!members || !bans || !marks) return null
-  const strs = (l: unknown[]) => l.filter((x): x is string => typeof x === 'string')
-  const map: Record<string, number> = {}
-  for (const e of marks)
-    if (Array.isArray(e) && typeof e[0] === 'string' && Number.isSafeInteger(e[1]))
-      map[e[0]] = e[1] as number
-  return { members: strs(members), bans: strs(bans), marks: map, done: parts.has('done') }
+  const records = recs.map(r => [r.sender, (serverWire(r).c as { chunk?: unknown } | null)?.chunk])
+  return answer<Migrated | null>(
+    core().serverMigrated(JSON.stringify(s.owners), JSON.stringify(records))
+  )
 }
 
 // A member of a new copy acknowledges the owner's carry-over (W3(b): an owner alone
@@ -1008,32 +985,45 @@ export function ackCarry(cx: ServerCtx, room: string, rt: Rt) {
   const lim = cx.local.server
   if (cx.stopped || !r?.prev || r.carry || cx.myMembership(room) !== 'join') return
   if (s.owners.includes(cx.me)) return
-  // The day counts from the last owner event that arrived, or our start: the owner may be
-  // waiting for a mark we never got to post while closed.
-  if (x.carrySeen === null || s.ownerCount > x.carrySeen) {
-    x.carrySeen = s.ownerCount
-    x.carryAt = now
-  }
-  if (x.carryAckCount === null) {
-    const a = r.acks
-    const kept = !!a && Number.isSafeInteger(a.base) && Number.isSafeInteger(a.n) && a.n >= 0
-    // Never acknowledged before (just joined): a mark at once, as what we hold unacknowledged
-    // may be all the owner can still post.
-    x.carryAckCount = kept ? a.base : s.ownerCount - lim.carryAck
-    x.carryAcks = kept ? a.n : 0
-  }
-  if (x.carryDone || x.carryAcks >= (x.carryMax ?? r.carryMax ?? lim.carryAcksMax)) return
-  if (now - x.carryAt > lim.carryWindowMs) return
-  if (s.ownerCount - x.carryAckCount < lim.carryAck) return
+  const plan = answer<{
+    seen: number
+    at: number
+    base: number
+    n: number
+    delay: number | null
+  } | null>(
+    core().serverCarryAck(
+      JSON.stringify({
+        count: s.ownerCount,
+        step: lim.carryAck,
+        gap: lim.carryAckGapMs,
+        window: lim.carryWindowMs,
+        max: x.carryMax ?? r.carryMax ?? lim.carryAcksMax,
+        saved: r.acks,
+        seen: x.carrySeen,
+        at: x.carryAt,
+        base: x.carryAckCount,
+        n: x.carryAcks,
+        last: x.carryAckAt,
+        done: x.carryDone,
+      }),
+      now
+    )
+  )
+  if (!plan) return
+  x.carrySeen = plan.seen
+  x.carryAt = plan.at
+  x.carryAckCount = plan.base
+  x.carryAcks = plan.n
+  if (plan.delay === null) return
   const later = (ms: number) =>
     (x.carryAckLater ??= cx.clock.set(() => {
       x.carryAckLater = undefined
       ackCarry(cx, room, rt)
     }, ms))
   // Too soon after the last one: later, as the owner may be waiting for it (nothing new comes).
-  const gap = lim.carryAckGapMs
-  if (now - x.carryAckAt < gap) return void later(gap - (now - x.carryAckAt))
-  const base = x.carryAckCount
+  if (plan.delay > 0) return void later(plan.delay)
+  const base = plan.base
   const acks = { base: s.ownerCount, n: x.carryAcks + 1 }
   x.carryAckAt = now
   x.carryAckCount = acks.base
@@ -1060,6 +1050,7 @@ export async function checkMigrated(cx: ServerCtx, room: string, prev: string, t
   // Done and compared: nothing here changes any more.
   if (rt.migrateChecked) return
   const m = await migratedOf(cx, room)
+  const revision = rt.migrateRevision
   xferPart(rt).carryDone = m?.done ?? false
   if (!cx.rooms.has(prev)) return
   await cx.ensureRt(prev).loading
@@ -1099,12 +1090,11 @@ export async function checkMigrated(cx: ServerCtx, room: string, prev: string, t
     const carryMax = rt.carryMax
     await cx.updateRoom(room, cur => ({ ...cur, carryMax }))
   }
-  if (!m) return
+  if (!m || revision !== rt.migrateRevision) return
   xferPart(rt).carriedMembers = new Set(m.members)
-  const was = new Set(at.members)
-  const added = m.members.filter(ik => !was.has(ik)).sort()
-  const removed = at.members.filter(ik => !rt.carriedMembers?.has(ik)).sort()
-  const diff = added.length || removed.length ? { added, removed } : null
+  const diff = answer<XferRt['migrateDiff']>(
+    core().serverMigrationDiff(JSON.stringify(at.members), JSON.stringify(m.members))
+  )
   if (JSON.stringify(diff) !== JSON.stringify(rt.migrateDiff)) {
     xferPart(rt).migrateDiff = diff
     cx.changed(room)

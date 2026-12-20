@@ -89,6 +89,8 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   // One record at a time: content goes to the evaluator trimmed to what it reads.
   rt.evictFrom.clear()
   xferPart(rt).migrated = undefined
+  xferPart(rt).migrateRevision = (rt.migrateRevision ?? 0) + 1
+  xferPart(rt).migrateChecked = false
   const tx = cx.db.transaction('events')
   const range = IDBKeyRange.bound([r.id, -Infinity], [r.id, Infinity])
   for (

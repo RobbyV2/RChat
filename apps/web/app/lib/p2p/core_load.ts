@@ -459,6 +459,12 @@ export interface ServerLinks {
   free(): void
 }
 
+export interface ServerTransferMarks {
+  note(dev: string, seq: number): void
+  chunks(members: string, bans: string, per: number): string
+  free(): void
+}
+
 export interface ServerEffects {
   holds(kind: string, content: string, id: string, me: string, ts: number, now: number): boolean
   free(): void
@@ -505,6 +511,10 @@ export interface P2pModule {
   ServerRoleWrite: new (request: string, facts: string) => ServerRoleWrite
   serverDenyEnded(kind: string, body: string, version: number | undefined, now: number): boolean
   ServerEffects: new (summary: string) => ServerEffects
+  ServerTransferMarks: new () => ServerTransferMarks
+  serverMigrated(owners: string, records: string): string
+  serverMigrationDiff(expected: string, actual: string): string
+  serverCarryAck(state: string, now: number): string
   ServerReplay: new () => ServerReplay
   serverUnbanWait(mine: boolean, random: number): number
   ServerBanDeadlines: new () => ServerBanDeadlines
