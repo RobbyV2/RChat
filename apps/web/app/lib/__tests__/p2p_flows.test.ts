@@ -213,6 +213,60 @@ describe('P2P server flows: devices and roles', () => {
 describe('P2P server flows: what a lost device removal signs again', () => {
   const holds = (t: string, c: Record<string, unknown>, s: Summary, id = 'e1') =>
     flows.effectHolds(t, c, id, 'me', s, 0)
+  test('a change keeps its effect when a stored object is read in another key order', () => {
+    const s = sum({})
+    s.channels.general = {
+      id: 'general',
+      name: 'General',
+      future: { a: 1, b: 2 },
+    } as unknown as AclContent
+    expect(holds('channel', { name: 'General', future: { b: 2, a: 1 }, id: 'general' }, s)).toBe(
+      true
+    )
+    expect(holds('channel', { name: 'General', future: { b: 3, a: 1 }, id: 'general' }, s)).toBe(
+      false
+    )
+  })
+
+  test('recovery does not bring back a superseded disappearing timer on a role', () => {
+    const s = sum({})
+    s.roles.r = { pos: 1, bits: 0, disappear_seconds: 60 }
+    expect(holds('role_meta', { role: 'r', disappear_seconds: 60 }, s)).toBe(true)
+    expect(holds('role_meta', { role: 'r', disappear_seconds: 300 }, s)).toBe(false)
+  })
+
+  test('channel choices and active follow registers survive a device replacement', () => {
+    const s = sum({})
+    for (const [t, rows] of [
+      ['chfeatures', s.channelFeatures],
+      ['intake', s.intake],
+      ['annc', s.annc],
+    ] as const) {
+      const body = { ch: 'news', custom: true }
+      rows.news = body as unknown as AclContent
+      expect(holds(t, body, s)).toBe(true)
+      expect(holds(t, { ...body, custom: false }, s)).toBe(false)
+    }
+    for (const [t, rows] of [
+      ['fol', s.fol],
+      ['fwr', s.fwr],
+    ] as const) {
+      const body = { id: 'subscription', ch: 'news' }
+      rows.subscription = body as unknown as AclContent
+      expect(holds(t, body, s)).toBe(true)
+      expect(holds(t, { ...body, ch: 'other' }, s)).toBe(false)
+    }
+  })
+
+  test('a channel overwrite follows a recreated role without changing unrelated ids', () => {
+    const ids = new Map([['team', 'team2']])
+    expect(flows.signedAgain({ subj: 'r:team', body: 'team' }, ids)).toEqual({
+      subj: 'r:team2',
+      body: 'team',
+    })
+    expect(flows.signedAgain({ subj: 'u:team' }, ids)).toEqual({ subj: 'u:team' })
+  })
+
   test('our changes whose effect holds, never cut or superseded ones', () => {
     const s: Summary = {
       ...sum({

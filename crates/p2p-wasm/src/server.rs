@@ -1,6 +1,6 @@
 //! One room's local state and storage choices. Keep checked wires opaque so resuming a
 //! held delivery cannot reconstruct or drop any fields in the host's original object.
-use rchat_p2p::server::{bans, receive, storage};
+use rchat_p2p::server::{bans, devices, receive, storage};
 use serde_json::{from_str, to_string};
 use wasm_bindgen::prelude::*;
 
@@ -405,6 +405,58 @@ use rchat_p2p::server::roles::{Change, Draft, Refusal, new_position};
 #[wasm_bindgen(js_name=serverUnbanWait)]
 pub fn unban_wait(mine: bool, random: f64) -> f64 {
     bans::wait(mine, random) as f64
+}
+
+#[wasm_bindgen(js_name=serverDenyEnded)]
+pub fn deny_ended(kind: &str, body: &str, version: Option<f64>, now: f64) -> Result<bool, JsError> {
+    Ok(devices::ended(
+        kind,
+        &from_str(body)?,
+        version.map(|v| v as i64),
+        now,
+    ))
+}
+
+#[wasm_bindgen]
+pub struct ServerEffects(devices::Effects);
+
+#[wasm_bindgen]
+impl ServerEffects {
+    #[wasm_bindgen(constructor)]
+    pub fn new(summary: &str) -> Result<ServerEffects, JsError> {
+        Ok(Self(devices::Effects(from_str(summary)?)))
+    }
+    pub fn holds(
+        &self,
+        kind: &str,
+        content: &str,
+        id: &str,
+        me: &str,
+        ts: f64,
+        now: f64,
+    ) -> Result<bool, JsError> {
+        Ok(self
+            .0
+            .holds(kind, &from_str(content)?, id, me, ts as i64, now))
+    }
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerReplay(devices::Replay);
+
+#[wasm_bindgen]
+impl ServerReplay {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerReplay {
+        Self::default()
+    }
+    pub fn renamed(&mut self, old: String, new: String) {
+        self.0.renamed(old, new)
+    }
+    pub fn rewrite(&self, content: &str) -> Result<String, JsError> {
+        Ok(to_string(&self.0.rewrite(from_str(content)?))?)
+    }
 }
 
 #[wasm_bindgen]
