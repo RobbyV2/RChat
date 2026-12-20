@@ -18,6 +18,7 @@ use crate::peerjs::Peers;
 use crate::relay::Relay;
 pub use crate::server::Frontend;
 use crate::server::client_ip::ProxyPeers;
+use crate::server::proxy_protocol::{Connection, ProxyListener};
 use crate::server::{build_router, cors_layer};
 use crate::state::AppState;
 use crate::ws::Hub;
@@ -506,12 +507,12 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     let shutdown = async move {
         let _ = stopped.wait_for(|stop| *stop).await;
     };
-    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    use axum::serve::ListenerExt;
+    let listener = ProxyListener::new(listener, config.proxy_protocol.clone());
+    let service = app.into_make_service_with_connect_info::<Connection>();
     let serving = match tls {
         Some((files, cert)) => {
-            use axum::serve::ListenerExt;
             held.spawn(files.refresh(cert.clone()));
-            // TapIo preserves ConnectInfo<SocketAddr> on custom listeners.
             let listener = crate::server::tls::Https::new(listener, cert).tap_io(|stream| {
                 let _ = stream.get_ref().0.set_nodelay(true);
             });
@@ -522,6 +523,9 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
             })
         }
         None => tokio::spawn(async move {
+            let listener = listener.tap_io(|socket| {
+                let _ = socket.set_nodelay(true);
+            });
             axum::serve(listener, service)
                 .with_graceful_shutdown(shutdown)
                 .await

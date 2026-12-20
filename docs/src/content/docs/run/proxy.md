@@ -19,6 +19,22 @@ Other instances accept this instance's identity assertions only when `PUBLIC_URL
 
 Offer the hybrid key exchange `X25519MLKEM768` at the proxy, so recorded traffic stays private against a future quantum computer. nginx built with OpenSSL 3.5 or newer takes `ssl_ecdh_curve X25519MLKEM768:X25519;`. Outgoing connections from the server also offer `X25519MLKEM768` first.
 
+## TCP load balancers
+
+When a TCP load balancer sends the PROXY protocol, it puts the client address before the HTTP request or TLS handshake. RChat accepts versions 1 and 2 on the same port. The default is `PROXY_PROTOCOL=off`.
+
+```dotenv
+PROXY_PROTOCOL=required
+PROXY_PROTOCOL_PEERS=192.0.2.10,192.0.2.11
+CLIENT_IP_HEADER=proxy-protocol
+```
+
+List only load balancers that generate their own PROXY headers. Use individual addresses or restricted CIDR ranges. This list is independent of `TRUSTED_PROXIES`. In required mode, RChat closes connections from listed balancers that omit the header. Health probes from outside the list still use normal HTTP or HTTPS. Restrict direct access at the firewall if every client must pass through a balancer.
+
+RChat allows five seconds and up to 536 bytes for a header. A LOCAL header uses the balancer's own address. A declared address can never authorize HTTP forwarding headers. Setting `CLIENT_IP_HEADER=proxy-protocol` also disables forwarded headers for direct connections. Set `PUBLIC_URL` when the balancer terminates TLS.
+
+Use `PROXY_PROTOCOL=optional` only during a migration where every listed peer is a PROXY-capable balancer. RChat logs missing headers and uses the socket address for those requests. Connections through a listed peer in optional mode never qualify for loopback or network proof-of-work exemptions.
+
 ## nginx
 
 ```nginx

@@ -9,6 +9,75 @@ use crate::state::AppState;
 
 const NEWER: &str = "This instance needs a newer version of the app";
 
+#[test]
+fn only_required_proxy_addresses_can_match_network_exemptions() {
+    use super::{PowSettings, exempt_network};
+    use crate::server::client_ip::{Cidr, ClientIp, ProxyTrust};
+    use crate::server::proxy_protocol::{Connection, ProxySource};
+    use axum::extract::ConnectInfo;
+    use axum::http::{Extensions, HeaderMap, HeaderValue};
+
+    let mut settings = PowSettings::defaults(&crate::limits::Limits::default());
+    settings.exempt_loopback = true;
+    let key = ClientIp(ProxyTrust::ANY);
+    let local = "127.0.0.1".parse().unwrap();
+    let other = "192.0.2.15".parse().unwrap();
+    let connection = |source| {
+        let mut extensions = Extensions::new();
+        extensions.insert(ConnectInfo(Connection {
+            peer: (local, 443).into(),
+            source,
+        }));
+        extensions
+    };
+    let mut headers = HeaderMap::new();
+    let check = |settings: &PowSettings, source, headers: &HeaderMap| {
+        exempt_network(settings, &key, &connection(source), headers)
+    };
+    assert!(check(&settings, None, &headers));
+    assert!(!check(
+        &settings,
+        Some(ProxySource::Required(local)),
+        &headers
+    ));
+    for name in [
+        "x-forwarded-for",
+        "forwarded",
+        "x-real-ip",
+        "cf-connecting-ip",
+        "fastly-client-ip",
+        "true-client-ip",
+    ] {
+        headers.insert(name, HeaderValue::from_static("127.0.0.1"));
+        assert!(!check(&settings, None, &headers), "{name}");
+        headers.clear();
+    }
+    settings
+        .exempt_ranges
+        .push(Cidr::parse("127.0.0.1").unwrap());
+    headers.insert("x-forwarded-for", HeaderValue::from_static("127.0.0.1"));
+    assert!(!check(
+        &settings,
+        Some(ProxySource::Optional(local)),
+        &headers
+    ));
+    assert!(!check(
+        &settings,
+        Some(ProxySource::Optional(other)),
+        &headers
+    ));
+    assert!(!check(
+        &settings,
+        Some(ProxySource::Required(other)),
+        &headers
+    ));
+    assert!(check(
+        &settings,
+        Some(ProxySource::Required(local)),
+        &headers
+    ));
+}
+
 #[tokio::test]
 async fn bulk_handlers_get_the_request_size_the_gate_charges_for() {
     use super::{BulkAsk, Class, Priced, classify};

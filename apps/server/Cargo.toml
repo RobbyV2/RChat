@@ -91,6 +91,7 @@ reqwest = { version = "0.13", default-features = false, features = [
 tl = "0.7.8"
 url = { version = "2.5.8", features = ["serde"] }
 percent-encoding = "2.3.2"
+ppp = "2.3.0"
 rust-s3 = { version = "0.38.0", default-features = false, features = [
   "tokio-rustls-tls",
   "fail-on-err",

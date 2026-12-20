@@ -450,6 +450,10 @@ pub const BLOCKS: &[&[Line]] = &[
         n("# Read only x-forwarded-for, forwarded, x-real-ip, cf-connecting-ip, true-client-ip, fastly-client-ip or proxy-protocol."),
         n("# Unset checks X-Forwarded-For, then X-Real-IP, then Forwarded. Have the proxy replace incoming headers."),
         shown(&CLIENT_IP_HEADER.setting, "x-forwarded-for"),
+        n("# PROXY headers before HTTP or TLS from the listed load balancers. Use optional only while migrating balancers."),
+        shown(&PROXY_PROTOCOL.setting, "off"),
+        n("# Balancer addresses or CIDR ranges. Required for required and optional modes. Direct clients must not be in these ranges."),
+        shown(&PROXY_PROTOCOL_PEERS.setting, "192.0.2.10"),
         n(
             "# Docker only: on runs the separate PeerJS server in this container too. Default: only when",
         ),
