@@ -65,6 +65,7 @@ async fn connected(
     state: &AppState,
     uid: i64,
     id: Option<i64>,
+    instance_name: &str,
 ) -> Result<Vec<ConnectedApplication>, ApiError> {
     let now = state.clock.unix();
     let (born, used) = state.limits.session_cutoffs(now);
@@ -96,10 +97,14 @@ async fn connected(
     rows.iter()
         .map(|row| {
             let id: String = row.try_get("id")?;
-            let names = owners.remove(&id).unwrap_or_default();
+            let (names, run_by) = if row.try_get::<String, _>("kind")? == "proxy" {
+                (vec![], instance_name.to_owned())
+            } else {
+                (owners.remove(&id).unwrap_or_default(), String::new())
+            };
             Ok(ConnectedApplication {
                 id: row.try_get("grant_id")?,
-                application: ApplicationCard::from_row(row, id, names)?,
+                application: ApplicationCard::from_row(row, id, names, run_by)?,
                 scopes: row
                     .try_get::<String, _>("granted")?
                     .split_ascii_whitespace()
@@ -147,9 +152,17 @@ pub(crate) async fn connected_applications(
     State(state): State<AppState>,
     AuthedSession(session): AuthedSession,
 ) -> Result<Private<Vec<ConnectedApplication>>, ApiError> {
+    let policy = super::policy::Policy::cached(&state.db).await;
     let mut conn = state.db.acquire().await?;
     Ok(private(
-        connected(&mut conn, &state, session.user.uid, None).await?,
+        connected(
+            &mut conn,
+            &state,
+            session.user.uid,
+            None,
+            &policy.brand.instance_name,
+        )
+        .await?,
     ))
 }
 
@@ -241,10 +254,11 @@ pub(crate) async fn narrow_grant(
     Path(id): Path<i64>,
     Json(req): Json<NarrowGrant>,
 ) -> Result<Private<ConnectedApplication>, ApiError> {
+    let policy = super::policy::Policy::cached(&state.db).await;
     let mut tx = db::begin_write(&state.db).await?;
     let app = owner(&mut tx, &state, &session, id).await?;
     let uid = session.user.uid;
-    let mut grant = connected(&mut tx, &state, uid, Some(id))
+    let mut grant = connected(&mut tx, &state, uid, Some(id), &policy.brand.instance_name)
         .await?
         .pop()
         .ok_or_else(not_found)?;
@@ -280,7 +294,7 @@ pub(crate) async fn narrow_grant(
         .bind(serde_json::to_string(&grant.joins).map_err(ApiError::internal)?).bind(now).bind(id).bind(uid).execute(&mut *tx).await?;
     narrow_tokens(&mut tx, id, &permissions).await?;
     cancel_codes(&mut tx, uid, &app).await?;
-    let grant = connected(&mut tx, &state, uid, Some(id))
+    let grant = connected(&mut tx, &state, uid, Some(id), &policy.brand.instance_name)
         .await?
         .pop()
         .ok_or_else(not_found)?;
