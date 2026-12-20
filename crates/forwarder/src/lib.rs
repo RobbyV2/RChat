@@ -8,6 +8,7 @@ mod connection;
 mod dial;
 mod keychain;
 mod listener;
+pub mod relay;
 pub use keychain::{Keychain, KeychainError};
 
 pub use client::RoutedClient;
