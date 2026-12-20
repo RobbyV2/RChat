@@ -112,7 +112,6 @@ describe('reports in a room', () => {
       'the owner took the report',
       1000
     )
-    await clock.advance(30_000)
     const rows = await owner.servers.reports.reportsOf(room)
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
@@ -123,6 +122,18 @@ describe('reports in a room', () => {
     })
     expect(rows[0].note.replace(/\u2060/g, '')).toBe('Check Club')
     expect(rows[0].ev?.ev.a).toBe(member.node.ik)
+    await member.servers.messages.send(room, { ch, body: 'Buy more soda' })
+    await pump(
+      clock,
+      async () => (await owner.servers.reports.reportsOf(room))[0]?.card?.count === 2,
+      'both reports are gathered',
+      1000
+    )
+    await clock.advance(30_000)
+    const gathered = await owner.servers.reports.reportsOf(room)
+    expect(gathered).toHaveLength(1)
+    expect(gathered[0].card?.entries).toHaveLength(2)
+    expect(gathered[0].note).toBe('2 entries\nBuy soda today\nBuy more soda')
     const replies: Message[] = []
     const session = {
       remote: { ik: member.node.ik },

@@ -322,7 +322,29 @@ pub(super) async fn card_post(
         thread: None,
         reply: None,
     };
-    Box::pin(post(run, aid, to, Parts::text(&body), false)).await
+    let target = ev.member.as_ref().map_or_else(
+        || num(&ev.channel).map_or_else(|| "server".to_string(), |id| format!("#{id}")),
+        |member| member.name.clone(),
+    );
+    let slot = super::super::cards::reserve(
+        run.state,
+        &run.acts,
+        run.server,
+        &format!("channel:{ch}"),
+        &target,
+        ev.at,
+    )
+    .await?;
+    run.acts.gathered(slot);
+    Box::pin(super::posts::post_in(
+        run,
+        aid,
+        to,
+        Parts::text(&body),
+        false,
+        Some(slot),
+    ))
+    .await
 }
 
 /// Posts the role panel of action `aid` in `channel`, its buttons or menu from the kit, as the

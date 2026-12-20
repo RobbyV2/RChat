@@ -2,6 +2,7 @@
 //! that events and timers queue, and the workers that run them.
 
 pub mod cache;
+pub(crate) mod cards;
 pub mod chain;
 pub mod commands;
 pub mod exec;
@@ -218,6 +219,16 @@ impl Runtime {
                 pause: own.paused(),
             },
         }
+    }
+
+    /// Card posts wait for the server bucket without touching an automation's own meter.
+    fn take_card(&self, server: &str, per_minute: u32, now_ms: i64) -> bool {
+        let mut meters = self.meters.lock().unwrap_or_else(|e| e.into_inner());
+        meters
+            .servers
+            .entry(server.to_owned())
+            .or_insert_with(|| Bucket::new(per_minute, now_ms))
+            .take(now_ms)
     }
 
     /// Starts the bucket of automation `id` afresh.

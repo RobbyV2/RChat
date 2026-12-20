@@ -392,6 +392,8 @@ async fn report_blocks(
                 name,
                 blocked: Some(text),
             },
+            event_at: event.at,
+            entry: super::produce::nonce(),
             effect: None,
             reason: "",
             note: "",
@@ -423,9 +425,7 @@ fn acts_on_member(kind: &ActionKind) -> bool {
     )
 }
 
-/// Queues, for each guard that fired, the job of its queued actions: one per automation, member
-/// and minute, so many matches of one member are one punishment. A message no member wrote
-/// queues only what doesn't act on a member, once per automation, channel and minute.
+/// A guard with a card needs every entry. Punishments have their own per-target effect keys.
 async fn queue_fired(
     state: &AppState,
     server: &str,
@@ -458,6 +458,13 @@ async fn queue_fired(
             (Some(m), _) => format!("guard:{m}:{minute}"),
             (None, Some(Id::Num(channel))) => format!("guard:#{channel}:{minute}"),
             (None, Some(Id::Str(_)) | None) => format!("guard:#:{minute}"),
+        };
+        let key = if body.actions.iter().any(|a| {
+            fired.queued.contains(&a.aid) && rchat_automation::budget::is_gathered(a.kind.name())
+        }) {
+            format!("guard:{}", super::produce::nonce())
+        } else {
+            key
         };
         let payload = payload(&key, ev, Phase::QUEUED, chain);
         let dedupe = format!("{id}:{key}");

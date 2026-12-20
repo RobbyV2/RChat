@@ -1,5 +1,6 @@
 import { REPORT_NOTE_MAX, REPORT_STATUSES, type ReportStatus } from '../../reports'
 import { isRecord } from '../../bytes'
+import { gatherCard } from '../../automation'
 import { b64u, bytesOf, canonicalBytes, randomBytes } from '../canonical'
 import { digest } from '../hashing'
 import { viaField, viaOf } from '../automation_via'
@@ -32,6 +33,10 @@ export type ReportAbout =
 
 const REASON_MAX = 32
 const PER_SESSION = 20
+// Only verified automation runners may use the server allowance. Member
+// submissions always use their separate, smaller per-session limit.
+const RUNNER_PER_MINUTE = 600
+const runnerCounts = new WeakMap<Session, { minute: number; count: number }>()
 const QUEUE_META = 'reports_queue'
 
 interface Sent {
@@ -295,9 +300,17 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
   const answer = (ok: boolean) => void s.send({ t: 'greported', room, id, ok }).catch(() => {})
   const about = parseAbout(read.v.about)
   if (about === null) return s.strike(malformed('about'))
-  const n = (sessionCounts.get(s) ?? 0) + 1
-  sessionCounts.set(s, n)
-  if (n > PER_SESSION) return s.strike(volume('report'))
+  if (auto && managesHere(cx.sumOf(room), r.ik)) {
+    const minute = Math.floor(cx.clock.now() / 60000)
+    const prior = runnerCounts.get(s)
+    const count = (prior?.minute === minute ? prior.count : 0) + 1
+    runnerCounts.set(s, { minute, count })
+    if (count > RUNNER_PER_MINUTE) return s.strike(volume('report'))
+  } else {
+    const n = (sessionCounts.get(s) ?? 0) + 1
+    sessionCounts.set(s, n)
+    if (n > PER_SESSION) return s.strike(volume('report'))
+  }
   if (about === 'unknown') return answer(false)
   const st = cx.sumOf(room)
   if (cx.myMembership(room) !== 'join' || !takes(cx, { room, about }, cx.me)) return answer(false)
@@ -332,6 +345,7 @@ async function receive(cx: ServerCtx, sent: Sent, from: string) {
   }
   // The evidence is our own copy of the message, admitted here; without it we can't take it yet.
   let ev: WireV2 | undefined
+  let evidenceAt = sent.at
   if (about.kind === 'message') {
     const held = await cx.db.get('events', about.id).catch(() => undefined)
     if (
@@ -339,10 +353,25 @@ async function receive(cx: ServerCtx, sent: Sent, from: string) {
       held.chan === about.ch &&
       held.sender !== from &&
       held.disappearAt === undefined
-    )
+    ) {
       ev = serverWire(held)
+      evidenceAt = held.effTs
+    }
   }
+  const target =
+    about.kind === 'message' ? ev?.ev.a : about.kind === 'member' ? about.ik : undefined
+  const card =
+    automation && target
+      ? {
+          minute: Math.floor(evidenceAt / 60_000),
+          target,
+          channel: about.kind === 'message' ? about.ch : '',
+          count: 1,
+          entries: [id],
+        }
+      : undefined
   const rec: ReportRecord = {
+    ...(card ? { card } : {}),
     id,
     room,
     from,
@@ -356,6 +385,10 @@ async function receive(cx: ServerCtx, sent: Sent, from: string) {
     status: 'open',
   }
   const result = await keepReport(cx, rec).catch(() => 'refused')
+  if (result === 'joined') {
+    cx.reportsChanged(room)
+    return true
+  }
   if (result !== 'added') return result === 'duplicate'
   cx.reportsChanged(room)
   void runEvents(cx, room, look =>
@@ -363,6 +396,21 @@ async function receive(cx: ServerCtx, sent: Sent, from: string) {
   ).catch(() => {})
   return true
 }
+
+export async function reportDone(cx: ServerCtx, room: string, doc: string, id: string) {
+  const kept = await cx.db.getAllFromIndex('reports', 'room', room)
+  return kept.some(r => r.auto === doc && (r.id === id || r.card?.entries.includes(id)))
+}
+
+const evidence = (rec: ReportRecord) =>
+  typeof rec.ev?.c?.body === 'string' ? rec.ev.c.body : rec.note
+
+// Use the verified document's card as the inbox principal. A moderator
+// running a doc keeps all their own member-report allowances unchanged.
+const principal = (rec: ReportRecord) =>
+  rec.auto && rec.card
+    ? JSON.stringify([rec.auto, rec.card.minute, rec.card.channel, rec.card.target])
+    : rec.from
 
 // Check duplicates and the per-reporter limit against the inbox we commit. A second
 // runner's copy of the same automation effect also acknowledges the first.
@@ -376,8 +424,37 @@ async function keepReport(cx: ServerCtx, rec: ReportRecord) {
       : 'refused'
   if (rec.about.kind === 'message' && !rec.ev) return 'refused'
   const kept = await tx.store.index('room').getAll(rec.room)
-  const rows = kept.map(({ id, from, at, status }) => ({ id, from, at, status }))
-  const remove = decode<string[] | null>(core().serverReportsAdmit(JSON.stringify(rows), rec.from))
+  if (rec.card && rec.auto) {
+    const card = rec.card
+    if (kept.some(r => r.auto === rec.auto && r.card?.entries.includes(rec.id))) return 'duplicate'
+    const minute = kept.filter(r => r.auto === rec.auto && r.card?.minute === card.minute)
+    const made = minute.filter(r => r.card?.target).length
+    const byTarget = (target: string) =>
+      minute.find(r => r.card?.channel === card.channel && r.card.target === target)
+    const matching = byTarget(card.target)
+    const summary = gatherCard(made, !!matching, '', 1, '', REPORT_NOTE_MAX).summary
+    const joined = summary ? byTarget('') : matching
+    if (joined?.card) {
+      const count = joined.card.count + 1
+      const previous = count === 2 ? evidence(joined) : joined.note
+      const next = gatherCard(made, !!matching, previous, count, evidence(rec), REPORT_NOTE_MAX)
+      const entries = [...joined.card.entries, rec.id].slice(0, next.ids)
+      await tx.store.put({ ...joined, note: next.text, card: { ...joined.card, count, entries } })
+      await tx.done
+      return 'joined'
+    }
+    if (summary) {
+      card.target = ''
+      rec.about = { kind: 'server' }
+      rec.form = 'server'
+      delete rec.ev
+      rec.note = gatherCard(made, false, '', 1, '', REPORT_NOTE_MAX).text
+    }
+  }
+  const rows = kept.map(r => ({ id: r.id, from: principal(r), at: r.at, status: r.status }))
+  const remove = decode<string[] | null>(
+    core().serverReportsAdmit(JSON.stringify(rows), principal(rec))
+  )
   if (!remove) return 'refused'
   for (const id of remove) await tx.store.delete(id)
   await tx.store.add(rec)

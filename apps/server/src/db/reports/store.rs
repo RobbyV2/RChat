@@ -44,6 +44,8 @@ pub(crate) enum Reporter<'a> {
     Automation {
         by: &'a crate::automations::exec::Acts,
         effect: Option<&'a str>,
+        slot: crate::automations::cards::Slot,
+        entry: &'a str,
     },
 }
 
@@ -101,13 +103,24 @@ pub(crate) async fn insert(
     let mut tx = db.begin().await?;
     let reporter_name = match reporter {
         Reporter::User(name) => Some(name),
-        Reporter::Automation { effect, .. } => {
+        Reporter::Automation {
+            effect,
+            entry,
+            slot,
+            ..
+        } => {
             if let Some(key) = effect
                 && crate::automations::queue::effect(&mut tx, key, t)
                     .await?
                     .is_none()
             {
                 return Ok(None);
+            }
+            let added = slot.add(&mut tx, entry, t).await?;
+            if let Some(id) = added.report {
+                append_report(db, &mut tx, id, added.count, slot.summary, placed, note, t).await?;
+                tx.commit().await?;
+                return Ok(Some(id));
             }
             None
         }
@@ -172,7 +185,12 @@ pub(crate) async fn insert(
         text::store_record(&mut tx, id, kept.seal(sealer, id)).await?;
     }
     event(&mut tx, id, None, "created", json!({}), t).await?;
-    if let Reporter::Automation { by, .. } = reporter {
+    if let Reporter::Automation { by, slot, .. } = reporter {
+        sqlx::query("UPDATE automation_cards SET report_id=$2 WHERE id=$1")
+            .bind(slot.id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         noted(
             &mut tx,
             sealer.as_ref(),
@@ -195,6 +213,87 @@ pub(crate) async fn insert(
     }
     tx.commit().await?;
     Ok(Some(id))
+}
+
+/// Keep the original target and the next nine items as context. All evidence remains
+/// in the report itself, subject to its sealing and deletion rules.
+#[allow(clippy::too_many_arguments)]
+async fn append_report(
+    db: &Db,
+    conn: &mut AnyConnection,
+    id: i64,
+    count: u64,
+    summary: bool,
+    placed: &Placed,
+    note: Option<&str>,
+    at: i64,
+) -> Result<(), ApiError> {
+    use rchat_automation::budget::{CARD_ITEMS, Gatherer};
+    let row = sqlx::query(
+        "UPDATE reports SET updated_at=$2 WHERE id=$1 RETURNING snapshot,answers,note,sealed",
+    )
+    .bind(id)
+    .bind(at)
+    .fetch_one(&mut *conn)
+    .await?;
+    let sealed: Option<Vec<u8>> = row.try_get(3)?;
+    let mut kept = if let Some(record) = sealed.as_deref() {
+        let opener = Opener::on(crate::db::ring(db), conn, [record]).await?;
+        Text::open(&opener, id, record).ok_or_else(|| ApiError::internal(text::UNREADABLE))?
+    } else {
+        Text {
+            snapshot: row.try_get(0)?,
+            answers: row.try_get(1)?,
+            note: row.try_get(2)?,
+        }
+    };
+    let mut snapshot: Snapshot =
+        serde_json::from_str(&kept.snapshot).map_err(ApiError::internal)?;
+    if count <= CARD_ITEMS as u64
+        && !summary
+        && let Some(m) = &placed.snapshot.message
+    {
+        snapshot.context.push(m.clone());
+    }
+    let item = |snapshot: &Snapshot, note: Option<&str>| {
+        snapshot
+            .blocked
+            .as_deref()
+            .or_else(|| snapshot.message.as_ref().map(|m| m.content.as_str()))
+            .or(note)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let previous = if count == 2 {
+        item(&snapshot, kept.note.as_deref())
+    } else {
+        kept.note.unwrap_or_default()
+    };
+    kept.note = Some(Gatherer::render(
+        &previous,
+        count,
+        &item(&placed.snapshot, note),
+        summary,
+        crate::api::reports::NOTE_MAX,
+    ));
+    kept.snapshot = serde_json::to_string(&snapshot).map_err(ApiError::internal)?;
+    if let Some(sealer) = text::sealer_of(db, conn, id).await? {
+        sqlx::query("UPDATE reports SET sealed=$2, snapshot=$3, answers=$4, note=NULL WHERE id=$1")
+            .bind(id)
+            .bind(kept.seal(&sealer, id))
+            .bind(text::BLANK_SNAPSHOT)
+            .bind(text::BLANK_ANSWERS)
+            .execute(conn)
+            .await?;
+    } else {
+        sqlx::query("UPDATE reports SET snapshot=$2, note=$3 WHERE id=$1")
+            .bind(id)
+            .bind(kept.snapshot)
+            .bind(kept.note)
+            .execute(conn)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Adds a line to the history of report `id`.

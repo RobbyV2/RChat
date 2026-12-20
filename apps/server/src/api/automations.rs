@@ -533,13 +533,39 @@ pub(crate) async fn list_runs(
         .await?;
     let more = rows.len() as i64 > limit;
     let mut runs = Vec::with_capacity(rows.len());
+    let mut expanded = std::collections::HashSet::new();
     for r in rows.iter().take(limit as usize) {
         let detail: String = r.try_get(3)?;
+        let mut detail: serde_json::Value = serde_json::from_str(&detail).unwrap_or_default();
+        if let Some(slots) = detail.get("cards").and_then(|c| c.as_array()) {
+            let mut items = Vec::new();
+            for slot in slots
+                .iter()
+                .filter_map(|v| v.as_i64())
+                .filter(|v| expanded.insert(*v))
+            {
+                if let Some(row) = sqlx::query(
+                    "SELECT count, ids FROM automation_cards WHERE automation_id=$1 AND id=$2",
+                )
+                .bind(id)
+                .bind(slot)
+                .fetch_optional(db)
+                .await?
+                {
+                    let ids = serde_json::from_str::<Vec<String>>(&row.try_get::<String, _>(1)?)
+                        .unwrap_or_default();
+                    items.push(serde_json::json!({"slot":slot, "count":row.try_get::<i64,_>(0)?, "ids": ids}));
+                }
+            }
+            if !items.is_empty() {
+                detail["gathered"] = items.into();
+            }
+        }
         runs.push(AutomationRun {
             id: r.try_get(0)?,
             at: r.try_get(1)?,
             outcome: r.try_get(2)?,
-            detail: serde_json::from_str(&detail).unwrap_or_default(),
+            detail,
         });
     }
     let next = more.then(|| runs.last().map(|r| r.id)).flatten();

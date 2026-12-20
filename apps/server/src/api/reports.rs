@@ -808,6 +808,8 @@ pub(crate) struct Automated<'a> {
     pub server: &'a str,
     pub channel: Option<i64>,
     pub target: Trigger<'a>,
+    pub event_at: i64,
+    pub entry: String,
     pub effect: Option<&'a str>,
     pub reason: &'a str,
     pub note: &'a str,
@@ -891,13 +893,41 @@ pub(crate) async fn automated(state: &AppState, report: Automated<'_>) -> Result
     let reason = report.reason.trim();
     let reason = if reason.is_empty() { OTHER } else { reason };
     let (reason, reason_label) = reason_of(form, Some(reason), &[])?;
-    let note: String = report.note.trim().chars().take(NOTE_MAX).collect();
+    let at = state.clock.unix();
+    let audience = format!("report:{}", placed.channel_id.unwrap_or_default());
+    let slot = crate::automations::cards::reserve(
+        state,
+        report.by,
+        report.server,
+        &audience,
+        &placed.target_key,
+        report.event_at,
+    )
+    .await?;
+    report.by.gathered(slot);
+    let note: String = if slot.summary {
+        // An overflow card must not implicate the first target or reveal any of their text.
+        placed.target_kind = "none";
+        placed.target_key = "-".to_owned();
+        placed.target_user = None;
+        placed.message_id = None;
+        placed.role = None;
+        placed.snapshot = Snapshot {
+            automation: placed.snapshot.automation,
+            ..Snapshot::default()
+        };
+        rchat_automation::budget::Gatherer::render("", 1, "", true, NOTE_MAX)
+    } else {
+        report.note.trim().chars().take(NOTE_MAX).collect()
+    };
     let row = store::NewReport {
         dest,
         placed: &placed,
         reporter: store::Reporter::Automation {
             by: report.by,
             effect: report.effect,
+            slot,
+            entry: &report.entry,
         },
         form: &form.id,
         form_label: &form.label,
@@ -910,7 +940,7 @@ pub(crate) async fn automated(state: &AppState, report: Automated<'_>) -> Result
     let class = Class::Abuse {
         target_key: &placed.target_key,
     };
-    Ok(file(state, row, class, state.clock.unix()).await?.is_some())
+    Ok(file(state, row, class, at).await?.is_some())
 }
 
 /// Where a report stands.

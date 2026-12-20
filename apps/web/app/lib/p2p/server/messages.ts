@@ -357,7 +357,8 @@ export async function edit(
   target: string,
   body: string,
   alts?: Record<string, string>,
-  emb?: RichEmbed[]
+  emb?: RichEmbed[],
+  auto?: { via: string; slot: string }
 ) {
   const r = await message(cx, room, target)
   const source = serverWire(r).c as MsgContent | null
@@ -367,6 +368,7 @@ export async function edit(
     target,
     body,
     ch: r.chan,
+    ...(auto ? { ...viaField(auto.via), slot: auto.slot } : {}),
     ...(alts ? { alts } : {}),
     ...(emb ? { emb } : {}),
   })

@@ -49,7 +49,7 @@ import {
   managesAutomationsIn,
   permsOf,
 } from './p2p/state'
-import { arr, obj, opt, str } from './schema'
+import { arr, num, obj, opt, str } from './schema'
 
 export type { OnboardingConfig }
 
@@ -256,6 +256,7 @@ export interface AutomationRunLine {
   // The actions done, and those passed over with why, by `aid`.
   done: string[]
   skipped: { aid: string; why: string }[]
+  gathered?: { count: number; ids: string[] }[]
   // Why the run as a whole was skipped or paused.
   why: string | null
 }
@@ -333,6 +334,7 @@ const hostedRow = (a: ServerAutomation): AutomationRow => ({
 })
 
 const runDetail = obj({
+  gathered: opt(arr(obj({ count: num(), ids: arr(str()) }))),
   done: opt(arr(str())),
   skipped: opt(arr(obj({ aid: str(), why: str() }))),
   why: opt(str()),
@@ -346,6 +348,7 @@ const hostedRun = (r: AutomationRun): AutomationRunLine => {
     id: String(r.id),
     at: r.at * 1000,
     outcome: r.outcome,
+    ...(d.gathered ? { gathered: d.gathered } : {}),
     done: d.done ?? [],
     skipped: d.skipped ?? [],
     why: d.why ?? d.paused ?? null,
@@ -423,7 +426,12 @@ export interface P2pAutomationHost extends P2pDocHost {
     runsOf(
       room: string,
       automation: string
-    ): { at: number; event: string; carried: { aid: string; carried: string }[] }[]
+    ): {
+      at: number
+      event: string
+      carried: { aid: string; carried: string }[]
+      gathered?: AutomationRunLine['gathered']
+    }[]
   }
   tryDoc(room: string, body: unknown, event: AutoEvent): Promise<DryRun>
   readonly presses: { postPanel(room: string, doc: string): Promise<unknown> }
@@ -432,7 +440,12 @@ export interface P2pAutomationHost extends P2pDocHost {
 }
 
 const p2pRun = (
-  r: { at: number; event: string; carried: { aid: string; carried: string }[] },
+  r: {
+    at: number
+    event: string
+    carried: { aid: string; carried: string }[]
+    gathered?: AutomationRunLine['gathered']
+  },
   i: number
 ): AutomationRunLine => {
   const done = r.carried.filter(c => c.carried === 'done').map(c => c.aid)
@@ -449,6 +462,7 @@ const p2pRun = (
         : 'ok',
     done,
     skipped,
+    ...(r.gathered?.length ? { gathered: r.gathered } : {}),
     why: null,
   }
 }

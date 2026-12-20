@@ -504,6 +504,26 @@ pub fn automation_card(input: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The minute, item and run-history limits of a peer card.
+#[wasm_bindgen]
+pub fn automation_gather(
+    made: u32,
+    known: bool,
+    previous: &str,
+    count: u32,
+    item: &str,
+    max: u32,
+) -> String {
+    use rchat_automation::budget::{Gathered, Gatherer, RUN_IDS};
+    let cap = rchat_automation::validate::Caps::p2p().cards_per_minute;
+    let summary = Gatherer::route(made.into(), known, cap.into()) == Gathered::Summarized;
+    write(&serde_json::json!({
+        "summary": summary,
+        "ids": RUN_IDS,
+        "text": Gatherer::render(previous, count.into(), item, summary, max as usize)
+    }))
+}
+
 /// A template with its values put in as inert text.
 #[wasm_bindgen]
 pub fn automation_render(text: &str, vars: &str) -> String {

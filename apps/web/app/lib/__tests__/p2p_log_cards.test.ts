@@ -58,6 +58,24 @@ describe('log cards on the net', () => {
       'Message sent · Cora · in #general',
       'Someone asks: Cora\n\nMessage sent · Cora · in #general',
     ])
+    const first = await a.servers.loadChannel(room, modlog, { limit: 10_000 })
+    await c.servers.messages.send(room, { ch, body: 'help again' })
+    await pump(
+      clock,
+      async () => (await cards()).filter(body => body.startsWith('2 entries\n')).length === 2,
+      'the next event joins both cards',
+      1000
+    )
+    expect((await cards()).length).toBe(2)
+    const shown = await a.servers.loadChannel(room, modlog, { limit: 10_000 })
+    expect(shown.messages.map(m => m.id)).toEqual(first.messages.map(m => m.id))
+    const runs = await p2pAutomations(a.servers, room).runs(saved.ok.id)
+    const gathered = runs.flatMap(run => run.gathered ?? [])
+    expect(gathered).toHaveLength(2)
+    for (const row of gathered) {
+      expect(row.count).toBe(2)
+      expect(new Set(row.ids).size).toBe(2)
+    }
   }, 180_000)
 
   test("a card never tells of a channel its author can't see", async () => {

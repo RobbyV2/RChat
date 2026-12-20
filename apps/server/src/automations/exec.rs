@@ -146,6 +146,9 @@ pub struct Detail {
     /// The event's key, for an event job.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
+    /// Slots represented by this run. Their ids are expanded once per page.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cards: Vec<i64>,
     /// Why the whole run was skipped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<Skip>,
@@ -183,6 +186,14 @@ pub fn event_key(job: &Job) -> Option<String> {
         .get("key")
         .and_then(|k| k.as_str())
         .map(str::to_string)
+}
+
+fn cards_entry(run: &Run<'_>) -> String {
+    match run.ev.and_then(|ev| ev.message.as_ref()) {
+        Some(Id::Num(id)) => id.to_string(),
+        Some(Id::Str(id)) => id.clone(),
+        None => run.job.id.to_string(),
+    }
 }
 
 /// Writes a run of `automation` (when it still exists), counting it in `automations.runs` when
@@ -264,9 +275,17 @@ pub struct Acts {
     id: i64,
     name: String,
     owner: String,
+    cards: std::sync::Mutex<Vec<i64>>,
 }
 
 impl Acts {
+    pub(crate) fn gathered(&self, slot: super::cards::Slot) {
+        self.cards
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(slot.id);
+    }
+
     /// For an inline guard whose owner has already passed the channel and moderation gates.
     pub(super) fn blocking(entry: &Entry) -> Option<Self> {
         let (body, _) = entry.live()?;
@@ -274,6 +293,7 @@ impl Acts {
             id: entry.id,
             name: body.name.clone(),
             owner: entry.owner.clone()?,
+            cards: Default::default(),
         })
     }
 
@@ -589,6 +609,19 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         record_on(state, id, now, Outcome::Skipped, &detail, false).await?;
         return Ok(RunOutcome::Done);
     }
+    if body
+        .actions
+        .iter()
+        .skip(resume.from)
+        .any(|a| phase.runs(a) && budget::is_gathered(a.kind.name()))
+        && !state.automations.take_card(
+            &server,
+            state.limits.automation_runs_per_minute as u32,
+            state.clock.unix_ms(),
+        )
+    {
+        return Ok(RunOutcome::Later(POST_WAIT));
+    }
     if !resume.later
         && !matches!(phase, Phase::Queued | Phase::Join | Phase::Press)
         && let Some(metered) = Box::pin(metered(state, &server, job, body, now)).await?
@@ -608,6 +641,7 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
             id,
             name: body.name.clone(),
             owner: owner.name.clone(),
+            cards: Default::default(),
         },
         job,
         phase,
@@ -669,6 +703,11 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     {
         outcome = Outcome::Skipped;
     }
+    detail.cards = run
+        .acts
+        .cards
+        .into_inner()
+        .unwrap_or_else(|e| e.into_inner());
     record_on(state, id, now, outcome, &detail, true).await?;
     Ok(RunOutcome::Done)
 }

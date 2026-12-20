@@ -410,7 +410,7 @@ async fn a_forward_runs_what_its_guards_do_after_the_post() {
 }
 
 #[tokio::test]
-async fn what_no_member_wrote_queues_one_job_a_channel_and_minute() {
+async fn blocked_guest_messages_in_a_minute_gather_in_one_counted_alert() {
     for mut w in worlds("guard_memberless").await {
         w.state = w.state.clone().with_clock(Clock::fixed(now(w.db()).await));
         let id = guard(
@@ -444,9 +444,32 @@ async fn what_no_member_wrote_queues_one_job_a_channel_and_minute() {
         }
         assert_eq!(
             jobs_of(&w, id).await,
-            1,
-            "twenty blocked guest messages in a minute are one job"
+            20,
+            "every blocked message queues an alert"
         );
+        queue::run_due(&w.state).await.expect("run gathered alerts");
+        assert_eq!(
+            int(
+                w.db(),
+                &format!(
+                    "SELECT COUNT(*) FROM messages WHERE channel_id = {} AND author = '@auto:{}'",
+                    w.general, id
+                ),
+            )
+            .await,
+            1,
+            "the gathered alert is displayed once",
+        );
+        let card = text(
+            w.db(),
+            &format!(
+                "SELECT content FROM messages WHERE channel_id = {} AND author = '@auto:{}'",
+                w.general, id
+            ),
+        )
+        .await
+        .expect("gathered alert card");
+        assert!(card.replace('\u{2060}', "").starts_with("20 entries\n"));
         w.done().await;
     }
 }

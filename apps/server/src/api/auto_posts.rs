@@ -10,7 +10,7 @@ use crate::api::pings::{
 };
 use crate::api::rich_embeds::{Cards, RichEmbed};
 use crate::api::text::Text;
-use crate::api::{ApiError, Message, Settings, embeds};
+use crate::api::{ApiError, Settings, embeds};
 use crate::automations::exec::AutoPost;
 use crate::db::User;
 use crate::state::AppState;
@@ -72,7 +72,7 @@ async fn quote_of(
 }
 
 /// Posts `post`. The owner must open the channel and may send in it now, slow mode aside.
-pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, ApiError> {
+pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<(), ApiError> {
     let Post {
         as_post,
         owner,
@@ -135,6 +135,9 @@ pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, Ap
         Text::guarded(Box::pin(crate::automations::guard::message(state, sent, screened)).await?);
     let poster = as_post.poster();
     let content = text.as_str().to_string();
+    if append(state, as_post, &server, id, &content).await? {
+        return Ok(());
+    }
     let message = Box::pin(insert_message(
         state,
         Some(id),
@@ -142,7 +145,7 @@ pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, Ap
         thread,
         &poster,
         text,
-        SendReq::text(content, None),
+        SendReq::text(content.clone(), None),
         quote.as_ref(),
         groups,
         PostSource::Automation(as_post),
@@ -151,7 +154,17 @@ pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, Ap
         None,
         &switches,
     ))
-    .await?;
+    .await;
+    let message = match message {
+        Ok(message) => message,
+        Err(e)
+            if e.error() == "Posted already"
+                && append(state, as_post, &server, id, &content).await? =>
+        {
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    };
     if !message.no_previews {
         embeds::spawn_unfurl(
             state,
@@ -183,5 +196,86 @@ pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, Ap
     )
     .await;
     super::push::message(state, &message).await;
-    Ok(message)
+    Ok(())
+}
+
+/// Keep the card and its effect on the same transaction. Its author and destination
+/// must be the ones that won the slot; the caller checked the owner's send rights.
+async fn append(
+    state: &AppState,
+    post: &AutoPost,
+    server: &str,
+    channel: i64,
+    item: &str,
+) -> Result<bool, ApiError> {
+    use super::seal::{EditStamp, edit_parts, stored_parts};
+    use crate::crypt::body::Scope;
+    use crate::ws::Updated;
+    use rchat_automation::budget::Gatherer;
+    let Some((slot, entry)) = &post.gathered else {
+        return Ok(false);
+    };
+    if sqlx::query("SELECT id FROM automation_cards WHERE id=$1 AND message_id IS NOT NULL")
+        .bind(slot.id)
+        .fetch_optional(&state.db)
+        .await?
+        .is_none()
+    {
+        return Ok(false);
+    }
+    let at = state.clock.unix();
+    let (mut tx, _, writer) = super::messages::begin_message_write(
+        &state.db,
+        Some(channel),
+        None,
+        rchat_content::follows::Writer::Member,
+        false,
+    )
+    .await?;
+    if crate::automations::queue::effect(&mut tx, &post.key, at)
+        .await?
+        .is_none()
+    {
+        return Ok(true);
+    }
+    let added = slot.add(&mut tx, entry, at).await?;
+    let Some(message) = added.message else {
+        return Ok(false);
+    };
+    let Some((Some(Scope::Channel(ch)), author, mut opened)) =
+        stored_parts(crate::db::ring(&state.db), &mut tx, message).await?
+    else {
+        return Err(super::access::not_found());
+    };
+    if author != post.author() || ch != channel || opened.unreadable {
+        return Err(super::access::not_found());
+    }
+    opened.parts.content = Gatherer::render(
+        &opened.parts.content,
+        added.count,
+        item,
+        slot.summary,
+        state.limits.message_max_chars,
+    );
+    edit_parts(
+        &mut tx,
+        writer.as_ref(),
+        message,
+        &author,
+        &opened.parts,
+        EditStamp {
+            at,
+            no_previews: true,
+            links_changed: true,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    state.hub.broadcast(WsEvent::MessageUpdated {
+        server: Some(server.to_owned()),
+        channel_id: Some(channel),
+        update: Updated::stub(message, None, Some(at)),
+        dm_users: Vec::new(),
+    });
+    Ok(true)
 }

@@ -345,6 +345,9 @@ export interface ReportRecord {
   // the runner in `from` for delivery limits.
   auto?: string
   automation?: string
+  // Only verified automation reports have a card. Its entries are the opaque
+  // effect ids, so another runner can acknowledge the same delivery.
+  card?: { minute: number; channel: string; target: string; count: number; entries: string[] }
   at: number
   form: string
   reason: string

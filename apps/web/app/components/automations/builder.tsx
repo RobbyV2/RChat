@@ -314,6 +314,17 @@ function Runs({
                 </span>
               ))}
               {r.why && <>. {whyLine(r.why)}.</>}
+              {r.gathered?.map((card, i) => (
+                <details key={i}>
+                  <summary>
+                    {card.count === 1 ? '1 entry' : card.count + ' entries'} ·{' '}
+                    {card.ids.length === card.count
+                      ? 'Show IDs'
+                      : 'Show first ' + card.ids.length + ' IDs'}
+                  </summary>
+                  <code className="block break-all">{card.ids.join(', ')}</code>
+                </details>
+              ))}
             </li>
           ))}
         </Stack>
