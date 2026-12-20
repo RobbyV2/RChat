@@ -6,11 +6,15 @@
 #![forbid(unsafe_code)]
 
 mod call;
+mod events;
+pub use events::{Commands, Context, Event, EventHandler, Events};
 mod gateway;
 #[cfg(feature = "p2p")]
 pub use gateway::{PeerFiles, Receipt};
 mod http;
 mod pace;
+mod places;
+pub use places::{Author, Channel, Member, Message, Place, PlaceKind};
 mod session;
 mod storage;
 pub use session::{SecondFactor, SignedIn};
@@ -66,6 +70,8 @@ pub enum Error {
     Proxy,
     Transport,
     TooLarge,
+    Content,
+    Encrypted,
     Attachment,
     Storage,
     Trust,
@@ -85,6 +91,8 @@ impl fmt::Display for Error {
             Self::Storage => "could not open private client storage",
             Self::Trust => "the instance trust check could not be completed",
             Self::Attachment => "peer attachment unavailable",
+            Self::Content => "invalid message content",
+            Self::Encrypted => "this message requires an encryption device",
             Self::TooLarge => "response exceeded the size limit",
             Self::Encode => "could not encode the request",
             Self::Decode => "invalid response from the instance",

@@ -748,3 +748,192 @@ async fn rust_client_keeps_personal_tokens_separate_and_signs_in_with_a_second_f
     assert_eq!(signed.user.username, username);
     signed.client.sign_out().await.unwrap();
 }
+
+#[tokio::test]
+async fn rust_client_places_and_commands_follow_the_signed_in_account() {
+    use rchat_client::{
+        Client, Commands, Context, Error, Event, EventHandler, Message, PlaceKind, Result, Secret,
+        Subscriptions, wire::WsEvent,
+    };
+    use serde_json::json;
+    use tokio::time::timeout;
+
+    #[derive(Default)]
+    struct Observer {
+        steps: Vec<&'static str>,
+        command: Option<Context>,
+    }
+
+    impl EventHandler for Observer {
+        async fn on_raw(&mut self, event: &WsEvent) -> Result<()> {
+            if matches!(event, WsEvent::Message { .. }) {
+                self.steps.push("raw");
+            }
+            Ok(())
+        }
+
+        async fn on_message(&mut self, message: &Message) -> Result<()> {
+            assert_eq!(message.channel().name(), "general");
+            self.steps.push("message");
+            if message.author().username == "guestreader" {
+                return Err(Error::Content);
+            }
+            Ok(())
+        }
+
+        async fn on_error(&mut self, error: Error) {
+            assert!(matches!(error, Error::Content));
+            self.steps.push("error");
+        }
+
+        async fn on_command(&mut self, ctx: Context) -> Result<()> {
+            self.steps.push("command");
+            assert!(self.command.replace(ctx).is_none());
+            Ok(())
+        }
+    }
+
+    let server = start(
+        "client-places",
+        &[
+            ("FEATURE_POW", "off"),
+            ("FEATURE_ONBOARDING", "off"),
+            ("AUTH_REGISTRATION", "open"),
+            ("MESSAGE_MAX_CHARS", "96"),
+        ],
+    );
+    let origin = format!("http://127.0.0.1:{}", open(&server).listeners[0]);
+    let guest = Client::builder(&origin).build().unwrap();
+    let register = async |name: &str| {
+        let request = serde_json::from_value(json!({
+            "username": name, "password":"client-test-example","avatar_kind":"identicon"
+        }))
+        .unwrap();
+        let session = guest.api().register(&request).send().await.unwrap().value;
+        Client::builder(&origin)
+            .token(Secret::new(session.token))
+            .build()
+            .unwrap()
+    };
+    let me = register("operator").await;
+    let other = register("guestreader").await;
+    let place = me.server("rchat").await.unwrap();
+    assert_eq!(place.kind(), PlaceKind::Server);
+    let page = place.members(None).await.unwrap();
+    assert!(page.value.len() <= 50);
+    assert!(
+        page.value
+            .iter()
+            .any(|m| m.author.username == "guestreader")
+    );
+    let channel = place
+        .channels()
+        .into_iter()
+        .find(|c| c.name() == "general")
+        .unwrap();
+    let theirs = other
+        .server("rchat")
+        .await
+        .unwrap()
+        .channels()
+        .into_iter()
+        .find(|c| c.id() == channel.id())
+        .unwrap();
+    assert!(matches!(
+        channel.send(&"💡".repeat(97)).await,
+        Err(Error::Content)
+    ));
+    assert!(matches!(channel.send("  ").await, Err(Error::Content)));
+    let mut events = me
+        .events(
+            Subscriptions::default()
+                .viewing(place.id())
+                .subscribe(place.id()),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        events.next().await.unwrap().unwrap(),
+        Event::Ready
+    ));
+    let commands = Commands::new("!");
+    let mut handler = Observer::default();
+    let foreign = theirs.send("!echo untrusted").await.unwrap();
+    let broken = channel.send("!echo 'unfinished").await.unwrap();
+    let mine = channel
+        .send(r#"!echo "two words" 'three' four\ five"#)
+        .await
+        .unwrap();
+    assert!(commands.parse(&mine).is_none());
+    let mut wanted = HashSet::from([foreign.id(), broken.id(), mine.id()]);
+    timeout(Duration::from_secs(30), async {
+        while !wanted.is_empty() {
+            let event = events.next().await.unwrap().unwrap();
+            if let Event::Message { message, .. } = &event
+                && wanted.remove(message.id())
+            {
+                event.dispatch(&mut handler, &commands).await;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        handler.steps,
+        [
+            "raw", "message", "error", "raw", "message", "raw", "message", "command"
+        ]
+    );
+    let command = handler.command.unwrap();
+    assert_eq!(command.name, "echo");
+    assert_eq!(command.args, ["two words", "three", "four five"]);
+    let reply = command.reply("Hello @guestreader").await.unwrap();
+    assert_eq!(reply.raw().reply_to.as_ref().unwrap().id, mine.raw().id);
+    assert_eq!(reply.mentions(), ["guestreader"]);
+    let sub = reply.thread("a thread").await.unwrap();
+    assert_eq!(sub.raw().thread_root_id, Some(reply.raw().id));
+    let nested = sub.reply("inside").await.unwrap();
+    assert_eq!(nested.raw().thread_root_id, Some(reply.raw().id));
+    assert!(
+        reply
+            .replies(None)
+            .await
+            .unwrap()
+            .iter()
+            .any(|msg| msg.id() == nested.id())
+    );
+    let edited = command.edit("done").await.unwrap();
+    assert_eq!(edited.content(), "done");
+    edited.react("👍").await.unwrap();
+    let received = theirs.history(None).await.unwrap();
+    let view = received.iter().find(|msg| msg.id() == mine.id()).unwrap();
+    assert_eq!(view.raw().reactions[0].count, 1);
+    assert!(!view.raw().reactions[0].me);
+    assert!(matches!(
+        view.edit("from a different account").await,
+        Err(Error::Api(_))
+    ));
+    edited.unreact("👍").await.unwrap();
+    command.delete().await.unwrap();
+    assert!(
+        !channel
+            .history(None)
+            .await
+            .unwrap()
+            .iter()
+            .any(|msg| msg.id() == mine.id())
+    );
+
+    let dm = me.dm("guestreader").await.unwrap();
+    assert_eq!(dm.kind(), PlaceKind::Dm);
+    assert_eq!(dm.members(None).await.unwrap().value.len(), 2);
+    let sent = dm.channels()[0].send("private").await.unwrap();
+    let conversation = other.dm("operator").await.unwrap();
+    assert_eq!(conversation.id(), dm.id());
+    let messages = conversation.channels()[0].history(None).await.unwrap();
+    let incoming = messages.iter().find(|msg| msg.id() == sent.id()).unwrap();
+    assert_eq!(incoming.content(), "private");
+    let answer = incoming.reply("received").await.unwrap();
+    assert_eq!(answer.raw().reply_to.as_ref().unwrap().id, sent.raw().id);
+    assert_eq!(answer.author().username, "guestreader");
+}

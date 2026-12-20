@@ -99,6 +99,7 @@ impl ClientBuilder {
             authorization: RwLock::new(authorization),
             ended: tokio::sync::watch::Sender::new(false),
             pace: Default::default(),
+            places: Default::default(),
             managed: false,
             via_proxy: self.proxy.is_some(),
             origin,
@@ -129,6 +130,7 @@ struct Instance {
     managed: bool,
     via_proxy: bool,
     pace: crate::pace::Pace,
+    places: crate::places::Cache,
     data: Option<PathBuf>,
     clock: Clock,
     offsets: Mutex<Vec<i64>>,
@@ -154,6 +156,14 @@ impl Client {
         }
     }
 
+    pub(crate) fn places(&self) -> &crate::places::Cache {
+        &self.0.places
+    }
+
+    pub(crate) async fn validate(&self, content: &str) -> Result<()> {
+        self.0.pace.validate(self, content).await
+    }
+
     pub fn origin(&self) -> &str {
         self.0.origin.as_str()
     }
@@ -173,6 +183,7 @@ impl Client {
             authorization: RwLock::new(Some(bearer(token)?)),
             ended: tokio::sync::watch::Sender::new(false),
             pace: Default::default(),
+            places: Default::default(),
             managed: true,
             via_proxy: self.0.via_proxy,
             clock: self.0.clock.clone(),

@@ -1249,7 +1249,7 @@ pub const SLOWMODE_MAX: i64 = 21600;
 pub const TOPIC_MAX: usize = 1024;
 
 pub fn check_len(text: &str, max: usize, what: &str) -> Result<(), ApiError> {
-    match text.chars().count() > max {
+    match !rchat_content::within_limit(text, max) {
         true => Err(ApiError::invalid(
             format!("{what} must be at most {max} characters"),
             &what.to_lowercase().replace(' ', "_"),
