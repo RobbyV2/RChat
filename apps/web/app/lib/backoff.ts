@@ -1,18 +1,17 @@
-const BACKOFF_BASE = 1_000
-export const BACKOFF_CAP = 30_000
-export const BACKOFF_FLOOR = 250
-const STABLE_AFTER = 30_000
+import { SETTING_DEFAULTS } from './admin/rows.gen'
+import { sharedRules } from './perms'
+
+const BACKOFF_BASE = SETTING_DEFAULTS.RECONNECT_BASE_MS
+export const BACKOFF_CAP = SETTING_DEFAULTS.RECONNECT_CAP_MS
+export const BACKOFF_FLOOR = SETTING_DEFAULTS.RECONNECT_FLOOR_MS
 
 export const backoffDelay = (
   attempt: number,
   rand: () => number = Math.random,
-  base = BACKOFF_BASE,
-  cap = BACKOFF_CAP,
-  floor = BACKOFF_FLOOR
-): number => {
-  const ceiling = Math.min(cap, base * 2 ** Math.max(0, Math.min(attempt, 30)))
-  return Math.max(floor, Math.floor(rand() * ceiling))
-}
+  base: number = BACKOFF_BASE,
+  cap: number = BACKOFF_CAP,
+  floor: number = BACKOFF_FLOOR
+): number => sharedRules().retry_delay(Math.max(0, attempt), rand(), base, cap, floor)
 
 // The realtime reconnect timings an instance sets.
 export interface ReconnectTimings {
@@ -35,14 +34,14 @@ export const reconnectDelay = (
     timings.reconnect_floor_ms
   )
 
-export const nextAttempt = (attempt: number, openFor: number | null): number =>
-  openFor !== null && openFor >= STABLE_AFTER ? 1 : attempt + 1
+export const nextAttempt = (attempt: number, openFor: number | null, limited = false): number =>
+  sharedRules().next_attempt(attempt, openFor ?? undefined, limited)
 
 export const catchUpDelay = (
   outage: number,
   rand: () => number = Math.random,
-  cap = BACKOFF_CAP
-): number => Math.floor(rand() * Math.min(cap, Math.max(0, outage)))
+  cap: number = BACKOFF_CAP
+): number => sharedRules().catch_up_delay(outage, cap, rand())
 
 export const due = (last: number | null, now: number, every: number): boolean =>
   last === null || now - last >= every

@@ -2,7 +2,7 @@ import { ManualTime } from './helpers/test_clock'
 import { setTime } from '../platform/time'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { recordedWarnings } from './helpers/logs'
-import { CLOSE_TOO_MANY, WS_MESSAGE_MAX, WsClient, mayConnectEarly, reconnectsAfter } from '../ws'
+import { WS_MESSAGE_MAX, WsClient, mayConnectEarly } from '../ws'
 import { Secret } from '../secret'
 
 type Fake = {
@@ -115,17 +115,38 @@ describe('realtime reconnects', () => {
 })
 
 describe('realtime close codes', () => {
-  test('only a connection closed for too many open ones waits to be used again', () => {
-    expect(reconnectsAfter(CLOSE_TOO_MANY)).toBe(false)
-    expect(reconnectsAfter(4403)).toBe(false)
-    expect(reconnectsAfter(4029)).toBe(true)
-    expect(reconnectsAfter(1006)).toBe(true)
+  test('missed authentication and restart closes reconnect with the current subscriptions', () => {
+    const clock = new ManualTime()
+    setTime(clock)
+    try {
+      for (const code of [4001, 1012, 1006]) {
+        const { client, ws } = openClient()
+        client.subscribe(['room'])
+        const count = sockets.length
+        ws.readyState = 3
+        ws.onclose?.({ code })
+        clock.advance(249)
+        expect(sockets).toHaveLength(count)
+        clock.advance(751)
+        expect(sockets).toHaveLength(count + 1)
+        const next = sockets.at(-1)!
+        const sent: string[] = []
+        next.send = text => void sent.push(text)
+        next.readyState = 1
+        next.onopen?.()
+        expect(sent[0]).toContain('"type":"auth"')
+        expect(sent.at(-1)).toContain('"servers":["room"]')
+        client.stop()
+      }
+    } finally {
+      setTime()
+    }
   })
 
   test('closed as the oldest of too many: no reconnect until used again', () => {
     const { client, ws, statuses } = openClient()
     ws.readyState = 3
-    ws.onclose?.({ code: CLOSE_TOO_MANY })
+    ws.onclose?.({ code: 4008 })
     expect(statuses).toEqual(['green', 'red'])
     expect(sockets.length).toBe(1)
     expect((client as unknown as { reconnectTimer: unknown }).reconnectTimer).toBeNull()
@@ -219,7 +240,7 @@ describe('gateway restarts', () => {
       client.onEvent = event => events.push(event.type)
       const notice = (after_ms: unknown) =>
         ws.onmessage?.({ data: JSON.stringify({ type: 'reconnect', after_ms }) })
-      for (const delay of [-1, 300001, 0.5, '10']) notice(delay)
+      for (const delay of [-1, 300001, 2 ** 32, 0.5, '10']) notice(delay)
       notice(1500)
       notice(1)
       clock.advance(1499)

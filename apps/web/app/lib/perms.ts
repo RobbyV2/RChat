@@ -21,6 +21,12 @@ import {
 type Tie = string | undefined
 
 export interface PermsModule {
+  socket_action(code: number): 'retry' | 'authenticate' | 'wait' | 'slow' | 'restart' | 'password'
+  restart_delay(afterMs: number): number | undefined
+  retry_delay(attempt: number, random: number, base: number, cap: number, floor: number): number
+  next_attempt(attempt: number, openMs: number | undefined, limited: boolean): number
+  may_connect_early(elapsed: number | undefined, limited: boolean): boolean
+  catch_up_delay(outage: number, cap: number, random: number): number
   route_preview(query: string, settings?: string): string | undefined
   route_browser_ice(host: string, port: number, urls: string, proxyOn: boolean): string | undefined
   identity_catalog(): string
