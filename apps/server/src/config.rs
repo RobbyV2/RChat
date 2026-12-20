@@ -195,6 +195,7 @@ pub struct AppConfig {
     pub webhook_allow_http: bool,
     pub roles: Roles,
     pub proxy_trust: ProxyTrust,
+    pub(crate) proxy_protocol: crate::server::proxy_protocol::Config,
     pub(crate) metrics: Option<crate::api::metrics::Access>,
     pub limits: Limits,
     pub secrets: Secrets,
@@ -388,6 +389,10 @@ impl AppConfig {
             webhook_allow_http: e.switch(&st::WEBHOOK_ALLOW_HTTP)?,
             roles: Roles::default(),
             proxy_trust: ProxyTrust::default(),
+            proxy_protocol: crate::server::proxy_protocol::Config::new(
+                e.choice(&st::PROXY_PROTOCOL)?,
+                e.value(&st::PROXY_PROTOCOL_PEERS).as_deref(),
+            )?,
             metrics: crate::api::metrics::Access::load(&e)?,
             limits: Limits::load(lookup)?,
             secrets: Secrets {
@@ -1049,6 +1054,30 @@ mod tests {
                 .with_header(Some("cf-connecting-ip"))
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn proxy_protocol_requires_an_explicit_balancer_list() {
+        let load = |pairs: &[(&str, &str)]| AppConfig::load_from(&cli(None, None), env(pairs));
+        for mode in ["required", "optional"] {
+            for peers in ["", "0.0.0.0/0", "::/0"] {
+                assert!(
+                    load(&[
+                        ("PROXY_PROTOCOL", mode),
+                        ("PROXY_PROTOCOL_PEERS", peers),
+                        ("TRUSTED_PROXIES", "192.0.2.10"),
+                    ])
+                    .is_err()
+                );
+            }
+            load(&[
+                ("PROXY_PROTOCOL", mode),
+                ("PROXY_PROTOCOL_PEERS", "192.0.2.10,2001:db8:1::/64"),
+                ("CLIENT_IP_HEADER", "proxy-protocol"),
+            ])
+            .unwrap();
+        }
+        assert!(load(&[("PROXY_PROTOCOL", "on")]).is_err());
     }
 
     #[test]

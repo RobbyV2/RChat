@@ -1,5 +1,5 @@
 //! HTTPS on the existing listener, including WebSocket upgrades.
-use std::net::SocketAddr;
+use super::proxy_protocol::{Connection, ProxyListener};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use futures_util::{StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rchat_settings::{Env, items as st};
 use rustls::ServerConfig;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
 
 use crate::config::storage::pem_file;
@@ -73,16 +73,16 @@ impl Files {
     }
 }
 
-type Accepted = (TlsStream<TcpStream>, SocketAddr);
+type Accepted = (TlsStream<TcpStream>, Connection);
 
 pub(crate) struct Https {
-    tcp: TcpListener,
+    tcp: ProxyListener,
     config: Arc<ArcSwap<ServerConfig>>,
     pending: FuturesUnordered<BoxFuture<'static, Option<Accepted>>>,
 }
 
 impl Https {
-    pub(crate) fn new(tcp: TcpListener, config: Arc<ArcSwap<ServerConfig>>) -> Self {
+    pub(crate) fn new(tcp: ProxyListener, config: Arc<ArcSwap<ServerConfig>>) -> Self {
         Self {
             tcp,
             config,
@@ -93,7 +93,7 @@ impl Https {
 
 impl Listener for Https {
     type Io = TlsStream<TcpStream>;
-    type Addr = SocketAddr;
+    type Addr = Connection;
 
     async fn accept(&mut self) -> Accepted {
         // A peer that sends no ClientHello occupies one bounded slot. Dropping the listener
@@ -118,7 +118,7 @@ impl Listener for Https {
         }
     }
 
-    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+    fn local_addr(&self) -> std::io::Result<Connection> {
         self.tcp.local_addr()
     }
 }
@@ -147,9 +147,9 @@ mod tests {
             .unwrap()
             .unwrap();
         let cert = files.open().await.unwrap();
-        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = tcp.local_addr().unwrap();
-        let mut listener = Https::new(tcp, cert);
+        let mut listener = Https::new(ProxyListener::new(tcp, Default::default()), cert);
         let ca = std::fs::read(crate::config::test_env("RCHAT_TEST_CA").unwrap()).unwrap();
         let mut roots = rustls::RootCertStore::empty();
         for item in CertificateDer::pem_slice_iter(&ca) {
@@ -166,7 +166,8 @@ mod tests {
         let handshake = connector.connect(ServerName::try_from("localhost").unwrap(), socket);
         tokio::time::timeout(Duration::from_secs(3), async {
             let (result, (stream, address)) = tokio::join!(handshake, listener.accept());
-            assert_eq!(address, peer);
+            assert_eq!(address.peer, peer);
+            assert!(address.source.is_none());
             assert_eq!(
                 result.unwrap().get_ref().1.alpn_protocol(),
                 Some(&b"http/1.1"[..])

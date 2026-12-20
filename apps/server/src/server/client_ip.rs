@@ -7,6 +7,8 @@ use axum::http::header::FORWARDED;
 use axum::http::{Extensions, HeaderMap, Request};
 use tracing::warn;
 
+use super::proxy_protocol::{Connection, ProxySource};
+
 static WARNED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,8 +369,23 @@ impl ClientIp {
             .map(crate::api::budget::group)
     }
 
+    pub(crate) fn proxy_source(extensions: &Extensions) -> Option<ProxySource> {
+        extensions.get::<ConnectInfo<Connection>>()?.0.source
+    }
+
+    /// Only a direct peer may provide HTTP forwarding headers or use peer-based privileges.
+    pub(crate) fn direct_peer(extensions: &Extensions) -> Option<IpAddr> {
+        if Self::proxy_source(extensions).is_some() {
+            return None;
+        }
+        Self::peer(extensions)
+    }
+
     /// The address of the connection itself.
     pub(crate) fn peer(extensions: &Extensions) -> Option<IpAddr> {
+        if let Some(info) = extensions.get::<ConnectInfo<Connection>>() {
+            return Some(info.0.peer.ip().to_canonical());
+        }
         extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|c| c.0.ip().to_canonical())
@@ -387,11 +404,10 @@ impl ClientIp {
     }
 
     pub(crate) fn exact(&self, extensions: &Extensions, headers: &HeaderMap) -> Option<IpAddr> {
-        let peer = extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip())
-            .or_else(|| extensions.get::<SocketAddr>().map(|a| a.ip()))?;
-        Some(self.0.client(peer, headers))
+        if let Some(source) = Self::proxy_source(extensions) {
+            return Some(source.ip());
+        }
+        Some(self.0.client(Self::peer(extensions)?, headers))
     }
 }
 

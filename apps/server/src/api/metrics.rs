@@ -1,12 +1,12 @@
 //! Process counters for direct scrapes. Request data is only used to index a fixed array.
 //! None of it can enter a metric name or label.
 use std::fmt::Write;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
-use axum::extract::{ConnectInfo, Request, State};
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -181,10 +181,7 @@ pub(crate) async fn scrape(State(monitor): State<Option<Monitor>>, req: Request)
     let Some(monitor) = monitor else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let peer = req
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|info| info.0.ip());
+    let peer = ClientIp::direct_peer(req.extensions());
     if !monitor.access.allows(peer, req.headers(), &monitor.proxy) {
         return StatusCode::NOT_FOUND.into_response();
     }

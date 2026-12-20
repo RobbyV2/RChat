@@ -220,8 +220,14 @@ pub(crate) fn exempt_network(
     extensions: &Extensions,
     headers: &HeaderMap,
 ) -> bool {
+    if matches!(
+        ClientIp::proxy_source(extensions),
+        Some(crate::server::proxy_protocol::ProxySource::Optional(_))
+    ) {
+        return false;
+    }
     let local = settings.exempt_loopback
-        && ClientIp::peer(extensions).is_some_and(|peer| peer.is_loopback())
+        && ClientIp::direct_peer(extensions).is_some_and(|peer| peer.is_loopback())
         && !ClientIp::forwarded(headers);
     let listed = key.exact(extensions, headers).is_some_and(|ip| {
         settings

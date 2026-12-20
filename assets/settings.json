@@ -2563,6 +2563,24 @@
         "value": "x-forwarded-for"
       },
       {
+        "note": "# PROXY headers before HTTP or TLS from the listed load balancers. Use optional only while migrating balancers."
+      },
+      {
+        "env": "PROXY_PROTOCOL",
+        "name": "PROXY_PROTOCOL",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Balancer addresses or CIDR ranges. Required for required and optional modes. Direct clients must not be in these ranges."
+      },
+      {
+        "env": "PROXY_PROTOCOL_PEERS",
+        "name": "PROXY_PROTOCOL_PEERS",
+        "set": false,
+        "value": "192.0.2.10"
+      },
+      {
         "note": "# Docker only: on runs the separate PeerJS server in this container too. Default: only when"
       },
       {
@@ -6508,6 +6526,18 @@
     },
     {
       "env": "CLIENT_IP_HEADER",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "PROXY_PROTOCOL",
+      "kind": "choice",
+      "scope": "start",
+      "words": ["off", "required", "optional"]
+    },
+    {
+      "env": "PROXY_PROTOCOL_PEERS",
       "kind": "value",
       "scope": "start"
     },
