@@ -675,7 +675,10 @@ pub(crate) async fn send_request(
 ) -> Result<Json<RequestOutcome>, ApiError> {
     let FriendReq { username } = req;
     let target = target_name(&username);
-    let switches = Switches::site(&Settings::cached(&state.db).await);
+    // Use one snapshot for the switch and the membership gate. Refreshing the
+    // cache inside the transaction could wait for another pooled connection.
+    let settings = Settings::cached(&state.db).await;
+    let switches = Switches::site(&settings);
     let on = switches.part::<FriendRequests>();
     if on.is_none() && !requested(&state.db, &target, &user.username).await? {
         return Err(crate::api::policy::refused(
@@ -740,7 +743,7 @@ pub(crate) async fn send_request(
     let added = stored::add_request(
         &on,
         &mut tx,
-        &Settings::cached(&state.db).await,
+        &settings,
         (&user.username, &other.username),
         t,
         state.limits.friend_requests_in_max,
