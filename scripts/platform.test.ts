@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -8,8 +8,16 @@ const start = join(import.meta.dir, '..', 'deploy', 'start.sh')
 const postgres = 'postgres://user:private@database/chat'
 
 function launch(env: Record<string, string>, args = ['single-port']) {
-  const cwd = mkdtempSync(join(tmpdir(), 'chat-dyno-'))
+  const cwd = mkdtempSync(join(tmpdir(), 'rchat-platform-'))
   try {
+    writeFileSync(
+      join(cwd, 'curl'),
+      `#!/bin/sh
+printf '%s\\n' "$@" >&2
+exit "\${CURL_STATUS:-0}"
+`,
+      { mode: 0o755 }
+    )
     writeFileSync(
       join(cwd, 'server'),
       `#!/bin/sh
@@ -20,7 +28,7 @@ printf '%s\\n' "$SERVER_PORT" "$PORT" "$HOST" "$HOSTNAME" "$AUTH_REGISTRATION" "
     return spawnSync('sh', [start, ...args], {
       cwd,
       env: {
-        PATH: '/usr/bin:/bin',
+        PATH: `${cwd}:/usr/bin:/bin`,
         APP_MODE: 'api-only',
         RCHAT_PEERJS: 'off',
         DATABASE_URL: postgres,
@@ -36,6 +44,29 @@ printf '%s\\n' "$SERVER_PORT" "$PORT" "$HOST" "$HOSTNAME" "$AUTH_REGISTRATION" "
 }
 
 describe('single-port platform deployment', () => {
+  test('the Docker health check follows the public port and reports curl failures', () => {
+    const dockerfile = readFileSync(join(import.meta.dir, '..', 'Dockerfile'), 'utf8')
+    expect(dockerfile).toContain('CMD ["/app/start.sh", "healthcheck"]')
+    for (const port of ['3001', '42009']) {
+      const run = launch({ RCHAT_SINGLE_PORT: 'true', PORT: port }, ['healthcheck'])
+      expect(run.status).toBe(0)
+      expect(run.stderr).toContain(`http://localhost:${port}/api/health`)
+      expect(run.stdout).toBe('')
+    }
+    const direct = launch({ SERVER_PORT: '9443', TLS_CERT_FILE: 'cert.pem', CURL_STATUS: '22' }, [
+      'healthcheck',
+    ])
+    expect(direct.status).toBe(22)
+    expect(direct.stderr).toContain('https://localhost:9443/api/health')
+    expect(direct.stdout).toBe('')
+  })
+
+  test('a platform can set the mode without changing the image command', () => {
+    const run = launch({ RCHAT_SINGLE_PORT: 'true' }, [])
+    expect(run.status).toBe(0)
+    expect(run.stdout).toStartWith('42009\n3001\n0.0.0.0\n127.0.0.1\n')
+  })
+
   test('only the server binds the assigned port, including the usual frontend port', () => {
     for (const port of ['42009', '3001']) {
       const run = launch({ PORT: port, RCHAT_PLATFORM_DOMAIN: 'chat.example.org' })
@@ -61,6 +92,23 @@ describe('single-port platform deployment', () => {
       RCHAT_PLATFORM_DOMAIN: 'chat.example.org',
     })
     expect(run.stdout).toEndWith('open\nverify-full\nhttps://chat.example.org\n')
+  })
+
+  test('a mounted database secret supports PostgreSQL and honors a direct override', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rchat-secret-'))
+    const file = join(dir, 'database')
+    const env = { RCHAT_SINGLE_PORT: 'true', DATABASE_URL: '', DATABASE_URL_FILE: file }
+    try {
+      for (const url of [postgres, postgres + '\n']) {
+        writeFileSync(file, url)
+        expect(launch(env, []).status).toBe(0)
+      }
+      writeFileSync(file, '/data/rchat.db\n')
+      expect(launch(env, []).status).toBe(1)
+      expect(launch({ ...env, DATABASE_URL: postgres }, []).status).toBe(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test('an unattached database never uses local disk', () => {

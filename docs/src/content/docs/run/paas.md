@@ -7,8 +7,12 @@ sidebar:
 
 The repository's [`app.json`](https://github.com/RobbyV2/RChat/blob/main/app.json) describes the image, health checks and common settings for platforms that read that format. Other platforms can run the same image from `ghcr.io/robbyv2/rchat:latest`.
 
-Platforms that expose one dynamic web port should set `RCHAT_SINGLE_PORT=true`. The image then uses the platform's `PORT` for the server and keeps the web process on the other internal port. Set `DATABASE_URL` to a persistent PostgreSQL database and `PUBLIC_URL` to the HTTPS address people open.
+Platforms that expose one dynamic web port should set `RCHAT_SINGLE_PORT=true`. The server and the image's health check use the platform's `PORT`. The web process listens on a separate loopback port.
 
-Run `/app/server db migrate` in the platform's release or pre-deploy step when it supports one. Keep `PASSWORD_PEPPER`, `DATABASE_URL` and any storage credentials in the platform's secret store. Use a persistent database and object storage for data that must survive replacement of a container.
+Set `PUBLIC_URL` to the HTTPS address people open. If the platform assigns a host name, set `RCHAT_PLATFORM_DOMAIN` to that name and leave `PUBLIC_URL` empty. Supply a persistent PostgreSQL address in `DATABASE_URL` or mount it as a [secret file](/docs/run/docker/) and set `DATABASE_URL_FILE` to its path.
+
+If the platform supports a release or pre-deploy step, run `/app/server db migrate` there. When the platform keeps old containers serving requests during that step, [prepare their PostgreSQL connection pools](/docs/run/backups-and-upgrades/#upgrades) before deploying the new image.
+
+Keep `PASSWORD_PEPPER`, `DATABASE_URL` and any storage credentials in the platform's secret store. Use a persistent database and object storage for data that must survive replacement of a container.
 
 The readiness endpoint is `/api/ready` and the liveness endpoint is `/api/health`. Forward HTTPS and WebSocket upgrades to the server port. Keep one process unless shared state and the scaling settings are configured.

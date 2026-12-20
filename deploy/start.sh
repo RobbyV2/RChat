@@ -2,13 +2,20 @@
 set -e
 
 if [ "${RCHAT_SINGLE_PORT:-}" = 1 ] || [ "${RCHAT_SINGLE_PORT:-}" = true ] || [ "${RCHAT_SINGLE_PORT:-}" = on ] || [ "${RCHAT_SINGLE_PORT:-}" = yes ] || [ "${1:-}" = single-port ]; then
-    case "${DATABASE_URL:-}" in
+    # Check the same source the server will use. A mounted secret need not end
+    # in a newline, and stays in the file instead of entering the environment.
+    address=${DATABASE_URL:-}
+    if [ -z "$address" ] && [ -f "${DATABASE_URL_FILE:-}" ]; then
+        read -r address < "$DATABASE_URL_FILE" || :
+    fi
+    case "$address" in
         postgres://* | postgresql://*) ;;
         *)
-            echo "A single-port deployment requires a PostgreSQL DATABASE_URL." >&2
+            echo "A single-port deployment requires a PostgreSQL DATABASE_URL or DATABASE_URL_FILE." >&2
             exit 1
             ;;
     esac
+    unset address
     case "${PORT:-}" in
         '' | 0* | *[!0-9]* | ??????*) echo "Expected a numeric web port in PORT." >&2; exit 1 ;;
     esac
@@ -24,7 +31,16 @@ if [ "${RCHAT_SINGLE_PORT:-}" = 1 ] || [ "${RCHAT_SINGLE_PORT:-}" = true ] || [ 
     fi
     export AUTH_REGISTRATION="${AUTH_REGISTRATION:-closed}"
     export PGSSLMODE="${PGSSLMODE:-require}"
-    shift
+    if [ "${1:-}" = single-port ]; then shift; fi
+fi
+
+# Docker starts each probe with the original environment. Resolve the port above
+# for both the probe and the server, including when PORT belongs to the platform.
+if [ "${1:-}" = healthcheck ]; then
+    if [ -n "${TLS_CERT_FILE:-}" ]; then
+        exec curl -kfs "https://localhost:${SERVER_PORT:-3000}/api/health" > /dev/null
+    fi
+    exec curl -fs "http://localhost:${SERVER_PORT:-3000}/api/health" > /dev/null
 fi
 
 export HOSTNAME="${FRONTEND_HOST:-127.0.0.1}"

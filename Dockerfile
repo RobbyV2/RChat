@@ -113,6 +113,6 @@ USER rchat
 EXPOSE 3000 3478/udp 49160-49415/udp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD if [ -n "${TLS_CERT_FILE:-}" ]; then curl -kfs "https://localhost:${SERVER_PORT:-3000}/api/health"; else curl -fs "http://localhost:${SERVER_PORT:-3000}/api/health"; fi > /dev/null || exit 1
+    CMD ["/app/start.sh", "healthcheck"]
 
 CMD ["/app/start.sh"]
