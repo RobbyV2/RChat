@@ -575,7 +575,6 @@ async fn rust_client_signs_in_keeps_one_session_and_signs_out() {
         .sign_in(username, Secret::new("incorrect".into()), no_second)
         .await;
     assert!(matches!(denied,Err(Error::Api(e)) if e.api.status==401));
-    tokio::time::sleep(Duration::from_secs(3)).await;
     let signed = guest
         .sign_in(username, Secret::new(password.to_owned()), no_second)
         .await
@@ -587,7 +586,6 @@ async fn rust_client_signs_in_keeps_one_session_and_signs_out() {
         restored.api().me().send().await.unwrap().value.username,
         username
     );
-    tokio::time::sleep(Duration::from_secs(3)).await;
     let other = guest
         .sign_in(username, Secret::new(password.to_owned()), no_second)
         .await
@@ -603,4 +601,53 @@ async fn rust_client_signs_in_keeps_one_session_and_signs_out() {
     other.sign_out().await.unwrap();
     assert!(build().restore_session().await.unwrap().is_none());
     assert!(guest.api().me().send().await.is_err());
+}
+
+#[tokio::test]
+async fn rust_client_sends_a_burst_through_a_one_message_bucket() {
+    use rchat_client::{Client, Secret};
+    use serde_json::json;
+    let server = start(
+        "client-bucket",
+        &[
+            ("FEATURE_POW", "off"),
+            ("FEATURE_ONBOARDING", "off"),
+            ("AUTH_REGISTRATION", "open"),
+            ("MESSAGE_RATE_BURST", "1"),
+            ("MESSAGE_RATE_PER_MINUTE", "120"),
+        ],
+    );
+    let origin = format!("http://127.0.0.1:{}", open(&server).listeners[0]);
+    let guest = Client::builder(&origin).build().unwrap();
+    let body = serde_json::from_value(
+        json!({"username":"mira","password":"client-test-example","avatar_kind":"identicon"}),
+    )
+    .unwrap();
+    let signed = guest.api().register(&body).send().await.unwrap().value;
+    let client = Client::builder(&origin)
+        .token(Secret::new(signed.token))
+        .build()
+        .unwrap();
+    let detail = client.api().get_server("rchat").send().await.unwrap().value;
+    let id = detail
+        .channels
+        .iter()
+        .find(|c| c.name == "general")
+        .unwrap()
+        .id;
+    let first = Instant::now();
+    let mut ids = HashSet::new();
+    for count in 0..3 {
+        let body = serde_json::from_value(json!({"content":format!("sent {count}")})).unwrap();
+        let message = client
+            .clone()
+            .api()
+            .send_channel_message(id, &body)
+            .send()
+            .await
+            .unwrap()
+            .value;
+        assert!(ids.insert(message.id));
+    }
+    assert!(first.elapsed() >= Duration::from_secs(1));
 }

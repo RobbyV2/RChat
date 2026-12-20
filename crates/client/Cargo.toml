@@ -16,7 +16,7 @@ tokio-tungstenite = { version = "=0.29.0", default-features = false, features = 
 serde_urlencoded = "0.7"
 rchat-netguard = { path = "../netguard" }
 rchat-pow = { path = "../pow", features = ["client"] }
-rchat-wire = { path = "../wire" }
+rchat-wire = { path = "../wire", features = ["pacing"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "socks", "multipart"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

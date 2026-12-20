@@ -1,6 +1,8 @@
 //! Messages shared by the server and clients.
 pub mod backoff;
 pub mod bounded;
+#[cfg(feature = "pacing")]
+pub mod bucket;
 mod client;
 pub mod close;
 mod error;
