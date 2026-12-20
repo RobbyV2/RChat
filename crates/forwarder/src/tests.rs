@@ -1,0 +1,315 @@
+use super::*;
+use crate::dial::{basic, headers};
+use rchat_route::{
+    Engine, Platform, Tag,
+    guard::{Guard, OperatorServices},
+    parse_settings,
+};
+use serde_json::json;
+use std::{io, net::Ipv4Addr};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, TcpStream},
+};
+use tokio_socks::tcp::Socks5Stream;
+
+struct Fixture;
+
+impl Secrets for Fixture {
+    fn read(&self, id: &str) -> Option<SecretString> {
+        (id == "testonly").then(|| SecretString::from("fixture"))
+    }
+}
+
+fn policy(raw: &str) -> Policy {
+    Policy::new(parse_settings(Some(raw.as_bytes())), Platform::Runtime)
+}
+
+fn direct() -> Policy {
+    Policy::new(parse_settings(None), Platform::Runtime)
+}
+
+fn chain(port: u16) -> Policy {
+    policy(
+        &json!({"v":1,"mode":"chain","chain":[
+           {"kind":"http","id":"testonly","host":"127.0.0.1","port":port,"tls":false,"user":"unit"}
+        ]})
+        .to_string(),
+    )
+}
+
+fn forwarder(policy: Policy) -> Forwarder {
+    Forwarder::new(policy, Arc::new(Fixture))
+}
+
+const PAGE: Entry<'_> = Entry::Webview { own_ports: &[] };
+const PAUSE: &str = r#"{"v":1,"mode":"direct","chain":[],"paused":true}"#;
+
+fn target() -> Destination {
+    Destination::new("echo.invalid", 443).unwrap()
+}
+
+async fn local() -> (TcpListener, u16) {
+    let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    (tcp, port)
+}
+
+async fn no_socket(listener: TcpListener) {
+    assert!(
+        timeout(Duration::from_millis(20), listener.accept())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn paused_corrupt_missing_engine_and_stale_plans_do_not_dial() {
+    let (listener, port) = local().await;
+    let f = forwarder(chain(port));
+    let plan = route_conn(
+        &f.policy(),
+        Target {
+            destination: target(),
+            tag: None,
+        },
+    );
+    let mut states = f.subscribe();
+    for (settings, why) in [
+        (PAUSE, Held::Paused),
+        ("", Held::Unreadable),
+        (r#"{"v":2}"#, Held::Newer),
+        (
+            r#"{"v":1,"mode":"chain","chain":[{"kind":"tor","id":"testonly"}]}"#,
+            Held::Engine,
+        ),
+    ] {
+        f.update(policy(settings));
+        let expected = ProxyState::Held(why);
+        assert_eq!(f.connect(PAGE, target()).await.unwrap_err(), expected);
+        assert_eq!(states.recv().await.unwrap(), expected);
+    }
+    assert_eq!(
+        f.connect_route(PAGE, &plan).await.unwrap_err(),
+        ProxyState::Refused
+    );
+    no_socket(listener).await;
+}
+
+#[tokio::test]
+async fn guarded_server_names_and_private_literals_are_refused_before_the_hop() {
+    let (listener, port) = local().await;
+    let f = forwarder(chain(port));
+    let guard = Guard::default();
+    let outbound = guard.guarded(target()).unwrap();
+    assert_eq!(
+        f.server(&outbound).await.unwrap_err(),
+        ProxyState::PreviewsOff
+    );
+    let private = Destination::new("10.0.0.1", 443).unwrap();
+    let blocked = ProxyState::Blocked {
+        host: "10.0.0.1".into(),
+        port: 443,
+    };
+    assert_eq!(f.connect(PAGE, private.clone()).await.unwrap_err(), blocked);
+    let tag = Tag::Identity("user".into());
+    let account = Entry::Account {
+        tag: &tag,
+        own_ports: &[],
+    };
+    assert_eq!(
+        f.connect(account, private.clone()).await.unwrap_err(),
+        blocked
+    );
+    assert_eq!(
+        f.connect(Entry::Engine(Engine::Tor), private)
+            .await
+            .unwrap_err(),
+        blocked
+    );
+    no_socket(listener).await;
+}
+
+#[tokio::test]
+async fn loopback_and_server_can_only_reach_their_own_configured_port() {
+    let (listener, port) = local().await;
+    let f = forwarder(direct());
+    let dest = Destination::new("127.0.0.1", port).unwrap();
+    assert!(matches!(
+        f.connect(PAGE, dest.clone()).await,
+        Err(ProxyState::Blocked { .. })
+    ));
+    let entry = Entry::Webview { own_ports: &[port] };
+    let stream = f.connect(entry, dest.clone()).await.unwrap();
+    let (mut got, _) = listener.accept().await.unwrap();
+    drop(stream);
+    assert_eq!(
+        timeout(Duration::from_secs(2), got.read(&mut [0]))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+    let url = format!("http://localhost:{port}").parse().unwrap();
+    let configured = OperatorServices::parse(Some(&url), None, &[]).unwrap();
+    assert!(configured.configured(&dest).is_none());
+    let permit = configured
+        .configured(&Destination::from_url(&url).unwrap())
+        .unwrap();
+    let mut stream = f.server(&permit).await.unwrap();
+    let (mut got, _) = listener.accept().await.unwrap();
+    stream.write_all(&[17]).await.unwrap();
+    assert_eq!(got.read_u8().await.unwrap(), 17);
+}
+
+#[tokio::test]
+async fn proxy_carries_remote_name_and_does_not_consume_response_body() {
+    let (listener, port) = local().await;
+    let f = forwarder(chain(port));
+    let req = f.connect(PAGE, target());
+    let mock = async {
+        let mut input = BufReader::new(listener.accept().await.unwrap().0);
+        assert_eq!(&*headers(&mut input).await.unwrap(), b"CONNECT echo.invalid:443 HTTP/1.1\r\nHost: echo.invalid:443\r\nProxy-Authorization: Basic dW5pdDpmaXh0dXJl\r\n\r\n");
+        input.write_all(b"HTTP/1.1 200 OK\r\n\r\nhi").await.unwrap();
+        input
+    };
+    let (stream, mut peer) = tokio::join!(req, mock);
+    let mut stream = stream.unwrap();
+    assert_eq!(stream.read_u16().await.unwrap(), u16::from_be_bytes(*b"hi"));
+    assert!(f.update(chain(port)).close.is_empty());
+    stream.write_all(b"go").await.unwrap();
+    assert_eq!(peer.read_u16().await.unwrap(), u16::from_be_bytes(*b"go"));
+    assert_eq!(f.update(policy(PAUSE)).close.len(), 1);
+    assert_eq!(
+        timeout(Duration::from_secs(2), peer.read(&mut [0]))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+    assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn changed_route_interrupts_in_flight_handshake() {
+    let (listener, port) = local().await;
+    let f = forwarder(chain(port));
+    let request = f.connect(PAGE, target());
+    let mock = async {
+        let mut input = BufReader::new(listener.accept().await.unwrap().0);
+        headers(&mut input).await.unwrap();
+        assert_eq!(f.update(direct()).close.len(), 1);
+        assert_eq!(input.read(&mut [0]).await.unwrap(), 0);
+    };
+    let (result, _) = tokio::join!(request, mock);
+    assert_eq!(result.unwrap_err(), ProxyState::Refused);
+}
+
+#[tokio::test]
+async fn refused_upstream_authentication_never_retries_direct() {
+    let (listener, port) = local().await;
+    let f = forwarder(chain(port));
+    let mut states = f.subscribe();
+    let response = async {
+        let mut input = BufReader::new(listener.accept().await.unwrap().0);
+        headers(&mut input).await.unwrap();
+        input
+            .write_all(b"HTTP/1.1 407 Authenticate\r\n\r\n")
+            .await
+            .unwrap();
+    };
+    let (result, _) = tokio::join!(f.connect(PAGE, target()), response);
+    assert_eq!(result.unwrap_err(), ProxyState::Auth);
+    assert_eq!(states.recv().await.unwrap(), ProxyState::Auth);
+    no_socket(listener).await;
+}
+
+async fn web_request(
+    endpoint: &Endpoint,
+    port: u16,
+    auth: &str,
+) -> io::Result<(Vec<u8>, BufReader<TcpStream>)> {
+    let mut input =
+        BufReader::new(TcpStream::connect((Ipv4Addr::LOCALHOST, endpoint.port().get())).await?);
+    input
+        .write_all(format!("CONNECT localhost:{port} HTTP/1.1\r\n{auth}\r\nhello").as_bytes())
+        .await?;
+    let header = headers(&mut input).await?;
+    Ok((header.to_vec(), input))
+}
+
+#[tokio::test]
+async fn webview_requires_its_own_token_and_preserves_pipelined_bytes() {
+    let (listener, port) = local().await;
+    let f = forwarder(direct());
+    let endpoint = f
+        .listen(Principal::Webview {
+            own_ports: vec![port],
+        })
+        .await
+        .unwrap();
+    let (reply, _) = web_request(&endpoint, port, "").await.unwrap();
+    assert!(reply.starts_with(b"HTTP/1.1 407 "));
+    let (user, pass) = endpoint.authentication();
+    let auth = format!("Proxy-Authorization: Basic {}\r\n", *basic(user, pass));
+    let (reply, mut input) = web_request(&endpoint, port, &auth).await.unwrap();
+    assert!(reply.starts_with(b"HTTP/1.1 200 "));
+    let (mut socket, _) = listener.accept().await.unwrap();
+    let mut body = [0; 5];
+    socket.read_exact(&mut body).await.unwrap();
+    assert_eq!(&body, b"hello");
+    drop(endpoint);
+    assert_eq!(
+        timeout(Duration::from_secs(2), input.read(&mut [0]))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+    no_socket(listener).await;
+}
+
+#[tokio::test]
+async fn socks_entry_authenticates_and_supplies_its_own_account_tag() {
+    let (listener, port) = local().await;
+    let f = forwarder(policy(&json!({"v":1,"mode":"direct","chain":[{"kind":"http","tls":false,"host":"127.0.0.1","port":port,"id":"testonly"}],
+        "rules":[{"tag":{"kind":"account","id":"alice"},"use":"chain"}]}).to_string()));
+    let alice = f
+        .listen(Principal::Account {
+            tag: Tag::Account("alice".into()),
+            own_ports: vec![],
+        })
+        .await
+        .unwrap();
+    let bob = f
+        .listen(Principal::Shell { own_ports: vec![] })
+        .await
+        .unwrap();
+    let local = (Ipv4Addr::LOCALHOST, alice.port().get());
+    let dest = ("echo.invalid", 443);
+    assert!(Socks5Stream::connect(local, dest).await.is_err());
+    let (user, other) = bob.authentication();
+    assert!(
+        Socks5Stream::connect_with_password(local, dest, user, other)
+            .await
+            .is_err()
+    );
+    let (_, pass) = alice.authentication();
+    let client = Socks5Stream::connect_with_password(local, dest, user, pass);
+    let mock = async {
+        let mut reader = BufReader::new(listener.accept().await.unwrap().0);
+        let header = headers(&mut reader).await.unwrap();
+        assert!(header.starts_with(b"CONNECT echo.invalid:443 HTTP/1.1\r\n"));
+        assert!(!header.windows(pass.len()).any(|x| x == pass.as_bytes()));
+        reader
+            .write_all(b"HTTP/1.1 200 OK\r\n\r\nok")
+            .await
+            .unwrap();
+    };
+    let (result, _) = tokio::join!(client, mock);
+    assert_eq!(
+        result.unwrap().read_u16().await.unwrap(),
+        u16::from_be_bytes(*b"ok")
+    );
+    no_socket(listener).await;
+}
