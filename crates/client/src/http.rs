@@ -51,31 +51,40 @@ impl ClientBuilder {
 
     pub fn build(self) -> Result<Client> {
         let origin = Origin::parse(&self.origin).ok_or(Error::Origin)?;
-        let mut builder = reqwest::Client::builder()
-            .user_agent(AGENT)
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60));
-        if let Some(addrs) = origin.local_only() {
-            builder = builder.resolve_to_addrs(origin.destination().host().as_str(), &addrs);
-        } else if let Some(raw) = self.proxy {
-            let url = Url::parse(raw.expose()).map_err(|_| Error::Proxy)?;
-            if !matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h")
-                || url.host().is_none()
-                || !matches!(url.path(), "" | "/")
-                || url.query().is_some()
-                || url.fragment().is_some()
-            {
-                return Err(Error::Proxy);
+        let transport = || -> Result<reqwest::ClientBuilder> {
+            let mut builder = reqwest::Client::builder()
+                .user_agent(AGENT)
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(60));
+            if let Some(addrs) = origin.local_only() {
+                builder = builder.resolve_to_addrs(origin.destination().host().as_str(), &addrs);
+            } else if let Some(raw) = self.proxy.as_ref() {
+                let url = Url::parse(raw.expose()).map_err(|_| Error::Proxy)?;
+                if !matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h")
+                    || url.host().is_none()
+                    || !matches!(url.path(), "" | "/")
+                    || url.query().is_some()
+                    || url.fragment().is_some()
+                {
+                    return Err(Error::Proxy);
+                }
+                builder = builder.proxy(Proxy::all(url).map_err(|_| Error::Proxy)?);
             }
-            builder = builder.proxy(Proxy::all(url).map_err(|_| Error::Proxy)?);
-        }
+            Ok(builder)
+        };
+        let gateway = transport()?
+            .http1_only()
+            .build()
+            .map_err(|_| Error::Transport)?;
+        let builder = transport()?;
         let http = builder.build().map_err(|_| Error::Transport)?;
         let authorization = self.token.as_ref().map(bearer).transpose()?;
         Ok(Client(Arc::new(Instance {
             origin,
             http,
+            gateway,
             authorization: RwLock::new(authorization),
             data: self.data,
             clock: self.clock,
@@ -98,6 +107,7 @@ fn bearer(token: &Secret<String>) -> Result<HeaderValue> {
 struct Instance {
     origin: Origin,
     http: reqwest::Client,
+    gateway: reqwest::Client,
     authorization: RwLock<Option<HeaderValue>>,
     data: Option<PathBuf>,
     clock: Clock,
@@ -125,6 +135,21 @@ impl Client {
 
     pub fn origin(&self) -> &str {
         self.0.origin.as_str()
+    }
+
+    pub(crate) fn upgrade(&self) -> Result<reqwest::RequestBuilder> {
+        let url = self.0.origin.path(["api", "v1", "ws"]).ok_or(Error::Path)?;
+        Ok(self.0.gateway.get(url))
+    }
+
+    pub(crate) fn session(&self) -> Option<Secret<String>> {
+        self.0
+            .authorization
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|header| header.to_str().ok()?.strip_prefix("Bearer "))
+            .map(|token| Secret::new(token.to_owned()))
     }
 
     pub fn data_dir(&self) -> Option<&Path> {

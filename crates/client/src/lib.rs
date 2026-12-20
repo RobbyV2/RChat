@@ -6,8 +6,10 @@
 #![forbid(unsafe_code)]
 
 mod call;
+mod gateway;
 mod http;
 pub use call::{Api, Call, Operation};
+pub use gateway::{Gateway, GatewayEvent, Subscriptions};
 pub use reqwest::multipart;
 #[rustfmt::skip]
 #[path="gen.rs"]

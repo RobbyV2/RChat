@@ -97,12 +97,16 @@ fn start(name: &str, settings: &[(&str, &str)]) -> Server {
     let dir = std::env::temp_dir().join(format!("rchat-one-port-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("a scratch directory");
+    listen(dir, "0", settings)
+}
+
+fn listen(dir: PathBuf, port: &str, settings: &[(&str, &str)]) -> Server {
     let log = fs::File::create(dir.join("log")).expect("a log file");
     let child = Command::new(env!("CARGO_BIN_EXE_server"))
         .current_dir(&dir)
         .env_clear()
         .env("DATABASE_URL", dir.join("one.db"))
-        .env("SERVER_PORT", "0")
+        .env("SERVER_PORT", port)
         .envs(settings.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -297,4 +301,166 @@ async fn rust_client_follows_member_cursors_to_the_last_page() {
             .iter()
             .all(|name| users.contains(*name))
     );
+}
+
+#[tokio::test]
+async fn rust_client_receives_events_and_recovers_after_a_restart() {
+    use futures_util::StreamExt;
+    use rchat_client::{Client, Error, GatewayEvent, Secret, Subscriptions, wire::WsEvent};
+    use serde_json::json;
+    use tokio::time::timeout;
+
+    let settings = [
+        ("FEATURE_POW", "off"),
+        ("FEATURE_ONBOARDING", "off"),
+        ("AUTH_REGISTRATION", "open"),
+        ("WS_DRAIN_SECS", "0"),
+    ];
+    let mut server = start("client-gateway", &settings);
+    let port = open(&server).listeners[0];
+    let origin = format!("http://127.0.0.1:{port}");
+    let anonymous = Client::builder(&origin).build().unwrap();
+    let register = |name: &str| {
+        serde_json::from_value(json!({
+            "username":name, "password":"client-test-example","avatar_kind":"identicon"
+        }))
+        .unwrap()
+    };
+    let signed = anonymous
+        .api()
+        .register(&register("robot"))
+        .send()
+        .await
+        .unwrap()
+        .value;
+    let client = Client::builder(&origin)
+        .token(Secret::new(signed.token))
+        .build()
+        .unwrap();
+    let detail = client.api().get_server("rchat").send().await.unwrap().value;
+    let channel = detail
+        .channels
+        .iter()
+        .find(|c| c.name == "general")
+        .expect("general")
+        .id;
+    let mut stream = client
+        .gateway(
+            Subscriptions::default()
+                .viewing("rchat")
+                .watch("rchat", channel, 0),
+        )
+        .await
+        .unwrap();
+    let first = timeout(Duration::from_secs(10), stream.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(matches!(first, GatewayEvent::Connected));
+    let visitor = anonymous
+        .api()
+        .register(&register("visitor"))
+        .send()
+        .await
+        .unwrap();
+    let body = |text: &str| serde_json::from_value(json!({"content":text})).unwrap();
+    let sent = client
+        .api()
+        .send_channel_message(channel, &body("first post"))
+        .send()
+        .await
+        .unwrap()
+        .value;
+    let change = serde_json::from_value(json!({"content":"edited post"})).unwrap();
+    client
+        .api()
+        .edit_message(sent.id, &change)
+        .send()
+        .await
+        .unwrap();
+    client
+        .api()
+        .add_reaction(sent.id, "👍")
+        .send()
+        .await
+        .unwrap();
+    let mut seen = HashSet::new();
+    let received = timeout(Duration::from_secs(12), async {
+        while seen.len() < 4 {
+            let next = stream.next().await.unwrap().unwrap();
+            if let GatewayEvent::Event {
+                event,
+                catch_up: false,
+            } = next
+            {
+                match *event {
+                    WsEvent::MemberJoined { member, .. } if member.user.username == "visitor" => {
+                        seen.insert("member");
+                    }
+                    WsEvent::Message { message, .. } if message.id == sent.id => {
+                        seen.insert("message");
+                    }
+                    WsEvent::MessageUpdated { .. } => {
+                        seen.insert("edit");
+                    }
+                    WsEvent::ReactionAdded { message_id, .. } if message_id == sent.id => {
+                        seen.insert("reaction");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    })
+    .await;
+    assert!(received.is_ok(), "received {seen:?}");
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &server.child.id().to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(server.child.wait().unwrap().success());
+    let dir = std::mem::take(&mut server.dir);
+    let _restarted = listen(dir, &port.to_string(), &settings);
+    let other = Client::builder(&origin)
+        .token(Secret::new(visitor.value.token))
+        .build()
+        .unwrap();
+    let next = other
+        .api()
+        .send_channel_message(channel, &body("after restart"))
+        .send()
+        .await
+        .unwrap()
+        .value;
+    let mut closed = false;
+    let mut resumed = false;
+    let mut delivered = false;
+    timeout(Duration::from_secs(30), async {
+        while !(resumed && delivered) {
+            match stream.next().await.unwrap() {
+                Ok(GatewayEvent::Disconnected { code: 1012 }) => closed = true,
+                Ok(GatewayEvent::Resumed { .. }) => {
+                    assert!(closed);
+                    resumed = true;
+                }
+                Ok(GatewayEvent::Event { event, .. }) => {
+                    if let WsEvent::Message { message, .. } = *event {
+                        assert_ne!(message.id, sent.id);
+                        if message.id == next.id {
+                            assert!(!delivered);
+                            delivered = true;
+                        }
+                    }
+                }
+                Ok(GatewayEvent::Disconnected { .. }) | Err(Error::Transport) => {}
+                Ok(GatewayEvent::Connected) => panic!("expected a resume"),
+                Err(e) => panic!("{e}"),
+            }
+        }
+    })
+    .await
+    .expect("gateway resumed after restart");
 }
