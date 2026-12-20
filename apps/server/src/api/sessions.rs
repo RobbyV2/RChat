@@ -32,6 +32,8 @@ pub enum SessionMethod {
     BackupPhrase,
     /// Moved from another device of the account.
     DeviceMove,
+    /// Approved from another signed-in device using a typed code.
+    Device,
     Unknown,
 }
 
@@ -292,6 +294,7 @@ pub(crate) async fn account_sessions(
             (Some("password"), _) => SessionMethod::Password,
             (Some("backup_phrase"), _) => SessionMethod::BackupPhrase,
             (Some("device_move"), _) => SessionMethod::DeviceMove,
+            (Some("device"), _) => SessionMethod::Device,
             (Some("sso"), _) | (None, Some(_)) => SessionMethod::Sso,
             _ => SessionMethod::Unknown,
         };

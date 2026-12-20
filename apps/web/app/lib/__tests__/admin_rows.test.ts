@@ -43,6 +43,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   two_factor: true,
   oauth_provider: true,
   application_registration: true,
+  device_sign_in: true,
   personal_tokens: true,
   personal_tokens_never_expire: true,
   two_factor_remember_days: true,

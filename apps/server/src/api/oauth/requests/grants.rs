@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 const REMEMBER_SECS: i64 = 180 * 86400;
 
-pub(super) struct Previous {
+pub(in crate::api::oauth) struct Previous {
     id: i64,
     permissions: Grant,
 }
@@ -18,7 +18,7 @@ fn set(value: Option<String>) -> Result<Option<BTreeSet<String>>, ApiError> {
         .transpose()
 }
 
-pub(super) async fn previous(
+pub(in crate::api::oauth) async fn previous(
     conn: &mut AnyConnection,
     uid: i64,
     client: &Client,
@@ -54,7 +54,7 @@ pub(super) async fn previous(
 }
 
 impl Previous {
-    pub(super) fn covers(
+    pub(in crate::api::oauth) fn covers(
         &self,
         request: &Authorization,
         client: &Client,
@@ -75,27 +75,27 @@ impl Previous {
         };
         scopes::covers(Some(&self.permissions), &ask)
     }
-    pub(super) fn servers(&self) -> Vec<String> {
+    pub(in crate::api::oauth) fn servers(&self) -> Vec<String> {
         self.permissions.servers.iter().flatten().cloned().collect()
     }
 }
 
-pub(super) struct Selection {
+pub(in crate::api::oauth) struct Selection {
     pub scopes: Vec<String>,
     pub servers: Vec<String>,
     pub joins: Vec<String>,
 }
 
-pub(super) async fn store(
+pub(in crate::api::oauth) async fn store(
     conn: &mut AnyConnection,
     uid: i64,
-    request: &Authorization,
+    host: Option<String>,
     client: &Client,
     selection: &Selection,
     prior: Option<Previous>,
     now: i64,
 ) -> Result<i64, ApiError> {
-    let mut hosts = BTreeSet::from([request.host()]);
+    let mut hosts: BTreeSet<_> = host.into_iter().collect();
     let scopes = selection.scopes.join(" ");
     let servers = serde_json::to_string(&selection.servers).map_err(ApiError::internal)?;
     let joins = serde_json::to_string(&selection.joins).map_err(ApiError::internal)?;

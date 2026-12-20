@@ -16,6 +16,7 @@ use crate::crypt::ring::Ring;
 use crate::crypt::secrets::Supplied;
 
 const MIGRATIONS: &[(&str, &str)] = &[
+    ("auth_pending", "device_group TEXT"),
     ("servers", "password_hash TEXT"),
     ("members", "perms {INT} NOT NULL DEFAULT 0"),
     (
@@ -509,7 +510,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 137: signed OpenID tokens and versioned pairwise subjects.
 /// 138: provider sessions, code replay tracking and profile update times.
 /// 139: connected application activity and daily read and write counts.
-pub const SCHEMA_VERSION: i64 = 139;
+/// 140: network quotas on pending OAuth device sign-ins.
+pub const SCHEMA_VERSION: i64 = 140;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

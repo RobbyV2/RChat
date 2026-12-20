@@ -411,6 +411,8 @@ pub struct SettingsPatch {
     two_factor: Option<bool>,
     /// Let accounts connect applications.
     oauth_provider: Option<bool>,
+    /// Who can approve sign-in to RChat from another device.
+    device_sign_in: Option<super::policy::DeviceSignIn>,
     /// Everyone, nobody or the people and role holders on the registrants list.
     application_registration: Option<ServerCreation>,
     /// Usernames and server:role pairs for limited application registration.
@@ -775,6 +777,7 @@ async fn apply_settings(
         follow_deliveries_per_minute,
         follow_queue_max,
         server_creation,
+        device_sign_in,
         application_registration,
         application_registrants,
         server_creators,
@@ -1113,6 +1116,7 @@ async fn apply_settings(
         .chain(upload_expiry_max_days.map(|d| (upload_expiry::CAP_KEY, d.to_string())))
         .chain(server_creation.map(|c| (ServerCreation::KEY, c.as_str().to_string())))
         .chain(blocked_codes.map(|list| ("vanity_codes_blocked", list)))
+        .chain(device_sign_in.map(|v| (super::policy::DeviceSignIn::KEY, v.as_str().to_string())))
         .chain(application_registration.map(|c| {
             (
                 super::policy::APPLICATION_REGISTRATION,

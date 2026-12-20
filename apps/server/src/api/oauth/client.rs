@@ -275,6 +275,23 @@ pub(super) async fn ceiling(state: &AppState, id: &str) -> Result<(), Problem> {
         .map_err(|d| Problem::slow(d, true))
 }
 
+pub(super) fn address(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> IpAddr {
+    peer.map(|ip| state.instance.proxy_trust.client(ip, headers))
+        .unwrap_or(Ipv4Addr::UNSPECIFIED.into())
+}
+
+pub(super) async fn group_budget(state: &AppState, key: &str) -> Result<(), Problem> {
+    GROUP
+        .take(
+            state,
+            key,
+            window(limits::APPLICATION_GROUP_PER_MINUTE, 60),
+            1.,
+        )
+        .await
+        .map_err(|d| Problem::slow(d, false))
+}
+
 /// Public requests spend the group share only. The endpoint charges the
 /// client-wide ceiling after it identifies a live code or refresh token.
 pub(super) async fn authenticate(
@@ -301,9 +318,7 @@ pub(super) async fn authenticate(
     {
         return Err(Problem::client());
     }
-    let addr = peer
-        .map(|ip| state.instance.proxy_trust.client(ip, headers))
-        .unwrap_or(Ipv4Addr::UNSPECIFIED.into());
+    let addr = address(state, peer, headers);
     let mut conn = state.db.acquire().await?;
     let client = Client::find(&mut conn, id)
         .await?
@@ -329,15 +344,7 @@ pub(super) async fn authenticate(
             .map_err(|d| Problem::slow(d, false))?;
         return Err(Problem::client());
     }
-    GROUP
-        .take(
-            state,
-            &key,
-            window(limits::APPLICATION_GROUP_PER_MINUTE, 60),
-            1.,
-        )
-        .await
-        .map_err(|d| Problem::slow(d, false))?;
+    group_budget(state, &key).await?;
     if confidential {
         ceiling(state, id).await?;
     }

@@ -343,6 +343,10 @@ pub enum Purpose {
     ApplicationSecret {
         id: String,
     },
+    /// Confirming a new first-party session on another device.
+    ApproveDeviceSignIn {
+        code: String,
+    },
     /// Confirming the application named by a pending sign-in request.
     ApplicationConsent {
         id: String,
@@ -379,6 +383,7 @@ impl Purpose {
             Purpose::NewRecoveryCodes => "recovery_codes",
             Purpose::PersonalToken => "personal_token",
             Purpose::ApplicationSecret { .. } => "application_secret",
+            Purpose::ApproveDeviceSignIn { .. } => "approve_device_sign_in",
             Purpose::ApplicationConsent { .. } => "application_consent",
             Purpose::PasswordChange => "password_change",
         }
@@ -399,6 +404,7 @@ impl Purpose {
             | Purpose::PersonalToken
             | Purpose::PasswordChange => "",
             Purpose::SignOutSessions { target } | Purpose::AdminResetTwoFactor { target } => target,
+            Purpose::ApproveDeviceSignIn { code } => code,
             Purpose::ApplicationSecret { id } | Purpose::ApplicationConsent { id } => id,
             Purpose::AdminMoreTime { extension } => extension,
             Purpose::LinkIdp { provider } | Purpose::UnlinkIdp { provider } => provider,
@@ -434,6 +440,7 @@ impl Purpose {
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
             | Purpose::ApplicationSecret { .. }
+            | Purpose::ApproveDeviceSignIn { .. }
             | Purpose::ApplicationConsent { .. }
             | Purpose::PersonalToken
             | Purpose::PasswordChange => false,
@@ -469,6 +476,7 @@ impl Purpose {
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
             | Purpose::ApplicationSecret { .. }
+            | Purpose::ApproveDeviceSignIn { .. }
             | Purpose::ApplicationConsent { .. }
             | Purpose::PersonalToken
             | Purpose::PasswordChange => false,
@@ -486,6 +494,7 @@ impl Purpose {
             Purpose::TotpOff => signin::Purpose::TotpOff,
             Purpose::NewRecoveryCodes => signin::Purpose::NewRecoveryCodes,
             Purpose::ApplicationSecret { .. } => signin::Purpose::ApplicationSecret,
+            Purpose::ApproveDeviceSignIn { .. } => signin::Purpose::ApproveDeviceSignIn,
             Purpose::ApplicationConsent { .. } => signin::Purpose::ApplicationConsentStrong,
             Purpose::PersonalToken => signin::Purpose::PersonalToken,
             Purpose::PasswordChange => signin::Purpose::PasswordChange,

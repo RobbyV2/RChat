@@ -1,7 +1,7 @@
 //! Consent lives on the issuer. The page receives display data, not the
 //! registered redirect, PKCE challenge or state. A decision consumes exactly
 //! one pending request in the same transaction as any resulting code.
-mod grants;
+pub(super) mod grants;
 
 use super::{
     authorize::{self, params::Authorization},
@@ -29,8 +29,8 @@ use rchat_identity::scopes::{self, ApplicationScopes};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-type Private<T> = ([(header::HeaderName, &'static str); 1], Json<T>);
-fn private<T>(value: T) -> Private<T> {
+pub(super) type Private<T> = ([(header::HeaderName, &'static str); 1], Json<T>);
+pub(super) fn private<T>(value: T) -> Private<T> {
     ([(header::CACHE_CONTROL, "no-store")], Json(value))
 }
 
@@ -42,7 +42,7 @@ pub struct AuthorizationRequest {
     /// Return host or reverse-domain private scheme. No path or query.
     redirect_host: String,
     /// Requested permissions, including openid and profile.
-    scopes: Vec<String>,
+    pub(super) scopes: Vec<String>,
     /// Permissions the person may decline individually.
     optional_scopes: Vec<String>,
     /// Initial permission selection, before any edits.
@@ -79,7 +79,7 @@ async fn load(
     Ok((request, client))
 }
 
-fn permission_rules(client: &Client) -> ApplicationScopes {
+pub(super) fn permission_rules(client: &Client) -> ApplicationScopes {
     ApplicationScopes {
         allowed: client.settings.scopes.clone(),
         optional: client.settings.optional_scopes.clone(),
@@ -87,13 +87,13 @@ fn permission_rules(client: &Client) -> ApplicationScopes {
 }
 
 #[derive(sqlx::FromRow)]
-struct Authentication {
-    auth_time: i64,
-    amr: String,
-    session_id: String,
+pub(super) struct Authentication {
+    pub(super) auth_time: i64,
+    pub(super) amr: String,
+    pub(super) session_id: String,
 }
 
-async fn authentication(
+pub(super) async fn authentication(
     conn: &mut sqlx::AnyConnection,
     session: &Session,
 ) -> Result<Authentication, ApiError> {
@@ -192,10 +192,10 @@ pub struct WebhookPick {
 #[serde(deny_unknown_fields)]
 pub struct AuthorizationDecision {
     /// True to approve these permissions. False denies the sign-in.
-    approve: bool,
+    pub(super) approve: bool,
     /// Permissions approved by the person, including all required ones.
     #[serde(default)]
-    scopes: Vec<String>,
+    pub(super) scopes: Vec<String>,
     /// Server keys to which these permissions apply.
     #[serde(default)]
     servers: Vec<String>,
@@ -203,12 +203,12 @@ pub struct AuthorizationDecision {
     #[serde(default)]
     joins: Vec<String>,
     /// The chosen channel when granting webhook.incoming.
-    webhook: Option<WebhookPick>,
+    pub(super) webhook: Option<WebhookPick>,
     /// Whether this client remembers the selected account locally.
     #[serde(default)]
     remember_account: bool,
     /// Confirmation for stale or sensitive sign-ins.
-    reauth: Option<ReAuthBody>,
+    pub(super) reauth: Option<ReAuthBody>,
     /// A silent request with several eligible accounts needs a selection.
     #[serde(default)]
     select_account: bool,
@@ -239,8 +239,9 @@ pub(super) struct Code {
     pub webhook: Option<WebhookPick>,
 }
 
-fn validate(
-    request: &Authorization,
+pub(super) fn validate(
+    requested: &[String],
+    suggested: &[String],
     client: &Client,
     body: &mut AuthorizationDecision,
 ) -> Result<Selection, ApiError> {
@@ -249,9 +250,8 @@ fn validate(
     let has = |s: &str| chosen.iter().any(|v| v == s);
     if chosen
         .iter()
-        .any(|s| !request.scopes.contains(s) || !client.allows(s))
-        || request
-            .scopes
+        .any(|s| !requested.contains(s) || !client.allows(s))
+        || requested
             .iter()
             .any(|s| !has(s) && !scopes::is_optional(&rules, s))
     {
@@ -268,9 +268,7 @@ fn validate(
     }
     if (!has("servers.join") && !body.joins.is_empty())
         || body.joins.iter().any(|s| {
-            s.is_empty()
-                || s.len() > 64
-                || (!request.join_servers.is_empty() && !request.join_servers.contains(s))
+            s.is_empty() || s.len() > 64 || (!suggested.is_empty() && !suggested.contains(s))
         })
     {
         return Err(ApiError::invalid(
@@ -305,7 +303,7 @@ fn denied(
     })
 }
 
-async fn validate_servers(
+pub(super) async fn validate_servers(
     conn: &mut sqlx::AnyConnection,
     user: &db::User,
     selected: &Selection,
@@ -364,7 +362,8 @@ pub(crate) async fn decide_authorization(
         match auth {
             Ok(AuthedSession(session)) => {
                 let proof = authentication(&mut *state.db.acquire().await?, &session).await?;
-                let selection = validate(&request, &client, &mut body)?;
+                let selection =
+                    validate(&request.scopes, &request.join_servers, &client, &mut body)?;
                 let step_up = selection
                     .scopes
                     .iter()
@@ -440,8 +439,16 @@ pub(crate) async fn decide_authorization(
     }
     validate_servers(&mut tx, &session.user, &selection).await?;
     let auth = authentication(&mut tx, &session).await?;
-    let grant_id =
-        grants::store(&mut tx, uid, &request, &client, &selection, previous, now).await?;
+    let grant_id = grants::store(
+        &mut tx,
+        uid,
+        Some(request.host()),
+        &client,
+        &selection,
+        previous,
+        now,
+    )
+    .await?;
     let data = Code {
         grant_id,
         uid,

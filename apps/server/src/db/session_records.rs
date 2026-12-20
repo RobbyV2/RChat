@@ -223,7 +223,7 @@ pub(crate) async fn with_client<F: Future>(client: RequestClient, next: F) -> F:
     REQUEST_CLIENT.scope(client, next).await
 }
 
-fn client_label(headers: &HeaderMap) -> String {
+pub(crate) fn client_label(headers: &HeaderMap) -> String {
     let hint = headers.get("x-rchat-client").and_then(|s| s.to_str().ok());
     let explicit = match hint {
         Some("desktop-windows") => Some("Desktop app on Windows"),
@@ -338,6 +338,13 @@ pub(crate) enum SignIn<'a> {
         first: rchat_identity::signin::Proof,
         second: rchat_identity::signin::Proof,
     },
+    /// Approved by entering the new device's code in a signed-in client.
+    Device {
+        label: &'a str,
+        amr: &'a str,
+        provider: Option<&'a str>,
+        sid: Option<&'a str>,
+    },
     /// A grant of a move to another device, used up by its redemption.
     DeviceMove(&'a crate::api::access::moves::Redeemed),
     Sso {
@@ -361,6 +368,7 @@ impl SignIn<'_> {
             }
             SignIn::Password => &[Proof::Pwd],
             SignIn::BackupPhrase => &[Proof::Phrase],
+            SignIn::Device { amr, .. } => return (*amr).to_owned(),
             SignIn::DeviceMove(_) => &[Proof::Device],
             SignIn::Sso {
                 evidence, second, ..
@@ -422,6 +430,10 @@ pub(crate) async fn issue_with(
         }
         _ => None,
     };
+    let label = match &method {
+        SignIn::Device { label, .. } => (*label).to_owned(),
+        _ => RequestClient::label(),
+    };
     let (method, provider, sid) = match method {
         SignIn::Password => ("password", None, None),
         SignIn::BackupPhrase => ("backup_phrase", None, None),
@@ -429,6 +441,7 @@ pub(crate) async fn issue_with(
             rchat_identity::signin::Proof::Phrase => ("backup_phrase", None, None),
             _ => ("password", None, None),
         },
+        SignIn::Device { provider, sid, .. } => ("device", provider, sid),
         SignIn::DeviceMove(redeemed) => match redeemed.sso() {
             Some((provider, sid)) => ("device_move", Some(provider), sid),
             None => ("device_move", None, None),
@@ -438,7 +451,6 @@ pub(crate) async fn issue_with(
     let mode = AddressPolicy::for_write(conn).await?;
     let address = RequestClient::address(mode);
     let (exact, network) = address.map(|ip| ip.store(mode)).unwrap_or_default();
-    let label = RequestClient::label();
     sqlx::query(
         "UPDATE tokens SET notice_id = $1, notice_client = $2, notice_at = $3 WHERE username = $4",
     )

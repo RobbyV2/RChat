@@ -1,6 +1,6 @@
 //! Exchange a one-use authorization code or rotate an application refresh
 //! token. The issuer and client are checked before opening a pending record.
-mod exchange;
+pub(super) mod exchange;
 mod refresh;
 #[cfg(test)]
 pub(in crate::api) mod tests;
@@ -43,19 +43,20 @@ pub(super) fn invalid_grant() -> Problem {
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct TokenResponse {
     /// A bearer credential issued to this application.
-    access_token: String,
+    pub(super) access_token: String,
     /// Always Bearer.
-    token_type: String,
-    /// Access lifetime in seconds.
-    expires_in: i64,
+    pub(super) token_type: String,
+    /// Access lifetime in seconds. Absent for a first-party session with no fixed expiry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) expires_in: Option<i64>,
     /// The permissions granted, separated by spaces.
-    scope: String,
+    pub(super) scope: String,
     /// Rotating refresh credential when this flow is enabled.
     #[serde(skip_serializing_if = "Option::is_none")]
-    refresh_token: Option<String>,
+    pub(super) refresh_token: Option<String>,
     /// Signed OpenID Connect identity when openid was granted.
     #[serde(skip_serializing_if = "Option::is_none")]
-    id_token: Option<String>,
+    pub(super) id_token: Option<String>,
 }
 
 struct Family<'a> {
@@ -95,7 +96,7 @@ impl Family<'_> {
             access_token,
             token_type: "Bearer".into(),
             scope: self.proof.scopes.join(" "),
-            expires_in: ACCESS,
+            expires_in: Some(ACCESS),
             refresh_token,
             id_token,
         };
@@ -151,7 +152,7 @@ async fn validate_session(
     .ok_or_else(invalid_grant)
 }
 
-async fn check_client(conn: &mut AnyConnection, client: &Client) -> Result<(), Problem> {
+pub(super) async fn check_client(conn: &mut AnyConnection, client: &Client) -> Result<(), Problem> {
     crate::api::applications::lock(conn, &client.id)
         .await
         .map_err(|_| invalid_grant())?;
@@ -164,8 +165,10 @@ async fn check_client(conn: &mut AnyConnection, client: &Client) -> Result<(), P
     Ok(())
 }
 
-/// Exchange an authorization code or refresh token
+/// Exchange an authorization code, device code or refresh token
 ///
+/// Poll a device request with its device_code and grant type
+/// urn:ietf:params:oauth:grant-type:device_code, respecting its interval.
 /// Use a URL-encoded form. The authorization_code flow requires the original
 /// redirect_uri and PKCE code_verifier. The refresh_token flow rotates the
 /// credential and may narrow scope. Confidential clients use HTTP Basic or
@@ -186,6 +189,9 @@ pub(crate) async fn oauth_token(
     let issuer = client::issuer(&state, &headers).await?;
     let result = async {
         let fields = authorize::form(input)?;
+        if fields.value("grant_type") == super::device::GRANT_TYPE {
+            return super::device::poll(&state, peer, &headers, &issuer, &fields).await;
+        }
         let client = client::authenticate(&state, peer, &headers, &fields).await?;
         if client.paused {
             return Err(invalid_grant());
@@ -203,7 +209,7 @@ pub(crate) async fn oauth_token(
             )),
             _ => Err(Problem::new(
                 "unsupported_grant_type",
-                "Use an authorization code or refresh token",
+                "Use an authorization code, device code or refresh token",
             )),
         }
     }

@@ -274,6 +274,7 @@ settings! {
     FEATURE_BACKUP_PHRASE: Switch = switch(true).live("backup_phrase").security();
     FEATURE_TWO_FACTOR: Switch = switch(true).live("two_factor").security();
     FEATURE_OAUTH_PROVIDER: Switch = switch(true).live("oauth_provider").security();
+    DEVICE_SIGN_IN: Choice = choice(&["on", "not_admins", "off"], "on").live("device_sign_in").security();
     APPLICATION_REGISTRATION: Choice = choice(&["everyone", "nobody", "some"], "everyone").live("application_registration").security();
     APPLICATION_REGISTRANTS: Form = names().live("application_registrants").private().security();
     APPLICATIONS_PER_ACCOUNT: Number<i64> = number(10, 1, 100);

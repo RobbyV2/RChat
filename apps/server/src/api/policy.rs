@@ -12,6 +12,21 @@ use crate::api::{ApiError, SETTINGS_TTL, Settings};
 use crate::db::{Db, User, pool_key};
 
 crate::stored::text_enum! {
+    /// Who can approve a new RChat session from another signed-in device.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum DeviceSignIn {
+        On = "on",
+        NotAdmins = "not_admins",
+        #[default]
+        Off = "off",
+    }
+}
+impl DeviceSignIn {
+    pub const KEY: &'static str = rchat_settings::items::DEVICE_SIGN_IN.key();
+}
+
+crate::stored::text_enum! {
     /// Who may create servers with `POST /api/v1/servers`: `everyone`, `nobody`, or `some` (the
     /// accounts and role holders the instance lists). `can_create_servers` in `GET /api/v1/me`
     /// says what it means for the caller.

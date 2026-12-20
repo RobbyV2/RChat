@@ -148,6 +148,12 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
     .await?;
     delete_batched(
         db,
+        "DELETE FROM device_code_misses WHERE key IN (SELECT key FROM device_code_misses WHERE expires_at <= $1 LIMIT $2)",
+        t,
+    )
+    .await?;
+    delete_batched(
+        db,
         "DELETE FROM auth_pending WHERE id IN (SELECT id FROM auth_pending WHERE expires_at <= $1 LIMIT $2)",
         t,
     )

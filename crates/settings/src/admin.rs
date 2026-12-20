@@ -229,6 +229,34 @@ pub const ROWS: &[Row] = &[
     feature(&features::TWO_FACTOR),
     feature(&features::OAUTH_PROVIDER),
     row(
+        &DEVICE_SIGN_IN.setting,
+        under("Accounts", "oauth_provider"),
+        "Sign in on another device",
+        "Let people sign in by entering the new device’s code here and confirming their identity.",
+        &["device", "code", "cli"],
+        View::Choice {
+            options: &[
+                Opt {
+                    value: "on",
+                    label: "Everyone",
+                    line: None,
+                },
+                Opt {
+                    value: "not_admins",
+                    label: "Everyone except site admins",
+                    line: None,
+                },
+                Opt {
+                    value: "off",
+                    label: "Nobody",
+                    line: None,
+                },
+            ],
+            list: false,
+            note: None,
+        },
+    ),
+    row(
         &APPLICATION_REGISTRATION.setting,
         under("Accounts", "oauth_provider"),
         "Who can register applications",

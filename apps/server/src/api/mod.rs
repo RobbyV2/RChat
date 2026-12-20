@@ -1905,6 +1905,9 @@ pub struct Settings {
     /// Who may register applications. The list of allowed people stays private.
     #[serde(default)]
     pub application_registration: ServerCreation,
+    /// Who can approve sign-in to RChat from another device.
+    #[serde(default)]
+    pub device_sign_in: policy::DeviceSignIn,
     /// Creating and using personal tokens.
     #[serde(default = "yes")]
     pub personal_tokens: bool,
@@ -2326,6 +2329,7 @@ impl Settings {
         two_factor: false,
         oauth_provider: false,
         application_registration: ServerCreation::Nobody,
+        device_sign_in: policy::DeviceSignIn::Off,
         personal_tokens: false,
         personal_tokens_never_expire: false,
         p2p_backup: false,
@@ -2454,6 +2458,8 @@ impl Settings {
             backup_phrase: feature(Feature::BackupPhrase),
             two_factor: feature(Feature::TwoFactor),
             oauth_provider: feature(Feature::OAuthProvider),
+            device_sign_in: policy::DeviceSignIn::from_text(&stored(policy::DeviceSignIn::KEY))
+                .unwrap_or_default(),
             application_registration: ServerCreation::from_text(&stored(
                 policy::APPLICATION_REGISTRATION,
             ))
@@ -3531,6 +3537,8 @@ fn api_routes(
             "/applications/{id}/removals/{key}/restore",
             post(applications::restores::restore_application),
         )
+        .route("/oauth/device", post(oauth::device::review_device))
+        .route("/oauth/device/decision", post(oauth::device::decide_device))
         .route(
             "/oauth/requests/{handle}",
             get(oauth::requests::authorization_request),
