@@ -1,6 +1,6 @@
 ---
 title: Automations
-description: Automations, presets, role panels, tickets, logs, server commands and reminders.
+description: Set up role panels, levels, giveaways, staff safety, tickets and server commands.
 sidebar:
   order: 10
 ---
@@ -17,9 +17,33 @@ Presets set up common automations: welcome and leave messages, spam and link fil
 
 ## Role panels
 
-A role panel posts buttons, or one menu, that give and take roles. The Kit card sets Show as (Buttons or A menu), How picks work as JSON (`{"kind": "toggle"}`, or `unique`, `verify`, `drop`, `reversed`, `binding`, or `{"kind": "limit", "n": 2}`) and Roles as a JSON list such as `[{"role": 4, "label": "Fans"}]`. Post panel posts the panel in the action's target channel and replaces any previous panel there.
+Choose **Buttons** or **A menu** under **Show as**. Under **How picks work**, choose **Toggle**, **Pick one**, **Add only**, **Remove only**, **Opt out**, **Pick once** or **Up to a limit**. Add the roles in the order you want them to appear. You can give each one a label and an emoji.
 
-A press gives only roles with no permissions above Mention everyone, unless the role's entry has `"may_give": true`.
+The builder warns when a role grants permissions beyond **Mention everyone**. Members can give themselves that role only if you select **May give permissions** for it. Review those permissions before posting. Save and enable the automation, then open it and choose **Post panel**.
+
+## Levels and counters
+
+The **Levels** preset creates two automations. The first awards 15 to 25 XP for a message, at most once a minute per member. The second announces when a member reaches a new level. Check the channels and enable both automations to use those defaults.
+
+Open **Leaderboard** from the server menu. Choose a counter to see its rankings. **Hide me** removes your entry from the public list while keeping your own rank visible to you. Managers can expand **Member counters** to look up one member's scores. On P2P servers, the rankings reflect the messages this device has received.
+
+## Giveaways
+
+1. Open **Presets** and choose **Set up** on **Giveaway**.
+2. Enter the prize, channel, number of winners (1 to 20) and a future end time. Add any entry requirements.
+3. Save and enable the automation, then reopen it and choose **Post giveaway**.
+
+Members can **Enter** once and **Leave** before the draw closes. Managers can choose **End now** to draw early. The card lists the winners and the draw seed. **Reroll** draws again without previous winners.
+
+Hosted servers record the seed in the automation run and audit log. On P2P servers, devices use signed entries to compute the draw locally. Devices with different entry histories can show different results until they catch up.
+
+## Staff safety, warnings and notes
+
+The server creator or a P2P owner can set up **Staff safety**. The locked preset watches for repeated bans or kicks. Set the threshold, time window and alert channel before enabling it. If a moderator is placed on hold, check the waiting list under **Onboarding**. **Restore** ends the hold and returns the saved roles and permissions.
+
+Choose **Warn** on a member to send them a reason. A hosted server sends a notice and records the warning in its audit log. On P2P, the reason is delivered directly when both people are online, for up to seven days.
+
+**Staff notes** hold up to 100 notes per member, each up to 1,000 characters. On a hosted server, only moderators with **Kick** can read them. On a P2P server, choose a restricted staff channel. Anyone with access to its history can read the signed notes, and copies can remain on other devices after deletion.
 
 ## Tickets
 
@@ -31,7 +55,7 @@ Log it posts a card in a channel saying what happened, to whom and where. A log 
 
 ## Server commands
 
-An automation triggered by A command is run adds a server command to the command palette, prompting for each argument in turn. A single-argument command also accepts inline input (`thanks @bob`). Only the caller sees the reply.
+An automation triggered by A command is run adds a server command to the command palette, prompting for each argument in turn. A single-argument command also accepts inline input (`thanks @bob`). Only the caller sees the reply. You can review it later in the [command log](../command-log/).
 
 ## Reminders
 
