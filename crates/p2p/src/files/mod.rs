@@ -1,6 +1,7 @@
 //! File decisions shared between hosts. A room's retention starts at the
 //! message timestamp, independently of any hosting instance's upload policy.
 
+pub mod blocks;
 pub mod pictures;
 
 use rchat_content::expiry::{CUSTOM_MAX, CUSTOM_MIN};
