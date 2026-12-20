@@ -44,6 +44,7 @@ pub struct Session<T: Links> {
     core: SessionCore,
     links: T,
     link: LinkId,
+    peer: String,
     phase: Phase,
     limits: limits::Local,
     start: Instant,
@@ -76,6 +77,7 @@ impl<T: Links> Session<T> {
             core: SessionCore::new(role, me, peer, version, rate, 0),
             links,
             link,
+            peer: peer.into(),
             phase: Phase::Handshake,
             deadline: start + Duration::from_millis(limits.whole("session.handshakeMs")),
             start,
@@ -88,6 +90,27 @@ impl<T: Links> Session<T> {
             session.links.send(link, frame)?;
         }
         Ok(session)
+    }
+
+    /// Bind an incoming attachment link to a fully admitted session on this
+    /// connection. PeerJS identifies the opposite endpoint on both links.
+    pub fn holder(&self, link: LinkId, peer: &str) -> Result<crate::Holder<T>, Local>
+    where
+        T: Clone,
+    {
+        if self.phase != Phase::Ready || self.peer != peer || link == self.link {
+            return Err(Local::new("no matching P2P session"));
+        }
+        Ok(crate::Holder::new(
+            self.links.clone(),
+            self.link,
+            link,
+            self.limits.clone(),
+        ))
+    }
+
+    pub(crate) fn ready(&self, link: LinkId) -> bool {
+        self.phase == Phase::Ready && self.link == link
     }
 
     pub fn remote(&self) -> Option<&Remote> {

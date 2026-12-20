@@ -7,9 +7,13 @@
 // Optional: UBO_XPI=<signed uBlock Origin .xpi> FIREFOX_BIN=<release Firefox binary> also runs
 // Firefox with uBlock Origin and its default lists against Chromium. Exits 1 when a check fails.
 
+// Set NATIVE_PEER_BIN=target/debug/examples/identity_peer to run just the
+// native RChat identity tests after building that example from rchat-p2p-native.
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { copyFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { copyFile, readFile } from 'node:fs/promises'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   chromium,
@@ -277,7 +281,95 @@ const pair = async (a: Kind, b: Kind) => {
   return true
 }
 
+const nativePair = async (kind: Kind, binary: string) => {
+  const { p } = await user(kind, 'Browser')
+  if (!(await waitStatus(p, 'online', 30000))) return 'Browser never came online'
+  await p.getByRole('button', { name: 'Show my code' }).first().click()
+  const card = await p.locator('textarea[data-p2p-card]').inputValue()
+  await p.keyboard.press('Escape')
+  const address =
+    Object.values(networkInterfaces())
+      .flat()
+      .find(iface => iface?.family === 'IPv4' && !iface.internal)?.address ?? '127.0.0.1'
+  const child = spawn(binary, [BASE, address], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+    timeout: 115000,
+  })
+  const exited = new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject)
+    child.on('close', resolve)
+  })
+  const browser = async () => {
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+    child.stdin.write(card + '\n')
+    const line = await lines.next()
+    if (line.done || !line.value.startsWith('rcp1.')) throw new Error('Native contact unavailable')
+    await p.getByRole('button', { name: 'Add contact' }).first().click()
+    await p.getByRole('textbox', { name: 'Contact code' }).fill(line.value)
+    await p.getByRole('button', { name: 'Send request' }).click()
+    if (
+      !(await until(async () => (await p.locator('[data-presence="online"]').count()) > 0, 30000))
+    )
+      throw new Error('Native contact never connected')
+    await openDm(p, 'Native')
+    await send(p, 'hello from browser')
+    if (!(await sees(p, 'hello from native'))) throw new Error('Native DM missing')
+    const attachment = p.locator('[data-p2p-file]', { hasText: 'native.bin' }).first()
+    await attachment.waitFor({ timeout: 15000 })
+    const download = attachment.getByRole('button', { name: /^Download/ }).first()
+    if (await download.isVisible()) await download.click()
+    const save = attachment.getByRole('button', { name: /^Save/ }).first()
+    await save.waitFor({ timeout: 30000 })
+    const [delivery] = await Promise.all([p.waitForEvent('download'), save.click()])
+    try {
+      const bytes = await readFile(await delivery.path())
+      if (bytes.length !== 3 * 1024 * 1024 || bytes.some((v, i) => v !== (((i >>> 10) + i) & 255)))
+        throw new Error('File bytes differ')
+    } finally {
+      await delivery.delete()
+    }
+    await send(p, 'verified file')
+    await p.locator('[aria-label="Create or join a P2P server"]:visible').first().click()
+    await typeIn(p.getByRole('textbox', { name: 'Server name' }), 'Native Test')
+    await p.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click()
+    const tile = p.locator('[aria-label*="Native Test"]:visible').first()
+    await tile.waitFor({ timeout: 20000 })
+    await tile.click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Invite People' }).click()
+    const code = await p
+      .getByRole('dialog', { name: 'Invite people' })
+      .locator('textarea[data-p2p-code]')
+      .inputValue()
+    await p.keyboard.press('Escape')
+    await tile.click()
+    child.stdin.end(code + '\n')
+    if (!(await sees(p, 'hello in the room from native')))
+      throw new Error('Native server message missing')
+    const composer = p
+      .locator('[data-p2p-channel-pane]:visible textarea[data-composer="p2p"]:visible')
+      .first()
+    await typeIn(composer, 'hello in the room from browser')
+    await composer.press('Enter')
+  }
+  try {
+    const [status] = await Promise.all([exited, browser()])
+    return status === 0 ? (true as const) : 'Native identity failed'
+  } finally {
+    if (child.exitCode === null) child.kill()
+  }
+}
+
 const main = async () => {
+  const native = process.env.NATIVE_PEER_BIN
+  if (native) {
+    for (const kind of ['chromium', 'firefox'] as const) {
+      await check(
+        kind + ' exchanges DMs, downloads 3 MiB and invites a native identity into a room',
+        () => nativePair(kind, native)
+      )
+    }
+    return finish()
+  }
   const doc = (await (await fetch(`${BASE}/.well-known/rchat`)).json()) as { peerjs_url: string }
   const advertised = new URL(doc.peerjs_url)
 
@@ -350,6 +442,10 @@ const main = async () => {
   if (process.env.UBO_XPI && process.env.FIREFOX_BIN)
     await check('Firefox with uBlock Origin, with Chromium', () => pair('ubo', 'chromium'))
 
+  await finish()
+}
+
+const finish = async () => {
   for (const close of closers) await close().catch(() => {})
   const failed = results.filter(r => !r.ok)
   console.log(`\n${results.length - failed.length}/${results.length} passed`)

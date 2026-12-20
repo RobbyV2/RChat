@@ -1,6 +1,6 @@
 use super::*;
 use rchat_p2p::{
-    host::Channel,
+    host::{Channel, Rng},
     proto::keys::{self, KeyPair},
 };
 use std::{
@@ -33,7 +33,7 @@ impl Links for TestLinks {
         Ok(())
     }
     fn buffered(&self, _: LinkId) -> usize {
-        0
+        self.frames.borrow().iter().map(Vec::len).sum()
     }
     fn close(&self, _: LinkId) {
         self.closed.set(true)
@@ -162,4 +162,60 @@ async fn watchdog_covers_handshake_open_session_and_rekey() {
     assert!(a.links.closed.get());
     advance(Duration::from_secs(60)).await;
     assert!(b.tick().is_err());
+}
+
+#[tokio::test]
+async fn a_paused_file_rechecks_access_before_the_next_frame() {
+    use rchat_p2p::files::bulk::{self, Incoming};
+    let (client, server) = connected().await;
+    let dir = tempfile::tempdir().unwrap();
+    let storage = crate::IdentityStorage::create(dir.path().join("identity"))
+        .await
+        .unwrap();
+    let file = storage.stage_file(vec![0x71; 1024 * 1024]).await.unwrap();
+    let allowed = |h: &str| (h == file.root()).then_some(&file);
+    assert!(server.holder(LinkId(1), "another-peer").is_err());
+    let mut holder = server.holder(LinkId(1), &me(2).peer).unwrap();
+    let mut bulk = bulk::Link::new(true, SystemRng.bytes());
+    let start = bulk.start(0).unwrap();
+    holder
+        .receive(&server, &start, &storage, allowed)
+        .await
+        .unwrap();
+    let pop = || server.links.frames.borrow_mut().pop_front();
+    let epoch = bulk.handshake(&pop().unwrap()).unwrap();
+    let (send, recv) = client.bulk_keys(epoch).unwrap();
+    bulk.install(&send, &recv).unwrap();
+    let get = json!({"t":"blob_get","h":file.root(),"block":0});
+    for frame in bulk.message(&serde_json::to_vec(&get).unwrap()).unwrap() {
+        holder
+            .receive(&server, &frame, &storage, allowed)
+            .await
+            .unwrap();
+    }
+    let mut received = 0;
+    while let Some(frame) = pop() {
+        let Incoming::Block {
+            hash,
+            index,
+            offset,
+            bytes,
+        } = bulk.receive(&frame)
+        else {
+            panic!("expected block")
+        };
+        assert_eq!(hash, file.root());
+        assert_eq!(index, 0);
+        assert_eq!(offset as usize, received);
+        assert!(bytes.iter().all(|&byte| byte == 0x71));
+        received += bytes.len();
+    }
+    assert!(received > 0 && received < file.size() as usize);
+    holder.pump(&server, &storage, |_| None).await.unwrap();
+    let Incoming::Message(reply) = bulk.receive(&pop().unwrap()) else {
+        panic!("expected refusal")
+    };
+    assert_eq!(frames::decode_message(&reply).unwrap()["t"], "blob_no");
+    holder.pump(&server, &storage, allowed).await.unwrap();
+    assert!(pop().is_none());
 }
