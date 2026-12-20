@@ -101,7 +101,7 @@ describe('the automation builder', () => {
     expect(html).toContain('2. Time out')
     expect(html).toContain('<option value="minutes" selected="">minutes</option>')
     expect(html).toContain('Run after the message posts')
-    expect(html).toContain('3. post panel')
+    expect(html).toContain('3. Post role panel')
     expect(html).not.toContain('Time zone')
   })
 
@@ -202,4 +202,45 @@ describe('the automation builder', () => {
     expect(html).toContain('value="09:30"')
     expect(html).toContain('<option value="weekly" selected="">On days of the week</option>')
   })
+})
+
+test('a role panel edits its channel, text, limits, labels, emoji, order and permission grants', () => {
+  const panel = {
+    ...body,
+    trigger: { type: 'component', panel: 'roles' },
+    conditions: [],
+    actions: [{ aid: 'a1', type: 'post_panel', channel: 1, text: 'Choose a team' }],
+    kit: {
+      kit: 'role_panel',
+      style: 'menu',
+      mode: { kind: 'limit', n: 2 },
+      roles: [{ role: 7, label: 'Helpers', emoji: '🌷' }],
+    },
+  }
+  const html = draw(
+    at({ roles: () => [{ id: '7', name: 'Helper', privileged: true }] }),
+    row({ body: panel })
+  )
+  for (const part of [
+    'Panel channel',
+    'Panel text',
+    'Choose a team',
+    'Pick once',
+    'Up to a limit',
+    'Maximum roles',
+    '🌷',
+    'Helpers',
+    'May give permissions',
+    'Move role up',
+    'Move role down',
+    'Remove role',
+    'Add role',
+    'beyond Mention everyone',
+  ])
+    expect(html).toContain(part)
+  expect(html.match(/type="radio"/g)).toHaveLength(9)
+  expect(html).not.toContain('&quot;role&quot;')
+  const see = draw(at({ manages: constant(false) }), row({ body: panel }))
+  expect(see).not.toContain('>Post panel<')
+  expect(see.match(/<input[^>]*type="radio"[^>]*>/g)?.every(r => r.includes('disabled'))).toBe(true)
 })
