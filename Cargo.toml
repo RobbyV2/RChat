@@ -46,6 +46,7 @@ members = [
   "crates/server-plugin-host",
   "crates/settings",
   "crates/stores",
+  "crates/turn-stream",
   "crates/wasm",
   "crates/wire",
 ]
