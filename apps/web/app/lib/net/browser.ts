@@ -2,6 +2,8 @@ import { loaded } from '../perms'
 import { bool } from '../schema'
 import { defineSetting, fieldCodec } from '../settings'
 import { browserIce } from './routes'
+import { inShell } from '../platform/desktop'
+import { approved } from '../platform/network_ice'
 
 export const webProxy = defineSetting({
   scope: 'device',
@@ -22,6 +24,7 @@ export const routeIce = (
   origin?: string,
   proxy = webProxy.read()
 ): RTCConfiguration | null => {
+  if (inShell()) return approved(config) ? config : null
   if (!proxy) return config
   if (!loaded()) return null
   try {

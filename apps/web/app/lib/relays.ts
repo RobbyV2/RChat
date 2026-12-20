@@ -214,6 +214,7 @@ export const hostsOf = (servers: RTCIceServer[], turnOnly = false): string[] => 
 ]
 
 export interface IceInputs {
+  native?: Pick<IceCache, 'route' | 'prepare'>
   origin?: string
   // The instance's servers, whether or not helpers are on.
   instance: RTCIceServer[]
@@ -280,12 +281,20 @@ const selectIce = (choice: RelayChoice, p: RelayPrefs, x: IceInputs): Resolved =
   return { ok: true, config, declared, manual: null }
 }
 
-export const resolveIce = (choice: RelayChoice, p: RelayPrefs, x: IceInputs): Resolved => {
+export const resolveIce = (
+  choice: RelayChoice,
+  p: RelayPrefs,
+  x: IceInputs,
+  local?: string
+): Resolved => {
   const result = selectIce(choice, p, x)
   if (!result.ok) return result
-  const config = routeIce(result.config, x.origin)
+  const config = x.native ? x.native.route(result.config, local) : routeIce(result.config, x.origin)
   if (!config) return { ok: false, error: NO_PROXY_RELAY }
   if (config === result.config) return result
+  // An app tunnel replaces the endpoint with loopback. The peer still needs
+  // to know the actual relay hosts to apply its consent policy.
+  if (x.native) return { ...result, config }
   const used = new Set(hostsOf(config.iceServers ?? [], true))
   return { ...result, config, declared: result.declared.filter(host => used.has(host)) }
 }
@@ -407,7 +416,8 @@ export class RelayBook {
   private asking = new Map<string, Promise<string | null>>()
   // Shows the prompt for one host; without a UI every unknown relay is refused.
   prompt: (host: string) => Promise<Decision> = () => Promise.resolve('deny')
-  probe: (server: RTCIceServer) => Promise<boolean> = s => probeRelay(s)
+  probe: (server: RTCIceServer, config?: RTCConfiguration) => Promise<boolean> = (s, config) =>
+    probeRelay(s, 8000, config)
   now: () => number = () => time().now()
 
   private version = 0
@@ -467,25 +477,35 @@ export class RelayBook {
     for (const fn of this.listeners) fn()
   }
 
-  resolve(choice: RelayChoice = this.prefs.choice): Resolved {
-    return resolveIce(choice, this.prefs, this.inputs())
+  resolve(choice: RelayChoice = this.prefs.choice, local?: string): Resolved {
+    return resolveIce(choice, this.prefs, this.inputs(), local)
+  }
+
+  prepare(choice: RelayChoice, local?: string) {
+    const inputs = this.inputs()
+    if (!inputs.native) return
+    const selected = selectIce(choice, this.prefs, inputs)
+    if (selected.ok) return inputs.native.prepare(selected.config, local)
   }
 
   // The config for a P2P action that has no choice of its own: a connection arriving without a
   // file or call we know, or the broker's default.
-  autoConfig(): RTCConfiguration {
-    const r = this.resolve(AUTO)
+  autoConfig(local?: string): RTCConfiguration {
+    const r = this.resolve(AUTO, local)
     return r.ok ? r.config : noCandidates()
   }
 
   // Throws when a manual choice is gone or its relay hands out no relayed candidates.
-  async check(choice: RelayChoice): Promise<Resolved & { ok: true }> {
+  async check(choice: RelayChoice, local?: string): Promise<Resolved & { ok: true }> {
     const version = this.version
-    const r = this.resolve(choice)
+    const ready = this.prepare(choice, local)
+    if (ready) await ready
+    if (version !== this.version) throw new Error(GONE)
+    const r = this.resolve(choice, local)
     if (!r.ok) throw new Error(r.error)
     if (r.manual !== null) {
       const server = r.config.iceServers?.[0]
-      if (!server || !(await this.probe(server))) throw new Error(failedText(r.manual))
+      if (!server || !(await this.probe(server, r.config))) throw new Error(failedText(r.manual))
       if (version !== this.version) throw new Error(GONE)
     }
     return r
@@ -573,6 +593,7 @@ export class RelayBook {
 }
 
 const iceInputs = (cache: IceCache): IceInputs => ({
+  native: cache.native() ? cache : undefined,
   origin: cache.origin(),
   instance: cache.instanceServers(),
   helpers: cache.helpersOn(),

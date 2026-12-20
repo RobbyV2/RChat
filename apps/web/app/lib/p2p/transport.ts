@@ -39,8 +39,12 @@ const field = (meta: unknown, key: string): unknown =>
 
 // Without the hook every offer would be answered at once: then connections use relays only
 // while the user wants to be asked, so no relay of theirs sees this side's address.
-export const answerConfig = (hooked: boolean, book: RelayBook): RTCConfiguration => {
-  const config = book.autoConfig()
+export const answerConfig = (
+  hooked: boolean,
+  book: RelayBook,
+  local?: string
+): RTCConfiguration => {
+  const config = book.autoConfig(local)
   return hooked || !book.prefs.ask ? config : { ...config, iceTransportPolicy: 'relay' }
 }
 
@@ -54,11 +58,12 @@ export class OfferGate {
     private book: RelayBook,
     private guard: () => OfferGuard | null,
     private now: () => number = () => time().now(),
-    private limits: TransportLimits = LOCAL.transport
+    private limits: TransportLimits = LOCAL.transport,
+    private local?: string
   ) {}
 
   offer(src: string, meta: unknown, answer: () => void) {
-    const plan = this.book.resolve(AUTO)
+    const plan = this.book.resolve(AUTO, this.local)
     if (!plan.ok) return
     const declared = field(meta, 'relays')
     const ask =
@@ -182,11 +187,12 @@ export class PeerTransport implements Transport {
     private peerClass: typeof Peer = Peer,
     // How long the PeerJS server may take to accept our id: `dialMs` unless given.
     listenMs: number | undefined,
-    private owner: TransportOwner
+    private owner: TransportOwner,
+    private local?: string
   ) {
     this.limits = { ...LOCAL.transport, ...limits }
     this.listenMs = listenMs ?? this.limits.dialMs
-    this.gate = new OfferGate(owner.relays, () => this.offers, undefined, this.limits)
+    this.gate = new OfferGate(owner.relays, () => this.offers, undefined, this.limits, local)
   }
 
   guard(g: OfferGuard) {
@@ -207,6 +213,8 @@ export class PeerTransport implements Transport {
     // A fresh token each time, so an old registration never blocks the new one: the proof that
     // the id is ours when the signaling server hands out a challenge, else a random one.
     const challenge = prove ? await this.challenge() : null
+    const ready = this.owner.relays.prepare(AUTO, this.local)
+    if (ready) await ready
     return this.register(id, challenge && prove ? prove(challenge) : randomHex(8), onPipe, onLost)
   }
 
@@ -232,13 +240,14 @@ export class PeerTransport implements Transport {
     return new Promise((resolve, reject) => {
       const peer = openPeer(Peer, id, this.owner.conn.peer(), {
         token,
-        config: answerConfig(false, this.owner.relays),
+        config: answerConfig(false, this.owner.relays, this.local),
       })
       this.peer = peer
       const hooked = this.hookOffers(peer)
       if (!hooked) logError('P2P offers cannot be checked: connecting through relays only')
       const refresh = () => {
-        if (!peer.destroyed) peer.options.config = answerConfig(hooked, this.owner.relays)
+        if (!peer.destroyed)
+          peer.options.config = answerConfig(hooked, this.owner.relays, this.local)
       }
       refresh()
       this.unwatch = [this.owner.ice.onChange(refresh), this.owner.relays.onChange(refresh)]
@@ -319,7 +328,7 @@ export class PeerTransport implements Transport {
   dial(from: string, to: string, kind?: 'bulk'): Promise<Pipe> {
     const peer = this.peer
     if (!peer || peer.destroyed) return Promise.reject(new TransportError('network'))
-    const plan = this.owner.relays.resolve(AUTO)
+    const plan = this.owner.relays.resolve(AUTO, this.local)
     if (!plan.ok) return Promise.reject(new TransportError('network'))
     const relays = plan.declared
     const ask = relays.length ? this.offers?.vouch(from, to, relays) : null

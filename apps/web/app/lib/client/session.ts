@@ -129,7 +129,7 @@ export class AccountSession {
       },
     }
     this.keys = new KeyScope(conn, () => this.username)
-    this.ice = createIceCache(conn)
+    this.ice = createIceCache(conn, () => this.id)
     const screen = shareSource(() => limitsOf(this.store?.getState().instance ?? null).screen_share)
     this.rtc = createRtc(
       conn,

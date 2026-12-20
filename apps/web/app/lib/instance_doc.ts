@@ -43,6 +43,8 @@ export interface InstanceIce {
   stun: string[]
   turn: boolean
   relay: boolean
+  stream?: boolean
+  turns?: string[]
 }
 
 export interface IceServerEntry {
