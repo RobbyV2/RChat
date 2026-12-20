@@ -18,6 +18,12 @@ pub enum DbCommand {
     },
     /// Show the stored and built schema versions, database size and pending indexes.
     Status,
+    /// Copy the stopped instance to an empty database on the other backend.
+    Move {
+        /// A Postgres URL or SQLite file.
+        #[arg(long)]
+        to: String,
+    },
     /// Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone
     /// from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead.
     Compact,
@@ -120,6 +126,7 @@ pub async fn execute(config: &AppConfig, command: DbCommand) -> anyhow::Result<(
             })
             .await
         }
+        DbCommand::Move { to } => super::transfer::run(config, &to).await,
         DbCommand::Compact => compact(config).await,
         DbCommand::Backup {
             path,

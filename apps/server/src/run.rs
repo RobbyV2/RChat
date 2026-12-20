@@ -34,6 +34,7 @@ pub struct RunOptions {
 /// What a start holds until it stops.
 #[derive(Default)]
 struct Held {
+    online: Option<crate::db::offline::Online>,
     db: Option<crate::db::Db>,
     bus: Option<crate::bus::Bus>,
     relay: Option<Arc<Relay>>,
@@ -56,6 +57,7 @@ impl Held {
 
     async fn release(self) {
         let Held {
+            online,
             db,
             bus,
             relay,
@@ -94,6 +96,7 @@ impl Held {
             crate::api::bulk_delete::forget(&db);
             crate::db::close(&db).await;
         }
+        drop(online);
     }
 }
 
@@ -233,6 +236,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         ring: Some(ring.clone()),
         ..config.db_options()
     };
+    held.online = Some(crate::db::offline::online(config.database_url()).await?);
     let db = crate::db::open_with(config.database_url(), &opts).await?;
     held.db = Some(db.clone());
     ring.note_source(&db).await?;

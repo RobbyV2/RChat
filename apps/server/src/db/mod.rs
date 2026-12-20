@@ -17,6 +17,7 @@ pub(crate) mod media;
 pub(crate) mod members;
 pub(crate) mod messages;
 mod migrate;
+pub(crate) mod offline;
 pub(crate) mod p2p_hooks;
 pub(crate) mod pictures;
 mod pool;
@@ -31,6 +32,7 @@ pub(crate) mod sessions;
 pub(crate) mod status;
 mod sweep;
 pub(crate) mod touch;
+mod transfer;
 mod uids;
 pub(crate) mod webhooks;
 

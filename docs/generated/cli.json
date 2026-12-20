@@ -566,6 +566,64 @@
       "usage": "server keys <COMMAND>"
     },
     {
+      "about": "Check uploaded files and remove expired uploads",
+      "args": [],
+      "commands": [
+        {
+          "about": "Check upload records, stored bytes and unreferenced objects without changing them",
+          "args": [],
+          "commands": [],
+          "name": "verify",
+          "usage": "server storage verify"
+        },
+        {
+          "about": "Move uploads between the database and S3. Stop all servers first",
+          "args": [
+            {
+              "help": null,
+              "id": "to",
+              "long": "to",
+              "positional": false,
+              "required": true,
+              "short": null,
+              "value": "TO"
+            }
+          ],
+          "commands": [],
+          "name": "move",
+          "usage": "server storage move --to <TO>"
+        },
+        {
+          "about": "Remove expired uploads using the server's retention rules",
+          "args": [
+            {
+              "help": "Count eligible uploads without modifying storage",
+              "id": "dry_run",
+              "long": "dry-run",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            },
+            {
+              "help": "Only remove uploads that expired at least this many seconds ago",
+              "id": "older_than",
+              "long": "older-than",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": "OLDER_THAN"
+            }
+          ],
+          "commands": [],
+          "name": "gc",
+          "usage": "server storage gc [OPTIONS]"
+        }
+      ],
+      "name": "storage",
+      "usage": "server storage <COMMAND>"
+    },
+    {
       "about": "Maintain the instance's database",
       "args": [],
       "commands": [
@@ -592,6 +650,23 @@
           "commands": [],
           "name": "status",
           "usage": "server db status"
+        },
+        {
+          "about": "Copy the stopped instance to an empty database on the other backend",
+          "args": [
+            {
+              "help": "A Postgres URL or SQLite file",
+              "id": "to",
+              "long": "to",
+              "positional": false,
+              "required": true,
+              "short": null,
+              "value": "TO"
+            }
+          ],
+          "commands": [],
+          "name": "move",
+          "usage": "server db move --to <TO>"
         },
         {
           "about": "Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead",
