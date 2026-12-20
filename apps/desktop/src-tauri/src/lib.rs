@@ -1005,6 +1005,9 @@ pub fn run() {
             take_incoming_share,
             screen_start,
             screen_stop,
+            network::commands::network_state,
+            network::commands::network_save,
+            network::commands::network_pause,
             pow::pow_solve,
             pow::pow_cancel,
             #[cfg(desktop)]

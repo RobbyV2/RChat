@@ -10,6 +10,7 @@ import { Row } from './layout'
 import { Loaded, useAccountRequest } from './loaded'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { PageGroups, PageRow } from './settings_page'
+import { DeviceProxy } from './network_editor'
 
 function Address() {
   const load = useAccountRequest(() => ask.call(ops.network_self, {}), [])
@@ -104,7 +105,9 @@ export function NetworkSettings() {
   return (
     <PageGroups
       groups={[
-        !inShell() && { label: 'Browser proxy', body: <BrowserProxy /> },
+        inShell()
+          ? { label: 'Device proxy', body: <DeviceProxy /> }
+          : { label: 'Browser proxy', body: <BrowserProxy /> },
         { label: 'Your connection', body: <AddressCheck /> },
       ]}
     />

@@ -1688,7 +1688,7 @@ function Menu() {
     label: SECTION_LABELS[id],
     icon: SECTION_ICONS[id],
     group: SECTION_GROUPS[id],
-    rows: settingsRows(id, { signedIn, desktop, security }),
+    rows: settingsRows(id, { signedIn, desktop, shell: inShell(), security }),
     outline: true,
     render: () => <SectionBody section={id} />,
   }))

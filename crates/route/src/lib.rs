@@ -100,6 +100,10 @@ impl Policy {
             }
     }
 
+    pub fn held(&self) -> Option<Held> {
+        self.active().err()
+    }
+
     fn active(&self) -> Result<&Settings, Held> {
         if self.platform
             == (Platform::Windows {

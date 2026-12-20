@@ -144,7 +144,9 @@ test('desktop preferences are available to guests and accounts only in the deskt
     const rows = (shell: boolean) =>
       settingsRows('network', { signedIn: user.signedIn, desktop: shell }).map(row => row.id)
     expect(rows(false)).toEqual(['user_web_proxy', 'user_network_check'])
-    expect(rows(true)).toEqual(['user_network_check'])
+    expect(rows(true)).toEqual(['user_device_proxy', 'user_proxy_rules', 'user_network_check'])
+    const mobile = settingsRows('network', { signedIn: user.signedIn, desktop: false, shell: true })
+    expect(mobile.map(row => row.id)).toEqual(rows(true))
     expect(sectionFor('desktop', undefined, desktop)).toBe('desktop')
     expect(settingsSections(user)).not.toContain('desktop')
     expect(sectionFor('desktop', undefined, settingsSections(user))).not.toBe('desktop')
