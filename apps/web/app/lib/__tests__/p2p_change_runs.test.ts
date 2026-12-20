@@ -82,6 +82,14 @@ const NOW = 1_700_000_000_000
 // A device that records the ops it would sign instead of signing them.
 const recorder = (s: Summary) => {
   const ops: { t: string; c: Record<string, unknown> }[] = []
+  const emit = (
+    _room: string,
+    t: string,
+    content: (plan: { seen?: object; ts: number }) => object
+  ) => {
+    ops.push({ t, c: content({ seen: {}, ts: NOW }) as Record<string, unknown> })
+    return Promise.resolve(`op${ops.length}`)
+  }
   const cx = {
     me: 'bob',
     sumOf: () => s,
@@ -89,10 +97,10 @@ const recorder = (s: Summary) => {
     local: LOCAL,
     deps: {},
     nameOf: (ik: string) => ik,
-    emit: (_room: string, t: string, content: (plan: { seen?: object; ts: number }) => object) => {
-      ops.push({ t, c: content({ seen: {}, ts: NOW }) as Record<string, unknown> })
-      return Promise.resolve(`op${ops.length}`)
-    },
+    locked: (_room: string, run: () => Promise<unknown>) => run(),
+    ensureRt: () => ({ loading: null }),
+    emit,
+    emitNow: emit,
   } as unknown as ServerCtx
   return { cx, ops }
 }

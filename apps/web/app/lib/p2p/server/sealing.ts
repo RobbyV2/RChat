@@ -1,10 +1,7 @@
-import { answer, core } from '../core_load'
-import { CANT_TEXT } from '../flows'
-import { can, P } from '../state'
+import { command } from './command'
 import { storeRegister } from '../../sealing'
 import { followEarlier } from '../seal_earlier'
 import type { ServerCtx } from './context'
-import { ServerError } from './types'
 
 // Whether this device stores the room's events sealed follows the room's `store` register: from
 // the moment a change is admitted here, every event stored after it takes the new form. A device
@@ -18,10 +15,5 @@ export async function followStore(cx: ServerCtx, room: string) {
 // Turns "Encrypt stored messages" of a room on or off (`store`). An owner or a member with
 // Manage server may. Fields of the register this version doesn't know stay as they are.
 export async function setStore(cx: ServerCtx, room: string, on: boolean, earlier = false) {
-  // Admitted by the generic rule: one we may not make would show nothing.
-  const s = cx.sumOf(room)
-  if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'store', () =>
-    answer<Record<string, unknown>>(core().serverStore(JSON.stringify(s.store ?? {}), on, earlier))
-  )
+  return command(cx, room, { op: 'setStore', on, earlier }, s => s.store)
 }
