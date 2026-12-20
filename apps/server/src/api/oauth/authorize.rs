@@ -2,7 +2,7 @@
 //! this server until the redirect URI has been verified for this client.
 pub(crate) mod params;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::client::{self, Client, Fields, Problem, private};
 use crate::{
@@ -72,7 +72,7 @@ fn see_other(location: String) -> Response {
     private((StatusCode::SEE_OTHER, [(header::LOCATION, value)]).into_response())
 }
 
-fn form(input: Result<RawForm, RawFormRejection>) -> Result<Fields, Problem> {
+pub(super) fn form(input: Result<RawForm, RawFormRejection>) -> Result<Fields, Problem> {
     let RawForm(bytes) = input.map_err(|_| Problem::invalid("Use a URL-encoded form"))?;
     Fields::parse(&bytes)
 }

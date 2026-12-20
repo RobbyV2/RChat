@@ -690,6 +690,7 @@ impl Modify for Bearer {
         super::oauth::authorize::authorize,
         super::oauth::authorize::authorize_form,
         super::oauth::authorize::push_authorization,
+        super::oauth::token::oauth_token,
         super::oauth::requests::authorization_request,
         super::oauth::requests::decide_authorization,
         super::instance::assertion,

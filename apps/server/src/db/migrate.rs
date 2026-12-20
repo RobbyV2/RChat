@@ -272,6 +272,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("member_onboarding", "pow_at {INT}"),
     ("member_onboarding", "pow_work {INT}"),
     ("member_onboarding", "pow_r TEXT"),
+    ("users", "profile_updated_at {INT}"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -503,7 +504,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 135: channel choices and the proof of work used to join a server.
 /// 136: application registration, owners, decisions, client secrets and audit.
 /// 137: signed OpenID tokens and versioned pairwise subjects.
-pub const SCHEMA_VERSION: i64 = 137;
+/// 138: provider sessions, code replay tracking and profile update times.
+pub const SCHEMA_VERSION: i64 = 138;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

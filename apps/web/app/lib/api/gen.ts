@@ -4905,6 +4905,15 @@ export interface TokenNeeds {
   signin: boolean
 }
 
+export interface TokenResponse {
+  access_token: string
+  expires_in: number
+  id_token: string | null
+  refresh_token: string | null
+  scope: string
+  token_type: string
+}
+
 export interface TokenStatus {
   expires_at: number | null
   kind: string | null
@@ -6409,6 +6418,7 @@ export interface Decoded {
   TokenAnswer: TokenAnswer
   TokenLevel: TokenLevel
   TokenNeeds: TokenNeeds
+  TokenResponse: TokenResponse
   TokenStatus: TokenStatus
   TotpConfirm: TotpConfirm
   TotpEnrolment: TotpEnrolment
@@ -7150,6 +7160,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TokenAnswer: ref((): Schema<TokenAnswer> => obj({ budget: int(), expires_at: int(), kind: str(), level: int(), renew_at: int(), token: str() }) as Schema<TokenAnswer>),
   TokenLevel: ref((): Schema<TokenLevel> => choice('read', 'write') as Schema<TokenLevel>),
   TokenNeeds: ref((): Schema<TokenNeeds> => obj({ general: bool, signin: bool }) as Schema<TokenNeeds>),
+  TokenResponse: ref((): Schema<TokenResponse> => obj({ access_token: str(), expires_in: int(), id_token: orNull(str()), refresh_token: orNull(str()), scope: str(), token_type: str() }) as Schema<TokenResponse>),
   TokenStatus: ref((): Schema<TokenStatus> => obj({ expires_at: orNull(int()), kind: orNull(str()), level: orNull(int()), remaining: orNull(int()), valid: bool }) as Schema<TokenStatus>),
   TotpConfirm: ref((): Schema<TotpConfirm> => obj({ code: str(), enrolment: str(), sign_out_others: opt(nullable(bool)) }) as Schema<TotpConfirm>),
   TotpEnrolment: ref((): Schema<TotpEnrolment> => obj({ enrolment: str(), expires_at: int(), key: str(), uri: str() }) as Schema<TotpEnrolment>),

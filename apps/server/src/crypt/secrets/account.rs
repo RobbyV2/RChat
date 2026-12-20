@@ -17,6 +17,8 @@ const FACTOR_COLUMN: &str = "secret";
 /// Where an account secret lives.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Slot<'a> {
+    /// The answer to a successful refresh, retained for one retry window.
+    Refresh { key: &'a str },
     /// Provider signing key, bound to its public key thumbprint.
     OAuth { kid: &'a str },
     /// Pairwise account identifier key, bound to its permanent version.
@@ -34,6 +36,7 @@ pub(crate) enum Slot<'a> {
 impl Slot<'_> {
     fn location(self) -> (&'static str, &'static str, String) {
         match self {
+            Slot::Refresh { key } => ("grant_tokens", "successor", key.to_owned()),
             Slot::OAuth { kid } => ("oauth_keys", "private", kid.to_owned()),
             Slot::Pairwise { version } => ("pairwise_keys", "key", version.to_string()),
             Slot::Authenticator { uid, id } => {
@@ -45,11 +48,20 @@ impl Slot<'_> {
         }
     }
 
+    fn max_record(self) -> usize {
+        // A returned ID token can include the roles of several selected
+        // servers. Pending steps and other account secrets keep their bound.
+        match self {
+            Self::Refresh { .. } => 512 * 1024,
+            _ => MAX_RECORD,
+        }
+    }
+
     /// `data` sealed for this slot. Fails when no key seals secrets here or the data is too long.
     pub(crate) fn seal(self, sealer: &Sealer, data: &str) -> anyhow::Result<Vec<u8>> {
         let (table, column, binding) = self.location();
         anyhow::ensure!(
-            data.len() + 128 <= MAX_RECORD,
+            data.len() + 128 <= self.max_record(),
             "an account secret is too long"
         );
         sealer
@@ -66,7 +78,10 @@ impl Slot<'_> {
         record: Vec<u8>,
     ) -> anyhow::Result<Zeroizing<String>> {
         let (table, column, binding) = self.location();
-        anyhow::ensure!(record.len() <= MAX_RECORD, "an account secret is too long");
+        anyhow::ensure!(
+            record.len() <= self.max_record(),
+            "an account secret is too long"
+        );
         open_or_on(
             ring,
             conn,

@@ -154,10 +154,20 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
     .await?;
     delete_batched(
         db,
+        "UPDATE grant_tokens SET successor=NULL WHERE key IN (SELECT key FROM grant_tokens WHERE successor IS NOT NULL AND used_at<=$1 LIMIT $2)",
+        t-30,
+    ).await?;
+    delete_batched(
+        db,
         "DELETE FROM grant_tokens WHERE key IN (SELECT key FROM grant_tokens WHERE expires_at <= $1 OR revoked_at <= $1 - 604800 LIMIT $2)",
         t,
     )
     .await?;
+    delete_batched(
+        db,
+        "DELETE FROM grant_sessions WHERE sid IN (SELECT s.sid FROM grant_sessions s WHERE s.created_at<=$1 AND NOT EXISTS(SELECT 1 FROM grant_tokens t WHERE t.sid=s.sid) LIMIT $2)",
+        t-604800,
+    ).await?;
     delete_batched(
         db,
         "DELETE FROM grants WHERE id IN (SELECT id FROM grants WHERE kind='personal' AND (expires_at <= $1 OR revoked_at <= $1) LIMIT $2)",
