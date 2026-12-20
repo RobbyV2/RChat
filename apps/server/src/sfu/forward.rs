@@ -25,7 +25,10 @@ struct Heard {
 pub(super) struct Speakers {
     heard: HashMap<Track, Heard>,
     top: HashSet<Track>,
+    /// Recent speakers keep their receiver ready between turns.
+    ready: Vec<Track>,
     ranked: Option<Instant>,
+    pub changed: bool,
 }
 
 impl Speakers {
@@ -37,6 +40,9 @@ impl Speakers {
         heard.loud = heard.loud * 0.8 + loud * 0.2;
         heard.at = now;
         if self.heard.len() <= LOUDEST {
+            if self.top.insert(track) {
+                self.remember();
+            }
             return true;
         }
         if self
@@ -56,46 +62,59 @@ impl Speakers {
             .map(|(t, h)| (t, h.loud))
             .collect();
         live.sort_by(|a, b| b.1.total_cmp(&a.1));
-        self.top = live.into_iter().take(LOUDEST).map(|(t, _)| *t).collect();
+        let top = live.into_iter().take(LOUDEST).map(|(t, _)| *t).collect();
+        if self.top != top {
+            self.top = top;
+            self.remember();
+        }
         self.ranked = Some(now);
+    }
+
+    fn remember(&mut self) {
+        let added = self.top.iter().any(|track| !self.ready.contains(track));
+        self.ready.retain(|t| !self.top.contains(t));
+        self.ready.extend(self.top.iter().copied());
+        if self.ready.len() > 2 * LOUDEST {
+            self.ready.drain(..self.ready.len() - 2 * LOUDEST);
+        }
+        self.changed |= added;
+    }
+
+    pub fn tracks(&self) -> impl Iterator<Item = Track> + '_ {
+        self.ready.iter().copied()
+    }
+
+    pub fn selected(&self, track: Track) -> bool {
+        self.ready.contains(&track)
     }
 
     /// Drops the tracks of `sid`.
     pub(super) fn forget(&mut self, sid: Sid) {
         self.heard.retain(|(s, _), _| *s != sid);
         self.top.retain(|(s, _)| *s != sid);
+        self.ready.retain(|(s, _)| *s != sid);
     }
 }
 
 /// What each account may publish: `SFU_USER_KIB_PER_SEC`, over all its calls.
 pub(super) struct Budget {
-    per_sec: f64,
-    users: HashMap<String, Single>,
+    bucket: Single,
 }
 
 impl Budget {
-    pub(super) fn new(per_sec: f64) -> Budget {
-        Budget {
+    pub(super) fn new(per_sec: f64) -> Self {
+        let policy = Policy::Tokens {
+            burst: per_sec * BURST_SECS,
             per_sec,
-            users: HashMap::new(),
+        };
+        Self {
+            bucket: Single::new(policy, tokio::time::Instant::now()),
         }
     }
 
-    /// Whether `user` may publish `bytes` more now.
-    pub(super) fn take(&mut self, user: &str, bytes: usize, now: Instant) -> bool {
-        let now = tokio::time::Instant::from_std(now);
-        let policy = Policy::Tokens {
-            burst: self.per_sec * BURST_SECS,
-            per_sec: self.per_sec,
-        };
-        self.users
-            .entry(user.to_string())
-            .or_insert_with(|| Single::new(policy, now))
-            .take(bytes as f64, now)
-    }
-
-    pub(super) fn forget(&mut self, user: &str) {
-        self.users.remove(user);
+    pub(super) fn take(&mut self, bytes: usize, now: Instant) -> bool {
+        self.bucket
+            .take(bytes as f64, tokio::time::Instant::from_std(now))
     }
 }
 
@@ -142,12 +161,27 @@ mod tests {
     }
 
     #[test]
+    fn changing_speakers_keep_a_bounded_set_of_receivers_ready() {
+        let mut speakers = Speakers::default();
+        let mut now = tokio::time::Instant::now().into_std();
+        for sid in 1..=30 {
+            now += QUIET_AFTER + RANK_EVERY;
+            speakers.hear(track(sid), None, now);
+            assert!(speakers.selected(track(sid)));
+            assert!(speakers.tracks().count() <= 2 * LOUDEST);
+        }
+        assert!(!speakers.selected(track(1)));
+        assert!(speakers.selected(track(29)));
+        speakers.forget(30);
+        assert!(!speakers.selected(track(30)));
+    }
+
+    #[test]
     fn a_budget_refuses_past_its_burst_and_refills() {
         let mut b = Budget::new(1000.0);
         let now = tokio::time::Instant::now().into_std();
-        assert!(b.take("ann", 2000, now));
-        assert!(!b.take("ann", 1, now));
-        assert!(b.take("bo", 2000, now));
-        assert!(b.take("ann", 1000, now + Duration::from_secs(1)));
+        assert!(b.take(2000, now));
+        assert!(!b.take(1, now));
+        assert!(b.take(1000, now + Duration::from_secs(1)));
     }
 }

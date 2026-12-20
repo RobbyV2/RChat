@@ -163,13 +163,40 @@ async fn join_with(sfu: &Arc<Sfu>, user: &str, target: SfuTarget, publish: Publi
 }
 
 async fn join_as(sfu: &Arc<Sfu>, admitted: Admitted, publish: Publish) -> Client {
-    let (mut rtc, socket, pending, offer, mids) = offerer(publish).await;
-    let (out, signals) = mpsc::channel(sfu.signal_room());
-    let (sid, answer) = sfu.join(admitted, offer, out).await.expect("joined");
+    publisher_client(sfu, admitted, publish, false).await
+}
+
+async fn publisher_client(
+    sfu: &Arc<Sfu>,
+    admitted: Admitted,
+    publish: Publish,
+    selected: bool,
+) -> Client {
+    let (mut rtc, socket, pending, offer, mut mids) = offerer(publish).await;
+    let (out, mut signals) = mpsc::channel(sfu.signal_room());
+    let (sid, answer) = sfu
+        .join(admitted, offer, selected, out)
+        .await
+        .expect("joined");
     let answer = SdpAnswer::from_sdp_string(&answer).expect("answer");
     rtc.sdp_api()
         .accept_answer(pending, answer)
         .expect("accepted");
+    if selected && publish.screen {
+        let mut change = rtc.sdp_api();
+        mids.push(change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None));
+        let (offer, pending) = change.apply().expect("screen audio");
+        sfu.offer(sid, offer.to_sdp_string(), Vec::new()).await;
+        loop {
+            if let Signal::Answer(sdp) = signals.recv().await.expect("signal") {
+                let answer = SdpAnswer::from_sdp_string(&sdp).expect("answer");
+                rtc.sdp_api()
+                    .accept_answer(pending, answer)
+                    .expect("accepted");
+                break;
+            }
+        }
+    }
     let got = Arc::new(Mutex::new(Got::default()));
     let (send, sends) = mpsc::unbounded_channel();
     let task = tokio::spawn(drive(
@@ -261,9 +288,9 @@ async fn drive(
                         sfu.answer(sid, answer.to_sdp_string()).await;
                     }
                     Signal::Error(r) => got.lock().expect("got").errors.push(r),
-                    Signal::Peer { sid, user } => got.lock().expect("got").peers.push((sid, user)),
+                    Signal::Peer { sid, user, .. } => got.lock().expect("got").peers.push((sid, user)),
                     Signal::Gone { sid } => got.lock().expect("got").gone.push(sid),
-                    Signal::Answer(_) | Signal::Left => {}
+                    Signal::Subscriptions(_) | Signal::Answer(_) | Signal::Left => {}
                 }
             }
             out = sends.recv() => {
@@ -633,6 +660,64 @@ async fn last_n_forwards_the_cameras_of_recent_speakers_and_every_screen() {
 }
 
 #[tokio::test]
+async fn a_screen_and_its_audio_are_selected_together_and_leave_the_microphone_alone() {
+    let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
+    let sender = publisher_client(
+        &sfu,
+        Admitted::fixture("ann", p2p(1)),
+        Publish {
+            camera: Some(&[]),
+            screen: true,
+        },
+        true,
+    )
+    .await;
+    let (_rtc, _socket, _pending, offer, _) = offerer(AUDIO).await;
+    let (out, mut signals) = mpsc::channel(sfu.signal_room());
+    let (sid, _) = sfu
+        .join(Admitted::fixture("bo", p2p(1)), offer, true, out)
+        .await
+        .expect("joined");
+    let layers = |want: Value| super::Layers::parse(None, Some(&json!("off")), Some(&want));
+    sfu.layers(
+        sid,
+        layers(json!([{"sid":sender.sid, "q":"h","screen":true}])),
+    )
+    .await;
+    let mut latest = Vec::new();
+    let feeds = [
+        Feed::Audio(&sender, -15),
+        Feed::Video(&sender, SCREEN_M, &[]),
+    ];
+    feed_until(&feeds, || {
+        while let Ok(signal) = signals.try_recv() {
+            if let Signal::Subscriptions(tracks) = signal {
+                latest = tracks;
+            }
+        }
+        latest.len() == 3
+    })
+    .await;
+    let selected = serde_json::to_value(&latest).unwrap();
+    for (source, index) in [("audio", 0), ("screen", SCREEN_M), ("screen_audio", 3)] {
+        assert!(selected.as_array().unwrap().contains(
+            &json!({"sid":sender.sid, "track":sender.mids[index].to_string(),"source":source})
+        ));
+    }
+    sfu.layers(sid, layers(json!([]))).await;
+    feed_until(&feeds, || {
+        while let Ok(signal) = signals.try_recv() {
+            if let Signal::Subscriptions(tracks) = signal {
+                latest = tracks;
+            }
+        }
+        latest.len() == 1
+    })
+    .await;
+    assert_eq!(serde_json::to_value(latest).unwrap()[0]["source"], "audio");
+}
+
+#[tokio::test]
 async fn a_viewer_gets_only_the_video_it_asked_for() {
     let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
     let both = Publish {
@@ -811,6 +896,42 @@ async fn stream_cap_refuses_new_subscriptions() {
 }
 
 #[tokio::test]
+async fn calls_on_different_workers_share_capacity_and_reuse_it_after_leave() {
+    let sfu = Arc::new(
+        Sfu::start(&SfuConfig {
+            max_streams: 4,
+            ..config()
+        })
+        .await
+        .expect("sfu"),
+    );
+    let a = join(&sfu, "ann", p2p(1)).await;
+    let b = join(&sfu, "bo", p2p(1)).await;
+    let c = join(&sfu, "ann", p2p(2)).await;
+    let d = join(&sfu, "dee", p2p(2)).await;
+    if sfu.workers.len() > 1 {
+        assert!(!sfu.worker(a.sid).same_channel(sfu.worker(c.sid)));
+    }
+    send_until(&a, b"first", || b.frames_from(a.sid) > 0).await;
+    send_until(&c, b"second", || d.frames_from(c.sid) > 0).await;
+    assert_eq!(d.frames_from(a.sid), 0);
+    let e = join(&sfu, "eli", p2p(3)).await;
+    let f = join(&sfu, "flo", p2p(3)).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while e.errors().is_empty() || f.errors().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("both calls report capacity");
+    assert_eq!(e.errors(), [super::Refusal::Full]);
+    sfu.leave(b.sid).await;
+    sfu.counters().await;
+    let g = join(&sfu, "gia", p2p(1)).await;
+    send_until(&a, b"again", || g.frames_from(a.sid) > 0).await;
+}
+
+#[tokio::test]
 async fn a_full_call_and_a_busy_account_are_refused() {
     let sfu = Arc::new(
         Sfu::start(&SfuConfig {
@@ -825,7 +946,7 @@ async fn a_full_call_and_a_busy_account_are_refused() {
     let (_, _, _, offer, _) = offerer(AUDIO).await;
     let (out, _signals) = mpsc::channel(super::SIGNALS);
     let refused = sfu
-        .join(Admitted::fixture("cy", p2p(1)), offer, out)
+        .join(Admitted::fixture("cy", p2p(1)), offer, false, out)
         .await
         .expect_err("full");
     assert_eq!(refused, super::Refusal::CallFull);
@@ -836,14 +957,14 @@ async fn a_full_call_and_a_busy_account_are_refused() {
     let (_, _, _, offer, _) = offerer(AUDIO).await;
     let (out, _signals) = mpsc::channel(super::SIGNALS);
     let refused = sfu
-        .join(Admitted::fixture("ann", p2p(99)), offer, out)
+        .join(Admitted::fixture("ann", p2p(99)), offer, false, out)
         .await
         .expect_err("busy");
     assert_eq!(refused, super::Refusal::TooMany);
     let (_, _, _, offer, _) = offerer(AUDIO).await;
     let (out, _signals) = mpsc::channel(super::SIGNALS);
     let refused = sfu
-        .join(Admitted::fixture("ann", p2p(1)), "v=0".into(), out)
+        .join(Admitted::fixture("ann", p2p(1)), "v=0".into(), false, out)
         .await
         .expect_err("unreadable");
     assert_eq!(refused, super::Refusal::BadOffer);
@@ -1186,23 +1307,32 @@ async fn a_newcomer_hears_of_everyone_in_a_large_call() {
     for n in 0..there {
         let (_rtc, _socket, _pending, offer, _mids) = offerer(AUDIO).await;
         let (out, signals) = mpsc::channel(sfu.signal_room());
-        sfu.join(Admitted::fixture(&format!("user{n}"), p2p(1)), offer, out)
-            .await
-            .expect("joined");
+        sfu.join(
+            Admitted::fixture(&format!("user{n}"), p2p(1)),
+            offer,
+            false,
+            out,
+        )
+        .await
+        .expect("joined");
         held.push(signals);
     }
     let (_rtc, _socket, _pending, offer, _mids) = offerer(AUDIO).await;
     let (out, mut signals) = mpsc::channel(sfu.signal_room());
-    sfu.join(Admitted::fixture("last", p2p(1)), offer, out)
+    sfu.join(Admitted::fixture("last", p2p(1)), offer, false, out)
         .await
         .expect("joined");
     let _ = sfu.counters().await;
     let mut peers = 0;
     while let Ok(signal) = signals.try_recv() {
         match signal {
-            Signal::Peer { sid: _, user: _ } => peers += 1,
+            Signal::Peer { .. } => peers += 1,
             Signal::Left => panic!("the newcomer was dropped"),
-            Signal::Offer(_) | Signal::Answer(_) | Signal::Gone { sid: _ } | Signal::Error(_) => {}
+            Signal::Subscriptions(_)
+            | Signal::Offer(_)
+            | Signal::Answer(_)
+            | Signal::Gone { sid: _ }
+            | Signal::Error(_) => {}
         }
     }
     assert_eq!(peers, there);
@@ -1259,10 +1389,18 @@ async fn offers_to_a_participant_keep_their_pace() {
         .accept_answer(pending, first)
         .expect("accepted");
     let (out, mut signals) = mpsc::channel(8);
-    let mut peer = Peer::new(1, Admitted::fixture("ann", p2p(1)), rtc, out, now);
+    let mut peer = Peer::new(
+        1,
+        Admitted::fixture("ann", p2p(1)),
+        rtc,
+        out,
+        now,
+        Arc::new(std::sync::Mutex::new(super::forward::Budget::new(1024.0))),
+    );
     let track = |from: Sid| TrackOut {
         from: (from, Mid::from("a")),
         media: OutMedia::Audio,
+        permit: None,
         state: OutState::ToOpen,
     };
 

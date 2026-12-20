@@ -107,7 +107,7 @@ const ASKED_MAX = 64
 // for each key id and instance it meets; after a rotation every asked pair is answered again.
 // Attach it before the receiver's first frame (when the transceiver is made, or in `ontrack`):
 // Chromium never hands a script transform the frames of a receiver that already runs.
-export function protectReceiver(r: RTCRtpReceiver, keys: FrameKeys): void {
+export function protectReceiver(r: RTCRtpReceiver, keys: FrameKeys): () => void {
   const { port1, port2 } = new MessageChannel()
   const asked = new Map<string, [number, Uint8Array]>()
   const refs = new WeakMap<CryptoKey, number>()
@@ -131,11 +131,22 @@ export function protectReceiver(r: RTCRtpReceiver, keys: FrameKeys): void {
     if (asked.size > ASKED_MAX) asked.delete(asked.keys().next().value as string)
     port1.postMessage({ keys: [answer(need)] } satisfies ReceiverReply)
   }
-  keys.onRotate(() =>
+  const off = keys.onRotate(() =>
     port1.postMessage({
       keys: [...asked.values()].map(answer),
       flush: true,
     } satisfies ReceiverReply)
   )
-  attach(r, { sframe: 'receive', port: port2 }, [port2])
+  try {
+    attach(r, { sframe: 'receive', port: port2 }, [port2])
+    return () => {
+      off()
+      port1.close()
+    }
+  } catch (error) {
+    off()
+    port1.close()
+    port2.close()
+    throw error
+  }
 }

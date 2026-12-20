@@ -27,7 +27,7 @@ function relay() {
     connectionState: 'new' as RTCPeerConnectionState,
     onconnectionstatechange: null as (() => void) | null,
     ontrack: null as ((e: unknown) => void) | null,
-    addTransceiver: () => ({ sender: { replaceTrack: async () => {} } }),
+    addTransceiver: () => ({ sender: { replaceTrack: async () => {} }, receiver: { track: {} } }),
     getReceivers: () => [],
     createOffer: async () => ({ type: 'offer', sdp: 'offer' }),
     createAnswer: async () => ({ type: 'answer', sdp: 'answer' }),
@@ -141,6 +141,7 @@ describe('media server transport', () => {
       onTrack: (cb: typeof track) => {
         track = cb
       },
+      onRetire: () => {},
       onPeer: (cb: typeof peer) => {
         peer = cb
       },
@@ -159,7 +160,7 @@ describe('media server transport', () => {
       },
       { userOf: sid => names.get(sid) ?? null, keys: {} as SfuKeys }
     )
-    peer('1', 'wrong')
+    peer('1', 'wrong', true)
     track('1', { id: 'mic' } as MediaStreamTrack, 'audio')
     track('1', { id: 'cam' } as MediaStreamTrack, 'camera')
     expect(log).toEqual([])

@@ -94,7 +94,7 @@ const SOURCE_OF: Record<Slot, FrameSource> = {
 // plain link (an older app sends none); and how many sender transforms the call keeps keyed.
 export const HELLO_WAIT_MS = 2000
 const ROTATE_RETRY_MS = 5_000
-const AUTO_SENDERS_MAX = VOICE_USER_LIMIT_MAX * SLOTS.length + 3
+const AUTO_SENDERS_MAX = (VOICE_USER_LIMIT_MAX + 1) * SLOTS.length
 
 const keyOut = (k: OwnKey) => ({ id: k.id, k: toBase64Url(k.k) })
 // Keep recent session ids for delayed packets, including across a quick rejoin.
@@ -217,15 +217,17 @@ export interface SfuPlan {
   open(target: RtcTarget, events: SfuEvents, seal?: P2pFrameKeys): SfuLink
 }
 
-// A call's link to the media server, while it uses it. `up` once joined; `tracks` holds the
-// microphone of each participant heard through it, and `video` its camera and screen.
+// A participant stays on the server even when no receiver is selected.
+// Older participants still exchange a screen's audio over their mesh link.
 interface ServerLink {
   link: SfuLink
   session: string
   mic: MediaStreamTrack
   up: boolean
-  tracks: Map<string, MediaStreamTrack>
-  video: Map<string, Partial<Record<VideoSource, MediaStreamTrack>>>
+  members: Map<
+    string,
+    { selected: boolean; tracks: Partial<Record<FrameSource, MediaStreamTrack>> }
+  >
 }
 
 export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => unknown }) & {
@@ -561,8 +563,7 @@ export class RtcManager {
     for (const [user, peer] of this.peers) {
       if (wanted.has(user) && !replaced?.has(user)) continue
       left ||= peer.helloSent
-      this.server?.tracks.delete(user)
-      this.server?.video.delete(user)
+      this.server?.members.delete(user)
       this.early.delete(user)
       this.retire(user, peer)
       this.auto?.drop(user)
@@ -579,7 +580,7 @@ export class RtcManager {
   transport(): Transport {
     const server = this.server
     if (!server?.up) return 'mesh'
-    return [...this.peers.keys()].every(u => server.tracks.has(u)) ? 'sfu' : 'hybrid'
+    return [...this.peers.keys()].every(u => server.members.has(u)) ? 'sfu' : 'hybrid'
   }
 
   // A site change can remove the media server without changing the roster.
@@ -656,8 +657,7 @@ export class RtcManager {
   }
 
   private forgetPublisher(server: ServerLink, user: string) {
-    const had = server.video.delete(user)
-    if (!server.tracks.delete(user) && !had) return
+    if (!server.members.delete(user)) return
     if (server.up) this.reroute(user)
   }
 
@@ -668,11 +668,25 @@ export class RtcManager {
     const live = () => server !== null && this.server === server && this.target === target
     const events: SfuEvents = {
       accepts: user => live() && this.relayPeer(plan, target, user),
+      peer: (user, selected) => {
+        if (!live() || !server || !this.relayPeer(plan, target, user)) return
+        const member = server.members.get(user)
+        if (member?.selected === selected) return
+        server.members.set(user, { selected, tracks: member?.tracks ?? {} })
+        if (server.up) this.reroute(user)
+      },
       track: (user, t, source) => {
         if (!live() || !server || !this.relayPeer(plan, target, user)) return
-        if (source === 'audio') server.tracks.set(user, t)
-        else if (source === 'screen_audio') return
-        else server.video.set(user, { ...server.video.get(user), [source]: t })
+        const member = server.members.get(user) ?? { selected: false, tracks: {} }
+        member.tracks[source] = t
+        server.members.set(user, member)
+        if (server.up) this.reroute(user)
+      },
+      retire: (user, t, source) => {
+        if (!live() || !server) return
+        const member = server.members.get(user)
+        if (member?.tracks[source] !== t) return
+        delete member.tracks[source]
         if (server.up) this.reroute(user)
       },
       gone: user => {
@@ -695,8 +709,7 @@ export class RtcManager {
       session: plan.session?.(target) ?? '',
       mic,
       up: false,
-      tracks: new Map(),
-      video: new Map(),
+      members: new Map(),
     }
     this.server = server
     const opened = server
@@ -706,8 +719,7 @@ export class RtcManager {
         if (this.server !== opened) return
         opened.up = true
         if (opened.mic !== mic) this.publishMic(opened)
-        for (const user of new Set([...opened.tracks.keys(), ...opened.video.keys()]))
-          this.reroute(user)
+        for (const user of opened.members.keys()) this.reroute(user)
         void this.sendVideo('camera')
         void this.sendVideo('screen')
         this.wish()
@@ -750,8 +762,7 @@ export class RtcManager {
     server.link.leave()
     this.inputs?.releaseRelay()
     if (!resume) return
-    for (const user of new Set([...server.tracks.keys(), ...server.video.keys()]))
-      this.reroute(user)
+    for (const user of server.members.keys()) this.reroute(user)
     this.onChange()
   }
 
@@ -775,7 +786,7 @@ export class RtcManager {
 
   // Whether `peer` gets our media through the server.
   private viaServer(peer: Peer) {
-    return this.server?.up === true && this.server.tracks.has(peer.user)
+    return this.server?.up === true && this.server.members.has(peer.user)
   }
 
   // A copy of our camera or screen to the server, while we are on it. A screen goes within the
@@ -783,6 +794,10 @@ export class RtcManager {
   private async sendVideo(source: VideoSource) {
     const server = this.server
     if (!server?.up) return
+    if (source === 'screen') {
+      const audio = this.screen?.audio?.clone() ?? null
+      void server.link.send('screen_audio', audio).catch(() => {})
+    }
     const track = source === 'camera' ? this.videoTrack : (this.screen?.video ?? null)
     const copy = track?.clone() ?? null
     if (source === 'camera' || !track || !copy) {
@@ -1068,8 +1083,9 @@ export class RtcManager {
     if (this.withheld.has(peer.user)) return null
     if (slot === 'mic')
       return this.viaServer(peer) ? null : (this.local?.getAudioTracks()[0] ?? null)
-    // Camera and screen video reach a peer on the media server through it.
-    const relayed = slot !== 'screenAudio' && this.viaServer(peer)
+    const relayed =
+      this.viaServer(peer) &&
+      (slot !== 'screenAudio' || this.server?.members.get(peer.user)?.selected)
     if (slot === 'cam')
       return !relayed && peer.watch.sends('camera', this.cameraId) ? this.videoTrack : null
     if (!relayed && peer.watch.sends('screen', this.shareId))
@@ -1469,9 +1485,10 @@ export class RtcManager {
         slot === 'mic' || peer.watch.viewing(slot === 'cam' ? 'camera' : 'screen')
       )
     }
-    const mic = (this.server?.up && this.server.tracks.get(user)) || pick('mic')
-    const relayed = this.server?.up ? this.server.video.get(user) : undefined
-    const via = (slot: 'cam' | 'screen', t: MediaStreamTrack | undefined) =>
+    const member = this.server?.up ? this.server.members.get(user) : undefined
+    const relayed = member?.tracks
+    const mic = member ? (relayed?.audio ?? null) : pick('mic')
+    const via = (slot: 'cam' | 'screen' | 'screenAudio', t: MediaStreamTrack | undefined) =>
       t
         ? this.choices.track(
             slot,
@@ -1479,9 +1496,14 @@ export class RtcManager {
             peer.remoteSid == null,
             peer.watch.viewing(slot === 'cam' ? 'camera' : 'screen')
           )
-        : pick(slot)
+        : member?.selected
+          ? null
+          : pick(slot)
     peer.stream = syncStream(peer.stream, [mic, via('cam', relayed?.camera)])
-    peer.screen = syncStream(peer.screen, [via('screen', relayed?.screen), pick('screenAudio')])
+    peer.screen = syncStream(peer.screen, [
+      via('screen', relayed?.screen),
+      via('screenAudio', relayed?.screen_audio),
+    ])
     this.detector.watch(user, peer.stream)
   }
 

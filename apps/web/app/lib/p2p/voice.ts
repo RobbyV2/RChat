@@ -1196,7 +1196,6 @@ export class Voice implements Signaler {
     this.resync(m)
     if (m.crowded) throw voiceChannelFull()
     if (this.mine !== m) return
-    this.tellAll(m)
     this.arm(m)
     this.deps.onChange(room)
     this.deps.wake?.()
@@ -1478,8 +1477,10 @@ export class Voice implements Signaler {
     this.synced = participants
     const users = [...participants.keys()]
     const moved = m.sfu ? this.sfuSync(m, m.sfu, users) : false
+    // sync sends the first media key synchronously. A participant still
+    // waiting for our signed seat must discard that key, so announce first.
+    if (m === initial || moved) this.tellAll(m)
     media.sync([me, ...users], replaced)
-    if (moved && m.timer !== null && this.mine === m) this.tellAll(m)
     this.changed()
   }
 

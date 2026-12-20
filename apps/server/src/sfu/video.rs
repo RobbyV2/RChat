@@ -191,6 +191,10 @@ impl Default for Asks {
 }
 
 impl Asks {
+    pub fn selected_only(&mut self) {
+        self.rest = Wish::Off;
+    }
+
     pub(super) fn apply(&mut self, layers: Layers) {
         let Layers { last, rest, want } = layers;
         if let Some(last) = last {

@@ -1,3 +1,5 @@
+use super::forward::Budget;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use str0m::bwe::Bitrate;
@@ -28,13 +30,14 @@ pub(super) struct TrackIn {
 
 pub(super) enum InMedia {
     Audio,
+    ScreenAudio,
     Video { role: Role, source: Source },
 }
 
 impl TrackIn {
     pub fn kind(&self) -> MediaKind {
         match self.media {
-            InMedia::Audio => MediaKind::Audio,
+            InMedia::Audio | InMedia::ScreenAudio => MediaKind::Audio,
             InMedia::Video { .. } => MediaKind::Video,
         }
     }
@@ -42,7 +45,7 @@ impl TrackIn {
     /// Whether others get it yet: audio at once, video after its first frame.
     pub fn started(&self) -> bool {
         match &self.media {
-            InMedia::Audio => true,
+            InMedia::Audio | InMedia::ScreenAudio => true,
             InMedia::Video { role: _, source } => source.started(),
         }
     }
@@ -52,11 +55,13 @@ impl TrackIn {
 pub(super) struct TrackOut {
     pub from: (Sid, Mid),
     pub media: OutMedia,
+    pub permit: Option<tokio::sync::OwnedSemaphorePermit>,
     pub state: OutState,
 }
 
 pub(super) enum OutMedia {
     Audio,
+    ScreenAudio,
     Video { role: Role, pick: Pick },
 }
 
@@ -64,6 +69,7 @@ impl OutMedia {
     pub fn of(track: &TrackIn) -> OutMedia {
         match track.media {
             InMedia::Audio => OutMedia::Audio,
+            InMedia::ScreenAudio => OutMedia::ScreenAudio,
             InMedia::Video { role, source: _ } => OutMedia::Video {
                 role,
                 pick: Pick::default(),
@@ -71,9 +77,9 @@ impl OutMedia {
         }
     }
 
-    fn kind(&self) -> MediaKind {
+    pub fn kind(&self) -> MediaKind {
         match self {
-            OutMedia::Audio => MediaKind::Audio,
+            OutMedia::Audio | OutMedia::ScreenAudio => MediaKind::Audio,
             OutMedia::Video { .. } => MediaKind::Video,
         }
     }
@@ -87,7 +93,8 @@ impl OutMedia {
                 role: Role::Camera,
                 pick: _,
             } => publisher.to_string(),
-            OutMedia::Video {
+            OutMedia::ScreenAudio
+            | OutMedia::Video {
                 role: Role::Screen,
                 pick: _,
             } => format!("{publisher}-screen"),
@@ -115,6 +122,10 @@ pub(super) struct Sub {
 }
 
 impl Sub {
+    pub fn invalidate(&mut self) {
+        self.share = None;
+    }
+
     pub fn measured(&mut self, bps: u64) {
         match self.estimate {
             Estimate::None | Estimate::Measured(_) => {
@@ -171,6 +182,7 @@ pub(super) struct Peer {
     pub sid: Sid,
     pub admitted: Admitted,
     pub rtc: Rtc,
+    pub budget: Arc<Mutex<Budget>>,
     pub out: mpsc::Sender<Signal>,
     pub next: Instant,
     pub joined: Instant,
@@ -180,6 +192,8 @@ pub(super) struct Peer {
     pub tracks_in: Vec<TrackIn>,
     pub tracks_out: Vec<TrackOut>,
     pub sub: Sub,
+    pub receiver_offers: bool,
+    pub subscriptions_dirty: bool,
     pending: Option<SdpPendingOffer>,
     /// When its last offer went out, and when the changes that wait may go out.
     offered: Option<Instant>,
@@ -199,11 +213,13 @@ impl Peer {
         rtc: Rtc,
         out: mpsc::Sender<Signal>,
         now: Instant,
+        budget: Arc<Mutex<Budget>>,
     ) -> Peer {
         Peer {
             sid,
             admitted,
             rtc,
+            budget,
             out,
             next: now,
             joined: now,
@@ -212,6 +228,8 @@ impl Peer {
             tracks_in: Vec::new(),
             tracks_out: Vec::new(),
             sub: Sub::default(),
+            receiver_offers: false,
+            subscriptions_dirty: false,
             pending: None,
             offered: None,
             offer_due: None,
@@ -253,10 +271,13 @@ impl Peer {
         if self.pending.is_some() || self.dead {
             return;
         }
-        let waits = self
-            .tracks_out
-            .iter()
-            .any(|t| matches!(t.state, OutState::ToOpen | OutState::ToStop(_)));
+        let waits = if self.receiver_offers {
+            self.subscriptions_dirty
+        } else {
+            self.tracks_out
+                .iter()
+                .any(|t| matches!(t.state, OutState::ToOpen | OutState::ToStop(_)))
+        };
         let lines = u32::try_from(self.tracks_out.len()).unwrap_or(u32::MAX);
         let every = OFFER_EVERY.max(OFFER_PER_LINE.saturating_mul(lines));
         self.offer_due = match self.offered.map(|at| at + every) {
@@ -264,6 +285,11 @@ impl Peer {
             Some(_) | None => None,
         };
         if !waits || self.offer_due.is_some() {
+            return;
+        }
+        if self.receiver_offers {
+            self.send_subscriptions();
+            self.offered = Some(now);
             return;
         }
         let mut change = self.rtc.sdp_api();
@@ -336,16 +362,21 @@ impl Peer {
         Some(answer.to_sdp_string())
     }
 
-    /// Stops forwarding every track of `sid` here. Returns how many live streams that ended.
-    pub fn unsubscribe(&mut self, sid: Sid) -> usize {
-        let mut ended = 0;
+    /// Stops forwarding the publisher and releases its stream capacity.
+    pub fn unsubscribe(&mut self, sid: Sid) {
+        if self.receiver_offers {
+            let before = self.tracks_out.len();
+            self.tracks_out.retain(|t| t.from.0 != sid);
+            let ended = before - self.tracks_out.len();
+            self.subscriptions_dirty |= ended > 0;
+            self.sub.invalidate();
+            return;
+        }
         self.tracks_out.retain_mut(|t| {
             if t.from.0 != sid {
                 return true;
             }
-            if t.live() {
-                ended += 1;
-            }
+            t.permit.take();
             match t.state {
                 OutState::ToOpen => false,
                 OutState::Negotiating(m) | OutState::Open(m) => {
@@ -356,7 +387,6 @@ impl Peer {
             }
         });
         self.sub.share = None;
-        ended
     }
 
     /// The m-line that carries `from` here, when it is open.
@@ -380,7 +410,7 @@ impl Peer {
             .find(|t| t.from == from)
             .and_then(|t| match (&mut t.media, t.state) {
                 (OutMedia::Video { role: _, pick }, OutState::Open(m)) => Some((m, pick)),
-                (OutMedia::Audio, _)
+                (OutMedia::Audio | OutMedia::ScreenAudio, _)
                 | (
                     OutMedia::Video { .. },
                     OutState::ToOpen
@@ -410,7 +440,7 @@ impl Peer {
             .find(|t| t.mid == mid)
             .and_then(|t| match &mut t.media {
                 InMedia::Video { role, source } => Some((*role, source)),
-                InMedia::Audio => None,
+                InMedia::Audio | InMedia::ScreenAudio => None,
             })
     }
 
@@ -422,10 +452,11 @@ impl Peer {
         {
             return share;
         }
-        let (mut audio, mut screens, mut cameras, mut wanted) = (0, 0, 0, 0);
+        let (mut audio, mut screen_audio, mut screens, mut cameras, mut wanted) = (0, 0, 0, 0, 0);
         for t in self.tracks_out.iter().filter(|t| t.live()) {
             match &t.media {
                 OutMedia::Audio => audio += 1,
+                OutMedia::ScreenAudio => screen_audio += 1,
                 OutMedia::Video {
                     role: Role::Screen,
                     pick: _,
@@ -450,9 +481,16 @@ impl Peer {
                 }
             }
         }
-        let share = video::share(self.sub.bps(), audio, screens, cameras);
+        let reserved = screen_audio * video::AUDIO_BPS;
+        let share = video::share(
+            self.sub.bps().map(|bps| bps.saturating_sub(reserved)),
+            audio,
+            screens,
+            cameras,
+        );
         self.sub.share = Some((now, share));
         let desired = wanted
+            + reserved
             + screens as u64 * video::HIGH_BPS
             + audio.min(super::forward::LOUDEST) as u64 * video::AUDIO_BPS;
         if desired != self.sub.desired {
@@ -462,10 +500,5 @@ impl Peer {
                 .set_bitrate(Bitrate::ZERO, Bitrate::bps(desired));
         }
         share
-    }
-
-    /// Live streams it gets.
-    pub fn streams(&self) -> usize {
-        self.tracks_out.iter().filter(|t| t.live()).count()
     }
 }

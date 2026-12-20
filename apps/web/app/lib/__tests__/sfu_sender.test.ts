@@ -126,7 +126,7 @@ function connection() {
   const client = new SfuClient({
     peer: () =>
       ({
-        addTransceiver: () => ({ sender: {} }),
+        addTransceiver: () => ({ sender: {}, receiver: { track: {} } }),
         getReceivers: () => [],
         close: () => closed.push('peer'),
       }) as unknown as RTCPeerConnection,
