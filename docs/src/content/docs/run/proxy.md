@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-A proxy in front of the server serves one domain on port 443, forwarding every path to `SERVER_PORT` and passing WebSocket upgrades for `/api/ws`, `/api/v1/ws` and `/peerjs`. The app, API, realtime connections, P2P signaling and docs share this single address; only browser-to-browser WebRTC and the optional relay's UDP ports go elsewhere.
+A reverse proxy serves the app, API, realtime connections, P2P signaling and docs on one domain over HTTPS. Forward public requests to `SERVER_PORT` and pass WebSocket upgrades, including `/api/ws`, `/api/v1/ws` and `/peerjs`. Browser-to-browser WebRTC and the optional relay's UDP ports need their own network paths.
 
 Set the public address and trusted proxy addresses on the server.
 
@@ -24,6 +24,34 @@ Offer the hybrid key exchange `X25519MLKEM768` at the proxy, so recorded traffic
 Open `/api/v1/network/self` on the site. It shows your client address, address family, whether a trusted proxy supplied the address, and the public scheme and host. Compare these with the address you used to open the site. A shared proxy address can cause unrelated visitors to share one rate limit.
 
 The site administrator can also check `/api/v1/admin/network` for the socket peer, which header supplied the address, the rate-limit group and proxy configuration hints. To check the proxy before creating the first account, temporarily set `NETWORK_SELF_PUBLIC=on` and restart. This makes the full diagnostics available to anyone. Turn it off and restart again when setup is complete.
+
+## Browser challenges and CDNs
+
+Apply a CAPTCHA, Anubis or a CDN browser challenge only to HTML pages. Keep the following paths available without a browser check. RChat still enforces the permissions, rate limits and [proof of work](/docs/run/proof-of-work/) for each request.
+
+| Public paths                                                           | What needs them                                              |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `/api` and all versions beneath it                                     | Apps, scripts, files, WebSockets, webhooks and health probes |
+| `/.well-known/`, `/oauth/`, `/proxy-auth/`, `/scim/v2/`                | Discovery, sign-in callbacks and provisioning                |
+| `/peerjs/`, `/widget.js`, `/widget/`                                   | P2P signaling and embedded chat                              |
+| `/sw.js`, `/manifest.webmanifest`, `/_next/static/`, `/wasm/`, `/pow/` | Installed apps, updates and the puzzle solver                |
+
+Block private routes first. These include `/_rchat`, `/api/internal` and `/api/v1/internal` and their descendants. A readiness probe at `/api/v1/ready` should get JSON, even without cookies. A request from outside to `/_rchat/metrics` should fail.
+
+Disable shared caching for API responses, discovery and signed-in pages. Enable WebSockets and verify TLS to the origin. Restrict direct access to the origin so only your proxy or tunnel connector can reach it. If another proxy sits between a CDN and RChat, have it verify the CDN's address and replace incoming client address headers. Check the result from two networks.
+
+In the desktop app's **Only this computer** mode, a raw TCP tunnel can make visitors look local and exempt them from proof of work. Choose **Through an HTTPS address** for a shared server.
+
+## Proxy sign-in
+
+Use this option when a trusted proxy authenticates people for RChat. Require authentication on the exact `/forward-auth` path. Remove any anonymous or bypass rule that covers it. Keep the API available to apps that sign in without a browser.
+
+1. Set `PUBLIC_URL`, turn on `FORWARD_AUTH` and list the immediate proxy addresses in `FORWARD_AUTH_PEERS`. Leave `TRUST_PROXY` off. Set `TRUSTED_PROXIES` separately for client addresses.
+2. Choose a `FORWARD_AUTH_PRESET`. For Authelia, Authentik or oauth2-proxy, generate a random shared secret and point `FORWARD_AUTH_SECRET_FILE` to a private file containing it. For Pomerium, configure `FORWARD_AUTH_JWKS_URL`, `FORWARD_AUTH_ISSUER` and `FORWARD_AUTH_AUDIENCE` for the signed assertion.
+3. At the sign-in location, overwrite every identity header with the authenticated response, clearing missing values. Supply the secret from the proxy configuration. Strip identity headers, assertions and the secret from every other request, including every API route.
+4. Create the first administrator locally or set `FORWARD_AUTH_FIRST_SUBJECT` to their exact upstream subject before enabling automatic account creation. Use a stable subject. Check the sign-in and sign-out flows in a fresh browser.
+
+The examples in `deploy/nginx`, `deploy/caddy` and `deploy/traefik` show the header rules. The stand-alone nginx configuration below serves a site with proxy sign-in disabled.
 
 ## TCP load balancers
 
@@ -56,6 +84,10 @@ server {
     # ssl_ecdh_curve X25519MLKEM768:X25519;  # with OpenSSL 3.5 or newer
 
     client_max_body_size 65m;
+
+    location ~ ^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$) {
+        return 404;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:3000;
