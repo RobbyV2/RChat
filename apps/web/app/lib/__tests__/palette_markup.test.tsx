@@ -50,6 +50,7 @@ const ops = parseOpenApi({
     '/api/me': {
       patch: {
         operationId: 'patch_me',
+        'x-rchat-scope': { default: { permissions: ['account'] } },
         summary: 'Update me',
         requestBody: {
           content: {
@@ -71,10 +72,14 @@ const ops = parseOpenApi({
 const op = (id: string) => ops.find(o => o.id === id) as Operation
 
 describe('api console markup', () => {
-  afterEach(() => setState({ guest: false, me: null }))
+  afterEach(() => setState({ guest: false, me: null, settings: saved.settings }))
 
   test('a form from the parameters and body, with send and copy as curl', () => {
-    setState({ me: me('alice'), guest: false })
+    setState({
+      me: me('alice'),
+      guest: false,
+      settings: { ...saved.settings, personal_tokens: true },
+    })
     const html = renderToStaticMarkup(<ApiConsole op={op('patch_me')} onBack={() => {}} />)
     expect(html).toContain('PATCH')
     expect(html).toContain('/api/me')
@@ -82,7 +87,8 @@ describe('api console markup', () => {
     expect(html).toContain('<option value="identicon">identicon</option>')
     expect(html).toContain('data-api-send')
     expect(html).toContain('Copy as curl')
-    expect(html).toContain('Include my token and secrets')
+    expect(html).not.toContain('Include my token and secrets')
+    expect(html).toContain('Make a token for this')
     expect(html).toContain('data-tooltip="Back to the list"')
   })
 })

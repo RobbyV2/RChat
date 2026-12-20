@@ -219,6 +219,7 @@ export type ActiveDialog =
       kind: 'settings'
       sso?: { type: 'link' | 'unlink'; p: { id: string; name: string } }
       focus?: SettingsFocus
+      tokenPreset?: import('./personal_tokens').TokenPreset
       section?: SettingsAsk
     }
   | { kind: 'rename_folder'; id: string; focus?: 'color' }

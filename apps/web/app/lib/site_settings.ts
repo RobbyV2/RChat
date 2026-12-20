@@ -39,6 +39,8 @@ export interface SiteSettings {
   e2ee: boolean
   e2ee_compliance: boolean
   backup_phrase: boolean
+  personal_tokens?: boolean
+  personal_tokens_never_expire?: boolean
   two_factor?: boolean
   two_factor_remember_days?: number
   protection_totp?: ProtectionScope
