@@ -2056,7 +2056,7 @@ async fn an_automation_sends_replies_and_starts_threads_as_a_named_author() {
             poster(
                 &w,
                 json!([
-                    {"aid": "r", "type": "reply", "text": "Thanks {member}"},
+                    {"aid": "r", "type": "reply", "text": "Thanks {member} in {channel} for {message.link}"},
                     {"aid": "s", "type": "send_message", "text": "Hi {member.name} in {server}"},
                     {"aid": "t", "type": "start_thread", "name": "About this"}
                 ]),
@@ -2073,7 +2073,13 @@ async fn an_automation_sends_replies_and_starts_threads_as_a_named_author() {
         let wj = '\u{2060}';
         let posts = posts_of(&w, id).await;
         assert_eq!(posts.len(), 3, "{posts:?}");
-        assert_eq!(posts[0].1, format!("Thanks {wj}Carol C{wj}"));
+        let route = format!("/s/club/{}/", w.general);
+        assert_eq!(
+            posts[0].1,
+            format!(
+                "Thanks {wj}Carol C{wj} in {wj}[Channel]({route}){wj} for {wj}[Message]({route}{first}/){wj}"
+            )
+        );
         assert_eq!((posts[0].2, posts[0].3), (None, Some(first)));
         assert_eq!(posts[1].1, format!("Hi {wj}carol{wj} in {wj}Club{wj}"));
         assert_eq!(

@@ -383,12 +383,6 @@ pub(super) async fn vars_of(run: &Run<'_>, channel: i64, ping: bool) -> sqlx::Re
         .fetch_one(db)
         .await?
         .try_get(0)?;
-    let here: Option<String> = sqlx::query("SELECT name FROM channels WHERE id = $1")
-        .bind(channel)
-        .fetch_optional(db)
-        .await?
-        .map(|r| r.try_get(0))
-        .transpose()?;
     let role = !name.is_empty()
         && sqlx::query("SELECT 1 FROM roles WHERE server = $1 AND lower(trim(name)) = $2")
             .bind(run.server)
@@ -399,8 +393,27 @@ pub(super) async fn vars_of(run: &Run<'_>, channel: i64, ping: bool) -> sqlx::Re
     let mut values = std::collections::BTreeMap::new();
     values.insert("server".to_string(), server);
     values.insert("count".to_string(), count.to_string());
-    if let Some(here) = here {
-        values.insert("channel".to_string(), format!("#{here}"));
+    let at = run.ev.map_or(run.at, |ev| ev.at);
+    if let Some((date, time)) = template::calendar(&run.automation.tz, at) {
+        values.insert("date".into(), date);
+        values.insert("time".into(), time);
+    }
+    // Keep the links on the account's instance. Channel zero means a private reply
+    // to a member who can't see the source channel, so omit both links.
+    if channel > 0 {
+        const PATH_NAME: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+            .remove(b'-')
+            .remove(b'.')
+            .remove(b'_');
+        let name = percent_encoding::utf8_percent_encode(run.server, PATH_NAME);
+        let source = run.ev.and_then(|ev| num(&ev.channel));
+        let path = format!("/s/{name}/{}/", source.unwrap_or(channel));
+        if source.is_some()
+            && let Some(message) = run.ev.and_then(|ev| num(&ev.message))
+        {
+            values.insert("message.link".into(), format!("{path}{message}/"));
+        }
+        values.insert("channel".into(), path);
     }
     if let Some(ev) = run.ev {
         let mut conn = db.acquire().await?;

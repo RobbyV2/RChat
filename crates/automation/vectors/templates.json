@@ -389,6 +389,44 @@
     "zoë"
    ],
    "links": false
+  },
+  {
+   "text": "{channel} at {time} on {date} {message.link}",
+   "display": "Bob",
+   "values": {
+    "channel": "/s/rain%20or%20shine/25/",
+    "message.link": "/s/rain%20or%20shine/25/19/",
+    "date": "2024-03-10",
+    "time": "03:00"
+   },
+   "ping": false,
+   "out": "⁠[Channel](/s/rain%20or%20shine/25/)⁠ at ⁠03:00⁠ on ⁠2024-03-10⁠ ⁠[Message](/s/rain%20or%20shine/25/19/)⁠",
+   "pings": [],
+   "links": false
+  },
+  {
+   "text": "{message.link}",
+   "display": "Bob",
+   "values": {
+    "message.link": "/p/#/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC/"
+   },
+   "ping": false,
+   "out": "⁠[Message](/p/#/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC/)⁠",
+   "pings": [],
+   "links": false
+  },
+  {
+   "text": "{channel} {message.link} {args.channel}",
+   "display": "Bob",
+   "values": {
+    "channel": "https://other.example",
+    "message.link": "/s/../7/",
+    "args.channel": "/s/rain%20or%20shine/25/"
+   },
+   "ping": false,
+   "out": "⁠https:⁠//other.example⁠ ⁠/s/.⁠./7/⁠ ⁠/s/rain%⁠20or%⁠20shine/25/⁠",
+   "pings": [],
+   "links": false
   }
  ]
 }

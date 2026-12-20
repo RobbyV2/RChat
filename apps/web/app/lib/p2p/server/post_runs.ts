@@ -1,4 +1,12 @@
-import { card, collapseSlots, renderTemplate, topoOrder, type AutoEvent } from '../../automation'
+import {
+  card,
+  collapseSlots,
+  renderTemplate,
+  topoOrder,
+  zoneOffsets,
+  type AutoEvent,
+} from '../../automation'
+import { placeShareUrl } from '../../message_links'
 import { isRecord } from '../../bytes'
 import { canSend, canView, mayPin, SEND, type Rank } from '../acl/rules'
 import type { Summary } from '../acl/summary'
@@ -238,6 +246,7 @@ export interface PostRun {
   me: string
   doc: string
   event: AutoEvent
+  tz?: string
   eventKey: string
   // The event's message: its channel and, for a thread reply, its root.
   message?: { id: string; chan: string; thread?: string }
@@ -264,27 +273,44 @@ export const mayCarryPost = (r: PostRun, a: PostAction) => {
   return mayPost(r.s, r.author, r.me, CARDS.includes(a.kind) ? 'send_message' : a.kind, ch)
 }
 
-// The values a doc's template is rendered with: the event's member, the server and the member
-// count this device sees. Nothing pings.
-export const varsOf = (
-  s: Summary,
-  name: (ik: string) => string,
-  server: string,
-  ik?: string,
-  event?: AutoEvent
-) => ({
-  name: ik ?? '',
-  display: ik ? name(ik) : '',
-  values: {
-    server,
-    count: String(membersOf(s).filter(m => m.m === 'join').length),
-    ...Object.fromEntries(Object.entries(event?.argsShown ?? {}).map(([k, v]) => [`args.${k}`, v])),
-  },
-  ping: false,
-})
+// The event's own time, even if a runner catches up with a slot later.
+export function calendar(tz: unknown, at: number) {
+  if (!Number.isFinite(new Date(at * 1000).getTime())) return {}
+  const offset = zoneOffsets(typeof tz === 'string' ? tz : 'UTC')?.at(at)
+  if (offset == null) return {}
+  const local = new Date((at + offset) * 1000)
+  if (!Number.isFinite(local.getTime())) return {}
+  const iso = local.toISOString()
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) }
+}
 
-export const roomName = (cx: ServerCtx, room: string) =>
-  nameOf(cx.sumOf(room), cx.local.display)?.name ?? 'P2P server'
+// A room link stays in the fragment. Only the event and its destination, never a command
+// argument or the displayed name of a channel, can supply the link targets.
+export function varsOf(
+  cx: ServerCtx,
+  room: string,
+  s: Summary,
+  event: AutoEvent,
+  tz: unknown,
+  destination?: string | null
+) {
+  const ik = event.member?.name
+  const ch = event.channel ?? destination
+  const values: Record<string, string> = {
+    server: nameOf(s, cx.local.display)?.name ?? 'P2P server',
+    count: String(membersOf(s).filter(m => m.m === 'join').length),
+    ...Object.fromEntries(Object.entries(event.argsShown ?? {}).map(([k, v]) => [`args.${k}`, v])),
+  }
+  Object.assign(values, calendar(tz, event.at))
+  if (ch) {
+    values.channel = placeShareUrl('', { kind: 'peer', room, ch, event: null })
+    if (event.channel && event.message)
+      values['message.link'] = placeShareUrl('', { kind: 'peer', room, ch, event: event.message })
+  }
+  const count = event.emoji && event.content?.reactions?.[event.emoji]
+  if (typeof count === 'number') values['reaction.count'] = String(count)
+  return { name: ik ?? '', display: ik ? cx.nameOf(ik, room) : '', values, ping: false }
+}
 
 // Whether the post of `a` for this run is there already: a message of its slot in its channel
 // that this device believes, the reactions, the pin.
@@ -336,11 +362,7 @@ export async function carryPost(
   if (await postDone(cx, room, docs, r, a)) return 'skipped'
   const ch = whereOf(r, a) as string
   const auto = { via: r.doc, slot: slotOf(r.doc, r.eventKey, a.aid) }
-  const render = (t: string) =>
-    renderTemplate(
-      t,
-      varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name, r.event)
-    )
+  const render = (t: string) => renderTemplate(t, varsOf(cx, room, r.s, r.event, r.tz, ch))
   const message = r.message
   try {
     switch (a.kind) {

@@ -3,7 +3,7 @@ import { consent, NO_RUNS } from '../automation_device'
 import { p2pAutomations, p2pOnboarding, type OnboardingConfig } from '../automation_source'
 import { automationManagerBits, ROLES, SERVER } from '../p2p/acl/rules'
 import { runGate } from '../p2p/member_gate'
-import { rendersLocally, slotOf } from '../p2p/server/post_runs'
+import { calendar, rendersLocally, slotOf } from '../p2p/server/post_runs'
 import { send } from '../p2p/server/messages'
 import { carry } from '../p2p/server/runner'
 import type { ServerCtx } from '../p2p/server/context'
@@ -26,7 +26,7 @@ const greeter = {
   name: 'Greeter',
   trigger: { type: 'message_sent' },
   conditions: [{ type: 'keywords', list: ['hello'] }],
-  actions: [{ aid: 'r', type: 'reply', text: 'Thanks {member}' }],
+  actions: [{ aid: 'r', type: 'reply', text: 'Thanks {member} in {channel} for {message.link}' }],
 }
 
 const welcomeIn = (ch: string) => ({
@@ -44,6 +44,14 @@ const welcomeIn = (ch: string) => ({
 const welcome = welcomeIn('c1')
 
 describe('what runners post', () => {
+  test('the date and time in a template follow the event across daylight saving', () => {
+    expect(calendar('America/New_York', 0)).toEqual({ date: '1969-12-31', time: '19:00' })
+    expect(calendar('America/New_York', 1710053999)).toEqual({ date: '2024-03-10', time: '01:59' })
+    expect(calendar('America/New_York', 1710054000)).toEqual({ date: '2024-03-10', time: '03:00' })
+    expect(calendar(undefined, 0)).toEqual({ date: '1970-01-01', time: '00:00' })
+    expect(calendar('UTC', Number.MAX_SAFE_INTEGER)).toEqual({})
+  })
+
   test('messages, replies, thread starts, reactions and pins are posts; a welcome is shown, not posted', async () => {
     await loadAutomation()
     for (const kind of ['send_message', 'reply', 'start_thread', 'react', 'pin'])
@@ -105,6 +113,8 @@ describe('runner posts on the net', () => {
       x => x.body === 'hello there'
     )
     expect(first.reply?.id).toBe(asked?.id)
+    expect(first.body).toContain(`[Channel](/p/#/${room}/${ch}/)`)
+    expect(first.body).toContain(`[Message](/p/#/${room}/${ch}/${asked?.id}/)`)
     const slot = slotOf(saved.ok.id, `message_sent\n${asked?.id}`, 'r')
     await send(b.servers as unknown as ServerCtx, room, {
       ch,

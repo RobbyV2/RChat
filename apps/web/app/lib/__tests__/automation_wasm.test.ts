@@ -245,7 +245,7 @@ for (const [name, build] of builds)
     test('templates', async () => {
       await load()
       const cases = file('templates').cases.filter(c => c.spans === undefined)
-      expect(cases.length).toBe(36)
+      expect(cases.length).toBe(39)
       for (const c of cases)
         expect(
           renderTemplate(c.text as string, {
