@@ -70,6 +70,16 @@ async fn only_the_site_admin_sees_or_changes_proof_of_work() {
     done(state, path).await;
 }
 
+#[test]
+fn every_proof_of_work_setting_is_a_security_control_for_application_tokens() {
+    for key in super::KEYS {
+        assert!(
+            !rchat_identity::scopes::admin_patch_allowed(&[key]),
+            "{key}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_change_is_checked_stored_audited_and_told_to_clients() {
     let (state, path, served, admin, _) = started("pow_admin_patch").await;

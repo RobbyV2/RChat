@@ -265,7 +265,7 @@ fn the_activity_trail_is_capped_per_grant_and_per_application() {
     );
 }
 
-const NEVER_ROUTES: [(&str, &str); 38] = [
+const NEVER_ROUTES: [(&str, &str); 40] = [
     ("POST", "/me/password"),
     ("PUT", "/me/recovery"),
     ("POST", "/me/two_factor/totp"),
@@ -304,6 +304,8 @@ const NEVER_ROUTES: [(&str, &str); 38] = [
     ("GET", "/admin/export"),
     ("POST", "/admin/oauth/keys"),
     ("PATCH", "/admin/applications/a1"),
+    ("PATCH", "/admin/pow"),
+    ("POST", "/admin/pow/rotate"),
 ];
 
 #[test]
@@ -886,6 +888,8 @@ fn the_audit_shows_other_admins_actions_without_their_names_settings_refuse_secu
         "application_encrypted_access",
         "device_sign_in",
         "e2ee_compliance",
+        "pow",
+        "pow_exempt_ranges",
     ] {
         assert!(!admin_patch_allowed(&["site_name", k]), "{k}");
     }

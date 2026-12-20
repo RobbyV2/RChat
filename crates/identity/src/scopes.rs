@@ -354,7 +354,7 @@ pub fn granted<S: AsRef<str>>(
 
 const ANY: &str = "*";
 
-const NEVER: [(&str, &str); 22] = [
+const NEVER: [(&str, &str); 24] = [
     (ANY, "/auth/"),
     (
         ANY,
@@ -383,6 +383,8 @@ const NEVER: [(&str, &str); 22] = [
     (ANY, "/admin/applications/**"),
     (ANY, "/admin/{export|exports}/**"),
     (ANY, "/admin/brand/**"),
+    ("PATCH", "/admin/pow"),
+    ("POST", "/admin/pow/rotate"),
 ];
 
 pub fn is_never(method: &str, path: &str) -> bool {
@@ -420,7 +422,7 @@ pub const SECURITY_CONTROLS: [&str; 24] = [
 
 pub fn admin_patch_allowed<S: AsRef<str>>(keys: &[S]) -> bool {
     keys.iter()
-        .all(|k| !SECURITY_CONTROLS.contains(&k.as_ref()))
+        .all(|k| !SECURITY_CONTROLS.contains(&k.as_ref()) && !k.as_ref().starts_with("pow_"))
 }
 
 pub const A_SITE_ADMIN: &str = "a site admin";
