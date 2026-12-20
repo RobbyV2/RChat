@@ -622,6 +622,198 @@
         }
       }
     },
+    "/api/v1/applications/metadata": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Review a service's application description",
+        "description": "This saves a public description for at most 24 hours. The service cannot sign anyone in yet.",
+        "operationId": "preview_metadata",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetadataRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Description ready to review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid document or address; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in with a session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Registration unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/metadata/adopt": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Adopt a service's application description",
+        "description": "The signed-in account becomes the first owner. The server issues no shared secret.",
+        "operationId": "adopt_metadata",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdoptMetadata"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The application and its first owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid description or address; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in with a session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Registration unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The description changed or someone already adopted it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/applications/{id}": {
       "get": {
         "tags": [
@@ -55125,6 +55317,26 @@
           }
         }
       },
+      "AdoptMetadata": {
+        "type": "object",
+        "description": "Adopt the same description that the account just reviewed.",
+        "required": [
+          "url",
+          "fetched_at"
+        ],
+        "properties": {
+          "fetched_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fetch time returned with the preview."
+          },
+          "url": {
+            "type": "string",
+            "description": "Exact client identifier."
+          }
+        },
+        "additionalProperties": false
+      },
       "AgreeReq": {
         "type": "object",
         "description": "Body of `POST /servers/{name}/onboarding/rules`.",
@@ -65601,6 +65813,44 @@
           }
         }
       },
+      "MetadataPreview": {
+        "type": "object",
+        "description": "Locally validated description ready for review. It confers no sign-in rights.",
+        "required": [
+          "url",
+          "fetched_at",
+          "settings"
+        ],
+        "properties": {
+          "fetched_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server time of the fetch in Unix seconds."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ApplicationSettings",
+            "description": "Proposed application name, permissions and sign-in details."
+          },
+          "url": {
+            "type": "string",
+            "description": "URL checked against the document's client identifier."
+          }
+        }
+      },
+      "MetadataRequest": {
+        "type": "object",
+        "description": "HTTPS URL a service publishes as its client identifier.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Exact client identifier including the document path."
+          }
+        },
+        "additionalProperties": false
+      },
       "MobileApplications": {
         "type": "object",
         "description": "Application identifiers accepted by this site's configured mobile push services.",
@@ -74935,6 +75185,10 @@
           "application_admin_scope": {
             "type": "boolean",
             "description": "Approved applications can ask for permission to manage this site."
+          },
+          "application_metadata_documents": {
+            "type": "boolean",
+            "description": "Allow local accounts to adopt client metadata from HTTPS addresses."
           },
           "application_registration": {
             "$ref": "#/components/schemas/ServerCreation",

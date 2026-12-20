@@ -139,7 +139,17 @@ async fn begin(
         Err(e) => return Ok(local_error(e.error_description)),
     };
     let id = fields.value("client_id");
-    let Some(client) = Client::find(&mut *state.db.acquire().await?, id).await? else {
+    let client = Client::find(&mut *state.db.acquire().await?, id).await?;
+    let Some(client) = client else {
+        if rchat_identity::cimd::client_id_url_ok(id)
+            && crate::api::Settings::cached(&state.db)
+                .await
+                .application_metadata_documents
+        {
+            // A first contact may populate the cache. Only a signed-in local account can adopt.
+            let _ = super::cimd::lookup(state, id).await;
+            return Ok(local_error("This service isn't set up on this site yet."));
+        }
         return Ok(local_error("This application is not known here"));
     };
     let now = state.clock.unix();

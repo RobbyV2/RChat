@@ -95,6 +95,24 @@ describe('settings nav', () => {
       expect(html).not.toContain('Apply and reload')
     }
   })
+  test('a service description must be reviewed before adoption and is available only when enabled', () => {
+    signedIn({ kind: 'settings', section: 'developer' })
+    seed({
+      settings: {
+        ...initial.settings,
+        oauth_provider: true,
+        application_metadata_documents: true,
+        application_registration: 'everyone',
+      },
+    })
+    const html = renderToStaticMarkup(<SettingsMenu />)
+    expect(current(html)).toEqual(['developer'])
+    expect(html).toContain('Review description')
+    expect(html).not.toContain('Adopt application')
+    seed({ settings: { ...initial.settings, application_registration: 'nobody' } })
+    expect(entries(renderToStaticMarkup(<SettingsMenu />))).not.toContain('developer')
+    expect(entries(guest({ kind: 'settings' }))).not.toContain('developer')
+  })
   test('existing grants stay manageable when a site turns off new sign-ins', () => {
     signedIn({ kind: 'settings', section: 'applications' })
     seed({ settings: { ...initial.settings, oauth_provider: false } })

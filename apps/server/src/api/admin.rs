@@ -413,6 +413,8 @@ pub struct SettingsPatch {
     oauth_provider: Option<bool>,
     /// Allow individually approved applications to request site administration permission.
     application_admin_scope: Option<bool>,
+    /// Allow local accounts to adopt client metadata from HTTPS addresses.
+    application_metadata_documents: Option<bool>,
     /// Who can approve sign-in to RChat from another device.
     device_sign_in: Option<super::policy::DeviceSignIn>,
     /// Everyone, nobody or the people and role holders on the registrants list.
@@ -731,6 +733,7 @@ async fn apply_settings(
         two_factor,
         oauth_provider,
         application_admin_scope,
+        application_metadata_documents,
         personal_tokens,
         personal_tokens_never_expire,
         p2p_backup,
@@ -997,6 +1000,7 @@ async fn apply_settings(
         two_factor,
         oauth_provider,
         application_admin_scope,
+        application_metadata_documents,
         personal_tokens,
         personal_tokens_never_expire,
         p2p_backup,

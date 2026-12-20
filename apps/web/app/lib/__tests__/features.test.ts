@@ -42,6 +42,7 @@ const SWITCHES = [
   'two_factor',
   'oauth_provider',
   'application_admin_scope',
+  'application_metadata_documents',
   'personal_tokens',
   'personal_tokens_never_expire',
   'p2p_backup',

@@ -14,6 +14,7 @@ export type SettingsSection =
   | 'profile'
   | 'security'
   | 'applications'
+  | 'developer'
   | 'general'
   | 'display'
   | 'notifications'
@@ -46,6 +47,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   profile: 'Profile',
   security: 'Security',
   applications: 'Connected applications',
+  developer: 'Developer',
   general: 'General',
   display: 'Display',
   notifications: 'Notifications',
@@ -64,6 +66,7 @@ export const SECTION_GROUPS: Record<SettingsSection, string> = {
   profile: 'Your account',
   security: 'Your account',
   applications: 'Your account',
+  developer: 'Your account',
   privacy: 'Your account',
   general: 'App settings',
   display: 'App settings',
@@ -83,15 +86,18 @@ export const settingsSections = ({
   p2p,
   desktop = false,
   applications = false,
+  developer = false,
 }: {
   signedIn: boolean
   p2p: boolean
   desktop?: boolean
   applications?: boolean
+  developer?: boolean
 }): SettingsSection[] => [
   'profile',
   ...(signedIn ? (['security', 'privacy'] as const) : []),
   ...(signedIn && applications ? (['applications'] as const) : []),
+  ...(signedIn && developer ? (['developer'] as const) : []),
   'general',
   'display',
   'notifications',
@@ -193,6 +199,15 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Connected applications',
       line: 'Review access, see activity or remove an application from this account.',
       keywords: ['apps', 'oauth', 'grants', 'activity', 'permissions', 'revoke access', 'sign out'],
+      account: true,
+    },
+  ],
+  developer: [
+    {
+      id: 'user_developer',
+      label: 'Developer',
+      line: 'Review a service’s description and adopt its application.',
+      keywords: ['oauth', 'developer', 'apps', 'adopt', 'metadata', 'client id'],
       account: true,
     },
   ],

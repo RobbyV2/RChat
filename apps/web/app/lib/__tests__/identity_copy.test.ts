@@ -22,6 +22,7 @@ test('account identity helpers and their sign-in adapter are present', () => {
     'device.ts',
     'grants.ts',
     'link_template.ts',
+    'metadata.ts',
     'protections.ts',
     'proxy_setup.ts',
     'rules.ts',

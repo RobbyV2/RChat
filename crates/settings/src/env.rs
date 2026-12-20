@@ -1046,6 +1046,10 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&APP_ADMIN_SCOPE.setting, "off"),
         n(
+            "# Admin page: allow people to adopt applications from public HTTPS metadata documents, on or off.",
+        ),
+        shown(&APP_METADATA_DOCUMENTS.setting, "off"),
+        n(
             "# Admin page: let people sign in to RChat on another device with a typed code, on, not_admins or off.",
         ),
         shown(&DEVICE_SIGN_IN.setting, "on"),

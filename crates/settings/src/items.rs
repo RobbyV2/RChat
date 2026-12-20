@@ -275,6 +275,7 @@ settings! {
     FEATURE_TWO_FACTOR: Switch = switch(true).live("two_factor").security();
     FEATURE_OAUTH_PROVIDER: Switch = switch(true).live("oauth_provider").security();
     APP_ADMIN_SCOPE: Switch = switch(false).live("application_admin_scope").security();
+    APP_METADATA_DOCUMENTS: Switch = switch(false).live("application_metadata_documents").security();
     DEVICE_SIGN_IN: Choice = choice(&["on", "not_admins", "off"], "on").live("device_sign_in").security();
     APPLICATION_REGISTRATION: Choice = choice(&["everyone", "nobody", "some"], "everyone").live("application_registration").security();
     APPLICATION_REGISTRANTS: Form = names().live("application_registrants").private().security();

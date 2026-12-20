@@ -1905,6 +1905,9 @@ pub struct Settings {
     /// Approved applications can ask for permission to manage this site.
     #[serde(default)]
     pub application_admin_scope: bool,
+    /// Allow local accounts to adopt client metadata from HTTPS addresses.
+    #[serde(default)]
+    pub application_metadata_documents: bool,
     /// Who may register applications. The list of allowed people stays private.
     #[serde(default)]
     pub application_registration: ServerCreation,
@@ -2332,6 +2335,7 @@ impl Settings {
         two_factor: false,
         oauth_provider: false,
         application_admin_scope: false,
+        application_metadata_documents: false,
         application_registration: ServerCreation::Nobody,
         device_sign_in: policy::DeviceSignIn::Off,
         personal_tokens: false,
@@ -2463,6 +2467,7 @@ impl Settings {
             two_factor: feature(Feature::TwoFactor),
             oauth_provider: feature(Feature::OAuthProvider),
             application_admin_scope: feature(Feature::ApplicationAdminScope),
+            application_metadata_documents: feature(Feature::ApplicationMetadataDocuments),
             device_sign_in: policy::DeviceSignIn::from_text(&stored(policy::DeviceSignIn::KEY))
                 .unwrap_or_default(),
             application_registration: ServerCreation::from_text(&stored(
@@ -2658,6 +2663,7 @@ impl Settings {
             two_factor,
             oauth_provider,
             application_admin_scope,
+            application_metadata_documents,
             personal_tokens,
             personal_tokens_never_expire,
             p2p_backup,
@@ -3508,6 +3514,14 @@ fn api_routes(
         .route(
             "/applications",
             get(applications::list_applications).post(applications::register_application),
+        )
+        .route(
+            "/applications/metadata",
+            post(oauth::cimd::preview_metadata),
+        )
+        .route(
+            "/applications/metadata/adopt",
+            post(oauth::cimd::adopt_metadata),
         )
         .route(
             "/applications/{id}",

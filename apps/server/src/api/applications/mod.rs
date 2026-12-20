@@ -56,7 +56,7 @@ async fn enabled(state: &AppState) -> Result<Settings, ApiError> {
     Ok(settings)
 }
 
-async fn can_register(state: &AppState, user: &User) -> Result<(), ApiError> {
+pub(crate) async fn can_register(state: &AppState, user: &User) -> Result<(), ApiError> {
     match enabled(state).await?.application_registration {
         ServerCreation::Everyone => Ok(()),
         ServerCreation::Nobody => Err(policy::refused(
@@ -285,12 +285,22 @@ pub(crate) async fn register_application(
             "kind",
         ));
     }
-    let mut app = req.settings;
+    register(state, session, req.settings, None).await
+}
+
+/// Reserve the name, apply the account limits and create the first owner in a single transaction.
+/// An adopted client uses the URL verified when the account previewed its metadata.
+pub(crate) async fn register(
+    state: AppState,
+    session: Session,
+    mut app: ApplicationSettings,
+    metadata: Option<(&str, i64)>,
+) -> Result<Private<RegisteredApplication>, ApiError> {
     app.name = names::check(&state, &app.name).await?;
     app.validate()?;
     let uid = session.user.uid;
     let now = state.clock.unix();
-    let id = identifier("app");
+    let id = metadata.map_or_else(|| identifier("app"), |(url, _)| url.to_owned());
     let mut tx = transaction(&state, &session).await?;
     members::ownership_limit(&mut tx, uid, state.limits.applications_per_account).await?;
     let made: i64 = sqlx::query_scalar(
@@ -306,11 +316,34 @@ pub(crate) async fn register_application(
             None,
         ));
     }
+    let logo = if let Some((url, fetched)) = metadata {
+        let row=sqlx::query("UPDATE cimd_documents SET adopted_by=$1 WHERE url=$2 AND fetched_at=$3 AND fetched_at>$4 AND adopted_by IS NULL
+            AND NOT EXISTS(SELECT 1 FROM applications WHERE id=$2)
+            AND EXISTS(SELECT 1 FROM settings WHERE key='application_metadata_documents' AND value='1')
+            RETURNING logo").bind(uid).bind(url).bind(fetched).bind(now-rchat_identity::cimd::CACHE_SECS)
+            .fetch_optional(&mut *tx).await?.ok_or_else(||conflict("The description changed or someone already adopted it. Open it again."))?;
+        row.try_get::<Option<Vec<u8>>, _>("logo")?
+    } else {
+        None
+    };
     names::reserve(&mut tx, &id, &app.name, now).await?;
     sqlx::query("INSERT INTO applications(id,kind,name,subject_group,subject_key_v,created_by,created_at,updated_at)
         VALUES($1,'oauth',$2,$1,COALESCE((SELECT MAX(version) FROM pairwise_keys),1),$3,$4,$4)")
         .bind(&id).bind(&app.name).bind(uid).bind(now).execute(&mut *tx).await?;
     store_settings(&mut tx, &id, &app).await?;
+    if metadata.is_some() {
+        sqlx::query("UPDATE applications SET source='cimd', metadata_url=id WHERE id=$1")
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+        if logo.is_some() {
+            icons::store(&mut tx, &id, logo, now).await?;
+            sqlx::query("UPDATE cimd_documents SET logo=NULL WHERE url=$1")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
     sqlx::query("INSERT INTO application_members(app_id,uid,role,state,added_by,added_at) VALUES($1,$2,'owner','active',$2,$3)")
         .bind(&id).bind(uid).bind(now).execute(&mut *tx).await?;
     audit(&mut tx, &id, uid, "create", json!({}), now).await?;
@@ -323,7 +356,7 @@ pub(crate) async fn register_application(
         now,
     )
     .await?;
-    let client_secret = if app.client_type == "confidential" {
+    let client_secret = if metadata.is_none() && app.client_type == "confidential" {
         Some(secrets::issue(&mut tx, &id, uid, now).await?.secret)
     } else {
         None

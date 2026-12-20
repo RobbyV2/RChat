@@ -12,7 +12,7 @@ pub struct Version {
     rev: Option<i64>,
 }
 
-fn check(bytes: &[u8]) -> Result<(), ApiError> {
+pub(crate) fn check(bytes: &[u8]) -> Result<(), ApiError> {
     if bytes.len() > 256 * 1024 {
         return Err(ApiError::invalid_at(
             StatusCode::PAYLOAD_TOO_LARGE,

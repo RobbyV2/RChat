@@ -97,7 +97,7 @@ impl ApplicationSettings {
         })
     }
 
-    pub(super) fn validate(&mut self) -> Result<(), ApiError> {
+    pub(crate) fn validate(&mut self) -> Result<(), ApiError> {
         self.validate_edit(false)
     }
 

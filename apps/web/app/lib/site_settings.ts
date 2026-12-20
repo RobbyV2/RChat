@@ -41,6 +41,7 @@ export interface SiteSettings {
   backup_phrase: boolean
   oauth_provider?: boolean
   application_admin_scope?: boolean
+  application_metadata_documents?: boolean
   application_registration?: ServerCreation
   device_sign_in?: 'on' | 'not_admins' | 'off'
   personal_tokens?: boolean

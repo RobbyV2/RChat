@@ -148,6 +148,11 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("two_factor", "FEATURE_TWO_FACTOR", true),
             ("oauth_provider", "FEATURE_OAUTH_PROVIDER", true),
             ("application_admin_scope", "APP_ADMIN_SCOPE", false),
+            (
+                "application_metadata_documents",
+                "APP_METADATA_DOCUMENTS",
+                false
+            ),
             ("personal_tokens", "FEATURE_PERSONAL_TOKENS", true),
             (
                 "personal_tokens_never_expire",
