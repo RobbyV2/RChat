@@ -714,3 +714,105 @@ async fn distinct_counters_are_bounded_across_docs_including_nested_conditions()
         assert_eq!(refusal(error).0, StatusCode::BAD_REQUEST);
     }
 }
+
+#[tokio::test]
+async fn leaderboard_pages_visible_members_and_keeps_private_rank_and_counters() {
+    use super::leaderboard::{
+        LeaderboardHidden, LeaderboardQuery, get_leaderboard, member_counters,
+        set_leaderboard_hidden,
+    };
+    for (state, _db) in each_db("automations_leaderboard").await {
+        let w = world(state).await;
+        let db = &w.state.db;
+        let read = |who: &str, counter: &str, cursor: Option<String>| {
+            get_leaderboard(
+                State(w.state.clone()),
+                Authed(mem_user(who, false)),
+                Path("club".into()),
+                axum::extract::Query(LeaderboardQuery {
+                    counter: Some(counter.into()),
+                    cursor,
+                }),
+            )
+        };
+        let hide = |hidden| {
+            set_leaderboard_hidden(
+                State(w.state.clone()),
+                Authed(mem_user("erin", false)),
+                Path("club".into()),
+                Json(LeaderboardHidden { hidden }),
+            )
+        };
+        let private = |who: &str| {
+            member_counters(
+                State(w.state.clone()),
+                Authed(mem_user(who, false)),
+                Path(("club".into(), "erin".into())),
+            )
+        };
+        let _ = hide(true).await.expect("opt out before earning points");
+        assert!(read("erin", "xp", None).await.expect("hidden").0.hidden);
+        let now = crate::db::now();
+        exec(
+            db,
+            &format!(
+                "INSERT INTO automation_counters(server,name,target,value,window_hits,updated_at)
+            VALUES('club','xp','erin',100,'[]',1),('club','strikes','erin',2,'[1,{now}]',1),
+            ('club','xp','dave',999,'[]',1),('club','xp','frank',1000,'[]',1)"
+            ),
+        )
+        .await;
+        exec(
+            db,
+            "UPDATE members SET gate=1 WHERE server='club' AND username='dave'",
+        )
+        .await;
+        for i in 0..50 {
+            let name = format!("player{i:02}");
+            crate::db::NewUser::plain(&name).add(db).await;
+            add_member(db, "club", &name, 0, 0, 1).await;
+            exec(
+                db,
+                &format!(
+                    "INSERT INTO automation_counters(server,name,target,value,updated_at)
+                VALUES('club','xp','{name}',255,1)"
+                ),
+            )
+            .await;
+        }
+        let first = read("erin", "xp", None).await.expect("own hidden rank").0;
+        assert_eq!(first.counters, ["xp"]);
+        assert_eq!(first.entries.len(), 50);
+        assert_eq!(first.entries[0].username, "player00");
+        assert_eq!(first.entries[49].username, "player49");
+        assert_eq!(first.entries[49].level, Some(2));
+        assert_eq!(first.me.expect("my rank").rank, 51);
+        assert!(first.next.is_none());
+        assert!(
+            read("alice", "xp", None)
+                .await
+                .expect("hidden for everyone")
+                .0
+                .next
+                .is_none()
+        );
+        assert!(read("erin", "strikes", None).await.is_err());
+        assert!(read("frank", "xp", None).await.is_err());
+        assert!(private("erin").await.is_err());
+        let rows = private("bob").await.expect("manager").0;
+        assert_eq!(rows.len(), 2);
+        assert_eq!((&*rows[0].name, rows[0].value), ("strikes", 1));
+        let _ = hide(false).await.expect("back in");
+        let page = read("erin", "xp", None).await.expect("first page").0;
+        assert_eq!(page.me.expect("my rank").rank, 51);
+        assert!(page.next.is_some());
+        assert!(read("erin", "rep", page.next.clone()).await.is_err());
+        let last = read("erin", "xp", page.next).await.expect("second page").0;
+        assert_eq!(last.entries.len(), 1);
+        assert_eq!(
+            (&*last.entries[0].username, last.entries[0].rank),
+            ("erin", 51)
+        );
+        assert!(last.next.is_none());
+    }
+}

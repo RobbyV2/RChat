@@ -8,7 +8,7 @@ import { filesExpired, parseFileKeep } from '../file_expiry'
 import { historyFor, membershipOf } from '../state'
 import type { Link, Walked } from '../sync'
 import type { ServerCtx } from './context'
-import { isDocKind, liveDocIds } from './docs'
+import { isDocKind, liveDocIds, LEADERBOARD_HIDDEN_KIND, leaderboardPreferences } from './docs'
 import { cardRef } from '../../server_about'
 
 // What we serve a member: everything, only what belongs to their history (history `joined`, or
@@ -59,8 +59,11 @@ async function inHistory(cx: ServerCtx, room: string, ik: string, recs: EventRec
   )
   const card = cardRef(cx.sumOf(room).about)
   const whole = ok.map((yes, i) => yes || recs[i].id === card)
-  if (!recs.some((r, i) => !whole[i] && isDocKind(r.type))) return whole
-  const live = await liveDocIds(cx, room)
+  const live = recs.some((r, i) => !whole[i] && isDocKind(r.type))
+    ? await liveDocIds(cx, room)
+    : new Set<string>()
+  if (recs.some((r, i) => !whole[i] && r.type === LEADERBOARD_HIDDEN_KIND))
+    for (const { id } of (await leaderboardPreferences(cx, room)).values()) live.add(id)
   return whole.map((yes, i) => yes || live.has(recs[i].id))
 }
 

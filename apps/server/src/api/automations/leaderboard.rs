@@ -101,13 +101,7 @@ pub(crate) async fn get_leaderboard(
     };
     let server = list.server();
     let counter = q.counter.unwrap_or_else(|| "xp".into());
-    if counter.is_empty()
-        || counter.len() > 32
-        || !counter
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        || matches!(counter.as_str(), "warnings" | "strikes")
-    {
+    if !levels::public_counter(&counter) {
         return Err(ApiError::invalid("Invalid public counter", "counter"));
     }
     let cursor = match q.cursor {

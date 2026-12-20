@@ -1094,6 +1094,12 @@ export function createServersPart(
     onboardingHost: (): OnboardingHost | null => state.servers ?? null,
     // What a server's automation screens act through, the same way.
     automationsHost: (): P2pAutomationHost | null => state.servers ?? null,
+    leaderboard: (room: string, counter: string, cursor: string | null) =>
+      withServers(s => s.leaderboard.getLeaderboard(room, counter, cursor), true),
+    setLeaderboardHidden: (room: string, hidden: boolean) =>
+      withServers(s => s.leaderboard.setLeaderboardHidden(room, hidden), true),
+    memberCounters: (room: string, ik: string) =>
+      withServers(s => s.leaderboard.memberCounters(room, ik), true),
     commands: (room: string) => withServers(s => s.commandRuns.roomCommands(room), true),
     panelOf: (room: string, target: string) =>
       withServers(s => s.presses.panelOf(room, target), true),

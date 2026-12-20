@@ -193,6 +193,7 @@ export type ActiveDialog =
       section?: ServerSettingsSection
       automation?: string
     }
+  | { kind: 'leaderboard'; server: string }
   | { kind: 'audit_log'; server: string }
   | { kind: 'channel_features'; server: string; channel: number; fromSettings?: true }
   | { kind: 'perms'; server: string; channel?: number; category?: number }

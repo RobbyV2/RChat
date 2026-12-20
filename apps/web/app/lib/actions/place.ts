@@ -11,6 +11,7 @@ import { openTimeout } from '../place/moderation'
 import { HostedServer, P2pDm, P2pRoom } from '../place/place'
 import { composer, type CreatePollTarget } from '../place/composer'
 import { featureAt, isUnsupported } from '../place/feature'
+import { canSeeLeaderboard } from '../place/leaderboard'
 import { onboardingOf } from '../place/onboarding'
 import { hasWelcome } from '../server_onboarding'
 import { following, openFollowing } from '../place/following'
@@ -39,6 +40,7 @@ import {
   SquareCheck,
   Timer,
   TimerOff,
+  Trophy,
   Video,
   Webhook,
   X,
@@ -181,6 +183,15 @@ const serverGuide = (ctx: ActionCtx) => {
   return server && server === ctx.server
     ? onboardingOf(HostedServer.open(ctx.acct, server)).guide
     : null
+}
+
+const standingsPlace = (ctx: ActionCtx) => {
+  const peer = peerTile(ctx)
+  if (peer) return P2pRoom.open(peer.app, peer.v.id)
+  const current = ctx.target.kind === 'none' && ctx.identity?.useP2p.getState().server
+  if (current && ctx.identity) return P2pRoom.open(ctx.identity, current.room)
+  const server = hostedTile(ctx)
+  return server ? HostedServer.open(ctx.acct, server) : null
 }
 
 const waitingCount = (ctx: ActionCtx) => {
@@ -717,6 +728,26 @@ export const placeActions: Action[] = [
     order: 204,
     available: ctx => serverGuide(ctx)?.data.get()?.me.state === 'in',
     run: ctx => serverGuide(ctx)?.open('browse'),
+  },
+  {
+    id: 'server.leaderboard',
+    title: 'Leaderboard',
+    keywords: ['XP', 'levels', 'rank', 'counters'],
+    icon: Trophy,
+    scope: 'server',
+    targets: ['server', 'p2p_server'],
+    order: 205,
+    available: ctx => {
+      const place = standingsPlace(ctx)
+      return !!place && canSeeLeaderboard(place)
+    },
+    run: ctx => {
+      const place = standingsPlace(ctx)
+      if (place?.kind === 'p2pRoom')
+        place.app.p2p.openDialog({ kind: 'leaderboard', room: place.room })
+      else if (place)
+        place.account.store.getState().openDialog({ kind: 'leaderboard', server: place.server })
+    },
   },
   {
     id: 'waiting_list',
