@@ -2,7 +2,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use rchat_netguard::{Guard, Lookups, Outbound, Refusal};
 
-use super::{Engine, Held, Made, Policy, Route, Tag, hidden};
+use super::{Engine, Held, Made, Path, Policy, Route, Tag, hidden};
 
 #[derive(Clone, Copy)]
 pub enum Entry<'a> {
@@ -53,6 +53,31 @@ pub fn admit<'a>(
     route: &'a Route,
     lookups: &mut impl Lookups,
 ) -> Result<Admitted<'a>, Denied> {
+    checked(policy, entry, route, lookups, !route.udp())
+}
+
+/// An explicit DIRECT answer from the operating system or a PAC file must
+/// pass the same local address and pinning checks as a direct rule. This
+/// never changes the route used for RTC selection or connection tracking.
+pub fn admit_auto_direct<'a>(
+    policy: &Policy,
+    entry: Entry<'_>,
+    route: &'a Route,
+    lookups: &mut impl Lookups,
+) -> Result<Admitted<'a>, Denied> {
+    if !matches!(route.path(), Path::System | Path::Pac(_)) {
+        return Err(Denied::Entry);
+    }
+    checked(policy, entry, route, lookups, false)
+}
+
+fn checked<'a>(
+    policy: &Policy,
+    entry: Entry<'_>,
+    route: &'a Route,
+    lookups: &mut impl Lookups,
+    proxied: bool,
+) -> Result<Admitted<'a>, Denied> {
     if let Some(reason) = route.held() {
         return Err(Denied::Held(reason));
     }
@@ -63,7 +88,6 @@ pub fn admit<'a>(
     let port = dest.port();
     let host = dest.host();
     let tag = route.target.tag.as_ref();
-    let proxied = !route.udp();
     let as_client = || {
         if proxied && host.blocked() && !route.named {
             return Err(Denied::Address);

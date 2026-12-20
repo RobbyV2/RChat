@@ -2,6 +2,7 @@
 //! The private dialer accepts only a route admitted by rchat-route.
 #![forbid(unsafe_code)]
 
+mod auto;
 mod connection;
 mod dial;
 mod listener;

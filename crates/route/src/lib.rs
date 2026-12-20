@@ -6,7 +6,7 @@ mod settings;
 
 use std::num::NonZeroU16;
 
-pub use admission::{Admitted, Denied, Entry, admit};
+pub use admission::{Admitted, Denied, Entry, admit, admit_auto_direct};
 pub use rchat_netguard as guard;
 use rchat_netguard::{Destination, Host};
 pub use settings::{

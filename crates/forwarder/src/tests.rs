@@ -313,3 +313,54 @@ async fn socks_entry_authenticates_and_supplies_its_own_account_tag() {
     );
     no_socket(listener).await;
 }
+
+#[tokio::test]
+async fn one_pac_fetch_serves_two_handshakes_and_never_forwards_destination_urls() {
+    let (pac, source) = local().await;
+    let (proxy, port) = local().await;
+    let f = forwarder(policy(&json!({"v":1,"mode":"pac","chain":[],"pac":format!("http://127.0.0.1:{source}/proxy.pac")}).to_string()));
+    let fetch = async {
+        let mut input = BufReader::new(pac.accept().await.unwrap().0);
+        let request = headers(&mut input).await.unwrap();
+        assert!(request.starts_with(b"GET /proxy.pac HTTP/1.1\r\n"));
+        assert!(!String::from_utf8_lossy(&request).contains("echo.invalid"));
+        let data = format!(
+            "function FindProxyForURL(url,host) {{return 'PROXY 127.0.0.1:{port}; DIRECT'}}"
+        );
+        input
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{data}",
+                    data.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+    };
+    let requests = async {
+        for _ in 0..2 {
+            let reply = async {
+                let mut input = BufReader::new(proxy.accept().await.unwrap().0);
+                assert!(
+                    headers(&mut input)
+                        .await
+                        .unwrap()
+                        .starts_with(b"CONNECT echo.invalid:443 ")
+                );
+                input
+                    .write_all(b"HTTP/1.1 502 Failure\r\n\r\n")
+                    .await
+                    .unwrap();
+            };
+            let (res, _) = tokio::join!(f.connect(PAGE, target()), reply);
+            assert_eq!(res.unwrap_err(), ProxyState::Refused);
+        }
+    };
+    timeout(Duration::from_secs(5), async {
+        tokio::join!(requests, fetch);
+    })
+    .await
+    .unwrap();
+    no_socket(pac).await;
+}
