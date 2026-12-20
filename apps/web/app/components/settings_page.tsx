@@ -430,6 +430,7 @@ export function SettingsPage({
     const focus = focusJump.current === row
     if (focus) focusJump.current = null
     let waiting: MutationObserver | undefined
+    const stopWaiting = () => waiting?.disconnect()
     let clear: (() => void) | undefined
     const reveal = (target: HTMLElement) => {
       if (focus && (!waiting || document.activeElement === body)) {
@@ -447,12 +448,12 @@ export function SettingsPage({
         target.removeAttribute('data-flash')
       }
     }
-    // Whole-section results have no individual row. Native rows can arrive after IPC.
+    // Whole-section results have no individual row. Native and server settings can arrive after the first render.
     const el = body.querySelector(selector)
     if (shows(el)) reveal(el)
     else {
       reveal(body)
-      if (shown === 'desktop' && typeof MutationObserver !== 'undefined') {
+      if (typeof MutationObserver !== 'undefined') {
         waiting = new MutationObserver(() => {
           const target = body.querySelector(selector)
           if (!shows(target)) return
@@ -461,10 +462,14 @@ export function SettingsPage({
           if (modal && !layerAbove(modal)) reveal(target)
         })
         waiting.observe(body, { childList: true, subtree: true })
+        for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
+          pane.addEventListener(event, stopWaiting, { passive: true })
       }
     }
     return () => {
-      waiting?.disconnect()
+      stopWaiting()
+      for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
+        pane.removeEventListener(event, stopWaiting)
       clear?.()
     }
   }, [row, shown, active, wide, jumps])
