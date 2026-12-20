@@ -127,6 +127,9 @@ impl FileMetadata {
         self.0.offset()
     }
 
+    #[wasm_bindgen(
+        unchecked_return_type = "'more' | 'complete' | 'mismatch' | 'denied' | 'unavailable' | 'malformed'"
+    )]
     pub fn receive(&mut self, answer: &str) -> String {
         let value = from_str(answer).unwrap_or_default();
         match self.0.receive(&value) {

@@ -93,7 +93,7 @@ pub fn dead_thread_counts(counts: &str, pings: &str, live: &str) -> Result<Strin
     ))?)
 }
 
-#[wasm_bindgen(js_name = badgeState)]
+#[wasm_bindgen(js_name = badgeState, unchecked_return_type = "'confirmed' | 'unchecked' | 'expired' | undefined")]
 pub fn badge_state(exp: Option<f64>, waiting: bool, now: f64) -> Option<String> {
     badge::state(exp, waiting, now).map(str::to_owned)
 }
@@ -118,7 +118,7 @@ pub fn badge_verdict(
 pub fn badge_twin(contacts: &str, ik: &str, sub: &str) -> Result<Option<String>, JsError> {
     Ok(badge::twin(&from_str::<Vec<_>>(contacts)?, ik, sub).map(str::to_owned))
 }
-#[wasm_bindgen(js_name = badgeAction)]
+#[wasm_bindgen(js_name = badgeAction, unchecked_return_type = "'warn' | 'check' | 'todo' | 'recheck' | 'forget' | undefined")]
 pub fn badge_action(
     slot: &str,
     limits: &str,
@@ -129,7 +129,7 @@ pub fn badge_action(
         .action(&from_str(slot)?, now, offer.as_deref())
         .map(str::to_owned))
 }
-#[wasm_bindgen(js_name = ownBadgeAction)]
+#[wasm_bindgen(js_name = ownBadgeAction, unchecked_return_type = "'disable' | 'refresh' | undefined")]
 pub fn own_badge_action(
     own: &str,
     ik: &str,
@@ -159,7 +159,7 @@ pub fn change_scheduled(row: &str, action: &str) -> Result<String, JsError> {
 pub fn scheduled_wake(rows: &str, now: f64) -> Result<Option<f64>, JsError> {
     Ok(scheduled::wake(&from_str::<Vec<_>>(rows)?, now))
 }
-#[wasm_bindgen(js_name = scheduledDue)]
+#[wasm_bindgen(js_name = scheduledDue, unchecked_return_type = "'send' | 'missed' | undefined")]
 pub fn scheduled_due(state: &str, next: f64, now: f64, late: f64) -> Option<String> {
     scheduled::due(state, next, now, late).map(str::to_owned)
 }

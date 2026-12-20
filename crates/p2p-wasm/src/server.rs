@@ -173,7 +173,7 @@ pub fn tick(request: &str, now: f64, store_at: f64, want_at: f64) -> Result<Stri
 }
 
 use rchat_p2p::server::{checkpoints, serve};
-#[wasm_bindgen(js_name=serverGate)]
+#[wasm_bindgen(js_name = serverGate, unchecked_return_type = "'all' | 'joined' | 'acl' | 'none'")]
 pub fn gate(member: &str, passage: bool, joined_only: bool) -> String {
     serve::gate(member, passage, joined_only).into()
 }
@@ -224,7 +224,7 @@ impl CheckpointFetch {
 use rchat_p2p::server::{command, emit, load, seals};
 use serde_json::json;
 
-#[wasm_bindgen(js_name=serverRefusal)]
+#[wasm_bindgen(js_name = serverRefusal, unchecked_return_type = "'conflict' | 'transferred' | 'verifying' | undefined")]
 pub fn refusal(
     kind: &str,
     acl: bool,
@@ -234,7 +234,7 @@ pub fn refusal(
 ) -> Option<String> {
     emit::refusal(kind, acl, conflict, upgraded, verifying).map(str::to_owned)
 }
-#[wasm_bindgen(js_name=serverAction)]
+#[wasm_bindgen(js_name = serverAction, unchecked_return_type = "'unknown' | 'conflict' | 'sync' | 'mark' | 'sign'")]
 pub fn action(plan: &str, chain: &str, content: bool) -> Result<String, JsError> {
     Ok(from_str::<emit::Plan>(plan)?
         .action(from_str::<Option<_>>(chain)?.as_ref(), content)
@@ -295,7 +295,7 @@ impl ServerOrder {
         Ok(to_string(&self.0.finish())?)
     }
 }
-#[wasm_bindgen(js_name=serverSealState)]
+#[wasm_bindgen(js_name = serverSealState, unchecked_return_type = "'verified' | 'pending' | 'unverified' | undefined")]
 pub fn seal_state(
     rules: Option<f64>,
     vouched: bool,
@@ -346,6 +346,7 @@ impl ServerSeals {
     pub fn clear(&mut self) {
         self.0.clear();
     }
+    #[wasm_bindgen(unchecked_return_type = "'now' | 'soon' | 'timer' | 'none'")]
     pub fn owe(&mut self, kind: &str, after: usize) -> String {
         self.0.owe(kind, after).to_owned()
     }
@@ -452,6 +453,7 @@ impl ServerLinks {
     pub fn co_member(&self, ik: &str, preferred: bool) -> bool {
         self.0.co_member(ik, preferred)
     }
+    #[wasm_bindgen(unchecked_return_type = "'full' | 'state' | undefined")]
     pub fn access(
         &self,
         ik: &str,
@@ -556,6 +558,9 @@ impl ServerRoleWrite {
         let change: Change = from_str(request)?;
         Ok(Self(change.resolve(from_str(facts)?)))
     }
+    #[wasm_bindgen(
+        unchecked_return_type = "'permission' | 'noSpace' | 'mention' | 'timer' | undefined"
+    )]
     pub fn refusal(&self) -> Option<String> {
         self.0.as_ref().err().map(|e| {
             match e {
@@ -650,6 +655,9 @@ impl ServerInvites {
     pub fn settle(&mut self, links: &ServerLinks) {
         self.0.settle(&links.0);
     }
+    #[wasm_bindgen(
+        unchecked_return_type = "'joined' | 'existing' | 'post' | 'used' | 'banned' | 'paused' | 'busy'"
+    )]
     pub fn decide(
         &mut self,
         links: &ServerLinks,
@@ -671,6 +679,7 @@ impl ServerInvites {
     pub fn due(&self, now: f64) -> Option<String> {
         self.0.due(now).map(str::to_owned)
     }
+    #[wasm_bindgen(unchecked_return_type = "'skip' | 'withdraw' | 'pause'")]
     pub fn lapse(
         &mut self,
         ik: &str,
