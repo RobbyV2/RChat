@@ -15,7 +15,7 @@ mod session;
 mod storage;
 pub use session::{SecondFactor, SignedIn};
 mod trust;
-pub use call::{Api, Call, Operation};
+pub use call::{Api, Call, Operation, RawBody};
 pub use gateway::{Gateway, GatewayEvent, Subscriptions};
 pub use reqwest::multipart;
 #[rustfmt::skip]
