@@ -172,7 +172,7 @@ async fn current(
         AND a.rev=$5 AND a.paused_at IS NULL AND a.deleted_at IS NULL AND g.revoked_at IS NULL
         AND (g.expires_at IS NULL OR g.expires_at>$3) AND u.suspended_at IS NULL AND u.password_hash<>'!purging'
         AND t.created_at>=$6 AND (t.created_at>=$7 OR t.last_used_at>=$7)")
-        .bind(&key).bind(&site.app.id).bind(now).bind(now-IDLE).bind(site.rev).bind(born).bind(used).fetch_optional(&state.db).await?;
+        .bind(&key).bind(&site.app.id).bind(now).bind(now-IDLE).bind(site.rev).bind(born).bind(used).fetch_optional(&db::reader(&state.db)).await?;
     let Some(row) = row else { return Ok(None) };
     let host: String = row.try_get("host")?;
     if site.app.cookie_domain.is_none() && host != request.host {
@@ -202,7 +202,7 @@ async fn current(
         Some(Vec::new())
     } else {
         groups(
-            &mut *state.db.acquire().await?,
+            &mut *db::reader(&state.db).acquire().await?,
             site,
             user.uid,
             &user.username,
