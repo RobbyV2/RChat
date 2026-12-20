@@ -18,6 +18,7 @@ import {
   checkUntil,
   failures,
   multiStatements,
+  rollingSource,
   splitStatements,
   truthy,
   waitSeconds,
@@ -166,6 +167,18 @@ describe('load harness helpers', () => {
       expect(truthy(value)).toBe(false)
   })
 
+  test('rolling upgrades disable the old connection pool cache while keeping its other settings', () => {
+    const source = new URL(
+      rollingSource('postgres://db/site?sslmode=require&statement-cache-capacity=50')
+    )
+    expect(source.pathname).toBe('/site')
+    expect(source.searchParams.get('sslmode')).toBe('require')
+    expect(source.searchParams.getAll('statement-cache-capacity')).toEqual(['0'])
+    expect(rollingSource('postgres://db/site')).toBe(
+      'postgres://db/site?statement-cache-capacity=0'
+    )
+  })
+
   test('upgrade.ts calls /api/v1 only on builds whose discovery document lists v1', () => {
     expect(apiBaseOf('http://h', { api_versions: ['v1'] })).toBe('http://h/api/v1')
     for (const doc of [{}, { api_versions: 'v1' }, { api_versions: ['v2'] }, null, '<html>'])
@@ -265,6 +278,23 @@ describe('load harness scripts exit early', () => {
     }
   })
 
+  test('upgrade.ts refuses a rolling start on SQLite before launching either process', async () => {
+    const proc = run(
+      [
+        join(dir, 'upgrade.ts'),
+        '--old',
+        'missing',
+        '--new',
+        'missing',
+        '--db',
+        'sqlite',
+        '--rolling',
+      ],
+      env
+    )
+    expect(await proc.exited).toBe(2)
+    expect(await new Response(proc.stderr).text()).toContain('--rolling')
+  })
 
   test('upgrade.ts refuses a check file with two statements in a chunk before any server', async () => {
     const root = mkdtempSync(join(tmpdir(), 'rchat-load-test-'))
