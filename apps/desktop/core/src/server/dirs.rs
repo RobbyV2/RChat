@@ -131,10 +131,13 @@ pub fn delete_data(dir: &Path) -> std::io::Result<()> {
     for file in db_files(dir).into_iter().chain([dir.join(PROBE)]) {
         gone(fs::remove_file(file))?;
     }
-    if lock.metadata()?.len() == 0 {
+    // Windows does not allow removing an open file. Release the lock before removing its
+    // empty sidecar, while keeping it held for all database-file cleanup above.
+    let remove_lock = lock.metadata()?.len() == 0;
+    drop(lock);
+    if remove_lock {
         gone(fs::remove_file(path))?;
     }
-    drop(lock);
     delete_named(&backups_dir(dir), backups::named_here)?;
     delete_named(&logs_dir(dir), logs::named_here)?;
     // Each fails when something else is in the folder, and then the folder stays.
