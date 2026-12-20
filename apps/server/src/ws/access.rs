@@ -373,6 +373,9 @@ pub(super) struct Access {
     pub(super) token: Option<String>,
     pub(super) site_admin: bool,
     pub(super) member_servers: HashSet<String>,
+    // A waiting membership still receives its private gate and waiting-room events.
+    pub(super) waiting: HashSet<String>,
+    pub(super) onboarding: Option<bool>,
     pub(super) subs: HashSet<String>,
     /// The published P2P servers it follows from outside.
     pub(super) rooms: RoomFollows,
@@ -451,6 +454,8 @@ impl Access {
             token: None,
             site_admin,
             member_servers,
+            waiting: HashSet::new(),
+            onboarding: None,
             subs: HashSet::new(),
             rooms: RoomFollows::default(),
             room_seat: None,
@@ -516,6 +521,15 @@ impl Access {
             }
         }
         self.protections = Some(controls);
+        let on = settings.on(crate::api::features::Feature::ServerOnboarding);
+        if self.onboarding != Some(on) {
+            self.onboarding = Some(on);
+            Settings::keep(&state.db, *settings);
+            if self.read_waiting(&state.db, settings).await.is_err() {
+                return false;
+            }
+            self.roster_dirty = true;
+        }
         let lists = Some(settings.member_lists);
         self.roster_dirty |= std::mem::replace(&mut self.member_lists, lists) != lists;
         let reading = Some((settings.server_joining, settings.public_reading));
@@ -549,10 +563,42 @@ impl Access {
         topics
     }
 
+    pub(super) async fn read_waiting(&mut self, db: &Db, settings: &Settings) -> sqlx::Result<()> {
+        if let Some(user) = self.user.as_deref() {
+            let waiting = crate::api::access::joining::waiting_servers(db, user, settings).await?;
+            self.moved
+                .extend(waiting.symmetric_difference(&self.waiting).cloned());
+            self.waiting = waiting;
+            self.onboarding = Some(settings.on(crate::api::features::Feature::ServerOnboarding));
+        }
+        Ok(())
+    }
+
+    pub(super) fn gate_changed(
+        &mut self,
+        server: &str,
+        state: &crate::api::onboarding::members::GateState,
+    ) {
+        use crate::api::onboarding::members::GateState;
+        let waiting = matches!(state, GateState::Held)
+            || matches!(state, GateState::Pending) && self.onboarding != Some(false);
+        if waiting {
+            self.waiting.insert(server.to_string());
+        } else {
+            self.waiting.remove(server);
+        }
+        self.moved.push(server.to_string());
+        self.hosted_scope = None;
+    }
+
     // What this connection announces for its user: every member server (at most
     // `PRESENCE_SERVERS_MAX`, by name), whatever is open, and whether they appear offline.
     fn scope(&self) -> Scope {
-        let mut servers: Vec<String> = self.member_servers.iter().cloned().collect();
+        let mut servers: Vec<String> = self
+            .member_servers
+            .difference(&self.waiting)
+            .cloned()
+            .collect();
         servers.sort_unstable();
         servers.truncate(PRESENCE_SERVERS_MAX);
         let pick = |showing: Showing| -> Vec<String> {
@@ -583,6 +629,7 @@ impl Access {
         self.announced
             && !self.dark
             && self.member_servers.contains(server)
+            && !self.waiting.contains(server)
             && shown(self.showing(server), self.hidden)
     }
 
@@ -619,6 +666,9 @@ impl Access {
     }
 
     pub(super) fn rename_rules(&mut self, old_name: &str, new_name: &str) {
+        if self.waiting.remove(old_name) {
+            self.waiting.insert(new_name.to_string());
+        }
         if self.forcing.remove(old_name) {
             self.forcing.insert(new_name.to_string());
         }
@@ -628,6 +678,7 @@ impl Access {
     }
 
     pub(super) fn forget_rules(&mut self, server: &str) {
+        self.waiting.remove(server);
         self.forcing.remove(server);
         self.choices.remove(server);
     }
@@ -679,7 +730,7 @@ impl Access {
         moved.dedup();
         let (kept, remove): (Vec<String>, Vec<String>) = moved
             .into_iter()
-            .partition(|s| self.member_servers.contains(s));
+            .partition(|s| self.member_servers.contains(s) && !self.waiting.contains(s));
         let shown = kept
             .into_iter()
             .map(|server| {
@@ -924,7 +975,7 @@ impl Access {
     /// Whether this connection gets no member list of `server`: it reads it from outside while
     /// the server keeps its members to itself, or the member list rule keeps the list from it.
     pub(super) fn hides_roster(&self, server: &str) -> bool {
-        self.closes(server) || self.rosterless.contains(server)
+        self.waiting.contains(server) || self.closes(server) || self.rosterless.contains(server)
     }
 
     /// Keeps `closed` in step with a server's `members_visible` from an event.
@@ -1303,6 +1354,9 @@ pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::
         access.hosted_scope = None;
     }
     access.member_servers = servers;
+    access
+        .read_waiting(&state.db, &Settings::cached(&state.db).await)
+        .await?;
     access.take_rules(rules);
     access.unread_rules.clear();
     if let Some(mode) = mode {

@@ -138,9 +138,13 @@ async fn peer_facts(db: &Db, me: &str, hoster: &str) -> sqlx::Result<Option<Peer
         return Ok(None);
     };
     let dm = ws_dm_between(&crate::ws::LAYER, db, me, hoster).await?;
+    let waiting =
+        crate::api::access::joining::waiting_servers(db, hoster, &Settings::cached(db).await)
+            .await?;
     let servers = ws_member_servers(&crate::ws::LAYER, db, hoster)
         .await?
         .into_iter()
+        .filter(|server| !waiting.contains(server))
         .collect();
     Ok(Some(Peer {
         offline,
@@ -192,7 +196,7 @@ pub(super) async fn p2p_visible(
         || peer
             .servers
             .iter()
-            .any(|s| access.member_servers.contains(s) || access.subs.contains(s));
+            .any(|s| !access.waiting.contains(s) && access.held(s));
     if !shared {
         return None;
     }

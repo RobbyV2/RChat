@@ -27,6 +27,8 @@ export interface SyncRt {
   // The content of the event the `about` register names for members (the whole card), once a
   // member's device holds it.
   card: Record<string, unknown> | null
+  // Resolved from signed onboarding docs. Null means no docs, undefined means still unknown.
+  roster?: { role: string | null } | null
 }
 
 // Storage passes, bodies wanted back, proofs and acknowledgements (storage.ts, the only writer;

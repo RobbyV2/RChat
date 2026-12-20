@@ -61,7 +61,7 @@ pub async fn load_sample(
             .map(Id::Num);
     }
     if let Some(m) = &mut ev.member {
-        let here = sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2")
+        let here = sqlx::query(crate::api::access::stored::MEMBER)
             .bind(server)
             .bind(&m.name)
             .fetch_optional(&mut *conn)

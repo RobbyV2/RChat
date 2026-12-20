@@ -5,7 +5,8 @@ use sqlx::Row;
 use utoipa::ToSchema;
 
 use crate::api::access::{
-    Proof, Reading, ServerAccess, granted_servers, is_member, not_found, resolve_server,
+    Proof, Reading, ServerAccess, granted_servers, joining::Joined, not_found, perms::Perm,
+    resolve_server,
 };
 use crate::api::blocks::prefix_pattern;
 use crate::api::friends::ProfilePolicy;
@@ -242,13 +243,20 @@ const ACCOUNT_SQL: &str = "SELECT u.*, p.profile AS profile_choice FROM users u 
 const FRIEND_SQL: &str = "SELECT 1 FROM friends WHERE username = $1 AND friend = $2";
 const INCOMING_SQL: &str = "SELECT 1 FROM friend_requests WHERE sender = $1 AND recipient = $2";
 const DM_SQL: &str = "SELECT 1 FROM dms d WHERE d.user_a = $1 AND d.user_b = $2 AND EXISTS(SELECT 1 FROM messages m WHERE m.dm_id = d.id AND m.author = $3)";
-const COMMON_SQL: &str = "SELECT a.server FROM members a JOIN members b ON b.server = a.server AND b.username = $2 WHERE a.username = $1 LIMIT 1";
+fn common_sql(settings: &Settings, picks: Picks<'_>) -> String {
+    format!(
+        "SELECT a.server FROM members a JOIN members b ON b.server = a.server AND b.username = $2 WHERE a.username = $1 AND {}{} LIMIT 1",
+        Joined::shared_sql(settings),
+        picks.and("a.server", 3)
+    )
+}
 
 /// Whether `$1` is a member of a server anyone may read by its name, as the gate decides it,
 /// that shows its members to people outside it.
-fn public_sql(reading: Reading) -> String {
+fn public_sql(reading: Reading, settings: &Settings) -> String {
+    let listed = Joined::listed_sql(settings);
     format!(
-        "SELECT 1 FROM members m JOIN servers s ON s.name = m.server WHERE m.username = $1 AND {} AND s.members_visible <> 0 LIMIT 1",
+        "SELECT 1 FROM members m JOIN servers s ON s.name = m.server WHERE m.username = $1 AND {listed} AND {} AND s.members_visible <> 0 LIMIT 1",
         reading.readable_sql()
     )
 }
@@ -256,7 +264,7 @@ fn public_sql(reading: Reading) -> String {
 /// Whether a server the caller opened proves a relationship with its members: always for one
 /// of its members, and for anyone else only while it shows its members to people outside it.
 fn shows_members(access: &ServerAccess) -> bool {
-    access.is_member() || access.lite().members_visible
+    !access.joined().waits() && (access.is_member() || access.lite().members_visible)
 }
 
 /// Whether a server the caller opened lists its members and their membership to the caller: to
@@ -347,8 +355,7 @@ async fn find(state: &AppState, caller: &Caller<'_>, username: &str) -> Result<F
         if seen.is_none() {
             ran("common");
             let picks = Picks::for_user(caller.user);
-            let sql =
-                COMMON_SQL.replace(" LIMIT 1", &format!("{} LIMIT 1", picks.and("a.server", 3)));
+            let sql = common_sql(&settings, picks);
             let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(me).bind(&name);
             for server in picks.names() {
                 query = query.bind(server);
@@ -368,12 +375,24 @@ async fn find(state: &AppState, caller: &Caller<'_>, username: &str) -> Result<F
             let access = allowed(resolve_server(db, server, caller.user, caller.proof).await)?;
             if let Some(access) = access {
                 ran("member");
-                if is_member(db, access.name(), &name).await? {
+                let gate = sqlx::query_scalar::<_, i64>(
+                    "SELECT gate FROM members WHERE server = $1 AND username = $2",
+                )
+                .bind(access.name())
+                .bind(&name)
+                .fetch_optional(db)
+                .await?;
+                if let Some(gate) = gate {
+                    let waiting = Joined::applied(gate, &settings).waits();
                     let found = Seen::Context(access.name().to_string());
-                    if seen.is_none() && found.counts(level) && shows_members(&access) {
+                    if !waiting && seen.is_none() && found.counts(level) && shows_members(&access) {
                         seen = Some(found);
                     }
-                    member = Some(access).filter(lists_members);
+                    // Kick holders can inspect the membership for moderation. It
+                    // never grants access to a waiting account's private profile.
+                    if !waiting || access.can_view(db, Perm::Kick).await {
+                        member = Some(access).filter(lists_members);
+                    }
                 }
             }
         }
@@ -382,8 +401,9 @@ async fn find(state: &AppState, caller: &Caller<'_>, username: &str) -> Result<F
             if !servers.is_empty() {
                 ran("grants");
                 let sql = format!(
-                    "SELECT m.server FROM members m JOIN servers s ON s.name = m.server WHERE m.username = $1 AND m.server IN ({}) AND s.members_visible <> 0 ORDER BY m.server LIMIT 1",
-                    placeholders(2, servers.len())
+                    "SELECT m.server FROM members m JOIN servers s ON s.name = m.server WHERE m.username = $1 AND m.server IN ({}) AND {} AND s.members_visible <> 0 ORDER BY m.server LIMIT 1",
+                    placeholders(2, servers.len()),
+                    Joined::listed_sql(&settings)
                 );
                 let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(&name);
                 for server in &servers {
@@ -406,7 +426,7 @@ async fn find(state: &AppState, caller: &Caller<'_>, username: &str) -> Result<F
         && settings.profile_visibility >= Level::PublicServers
     {
         ran("public");
-        let sql = public_sql(Reading::now(&state.db).await);
+        let sql = public_sql(Reading::now(&state.db).await, &settings);
         let public = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&name)
             .fetch_optional(db)
@@ -599,7 +619,8 @@ pub async fn seen_among(
         }
         let picks = Picks::for_user(caller.user);
         let sql = format!(
-            "SELECT b.username, MIN(b.server) FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1{} AND b.username IN ({{in}}) GROUP BY b.username",
+            "SELECT b.username, MIN(b.server) FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND {}{} AND b.username IN ({{in}}) GROUP BY b.username",
+            Joined::shared_sql(&settings),
             picks.and("a.server", 2)
         );
         let mut params = vec![me];
@@ -614,7 +635,7 @@ pub async fn seen_among(
             if let Some(access) = access.filter(shows_members) {
                 for (name, _) in among(
                     db,
-                    "SELECT username, '' FROM members WHERE server = $1 AND username IN ({in})",
+                    &format!("SELECT m.username, '' FROM members m WHERE m.server = $1 AND {} AND m.username IN ({{in}})",Joined::listed_sql(&settings)),
                     &[access.name()],
                     &rest(&seen),
                 )
@@ -629,8 +650,9 @@ pub async fn seen_among(
             if !servers.is_empty() {
                 let first: Vec<&str> = servers.iter().map(String::as_str).collect();
                 let sql = format!(
-                    "SELECT m.username, MIN(m.server) FROM members m JOIN servers s ON s.name = m.server WHERE m.server IN ({}) AND s.members_visible <> 0 AND m.username IN ({{in}}) GROUP BY m.username",
-                    placeholders(1, servers.len())
+                    "SELECT m.username, MIN(m.server) FROM members m JOIN servers s ON s.name = m.server WHERE m.server IN ({}) AND {} AND s.members_visible <> 0 AND m.username IN ({{in}}) GROUP BY m.username",
+                    placeholders(1, servers.len()),
+                    Joined::listed_sql(&settings)
                 );
                 for (name, server) in among(db, &sql, &first, &rest(&seen)).await? {
                     note(&mut seen, name, Seen::Context(server));
@@ -642,7 +664,8 @@ pub async fn seen_among(
     if Seen::Public.available_to(caller.user) && settings.profile_visibility >= Level::PublicServers
     {
         let sql = format!(
-            "SELECT DISTINCT m.username, '' FROM members m JOIN servers s ON s.name = m.server WHERE m.username IN ({{in}}) AND {} AND s.members_visible <> 0",
+            "SELECT DISTINCT m.username, '' FROM members m JOIN servers s ON s.name = m.server WHERE m.username IN ({{in}}) AND {} AND {} AND s.members_visible <> 0",
+            Joined::listed_sql(&settings),
             Reading::now(&state.db).await.readable_sql()
         );
         for (name, _) in among(db, &sql, &[], &rest(&seen)).await? {
@@ -706,6 +729,9 @@ pub async fn candidates(
     let Some(end) = prefix_end(&q).filter(|_| !q.is_empty()) else {
         return Ok(Vec::new());
     };
+    let settings = Settings::cached(&state.db).await;
+    let listed = Joined::listed_sql(&settings);
+    let both = Joined::shared_sql(&settings);
     let sqlite = is_sqlite(db);
     let col = |column: &str| match sqlite {
         true => column.to_string(),
@@ -720,10 +746,10 @@ pub async fn candidates(
         Some(access) => {
             let (name, display) = (col("m.username"), col("lower(u.display_name)"));
             let by_name = format!(
-                "SELECT m.username FROM members m WHERE m.server = $1 AND {name} >= $2 AND {name} < $3 ORDER BY {name} LIMIT {SOURCE_ROWS}"
+                "SELECT m.username FROM members m WHERE m.server = $1 AND {listed} AND {name} >= $2 AND {name} < $3 ORDER BY {name} LIMIT {SOURCE_ROWS}"
             );
             let by_display = format!(
-                "SELECT m.username FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE {display} >= $2 AND {display} < $3 ORDER BY {display}, m.username LIMIT {SOURCE_ROWS}"
+                "SELECT m.username FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE {listed} AND {display} >= $2 AND {display} < $3 ORDER BY {display}, m.username LIMIT {SOURCE_ROWS}"
             );
             let binds = [access.name(), q.as_str(), end.as_str()];
             let mut found = names_of(db, &by_name, &binds).await?;
@@ -742,7 +768,7 @@ pub async fn candidates(
             );
             let name = col("b.username");
             let shared = format!(
-                "SELECT DISTINCT b.username FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND {name} >= $2 AND {name} < $3{} LIMIT {SOURCE_ROWS}",
+                "SELECT DISTINCT b.username FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND {both} AND {name} >= $2 AND {name} < $3{} LIMIT {SOURCE_ROWS}",
                 picks.and("a.server", 4)
             );
             for (proof, sql) in [(Seen::Friend, related), (Seen::Dm, partners)] {
@@ -787,7 +813,7 @@ pub async fn candidates(
     let shared: Vec<String> = match caller.user {
         Some(me) => {
             let sql = format!(
-                "SELECT DISTINCT b.username, '' FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1{} AND b.username IN ({{in}})",
+                "SELECT DISTINCT b.username, '' FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND {both}{} AND b.username IN ({{in}})",
                 picks.and("a.server", 2)
             );
             let mut params = vec![me.username.as_str()];
@@ -1074,6 +1100,104 @@ mod tests {
         let dm = open_dm(db, "opened", "alice").await;
         write(db, dm, "alice").await;
         add_grant(db, "g-hush", "hush", now()).await;
+    }
+
+    #[tokio::test]
+    async fn waiting_members_never_establish_a_relationship() {
+        for (state, _db) in crate::api::test_util::each_db("subject_gate").await {
+            let db = &state.db;
+            world(db).await;
+            set_level(db, "shared").await;
+            let alice = mem_user("alice", false);
+            let proof = Proof::none();
+            let caller = Caller {
+                user: Some(&alice),
+                server: Some("club"),
+                proof: &proof,
+                badge: None,
+            };
+            let names = [String::from("mate")];
+            for (site, gate, hidden) in [
+                (1, 1, true),
+                (1, 2, true),
+                (0, 2, true),
+                (0, 1, false),
+                (1, 3, false),
+                (1, 0, false),
+            ] {
+                exec(
+                    db,
+                    &format!(
+                        "UPDATE settings SET value = '{site}' WHERE key = 'server_onboarding'"
+                    ),
+                )
+                .await;
+                Settings::forget(db);
+                exec(
+                    db,
+                    &format!("UPDATE members SET gate = {gate} WHERE username = 'mate'"),
+                )
+                .await;
+                assert_eq!(seen(&state, by("alice"), "mate").await.is_none(), hidden);
+                assert_eq!(seen(&state, by("mate"), "alice").await.is_none(), hidden);
+                assert_eq!(view_user(&state, &caller, "mate").await.is_err(), hidden);
+                assert_eq!(
+                    seen_among(&state, &caller, &names)
+                        .await
+                        .expect("batch")
+                        .is_empty(),
+                    hidden
+                );
+                assert_eq!(
+                    candidates(&state, &caller, "mat", 10)
+                        .await
+                        .expect("suggest")
+                        .is_empty(),
+                    hidden
+                );
+                assert_eq!(
+                    crate::api::access::resolve_e2ee_peer(db, &alice, "mate")
+                        .await
+                        .is_err(),
+                    hidden
+                );
+                assert_eq!(
+                    crate::api::access::user_scope(db, "mate")
+                        .await
+                        .servers
+                        .is_empty(),
+                    hidden
+                );
+            }
+            exec(db, "UPDATE members SET gate = 2 WHERE username = 'mate'").await;
+            exec(
+                db,
+                "UPDATE members SET is_admin = 1 WHERE username = 'alice'",
+            )
+            .await;
+            let moderator = view_user(&state, &caller, "mate")
+                .await
+                .expect("moderator's card");
+            assert!(moderator.member().is_some());
+            assert!(moderator.seen().is_none());
+            assert!(
+                candidates(&state, &caller, "mat", 10)
+                    .await
+                    .expect("suggest")
+                    .is_empty()
+            );
+            set_level(db, "everyone").await;
+            exec(
+                db,
+                "UPDATE members SET is_admin = 0 WHERE username = 'alice'",
+            )
+            .await;
+            let profile = view_user(&state, &caller, "mate")
+                .await
+                .expect("public profile");
+            assert!(profile.member().is_none());
+            assert_eq!(profile.seen(), Some(&Seen::Everyone));
+        }
     }
 
     #[tokio::test]
@@ -2250,9 +2374,14 @@ mod tests {
         };
         let dm = plan(DM_SQL.to_string(), vec!["alice", "zed", "zed"]).await;
         assert!(dm.contains("idx_messages_dm_author"), "{dm}");
-        let common = plan(COMMON_SQL.to_string(), vec!["alice", "zed"]).await;
+        let settings = Settings::cached(db).await;
+        let common = plan(
+            common_sql(&settings, Picks::default()),
+            vec!["alice", "zed"],
+        )
+        .await;
         assert!(common.contains("idx_members_user_joined"), "{common}");
-        let public = plan(public_sql(Reading::now(db).await), vec!["zed"]).await;
+        let public = plan(public_sql(Reading::now(db).await, &settings), vec!["zed"]).await;
         assert!(public.contains("idx_members_user_joined"), "{public}");
         let names = plan(display_sql(true), vec!["z", "zz"]).await;
         assert!(names.contains("idx_users_display_lower"), "{names}");

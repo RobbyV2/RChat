@@ -807,8 +807,8 @@ async fn suggested_members(db: &Db, server: &str, q: &str) -> Result<Vec<MemberR
         None => String::new(),
     };
     let sql = format!(
-        "SELECT m.username, m.is_admin, m.perms FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE {col} >= $2{end} AND {} ORDER BY {col}, m.username LIMIT $3",
-        Joined::listed_sql(&crate::api::Settings::cached(db).await)
+        "SELECT m.username, m.is_admin, m.perms FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE {col} >= $2{end} AND {listed} ORDER BY {col}, m.username LIMIT $3",
+        listed = Joined::listed_sql(&crate::api::Settings::cached(db).await)
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(server)
@@ -830,7 +830,7 @@ async fn suggested_members(db: &Db, server: &str, q: &str) -> Result<Vec<MemberR
         .into_iter()
         .filter(|name| !rows.iter().any(|(listed, _, _)| listed == name))
         .collect();
-    let mut found = members_by_names(db, server, &by_profile).await?;
+    let mut found = listed_by_names(db, server, &by_profile).await?;
     found.sort_by_key(|(name, _, _)| by_profile.iter().position(|n| n == name));
     rows.extend(found);
     Ok(rows)
@@ -1120,7 +1120,7 @@ pub(crate) async fn role_ids_of(
     Ok(map)
 }
 
-const MY_SERVERS: &str = "SELECT s.name, s.display_name, s.creator, m.is_admin, m.joined_at, s.banner_color, s.name_color, t.until, s.profiles_mode, s.icon_kind, s.icon_image, (SELECT f.enabled FROM server_features f WHERE f.server = s.name AND f.feature = 'appear_offline'), s.description, p.revision AS preview_revision, p.layout AS preview_layout FROM members m JOIN servers s ON s.name = m.server LEFT JOIN server_previews p ON p.server = s.name LEFT JOIN member_timeouts t ON t.server = m.server AND t.username = m.username WHERE m.username = $1";
+use crate::api::access::stored::MY_SERVERS;
 
 fn summary_rows(rows: &[sqlx::any::AnyRow]) -> Result<Vec<ServerSummary>, ApiError> {
     let t = now();
@@ -1599,26 +1599,6 @@ fn member_rows(rows: &[sqlx::any::AnyRow]) -> Result<Vec<MemberRow>, ApiError> {
     Ok(out)
 }
 
-async fn members_by_names(
-    db: &Db,
-    server: &str,
-    names: &[String],
-) -> Result<Vec<MemberRow>, ApiError> {
-    if names.is_empty() {
-        return Ok(Vec::new());
-    }
-    let sql = format!(
-        "SELECT username, is_admin, perms FROM members WHERE server = $1 AND username IN ({}) ORDER BY username",
-        placeholders(2, names.len())
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
-    for name in names {
-        query = query.bind(name);
-    }
-    member_rows(&query.fetch_all(db).await?)
-}
-
-/// `members_by_names` without the members the list leaves out (those who wait to be let in).
 async fn listed_by_names(
     db: &Db,
     server: &str,
@@ -1628,9 +1608,9 @@ async fn listed_by_names(
         return Ok(Vec::new());
     }
     let sql = format!(
-        "SELECT username, is_admin, perms FROM members m WHERE server = $1 AND username IN ({}) AND {} ORDER BY username",
+        "SELECT username, is_admin, perms FROM members m WHERE server = $1 AND username IN ({}) AND {listed} ORDER BY username",
         placeholders(2, names.len()),
-        Joined::listed_sql(&crate::api::Settings::cached(db).await)
+        listed = Joined::listed_sql(&crate::api::Settings::cached(db).await)
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
     for name in names {
@@ -1867,7 +1847,7 @@ pub(crate) async fn list_members(
                     let seen = seen_authors(db, access, &names).await?;
                     let names: Vec<String> =
                         names.into_iter().filter(|n| seen.contains(n)).collect();
-                    let rows = members_by_names(db, access.name(), &names).await?;
+                    let rows = listed_by_names(db, access.name(), &names).await?;
                     Ok(Paged(
                         member_objects(&state, access, rows, false).await?,
                         None,
@@ -1880,7 +1860,7 @@ pub(crate) async fn list_members(
     let key = list.server();
     let (rows, next) = match usernames {
         Some(names) => (
-            members_by_names(
+            listed_by_names(
                 db,
                 key,
                 &unique_capped(names.iter().map(|n| n.to_lowercase())),
@@ -2750,18 +2730,11 @@ pub(crate) async fn moderators_without_two_factor(
     Path(name): Path<String>,
 ) -> Result<Json<Vec<String>>, ApiError> {
     let access = role_guard::<grants::ManageAdmins>(&state, &name, &user).await?;
-    let moderators = sqlx::query_scalar(
-        "SELECT m.username FROM members m JOIN users u ON u.username=m.username
-         WHERE m.server=$1 AND u.totp_at IS NULL AND u.password_hash <> '!purging'
-         AND ((m.is_admin<>0 AND (m.perms=0 OR (m.perms & $2)<>0))
-         OR (m.is_admin=0 AND EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
-             WHERE ur.server=m.server AND ur.username=m.username AND (r.perms & $2)<>0)))
-         ORDER BY m.username",
-    )
-    .bind(access.name())
-    .bind(crate::api::access::perms::MOD_PERMS as i64)
-    .fetch_all(&state.db)
-    .await?;
+    let moderators = sqlx::query_scalar(crate::api::access::stored::UNPROTECTED_MODERATORS)
+        .bind(access.name())
+        .bind(crate::api::access::perms::MOD_PERMS as i64)
+        .fetch_all(&state.db)
+        .await?;
     Ok(Json(moderators))
 }
 
@@ -4577,13 +4550,11 @@ async fn purge_members(
     let actor = right.viewer();
     let (mine, own) = right.masks();
     let tx = right.into_conn();
-    let rows = sqlx::query(
-        "SELECT username, is_admin, perms FROM members WHERE server = $1 AND username <> $2",
-    )
-    .bind(server)
-    .bind(&actor.username)
-    .fetch_all(&mut *tx)
-    .await?;
+    let rows = sqlx::query(crate::api::access::stored::MODERATION_TARGETS)
+        .bind(server)
+        .bind(&actor.username)
+        .fetch_all(&mut *tx)
+        .await?;
     let role_rows = sqlx::query(
         "SELECT ur.username, r.perms FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1",
     )
@@ -6104,13 +6075,11 @@ async fn require_revoke(db: &Db, access: &ServerAccess, target: &str) -> Result<
         rchat_perms::admins::may_revoke,
     )
     .await?;
-    let row = sqlx::query(
-        "SELECT perms FROM members WHERE server = $1 AND username = $2 AND is_admin <> 0",
-    )
-    .bind(access.name())
-    .bind(target)
-    .fetch_optional(db)
-    .await?;
+    let row = sqlx::query(crate::api::access::stored::ADMIN_BITS)
+        .bind(access.name())
+        .bind(target)
+        .fetch_optional(db)
+        .await?;
     if let Some(r) = row {
         let old = perm_bits(true, r.try_get(0)?, 0);
         let roles = role_perms(db, access.name(), target).await?;
@@ -6449,13 +6418,11 @@ pub(crate) async fn set_admin_perms(
         .await?;
     }
     let mut tx = state.db.begin().await?;
-    let stored: i64 = match sqlx::query(
-        "SELECT perms FROM members WHERE server = $1 AND username = $2 AND is_admin != 0",
-    )
-    .bind(&key)
-    .bind(&target)
-    .fetch_optional(&mut *tx)
-    .await?
+    let stored: i64 = match sqlx::query(crate::api::access::stored::ADMIN_BITS)
+        .bind(&key)
+        .bind(&target)
+        .fetch_optional(&mut *tx)
+        .await?
     {
         Some(r) => r.try_get(0)?,
         None => {
@@ -6580,22 +6547,6 @@ async fn role_guard<B: grants::Bit>(
     Ok(access)
 }
 
-fn held_above_sql(one: bool) -> String {
-    let bits = (0..i64::BITS)
-        .map(|i| 1i64 << i)
-        .filter(|b| ALL_PERMS & b != 0)
-        .map(|b| format!("MAX(r.perms & {b})"))
-        .collect::<Vec<_>>()
-        .join(" | ");
-    let role = match one {
-        true => " AND h.role_id = $4",
-        false => "",
-    };
-    format!(
-        "SELECT DISTINCT t.role_id FROM (SELECT h.role_id AS role_id, CASE WHEN m.is_admin <> 0 THEN CASE WHEN m.perms = 0 THEN {ALL_PERMS} ELSE m.perms & {ALL_PERMS} END ELSE {bits} END AS eff FROM user_roles h JOIN members m ON m.server = h.server AND m.username = h.username JOIN user_roles ur ON ur.server = h.server AND ur.username = h.username JOIN roles r ON r.id = ur.role_id WHERE h.server = $1 AND h.username <> $2{role} GROUP BY h.role_id, h.username, m.is_admin, m.perms) t WHERE (t.eff | $3) <> $3 OR t.eff = $3"
-    )
-}
-
 async fn held_above<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
     db: E,
     access: &ServerAccess,
@@ -6606,10 +6557,12 @@ async fn held_above<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
     let Some(actor) = access.viewer().filter(|u| u.staff().is_none()) else {
         return Ok(out);
     };
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(held_above_sql(role.is_some())))
-        .bind(access.name())
-        .bind(&actor.username)
-        .bind(mine);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(
+        crate::api::access::stored::held_above_sql(role.is_some()),
+    ))
+    .bind(access.name())
+    .bind(&actor.username)
+    .bind(mine);
     if let Some(id) = role {
         query = query.bind(id);
     }

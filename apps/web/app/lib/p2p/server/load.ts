@@ -1,6 +1,7 @@
 import { restoreTimers, type Timing } from './disappear'
 import * as storageOps from './storage'
 import * as receive from './receive'
+import { configOf, memberRole } from './admission'
 import * as devices from './devices'
 import * as transfer from './transfer'
 import * as views from './views'
@@ -391,6 +392,25 @@ export async function readCard(cx: ServerCtx, room: string) {
   cx.changed(room)
 }
 
+// The roster and mention picker are synchronous. Resolve the gate while the room lock is
+// held, including after the author of an onboarding doc gains or loses their authority.
+// A room without docs only needs the index probe on load and when a doc arrives.
+export async function readRoster(cx: ServerCtx, room: string, probe = false) {
+  const rt = syncPart(cx.ensureRt(room))
+  if (!probe && rt.roster === null) return
+  rt.roster = undefined
+  try {
+    const key = await cx.db.getKeyFromIndex(
+      'events',
+      'room_type_sort',
+      IDBKeyRange.bound([room, 'onb', ''], [room, 'onb', '\uffff'])
+    )
+    rt.roster = key === undefined ? null : { role: memberRole(await configOf(cx, room), rt.sum) }
+  } catch {
+    // Only owners can be listed until the signed docs can be resolved again.
+  }
+}
+
 // What a state change means here: we were let in, or put out.
 export async function afterState(cx: ServerCtx, room: string, before: Summary, changed?: string[]) {
   const was = membershipOf(before, cx.me)
@@ -400,6 +420,7 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
   const rt = cx.ensureRt(room)
   storeDue(rt)
   rt.views.clear()
+  await readRoster(cx, room, changed === undefined)
   await readCard(cx, room)
   // A channel we may view now that we couldn't: what peers held back can come.
   const seen = (s: Summary) => {

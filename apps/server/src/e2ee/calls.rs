@@ -141,8 +141,9 @@ fn fits(payload: &Value) -> bool {
 
 /// Whether `a` and `b` share a DM or a server, or are one account.
 async fn share(state: &AppState, a: &str, b: &str) -> bool {
+    let settings = crate::api::Settings::cached(&state.db).await;
     a == b
-        || sqlx::query_scalar::<_, i64>("SELECT CASE WHEN EXISTS(SELECT 1 FROM dms WHERE (user_a = $1 AND user_b = $2) OR (user_a = $2 AND user_b = $1)) OR EXISTS(SELECT 1 FROM members x JOIN members y ON y.server = x.server WHERE x.username = $1 AND y.username = $2) THEN 1 ELSE 0 END")
+        || sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!("SELECT CASE WHEN EXISTS(SELECT 1 FROM dms WHERE (user_a = $1 AND user_b = $2) OR (user_a = $2 AND user_b = $1)) OR EXISTS(SELECT 1 FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND b.username = $2 AND {both}) THEN 1 ELSE 0 END", both = crate::api::access::joining::Joined::shared_sql(&settings))))
             .bind(a)
             .bind(b)
             .fetch_one(&state.db)

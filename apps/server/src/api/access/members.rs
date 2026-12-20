@@ -208,8 +208,9 @@ pub(crate) async fn ws_rosterless(
     let rows = query.fetch_all(db).await?;
     let mut held: HashMap<String, (bool, i64, i64)> = HashMap::new();
     if let Some(user) = user {
+        let listed = super::joining::Joined::listed_sql(&Settings::cached(db).await);
         let sql = format!(
-            "SELECT m.server, m.is_admin, m.perms, r.perms, r.requires_totp, s.mod_totp, u.totp_at FROM members m JOIN servers s ON s.name=m.server LEFT JOIN users u ON u.username=m.username LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.username = $1 AND m.server IN ({})",
+            "SELECT m.server, m.is_admin, m.perms, r.perms, r.requires_totp, s.mod_totp, u.totp_at FROM members m JOIN servers s ON s.name=m.server LEFT JOIN users u ON u.username=m.username LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.username = $1 AND m.server IN ({}) AND {listed}",
             placeholders(2, servers.len())
         );
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(user);

@@ -68,10 +68,8 @@ pub(crate) async fn ranks_in(
     let mut out = HashMap::new();
     for chunk in names.chunks(500) {
         let list = crate::api::placeholders(2, chunk.len());
-        let mut members = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT username, is_admin, perms FROM members WHERE server = $1 AND username IN ({list})"
-        )))
-        .bind(server);
+        let mut members =
+            sqlx::query(sqlx::AssertSqlSafe(super::stored::rank_rows(&list))).bind(server);
         let mut held = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT ur.username, r.position, r.id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username IN ({list})"
         )))

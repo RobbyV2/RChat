@@ -514,10 +514,13 @@ export async function purgeRedacted(cx: ServerCtx, room: string, rec: EventRecor
   if (rec.type === 'purge') {
     // What a purge names is worked out from what is held: the whole room is looked at.
     await storageOps.purgePass(cx, room, false)
+    await loader.readRoster(cx, room)
     if (rec.sender !== cx.me) storageOps.noteRedaction(cx, room)
     return
   }
   if (ids.length) await storageOps.purgePass(cx, room, false, ids)
+  if (rec.type === 'onb' || rec.type === 'redact')
+    await loader.readRoster(cx, room, rec.type === 'onb')
   if (rec.type === 'redact' && rec.target && rec.sender !== cx.me) {
     const t = await cx.db.get('events', rec.target)
     const [sh] = await cx.host.display(room, [rec.target])

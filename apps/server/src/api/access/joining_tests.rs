@@ -790,3 +790,107 @@ async fn a_member_who_waits_keeps_their_rank() {
         }
     }
 }
+
+#[tokio::test]
+async fn waiting_members_are_absent_from_explicit_and_moderator_searches() {
+    use crate::api::{MaybeAuthed, Paged, member_search::search_members, servers::list_members};
+    use axum::extract::RawQuery;
+
+    for (state, _db) in each_db("joining_queries").await {
+        let club = Club::new(state).await;
+        club.switch(true).await;
+        for (gate, n) in [(0, 1), (1, 0), (2, 0), (3, 1)] {
+            club.gate("low", gate).await;
+            for q in ["usernames=low", "q=low", "q=low&suggest=true"] {
+                let Paged(rows, _) = list_members(
+                    State(club.state.clone()),
+                    MaybeAuthed(Some(user("adm"))),
+                    Default::default(),
+                    Path("club".into()),
+                    RawQuery(Some(q.into())),
+                )
+                .await
+                .expect("list");
+                assert_eq!(rows.len(), n, "{gate}: {q}");
+            }
+            let Paged(rows, _) = search_members(
+                State(club.state.clone()),
+                Authed(user("adm")),
+                Default::default(),
+                Path("club".into()),
+                RawQuery(Some("q=low".into())),
+            )
+            .await
+            .expect("search");
+            assert_eq!(rows.len(), n, "{gate}: moderator search");
+        }
+    }
+}
+
+/// Raw hierarchy and membership facts belong in the access layer. Elsewhere a read of
+/// those columns needs an explicit gate or the listed-members condition from Joined.
+#[test]
+fn access_denials_cannot_be_bypassed_by_reading_raw_membership() {
+    use regex::Regex;
+    use std::path::Path;
+
+    let queries = Regex::new(r#"(?i)"\s*select\b[^"]*""#).unwrap();
+    let members = Regex::new(r"(?i)\b(from|join)\s+members\b").unwrap();
+    let check = Regex::new(r"(?i)\b(is_admin|perms)\b|\bselect\s+1\s+from\s+members\b").unwrap();
+    let guarded = Regex::new(r"(?i)\bgate\b|\{listed\}|\{both\}").unwrap();
+    let raw = |sql: &str| {
+        members.is_match(sql) && check.is_match(sql) && !guarded.is_match(sql)
+            // Anti-joins list former participants only. They never grant membership.
+            && !sql.contains("NOT EXISTS(SELECT 1 FROM members")
+    };
+    for planted in [
+        "SELECT is_admin FROM members WHERE username = $1",
+        "select m.perms\n from members m where m.server = $1",
+        "SELECT 1 FROM members WHERE server = $1 AND username = $2",
+    ] {
+        let source = format!("sqlx::query(\"{planted}\")");
+        assert!(queries.find_iter(&source).any(|q| raw(q.as_str())));
+    }
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut dirs = vec![root.clone()];
+    let mut files = 0;
+    let mut bad = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy();
+            if path.is_dir() {
+                if name != "tests" {
+                    dirs.push(path)
+                }
+                continue;
+            }
+            if !name.ends_with(".rs") || name.ends_with("tests.rs") || name.starts_with("test_") {
+                continue;
+            }
+            let file = path
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if matches!(
+                file.as_str(),
+                "api/access/rules.rs" | "api/access/joining.rs"
+            ) {
+                continue;
+            }
+            files += 1;
+            let src = std::fs::read_to_string(&path).unwrap();
+            let code = src.split("#[cfg(test)]\nmod tests").next().unwrap();
+            for sql in queries.find_iter(code).filter(|s| raw(s.as_str())) {
+                bad.push(format!(
+                    "{file}:{}",
+                    code[..sql.start()].matches('\n').count() + 1
+                ));
+            }
+        }
+    }
+    assert!(files > 150);
+    assert!(bad.is_empty(), "raw membership reads: {bad:?}");
+}

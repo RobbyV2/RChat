@@ -186,8 +186,8 @@ impl<'a> Locked<'a> {
         let ring = crate::db::ring(db);
         let mut tx = db.begin().await?;
         let sql = match tx.backend_name() {
-            "PostgreSQL" => "SELECT 1 FROM members WHERE server = $1 AND username = $2 FOR UPDATE",
-            _ => "SELECT 1 FROM members WHERE server = $1 AND username = $2",
+            "PostgreSQL" => crate::api::access::stored::LOCK_MEMBER,
+            _ => crate::api::access::stored::MEMBER,
         };
         let member = sqlx::query(sql)
             .bind(server)
