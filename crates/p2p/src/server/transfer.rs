@@ -1,6 +1,10 @@
 //! A successor receives the membership, bans and archive cutoffs in numbered
 //! chunks. An incomplete set cannot authorize an archive cut or finish a carry.
-use crate::{acl::js, proto::canonical::int_of};
+use crate::{
+    acl::{js, rules},
+    proto::canonical::int_of,
+};
+use rchat_place::profile::RESET_FIELDS;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -119,6 +123,68 @@ pub fn changed(expected: BTreeSet<String>, actual: BTreeSet<String>) -> Option<V
     })
 }
 
+/// Reconcile a member's register at the upgrade with the last known value in
+/// the old room. A change received during a carry cannot grant extra rights or
+/// revive a restriction that was already lifted.
+pub fn member(kind: &str, ik: &str, state: &Value, at_ms: f64) -> Option<Value> {
+    let version = int_of(&state["rules"]);
+    let before = state.get("before")?;
+    let current = state.get("current")?;
+    match kind {
+        "profile_reset" => {
+            let until = int_of(&before["lock"]["until"])
+                .zip(int_of(&current["lock"]["until"]))
+                .map(|(a, b)| a.min(b))
+                .filter(|&until| until as f64 > (at_ms / 1000.).floor());
+            let has = |list: &Value, field: &str| {
+                list.as_array()
+                    .is_some_and(|v| v.iter().any(|f| f == field))
+            };
+            let held = |field: &str| {
+                until.is_some()
+                    && has(&before["lock"]["fields"], field)
+                    && has(&current["lock"]["fields"], field)
+            };
+            let fields: Vec<_> = RESET_FIELDS
+                .into_iter()
+                .filter(|f| held(f) || (has(&before["hide"], f) && has(&current["hide"], f)))
+                .collect();
+            if fields.is_empty() {
+                return None;
+            }
+            let mut body = json!({"to":ik, "fields": fields});
+            if fields.iter().any(|f| held(f)) {
+                body["until"] = until?.into();
+            }
+            Some(body)
+        }
+        "timeout" if rules::timeouts(version) && before == current => {
+            let until = int_of(before)?;
+            if until as f64 <= at_ms {
+                return None;
+            }
+            let mut body = json!({"to":ik, "until":until});
+            if let Some(reason) = state["reason"].as_str().filter(|s| !s.is_empty()) {
+                body["reason"] = reason.into();
+            }
+            Some(body)
+        }
+        "admin" if rules::admin_rules(version) => {
+            let bits = int_of(&before["bits"])? & int_of(&current["bits"])?;
+            let adm = before["adm"] == true && current["adm"] == true;
+            if bits == 0 && !adm {
+                return None;
+            }
+            let mut body = json!({"to":ik, "on":true, "bits":bits});
+            if adm {
+                body["adm"] = true.into();
+            }
+            Some(body)
+        }
+        _ => None,
+    }
+}
+
 /// At most one mark per gap, for every batch of owner events. A new member
 /// acknowledges immediately, including if the owner is waiting for that mark.
 pub fn acknowledgement(state: &Value, now: f64) -> Option<Value> {
@@ -150,6 +216,26 @@ pub fn acknowledgement(state: &Value, now: f64) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_retained_rights_and_active_locks_cross_a_transfer() {
+        let admin = json!({"rules":6, "before":{"bits":36,"adm":true},"current":{"bits":12}});
+        assert_eq!(
+            member("admin", "b", &admin, 0.),
+            Some(json!({"to":"b","on":true,"bits":4}))
+        );
+        let reset = json!({
+            "before":{"hide":["name"],"lock":{"until":900,"fields":["bio","avatar"]}},
+            "current":{"hide":[],"lock":{"until":100,"fields":["avatar"]}}
+        });
+        assert_eq!(
+            member("profile_reset", "b", &reset, 99_999.),
+            Some(json!({"to":"b","fields":["avatar"],"until":100}))
+        );
+        assert!(member("profile_reset", "b", &reset, 100_000.).is_none());
+        let timeout = json!({"rules":5,"before":100,"current":101});
+        assert!(member("timeout", "b", &timeout, 50.).is_none());
+    }
     #[test]
     fn resume_uses_the_last_owner_chunk_per_index_and_never_counts_out_of_range_parts() {
         let mut marks = Marks::default();
