@@ -15,7 +15,7 @@ server user protections <name>
 server user clear-protections <name>
 ```
 
-From source, run `cargo run --bin server -- user create <name>`. In Docker, run `docker exec <container> /app/server user create <name>`. The [command line reference](/docs/reference/command-line/) lists every flag.
+From source, run `cargo run --bin server -- user create <name>`. In Docker, run `docker exec <container> /app/server user create <name>`. See the [account commands](/docs/reference/commands/user/) for all options and the [command line reference](/docs/reference/command-line/) for global flags.
 
 `user create` makes the account with a temporary password and prints the password once. The new account joins the instance's default servers. The first account of an instance becomes the site admin, even while sign-up is closed (`AUTH_REGISTRATION=closed` or `sso`). An instance without open sign-up gets an admin this way.
 
