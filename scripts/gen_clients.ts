@@ -177,6 +177,54 @@ function pythonSchema(name: string, s: Node, schemas: Node): string {
   return fields.length ? pyObject(name, fields) : name + ' = ' + type(s, 'python')
 }
 
+// Group operations returning the same schema so IDEs can infer the result
+// from an operation id without repeating a signature per route.
+function pythonMethods(doc: Json) {
+  const calls = new Map<string, string[]>()
+  const pages = new Map<string, string[]>()
+  for (const { id, operation } of endpoints(doc)) {
+    const { json, paged } = success(operation)
+    const schema = node(json.schema)
+    const result = type(schema, 'python') + (optional(schema) ? ' | None' : '')
+    for (const group of paged ? [calls, pages] : [calls]) {
+      const ids = group.get(result) ?? []
+      ids.push(quoted(id))
+      group.set(result, ids)
+    }
+  }
+  // The uniqueness check on operation ids above emission guarantees
+  // disjoint Literal groups even beyond mypy's pairwise-check limit.
+  const definitions = [
+    '    @overload  # type: ignore[performance-limit]',
+    '    async def call(self, operation: OperationId, *, raw: Literal[True], **kwargs: Unpack[_CallOptions]) -> bytes: ...',
+  ]
+  for (const [result, names] of calls) {
+    definitions.push(
+      '    @overload',
+      '    async def call(self, operation: Literal[' +
+        names.join(', ') +
+        '], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ' +
+        result +
+        ': ...'
+    )
+  }
+  definitions.push(
+    '    @overload',
+    '    async def call(self, operation: OperationId, *, raw: bool = ..., **kwargs: Unpack[_CallOptions]) -> Any: ...'
+  )
+  for (const [result, names] of pages) {
+    if (pages.size > 1) definitions.push('    @overload')
+    definitions.push(
+      '    def pages(self, operation: Literal[' +
+        names.join(', ') +
+        '], **kwargs: Unpack[_PageOptions]) -> AsyncIterator[' +
+        result +
+        ']: ...'
+    )
+  }
+  return definitions.join('\n')
+}
+
 function method(id: string, operation: Node, path: string, index: number, paged: boolean) {
   const params = nodes(operation.parameters)
   const args = ['&self']
@@ -307,14 +355,28 @@ ${rustExamples(schemas)}
 `
   const python = `# ${header}
 from __future__ import annotations
-from typing import Any, Literal, TypedDict
-from typing_extensions import NotRequired
+from typing import Any, AsyncIterator, Literal, Mapping, Sequence, TypedDict, overload
+from typing_extensions import NotRequired, Unpack
 
 ${py.join('\n\n')}
 
 OperationId = Literal[
 ${[...ids].map(id => '    ' + quoted(id) + ',').join('\n')}
 ]
+
+class _PageOptions(TypedDict, total=False):
+    path: Mapping[str, str | int] | None
+    query: Mapping[str, Any] | None
+    headers: Mapping[str, str] | None
+
+class _CallOptions(_PageOptions, total=False):
+    body: Any
+    form: Sequence[tuple[str, str]] | None
+    files: Sequence[tuple[str, str, bytes]] | None
+    png: bool
+
+class _Operations:
+${pythonMethods(doc)}
 `
   return { rust, python }
 }
