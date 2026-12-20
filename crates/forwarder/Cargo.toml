@@ -50,3 +50,7 @@ apple-native-keyring-store = { version = "1", features = ["protected"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "2"
+
+[[bench]]
+name = "loopback"
+harness = false
