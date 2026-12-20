@@ -16,6 +16,7 @@ const copy = (source: string) =>
 
 test('account identity helpers and their sign-in adapter are present', () => {
   expect(files.sort()).toEqual([
+    'authorization.ts',
     'binding.ts',
     'consent.ts',
     'device.ts',

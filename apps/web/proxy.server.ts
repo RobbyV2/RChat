@@ -4,6 +4,15 @@ import { NextRequest, NextResponse } from 'next/server'
 // serves this web process, including when the public host is behind a reverse proxy.
 export async function proxy(request: NextRequest) {
   const response = NextResponse.next()
+  if (
+    /^\/(?:@[^/]+\/)?(?:authorize|device|logout|_rchat\/proxy)(?:\/|$)/.test(
+      request.nextUrl.pathname
+    )
+  ) {
+    response.headers.set('X-Frame-Options', 'DENY')
+    response.headers.set('Referrer-Policy', 'no-referrer')
+    response.headers.set('Cache-Control', 'private, no-store')
+  }
   let ancestors = "'none'"
   if (['/widget/', '/widget'].includes(request.nextUrl.pathname)) {
     const id = request.nextUrl.searchParams.get('id') ?? ''

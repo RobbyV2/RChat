@@ -133,7 +133,42 @@ pub fn register_routes(
     } else {
         router
     };
-    resolve_versions(router)
+    resolve_versions(router).layer(axum::middleware::from_fn(provider_headers))
+}
+
+async fn provider_headers(req: Request, next: Next) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    let path = req.uri().path();
+    let path = path
+        .strip_prefix("/@")
+        .and_then(|route| route.find('/').map(|i| &route[i..]))
+        .unwrap_or(path);
+    let protected = ["/authorize", "/device", "/logout", "/_rchat/proxy"]
+        .iter()
+        .any(|prefix| {
+            path == *prefix
+                || path
+                    .strip_prefix(*prefix)
+                    .is_some_and(|suffix| suffix.starts_with('/'))
+        });
+    let mut response = next.run(req).await;
+    if protected {
+        let headers = response.headers_mut();
+        headers.append(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("frame-ancestors 'none'"),
+        );
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+        headers.insert(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        );
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    response
 }
 
 /// `service` for the paths outside the API, as the client asked for them. API paths without a
@@ -425,6 +460,33 @@ mod tests {
 
     fn status(r: Request) -> Option<StatusCode> {
         frontend_refusal(&r).map(|res| res.status())
+    }
+
+    #[tokio::test]
+    async fn provider_pages_refuse_framing_and_keep_request_handles_private() {
+        use axum::http::header;
+        use tower_service::Service;
+        let router = Router::new()
+            .fallback(|| async { "page" })
+            .layer(axum::middleware::from_fn(provider_headers));
+        for path in [
+            "/authorize/rcs_test/",
+            "/@alice@chat.example/authorize/rcs_test/",
+            "/logout",
+            "/device/",
+            "/_rchat/proxy/continue",
+        ] {
+            let response = router.clone().call(req("GET", path, &[])).await.unwrap();
+            let h = response.headers();
+            assert_eq!(h[header::CONTENT_SECURITY_POLICY], "frame-ancestors 'none'");
+            assert_eq!(h[header::X_FRAME_OPTIONS], "DENY");
+            assert_eq!(h[header::CACHE_CONTROL], "private, no-store");
+            assert_eq!(h[header::REFERRER_POLICY], "no-referrer");
+        }
+        for path in ["/widget/", "/devices", "/api/v1/oauth/requests/rcs_test"] {
+            let response = router.clone().call(req("GET", path, &[])).await.unwrap();
+            assert!(!response.headers().contains_key(header::X_FRAME_OPTIONS));
+        }
     }
 
     #[test]
