@@ -27,7 +27,8 @@ function Panel({
   event: string | undefined
   place: AutomationsPlace
 }) {
-  const [load, source] = useSource(() => at.of(m, event), [at, m.id, m.edited_at, event])
+  // A draw and its reroll can share the same second-resolution edit timestamp.
+  const [load, source] = useSource(() => at.of(m, event), [at, m.id, m.edited_at, m.content, event])
   const [waiting, setWaiting] = useState<Record<string, string>>({})
   const [answer, setAnswer] = useState<Feedback | null>(null)
   const go = (rows: Component[][], cid: string, values: string[], giveaway = false) => {
