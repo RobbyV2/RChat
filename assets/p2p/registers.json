@@ -222,15 +222,78 @@
       "read": null
     },
     {
-      "name": "nine events",
+      "name": "every supported event",
+      "c": {
+        "id": "bmaqnHR1wCwlRfxYWqLOgA",
+        "name": "Sync",
+        "keeper": "_8QiG85XOl99YLMFp3wJahrnjXG8lDwWDLpAP8iiY2M",
+        "events": [
+          "message.created",
+          "message.updated",
+          "message.deleted",
+          "member.joined",
+          "member.left",
+          "reaction.added",
+          "reaction.removed",
+          "poll.ended",
+          "automation.action"
+        ]
+      },
+      "valid": true,
+      "read": {
+        "events": [
+          "message.created",
+          "message.updated",
+          "message.deleted",
+          "member.joined",
+          "member.left",
+          "reaction.added",
+          "reaction.removed",
+          "poll.ended",
+          "automation.action"
+        ],
+        "id": "bmaqnHR1wCwlRfxYWqLOgA",
+        "keeper": "_8QiG85XOl99YLMFp3wJahrnjXG8lDwWDLpAP8iiY2M",
+        "name": "Sync"
+      }
+    },
+    {
+      "name": "too many events",
+      "c": {
+        "id": "bmaqnHR1wCwlRfxYWqLOgA",
+        "name": "Sync",
+        "keeper": "_8QiG85XOl99YLMFp3wJahrnjXG8lDwWDLpAP8iiY2M",
+        "events": [
+          "message.created",
+          "message.updated",
+          "message.deleted",
+          "member.joined",
+          "member.left",
+          "reaction.added",
+          "reaction.removed",
+          "poll.ended",
+          "automation.action",
+          "another"
+        ]
+      },
+      "valid": false,
+      "read": null
+    },
+    {
+      "name": "only unknown events at the limit",
       "c": {
         "id": "bmaqnHR1wCwlRfxYWqLOgA",
         "name": "Sync",
         "keeper": "_8QiG85XOl99YLMFp3wJahrnjXG8lDwWDLpAP8iiY2M",
         "events": ["e0", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"]
       },
-      "valid": false,
-      "read": null
+      "valid": true,
+      "read": {
+        "events": [],
+        "id": "bmaqnHR1wCwlRfxYWqLOgA",
+        "keeper": "_8QiG85XOl99YLMFp3wJahrnjXG8lDwWDLpAP8iiY2M",
+        "name": "Sync"
+      }
     },
     {
       "name": "a long event name",
