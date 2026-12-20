@@ -53,6 +53,7 @@ test('an unnamed guide task explains what to do and skips channels out of view',
         progress: { mode: 'all', picked: [], todos: ['gone'], welcomeDue: false },
         config: {
           welcome: {
+            recommended: [{ channel: 1, text: 'Start here' }],
             todos: [
               { id: 'read', kind: 'read_channel', channel: 1 },
               { id: 'send', kind: 'post_in', channel: 1 },
@@ -69,5 +70,6 @@ test('an unnamed guide task explains what to do and skips channels out of view',
   )
   for (const label of ['Read #general', 'Send a message in #general', 'Pick roles', 'Mark as done'])
     expect(html).toContain(label)
+  expect(html).toContain('general - Start here')
   expect(html).not.toContain('Removed channel')
 })
