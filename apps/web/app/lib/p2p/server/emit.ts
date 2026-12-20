@@ -66,6 +66,7 @@ import {
   VERIFYING_TEXT,
   ServerError,
   ServerStorageFull,
+  ServerAuthorityDenied,
   newShortId,
   EVERYONE_BITS,
   sizeOfWire,
@@ -195,6 +196,7 @@ export async function emitOne(
   else out = await cx.host.content(room, id, sound, ts)
   if (out.s === 'R') {
     if (out.why === 'forked') devices.conflicted(cx, room)
+    if (out.why === 'auth') throw new ServerAuthorityDenied(CANT_TEXT)
     throw new ServerError(refusalText(out.why))
   }
   if (out.s !== 'A' && out.s !== 'C') throw new ServerError(CANT_TEXT)

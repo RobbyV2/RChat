@@ -9,7 +9,9 @@ import {
   type OnboardingConfig,
 } from '../automation_source'
 import type { MyOnboarding, ServerOnboarding, WaitingMember } from '../api/gen'
-import { memberRole, missingFor, waits } from '../p2p/server/admission'
+import { admission, memberRole, missingFor, waits } from '../p2p/server/admission'
+import type { ServerCtx } from '../p2p/server/context'
+import { ServerStorageFull } from '../p2p/server/types'
 import type { Summary } from '../p2p/acl/summary'
 import { runGate } from '../p2p/member_gate'
 import { consent, NO_RUNS, type DeviceRuns } from '../automation_device'
@@ -323,6 +325,104 @@ describe('the waiting list of a P2P server', () => {
     await list.letIn(b.node.ik, false)
     await pump(clock, has, 'a Let in brings Bob back')
     expect(listed()).toBe(true)
+  }, 120_000)
+})
+
+describe('changes queued during admission', () => {
+  afterEach(stopAll)
+
+  const pending = async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const owner = await makeMember(hub, 'Owner', clock)
+    const { servers } = owner
+    const reader = await makeMember(hub, 'Reader', clock)
+    const room = await servers.create('Guild')
+    const lobby = general(owner, room)
+    const { role } = await runGate(
+      servers,
+      room,
+      {
+        role: null,
+        name: 'Member',
+        waitingRooms: [lobby],
+        talk: false,
+      },
+      10
+    )
+    const settings = p2pOnboarding(servers, room)
+    expect('ok' in (await settings.save(config(role, lobby)))).toBe(true)
+    await joinWithCode(clock, owner, room, reader)
+    const ik = reader.node.ik
+    const cx = servers as unknown as ServerCtx
+    return { servers, cx, role, room, ik, settings, reader, clock }
+  }
+
+  for (const path of ['moderator', 'setup', 'automatic']) {
+    test(`a bridge published ahead of a queued ${path} grant never gets Member`, async () => {
+      const { servers, cx, role, room, ik } = await pending()
+      const turn = admission(cx, room, ik, role, cx.me, { v: 1, answers: { why: ['art'] } })
+      expect(turn.allowed(servers.sumOf(room))).toBe(true)
+      const publish = servers.emitter.setVisitors(room, { publish: ik })
+      const grant =
+        path === 'moderator'
+          ? servers.admission.letIn(room, ik)
+          : path === 'setup'
+            ? servers.roles.grandfatherRole(room, ik, role)
+            : turn.act()
+      await Promise.all([publish, grant])
+      expect(servers.sumOf(room).members[ik].roles).not.toContain(role)
+      expect(await servers.admission.waitingList(room)).toEqual([])
+    }, 120_000)
+  }
+
+  test('a runner checks the current rules again at its turn', async () => {
+    const { servers, cx, role, room, ik, settings } = await pending()
+    const turn = (v: number) =>
+      admission(cx, room, ik, role, cx.me, { v, answers: { why: ['art'] } })
+    const earlier = turn(1)
+    expect((await settings.reprompt(false)).rulesVersion).toBe(2)
+    await earlier.act()
+    expect(servers.sumOf(room).members[ik].roles).not.toContain(role)
+    await turn(2).act()
+    expect(servers.sumOf(room).members[ik].roles).toContain(role)
+  }, 120_000)
+
+  test('a batch skips a role that this device lacks permission to grant', async () => {
+    const { reader, clock, role, room, ik } = await pending()
+    await pump(
+      clock,
+      async () => (await reader.servers.admission.myAdmission(room)).state === 'pending',
+      'the reader waits'
+    )
+    expect((await reader.servers.admission.waitingList(room)).map(x => x.ik)).toEqual([ik])
+    expect(await reader.servers.admission.letInAll(room, Infinity)).toBe(0)
+    expect(reader.servers.sumOf(room).members[ik].roles).not.toContain(role)
+  }, 120_000)
+
+  test('a batch reports storage failures to the moderator', async () => {
+    const { servers, cx, room } = await pending()
+    const emit = cx.emitNow
+    try {
+      cx.emitNow = async () => {
+        throw new ServerStorageFull('No space')
+      }
+      await expect(servers.admission.letInAll(room, Infinity)).rejects.toThrow('No space')
+    } finally {
+      cx.emitNow = emit
+    }
+  }, 120_000)
+
+  test('simultaneous answers in different rooms survive together', async () => {
+    const { servers } = await makeMember(new Hub(), 'Owner', new ManualClock())
+    const first = await servers.create('First')
+    const second = await servers.create('Second')
+    await Promise.all([
+      servers.admission.answer(first, 2, {}),
+      servers.admission.answer(second, 3, {}),
+    ])
+    expect((await servers.admission.myAdmission(first)).rulesVersion).toBe(2)
+    expect((await servers.admission.myAdmission(second)).rulesVersion).toBe(3)
   }, 120_000)
 })
 

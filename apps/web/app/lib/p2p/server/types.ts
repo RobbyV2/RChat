@@ -106,6 +106,7 @@ export class ServerError extends Error {
 
 // Slow mode holds our message in a channel for `waitMs` more.
 export class ServerStorageFull extends ServerError {}
+export class ServerAuthorityDenied extends ServerError {}
 
 export class SlowModeError extends ServerError {
   constructor(readonly waitMs: number) {

@@ -460,6 +460,11 @@ interface ServerRoleWrite {
 }
 
 export interface P2pModule {
+  serverMemberPlan(roster: string, gate: string): string
+  serverWaiting(roster: string, role: string): string
+  serverAdmissionBatch(): number
+  serverHeld(rows: string): string
+  serverAcceptsAnswers(raw: string, questions: number, choices: number): boolean
   ServerGuests: new (ttl: number) => ServerGuests
   ServerNotices: new () => ServerNotices
   serverGuestStatus(rows: string, now: number, voice: boolean): string

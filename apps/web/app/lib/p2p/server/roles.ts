@@ -9,6 +9,7 @@ import { countOf, dropCache, moveCounts, storedSize } from '../dag'
 import { evalKey } from '../eval_store'
 import { CANT_TEXT } from '../flows'
 import { cleanName } from '../keys'
+import { needsGrant } from '../member_gate'
 import { memberExtras } from '../../profile_fields'
 import {
   chanFactsOf,
@@ -48,38 +49,57 @@ const messages = {
 }
 
 function change(cx: ServerCtx, room: string, action: Action, reason?: string, via?: Via) {
-  return cx.locked(room, async () => {
-    await cx.ensureRt(room).loading
-    const s = cx.sumOf(room)
-    const facts = {
-      me: cx.me,
-      rules: s.rules,
-      perms: permsOf(s, cx.me),
-      rank: toStored(rankOf(s, cx.me)),
-      nameMax: cx.local.server.roleNameMax,
-      step: cx.local.server.roleStep,
-      positions: action.op === 'create' ? Object.values(s.roles).map(r => r.pos) : undefined,
-      current: action.op === 'edit' ? s.roles[action.role] : undefined,
-      membership: 'to' in action ? membershipOf(s, action.to) : undefined,
-    }
-    const draft = new (core().ServerRoleWrite)(
-      JSON.stringify({ ...action, reason: reason?.toWellFormed?.() ?? reason, ...viaField(via) }),
-      JSON.stringify(facts)
+  return cx.locked(room, () => changeNow(cx, room, action, reason, via))
+}
+
+// Admission may already hold the room lock while reading the onboarding docs.
+async function changeNow(cx: ServerCtx, room: string, action: Action, reason?: string, via?: Via) {
+  await cx.ensureRt(room).loading
+  const s = cx.sumOf(room)
+  const facts = {
+    me: cx.me,
+    rules: s.rules,
+    perms: permsOf(s, cx.me),
+    rank: toStored(rankOf(s, cx.me)),
+    nameMax: cx.local.server.roleNameMax,
+    step: cx.local.server.roleStep,
+    positions: action.op === 'create' ? Object.values(s.roles).map(r => r.pos) : undefined,
+    current: action.op === 'edit' ? s.roles[action.role] : undefined,
+    membership: 'to' in action ? membershipOf(s, action.to) : undefined,
+  }
+  const draft = new (core().ServerRoleWrite)(
+    JSON.stringify({ ...action, reason: reason?.toWellFormed?.() ?? reason, ...viaField(via) }),
+    JSON.stringify(facts)
+  )
+  try {
+    const refusal = draft.refusal()
+    if (refusal) throw new ServerError(messages[refusal])
+    return await cx.emitNow(
+      room,
+      draft.kind(),
+      (plan, signedMs) =>
+        answer<Record<string, unknown>>(draft.content(JSON.stringify(plan.seen), signedMs)),
+      { to: draft.target() }
     )
-    try {
-      const refusal = draft.refusal()
-      if (refusal) throw new ServerError(messages[refusal])
-      return await cx.emitNow(
-        room,
-        draft.kind(),
-        (plan, signedMs) =>
-          answer<Record<string, unknown>>(draft.content(JSON.stringify(plan.seen), signedMs)),
-        { to: draft.target() }
-      )
-    } finally {
-      draft.free()
-    }
-  })
+  } finally {
+    draft.free()
+  }
+}
+
+export function memberRoleNow(
+  cx: ServerCtx,
+  room: string,
+  to: string,
+  role: string,
+  hold: boolean,
+  reason?: string
+) {
+  return changeNow(
+    cx,
+    room,
+    hold ? { op: 'revoke', to, role } : { op: 'assign', to, role, grandfather: false },
+    reason
+  )
 }
 
 // A new role goes to the bottom of the list.
@@ -135,7 +155,11 @@ export function assignRole(
 // The onboarding Member role given to someone who was a member before the gate (`gf`): readers
 // show no welcome message for it.
 export function grandfatherRole(cx: ServerCtx, room: string, ik: string, role: string) {
-  return change(cx, room, { op: 'assign', to: ik, role, grandfather: true })
+  return cx.locked(room, async () => {
+    await cx.ensureRt(room).loading
+    if (!needsGrant(cx.sumOf(room), role, ik)) return
+    return changeNow(cx, room, { op: 'assign', to: ik, role, grandfather: true })
+  })
 }
 
 // Taking a role from someone else carries the watermark of a removal. `via`: the automation doc

@@ -658,3 +658,34 @@ impl ServerNotices {
         self.0.rows().cloned().collect()
     }
 }
+
+use rchat_p2p::server::admission;
+
+#[wasm_bindgen(js_name=serverMemberPlan)]
+pub fn member_plan(roster: &str, gate: &str) -> Result<String, JsError> {
+    Ok(to_string(
+        &from_str::<admission::Gate>(gate)?.plan(&from_str(roster)?),
+    )?)
+}
+
+#[wasm_bindgen(js_name=serverWaiting)]
+pub fn waiting_members(roster: &str, role: &str) -> Result<String, JsError> {
+    Ok(to_string(
+        &from_str::<admission::Roster>(roster)?.waiting(role),
+    )?)
+}
+
+#[wasm_bindgen(js_name=serverAdmissionBatch)]
+pub fn admission_batch() -> usize {
+    admission::BATCH
+}
+
+#[wasm_bindgen(js_name=serverHeld)]
+pub fn held_members(rows: &str) -> Result<String, JsError> {
+    Ok(to_string(&admission::held(from_str(rows)?))?)
+}
+
+#[wasm_bindgen(js_name=serverAcceptsAnswers)]
+pub fn accepts_answers(raw: &str, questions: usize, choices: usize) -> bool {
+    from_str(raw).is_ok_and(|answers| admission::accepts(&answers, questions, choices))
+}
