@@ -1,6 +1,8 @@
 //! A member's way into a server with onboarding: what they agree to and answer when they join and
 //! later, what is still missing, and their admission.
 
+pub(crate) mod guide;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use rchat_automation::model::Id;
@@ -100,6 +102,21 @@ pub struct MyOnboarding {
     /// Their application, by prompt id.
     #[schema(value_type = HashMap<String, String>)]
     pub application: Application,
+    /// Which channels to show in the sidebar.
+    #[schema(required = false)]
+    pub mode: guide::ChannelMode,
+    /// Default and answer channels, with the caller's own additions and removals applied.
+    #[schema(required = false)]
+    pub picked: Vec<i64>,
+    /// When the caller first opened the welcome screen, in Unix seconds.
+    #[schema(required = false)]
+    pub welcome_seen_at: Option<i64>,
+    /// Whether this new member is due their first welcome.
+    #[schema(required = false)]
+    pub welcome_due: bool,
+    /// Completed to-do ids from the current server guide, in guide order.
+    #[schema(required = false)]
+    pub todos: Vec<String>,
     /// Roles their answers gave in this call.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub roles_added: Vec<i64>,
@@ -119,6 +136,9 @@ pub(super) struct Kept {
     pub(super) approval_required: bool,
     pub(super) hold: Option<Hold>,
     pub(super) grandfathered: bool,
+    mode: guide::ChannelMode,
+    welcome_seen_at: Option<i64>,
+    todos: Vec<String>,
 }
 
 impl Kept {
@@ -157,7 +177,7 @@ pub(super) async fn kept(
     server: &str,
     username: &str,
 ) -> Result<Option<Kept>, ApiError> {
-    let Some(r) = sqlx::query("SELECT rules_version, answers, granted, application, approved_at, approval_required, hold_kind, held_by, held_at, grandfathered, sealed FROM member_onboarding WHERE server = $1 AND username = $2")
+    let Some(r) = sqlx::query("SELECT rules_version, answers, granted, application, approved_at, approval_required, hold_kind, held_by, held_at, grandfathered, sealed, channel_mode, welcome_seen_at, todos FROM member_onboarding WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)
         .fetch_optional(&mut *conn)
@@ -205,6 +225,12 @@ pub(super) async fn kept(
         approval_required: r.try_get::<i64, _>(5)? != 0,
         hold,
         grandfathered: r.try_get::<i64, _>(9)? != 0,
+        mode: match r.try_get::<String, _>(11)?.as_str() {
+            "picked" => guide::ChannelMode::Picked,
+            _ => guide::ChannelMode::All,
+        },
+        welcome_seen_at: r.try_get(12)?,
+        todos: parsed(r.try_get(13)?).unwrap_or_default(),
     }))
 }
 
@@ -514,6 +540,7 @@ pub(crate) async fn enter(
     let Some(((c, owner), sent)) = config else {
         return Ok(Gate::In);
     };
+    let start_picked = before.is_none() && !c.default_channels.is_empty();
     let mut kept = before.unwrap_or_default();
     kept.grandfathered = false;
     if let Some(sent) = sent {
@@ -541,10 +568,11 @@ pub(crate) async fn enter(
     kept.granted = granted;
     write_kept(db, &mut *conn, server, username, &kept, now).await?;
     sqlx::query(
-        "UPDATE member_onboarding SET grandfathered = 0 WHERE server = $1 AND username = $2",
+        "UPDATE member_onboarding SET grandfathered = 0, channel_mode = CASE WHEN $3 = 1 THEN 'picked' ELSE channel_mode END WHERE server = $1 AND username = $2",
     )
     .bind(server)
     .bind(username)
+    .bind(i64::from(start_picked))
     .execute(&mut *conn)
     .await?;
     let latched = sqlx::query("UPDATE member_onboarding SET approval_required = 1 WHERE server = $1 AND username = $2 AND EXISTS(SELECT 1 FROM servers s WHERE s.name = $1 AND s.raid_until > $3)")
@@ -650,7 +678,7 @@ async fn recompute(
     };
     let after = Facts { gate: to, ..facts };
     let due = onb::rules_due(c, &after);
-    let kept = kept.unwrap_or_default();
+    let kept = kept.unwrap_or_else(Kept::present);
     Ok(Moved {
         from,
         to,
@@ -663,6 +691,11 @@ async fn recompute(
             },
             rules_version: kept.rules_version,
             rules_due: due,
+            mode: kept.mode,
+            picked: guide::picked(conn, server, username, c, &kept.answers).await?,
+            welcome_seen_at: kept.welcome_seen_at,
+            welcome_due: guide::welcome_due(c, to, &kept),
+            todos: guide::completed(conn, username, c, &kept).await?,
             answers: kept.answers,
             application: kept.application,
             roles_added: Vec::new(),
@@ -911,7 +944,7 @@ pub(crate) async fn mine(
     let gate = access.joined().gate();
     let kept = kept(db, &mut conn, access.name(), username).await?;
     let facts = facts(&mut conn, access.name(), username, gate, kept.as_ref(), now).await?;
-    let kept = kept.unwrap_or_default();
+    let kept = kept.unwrap_or_else(Kept::present);
     Ok(MyOnboarding {
         state: gate.into(),
         missing: match gate {
@@ -920,6 +953,11 @@ pub(crate) async fn mine(
         },
         rules_version: kept.rules_version,
         rules_due: onb::rules_due(c, &facts),
+        mode: kept.mode,
+        picked: guide::picked(&mut conn, access.name(), username, c, &kept.answers).await?,
+        welcome_seen_at: kept.welcome_seen_at,
+        welcome_due: guide::welcome_due(c, gate, &kept),
+        todos: guide::completed(&mut conn, username, c, &kept).await?,
         answers: kept.answers,
         application: kept.application,
         roles_added: Vec::new(),

@@ -3698,6 +3698,18 @@ fn api_routes(
             put(onboarding::members::put_answers),
         )
         .route(
+            "/servers/{name}/onboarding/channels",
+            put(onboarding::members::guide::pick_channels),
+        )
+        .route(
+            "/servers/{name}/onboarding/welcome",
+            post(onboarding::members::guide::see_welcome),
+        )
+        .route(
+            "/servers/{name}/onboarding/todos/{id}",
+            post(onboarding::members::guide::complete_todo),
+        )
+        .route(
             "/servers/{name}/onboarding/check",
             post(onboarding::members::check_onboarding),
         )

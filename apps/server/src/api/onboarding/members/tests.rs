@@ -573,3 +573,172 @@ async fn asking_again_locks_who_is_behind_but_never_staff() {
         );
     }
 }
+
+impl Club {
+    async fn guide(&self, name: &str) -> MyOnboarding {
+        crate::api::onboarding::get_onboarding(
+            State(self.state.clone()),
+            MaybeAuthed(Some(mem_user(name, false))),
+            HeaderMap::new(),
+            Path("club".to_string()),
+        )
+        .await
+        .expect("read guide")
+        .0
+        .me
+        .expect("a member")
+    }
+
+    async fn configure_guide(&self) -> (i64, i64, i64) {
+        let db = &self.state.db;
+        let general = one(
+            db,
+            "SELECT id FROM channels WHERE server='club' AND name='general'",
+        )
+        .await;
+        let arts = one(
+            db,
+            "INSERT INTO channels(server,name,created_at) VALUES('club','arts',1) RETURNING id",
+        )
+        .await;
+        let music = one(
+            db,
+            "INSERT INTO channels(server,name,created_at) VALUES('club','music',1) RETURNING id",
+        )
+        .await;
+        let mut c = config_of(&mut db.acquire().await.unwrap(), "club")
+            .await
+            .unwrap()
+            .unwrap()
+            .0;
+        c.default_channels = vec![Id::Num(general)];
+        c.questions[0].options[0].channels = vec![Id::Num(arts)];
+        c.welcome = serde_json::from_value(json!({
+            "message": "Welcome to Club",
+            "todos": [
+                {"id":"read","kind":"read_channel","channel":general,"text":"Read general"},
+                {"id":"hello","kind":"post_in","channel":general,"text":"Introduce yourself"},
+                {"id":"role","kind":"pick_roles","text":"Choose a role"},
+                {"id":"draw","kind":"custom","text":"Draw a picture"}
+            ]
+        }))
+        .unwrap();
+        let _ = crate::api::onboarding::put_onboarding(
+            State(self.state.clone()),
+            Authed(mem_user("alice", false)),
+            Path("club".to_string()),
+            Json(c),
+        )
+        .await
+        .expect("save guide");
+        (general, arts, music)
+    }
+}
+
+#[tokio::test]
+async fn new_members_start_with_defaults_and_answers_and_control_their_own_list() {
+    use guide::{ChannelMode, ChannelPicks, pick_channels};
+    for (state, _db) in each_db("onb_channels").await {
+        let club = Club::new(state).await;
+        let (general, arts, music) = club.configure_guide().await;
+        let private = one(&club.state.db, "INSERT INTO channels(server,name,restrict_view,created_at) VALUES('club','private',1,1) RETURNING id").await;
+        assert_eq!(club.guide("alice").await.mode, ChannelMode::All);
+        club.join(Some(json!({"rules_version":1,"answers":{"why":["art"]}})))
+            .await
+            .expect("join");
+        let initial = club.guide("frank").await;
+        assert_eq!(initial.mode, ChannelMode::Picked);
+        assert_eq!(initial.picked, [general, arts]);
+        let picks = |mode, show, hide| {
+            pick_channels(
+                State(club.state.clone()),
+                Authed(mem_user("frank", false)),
+                Path("club".to_string()),
+                Json(ChannelPicks { mode, show, hide }),
+            )
+        };
+        for unknown in [private, -1] {
+            let refused = picks(ChannelMode::Picked, vec![music, unknown], vec![general])
+                .await
+                .unwrap_err();
+            assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(refused.error(), "Unknown channel");
+        }
+        assert_eq!(club.guide("frank").await.picked, [general, arts]);
+        let changed = picks(ChannelMode::Picked, vec![music], vec![general])
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(changed.picked, [arts, music]);
+        assert_eq!(
+            club.answer(json!({"why":["music"]})).await.unwrap().picked,
+            [music]
+        );
+        let all = picks(ChannelMode::All, vec![], vec![]).await.unwrap().0;
+        assert_eq!(all.mode, ChannelMode::All);
+        assert_eq!(all.picked, [music]);
+        club.leave().await;
+        club.join(None).await.expect("rejoin");
+        assert_eq!(club.guide("frank").await.mode, ChannelMode::All);
+        assert_eq!(club.guide("frank").await.picked, [music]);
+    }
+}
+
+#[tokio::test]
+async fn the_welcome_is_seen_once_and_only_custom_items_can_be_checked_off() {
+    use guide::{complete_todo, see_welcome};
+    for (state, _db) in each_db("onb_guide").await {
+        let club = Club::new(state).await;
+        let (general, _, _) = club.configure_guide().await;
+        assert!(!club.guide("alice").await.welcome_due);
+        let viewed = || {
+            see_welcome(
+                State(club.state.clone()),
+                Authed(mem_user("frank", false)),
+                Path("club".to_string()),
+            )
+        };
+        let complete = |id: &str| {
+            complete_todo(
+                State(club.state.clone()),
+                Authed(mem_user("frank", false)),
+                Path(("club".to_string(), id.to_string())),
+            )
+        };
+        club.join(None).await.expect("waiting");
+        assert_eq!(viewed().await.unwrap_err().status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            complete("draw").await.unwrap_err().status(),
+            StatusCode::FORBIDDEN
+        );
+        club.agree(1).await.expect("agree");
+        let joined = club.answer(json!({"why":["art"]})).await.unwrap();
+        assert!(joined.welcome_due);
+        assert_eq!(joined.welcome_seen_at, None);
+        assert_eq!(joined.todos, ["role"]);
+        let welcome = viewed().await.unwrap().0;
+        assert!(!welcome.welcome_due);
+        assert!(welcome.welcome_seen_at.is_some());
+        assert_eq!(
+            viewed().await.unwrap().0.welcome_seen_at,
+            welcome.welcome_seen_at
+        );
+        for id in ["hello", "read", "role", "unknown"] {
+            assert_eq!(
+                complete(id).await.unwrap_err().status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        for _ in 0..2 {
+            assert_eq!(complete("draw").await.unwrap().0.todos, ["role", "draw"]);
+        }
+        let db = &club.state.db;
+        exec(db, &format!("INSERT INTO read_state(username,scope,last_read) VALUES('frank','c{general}',1) ON CONFLICT(username,scope) DO UPDATE SET last_read=1")).await;
+        exec(db, &format!("INSERT INTO messages(channel_id,author,content,created_at) VALUES({general}, 'frank','Hello',1)")).await;
+        assert_eq!(
+            club.guide("frank").await.todos,
+            ["read", "hello", "role", "draw"]
+        );
+        assert!(club.guide("alice").await.todos.is_empty());
+    }
+}

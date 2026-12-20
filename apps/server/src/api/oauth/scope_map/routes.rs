@@ -370,7 +370,7 @@ operations! {
         delete_webhook, update_webhook, reset_token, widget_list, widget_create, update,
     ];
     JOIN => [
-        put_answers, check_onboarding, agree_rules,
+        put_answers, check_onboarding, agree_rules, pick_channels, see_welcome, complete_todo,
     ];
     MODERATE => [
         pause, list_audit, list_bans, ban_member, unban_member, kick_member, unlock_member_profile,
