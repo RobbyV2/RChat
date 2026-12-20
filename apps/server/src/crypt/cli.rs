@@ -77,9 +77,9 @@ pub enum KeysCommand {
         #[arg(long)]
         dm: Option<i64>,
     },
-    /// Move every data key under the key in use now: the key service, else the first key of
-    /// ENCRYPTION_KEYS. Run it once every copy has that key; copies that announce themselves
-    /// (Redis) do it by themselves.
+    /// Move data keys to the key service or the first key in ENCRYPTION_KEYS. With only
+    /// ACCOUNT_SECRETS_KEY, move stored secrets to its first key. Run after every copy has the
+    /// key. Copies that announce themselves over Redis do this automatically.
     Rewrap,
     /// Rotate data keys: the next generation becomes active and what the old one sealed is sealed
     /// again; the old one is destroyed a day after. Every purpose, or one.
@@ -366,9 +366,11 @@ pub async fn run(config: &AppConfig, command: KeysCommand) -> anyhow::Result<Str
             with_db(config, Keys::Load, async |db| {
                 let ring = crate::db::ring(db);
                 let moved = ring.rewrap(db, true).await?;
-                let first = ring
-                    .first_kek()
-                    .ok_or_else(|| anyhow::anyhow!("no root key is set: set ENCRYPTION_KEYS"))?;
+                let first = ring.rewrap_key().ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "no root key is set: set ENCRYPTION_KEYS or ACCOUNT_SECRETS_KEY"
+                    )
+                })?;
                 Ok(format!("Moved {moved} data keys under the key {first}."))
             })
             .await

@@ -91,11 +91,11 @@ impl Frames {
         self.opens.load(Ordering::Relaxed)
     }
 
-    /// The ids of the root keys this copy holds, for its copy announcement.
+    /// The configured root keys this copy advertises for automatic rewrapping.
     pub fn keks(&self) -> Vec<String> {
         self.keys
             .as_ref()
-            .map(|(ring, _)| ring.kek_ids())
+            .map(|(ring, _)| ring.announced_ids())
             .unwrap_or_default()
     }
 

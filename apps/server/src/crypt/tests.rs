@@ -651,6 +651,7 @@ async fn operator_keys_win_over_the_key_file_and_rotate_k2_first() {
     };
     let ring = Ring::load(&operator(encoded("k1", 1)), path.to_str()).unwrap();
     assert_eq!(ring.kek_ids(), ["k1"]);
+    assert_eq!(ring.announced_ids(), ["k1"]);
     assert_eq!(ring.ensure_ring(&db, true).await.unwrap(), Ok(()));
     let status = ring.status(&db).await.unwrap();
     assert_eq!(
@@ -706,6 +707,75 @@ async fn operator_keys_win_over_the_key_file_and_rotate_k2_first() {
     );
     crate::db::close(&db).await;
     let _ = temp_file("crypt_operator");
+}
+
+#[tokio::test]
+async fn account_keys_rotate_without_enabling_content_or_bus_encryption() {
+    use super::cli::{KeysCommand, run};
+    let path = temp_file("crypt_account_keys");
+    let db = open_db(&path).await;
+    let load = |keys: &str| {
+        Ring::load(
+            &KeyConfig {
+                account_secrets_key: Some(Zeroizing::new(keys.to_owned())),
+                ..KeyConfig::default()
+            },
+            path.to_str(),
+        )
+        .unwrap()
+    };
+    let old = encoded("old", 1);
+    let new = encoded("new", 2);
+    let previous = load(&old);
+    let (id, key) = previous
+        .data_key(&db, Purpose::Secrets)
+        .await
+        .unwrap()
+        .unwrap();
+    let keys = format!("{new},{old}");
+    let both = std::sync::Arc::new(load(&keys));
+    assert_eq!(both.rewrap_key().as_deref(), Some("acct:new"));
+    assert_eq!(both.first_kek(), None);
+    assert!(!both.ready());
+    assert!(both.export().is_none());
+    let frames = frames::Frames::new(both.clone(), db.clone());
+    assert_eq!(frames.keks(), ["acct:new", "acct:old"]);
+    assert!(!frames.opens());
+    assert!(!frames.decide(&[]).await.unwrap());
+    for purpose in [
+        Purpose::Content,
+        Purpose::Search,
+        Purpose::Media,
+        Purpose::Bus,
+    ] {
+        assert!(both.data_key(&db, purpose).await.unwrap().is_none());
+    }
+    assert_eq!(both.rewrap(&db, false).await.unwrap(), 0);
+    assert!(load(&new).check(&db).await.is_err());
+    drop(frames);
+    crate::db::close(&db).await;
+
+    let config = crate::config::AppConfig::from_map(&[
+        ("DATABASE_URL", path.to_str().unwrap()),
+        ("ACCOUNT_SECRETS_KEY", keys.as_str()),
+    ])
+    .unwrap();
+    let result = run(&config, KeysCommand::Rewrap).await.unwrap();
+    assert!(result.contains("acct:new"));
+    let db = open_db(&path).await;
+    let current = load(&new);
+    assert!(current.check(&db).await.unwrap().is_empty());
+    let (same, opened) = current
+        .data_key(&db, Purpose::Secrets)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(same, id);
+    assert!(*opened == *key);
+    assert_eq!(current.rewrap(&db, true).await.unwrap(), 0);
+    assert!(load(&old).check(&db).await.is_err());
+    crate::db::close(&db).await;
+    let _ = temp_file("crypt_account_keys");
 }
 
 #[tokio::test]
