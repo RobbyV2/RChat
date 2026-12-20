@@ -7000,12 +7000,17 @@ dependencies = [
 name = "rchat-p2p-native"
 version = "0.4.0"
 dependencies = [
+ "futures-util",
  "rchat-crypto",
  "rchat-p2p",
  "redb",
+ "rustls",
+ "rustls-native-certs",
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
+ "url",
  "zeroize",
 ]
 
@@ -9823,7 +9828,11 @@ checksum = "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c"
 dependencies = [
  "futures-util",
  "log",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
  "tokio",
+ "tokio-rustls",
  "tungstenite",
 ]
 
@@ -10132,6 +10141,8 @@ dependencies = [
  "httparse",
  "log",
  "rand 0.9.5",
+ "rustls",
+ "rustls-pki-types",
  "sha1 0.10.7",
  "thiserror 2.0.21",
 ]
