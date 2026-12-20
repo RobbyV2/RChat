@@ -1,18 +1,18 @@
 import { isRecord } from '../bytes'
 import { EMPTY_LEFT, sentBody, shownBody, shownEmbeds, wireEmbed } from '../rich_embeds'
 import type { RichEmbed } from '../types'
-import { contentHash } from './content'
+import { answer, core } from './core_load'
 
 // Equal cards are individually addressable. Only the hash and occurrence enter the signed removal.
-const keysOf = (cards: readonly RichEmbed[]) => {
-  const copies = new Map<string, number>()
-  return cards.map(card => {
-    const key = contentHash({ ...wireEmbed(card) })
-    const copy = copies.get(key) ?? 0
-    copies.set(key, copy + 1)
-    return contentHash({ key, copy })
-  })
-}
+const projection = (cards: readonly RichEmbed[], removed: readonly string[] = [], other = true) =>
+  answer<{ keys: string[]; keep: number[] }>(
+    core().visibleEmbeds(
+      JSON.stringify(cards.map(c => wireEmbed(c))),
+      JSON.stringify(removed),
+      other
+    )
+  )
+const keysOf = (cards: readonly RichEmbed[]) => projection(cards).keys
 
 export interface PeerEmbeds {
   emb?: RichEmbed[]
@@ -45,12 +45,9 @@ export function visibleCards(
   const emb = shownEmbeds(msg, edit)
   const edited = isRecord(edit) && Object.hasOwn(edit, 'emb') ? { editedEmbeds: emb } : {}
   if (!emb.length || !removed.size) return { body, emb, ...edited }
-  const keys = keysOf(emb)
-  const keep = keys.flatMap((key, i) => (removed.has(key) ? [] : [i]))
-  if (keep.length === emb.length) return { body, emb, ...edited }
   const text = shownBody(body, emb)
-  // Concurrent removals can each see another card. Every copy then keeps the same last card.
-  if (!keep.length && !text.trim() && !hasFile) keep.push(emb.length - 1)
+  const { keys, keep } = projection(emb, [...removed], !!text.trim() || hasFile)
+  if (keep.length === emb.length) return { body, emb, ...edited }
   const visible = keep.map(i => emb[i])
   return {
     body: sentBody(text, visible),

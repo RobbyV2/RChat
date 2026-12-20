@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import cases from '../../../../../assets/content_cases.json'
 import { previewUrls, spoileredUrls } from '../embed_links'
 import { groupKindsFor } from '../group_pings'
+import { readPollView } from '../p2p/polls'
 import { groupRows, type PeerGroups } from '../p2p/group_mentions'
 import { maskCode, mentionCandidates } from '../mentions'
 import { runoffRows } from '../polls'
@@ -74,6 +75,53 @@ for (const [name, build] of [
         if (!read.ok) throw new Error('Unknown expiry choice')
         expect(uploadLifetime(read.value, cap_days, 86400)).toBe(lifetime)
       }
+    })
+
+    test('peer events and encrypted annotations agree on the same ballot', async () => {
+      const rules = await build()
+      const def = {
+        kind: 'single',
+        options: [
+          { id: 'one', text: 'First' },
+          { id: 'two', text: 'Second' },
+        ],
+        anonymous: false,
+        results: 'after_vote',
+        allow_change: true,
+        allow_add: false,
+        min: 1,
+        max: 1,
+      }
+      const common = { question: 'Which?', def, me: 'B' }
+      const choices = [{ option: 'two', value: 1 }]
+      const peer = readPollView(
+        rules.content_poll_peer(
+          JSON.stringify({
+            ...common,
+            id: 'poll',
+            sender: 'A',
+            server: false,
+            sent: 0,
+            now: 20,
+            events: [
+              { id: 'vote', sender: 'B', type: 'ballot', ts: 10, c: { target: 'poll', choices } },
+            ],
+          })
+        )
+      )
+      const sealed = readPollView(
+        rules.content_poll_sealed(
+          JSON.stringify({
+            ...common,
+            sentMs: 0,
+            nowMs: 20,
+            closedBy: null,
+            votes: [{ id: 1, who: 'B', at: 10, choices }],
+          })
+        )
+      )
+      expect(peer?.poll.mine).toEqual([2])
+      expect(sealed).toEqual(peer)
     })
 
     test('the rounds and winner shown on a ranked poll', async () => {

@@ -158,24 +158,33 @@ pub fn content_poll_prepare(request: &str, posted: f64) -> String {
 }
 
 #[wasm_bindgen]
-pub fn content_poll_def(question: &str, definition: &str, posted: f64) -> String {
-    let checked = poll_time(posted)
-        .and_then(|ts| polls::validate_def(question, serde_json::from_str(definition).ok()?, ts));
-    serde_json::to_string(&checked).expect("poll definition")
+pub fn content_poll_peer(input: &str) -> Option<String> {
+    polls::replicated::peer(serde_json::from_str(input).ok()?).map(|p| p.to_string())
 }
 
-/// Option IDs are the numeric indices of the wire options shown in this poll. The caller
-/// binds each signed ID to its index before admission and preserves that mapping for actions.
 #[wasm_bindgen]
-pub fn content_poll_ballot(rules: &str, options: &str, choices: &str) -> String {
-    let (Ok(rules), Ok(options), Ok(choices)) = (
-        serde_json::from_str::<polls::VoteRules>(rules),
-        serde_json::from_str::<Vec<i64>>(options),
-        serde_json::from_str::<polls::Ballot>(choices),
+pub fn content_poll_sealed(input: &str) -> Option<String> {
+    polls::replicated::sealed(serde_json::from_str(input).ok()?).map(|p| p.to_string())
+}
+
+#[wasm_bindgen]
+pub fn content_poll_count(def: &str, votes: &str) -> String {
+    let result = serde_json::from_str(def).ok().and_then(|def| {
+        polls::replicated::count(&def, &serde_json::from_str::<Vec<_>>(votes).ok()?)
+    });
+    serde_json::to_string(&result).expect("poll results")
+}
+
+#[wasm_bindgen]
+pub fn content_poll_ballot(rules: &str, keys: &str, choices: &str) -> bool {
+    let (Ok(rules), Ok(keys), Ok(choices)) = (
+        serde_json::from_str(rules),
+        serde_json::from_str::<Vec<String>>(keys),
+        serde_json::from_str(choices),
     ) else {
-        return "null".into();
+        return false;
     };
-    serde_json::to_string(&rules.recorded(&options, choices)).expect("poll ballot")
+    polls::replicated::ballot(&rules, &keys, &choices).is_some()
 }
 
 #[wasm_bindgen]

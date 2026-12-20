@@ -3,7 +3,7 @@ import type { Attachment } from './content'
 import { time } from '../platform/time'
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase, unwrap } from 'idb'
 import { dbVersion, upgrades, updateRecord } from './store_adapter'
-import { ready as coreReady } from './core_load'
+import { core, ready as coreReady } from './core_load'
 import type { Contact } from './contacts'
 import type { PicWire } from './pictures'
 import type { ReplyPreference } from '../reply_preference'
@@ -753,6 +753,13 @@ export class P2pStore {
   }
 }
 
+export const dmThreadRoot = (
+  room: string,
+  r: EventRecord | undefined,
+  sending = false
+): r is EventRecord =>
+  !!r && core().dmThreadRoot(room, r.room, r.type, !!r.thread, !!(r.redacted || r.purged), sending)
+
 // The thread a message of a conversation replies in: its root, a top-level message of the same
 // conversation. `get` reads events (within an open transaction, when one is).
 export const dmRootOf = async (
@@ -761,7 +768,7 @@ export const dmRootOf = async (
 ) => {
   if (!rec.thread) return null
   const r = await get(rec.thread)
-  return r && r.room === rec.room && r.type === 'msg' && !r.thread ? rec.thread : null
+  return dmThreadRoot(rec.room, r) ? rec.thread : null
 }
 
 export const removeP2pDb = (name: string) => deleteDB(name)

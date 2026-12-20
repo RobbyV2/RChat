@@ -65,6 +65,21 @@ pub fn mask_code(text: &str) -> String {
     out
 }
 
+/// Match a known name or local nickname at word boundaries, skipping code. A contact
+/// nickname is not subject to the server's username restrictions or candidate cap.
+pub fn mentions_any(content: &str, names: &[String]) -> bool {
+    let text = mask_code(content).to_lowercase();
+    names.iter().filter(|s| !s.is_empty()).any(|s| {
+        let name = s.to_lowercase();
+        text.match_indices('@').any(|(at, _)| {
+            !text[..at].chars().next_back().is_some_and(is_word)
+                && text[at + 1..]
+                    .strip_prefix(&name)
+                    .is_some_and(|tail| !tail.chars().next().is_some_and(is_word))
+        })
+    })
+}
+
 /// Lowercase usernames that `content` may mention, in order of appearance: for every `@` not
 /// preceded by a word character, each run of following characters (no `@`, no line break) that
 /// is not followed by a word character. This is the word-boundary rule of `mentionsUser` in

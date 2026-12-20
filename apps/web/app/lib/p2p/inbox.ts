@@ -9,7 +9,8 @@ import {
 } from '../inbox'
 import type { GroupKind, InboxFilter } from '../types'
 import { addressedGroups, readGroups, type PeerGroups } from './group_mentions'
-import type { ChanCounts, RoomRecord } from './db'
+import { channelCounts, dmCounts } from './counts'
+import type { RoomRecord } from './db'
 import type { Membership } from './state'
 import { LOCAL, RANGES, type Local } from './limits'
 import { anything, arr, lit, obj } from '../schema'
@@ -164,47 +165,11 @@ export const addPings = <T extends PingBase>(
 export const markSeen = <T extends PingBase>(list: T[], ids: ReadonlySet<string>): T[] =>
   list.map(p => (ids.has(p.id) && !p.seen ? { ...p, seen: true } : p))
 
-// Per-thread counts with `root` at `n` (dropped at 0).
-export const withCount = (threads: Record<string, number>, root: string, n: number) => {
-  const out = { ...threads }
-  if (n > 0) out[root] = n
-  else delete out[root]
-  return out
-}
+export const lessDmPings = (room: RoomRecord, n: number, thread: string | null) =>
+  dmCounts(room, { op: 'subtract', thread, n })
 
-// A channel's counters with `n` pings taken off (of `thread`'s, when given).
-export const lessPings = (old: ChanCounts, n: number, thread: string | null): ChanCounts => {
-  const next: ChanCounts = { ...old, pings: Math.max(0, old.pings - n) }
-  if (thread && old.threads?.[thread]) {
-    const threads = { ...old.threads }
-    const left = threads[thread] - n
-    if (left > 0) threads[thread] = left
-    else delete threads[thread]
-    if (Object.keys(threads).length) next.threads = threads
-    else delete next.threads
-  }
-  return next
-}
-
-// A DM's thread pings are separate from its main counter.
-export const lessDmPings = (room: RoomRecord, n: number, thread: string | null) => {
-  if (!thread) return room.pings ? { ...room, pings: Math.max(0, room.pings - n) } : null
-  const count = room.threads?.[thread]
-  return count && room.threads
-    ? { ...room, threads: withCount(room.threads, thread, count - n) }
-    : null
-}
-
-export const lessChannelPings = (
-  room: RoomRecord,
-  ch: string,
-  n: number,
-  thread: string | null
-) => {
-  const old = room.chans?.[ch]
-  if (!old?.pings || (thread && !old.threads?.[thread])) return null
-  return { ...room, chans: { ...room.chans, [ch]: lessPings(old, n, thread) } }
-}
+export const lessChannelPings = (room: RoomRecord, ch: string, n: number, thread: string | null) =>
+  channelCounts(room, ch, { op: 'subtract', thread, n })
 
 // The counter a ping sits in: its conversation, or `{room}/{channel}`.
 export const counterKey = (p: Pick<PingBase, 'room' | 'ch'>) =>

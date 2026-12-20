@@ -1,3 +1,4 @@
+import { arrivals as applyArrivals, type CountArrival } from '../counts'
 import { pingOf } from '../ping_records'
 import { durableEvents, noteDeadline } from './disappear'
 import { expired } from '../disappear'
@@ -32,7 +33,7 @@ import {
   type DevChain,
   type Inserted,
 } from '../dag'
-import { serverWire, type ChanCounts, type EventRecord } from '../db'
+import { serverWire, type EventRecord } from '../db'
 import { CARD_KIND } from '../../server_about'
 import { claimedId2, validate2, type CheckedWire2 } from '../event_v2'
 import { copyFiles, replyPings, shownReaction, type Attachment, type MsgContent } from '../content'
@@ -786,7 +787,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[], via
     room,
     news.map(x => x.id)
   )
-  const counts = new Map<string, ChanCounts>()
+  const counts = new Map<string, CountArrival[]>()
   const from = r?.viewFrom ?? {}
   const arrivals: ServerArrival[] = []
   let F: ReturnType<typeof chanFactsOf> | undefined
@@ -871,17 +872,9 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[], via
         arrivals.push({ room, ch, rec, ping, unread: false, thread, groups, addressed, via })
       continue
     }
-    const cur = counts.get(ch) ?? { unread: 0, pings: 0, readSeq: 0 }
-    const next: ChanCounts = {
-      ...cur,
-      unread: cur.unread + (unread ? 1 : 0),
-      pings: cur.pings + (ping && countedInRoom(groups) ? 1 : 0),
-    }
-    if (ping && thread)
-      next.threads = Object.assign(Object.create(null) as Record<string, number>, cur.threads, {
-        [thread]: (cur.threads?.[thread] ?? 0) + 1,
-      })
-    counts.set(ch, next)
+    const items = counts.get(ch) ?? []
+    items.push({ unread, ping: !!ping, counted: countedInRoom(groups), thread })
+    counts.set(ch, items)
     if (!blocked)
       arrivals.push({
         room,
@@ -897,28 +890,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[], via
   if (counts.size)
     await cx.updateRoom(
       room,
-      cur => {
-        const chans = Object.assign(Object.create(null) as Record<string, ChanCounts>, cur.chans)
-        for (const [ch, n] of counts) {
-          const old = Object.hasOwn(chans, ch) ? chans[ch] : { unread: 0, pings: 0, readSeq: 0 }
-          const next: ChanCounts = {
-            ...old,
-            unread: old.unread + n.unread,
-            pings: old.pings + n.pings,
-          }
-          if (n.threads) {
-            const threads = Object.assign(
-              Object.create(null) as Record<string, number>,
-              old.threads
-            )
-            for (const [t, k] of Object.entries(n.threads))
-              threads[t] = (Object.hasOwn(threads, t) ? threads[t] : 0) + k
-            next.threads = threads
-          }
-          chans[ch] = next
-        }
-        return { ...cur, chans }
-      },
+      cur => applyArrivals(cur, counts),
       arrivals.flatMap(a => {
         if (!keep.has(a.rec) || (!a.ping && !a.groups) || cx.deps.listPing?.(room, a.ch) === false)
           return []

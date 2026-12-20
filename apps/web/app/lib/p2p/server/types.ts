@@ -728,8 +728,6 @@ export interface LostRoom extends Disowned {
 // A row that shows in place of a message without its content.
 export const placeholder = (r: EventRecord) => systemRow(r, r.sender)
 
-export { lessPings } from '../inbox'
-
 export type ChannelPatch = {
   name?: string
   topic?: string

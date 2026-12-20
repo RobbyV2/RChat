@@ -1,3 +1,4 @@
+import { channelCounts } from '../counts'
 import { lessChannelPings } from '../inbox'
 import { expired } from '../disappear'
 import * as serve from './serve'
@@ -32,7 +33,7 @@ import {
 import { groupTargets } from '../group_mentions'
 import { getEvents } from '../dag'
 import { deadCounts, liveThreadPings } from '../thread_pings'
-import { serverWire, type ChanCounts, type EventRecord } from '../db'
+import { serverWire, type EventRecord } from '../db'
 import {
   fitContent,
   fitForward,
@@ -59,7 +60,6 @@ import {
   PIN_TEXT,
   PIN_THREAD_TEXT,
   roleName,
-  lessPings,
 } from './types'
 
 export const NO_SEND_TEXT = "You can't send messages in this channel"
@@ -569,17 +569,7 @@ export async function markRead(
   ch: string,
   drop: Readonly<Record<string, number>> = {}
 ) {
-  await cx.updateRoom(room, cur => {
-    const old = cur.chans?.[ch]
-    const threads: Record<string, number> = {}
-    for (const [t, n] of Object.entries(old?.threads ?? {}))
-      if (n - (drop[t] ?? 0) > 0) threads[t] = n - (drop[t] ?? 0)
-    const left = Object.values(threads).reduce((a, b) => a + b, 0)
-    if (old && !old.unread && old.pings === left && old.readSeq === cur.lastSeq) return null
-    const next: ChanCounts = { unread: 0, pings: left, readSeq: cur.lastSeq }
-    if (left) next.threads = threads
-    return { ...cur, chans: { ...cur.chans, [ch]: next } }
-  })
+  await cx.updateRoom(room, cur => channelCounts(cur, ch, { op: 'read', last: cur.lastSeq, drop }))
   cx.changed(room)
 }
 
@@ -592,12 +582,7 @@ export async function markUnread(
   readSeq: number,
   unread: number
 ) {
-  await cx.updateRoom(room, cur => {
-    const old = cur.chans?.[ch]
-    if (old && old.readSeq <= readSeq) return null
-    const next: ChanCounts = { ...old, unread, pings: old?.pings ?? 0, readSeq }
-    return { ...cur, chans: { ...cur.chans, [ch]: next } }
-  })
+  await cx.updateRoom(room, cur => channelCounts(cur, ch, { op: 'unread', seq: readSeq, unread }))
   cx.changed(room)
 }
 
@@ -639,12 +624,7 @@ export function livePings(
 
 // Reads a thread: its pings come off the channel's counter.
 export async function markThread(cx: ServerCtx, room: string, ch: string, root: string) {
-  await cx.updateRoom(room, cur => {
-    const old = cur.chans?.[ch]
-    const n = old?.threads?.[root]
-    if (!old || !n) return null
-    return { ...cur, chans: { ...cur.chans, [ch]: lessPings(old, n, root) } }
-  })
+  await cx.updateRoom(room, cur => channelCounts(cur, ch, { op: 'readThread', root }))
   cx.changed(room)
 }
 
