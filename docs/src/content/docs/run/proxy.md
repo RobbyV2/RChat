@@ -53,6 +53,10 @@ Use this option when a trusted proxy authenticates people for RChat. Require aut
 
 The examples in `deploy/nginx`, `deploy/caddy` and `deploy/traefik` show the header rules. The stand-alone nginx configuration below serves a site with proxy sign-in disabled.
 
+## Use RChat to protect another site
+
+[Proxy applications](/docs/run/applications/#protect-a-service-behind-a-reverse-proxy) let another site sign people in with RChat. On the protected host, route only the five sign-in and sign-out pages under `/_rchat/proxy/` to RChat. Keep access checks on the private listener. Continue blocking `/_rchat/` on the public RChat host.
+
 ## TCP load balancers
 
 When a TCP load balancer sends the PROXY protocol, it puts the client address before the HTTP request or TLS handshake. RChat accepts versions 1 and 2 on the same port. The default is `PROXY_PROTOCOL=off`.
