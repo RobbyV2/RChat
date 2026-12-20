@@ -1364,7 +1364,11 @@ pub(crate) async fn delete_media(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    let right = message.delete_right(&state.db).await?;
+    let right = user
+        .removal("delete_media", &message)?
+        .message()
+        .delete_right(&state.db)
+        .await?;
     let audit = crate::api::messages::moderated(&state.db, id, &message, &user, true).await?;
     let msg = message.scope();
     let (channel_id, dm_id, author, media_id, media_kind, server, dm_users) = (
@@ -1496,7 +1500,9 @@ pub(crate) async fn media_view_ok(
     if rows.is_empty() {
         let uploader = files::uploader(db, media_id).await?.flatten();
         return match (user, uploader) {
-            (Some(u), Some(owner)) if u.username == owner => Ok(None),
+            (Some(u), Some(owner)) if u.principal.grant().is_none() && u.username == owner => {
+                Ok(None)
+            }
             (_, _) => Err(media_hidden()),
         };
     }
@@ -1515,6 +1521,9 @@ pub(crate) async fn media_view_ok(
             let Some(message) = allowed(resolve_message(db, id, user, proof).await)? else {
                 continue;
             };
+            if user.is_some_and(|u| !u.principal.media(message.scope())) {
+                continue;
+            }
             match message.channel().filter(|c| c.staff_view()) {
                 Some(channel) => {
                     staff.get_or_insert((

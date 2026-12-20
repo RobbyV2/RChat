@@ -1160,30 +1160,45 @@ pub(crate) async fn my_servers_page(
     cursor: Option<&str>,
     limit: i64,
 ) -> Result<Page<ServerSummary>, ApiError> {
-    let mut rows = match cursor {
+    my_servers_page_for(db, username, offset, cursor, limit, Default::default()).await
+}
+
+async fn my_servers_page_for(
+    db: &Db,
+    username: &str,
+    offset: i64,
+    cursor: Option<&str>,
+    limit: i64,
+    picks: crate::api::oauth::narrow::Picks<'_>,
+) -> Result<Page<ServerSummary>, ApiError> {
+    let mut query = match cursor {
         Some(raw) => {
             let parts = decode_cursor(raw, 2)?;
             let sql = format!(
-                "{MY_SERVERS} AND (m.joined_at, m.server) > ($2, $3) ORDER BY m.joined_at, m.server LIMIT $4"
+                "{MY_SERVERS} AND (m.joined_at, m.server) > ($2, $3){} ORDER BY m.joined_at, m.server LIMIT $4",
+                picks.and("m.server", 5)
             );
             sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(username)
                 .bind(cursor_int(&parts[0])?)
                 .bind(parts[1].clone())
                 .bind(limit + 1)
-                .fetch_all(db)
-                .await?
         }
         None => {
-            let sql = format!("{MY_SERVERS} ORDER BY m.joined_at, m.server LIMIT $2 OFFSET $3");
+            let sql = format!(
+                "{MY_SERVERS}{} ORDER BY m.joined_at, m.server LIMIT $2 OFFSET $3",
+                picks.and("m.server", 4)
+            );
             sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(username)
                 .bind(limit + 1)
                 .bind(offset)
-                .fetch_all(db)
-                .await?
         }
     };
+    for server in picks.names() {
+        query = query.bind(server);
+    }
+    let mut rows = query.fetch_all(db).await?;
     let more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
     let next = match (more, rows.last()) {
@@ -1255,7 +1270,12 @@ pub(crate) async fn list_my_servers(
             my_servers_by_names(
                 db,
                 &user.username,
-                &unique_capped(names.iter().map(|n| n.to_lowercase())),
+                &unique_capped(
+                    names
+                        .iter()
+                        .map(|n| n.to_lowercase())
+                        .filter(|n| user.principal.picks(n)),
+                ),
             )
             .await?,
             None,
@@ -1266,7 +1286,15 @@ pub(crate) async fn list_my_servers(
                 items,
                 more: _,
                 next,
-            } = my_servers_page(db, &user.username, offset, cursor.as_deref(), limit).await?;
+            } = my_servers_page_for(
+                db,
+                &user.username,
+                offset,
+                cursor.as_deref(),
+                limit,
+                crate::api::oauth::narrow::Picks::for_user(Some(&user)),
+            )
+            .await?;
             Ok(Paged(items, next))
         }
     }
@@ -2875,17 +2903,21 @@ async fn find_servers(
         return Ok(Json(Vec::new()));
     }
     let fuzzy = is_fuzzy(&q);
+    let picks = crate::api::oauth::narrow::Picks::for_user(viewer);
     let sql = format!(
-        "SELECT name, display_name, password_hash, description, icon_kind, banner_color, icon_image FROM servers WHERE (lower(name) LIKE $1 ESCAPE '\\' OR lower(display_name) LIKE $1 ESCAPE '\\') AND COALESCE(password_hash, '') <> '!purging' AND ((name IN ({}) AND listed <> 0 AND COALESCE(password_hash, '') <> '!none') OR name IN (SELECT server FROM members WHERE username = $2)) ORDER BY name LIMIT 50",
-        crate::api::access::Reading::now(db).await.servers_sql()
+        "SELECT name, display_name, password_hash, description, icon_kind, banner_color, icon_image FROM servers WHERE (lower(name) LIKE $1 ESCAPE '\\' OR lower(display_name) LIKE $1 ESCAPE '\\') AND COALESCE(password_hash, '') <> '!purging' AND ((name IN ({}) AND listed <> 0 AND COALESCE(password_hash, '') <> '!none') OR name IN (SELECT server FROM members WHERE username = $2)){} ORDER BY name LIMIT 50",
+        crate::api::access::Reading::now(db).await.servers_sql(),
+        picks.and("name", 3)
     );
     let rows = state
         .replica(async |db| {
-            Ok(sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(like_pattern(&q, fuzzy))
-                .bind(viewer.map(|u| &u.username))
-                .fetch_all(db)
-                .await?)
+                .bind(viewer.map(|u| &u.username));
+            for server in picks.names() {
+                query = query.bind(server);
+            }
+            Ok(query.fetch_all(db).await?)
         })
         .await?;
     let mut out = Vec::new();

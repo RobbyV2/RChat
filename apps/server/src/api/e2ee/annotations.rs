@@ -136,6 +136,7 @@ pub(crate) async fn edit(
 ) -> Result<Message, ApiError> {
     let db = &state.db;
     let message = resolve_message(db, id, Some(user), &Proof::none()).await?;
+    let message = user.edit_target(&message, true)?.message();
     if !message.scope().e2ee() {
         return Err(ApiError::invalid(
             "Plain messages can't be edited into encrypted ones",

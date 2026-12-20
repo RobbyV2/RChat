@@ -215,6 +215,8 @@ pub struct User {
     /// Local code evidence for an SSO sign-in, including provider sessions with no code.
     /// Absent for password, recovery, and device-move sessions and for plain account reads.
     pub(crate) sso_local_otp: Option<bool>,
+    /// Authority for this request. Grant requests can only reduce the account's powers.
+    pub principal: crate::api::Principal,
     /// How the account asks to be answered; `None` without a preference.
     pub reply_preference: Option<ReplyPreference>,
     /// The temporary password the account still signs in with. Read with a session
@@ -225,7 +227,7 @@ pub struct User {
 impl User {
     /// The account's instance powers: `Some` only for the site admin.
     pub fn staff(&self) -> Option<Staff<'_>> {
-        self.is_site_admin.then_some(Staff { user: self })
+        (self.is_site_admin && self.principal.staff_allowed()).then_some(Staff { user: self })
     }
 
     /// An account-like stand-in that is no account (a webhook's poster): `password_hash` marks
@@ -258,6 +260,7 @@ impl User {
             totp_at: None,
             sso_two_factor: None,
             sso_local_otp: None,
+            principal: crate::api::Principal::Session,
             reply_preference: None,
             temp: None,
         }
@@ -355,6 +358,7 @@ impl User {
             recovery_set_at: row.try_get("recovery_set_at")?,
             suspended_at: row.try_get("suspended_at")?,
             totp_at: row.try_get("totp_at")?,
+            principal: crate::api::Principal::Session,
             sso_local_otp: match row.try_get::<Option<String>, _>("sso_amr") {
                 Err(sqlx::Error::ColumnNotFound(_)) => None,
                 value => value?.map(|amr| amr.split(',').any(|method| method == "otp")),

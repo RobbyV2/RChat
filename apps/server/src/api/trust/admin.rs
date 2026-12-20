@@ -129,6 +129,10 @@ pub(crate) async fn patch_pow(
     Authed(user): Authed,
     Json(asked): Json<BTreeMap<String, String>>,
 ) -> Result<Json<PowAdmin>, ApiError> {
+    user.principal.require(
+        "admin_pow_patch",
+        crate::api::oauth::scope_map::Use::Default,
+    )?;
     let admin = SiteAdmin::of(user)?;
     let records = ConfigRecords::load(&state.db).await?;
     let mut changes: Vec<(&'static Control, String)> = Vec::new();

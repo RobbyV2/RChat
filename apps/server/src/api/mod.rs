@@ -2812,6 +2812,8 @@ pub async fn check_profanity(db: &Db, target: ProfanityTarget, text: &str) -> Re
     Settings::cached(db).await.check_profanity(target, text)
 }
 
+pub use oauth::principal::Principal;
+
 pub struct Authed(pub User);
 pub struct MaybeAuthed(pub Option<User>);
 
@@ -2953,7 +2955,10 @@ pub(crate) async fn resolve_caller(
     headers: &HeaderMap,
 ) -> Result<Option<ResolvedCaller>, ApiError> {
     match bearer_token(headers) {
-        Some(token) => any_session(state, token).await,
+        Some(token) => match oauth::principal::kind(token) {
+            Some(kind) => oauth::principal::resolve(state, token, kind).await,
+            None => any_session(state, token).await,
+        },
         None => Ok(None),
     }
 }
@@ -3014,7 +3019,11 @@ async fn bearer_caller(
         Some(resolved) => resolved.0.clone(),
         None => any_session(state, token).await?,
     };
-    if caller.is_some() && !parts.headers.contains_key(BACKGROUND) {
+    if caller
+        .as_ref()
+        .is_some_and(|c| c.user.principal.grant().is_none())
+        && !parts.headers.contains_key(BACKGROUND)
+    {
         crate::db::queue_token_touch(&state.db, &crate::db::secret_key(token));
     }
     Ok(caller)
@@ -3024,7 +3033,9 @@ async fn bearer_user(parts: &Parts, state: &AppState) -> Result<Option<User>, Ap
     let Some(caller) = bearer_caller(parts, state).await? else {
         return Ok(None);
     };
-    two_factor::requirements::check_session(state, &caller.user, caller.stored()).await?;
+    if caller.user.principal.grant().is_none() {
+        two_factor::requirements::check_session(state, &caller.user, caller.stored()).await?;
+    }
     Ok(Some(caller.user))
 }
 
@@ -4435,6 +4446,7 @@ pub(crate) mod test_util {
             totp_at: None,
             sso_two_factor: None,
             sso_local_otp: None,
+            principal: super::Principal::Session,
             username: username.to_string(),
             display_name: username.to_string(),
             password_hash: String::new(),

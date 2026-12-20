@@ -868,6 +868,7 @@ async fn check_passwords(
 struct Who<'a> {
     username: Option<&'a str>,
     site_admin: bool,
+    principal: Option<&'a crate::api::oauth::principal::Principal>,
 }
 
 impl<'a> Who<'a> {
@@ -875,6 +876,7 @@ impl<'a> Who<'a> {
         Who {
             username: user.map(|u| u.username.as_str()),
             site_admin: user.is_some_and(|u| u.staff().is_some()),
+            principal: user.map(|u| &u.principal),
         }
     }
 }
@@ -1305,6 +1307,9 @@ pub(super) async fn channel_features<'e>(
 
 async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Gate, ApiError> {
     let key = name.to_lowercase();
+    if who.principal.is_some_and(|p| !p.picks(&key)) {
+        return Err(denied());
+    }
     let reading = Reading::now(db).await;
     // What someone who shows no password gets where one could let them in: asked for it, or,
     // while nobody may join, the uniform denial.
@@ -4644,6 +4649,8 @@ pub enum ReportMode {
 pub struct ReportScope {
     pub server: Option<String>,
     pub viewer: String,
+    /// Evidence is private to a session or an authorized device for this chat.
+    pub(crate) encrypted_evidence: bool,
     /// The channels of the server the viewer can't view.
     pub closed: Vec<i64>,
     /// The viewer sees every channel, also private ones that are gone.
@@ -4685,6 +4692,7 @@ pub async fn report_scope(
             true => Ok(ReportScope {
                 server: None,
                 viewer: user.username.clone(),
+                encrypted_evidence: user.principal.grant().is_none(),
                 closed: Vec::new(),
                 all_channels: true,
                 staff: false,
@@ -4729,6 +4737,7 @@ pub async fn report_scope(
     Ok(ReportScope {
         server: Some(view.name().to_string()),
         viewer: user.username.clone(),
+        encrypted_evidence: user.principal.grant().is_none(),
         closed,
         all_channels,
         staff,
@@ -5000,6 +5009,7 @@ pub(crate) async fn ws_server_open(
     proof: &Proof<'_>,
 ) -> sqlx::Result<bool> {
     let who = Who {
+        principal: None,
         username,
         site_admin,
     };

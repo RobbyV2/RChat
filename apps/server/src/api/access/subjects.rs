@@ -10,6 +10,7 @@ use crate::api::access::{
 use crate::api::blocks::prefix_pattern;
 use crate::api::friends::ProfilePolicy;
 use crate::api::instance::verify_binding;
+use crate::api::oauth::narrow::Picks;
 use crate::api::servers::prefix_end;
 use crate::api::{
     ApiError, Settings, UserRef, allowed, placeholders, unique_capped, user_from, user_refs,
@@ -97,6 +98,17 @@ pub enum Seen {
 }
 
 impl Seen {
+    fn available_to(&self, viewer: Option<&User>) -> bool {
+        let Some(user) = viewer else { return true };
+        match self {
+            Self::Friend | Self::Incoming => user.principal.has_scope("friends"),
+            Self::Dm => user.principal.has_scope("dms.read"),
+            Self::Common(server) | Self::Context(server) => user.principal.picks(server),
+            Self::Public => user.principal.grant().is_none(),
+            Self::Myself | Self::Everyone | Self::Badge => true,
+        }
+    }
+
     /// Whether it shows an account whose effective level is `level`.
     fn counts(&self, level: Level) -> bool {
         let least = match self {
@@ -324,15 +336,24 @@ async fn find(state: &AppState, caller: &Caller<'_>, username: &str) -> Result<F
             ("dm", DM_SQL, vec![a, b, &name], Seen::Dm),
         ];
         for (check, sql, binds, found) in steps {
-            if seen.is_none() && holds(db, check, sql, &binds).await? && found.counts(level) {
+            if seen.is_none()
+                && found.available_to(caller.user)
+                && holds(db, check, sql, &binds).await?
+                && found.counts(level)
+            {
                 seen = Some(found);
             }
         }
         if seen.is_none() {
             ran("common");
-            let server: Option<String> = sqlx::query(COMMON_SQL)
-                .bind(me)
-                .bind(&name)
+            let picks = Picks::for_user(caller.user);
+            let sql =
+                COMMON_SQL.replace(" LIMIT 1", &format!("{} LIMIT 1", picks.and("a.server", 3)));
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(me).bind(&name);
+            for server in picks.names() {
+                query = query.bind(server);
+            }
+            let server: Option<String> = query
                 .fetch_optional(db)
                 .await?
                 .map(|r| r.try_get(0))
@@ -380,7 +401,10 @@ async fn find(state: &AppState, caller: &Caller<'_>, username: &str) -> Result<F
         }
         None => {}
     }
-    if seen.is_none() && settings.profile_visibility >= Level::PublicServers {
+    if seen.is_none()
+        && Seen::Public.available_to(caller.user)
+        && settings.profile_visibility >= Level::PublicServers
+    {
         ran("public");
         let sql = public_sql(Reading::now(&state.db).await);
         let public = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -535,7 +559,7 @@ pub async fn seen_among(
     }
     let note = |seen: &mut HashMap<String, Seen>, name: String, found: Seen| {
         let counts = levels.get(&name).is_some_and(|level| found.counts(*level));
-        if counts && !seen.contains_key(&name) {
+        if counts && found.available_to(caller.user) && !seen.contains_key(&name) {
             seen.insert(name, found);
         }
     };
@@ -573,14 +597,14 @@ pub async fn seen_among(
         {
             note(&mut seen, name, Seen::Dm);
         }
-        for (name, server) in among(
-            db,
-            "SELECT b.username, MIN(b.server) FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND b.username IN ({in}) GROUP BY b.username",
-            &[me],
-            &rest(&seen),
-        )
-        .await?
-        {
+        let picks = Picks::for_user(caller.user);
+        let sql = format!(
+            "SELECT b.username, MIN(b.server) FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1{} AND b.username IN ({{in}}) GROUP BY b.username",
+            picks.and("a.server", 2)
+        );
+        let mut params = vec![me];
+        params.extend(picks.names());
+        for (name, server) in among(db, &sql, &params, &rest(&seen)).await? {
             note(&mut seen, name, Seen::Common(server));
         }
     }
@@ -615,7 +639,8 @@ pub async fn seen_among(
         }
         None => {}
     }
-    if settings.profile_visibility >= Level::PublicServers {
+    if Seen::Public.available_to(caller.user) && settings.profile_visibility >= Level::PublicServers
+    {
         let sql = format!(
             "SELECT DISTINCT m.username, '' FROM members m JOIN servers s ON s.name = m.server WHERE m.username IN ({{in}}) AND {} AND s.members_visible <> 0",
             Reading::now(&state.db).await.readable_sql()
@@ -689,6 +714,7 @@ pub async fn candidates(
     let (range, pattern) = ([q.as_str(), end.as_str()], prefix_pattern(&q));
     let like =
         "(lower(u.username) LIKE $2 ESCAPE '\\' OR lower(u.display_name) LIKE $2 ESCAPE '\\')";
+    let picks = Picks::for_user(caller.user);
     let mut sources: Vec<Vec<String>> = Vec::new();
     match context.as_ref().filter(|access| shows_members(access)) {
         Some(access) => {
@@ -716,11 +742,19 @@ pub async fn candidates(
             );
             let name = col("b.username");
             let shared = format!(
-                "SELECT DISTINCT b.username FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND {name} >= $2 AND {name} < $3 LIMIT {SOURCE_ROWS}"
+                "SELECT DISTINCT b.username FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND {name} >= $2 AND {name} < $3{} LIMIT {SOURCE_ROWS}",
+                picks.and("a.server", 4)
             );
-            sources.push(names_of(db, &related, &[me, &pattern]).await?);
-            sources.push(names_of(db, &partners, &[me, &pattern]).await?);
-            sources.push(names_of(db, &shared, &[me, q.as_str(), end.as_str()]).await?);
+            for (proof, sql) in [(Seen::Friend, related), (Seen::Dm, partners)] {
+                sources.push(if proof.available_to(caller.user) {
+                    names_of(db, &sql, &[me, &pattern]).await?
+                } else {
+                    Vec::new()
+                });
+            }
+            let mut params = vec![me, q.as_str(), end.as_str()];
+            params.extend(picks.names());
+            sources.push(names_of(db, &shared, &params).await?);
         }
         None => sources.extend([Vec::new(), Vec::new(), Vec::new()]),
     }
@@ -751,16 +785,19 @@ pub async fn candidates(
         .filter(|name| matches!(seen.get(*name), Some(Seen::Public | Seen::Everyone)))
         .collect();
     let shared: Vec<String> = match caller.user {
-        Some(me) => among(
-            db,
-            "SELECT DISTINCT b.username, '' FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND b.username IN ({in})",
-            &[me.username.as_str()],
-            &open,
-        )
-        .await?
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect(),
+        Some(me) => {
+            let sql = format!(
+                "SELECT DISTINCT b.username, '' FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1{} AND b.username IN ({{in}})",
+                picks.and("a.server", 2)
+            );
+            let mut params = vec![me.username.as_str()];
+            params.extend(picks.names());
+            among(db, &sql, &params, &open)
+                .await?
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
+        }
         None => Vec::new(),
     };
     let mut shown: Vec<(usize, String)> = names

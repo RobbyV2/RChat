@@ -2587,6 +2587,7 @@ async fn drop_user_rows(
         "DELETE FROM second_factor_failures WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM trusted_devices WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM protection_grace WHERE uid = (SELECT uid FROM users WHERE username = $1)",
+        "DELETE FROM grants WHERE uid = (SELECT uid FROM users WHERE username = $1)",
         "DELETE FROM users WHERE username = $1",
     ] {
         sqlx::query(sql).bind(key).execute(&mut **tx).await?;
@@ -5596,6 +5597,7 @@ mod tests {
                 totp_at,
                 sso_two_factor: _,
                 sso_local_otp: _,
+                principal: _,
                 reply_preference,
                 temp: _,
             } = u.clone();

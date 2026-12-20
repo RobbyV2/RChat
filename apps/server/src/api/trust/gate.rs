@@ -306,6 +306,9 @@ async fn counted(state: &AppState, class: Class, username: Option<&str>, answer:
 }
 
 pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next: Next) -> Response {
+    if let Err(e) = crate::api::oauth::principal::authorize(&state, &mut req).await {
+        return e.into_response();
+    }
     let settings = PowSettings::cached(&state.db, &state.limits).await;
     if !settings.core.enabled && !req.uri().path().starts_with("/bulk/") {
         return next.run(req).await;
@@ -326,9 +329,12 @@ pub(crate) async fn gate(state: AppState, key: ClientIp, mut req: Request, next:
         return next.run(req).await;
     }
     let _flight = state.trust.score.fly();
-    let caller = match resolve_caller(&state, req.headers()).await {
-        Ok(caller) => caller,
-        Err(e) => return e.into_response(),
+    let caller = match req.extensions().get::<Resolved>() {
+        Some(resolved) => resolved.0.clone(),
+        None => match resolve_caller(&state, req.headers()).await {
+            Ok(caller) => caller,
+            Err(e) => return e.into_response(),
+        },
     };
     req.extensions_mut().insert(Resolved(caller.clone()));
     if class == Class::Media && caller.is_none() {

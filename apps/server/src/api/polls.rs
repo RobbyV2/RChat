@@ -1059,13 +1059,16 @@ pub(crate) async fn get_poll(
 ) -> Result<Json<Poll>, ApiError> {
     let db = &state.read();
     require_guest_ok(db, user.as_ref()).await?;
-    resolve_message(
+    let message = resolve_message(
         db,
         id,
         user.as_ref(),
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
+    if let Some(viewer) = &user {
+        viewer.principal.at_message("get_poll", &message)?;
+    }
     Ok(Json(view_for(db, id, user.as_ref()).await?))
 }
 
@@ -1121,6 +1124,14 @@ async fn record_vote(
 ) -> Result<Json<Poll>, ApiError> {
     let db = &state.db;
     let resolved = poll_target(state, id, user).await?;
+    user.principal.at_message(
+        if matches!(&vote, Vote::Retract) {
+            "retract_vote"
+        } else {
+            "vote"
+        },
+        &resolved,
+    )?;
     let settings = Settings::cached(db).await;
     let switches = resolved.switches(&settings);
     let right = resolved.vote_right(db, &switches).await?;
@@ -1246,6 +1257,7 @@ pub(crate) async fn add_option(
 ) -> Result<Json<Poll>, ApiError> {
     let AddOptionReq { text, emoji } = req;
     let resolved = poll_target(&state, id, &user).await?;
+    user.principal.at_message("add_option", &resolved)?;
     let settings = Settings::cached(&state.db).await;
     let switches = resolved.switches(&settings);
     let right = resolved.vote_right(&state.db, &switches).await?;
@@ -1344,6 +1356,11 @@ async fn set_closed(
     close: bool,
 ) -> Result<Json<Poll>, ApiError> {
     let resolved = poll_target(state, id, user).await?;
+    user.principal
+        .at_message(if close { "close_poll" } else { "reopen_poll" }, &resolved)?;
+    if resolved.scope().author() != user.username && !user.principal.has_scope("moderation") {
+        return Err(ApiError::insufficient_scope("moderation"));
+    }
     let moderator = resolved.poll_manage(&state.db).await?.moderator();
     if !close {
         resolved
@@ -1449,13 +1466,16 @@ pub(crate) async fn list_voters(
     } = q;
     let db = &state.read();
     require_guest_ok(db, user.as_ref()).await?;
-    resolve_message(
+    let message = resolve_message(
         db,
         id,
         user.as_ref(),
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
+    if let Some(viewer) = &user {
+        viewer.principal.at_message("list_voters", &message)?;
+    }
     let poll = view_for(db, id, user.as_ref()).await?;
     if poll.anonymous {
         return Err(ApiError::conflict(

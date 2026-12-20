@@ -495,7 +495,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 131: the provider proof that met the second factor for this session (`tokens.sso_two_factor`).
 /// 132: hosted server and role requirements for moderator two-factor authentication.
 /// 133: notice argument spans and the command run that produced each reply.
-pub const SCHEMA_VERSION: i64 = 133;
+/// 134: application and personal token grants, including scopes, expiry and revocation.
+pub const SCHEMA_VERSION: i64 = 134;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;

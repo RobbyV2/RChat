@@ -12564,7 +12564,10 @@ async fn sessions_record_what_their_sign_in_proved_and_when() {
         (
             "c".repeat(64),
             SignIn::Sso {
-                evidence: rchat_identity::signin::Sso { mode: rchat_identity::signin::SsoMode::Rchat, amr: vec![] },
+                evidence: rchat_identity::signin::Sso {
+                    mode: rchat_identity::signin::SsoMode::Rchat,
+                    amr: vec![],
+                },
                 second: None,
                 provider: "corp",
                 sid: None,
@@ -12753,4 +12756,37 @@ async fn protection_grace_is_added_to_an_old_database() {
         }
     })
     .await;
+}
+
+#[tokio::test]
+async fn grant_tokens_upgrade_and_delete_with_the_grant() {
+    on_each_database("grant_tokens_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE grant_tokens",
+            "DROP TABLE grants",
+            "UPDATE settings SET value = '133' WHERE key = 'schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            for index in ["idx_grants_app", "idx_grants_uid", "idx_grants_app_id", "idx_grant_tokens_grant", "idx_grant_tokens_family", "idx_grant_tokens_sid", "idx_grant_tokens_expires"] {
+                assert_eq!(index_count(&db, index).await, 1, "{round} {index}");
+            }
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM grant_tokens").await, round);
+            if round == 0 {
+                sqlx::query("INSERT INTO grants(uid, kind, scopes, created_at, updated_at) VALUES(11, 'personal', 'friends', 1, 1)")
+                    .execute(&db).await.expect("grant");
+                sqlx::query("INSERT INTO grant_tokens(key, grant_id, kind, scopes, created_at) SELECT 'h:k', id, 'personal', scopes, 1 FROM grants WHERE uid=11")
+                    .execute(&db).await.expect("token");
+            } else {
+                sqlx::query("DELETE FROM grants WHERE uid=11").execute(&db).await.expect("delete grant");
+                assert_eq!(count(&db, "SELECT COUNT(*) FROM grant_tokens").await, 0);
+            }
+            close(&db).await;
+        }
+    }).await;
 }

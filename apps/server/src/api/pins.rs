@@ -99,6 +99,7 @@ pub(crate) async fn pin_as(
     actor: Option<audit::Actor>,
 ) -> Result<bool, ApiError> {
     let resolved = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
+    user.principal.at_message("pin_message", &resolved)?;
     let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
     let right = resolved.pin_right(&state.db, &switches).await?;
     let message = load_message(&state.db, id, Quotes::Skip)
@@ -218,6 +219,7 @@ pub(crate) async fn unpin_message(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let resolved = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
+    user.principal.at_message("unpin_message", &resolved)?;
     let right = resolved.unpin_right(&state.db).await?;
     let audit = moderated(&state.db, id, right.message(), &user, false).await?;
     let mut tx = state.db.begin().await?;
