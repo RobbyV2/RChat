@@ -1,0 +1,32 @@
+# Caddy 2.11.2 or later
+chat.example.com {
+    route {
+        @private path_regexp ^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)
+        respond @private 404
+        @clients path_regexp ^/(?:(?:api|\.well-known|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)
+        handle @clients {
+            reverse_proxy rchat:3000 {
+                header_up X-Real-IP {remote_host}
+                header_up -X-RChat-Proxy-Secret
+            }
+        }
+        @verify path /challenge /verify
+        handle @verify {
+            reverse_proxy captcha:8924
+        }
+        forward_auth captcha:8924 {
+            uri /check
+            @challenge status 401
+            handle_response @challenge {
+                rewrite * /challenge
+                reverse_proxy captcha:8924 {
+                    header_up X-Original-URI {http.request.orig_uri}
+                }
+            }
+        }
+        reverse_proxy rchat:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up -X-RChat-Proxy-Secret
+        }
+    }
+}

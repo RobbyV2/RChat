@@ -1,0 +1,31 @@
+# Caddy 2.11.2 or later
+chat.example.com {
+    route {
+        @private path_regexp ^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)
+        respond @private 404
+        @clients path_regexp ^/(?:(?:api|\.well-known|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)
+        handle @clients {
+            reverse_proxy rchat:3000 {
+                header_up X-Real-IP {remote_host}
+                header_up -X-RChat-Proxy-Secret
+            }
+        }
+        handle /.within.website/* {
+            reverse_proxy anubis:8923
+        }
+        forward_auth anubis:8923 {
+            uri /.within.website/x/cmd/anubis/api/check
+            header_up X-Real-IP {remote_host}
+            @challenge status 401
+            handle_response @challenge {
+                reverse_proxy anubis:8923 {
+                    header_up X-Real-IP {remote_host}
+                }
+            }
+        }
+        reverse_proxy rchat:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up -X-RChat-Proxy-Secret
+        }
+    }
+}

@@ -1,0 +1,11 @@
+bots:
+  - name: rchat-internal
+    path_regex: '^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)'
+    action: DENY
+  - name: rchat-clients
+    path_regex: '^/(?:(?:api|\.well-known|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)'
+    action: ALLOW
+  - import: (data)/meta/default-config.yaml
+status_codes:
+  CHALLENGE: 200
+  DENY: 403

@@ -1,0 +1,35 @@
+services:
+  nginx:
+    image: nginx:1.29-alpine
+    ports: ["127.0.0.1:${RCHAT_HTTP_PORT:-8080}:8080"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      default:
+        ipv4_address: 10.240.92.20
+    depends_on: [rchat, anubis]
+  rchat:
+    image: ${RCHAT_IMAGE:-ghcr.io/robbyv2/rchat:weekly}
+    environment:
+      TRUSTED_PROXIES: 10.240.92.20
+      CLIENT_IP_HEADER: x-real-ip
+      FEATURE_POW_PAGES: "off"
+      PUBLIC_URL: ${RCHAT_PUBLIC_URL:-http://localhost:8080}
+    volumes:
+      - data:/data
+  anubis:
+    image: ghcr.io/techarohq/anubis:v1.25.0
+    volumes:
+      - ./botPolicies.yaml:/etc/anubis/botPolicies.yaml:ro
+    environment:
+      BIND: ":8923"
+      TARGET: http://rchat:3000
+      POLICY_FNAME: /etc/anubis/botPolicies.yaml
+      SERVE_ROBOTS_TXT: "false"
+volumes:
+  data:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.240.92.0/24
