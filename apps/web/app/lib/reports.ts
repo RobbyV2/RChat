@@ -96,9 +96,11 @@ export const rowAbout = (r: Pick<ReportRow, 'target_kind' | 'form_label'>) =>
       ? 'Member'
       : r.target_kind === 'account'
         ? 'Account'
-        : r.target_kind === 'server'
-          ? 'Server'
-          : r.form_label
+        : r.target_kind === 'application'
+          ? 'Application'
+          : r.target_kind === 'server'
+            ? 'Server'
+            : r.form_label
 
 export interface ProofMark {
   label: string

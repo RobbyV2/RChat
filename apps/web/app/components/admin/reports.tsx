@@ -9,6 +9,7 @@ import { errorText, useStore } from '../../lib/store'
 import { Button, Pill } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Loaded, More, useAccountPages, useAccountSource, useRefreshWhen } from '../loaded'
+import { Masked } from '../ui'
 import { Name } from '../name'
 import { ReportStatuses, ReportSummary } from '../reports_panel'
 import { ops } from '../../lib/asks'
@@ -77,6 +78,7 @@ export function ReportPage({ id }: { id: string }) {
 function Report({ detail, onChanged }: { detail: ReportDetail; onChanged: () => void }) {
   const account = useAccount()
   const setError = useStore(s => s.setError)
+  const openAdmin = useStore(s => s.openAdmin)
   const { report, snapshot } = detail
   const shown = shownRow(report)
   const pick = (status: ReportStatus) =>
@@ -95,6 +97,22 @@ function Report({ detail, onChanged }: { detail: ReportDetail; onChanged: () => 
           </span>
         </Stack>
       </Surface>
+      {report.target_kind === 'application' && report.target_key.startsWith('a:') && (
+        <Surface tone="low" radius="md" pad="md" gap="sm">
+          <h3 className="font-medium">Reported application</h3>
+          {snapshot.application && (
+            <p className="break-words">
+              <Masked text={snapshot.application} />
+            </p>
+          )}
+          <Button
+            place="self-start"
+            onClick={() => openAdmin('applications', report.target_key.slice(2))}
+          >
+            Review application
+          </Button>
+        </Surface>
+      )}
       {snapshot.message && (
         <Stack gap="xs">
           <span className="text-xs font-medium text-on-surface-variant">Reported message</span>

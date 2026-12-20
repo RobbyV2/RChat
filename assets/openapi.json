@@ -587,6 +587,18 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "Limit results to paused, unowned, verified, metadata, pending or proxy applications.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -603,6 +615,16 @@
               }
             }
           },
+          "400": {
+            "description": "Unknown filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Sign in with a session",
             "content": {
@@ -615,6 +637,77 @@
           },
           "404": {
             "description": "Not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/admin/applications/{id}": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Review a registered application",
+        "description": "Site administrators can see owners, permissions, usage and recent changes.",
+        "operationId": "admin_review_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current details of this application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationReview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in with a session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -705,6 +798,16 @@
           },
           "404": {
             "description": "Not a site administrator or no such application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The current application has no pending request",
             "content": {
               "application/json": {
                 "schema": {
@@ -813,6 +916,136 @@
           },
           "429": {
             "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/admin/applications/{id}/moderate": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Moderate an application",
+        "description": "Only a site administrator can lift a site pause or turn permissions back on.\nRestoring a permission never changes any existing grant.",
+        "operationId": "admin_moderate_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerateApplication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Decision applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid permission or account; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in with a session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account ownership limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application or account unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Review the current state first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
             "content": {
               "application/json": {
                 "schema": {
@@ -7525,6 +7758,185 @@
           },
           "409": {
             "description": "The setting changed or a name is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/applications/{id}/admin_request": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Check the site's answer to an administration request",
+        "description": "The answer is shared by all active owners. It contains no reviewer or timestamps.",
+        "operationId": "application_admin_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current request status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationAdminRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may check this request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Ask the site to review a request for administration",
+        "description": "An owner may submit one request for the current application identity.\nAn approval only allows the application to ask for this optional permission.",
+        "operationId": "request_application_admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current request status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationAdminRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may request review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Application paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
             "content": {
               "application/json": {
                 "schema": {
@@ -39226,7 +39638,7 @@
           "Reports"
         ],
         "summary": "Send a report",
-        "description": "Reports a message, a member, an account or a server, or sends a bug report or feedback\n(`target.kind` `none`). `to` says who gets it: `server` goes to the moderators of the server\nit happened in (its members with Manage reports), `instance` to the instance. Messages in\ndirect conversations, accounts, servers and reports without a target go to the instance\nonly. `form` names the category of `GET /api/v1/report_forms` and `answers` answers its\nfields after those of its base; without `form` the target picks `message`, `user` or\n`server`. A report about a message keeps the message as it is now and, with `context`, up to\n10 earlier messages you can read from the same place. Accounts, servers and messages that\nanswers name must be ones you can see. Limits per account and per `to`: the same account\n(or any of its messages) once per 72 hours (`REPORT_SAME_TARGET_HOURS`), by default 3\ndifferent targets per day (`REPORT_TARGETS_PER_DAY`) and 10 reports per week\n(`REPORT_MAX_PER_WEEK`); reports without a target count apart, by default 10 per week\n(`REPORT_FEEDBACK_PER_WEEK`). Emits `reports_changed` to those who handle the report.\nA server whose `members_visible` is off shows its members only to its members and instance\nstaff: anyone else gets `Not found` for a member of it, whatever the name. A 404 counts as a\nmiss (`LOOKUP_MISSES_PER_HOUR`, as for\n`GET /api/v1/users/{username}/card`). Needs an account: guests get 401. Strict rate-limit\nbucket.",
+        "description": "Reports a message, a member, an account, a server or an application, or sends a bug report or feedback\n(`target.kind` `none`). `to` says who gets it: `server` goes to the moderators of the server\nit happened in (its members with Manage reports), `instance` to the instance. Messages in\ndirect conversations, accounts, servers, applications and reports without a target go to the instance\nonly. `form` names the category of `GET /api/v1/report_forms` and `answers` answers its\nfields after those of its base; without `form` the target picks `message`, `user` or\n`server`. A report about a message keeps the message as it is now and, with `context`, up to\n10 earlier messages you can read from the same place. Accounts, servers and messages that\nanswers name must be ones you can see. Limits per account and per `to`: the same account\n(or any of its messages) once per 72 hours (`REPORT_SAME_TARGET_HOURS`), by default 3\ndifferent targets per day (`REPORT_TARGETS_PER_DAY`) and 10 reports per week\n(`REPORT_MAX_PER_WEEK`); reports without a target count apart, by default 10 per week\n(`REPORT_FEEDBACK_PER_WEEK`). Emits `reports_changed` to those who handle the report.\nA server whose `members_visible` is off shows its members only to its members and instance\nstaff: anyone else gets `Not found` for a member of it, whatever the name. A 404 counts as a\nmiss (`LOOKUP_MISSES_PER_HOUR`, as for\n`GET /api/v1/users/{username}/card`). Needs an account: guests get 401. Strict rate-limit\nbucket.",
         "operationId": "create_report",
         "parameters": [
           {
@@ -42688,7 +43100,7 @@
           "Servers"
         ],
         "summary": "Create an automation",
-        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Counters, giveaways,\nstaff safety, voice rooms, feeds and outgoing webhooks are refused. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Giveaways, staff safety,\nvoice rooms, feeds and outgoing webhooks are refused. Counters use the server's bounded\ncounter quota. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
         "operationId": "create_automation",
         "parameters": [
           {
@@ -61975,9 +62387,14 @@
           "may_ask_admin",
           "paused",
           "verified",
-          "grants"
+          "grants",
+          "admin_requested"
         ],
         "properties": {
+          "admin_requested": {
+            "type": "boolean",
+            "description": "Whether the owners asked the site to review administration access."
+          },
           "grants": {
             "type": "integer",
             "format": "int64",
@@ -62730,6 +63147,19 @@
           }
         }
       },
+      "ApplicationAdminRequest": {
+        "type": "object",
+        "description": "Status of this application's request for administrative access.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "One of none, pending, approved, declined or withdrawn."
+          }
+        }
+      },
       "ApplicationAuditEntry": {
         "type": "object",
         "description": "One recorded change to an application.",
@@ -63271,6 +63701,37 @@
           }
         }
       },
+      "ApplicationOwner": {
+        "type": "object",
+        "description": "One person or server with ownership of an application.",
+        "required": [
+          "uid",
+          "seat",
+          "state"
+        ],
+        "properties": {
+          "seat": {
+            "type": "string",
+            "description": "Server key for a seat, otherwise empty."
+          },
+          "state": {
+            "type": "string",
+            "description": "Active, inactive, invited or lapsed."
+          },
+          "uid": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stable account number."
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Current account name, absent after deletion."
+          }
+        }
+      },
       "ApplicationPerson": {
         "type": "object",
         "description": "An account with a role or invitation for the application.",
@@ -63448,6 +63909,90 @@
           "removed": {
             "$ref": "#/components/schemas/RemovedSetting",
             "description": "The exact setting that can be restored."
+          }
+        }
+      },
+      "ApplicationReview": {
+        "type": "object",
+        "description": "Review details without exposing credentials or individual grants.",
+        "required": [
+          "application",
+          "owners",
+          "source",
+          "kind",
+          "scopes",
+          "scopes_off",
+          "redirect_uris",
+          "reports",
+          "audit"
+        ],
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/AdminApplication",
+            "description": "Application identity, verification and current administration request."
+          },
+          "audit": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationAuditEntry"
+            },
+            "description": "Recent application changes without secrets."
+          },
+          "kind": {
+            "type": "string",
+            "description": "OAuth or proxy."
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Most recent use of a live grant, in Unix seconds."
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationOwner"
+            },
+            "description": "Current owners, including inactive and lapsed people."
+          },
+          "paused_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source of a pause, if any."
+          },
+          "redirect_uris": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Registered destinations for sign-in."
+          },
+          "reports": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of reports in the instance queue about this application."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions the application may request."
+          },
+          "scopes_off": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions turned off by this site."
+          },
+          "source": {
+            "type": "string",
+            "description": "How the application was registered."
           }
         }
       },
@@ -74153,6 +74698,152 @@
           "voice"
         ]
       },
+      "ModerateApplication": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Moderation decision to apply.",
+                "enum": [
+                  "pause"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Moderation decision to apply.",
+                "enum": [
+                  "resume"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Moderation decision to apply.",
+                "enum": [
+                  "verify"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Moderation decision to apply.",
+                "enum": [
+                  "unverify"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "username",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Moderation decision to apply.",
+                "enum": [
+                  "assign_owner"
+                ]
+              },
+              "username": {
+                "type": "string",
+                "description": "Existing account name."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "uid",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Moderation decision to apply.",
+                "enum": [
+                  "remove_lapsed_owner"
+                ]
+              },
+              "uid": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Account number from the current list of lapsed owners."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "scope",
+              "enabled",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Moderation decision to apply.",
+                "enum": [
+                  "permission"
+                ]
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "False removes this permission from all current grants."
+              },
+              "scope": {
+                "type": "string",
+                "description": "Permission in the application catalog."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Moderation decision to apply.",
+                "enum": [
+                  "delete"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One decision by a site administrator."
+      },
       "MoreTime": {
         "type": "object",
         "description": "A new deadline for setting up a required protection.",
@@ -80795,11 +81486,11 @@
           },
           "target_key": {
             "type": "string",
-            "description": "Groups the reports about the same target: `u:<username>` for an account and its\nmessages, `s:<server>` for a server, `d:<id>` once the account is deleted, `-` for\nnone."
+            "description": "Groups the reports about the same target: `u:<username>` for an account and its\nmessages, `s:<server>` for a server, `a:<id>` for an application, `d:<id>` once the account is deleted, `-` for\nnone."
           },
           "target_kind": {
             "type": "string",
-            "description": "`message`, `user`, `server` or `none`."
+            "description": "`message`, `user`, `server`, `application` or `none`."
           },
           "updated_at": {
             "type": "integer",
@@ -86349,6 +87040,14 @@
         "type": "object",
         "description": "What a report keeps of its target, taken when it was sent.",
         "properties": {
+          "application": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Application name when the person filed this report.",
+            "default": null
+          },
           "automation": {
             "type": [
               "string",
@@ -86742,6 +87441,13 @@
           "kind"
         ],
         "properties": {
+          "application": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Client identifier of a registered application."
+          },
           "id": {
             "type": [
               "integer",
@@ -86778,6 +87484,7 @@
           "member",
           "account",
           "server",
+          "application",
           "none"
         ]
       },

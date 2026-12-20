@@ -262,7 +262,8 @@ operations! {
     ];
     NEVER => [
         account_sessions, session_notice, dismiss_session_notice, sign_out_others, revoke_session,
-        list_applications, register_application, preview_metadata, adopt_metadata, get_application, application_card, application_audit,
+        list_applications, register_application, preview_metadata, adopt_metadata, get_application, application_card, application_audit, application_admin_request, request_application_admin,
+        admin_review_application, admin_moderate_application,
         application_icon, set_application_icon, reset_application_icon,
         issue_application_secret, revoke_application_secret,
         edit_application, delete_application, application_members, invite_application_member,

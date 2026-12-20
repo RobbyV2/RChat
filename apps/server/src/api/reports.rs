@@ -124,6 +124,8 @@ pub enum TargetKind {
     Account,
     /// A server you can open (`server`). Goes to the instance only.
     Server,
+    /// A registered application. Goes to the instance only.
+    Application,
     /// Nothing: a bug, feedback or a question, for a form of base `none`. Goes to the instance
     /// only.
     None,
@@ -143,6 +145,9 @@ pub struct Target {
     /// `member` and `account`: the username, case-insensitive.
     #[serde(default)]
     pub username: Option<String>,
+    /// Client identifier of a registered application.
+    #[serde(default)]
+    pub application: Option<String>,
 }
 
 /// A target with the values its kind takes.
@@ -151,6 +156,7 @@ enum Aim {
     Member { server: String, username: String },
     Account { username: String },
     Server { server: String },
+    Application { id: String },
     None,
 }
 
@@ -161,6 +167,7 @@ impl Target {
             id,
             server,
             username,
+            application,
         } = self;
         let incomplete = || invalid("target", "Incomplete target");
         Ok(match kind {
@@ -176,6 +183,9 @@ impl Target {
             },
             TargetKind::Server => Aim::Server {
                 server: server.ok_or_else(incomplete)?,
+            },
+            TargetKind::Application => Aim::Application {
+                id: application.ok_or_else(incomplete)?,
             },
             TargetKind::None => Aim::None,
         })
@@ -228,6 +238,8 @@ pub(crate) struct Placed {
     pub(crate) target_kind: &'static str,
     pub(crate) target_key: String,
     pub(crate) target_user: Option<String>,
+    /// The application being reported, when the target is an application.
+    pub(crate) application_id: Option<String>,
     /// The server it happened in: name and display name.
     pub(crate) server: Option<(String, String)>,
     pub(crate) message_id: Option<i64>,
@@ -298,6 +310,7 @@ async fn place(
                 target_kind: "message",
                 target_key: format!("u:{}", scope.author()),
                 target_user,
+                application_id: None,
                 server: None,
                 message_id: Some(id),
                 channel_id: None,
@@ -391,6 +404,7 @@ async fn place(
                 target_kind: "user",
                 target_key: format!("u:{}", seen.user().username),
                 target_user: Some(seen.user().username.clone()),
+                application_id: None,
                 server: None,
                 message_id: None,
                 channel_id: None,
@@ -399,6 +413,37 @@ async fn place(
                 role: None,
                 snapshot: Snapshot {
                     user: Some(SnapUser::of(seen.user())),
+                    ..Snapshot::default()
+                },
+                franking: None,
+            })
+        }
+        Aim::Application { id } => {
+            if to == ReportKind::Server {
+                return Err(instance_only());
+            }
+            let name: String = sqlx::query_scalar(
+                "SELECT name FROM applications WHERE id=$1 AND deleted_at IS NULL AND kind='oauth'",
+            )
+            .bind(&id)
+            .fetch_optional(db)
+            .await?
+            .ok_or_else(not_found)?;
+            // Use the instance's existing abuse reasons and extra questions.
+            Ok(Placed {
+                base: Base::Server,
+                target_kind: "application",
+                target_key: format!("a:{id}"),
+                target_user: None,
+                application_id: Some(id),
+                server: None,
+                message_id: None,
+                channel_id: None,
+                channel_private: false,
+                dm_id: None,
+                role: None,
+                snapshot: Snapshot {
+                    application: Some(name),
                     ..Snapshot::default()
                 },
                 franking: None,
@@ -414,6 +459,7 @@ async fn place(
                 target_kind: "server",
                 target_key: format!("s:{}", access.name()),
                 target_user: None,
+                application_id: None,
                 server: Some((
                     access.name().to_string(),
                     access.lite().display_name.clone(),
@@ -439,6 +485,7 @@ async fn place(
                 target_kind: "none",
                 target_key: "-".to_string(),
                 target_user: None,
+                application_id: None,
                 server: None,
                 message_id: None,
                 channel_id: None,
@@ -467,6 +514,7 @@ async fn member_snapshot(
         target_kind: "user",
         target_key: format!("u:{name}"),
         target_user: Some(name.clone()),
+        application_id: None,
         server: Some((
             access.name().to_string(),
             access.lite().display_name.clone(),
@@ -493,7 +541,7 @@ fn form_of(target: &Aim) -> Option<&'static str> {
             username: _,
         }
         | Aim::Account { username: _ } => Some("user"),
-        Aim::Server { server: _ } => Some("server"),
+        Aim::Server { server: _ } | Aim::Application { .. } => Some("server"),
         Aim::None => None,
     }
 }
@@ -620,10 +668,10 @@ async fn resolve_references(
 
 /// Send a report
 ///
-/// Reports a message, a member, an account or a server, or sends a bug report or feedback
+/// Reports a message, a member, an account, a server or an application, or sends a bug report or feedback
 /// (`target.kind` `none`). `to` says who gets it: `server` goes to the moderators of the server
 /// it happened in (its members with Manage reports), `instance` to the instance. Messages in
-/// direct conversations, accounts, servers and reports without a target go to the instance
+/// direct conversations, accounts, servers, applications and reports without a target go to the instance
 /// only. `form` names the category of `GET /api/v1/report_forms` and `answers` answers its
 /// fields after those of its base; without `form` the target picks `message`, `user` or
 /// `server`. A report about a message keeps the message as it is now and, with `context`, up to
@@ -759,8 +807,16 @@ async fn submit(
         dest,
         placed: &placed,
         reporter: store::Reporter::User(&user.username),
-        form: &form.id,
-        form_label: &form.label,
+        form: if placed.target_kind == "application" {
+            "application"
+        } else {
+            &form.id
+        },
+        form_label: if placed.target_kind == "application" {
+            "Report an application"
+        } else {
+            &form.label
+        },
         form_rev: forms.rev,
         reason: &reason,
         reason_label: reason_label.as_deref(),
@@ -1096,10 +1152,10 @@ pub struct ReportRow {
     pub form: String,
     /// The name the category had when the report was sent.
     pub form_label: String,
-    /// `message`, `user`, `server` or `none`.
+    /// `message`, `user`, `server`, `application` or `none`.
     pub target_kind: String,
     /// Groups the reports about the same target: `u:<username>` for an account and its
-    /// messages, `s:<server>` for a server, `d:<id>` once the account is deleted, `-` for
+    /// messages, `s:<server>` for a server, `a:<id>` for an application, `d:<id>` once the account is deleted, `-` for
     /// none.
     pub target_key: String,
     /// The reported account; `null` for webhooks, servers, deleted accounts and none.

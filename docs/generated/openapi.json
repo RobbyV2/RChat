@@ -1071,6 +1071,185 @@
         }
       }
     },
+    "/api/v1/applications/{id}/admin_request": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Check the site's answer to an administration request",
+        "description": "The answer is shared by all active owners. It contains no reviewer or timestamps.",
+        "operationId": "application_admin_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current request status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationAdminRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may check this request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Ask the site to review a request for administration",
+        "description": "An owner may submit one request for the current application identity.\nAn approval only allows the application to ask for this optional permission.",
+        "operationId": "request_application_admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current request status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationAdminRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only owners may request review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Application paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/applications/{id}/audit": {
       "get": {
         "tags": [
@@ -32743,7 +32922,7 @@
           "Reports"
         ],
         "summary": "Send a report",
-        "description": "Reports a message, a member, an account or a server, or sends a bug report or feedback\n(`target.kind` `none`). `to` says who gets it: `server` goes to the moderators of the server\nit happened in (its members with Manage reports), `instance` to the instance. Messages in\ndirect conversations, accounts, servers and reports without a target go to the instance\nonly. `form` names the category of `GET /api/v1/report_forms` and `answers` answers its\nfields after those of its base; without `form` the target picks `message`, `user` or\n`server`. A report about a message keeps the message as it is now and, with `context`, up to\n10 earlier messages you can read from the same place. Accounts, servers and messages that\nanswers name must be ones you can see. Limits per account and per `to`: the same account\n(or any of its messages) once per 72 hours (`REPORT_SAME_TARGET_HOURS`), by default 3\ndifferent targets per day (`REPORT_TARGETS_PER_DAY`) and 10 reports per week\n(`REPORT_MAX_PER_WEEK`); reports without a target count apart, by default 10 per week\n(`REPORT_FEEDBACK_PER_WEEK`). Emits `reports_changed` to those who handle the report.\nA server whose `members_visible` is off shows its members only to its members and instance\nstaff: anyone else gets `Not found` for a member of it, whatever the name. A 404 counts as a\nmiss (`LOOKUP_MISSES_PER_HOUR`, as for\n`GET /api/v1/users/{username}/card`). Needs an account: guests get 401. Strict rate-limit\nbucket.",
+        "description": "Reports a message, a member, an account, a server or an application, or sends a bug report or feedback\n(`target.kind` `none`). `to` says who gets it: `server` goes to the moderators of the server\nit happened in (its members with Manage reports), `instance` to the instance. Messages in\ndirect conversations, accounts, servers, applications and reports without a target go to the instance\nonly. `form` names the category of `GET /api/v1/report_forms` and `answers` answers its\nfields after those of its base; without `form` the target picks `message`, `user` or\n`server`. A report about a message keeps the message as it is now and, with `context`, up to\n10 earlier messages you can read from the same place. Accounts, servers and messages that\nanswers name must be ones you can see. Limits per account and per `to`: the same account\n(or any of its messages) once per 72 hours (`REPORT_SAME_TARGET_HOURS`), by default 3\ndifferent targets per day (`REPORT_TARGETS_PER_DAY`) and 10 reports per week\n(`REPORT_MAX_PER_WEEK`); reports without a target count apart, by default 10 per week\n(`REPORT_FEEDBACK_PER_WEEK`). Emits `reports_changed` to those who handle the report.\nA server whose `members_visible` is off shows its members only to its members and instance\nstaff: anyone else gets `Not found` for a member of it, whatever the name. A 404 counts as a\nmiss (`LOOKUP_MISSES_PER_HOUR`, as for\n`GET /api/v1/users/{username}/card`). Needs an account: guests get 401. Strict rate-limit\nbucket.",
         "operationId": "create_report",
         "parameters": [
           {
@@ -36205,7 +36384,7 @@
           "Servers"
         ],
         "summary": "Create an automation",
-        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Counters, giveaways,\nstaff safety, voice rooms, feeds and outgoing webhooks are refused. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Giveaways, staff safety,\nvoice rooms, feeds and outgoing webhooks are refused. Counters use the server's bounded\ncounter quota. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
         "operationId": "create_automation",
         "parameters": [
           {
@@ -55745,6 +55924,19 @@
           }
         }
       },
+      "ApplicationAdminRequest": {
+        "type": "object",
+        "description": "Status of this application's request for administrative access.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "One of none, pending, approved, declined or withdrawn."
+          }
+        }
+      },
       "ApplicationAuditEntry": {
         "type": "object",
         "description": "One recorded change to an application.",
@@ -72002,11 +72194,11 @@
           },
           "target_key": {
             "type": "string",
-            "description": "Groups the reports about the same target: `u:<username>` for an account and its\nmessages, `s:<server>` for a server, `d:<id>` once the account is deleted, `-` for\nnone."
+            "description": "Groups the reports about the same target: `u:<username>` for an account and its\nmessages, `s:<server>` for a server, `a:<id>` for an application, `d:<id>` once the account is deleted, `-` for\nnone."
           },
           "target_kind": {
             "type": "string",
-            "description": "`message`, `user`, `server` or `none`."
+            "description": "`message`, `user`, `server`, `application` or `none`."
           },
           "updated_at": {
             "type": "integer",
@@ -76225,6 +76417,14 @@
         "type": "object",
         "description": "What a report keeps of its target, taken when it was sent.",
         "properties": {
+          "application": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Application name when the person filed this report.",
+            "default": null
+          },
           "automation": {
             "type": [
               "string",
@@ -76585,6 +76785,13 @@
           "kind"
         ],
         "properties": {
+          "application": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Client identifier of a registered application."
+          },
           "id": {
             "type": [
               "integer",
@@ -76621,6 +76828,7 @@
           "member",
           "account",
           "server",
+          "application",
           "none"
         ]
       },

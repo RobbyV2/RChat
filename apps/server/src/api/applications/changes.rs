@@ -306,7 +306,7 @@ impl ApplicationEdit {
 
 /// A permission restored later is available to ask for again. It must never
 /// silently come back on a previously issued token.
-async fn narrow_grants(
+pub(crate) async fn narrow_grants(
     conn: &mut AnyConnection,
     id: &str,
     scope: &str,

@@ -29,7 +29,7 @@ pub(super) async fn roster(
     id: &str,
 ) -> Result<Vec<ApplicationMember>, ApiError> {
     let rows = sqlx::query("SELECT uid,role,state,seat,inactive_since FROM application_members WHERE app_id=$1 ORDER BY uid")
-        .bind(id).fetch_all(conn).await?;
+        .bind(id).fetch_all(&mut *conn).await?;
     rows.into_iter()
         .map(|row| {
             let role = match row.try_get::<String, _>("role")?.as_str() {
@@ -57,7 +57,7 @@ pub(super) async fn roster(
         .collect()
 }
 
-pub(super) async fn ownership_limit(
+pub(crate) async fn ownership_limit(
     conn: &mut AnyConnection,
     uid: i64,
     max: i64,

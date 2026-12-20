@@ -24,7 +24,7 @@ import { adminRow, featureSearchRows } from '../../lib/admin_rows'
 import { useStore } from '../../lib/store'
 import type { AdminSection } from '../../lib/view'
 import { SettingsPage, type PageSection } from '../settings_page'
-import { ApplicationsSection } from './applications'
+import { ApplicationsSection, ApplicationPage } from './applications'
 import { AuditSection } from './audit'
 import { BRAND_IMAGE_ROWS, BrandingSection } from './branding'
 import { ConfigSection, controlLabel } from './config'
@@ -46,9 +46,9 @@ const SECTIONS: Record<AdminSection, { label: string; icon: LucideIcon }> = {
   branding: { label: 'Branding', icon: Palette },
   users: { label: 'Users', icon: Users },
   security: { label: 'Security', icon: ShieldCheck },
-  applications: { label: 'Applications', icon: AppWindow },
   pow: { label: 'Proof of work', icon: Cpu },
   servers: { label: 'Servers', icon: Server },
+  applications: { label: 'Applications', icon: AppWindow },
   audit: { label: 'Audit log', icon: ScrollText },
   reports: { label: 'Reports', icon: Flag },
   config: { label: 'Config', icon: SlidersHorizontal },
@@ -73,9 +73,10 @@ function Page() {
       branding: () => <BrandingSection />,
       users: () => (item === null ? <UsersSection /> : <UserPage key={item} username={item} />),
       security: () => <SecuritySection />,
-      applications: () => <ApplicationsSection />,
       pow: () => <PowSection />,
       servers: () => (item === null ? <ServersSection /> : <ServerPage key={item} name={item} />),
+      applications: () =>
+        item === null ? <ApplicationsSection /> : <ApplicationPage key={item} id={item} />,
       audit: () => <AuditSection />,
       reports: () => (item === null ? <ReportsSection /> : <ReportPage key={item} id={item} />),
       config: () => <ConfigSection />,

@@ -24,6 +24,7 @@ impl utoipa::Modify for Discriminators {
         };
         for (name, about) in [
             ("ApplicationEdit", "Setting or action to change."),
+            ("ModerateApplication", "Moderation decision to apply."),
             ("RemovedSetting", "Kind of setting the owner can restore."),
             ("ExchangeResp", "Identifies the exchange result."),
             ("PlaceAddress", "Kind of hosted destination in the URL."),
@@ -37,10 +38,10 @@ impl utoipa::Modify for Discriminators {
             for variant in &mut variants.items {
                 if let RefOr::T(Schema::Object(object)) = variant
                     && let Some(RefOr::T(Schema::Object(kind))) =
-                        object.properties.get_mut(if name == "ApplicationEdit" {
-                            "change"
-                        } else {
-                            "kind"
+                        object.properties.get_mut(match name {
+                            "ApplicationEdit" => "change",
+                            "ModerateApplication" => "action",
+                            _ => "kind",
                         })
                 {
                     kind.description = Some(about.into());
@@ -276,6 +277,8 @@ impl Modify for Bearer {
         super::applications::restores::restore_application,
         super::applications::application_card,
         super::applications::application_audit,
+        super::applications::moderation::request_application_admin,
+        super::applications::moderation::application_admin_request,
         super::applications::icons::application_icon,
         super::applications::icons::set_application_icon,
         super::applications::icons::reset_application_icon,
@@ -877,6 +880,8 @@ pub struct ApiDoc;
         super::encryption::post_rotate,
         super::oauth::keys::rotate_provider_keys,
         super::oauth::admin_scope::admin_list_applications,
+        super::applications::moderation::admin_review_application,
+        super::applications::moderation::admin_moderate_application,
         super::oauth::admin_scope::admin_allow_admin_scope,
         super::oauth::admin_scope::admin_disallow_admin_scope,
         super::encryption::put_backed_up,

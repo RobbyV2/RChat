@@ -3,6 +3,7 @@
 pub(crate) mod changes;
 pub(crate) mod icons;
 pub(crate) mod members;
+pub(crate) mod moderation;
 mod names;
 #[cfg(test)]
 mod owner_tests;
@@ -622,8 +623,12 @@ pub(crate) async fn application_audit(
     enabled(&state).await?;
     let mut conn = state.db.acquire().await?;
     member(&mut conn, &id, session.user.uid).await?;
+    Ok(private(audit_entries(&mut conn, &id).await?))
+}
+
+async fn audit_entries(conn: &mut AnyConnection,id:&str) -> Result<Vec<ApplicationAuditEntry>,ApiError>{
     let rows=sqlx::query("SELECT id,at,actor,action,detail FROM application_audit WHERE app_id=$1 ORDER BY id DESC LIMIT 100")
-        .bind(&id).fetch_all(&mut *conn).await?;
+        .bind(id).fetch_all(conn).await?;
     let mut out = Vec::new();
     for r in rows {
         out.push(ApplicationAuditEntry {
@@ -635,5 +640,5 @@ pub(crate) async fn application_audit(
                 .map_err(ApiError::internal)?,
         });
     }
-    Ok(private(out))
+    Ok(out)
 }

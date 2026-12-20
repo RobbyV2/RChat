@@ -64,9 +64,9 @@ export const ADMIN_SECTIONS = [
   'branding',
   'users',
   'security',
-  'applications',
   'pow',
   'servers',
+  'applications',
   'audit',
   'reports',
   'config',
@@ -84,7 +84,7 @@ export interface AdminTarget {
   item: string | null
 }
 
-const ADMIN_ITEMS: readonly AdminSection[] = ['users', 'servers', 'reports']
+const ADMIN_ITEMS: readonly AdminSection[] = ['users', 'servers', 'applications', 'reports']
 
 export const adminPath = (
   section: AdminSection | null,
@@ -105,7 +105,7 @@ const parseAdmin = (pathname: string): AdminTarget | null => {
   if (!found) return null
   const [, raw, item] = found
   if (raw === undefined) return { kind: 'admin', section: null, item: null }
-  const section = ADMIN_SECTIONS.find(s => s === raw)
+  const section = ADMIN_SECTIONS.find(s => s === (raw === 'apps' ? 'applications' : raw))
   if (!section) return null
   if (item === undefined) return { kind: 'admin', section, item: null }
   if (!ADMIN_ITEMS.includes(section)) return null

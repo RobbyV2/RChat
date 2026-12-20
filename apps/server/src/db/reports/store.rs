@@ -151,12 +151,15 @@ pub(crate) async fn insert(
         Some(_) => Text::blank(),
         None => kept.clone(),
     };
-    let id: i64 = sqlx::query("INSERT INTO reports(kind, server, server_name, target_kind, target_key, target_user, message_id, channel_id, channel_private, dm_id, role_id, role_name, reporter, form, form_label, form_rev, reason, reason_label, note, answers, snapshot, created_at, updated_at, franking) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $22, $23) RETURNING id")
+    let id: i64 = sqlx::query("INSERT INTO reports(kind, server, server_name, target_kind, target_key, application_id, target_user, message_id, channel_id, channel_private, dm_id, role_id, role_name, reporter, form, form_label, form_rev, reason, reason_label, note, answers, snapshot, created_at, updated_at, franking) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $23, $24) RETURNING id")
         .bind(kind.as_str())
         .bind(server)
         .bind(placed.server.as_ref().map(|(_, shown)| shown.as_str()))
-        .bind(placed.target_kind)
+        // The tables constrain the stored form base. An application uses the
+        // server abuse form and is identified by its separate a: key.
+        .bind(if placed.target_kind == "application" { "server" } else { placed.target_kind })
         .bind(&placed.target_key)
+        .bind(placed.application_id.as_deref())
         .bind(placed.target_user.as_deref())
         .bind(placed.message_id)
         .bind(placed.channel_id)
@@ -657,7 +660,7 @@ pub(crate) async fn escalate(
         Some(_) => Text::blank(),
         None => kept.clone(),
     };
-    let copy: i64 = sqlx::query("INSERT INTO reports(kind, server, server_name, target_kind, target_key, target_user, message_id, channel_id, channel_private, dm_id, role_id, role_name, reporter, form, form_label, form_rev, reason, reason_label, note, answers, snapshot, franking, escalated_from, created_at, updated_at) SELECT 'instance', server, server_name, target_kind, target_key, target_user, message_id, channel_id, channel_private, dm_id, role_id, role_name, reporter, form, form_label, form_rev, reason, reason_label, $3, $4, $5, franking, id, $1, $1 FROM reports WHERE id = $2 RETURNING id")
+    let copy: i64 = sqlx::query("INSERT INTO reports(kind, server, server_name, target_kind, target_key, application_id, target_user, message_id, channel_id, channel_private, dm_id, role_id, role_name, reporter, form, form_label, form_rev, reason, reason_label, note, answers, snapshot, franking, escalated_from, created_at, updated_at) SELECT 'instance', server, server_name, target_kind, target_key, application_id, target_user, message_id, channel_id, channel_private, dm_id, role_id, role_name, reporter, form, form_label, form_rev, reason, reason_label, $3, $4, $5, franking, id, $1, $1 FROM reports WHERE id = $2 RETURNING id")
         .bind(t)
         .bind(id)
         .bind(stored.note)

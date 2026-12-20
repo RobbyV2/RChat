@@ -151,6 +151,9 @@ pub struct SnapServer {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct Snapshot {
+    /// Application name when the person filed this report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub application: Option<String>,
     /// Name of the automation that filed the report, as it was then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub automation: Option<String>,

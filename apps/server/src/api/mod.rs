@@ -1662,6 +1662,19 @@ pub fn routes(
             .route("/servers", post(servers::create_server))
             .route("/admin/servers", post(admin::create_server_for))
             .route(
+                "/applications/{id}/admin_request",
+                get(applications::moderation::application_admin_request)
+                    .post(applications::moderation::request_application_admin),
+            )
+            .route(
+                "/admin/applications/{id}/moderate",
+                post(applications::moderation::admin_moderate_application),
+            )
+            .route(
+                "/admin/applications/{id}",
+                get(applications::moderation::admin_review_application),
+            )
+            .route(
                 "/admin/applications/{id}/may_ask_admin",
                 post(oauth::admin_scope::admin_allow_admin_scope)
                     .delete(oauth::admin_scope::admin_disallow_admin_scope),

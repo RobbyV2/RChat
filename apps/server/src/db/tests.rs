@@ -13063,6 +13063,35 @@ async fn automation_cards_upgrade_from_140_twice() {
 }
 
 #[tokio::test]
+async fn application_reviews_upgrade_from_142_twice() {
+    on_each_database("application_reviews_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE application_admin_requests",
+            "DROP TABLE client_jtis",
+            "DROP TABLE cimd_documents",
+            "UPDATE settings SET value='142' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            for sql in [
+                "SELECT COUNT(*) FROM application_admin_requests",
+                "SELECT COUNT(*) FROM client_jtis",
+                "SELECT COUNT(*) FROM cimd_documents",
+            ] {
+                assert_eq!(count(&db, sql).await, 0);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn application_access_upgrades_from_141_twice() {
     on_each_database("application_access_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
@@ -13089,4 +13118,28 @@ async fn application_access_upgrades_from_141_twice() {
         }
     })
     .await;
+}
+
+#[tokio::test]
+async fn application_reports_upgrade_from_145_twice() {
+    on_each_database("application_reports_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE reports DROP COLUMN application_id",
+            "INSERT INTO reports(kind,target_kind,target_key,form,form_label,reason,snapshot,created_at,updated_at)
+             VALUES('instance','server','s:lobby','server','Report a server','spam','{}',1,1)",
+            "UPDATE settings SET value='145' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM reports WHERE target_key='s:lobby' AND application_id IS NULL AND target_kind='server'").await, 1
+            );
+            close(&db).await;
+        }
+    }).await;
 }
