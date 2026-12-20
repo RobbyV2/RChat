@@ -809,7 +809,7 @@ export const endpoints = (c: ApiClient) => ({
     }),
   me: (background = false) =>
     c.call(ops.me, { headers: background ? BACKGROUND : {} }).then(account => {
-      if (!('servers' in account)) throw new Refused(unavailable('answer', UNREADABLE))
+      if (account.servers === undefined) throw new Refused(unavailable('answer', UNREADABLE))
       return localMe(account)
     }),
   myServers: (cursor: string | null, limit: number) =>
