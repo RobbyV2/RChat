@@ -6,6 +6,10 @@ license = "MIT"
 description = "RChat desktop shell logic, without the Tauri runtime"
 publish = false
 
+[[example]]
+name = "local-server"
+required-features = ["server"]
+
 [features]
 default = ["server"]
 # The app's own server, on computers only.
@@ -20,6 +24,7 @@ server = [
 ]
 
 [dependencies]
+rchat-route = { path = "../../../crates/route" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

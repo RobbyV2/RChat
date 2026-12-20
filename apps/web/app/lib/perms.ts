@@ -21,6 +21,8 @@ import {
 type Tie = string | undefined
 
 export interface PermsModule {
+  route_preview(query: string, settings?: string): string | undefined
+  route_browser_ice(host: string, port: number, urls: string, proxyOn: boolean): string | undefined
   identity_catalog(): string
   identity_consent(asked: string, admin: boolean): string | undefined
   identity_optional(application: string, scope: string): boolean

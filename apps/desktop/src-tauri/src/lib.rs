@@ -1052,6 +1052,8 @@ pub fn run() {
                     },
                 ));
             }
+            let network = rchat_desktop_core::network::ProxyFile::load(&app.path().app_data_dir()?);
+            app.manage(Mutex::new(network));
             let dir = app.path().app_config_dir()?;
             let loaded = settings::load(&dir);
             #[cfg(desktop)]

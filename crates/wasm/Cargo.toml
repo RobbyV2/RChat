@@ -21,6 +21,8 @@ rchat-p2p-proto = { path = "../p2p-proto" }
 rchat-place = { path = "../place" }
 rchat-pow = { path = "../pow", default-features = false, features = ["client"] }
 rchat-reports = { path = "../reports" }
+rchat-route = { path = "../route" }
+serde = { version = "1", features = ["derive"] }
 rchat-settings = { path = "../settings" }
 serde_json = "1"
 
