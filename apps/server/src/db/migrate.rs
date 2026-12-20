@@ -643,9 +643,8 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after the columns.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 33] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 32] {
     [
-        "CREATE INDEX IF NOT EXISTS idx_audit_staff_action ON audit_log(server, actor, action, created_at, id) WHERE staff_action = 1",
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_plain_accounts ON avatar_images(id) WHERE server IS NULL AND seal_key IS NULL",
