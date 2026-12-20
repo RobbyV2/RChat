@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 wasm-bindgen = "0.2"
 console_error_panic_hook = "0.1"
 rchat-content = { path = "../content" }
+rchat-identity = { path = "../identity", default-features = false, features = ["client"] }
 rchat-notify = { path = "../notify" }
 rchat-perms = { path = "../perms" }
 rchat-profanity = { path = "../profanity" }

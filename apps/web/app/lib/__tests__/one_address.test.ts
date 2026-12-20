@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { versionedUrl } from '../api_version'
-import { jwksUrl } from '../identity'
+import { jwksUrl } from '../identity/binding'
 import {
   InstanceConnection,
   endpointsFrom,

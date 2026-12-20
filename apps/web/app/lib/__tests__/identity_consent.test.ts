@@ -1,11 +1,10 @@
+import { catalog } from '../identity/rules'
 import { describe, expect, test } from 'bun:test'
 import {
   ADMIN_NOTE,
   ENCRYPTED_NOTES,
   encryptedMoveNote,
   FINISH_ELSEWHERE,
-  PER_SERVER,
-  SCOPES,
   allowLabel,
   canGrantHere,
   cleanPicks,
@@ -30,6 +29,8 @@ import {
   type Grant,
   type Seen,
 } from '../identity/consent'
+
+const { scopes: SCOPES, perServer: PER_SERVER } = catalog()
 
 const application = {
   allowed: [

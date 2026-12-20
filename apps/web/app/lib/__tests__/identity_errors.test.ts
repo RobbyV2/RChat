@@ -1,5 +1,51 @@
 import { describe, expect, test } from 'bun:test'
-import { PROTOCOL, REFUSALS, SIGN_IN, protocolLine, refusalLine, show } from '../identity/errors'
+import { PROTOCOL, REFUSALS, type Body, protocolLine, refusalLine, show } from '../api_errors'
+
+export const SIGN_IN: Record<string, { status: number; body: Body }> = {
+  wrong_password: { status: 401, body: { error: 'Invalid credentials' } },
+  code_needed: {
+    status: 401,
+    body: {
+      error: 'Enter the code from your authenticator app',
+      reason: { kind: 'invalid', field: 'code' },
+      second_factor: { pending: '<handle>', methods: ['totp', 'recovery_code'], expires_at: 0 },
+    },
+  },
+  wrong_code: {
+    status: 401,
+    body: { error: 'Wrong code', reason: { kind: 'invalid', field: 'code' } },
+  },
+  just_used: {
+    status: 401,
+    body: {
+      error: 'That code was just used. Wait for the next one.',
+      reason: { kind: 'invalid', field: 'code' },
+    },
+  },
+  same_kind: {
+    status: 400,
+    body: {
+      error: 'Use your authenticator app or your password with this',
+      reason: { kind: 'invalid', field: 'code' },
+    },
+  },
+  codes_locked: {
+    status: 423,
+    body: {
+      error: 'Too many wrong codes. Try again later',
+      reason: { kind: 'rate', retry_after: 3600 },
+    },
+  },
+  pending_gone: {
+    status: 400,
+    body: { error: 'Sign-in expired. Try again', reason: { kind: 'invalid', field: 'pending' } },
+  },
+  wrong_phrase: { status: 401, body: { error: 'Wrong username or backup phrase' } },
+  password_paced: {
+    status: 429,
+    body: { error: 'Wait 3 seconds between attempts', reason: { kind: 'rate', retry_after: 3 } },
+  },
+}
 
 describe('sign-in refusals', () => {
   test('every body is plain ASCII; only the uniform credential refusals have no reason', () => {

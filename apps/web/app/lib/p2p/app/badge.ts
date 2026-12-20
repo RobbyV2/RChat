@@ -1,5 +1,5 @@
 import { sessionStore } from '../../instances'
-import { verifyBinding } from '../../identity'
+import { verifyBinding } from '../../identity/binding'
 import type { OwnBadge } from '../db'
 import type { BadgeSlot } from '../badge'
 import type { IdentityScope, P2pParts } from './scope'

@@ -1,4 +1,5 @@
-import { GROUPS, PER_SERVER, SCOPES, waitingLine } from './consent'
+import { waitingLine } from './consent'
+import { catalog } from './rules'
 
 export const APPLICATION_KINDS = ['oauth', 'proxy'] as const
 export type ApplicationKind = (typeof APPLICATION_KINDS)[number]
@@ -10,6 +11,7 @@ export const capabilities = (
   servers: readonly string[],
   chats: readonly string[]
 ) => {
+  const { scopes: SCOPES, groups: GROUPS, perServer: PER_SERVER } = catalog()
   const where = (d: (typeof SCOPES)[number]) => {
     const places = d.servers === 'chats' ? chats : d.servers === 'pick' ? servers : []
     return (d.scope === 'servers' || PER_SERVER.includes(d.scope) || d.servers === 'chats') &&

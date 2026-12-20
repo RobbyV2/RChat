@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   ADMIN_LINE,
-  REQUIREMENTS,
+  requirements,
   whyText,
   banner,
   guidedSetup,
@@ -19,13 +19,13 @@ const grace = (over: Partial<MeProtections> = {}): MeProtections => ({
 
 describe('the registry', () => {
   test('setup order, labels and step titles', () => {
-    expect(REQUIREMENTS.map(r => r.key)).toEqual(['new_password', 'totp', 'backup_phrase'])
-    expect(REQUIREMENTS.map(r => r.label)).toEqual([
+    expect(requirements().map(r => r.key)).toEqual(['new_password', 'totp', 'backup_phrase'])
+    expect(requirements().map(r => r.label)).toEqual([
       'A password of your own',
       'Authenticator codes',
       'A saved backup phrase',
     ])
-    expect(REQUIREMENTS.map(r => r.step)).toEqual([
+    expect(requirements().map(r => r.step)).toEqual([
       'Choose your own password',
       'Set up an authenticator app',
       'Save a backup phrase',

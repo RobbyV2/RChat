@@ -19,7 +19,7 @@ import {
   jwksUrl,
   verifyAssertion,
   verifyBinding,
-} from '../identity'
+} from '../identity/binding'
 import { writeJson } from '../api/masks'
 import { sha256 } from '../crypto/hash'
 import { signer } from '../crypto/sig'

@@ -1,5 +1,5 @@
 import type { RequiredProtection } from '../api/gen'
-import { REQUIREMENTS } from '../identity/protections'
+import { requirements } from '../identity/protections'
 import { fromLocalInput } from '../scheduled'
 
 export const SECURITY_GROUPS = [
@@ -17,15 +17,16 @@ export const PROTECTION_STATES = [
   { id: 'overdue', label: 'Limited' },
 ] as const
 
-export const protectionFilters = REQUIREMENTS.flatMap(requirement =>
-  PROTECTION_STATES.map(({ id, label }) => ({
-    value: `${requirement.key}:${id}`,
-    label: `${requirement.label} · ${label}`,
-  }))
-)
+export const protectionFilters = () =>
+  requirements().flatMap(requirement =>
+    PROTECTION_STATES.map(({ id, label }) => ({
+      value: `${requirement.key}:${id}`,
+      label: `${requirement.label} · ${label}`,
+    }))
+  )
 
 export const protectionFilter = (value?: string | null) =>
-  protectionFilters.find(f => f.value === value)?.value ?? ''
+  protectionFilters().find(f => f.value === value)?.value ?? ''
 
 export const stateLabel = (state: string) =>
   PROTECTION_STATES.find(s => s.id === state)?.label ?? state

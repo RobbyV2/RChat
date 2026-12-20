@@ -379,7 +379,7 @@ export function UsersSection() {
         onChange={event => openAdmin('users', null, event.target.value || null)}
       >
         <option value="">All protection states</option>
-        {protectionFilters.map(option => (
+        {protectionFilters().map(option => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>

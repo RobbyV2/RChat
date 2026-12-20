@@ -90,7 +90,7 @@ test('count links and the Users filter name only built requirements and states',
       expect(protectionFilter(filter)).toBe(filter)
     }
   }
-  expect(protectionFilters).toHaveLength(9)
+  expect(protectionFilters()).toHaveLength(9)
   expect(protectionFilter('totp:unknown')).toBe('')
   expect(protectionFilter('passkey:grace')).toBe('')
   const html = renderToStaticMarkup(<UsersSection />)

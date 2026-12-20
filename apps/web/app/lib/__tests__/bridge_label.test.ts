@@ -13,7 +13,7 @@ import {
   type JWK,
 } from 'jose'
 import { own } from './helpers/fixture'
-import { BRIDGE_AUD, BINDING_AUD, BINDING_MAX_TTL } from '../identity'
+import { BRIDGE_AUD, BINDING_AUD, BINDING_MAX_TTL } from '../identity/binding'
 import { bridgeEnv, linkUrl } from '../p2p/bridge/config'
 import { VerifiedBridge, bridgeLabel } from '../p2p/bridge_label'
 import { keyId, newKeyPair } from '../p2p/keys'

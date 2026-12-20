@@ -21,6 +21,23 @@ import {
 type Tie = string | undefined
 
 export interface PermsModule {
+  identity_catalog(): string
+  identity_consent(asked: string, admin: boolean): string | undefined
+  identity_optional(application: string, scope: string): boolean
+  identity_default_ticked(scope: string): boolean
+  identity_initial(asked: string, application: string, admin: boolean): string | undefined
+  identity_normalize(ticked: string): string | undefined
+  identity_needs_servers(ticked: string): string | undefined
+  identity_toggle(
+    ticked: string,
+    scope: string,
+    on: boolean,
+    application: string
+  ): string | undefined
+  identity_picks(servers: string, picked?: string): string | undefined
+  identity_grant(grant: string, ask: string): string | undefined
+  identity_protection_mode(unmet: boolean, restricted: boolean): string
+  identity_methods(listed: string, locked: boolean): string | undefined
   canonical_json(text: string): string | undefined
   mask_profanity(text: string): string
   mask_file_name(name: string): string

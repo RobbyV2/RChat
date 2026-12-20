@@ -1,4 +1,4 @@
-import { verifyBridgeProof, type BridgeProofOptions } from '../identity'
+import { verifyBridgeProof, type BridgeProofOptions } from '../identity/binding'
 import { isKeyId } from './keys'
 
 // The instance's widget bridge as a member device knows it. A member shows as the bridge, and
