@@ -22,8 +22,8 @@ x-rchat: &rchat
   stop_grace_period: 35s
   networks: [edge, backend]
   depends_on:
-    postgres:
-      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
     valkey:
       condition: service_healthy
 
@@ -96,6 +96,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+
+  migrate:
+    image: ${RCHAT_IMAGE:-ghcr.io/robbyv2/rchat:weekly}
+    command: ["/app/start.sh", "migrate"]
+    networks: [backend]
+    environment: *env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
 
   api:
     <<: *rchat

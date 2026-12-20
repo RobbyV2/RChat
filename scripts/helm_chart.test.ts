@@ -37,6 +37,7 @@ type Doc = {
         terminationGracePeriodSeconds: number
         containers: {
           name: string
+          command?: string[]
           env?: { name: string; value?: string }[]
           livenessProbe?: { httpGet: { path: string } }
           readinessProbe?: { httpGet: { scheme: string; path: string } }
@@ -92,6 +93,14 @@ test('the Kubernetes role manifests allow the default drain and cleanup windows'
 })
 
 describe.skipIf(!helm)('Kubernetes chart', () => {
+  test('the migration job runs before rollout with external stores and credentials', () => {
+    const job = manifests(split).one('Job', 'migrate-1')
+    expect(job.metadata.annotations?.['helm.sh/hook']).toBe('pre-install,pre-upgrade')
+    expect(job.spec.template?.spec.containers[0].command).toEqual(['/app/server', 'db', 'migrate'])
+    const { docs } = manifests({ ...split, migrateJob: false })
+    expect(docs.some(doc => doc.metadata.name.includes('-migrate-'))).toBe(false)
+  })
+
   test('the probes and grace period track the configured drain for every role', () => {
     checkProbes(manifests({}).docs, 20)
     for (const seconds of [5, 45]) {

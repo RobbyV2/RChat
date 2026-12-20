@@ -1,7 +1,9 @@
 #!/bin/sh
 set -e
 
+single_port=off
 if [ "${RCHAT_SINGLE_PORT:-}" = 1 ] || [ "${RCHAT_SINGLE_PORT:-}" = true ] || [ "${RCHAT_SINGLE_PORT:-}" = on ] || [ "${RCHAT_SINGLE_PORT:-}" = yes ] || [ "${1:-}" = single-port ]; then
+    single_port=on
     # Check the same source the server will use. A mounted secret need not end
     # in a newline, and stays in the file instead of entering the environment.
     address=${DATABASE_URL:-}
@@ -16,6 +18,17 @@ if [ "${RCHAT_SINGLE_PORT:-}" = 1 ] || [ "${RCHAT_SINGLE_PORT:-}" = true ] || [ 
             ;;
     esac
     unset address
+    export PGSSLMODE="${PGSSLMODE:-require}"
+    if [ "${1:-}" = single-port ]; then shift; fi
+fi
+
+# A release job may run before the platform assigns a web port.
+if [ "${1:-}" = migrate ]; then
+    shift
+    exec ./server db migrate "$@"
+fi
+
+if [ "$single_port" = on ]; then
     case "${PORT:-}" in
         '' | 0* | *[!0-9]* | ??????*) echo "Expected a numeric web port in PORT." >&2; exit 1 ;;
     esac
@@ -30,8 +43,6 @@ if [ "${RCHAT_SINGLE_PORT:-}" = 1 ] || [ "${RCHAT_SINGLE_PORT:-}" = true ] || [ 
         export PUBLIC_URL="https://$RCHAT_PLATFORM_DOMAIN"
     fi
     export AUTH_REGISTRATION="${AUTH_REGISTRATION:-closed}"
-    export PGSSLMODE="${PGSSLMODE:-require}"
-    if [ "${1:-}" = single-port ]; then shift; fi
 fi
 
 # Docker starts each probe with the original environment. Resolve the port above
