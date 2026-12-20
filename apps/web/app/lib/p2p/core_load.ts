@@ -459,6 +459,11 @@ export interface ServerLinks {
   free(): void
 }
 
+export interface ServerBanDeadlines {
+  sync(rows: string): string
+  free(): void
+}
+
 interface ServerRoleWrite {
   refusal(): 'permission' | 'noSpace' | 'mention' | 'timer' | undefined
   kind(): string
@@ -487,6 +492,8 @@ export interface P2pModule {
   serverInviteHash(secret: string): string | undefined
   ServerInvites: new () => ServerInvites
   ServerRoleWrite: new (request: string, facts: string) => ServerRoleWrite
+  serverUnbanWait(mine: boolean, random: number): number
+  ServerBanDeadlines: new () => ServerBanDeadlines
   serverSupportsTimeout(version?: number): boolean
   serverSupportsAdmin(version?: number): boolean
   serverPermissions(request: string | undefined, facts: string): string

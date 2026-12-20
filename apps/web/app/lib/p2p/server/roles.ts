@@ -35,7 +35,8 @@ type Action =
   | { op: 'delete'; role: string }
   | { op: 'assign'; to: string; role: string; grandfather: boolean }
   | { op: 'revoke'; to: string; role: string }
-  | { op: 'kick' | 'unban'; to: string }
+  | { op: 'kick'; to: string }
+  | { op: 'unban'; to: string; expiry?: number }
   | { op: 'ban'; to: string; wipe: boolean; seconds?: number; purgeH?: number }
   | { op: 'timeout'; to: string; seconds: number }
   | { op: 'admin'; to: string; admin: AdminFact | null }
@@ -66,6 +67,8 @@ async function changeNow(cx: ServerCtx, room: string, action: Action, reason?: s
     positions: action.op === 'create' ? Object.values(s.roles).map(r => r.pos) : undefined,
     current: action.op === 'edit' ? s.roles[action.role] : undefined,
     membership: 'to' in action ? membershipOf(s, action.to) : undefined,
+    banUntil: action.op === 'unban' ? memberOf(s, action.to)?.banUntil : undefined,
+    now: action.op === 'unban' ? cx.clock.now() : undefined,
   }
   const draft = new (core().ServerRoleWrite)(
     JSON.stringify({ ...action, reason: reason?.toWellFormed?.() ?? reason, ...viaField(via) }),
@@ -214,8 +217,9 @@ export function ban(
 }
 
 // `via`: the automation doc whose softban a runner lifts.
-export function unban(cx: ServerCtx, room: string, ik: string, via?: string) {
-  return change(cx, room, { op: 'unban', to: ik }, undefined, via)
+// A timer names the deadline it observed, checked against the current ban under the room lock.
+export function unban(cx: ServerCtx, room: string, ik: string, via?: string, expiry?: number) {
+  return change(cx, room, { op: 'unban', to: ik, expiry }, undefined, via)
 }
 
 // Times a member out for `seconds` from the time it is signed, in rooms whose rules read

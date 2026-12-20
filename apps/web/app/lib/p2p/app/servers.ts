@@ -1505,7 +1505,8 @@ export function createServersPart(
     setTimer: (fn, ms) => time().after(ms, fn),
     clearTimer: t => (t as Cancel)(),
     view: room => useP2p.getState().servers[room] ?? null,
-    unban: (room, ik) => void state.servers?.roles.unban(room, ik).catch(() => {}),
+    unban: (room, ik, end) =>
+      void state.servers?.roles.unban(room, ik, undefined, end).catch(() => {}),
   })
   scope.onDispose(
     useP2p.subscribe((s, prev) => {

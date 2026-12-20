@@ -13,6 +13,7 @@ import {
 } from '../p2p/acl/rules'
 import { BanExpiry, banStateText, dueUnbans, unbanWait, UNBAN_WAIT_MAX } from '../p2p/ban_expiry'
 import type { MemberView } from '../p2p/server/types'
+import { Hub, ManualClock, joinWithCode, makeMember } from './p2p_server_net'
 
 const HOUR = 3_600_000
 const ban = (c: Record<string, unknown>, ts = 1_000_000) => ({ ts, c: { to: 'bob', ...c } })
@@ -235,6 +236,29 @@ describe('ban expiry', () => {
     }
     return { expiry, rooms, unbans, advance }
   }
+
+  test('an expiry queued behind a replacement ban cannot lift it', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Club')
+    await joinWithCode(clock, a, room, b)
+    const ik = b.node.ik
+    await a.servers.ban(room, ik, 'temporary', false, { seconds: 60 })
+    const end = a.servers.sumOf(room).members[ik]!.banUntil!
+    expect(end).toBeGreaterThan(clock.now())
+    clock.t = end
+    await a.servers.roles.unban(room, ik)
+    const replace = a.servers.ban(room, ik, 'permanent')
+    const expiry = a.servers.roles.unban(room, ik, undefined, end)
+    await replace
+    await expect(expiry).rejects.toThrow()
+    expect(a.servers.sumOf(room).members[ik]!.m).toBe('ban')
+    expect(a.servers.sumOf(room).members[ik]!.banUntil).toBeUndefined()
+    await a.servers.roles.unban(room, ik)
+    expect(a.servers.sumOf(room).members[ik]?.m).not.toBe('ban')
+  })
 
   test('the banner lifts its ban when it ends', () => {
     const r = rig()
