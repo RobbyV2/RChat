@@ -49,6 +49,7 @@ pub mod member_search;
 pub mod messages;
 pub(crate) mod metrics;
 pub mod names;
+pub(crate) mod network;
 pub mod network_caps;
 pub mod notices;
 pub mod oauth;
@@ -4063,6 +4064,7 @@ fn api_routes(
         .route("/admin/announcements/{id}", delete(announcements::remove))
         .route("/admin/brand/{kind}", delete(brand::delete_asset))
         .route("/instance", get(instance::instance))
+        .route("/network/self", get(network::network_self))
         .route("/identity/assertion", post(instance::assertion))
         .route("/p2p/ice", get(instance::ice))
         .route("/admin/settings", patch(admin::repair_settings))
@@ -4155,6 +4157,7 @@ fn api_routes(
         )
         .route("/admin/pow/rotate", post(trust::admin::rotate))
         .route("/admin/pow/stats", get(trust::admin::pow_stats))
+        .route("/admin/network", get(network::admin_network))
         .route(
             "/admin/channels/{id}/staff_view",
             post(staff_audit::staff_view),

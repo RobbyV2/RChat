@@ -432,6 +432,8 @@ impl AppConfig {
         config.proxy_trust =
             ProxyTrust::from_config(config.trust_proxy, config.trusted_proxies.as_deref())?
                 .with_header(e.value(&st::CLIENT_IP_HEADER).as_deref())?;
+        config.proxy_trust.protocol = config.proxy_protocol.mode();
+        config.proxy_trust.network_self_public = e.switch(&st::NETWORK_SELF_PUBLIC)?;
         if let Some(spec) = config.instance_signing_key.as_ref().map(Secret::expose)
             && !spec.trim().is_empty()
         {

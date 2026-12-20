@@ -19,6 +19,12 @@ Other instances accept this instance's identity assertions only when `PUBLIC_URL
 
 Offer the hybrid key exchange `X25519MLKEM768` at the proxy, so recorded traffic stays private against a future quantum computer. nginx built with OpenSSL 3.5 or newer takes `ssl_ecdh_curve X25519MLKEM768:X25519;`. Outgoing connections from the server also offer `X25519MLKEM768` first.
 
+## Check the connection
+
+Open `/api/v1/network/self` on the site. It shows your client address, address family, whether a trusted proxy supplied the address, and the public scheme and host. Compare these with the address you used to open the site. A shared proxy address can cause unrelated visitors to share one rate limit.
+
+The site administrator can also check `/api/v1/admin/network` for the socket peer, which header supplied the address, the rate-limit group and proxy configuration hints. To check the proxy before creating the first account, temporarily set `NETWORK_SELF_PUBLIC=on` and restart. This makes the full diagnostics available to anyone. Turn it off and restart again when setup is complete.
+
 ## TCP load balancers
 
 When a TCP load balancer sends the PROXY protocol, it puts the client address before the HTTP request or TLS handshake. RChat accepts versions 1 and 2 on the same port. The default is `PROXY_PROTOCOL=off`.

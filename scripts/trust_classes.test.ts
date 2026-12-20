@@ -125,6 +125,7 @@ describe('trust classes', () => {
         'GET /brand',
         'GET /health',
         'GET /instance',
+        'GET /network/self',
         'POST /pow/challenge',
         'POST /pow/pass',
         'GET /pow/status',

@@ -214,7 +214,7 @@ operations! {
     // Discovery, health, other protocols and public resources use their own credentials or none.
     NEVER => [
         jwks, well_known, scrape, get_brand, get_asset, bridge_card, bridge_join,
-        bridge_publication, health, ready, instance, get_settings, about, socket, peerjs_challenge,
+        bridge_publication, health, ready, instance, network_self, get_settings, about, socket, peerjs_challenge,
         new_id,
     ];
     NEVER => [
@@ -291,7 +291,7 @@ operations! {
     ADMIN => [
         admin_list_announcements, admin_schedule_announcement, admin_remove_announcement,
         admin_audit, admin_ban_user, admin_staff_view, admin_config, gated_counts, admin_delete_message,
-        admin_overview, admin_pow, admin_pow_stats, admin_protections, admin_list_publications,
+        admin_overview, admin_network, admin_pow, admin_pow_stats, admin_protections, admin_list_publications,
         admin_remove_publication, admin_get_report_forms, admin_put_report_forms,
         admin_list_report_mutes, admin_mute_reporter, admin_unmute_reporter, admin_list_reports,
         admin_report_groups, admin_reports_open, admin_resolve_reports, admin_list_servers,

@@ -96,6 +96,27 @@ fn check_page(to: &str) -> Response {
     res
 }
 
+pub(crate) async fn valid_pass(
+    state: &AppState,
+    headers: &HeaderMap,
+    group: Option<IpAddr>,
+) -> bool {
+    let Some(group) = group else { return false };
+    match (
+        cookie(headers),
+        Caller::new(group, budget::wide(group), None, agent(headers), None),
+    ) {
+        (Some(pass), Ok(caller)) => state
+            .trust
+            .run(state, &[pass], |trust, now| {
+                trust.page_ok(&caller, pass, now)
+            })
+            .await
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
 /// Stands in front of the site's pages while the page check is on.
 pub(crate) async fn page_gate(
     State((state, key)): State<(AppState, ClientIp)>,
@@ -137,20 +158,7 @@ pub(crate) async fn page_gate(
         Some(Action::Challenge) => {}
     }
     let group = budget::group(remote);
-    let passed = match (
-        cookie(req.headers()),
-        Caller::new(group, budget::wide(group), None, agent(req.headers()), None),
-    ) {
-        (Some(pass), Ok(caller)) => state
-            .trust
-            .run(&state, &[pass], |trust, now| {
-                trust.page_ok(&caller, pass, now)
-            })
-            .await
-            .unwrap_or(false),
-        _ => false,
-    };
-    if passed {
+    if valid_pass(&state, req.headers(), Some(group)).await {
         return next.run(req).await;
     }
     let asked = req

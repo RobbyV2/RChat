@@ -2581,6 +2581,15 @@
         "value": "192.0.2.10"
       },
       {
+        "note": "# Expose full proxy diagnostics at /api/v1/admin/network during setup. Turn off after checking the proxy."
+      },
+      {
+        "env": "NETWORK_SELF_PUBLIC",
+        "name": "NETWORK_SELF_PUBLIC",
+        "set": false,
+        "value": "off"
+      },
+      {
         "note": "# Docker only: on runs the separate PeerJS server in this container too. Default: only when"
       },
       {
@@ -6539,6 +6548,12 @@
     {
       "env": "PROXY_PROTOCOL_PEERS",
       "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "NETWORK_SELF_PUBLIC",
+      "kind": "switch",
       "scope": "start"
     },
     {

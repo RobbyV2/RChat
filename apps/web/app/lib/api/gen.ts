@@ -2238,6 +2238,38 @@ export interface MyOnboarding {
   welcome_seen_at: number | null
 }
 
+export interface NetworkAuth {
+  enabled: boolean
+}
+
+export type NetworkCheck = NetworkSelf & {
+  address_group: string
+  forward_auth: NetworkAuth
+  hints: string[]
+  page_pass: boolean
+  peer_address: string
+  peer_trusted: boolean
+  proxy_protocol: string
+  public_url_pinned: boolean
+  source: string
+  trust: NetworkTrust
+}
+
+export interface NetworkSelf {
+  client_address: string
+  family: string
+  host: string
+  scheme: string
+  via: string
+}
+
+export interface NetworkTrust {
+  class: string
+  enabled: boolean
+  needs_token: boolean
+  token: string
+}
+
 export interface NewAccountReq {
   display_name?: string | null
   servers?: ServerEntry[]
@@ -5720,6 +5752,10 @@ export interface Decoded {
   MoveSlot: MoveSlot
   MutedReporter: MutedReporter
   MyOnboarding: MyOnboarding
+  NetworkAuth: NetworkAuth
+  NetworkCheck: NetworkCheck
+  NetworkSelf: NetworkSelf
+  NetworkTrust: NetworkTrust
   NewAccountReq: NewAccountReq
   NewAutomation: NewAutomation
   NewConfigShare: NewConfigShare
@@ -6420,6 +6456,10 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MoveSlot: ref((): Schema<MoveSlot> => obj({ code: str(), expires_at: int(), seat: str(), slot: str() }) as Schema<MoveSlot>),
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
   MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), mode: opt(ref(() => decode.ChannelMode)), picked: opt(arr(int())), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState), todos: opt(arr(str())), welcome_due: opt(bool), welcome_seen_at: orNull(int()) }) as Schema<MyOnboarding>),
+  NetworkAuth: ref((): Schema<NetworkAuth> => obj({ enabled: bool }) as Schema<NetworkAuth>),
+  NetworkCheck: ref((): Schema<NetworkCheck> => merged(ref(() => decode.NetworkSelf), obj({ address_group: str(), forward_auth: ref(() => decode.NetworkAuth), hints: arr(str()), page_pass: bool, peer_address: str(), peer_trusted: bool, proxy_protocol: str(), public_url_pinned: bool, source: str(), trust: ref(() => decode.NetworkTrust) })) as Schema<NetworkCheck>),
+  NetworkSelf: ref((): Schema<NetworkSelf> => obj({ client_address: str(), family: str(), host: str(), scheme: str(), via: str() }) as Schema<NetworkSelf>),
+  NetworkTrust: ref((): Schema<NetworkTrust> => obj({ class: str(), enabled: bool, needs_token: bool, token: str() }) as Schema<NetworkTrust>),
   NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), servers: opt(arr(ref(() => decode.ServerEntry))), username: str() }) as Schema<NewAccountReq>),
   NewAutomation: ref((): Schema<NewAutomation> => obj({ body: jsonObject }) as Schema<NewAutomation>),
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
@@ -6935,6 +6975,7 @@ export const ops = {
   admin_list_users: op<never, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, AdminListedAccount[], true>({ method: 'GET', path: '/admin/users', ok: arr(ref(() => decode.AdminListedAccount)), paged: true }),
   admin_more_time: op<{ username: string }, never, MoreTime, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/protections/more_time', ok: ref(() => decode.OkResp), paged: false }),
   admin_mute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
+  admin_network: op<never, never, never, NetworkCheck, false>({ method: 'GET', path: '/admin/network', ok: ref(() => decode.NetworkCheck), paged: false }),
   admin_overview: op<never, never, never, AdminOverview, false>({ method: 'GET', path: '/admin/overview', ok: ref(() => decode.AdminOverview), paged: false }),
   admin_patch_settings: op<never, never, SettingsPatch, PublicSettings, false>({ method: 'PATCH', path: '/admin/settings', ok: ref(() => decode.PublicSettings), paged: false }),
   admin_pow: op<never, never, never, PowAdmin, false>({ method: 'GET', path: '/admin/pow', ok: ref(() => decode.PowAdmin), paged: false }),
@@ -7209,6 +7250,7 @@ export const ops = {
   mute_reporter: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/servers/{name}/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
   my_open: op<never, { cursor?: string | null }, never, OpenCount[], true>({ method: 'GET', path: '/reports/open', ok: arr(ref(() => decode.OpenCount)), paged: true }),
   my_presence: op<never, never, never, PresenceChoices, false>({ method: 'GET', path: '/me/presence', ok: ref(() => decode.PresenceChoices), paged: false }),
+  network_self: op<never, never, never, NetworkSelf, false>({ method: 'GET', path: '/network/self', ok: ref(() => decode.NetworkSelf), paged: false }),
   open: op<{ id: string }, never, WidgetOpen, Session, false>({ method: 'POST', path: '/widgets/{id}/session', ok: ref(() => decode.Session), paged: false }),
   open_dm: op<never, never, OpenDmReq, DmSummary, false>({ method: 'POST', path: '/dms', ok: ref(() => decode.DmSummary), paged: false }),
   p2p_binding: op<never, never, BindingRequest, Binding, false>({ method: 'POST', path: '/identity/p2p_binding', ok: ref(() => decode.Binding), paged: false }),

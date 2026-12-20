@@ -7,7 +7,7 @@ use axum::http::header::FORWARDED;
 use axum::http::{Extensions, HeaderMap, Request};
 use tracing::warn;
 
-use super::proxy_protocol::{Connection, ProxySource};
+use super::proxy_protocol::{Connection, Mode, ProxySource};
 
 static WARNED: AtomicBool = AtomicBool::new(false);
 
@@ -104,6 +104,8 @@ impl ClientHeader {
 pub struct ProxyTrust {
     pub(crate) peers: ProxyPeers,
     source: ClientHeader,
+    pub(crate) protocol: Mode,
+    pub(crate) network_self_public: bool,
 }
 
 #[derive(Default)]
@@ -118,6 +120,8 @@ impl ProxyTrust {
     pub(crate) const ANY: Self = Self {
         peers: ProxyPeers::Any,
         source: ClientHeader::Auto,
+        protocol: Mode::Off,
+        network_self_public: false,
     };
 
     pub fn from_config(trust_proxy: bool, trusted: Option<&str>) -> anyhow::Result<Self> {
@@ -144,7 +148,7 @@ impl ProxyTrust {
         };
         Ok(Self {
             peers,
-            source: ClientHeader::Auto,
+            ..Self::default()
         })
     }
 
@@ -197,6 +201,10 @@ impl ProxyTrust {
     }
 
     pub fn client(&self, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+        self.client_source(peer, headers).0
+    }
+
+    fn client_source(&self, peer: IpAddr, headers: &HeaderMap) -> (IpAddr, &'static str) {
         let peer = peer.to_canonical();
         if !self.trusts(peer) {
             if matches!(self.peers, ProxyPeers::Listed(_))
@@ -208,9 +216,10 @@ impl ProxyTrust {
                     "ignoring forwarded client address headers from a peer outside TRUSTED_PROXIES (logged once)"
                 );
             }
-            return peer;
+            return (peer, "peer");
         }
-        match self.selected(headers) {
+        let selected = self.selected(headers);
+        let address = match selected {
             ClientHeader::ForwardedFor => self
                 .walk(headers.get_all("x-forwarded-for").iter().flat_map(|value| {
                     value.to_str().unwrap_or_default().split(',').map(|raw| {
@@ -227,13 +236,22 @@ impl ProxyTrust {
                 let mut values = headers.get_all(name).iter();
                 let address = values.next().and_then(|v| v.to_str().ok()).and_then(hop);
                 if values.next().is_some() {
-                    return peer;
+                    return (peer, "peer");
                 }
                 address
             }
             ClientHeader::ProxyProtocol | ClientHeader::Auto => None,
-        }
-        .unwrap_or(peer)
+        };
+        let Some(address) = address else {
+            return (peer, "peer");
+        };
+        let name = match selected {
+            ClientHeader::ForwardedFor => "x-forwarded-for",
+            ClientHeader::Forwarded => "forwarded",
+            ClientHeader::Single(name) => name,
+            ClientHeader::ProxyProtocol | ClientHeader::Auto => "peer",
+        };
+        (address, name)
     }
 
     pub(crate) fn origin_headers<'a>(
@@ -404,10 +422,19 @@ impl ClientIp {
     }
 
     pub(crate) fn exact(&self, extensions: &Extensions, headers: &HeaderMap) -> Option<IpAddr> {
-        if let Some(source) = Self::proxy_source(extensions) {
-            return Some(source.ip());
+        self.resolved(extensions, headers).map(|(ip, _)| ip)
+    }
+
+    pub(crate) fn resolved(
+        &self,
+        extensions: &Extensions,
+        headers: &HeaderMap,
+    ) -> Option<(IpAddr, &'static str)> {
+        match Self::proxy_source(extensions) {
+            Some(ProxySource::Missing(ip)) => Some((ip.to_canonical(), "peer")),
+            Some(source) => Some((source.ip(), "proxy-protocol")),
+            None => Some(self.0.client_source(Self::peer(extensions)?, headers)),
         }
-        Some(self.0.client(Self::peer(extensions)?, headers))
     }
 }
 

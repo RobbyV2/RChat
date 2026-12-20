@@ -1863,6 +1863,63 @@
         }
       }
     },
+    "/api/v1/admin/network": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Check the site's proxy configuration",
+        "description": "Shows only this request and the site's network settings. Available to the site administrator\nand, during setup, to anyone while NETWORK_SELF_PUBLIC is on.",
+        "operationId": "admin_network",
+        "responses": {
+          "200": {
+            "description": "Network settings and diagnostics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkCheck"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Network diagnostics are private",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": {
+            "data": [
+              "administration"
+            ],
+            "permissions": [
+              "admin"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/admin/onboarding/counts": {
       "get": {
         "tags": [
@@ -30979,6 +31036,54 @@
           },
           "503": {
             "description": "Too many codes waiting (reason `capacity`). Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/network/self": {
+      "get": {
+        "tags": [
+          "Instance"
+        ],
+        "summary": "Check your connection address",
+        "description": "Shows the client address and site origin used for this request. Each caller can check\n30 times per minute, including when proof of work is off.",
+        "operationId": "network_self",
+        "responses": {
+          "200": {
+            "description": "The caller's network address and public origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkSelf"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many network checks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
             "content": {
               "application/json": {
                 "schema": {
@@ -67619,6 +67724,148 @@
             ],
             "format": "int64",
             "description": "When the caller first opened the welcome screen, in Unix seconds."
+          }
+        }
+      },
+      "NetworkAuth": {
+        "type": "object",
+        "description": "Proxy sign-in configuration visible to the administrator.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the instance accepts sign-in from its proxy."
+          }
+        }
+      },
+      "NetworkCheck": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NetworkSelf"
+          },
+          {
+            "type": "object",
+            "required": [
+              "address_group",
+              "source",
+              "peer_address",
+              "peer_trusted",
+              "proxy_protocol",
+              "public_url_pinned",
+              "forward_auth",
+              "page_pass",
+              "trust",
+              "hints"
+            ],
+            "properties": {
+              "address_group": {
+                "type": "string",
+                "description": "The caller's rate-limit group, a /64 for IPv6."
+              },
+              "forward_auth": {
+                "$ref": "#/components/schemas/NetworkAuth",
+                "description": "Sign-in through the reverse proxy."
+              },
+              "hints": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Checks to make on the proxy or server."
+              },
+              "page_pass": {
+                "type": "boolean",
+                "description": "Whether the request carries a valid page check cookie."
+              },
+              "peer_address": {
+                "type": "string",
+                "description": "The TCP peer's address."
+              },
+              "peer_trusted": {
+                "type": "boolean",
+                "description": "Whether the peer may report a client address."
+              },
+              "proxy_protocol": {
+                "type": "string",
+                "description": "How the listener handles PROXY headers, either `off`, `required` or `optional`."
+              },
+              "public_url_pinned": {
+                "type": "boolean",
+                "description": "Whether PUBLIC_URL fixes the origin."
+              },
+              "source": {
+                "type": "string",
+                "description": "The source of the client address, a header name, `proxy-protocol` or `peer`."
+              },
+              "trust": {
+                "$ref": "#/components/schemas/NetworkTrust",
+                "description": "The proof-of-work decision."
+              }
+            }
+          }
+        ],
+        "description": "How the server interpreted the administrator's own request."
+      },
+      "NetworkSelf": {
+        "type": "object",
+        "description": "The address the site sees for this request.",
+        "required": [
+          "client_address",
+          "family",
+          "via",
+          "scheme",
+          "host"
+        ],
+        "properties": {
+          "client_address": {
+            "type": "string",
+            "description": "The caller's IP address, before rate-limit grouping."
+          },
+          "family": {
+            "type": "string",
+            "description": "Address family, either `ipv4` or `ipv6`."
+          },
+          "host": {
+            "type": "string",
+            "description": "The public host, including any nonstandard port."
+          },
+          "scheme": {
+            "type": "string",
+            "description": "The public URL scheme."
+          },
+          "via": {
+            "type": "string",
+            "description": "How the address was obtained, either `direct` or `trusted_proxy`."
+          }
+        }
+      },
+      "NetworkTrust": {
+        "type": "object",
+        "description": "How proof of work handled this request.",
+        "required": [
+          "enabled",
+          "class",
+          "needs_token",
+          "token"
+        ],
+        "properties": {
+          "class": {
+            "type": "string",
+            "description": "The cost class of this request."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether API proof of work is on."
+          },
+          "needs_token": {
+            "type": "boolean",
+            "description": "Whether the request needed a token."
+          },
+          "token": {
+            "type": "string",
+            "description": "The token that paid, either `general`, `signin` or `none`."
           }
         }
       },
