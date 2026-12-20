@@ -74957,6 +74957,7 @@
         "enum": [
           "automation",
           "reminder",
+          "scheduled",
           "security"
         ]
       },
