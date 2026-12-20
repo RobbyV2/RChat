@@ -6,7 +6,15 @@ license = "MIT"
 publish = false
 description = "The RChat client for Rust"
 
+[features]
+p2p = ["dep:rchat-p2p-native"]
+
+[[example]]
+name = "peer_file"
+required-features = ["p2p"]
+
 [dependencies]
+rchat-p2p-native = { path = "../p2p-native", optional = true }
 base64 = "0.22"
 rchat-crypto = { path = "../crypto" }
 tempfile = "3"
