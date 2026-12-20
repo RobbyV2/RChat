@@ -8,6 +8,7 @@ pub mod history;
 pub mod host;
 pub mod inbox;
 pub mod node;
+pub mod server;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 pub mod store;

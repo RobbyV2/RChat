@@ -1,3 +1,4 @@
+import { answer } from '../core_load'
 import { arrivals as applyArrivals, type CountArrival } from '../counts'
 import { pingOf } from '../ping_records'
 import { durableEvents, noteDeadline } from './disappear'
@@ -154,11 +155,8 @@ async function receiveRun(cx: ServerCtx, b: Arrivals, checks: Check[], now: numb
     if (
       ev.L !== (items[0]?.wire.ev.L ?? ev.L) ||
       (ev.a === cx.me && ev.dev === storageOps.myDev(cx)) ||
-      rt.waits.has(v.id) ||
-      rt.pending.has(v.id) ||
-      rt.held.has(v.id) ||
-      rt.rejected.has(v.id) ||
-      ev.ap?.some(p => rt.rejected.has(p))
+      rt.queue.barrier(v.id) ||
+      ev.ap?.some(p => rt.queue.rejected(p))
     )
       break
     if (ev.L === 'a') {
@@ -240,7 +238,7 @@ async function decidePeer(
 export function wanted(cx: ServerCtx, room: string) {
   const rt = cx.rt(room)
   if (!rt) return []
-  return [...rt.need, ...rt.waits.keys()].slice(0, cx.local.dag.missing)
+  return [...rt.need, ...answer<string[]>(rt.queue.missing())].slice(0, cx.local.dag.missing)
 }
 
 export async function admittedHere(cx: ServerCtx, room: string, id: string) {
@@ -287,20 +285,16 @@ export async function take(
   }
   // Dropped here: an ACL event is taken again only when something cites it.
   const gone = await cx.db.get('dropped', id)
-  if (gone?.room === room && !(gone.layer === 'a' && (rt.waits.has(id) || rt.need.has(id)))) {
+  if (gone?.room === room && !(gone.layer === 'a' && (rt.queue.waiting(id) || rt.need.has(id)))) {
     if ((await cx.deps.store.room(room))?.missing.includes(id))
       await cx.updateRoom(room, cur => ({ ...cur, missing: cur.missing.filter(m => m !== id) }))
     return { status: 'dropped' }
   }
-  if (rt.rejected.has(id)) return { status: 'rejected', why: 'known' }
+  if (rt.queue.rejected(id)) return { status: 'rejected', why: 'known' }
   // Don't let a duplicate in a batch or from a different peer reset first receipt.
-  now = Math.min(
-    now,
-    rt.pending.get(id)?.receivedAt ?? Infinity,
-    rt.held.get(id)?.receivedAt ?? Infinity
-  )
+  now = rt.queue.first(id, now)
   const ap = w.ev.ap ?? []
-  if (ap.some(p => rt.rejected.has(p))) return reject(cx, room, id, 'parent')
+  if (ap.some(p => rt.queue.rejected(p))) return reject(cx, room, id, 'parent')
   const missing: string[] = []
   for (const p of ap) if (!(await admittedHere(cx, room, p))) missing.push(p)
   if (missing.length) {
@@ -319,20 +313,7 @@ export async function take(
 
 export function reject(cx: ServerCtx, room: string, id: string, why: string): Inserted {
   const rt = cx.ensureRt(room)
-  rt.rejected.add(id)
-  if (rt.rejected.size > cx.local.server.rejectedKept)
-    rt.rejected.delete(rt.rejected.values().next().value as string)
-  // What waited on it is refused with it.
-  const q = [id]
-  while (q.length) {
-    const p = q.pop() as string
-    for (const c of rt.waits.get(p) ?? []) {
-      unpark(rt, c)
-      rt.rejected.add(c)
-      q.push(c)
-    }
-    rt.waits.delete(p)
-  }
+  rt.queue.reject(id, cx.local.server.rejectedKept)
   return { status: 'rejected', why }
 }
 
@@ -346,33 +327,18 @@ function park(
   receivedAt: number
 ) {
   const rt = cx.ensureRt(room)
-  if (rt.pending.has(id)) return
-  const size = sizeOfWire(w)
-  rt.pending.set(id, { wire: w, receivedAt, missing: new Set(missing), size })
-  syncPart(rt).pendingBytes += size
-  for (const p of missing) {
-    const s = rt.waits.get(p) ?? new Set<string>()
-    s.add(id)
-    rt.waits.set(p, s)
-  }
   const lim = cx.local.server
-  while (
-    rt.pending.size > lim.pendingEvents ||
-    (rt.pendingBytes > lim.pendingBytes && rt.pending.size > 1)
+  rt.queue.park(
+    id,
+    w,
+    receivedAt,
+    JSON.stringify({
+      missing,
+      size: sizeOfWire(w),
+      max: lim.pendingEvents,
+      bytes: lim.pendingBytes,
+    })
   )
-    unpark(rt, rt.pending.keys().next().value as string)
-}
-
-function unpark(rt: Rt, id: string) {
-  const p = rt.pending.get(id)
-  if (!p) return
-  rt.pending.delete(id)
-  syncPart(rt).pendingBytes -= p.size
-  for (const m of p.missing) {
-    const s = rt.waits.get(m)
-    s?.delete(id)
-    if (s && !s.size) rt.waits.delete(m)
-  }
 }
 
 // Events that waited on `id` and now have every ACL parent: decided in turn.
@@ -382,15 +348,11 @@ export async function release(cx: ServerCtx, room: string, id: string, b?: Arriv
   const added: Inserted[] = []
   while (queue.length) {
     const p = queue.shift() as string
-    const ws = [...(rt.waits.get(p) ?? [])]
-    rt.waits.delete(p)
-    for (const c of ws) {
-      const x = rt.pending.get(c)
-      if (!x) continue
-      x.missing.delete(p)
-      if (x.missing.size) continue
-      unpark(rt, c)
-      const res = await decidePeer(cx, room, c, x.wire, x.receivedAt, b)
+    for (const c of answer<string[]>(rt.queue.release(p))) {
+      const received = rt.queue.first(c, Infinity)
+      const wire = rt.queue.take(c)
+      if (!wire) continue
+      const res = await decidePeer(cx, room, c, wire, received, b)
       if (res.status === 'new') {
         added.push(res)
         queue.push(c)
@@ -626,9 +588,7 @@ function hold(
 ): Inserted {
   const rt = cx.ensureRt(room)
   const lim = cx.local.server
-  const n = [...rt.held.values()].filter(h => h.wire.ev.dev === w.ev.dev).length
-  if (n < lim.heldPerDevice)
-    rt.held.set(id, { wire: w, receivedAt, due: w.ev.ts - lim.heldEarlyMs })
+  rt.queue.hold(id, w, receivedAt, w.ev.dev, w.ev.ts - lim.heldEarlyMs, lim.heldPerDevice)
   return { status: 'quota' }
 }
 

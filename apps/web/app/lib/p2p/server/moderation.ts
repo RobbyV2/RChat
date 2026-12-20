@@ -91,7 +91,7 @@ export async function syncedSince(cx: ServerCtx, room: string, since: number) {
     const held = new Set((await getEvents(cx.db, room, r.state)).map(x => x.id))
     let missing = 0
     for (const id of r.state)
-      if (!held.has(id) && !rt.rejected.has(id) && !(await cx.db.get('dropped', id))) missing++
+      if (!held.has(id) && !rt.queue.rejected(id) && !(await cx.db.get('dropped', id))) missing++
     reports.push({ ik, at: r.at, missing })
   }
   return syncedIn(since, reports, ik => ik !== cx.me && membershipOf(s, ik) === 'join')

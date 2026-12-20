@@ -1,3 +1,4 @@
+import { core, type CheckpointFetch } from '../core_load'
 import * as loader from './load'
 import * as receive from './receive'
 import * as emitter from './emit'
@@ -22,7 +23,6 @@ import { anything, jsonOr } from '../../schema'
 // refused arrival is offered again when verification ends. A checkpoint verification refutes is
 // discarded, and its signer and device reported to the members who handle reports.
 
-const CHUNK = 64 * 1024
 // Between verification steps, the page's own requests go first.
 const STEP_PAUSE_MS = 10
 // A report of a refuted checkpoint is offered again to the room's peers this long (they may not
@@ -35,10 +35,8 @@ interface Served {
 }
 
 interface Fetch {
-  from: string
-  n: number
+  progress: CheckpointFetch
   chunks: string[]
-  size: number
 }
 
 interface State {
@@ -116,31 +114,39 @@ export function serving(cx: ServerCtx): CpServing {
 function wanted(cx: ServerCtx, room: string) {
   const st = stateOf(cx)
   const r = cx.rooms.get(room)
-  if (!r?.joining || st.fetch.has(room) || st.busy.has(room) || st.verify.has(room)) return false
-  const at = st.refusedAt.get(room)
-  if (at !== undefined && cx.clock.now() - at < cx.local.server.checkpointRetryMs) return false
-  return cx.sumOf(room).count <= 1
+  return core().checkpointWanted(
+    JSON.stringify({
+      joining: !!r?.joining,
+      busy: st.fetch.has(room) || st.busy.has(room),
+      verifying: st.verify.has(room),
+      refused: st.refusedAt.get(room),
+      count: cx.sumOf(room).count,
+    }),
+    cx.clock.now(),
+    cx.local.server.checkpointRetryMs
+  )
 }
 
 function take(cx: ServerCtx, room: string, from: string, at: number, n: number, data: string) {
   const st = stateOf(cx)
-  const giveUp = () => {
+  const f = st.fetch.get(room) ?? { progress: new (core().CheckpointFetch)(), chunks: [] }
+  const next = f.progress.take(from, at, n, data.length, cx.local.sync.cpMaxBytes)
+  if (next <= 0) {
     st.fetch.delete(room)
-    st.refusedAt.set(room, cx.clock.now())
-    return null
+    f.progress.free()
+    if (next < 0) {
+      st.refusedAt.set(room, cx.clock.now())
+      return null
+    }
   }
-  if (n === 0 || data.length > CHUNK || n * CHUNK > cx.local.sync.cpMaxBytes + CHUNK)
-    return giveUp()
-  let f = st.fetch.get(room)
-  if (at === 0) st.fetch.set(room, (f = { from, n, chunks: [], size: 0 }))
-  else if (!f || f.from !== from || f.n !== n || f.chunks.length !== at) return giveUp()
-  f!.size += data.length
-  if (f!.size > cx.local.sync.cpMaxBytes) return giveUp()
-  f!.chunks.push(data)
-  if (f!.chunks.length < n) return f!.chunks.length
-  st.fetch.delete(room)
+  if (at === 0) f.chunks.length = 0
+  f.chunks.push(data)
+  if (next > 0) {
+    st.fetch.set(room, f)
+    return next
+  }
   st.busy.add(room)
-  void adoptNow(cx, room, f!.chunks.join(''))
+  void adoptNow(cx, room, f.chunks.join(''))
     .catch(() => recover(cx, room))
     .finally(() => {
       st.busy.delete(room)
@@ -174,7 +180,7 @@ async function adoptNow(cx: ServerCtx, room: string, json: string) {
     if (out.delta) await receive.applyDelta(cx, room, out.delta)
     // Events parked for these parents go on.
     const rt = cx.ensureRt(room)
-    for (const id of out.ids) if (rt.waits.has(id)) await receive.release(cx, room, id)
+    for (const id of out.ids) if (rt.queue.waiting(id)) await receive.release(cx, room, id)
     cx.changed(room)
     return true
   })
@@ -273,19 +279,23 @@ export function offer(cx: ServerCtx, room: string) {
   const st = stateOf(cx)
   const sum = cx.sumOf(room)
   const lim = cx.local.server
-  if (
-    st.building.has(room) ||
-    st.verify.get(room) === 'verifying' ||
-    !sum.owners.includes(cx.me) ||
-    sum.count < lim.checkpointMin ||
-    cx.myMembership(room) !== 'join'
-  )
-    return
   const now = cx.clock.now()
-  const at = st.builtAt.get(room)
-  if (at !== undefined && now - at < lim.checkpointMs) return
-  const key = [...sum.heads].sort().join()
-  if (st.served.get(room)?.key === key) return
+  const key = core().checkpointOffer(
+    JSON.stringify({
+      building: st.building.has(room),
+      verifying: st.verify.get(room) === 'verifying',
+      owner: sum.owners.includes(cx.me),
+      count: sum.count,
+      min: lim.checkpointMin,
+      joined: cx.myMembership(room) === 'join',
+      now,
+      last: st.builtAt.get(room),
+      interval: lim.checkpointMs,
+      heads: sum.heads,
+      served: st.served.get(room)?.key,
+    })
+  )
+  if (key === undefined) return
   st.building.add(room)
   st.builtAt.set(room, now)
   void build(cx, room, key)
@@ -335,6 +345,7 @@ async function build(cx: ServerCtx, room: string, key: string) {
   })
   if (json.length > cx.local.sync.cpMaxBytes) return
   const chunks: string[] = []
-  for (let i = 0; i < json.length; i += CHUNK) chunks.push(json.slice(i, i + CHUNK))
+  const chunk = core().checkpointChunk()
+  for (let i = 0; i < json.length; i += chunk) chunks.push(json.slice(i, i + chunk))
   stateOf(cx).served.set(room, { key, chunks })
 }

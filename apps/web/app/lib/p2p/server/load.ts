@@ -570,6 +570,7 @@ export function maybeJoin(cx: ServerCtx, room: string) {
   const r = cx.rooms.get(room)
   if (cx.myMembership(room) !== 'invite' || !r?.joining) return
   // Not while ACL events we know of are still missing, for at most `server.joinWaitMs`.
-  if (cx.rt(room)?.waits.size && cx.clock.now() - r.joining.at < cx.local.server.joinWaitMs) return
+  if (cx.rt(room)?.queue.pending() && cx.clock.now() - r.joining.at < cx.local.server.joinWaitMs)
+    return
   void storageOps.postJoin(cx, room).catch(() => {})
 }

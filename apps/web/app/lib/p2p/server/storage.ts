@@ -1,3 +1,4 @@
+import { answer, core } from '../core_load'
 import * as receive from './receive'
 import * as emitter from './emit'
 import { signDeviceCert2 } from '../acl/binding'
@@ -57,18 +58,32 @@ export const heldBare = (rt: Rt, ids: Iterable<string>) => {
 // wanted asked for again while some are, proofs, and the mark acknowledging a redaction.
 export function tick(cx: ServerCtx, r: RoomRecord, rt: Rt, now: number) {
   const lim = cx.local.server
-  const every = Object.keys(r.causes ?? {}).length ? lim.causesMs : Infinity
-  if ((rt.storeDirty && now - rt.storeAt >= lim.storeMs) || now - rt.storeAt >= every) {
+  const tasks = answer<{ store: boolean; want: boolean; ack: boolean }>(
+    core().serverTick(
+      JSON.stringify({
+        dirty: rt.storeDirty,
+        causes: Object.keys(r.causes ?? {}).length > 0,
+        storeMs: lim.storeMs,
+        causesMs: lim.causesMs,
+        wanted: rt.want.size + rt.viewed.size > 0,
+        ackDue: rt.ackDue,
+      }),
+      now,
+      rt.storeAt,
+      rt.wantAt
+    )
+  )
+  if (tasks.store) {
     storePart(rt).storeDirty = false
     storePart(rt).storeAt = now
     void cx.locked(r.id, () => storePass(cx, r.id)).catch(() => {})
   }
-  if ((rt.want.size || rt.viewed.size) && now - rt.wantAt >= lim.causesMs) {
+  if (tasks.want) {
     storePart(rt).wantAt = now
     void cx.locked(r.id, () => wantPass(cx, r.id)).catch(() => {})
   }
   if (rt.proofs.size) postProofs(cx, r.id, rt, now)
-  if (rt.ackDue !== null && rt.ackDue <= now) ackRedactions(cx, r.id, rt, now)
+  if (tasks.ack) ackRedactions(cx, r.id, rt, now)
 }
 
 // What the state and the held content let storage do now: drop what the ACL core names, purge
@@ -122,19 +137,19 @@ export async function purgePass(cx: ServerCtx, room: string, pressure: boolean, 
   const p = await cx.host.purgeable(room, only)
   const now = cx.clock.now()
   const old = cx.rooms.get(room)?.causes ?? {}
-  const causes: Record<string, number> = only ? { ...old } : {}
-  for (const id of [...p.live, ...p.causes.filter(c => c.kind !== 'self').map(c => c.id)])
-    causes[id] = old[id] ?? now
-  const keys = (x: Record<string, number>) => Object.keys(x).sort().join()
-  if (keys(causes) !== keys(old)) await cx.updateRoom(room, cur => ({ ...cur, causes }))
-  const due = (c: (typeof p.causes)[number]) =>
-    c.kind === 'self' ||
-    (c.stable && (pressure || now - causes[c.id] >= cx.local.server.purgeAfter))
-  const ids = p.causes.filter(due).flatMap(c => c.ids)
-  const n = await cx.purge(room, ids)
-  if (!pressure || p.causes.some(c => c.kind !== 'self' && due(c))) return n
-  const rest = [...p.causes.filter(c => !due(c)).flatMap(c => c.ids), ...p.other]
-  return n + (await cx.purge(room, rest, 'pressure'))
+  const plan = answer<{ causes?: Record<string, number>; ids: string[]; pressure?: string[] }>(
+    core().serverPurge(
+      JSON.stringify(p),
+      JSON.stringify(old),
+      only !== undefined,
+      pressure,
+      now,
+      cx.local.server.purgeAfter
+    )
+  )
+  if (plan.causes) await cx.updateRoom(room, cur => ({ ...cur, causes: plan.causes }))
+  const n = await cx.purge(room, plan.ids)
+  return plan.pressure ? n + (await cx.purge(room, plan.pressure, 'pressure')) : n
 }
 
 // Purges the bodies of `ids` and their authors' edits of them: each keeps only its header
@@ -201,10 +216,18 @@ export async function wantPass(cx: ServerCtx, room: string) {
   // Viewed bodies that no longer show aren't asked for any more.
   const viewed = [...rt.viewed]
   const still = await cx.host.restorable(room, viewed, true)
-  storePart(rt).viewed = new Set(viewed.filter((_id, i) => still[i]))
-  const w = [...new Set([...(await cx.host.wanted(room)), ...rt.viewed])].filter(id =>
-    rt.bodiless.has(id)
+  const wanted = await cx.host.wanted(room)
+  const [live, w] = answer<[string[], string[]]>(
+    core().serverRestore(
+      JSON.stringify({
+        viewed,
+        still,
+        wanted,
+        bare: [...rt.bodiless],
+      })
+    )
   )
+  storePart(rt).viewed = new Set(live)
   storePart(rt).want = new Set(w)
   if (w.length) {
     cx.sync.fetch(room, w)

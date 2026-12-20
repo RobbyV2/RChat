@@ -50,10 +50,10 @@ describe('P2P layering', () => {
     const writes = (rt: Rt) => {
       // @ts-expect-error the shared record cannot be assigned
       rt.storeDirty = true
-      // @ts-expect-error nor counted up
-      rt.pendingBytes++
+      // @ts-expect-error the sync state is also read-only
+      rt.vouchedAt++
       storePart(rt).storeDirty = true
-      syncPart(rt).pendingBytes++
+      syncPart(rt).vouchedAt++
     }
     expect(typeof writes).toBe('function')
   })

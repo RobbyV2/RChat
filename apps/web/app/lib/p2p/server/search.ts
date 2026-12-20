@@ -314,8 +314,8 @@ export function waiting(cx: ServerCtx, room: string) {
   const rt = cx.rt(room)
   const dag = cx.local.dag
   return {
-    pending: rt?.pending.size ?? 0,
-    held: rt?.held.size ?? 0,
+    pending: rt?.queue.pending() ?? 0,
+    held: rt?.queue.held() ?? 0,
     unknown: { events: dag.unknownEvents, bytes: dag.unknownBytes },
   }
 }

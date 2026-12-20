@@ -9,6 +9,7 @@ mod links;
 mod node;
 mod proto;
 mod rooms;
+mod server;
 mod session;
 mod store;
 mod sync;

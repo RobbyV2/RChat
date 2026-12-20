@@ -95,7 +95,7 @@ import { autoRows, withRunnerPosts } from './auto_rows'
 // The read-only part of a room's runtime record a view reads.
 export type RtView = Pick<
   Rt,
-  'mods' | 'reached' | 'reapply' | 'joinWait' | 'conflict' | 'migrateDiff' | 'waits' | 'card'
+  'mods' | 'reached' | 'reapply' | 'joinWait' | 'conflict' | 'migrateDiff' | 'queue' | 'card'
 >
 
 // What else a server's view reads, from the facade, each when the view first needs it: our
@@ -353,7 +353,7 @@ export function serverView(
     joined: joined.length,
     chans: r.chans ?? {},
     seq: r.lastSeq,
-    gap: r.missing.length > 0 || (rt?.waits.size ?? 0) > 0,
+    gap: r.missing.length > 0 || (rt?.queue.pending() ?? 0) > 0,
     full: r.full,
     readOnly,
     voice: env.frozen() || me !== 'join' ? {} : env.voice(),
