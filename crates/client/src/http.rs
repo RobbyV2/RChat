@@ -321,17 +321,21 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query.iter().copied());
         }
+        // Discovery is public. It refuses scoped credentials, including personal
+        // tokens used by the gateway and by message pacing to load these limits.
+        let discovery = method == Method::GET && parts == ["instance"];
         let mut request = self
             .0
             .http
             .request(method, url)
             .header("x-trust-client", self.trust().id());
-        if let Some(header) = self
-            .0
-            .authorization
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        if !discovery
+            && let Some(header) = self
+                .0
+                .authorization
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
         {
             request = request.header(AUTHORIZATION, header);
         }
