@@ -5,6 +5,7 @@ import { groupKindsFor } from '../group_pings'
 import { readPollView } from '../p2p/polls'
 import { groupRows, type PeerGroups } from '../p2p/group_mentions'
 import { maskCode, mentionCandidates } from '../mentions'
+import { TIMERS } from '../message_timer'
 import { runoffRows } from '../polls'
 import { uploadLifetime } from '../upload_expiry'
 import { OUTGOING_EVENTS } from '../webhooks'
@@ -16,6 +17,17 @@ for (const [name, build] of [
   ['js', jsBuild],
 ] as const) {
   describe(`hosted content rules in ${name}`, () => {
+    test('the picker, channel and role timers use the same durations', async () => {
+      const rules = await build()
+      expect([...rules.content_timers()]).toEqual([...TIMERS])
+      for (const n of TIMERS) expect(rules.content_timer(n)).toBe(true)
+      for (const n of [0, 300.5, 301, Infinity, NaN]) expect(rules.content_timer(n)).toBe(false)
+      expect(rules.content_post_timer(86400, Float64Array.of(7, 3600, 604800))).toBe(3600)
+      expect(rules.content_post_timer(300, Float64Array.of(0, 3600))).toBe(300)
+      expect(rules.content_post_timer(0, Float64Array.of(0, 3.5))).toBe(0)
+      expect(rules.content_expiry(400, 300, 100)).toBe(400)
+    })
+
     test('candidate names and code boundaries', async () => {
       const rules = await build()
       for (const { text, masked, candidates } of cases.mentions) {

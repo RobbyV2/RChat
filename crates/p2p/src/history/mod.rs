@@ -6,7 +6,7 @@ pub mod search;
 pub mod shares;
 
 use crate::proto::bytes::b64u;
-use rchat_content::timers::is_timer;
+use rchat_content::timers::{expiry, is_timer};
 use rchat_crypto::hash::sha256;
 
 pub fn copy_receipt(follow: &str, original: &str) -> String {
@@ -17,7 +17,7 @@ pub fn copy_receipt(follow: &str, original: &str) -> String {
 
 /// A peer's clock can shorten a timer, never give the message longer after receipt.
 pub fn expires_ms(sent: f64, received: f64, seconds: f64) -> Option<f64> {
-    is_timer(seconds).then(|| sent.min(received) + seconds * 1000.)
+    is_timer(seconds).then(|| expiry(sent, seconds * 1000., received))
 }
 
 pub fn expired(deadline: Option<f64>, already: bool, now: f64) -> bool {

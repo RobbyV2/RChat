@@ -338,18 +338,28 @@ describe('message timers', () => {
     expect(await bodies(again, dst, other)).toEqual([])
   }, 90_000)
 
-  test('an older row missing its local deadline is bounded again before cold history opens', async () => {
+  test('a restart restores a missing deadline on the root, its reply and its edit before opening history', async () => {
     const { a, hub, clock, room, ch } = await solo()
     await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 300 })
     const id = await a.servers.messages.send(room, { ch, body: 'before shutdown' })
     await a.servers.emitter.editChannel(room, ch, { disappear_seconds: 0 })
+    const reply = await a.servers.messages.send(room, { ch, thread: id, body: 'reply' })
+    const edit = await a.servers.messages.edit(room, reply, 'revision')
+    const end = (await a.store.event(id))!.disappearAt!
     stopMember(a)
-    const row = (await a.store.event(id))!
-    clock.t = row.disappearAt! + 10_000
-    delete row.disappearAt
-    await a.store.db.put('events', row)
+    clock.t = end + 10_000
+    for (const key of [id, reply, edit]) {
+      const row = (await a.store.event(key))!
+      delete row.disappearAt
+      await a.store.db.put('events', row)
+    }
     const again = await restart(hub, a, clock)
     expect(await bodies(again, room, ch)).toEqual([])
-    expect((await again.store.event(id))?.expired).toBe(true)
+    for (const key of [id, reply, edit]) {
+      const row = await again.store.event(key)
+      expect(row?.expired).toBe(true)
+      expect(row?.wire.c).toBeNull()
+      expect(row?.disappearAt).toBe(end)
+    }
   }, 60_000)
 })

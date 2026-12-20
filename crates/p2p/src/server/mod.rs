@@ -13,4 +13,5 @@ pub mod roles;
 pub mod seals;
 pub mod serve;
 pub mod storage;
+pub mod timers;
 pub mod views;

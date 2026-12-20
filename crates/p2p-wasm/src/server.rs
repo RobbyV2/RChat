@@ -545,3 +545,43 @@ impl ServerInvites {
             .into())
     }
 }
+
+use rchat_p2p::server::timers;
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerTimers {
+    scan: timers::Scan,
+    queue: timers::Deadlines,
+}
+
+#[wasm_bindgen]
+impl ServerTimers {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerTimers {
+        Self::default()
+    }
+    pub fn record(&mut self, row: &str) -> Result<(), JsError> {
+        self.scan.add(from_str(row)?);
+        Ok(())
+    }
+    pub fn restore(&mut self, timers: &str, receipts: &str, now: f64) -> Result<String, JsError> {
+        let changes = std::mem::take(&mut self.scan).restore(
+            &mut self.queue,
+            &from_str::<Vec<_>>(timers)?,
+            from_str(receipts)?,
+            now,
+        );
+        Ok(to_string(&changes)?)
+    }
+    pub fn note(&mut self, id: String, at: f64) -> f64 {
+        self.queue.note(id, at)
+    }
+    pub fn sweep(&self, now: f64) -> Result<String, JsError> {
+        Ok(to_string(&self.queue.sweep(now))?)
+    }
+    pub fn committed(&mut self, ids: &str) -> Result<(), JsError> {
+        self.queue.committed(&from_str::<Vec<_>>(ids)?);
+        Ok(())
+    }
+}

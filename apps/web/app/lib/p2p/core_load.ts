@@ -345,6 +345,15 @@ export interface ServerSeals {
   free(): void
 }
 
+export interface ServerTimers {
+  record(row: string): void
+  restore(timers: string, receipts: string, now: number): string
+  note(id: string, at: number): number
+  sweep(now: number): string
+  committed(ids: string): void
+  free(): void
+}
+
 interface ServerLoad {
   record(
     id: string,
@@ -446,6 +455,7 @@ export interface P2pModule {
   ServerRoster: new () => ServerRoster
   ServerSection: new () => ServerSection
   ServerSeals: new () => ServerSeals
+  ServerTimers: new () => ServerTimers
   ServerLoad: new (room: string, rules: number) => ServerLoad
   ServerOrder: new (parents: string, device: string | undefined, kinds: string) => ServerOrder
   serverRefusal(
