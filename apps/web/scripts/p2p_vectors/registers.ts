@@ -13,7 +13,7 @@ import {
 } from '../../app/lib/p2p/follow_records'
 import { guestModOf, keptGuestMods, validGuestMod } from '../../app/lib/p2p/guest_mod'
 import { hookOf, keptHooks, postMark, validHook } from '../../app/lib/p2p/hooks'
-import { keptOutHooks, outHookOf, validOutHook } from '../../app/lib/p2p/out_hooks'
+import { keptOutHooks, OUT_EVENTS, outHookOf, validOutHook } from '../../app/lib/p2p/out_hooks'
 import {
   frameLinksOf,
   frameOf,
@@ -77,12 +77,20 @@ const OUT_HOOKS: [string, Fields][] = [
   ],
   ['no events', { id: hookId('o'), name: 'Sync', keeper: id('vera'), events: [] }],
   [
-    'nine events',
+    'every supported event',
+    { id: hookId('o'), name: 'Sync', keeper: id('vera'), events: OUT_EVENTS },
+  ],
+  [
+    'too many events',
+    { id: hookId('o'), name: 'Sync', keeper: id('vera'), events: [...OUT_EVENTS, 'another'] },
+  ],
+  [
+    'only unknown events at the limit',
     {
       id: hookId('o'),
       name: 'Sync',
       keeper: id('vera'),
-      events: Array.from({ length: 9 }, (_, i) => `e${i}`),
+      events: Array.from({ length: OUT_EVENTS.length }, (_, i) => `e${i}`),
     },
   ],
   ['a long event name', { id: hookId('o'), name: 'Sync', keeper: id('vera'), events: [big(33)] }],
