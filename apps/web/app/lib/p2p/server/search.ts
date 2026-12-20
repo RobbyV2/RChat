@@ -19,6 +19,7 @@ import {
   P,
 } from '../state'
 import type { VoiceRights } from '../voice'
+import { answer, core, type SearchScan } from '../core_load'
 import { candidates, matches, words } from '../search'
 import { narrows, type Facts } from '../../search_query'
 import type { P2pMessage } from '../dm'
@@ -53,6 +54,29 @@ export async function search(
 ) {
   const lim = cx.local.search
   const query = words(q.q, lim)
+  const max = query.length ? lim.pool : lim.scan
+  const { from, ch, hasFile, beforeTs, afterTs } = q
+  const filter = new (core().SearchScan)(
+    max,
+    JSON.stringify({ from, ch, hasFile, beforeTs, afterTs })
+  )
+  try {
+    return await searchPage(cx, q, query, filter, max, cursor, page)
+  } finally {
+    filter.free()
+  }
+}
+
+async function searchPage(
+  cx: ServerCtx,
+  q: SearchQuery,
+  query: readonly string[],
+  filter: SearchScan,
+  max: number,
+  cursor: string | null,
+  page: number
+) {
+  const lim = cx.local.search
   const literal = !query.length && q.q.trim() ? q.q.trim().toLowerCase() : null
   const rooms = [...cx.rooms.values()]
     .filter(r => !r.invite && !cx.readOnly(r.id) && (q.room === null || r.id === q.room))
@@ -75,7 +99,6 @@ export async function search(
       return on && q.visible?.(room, ch) !== false
     }
   }
-  const from = q.from ? new Set(q.from) : null
   // A transferred copy: its archive only.
   const keeps = new Map<string, (r: EventRecord) => boolean>()
   for (const room of rooms)
@@ -83,7 +106,7 @@ export async function search(
       const keep = await views.archiveKeep(cx, room, cx.rooms.get(room)?.next)
       if (keep) keeps.set(room, keep)
     }
-  const { pool, capped: more0 } = await searchPool(cx, q, query, rooms, cursor)
+  const { pool, capped: more0 } = await searchPool(cx, q, query, rooms, cursor, filter, max)
   const scan = pool.slice(0, lim.scan)
   let capped = more0 || pool.length > scan.length
   const hits: SearchHit[] = []
@@ -91,17 +114,12 @@ export async function search(
   let i = 0
   while (i < scan.length && hits.length < page) {
     const chunk = scan.slice(i, i + cx.local.server.searchChunk)
-    i += chunk.length
     const recs = new Map<string, EventRecord>()
     const allowed = searchableChannels()
     for (const x of chunk) {
       const r = await cx.db.get('events', x.id)
       if (!r || r.room !== x.room || r.type !== 'msg' || !r.chan || r.purged || r.redacted) continue
-      if (q.ch !== null && r.chan !== q.ch) continue
-      if (from && !from.has(r.sender)) continue
-      if (q.hasFile && !r.atts?.length) continue
-      if (q.beforeTs !== null && r.effTs >= q.beforeTs * 1000) continue
-      if (q.afterTs !== null && r.effTs <= q.afterTs * 1000) continue
+      if (!filter.allows(r.chan, r.sender, !!r.atts?.length, r.effTs)) continue
       if (!allowed(r.room, r.chan)) continue
       const keep = keeps.get(r.room)
       if (keep && !keep(r)) continue
@@ -116,6 +134,7 @@ export async function search(
       ))
         shown.set(m.id, m)
     for (const x of chunk) {
+      i++
       last = x.sk
       const m = shown.get(x.id)
       const r = recs.get(x.id)
@@ -127,7 +146,7 @@ export async function search(
       if (hits.length >= page) break
     }
   }
-  capped ||= i < scan.length || hits.length >= page
+  capped ||= i < scan.length
   const visible = searchableChannels()
   return {
     hits: hits.filter(
@@ -139,12 +158,14 @@ export async function search(
   }
 }
 
-export async function searchPool(
+async function searchPool(
   cx: ServerCtx,
   q: SearchQuery,
   query: readonly string[],
   rooms: readonly string[],
-  cursor: string | null
+  cursor: string | null,
+  filter: SearchScan,
+  max: number
 ) {
   const now = cx.clock.now()
   const key = JSON.stringify([query, q.from, rooms])
@@ -154,33 +175,29 @@ export async function searchPool(
     const pool = c.pool.filter(x => x.sk < cursor)
     if (pool.length || !c.capped) return { pool, capped: c.capped }
   }
-  const pool: { room: string; id: string; sk: string }[] = []
-  let capped = false
-  const max = query.length ? lim.pool : lim.scan
   for (const room of rooms) {
-    const got = query.length
-      ? await candidates(cx.db, room, query, cursor, max, lim.exact)
-      : await recent(cx, room, q, cursor, max)
-    pool.push(...got.list)
-    capped ||= got.more
+    if (query.length) {
+      const got = await candidates(cx.db, room, query, cursor, max, lim.exact)
+      filter.merge(JSON.stringify(got.list), got.more)
+    } else await recent(cx, room, q, cursor, max, filter)
   }
-  pool.sort((a, b) => (a.sk < b.sk ? 1 : a.sk > b.sk ? -1 : 0))
-  const kept = pool.slice(0, max)
-  capped ||= pool.length > kept.length
+  const [kept, capped] = answer<[{ room: string; id: string; sk: string }[], boolean]>(
+    filter.take()
+  )
   if (query.length) cx.searchCache = { key, at: now, pool: kept, capped }
   return { pool: kept, capped }
 }
 
 // Newest messages of a room below `before` without words to look for: by author when the query
 // names authors, else every message.
-export async function recent(
+async function recent(
   cx: ServerCtx,
   room: string,
   q: SearchQuery,
   before: string | null,
-  max: number
+  max: number,
+  filter: SearchScan
 ) {
-  const out: { room: string; id: string; sk: string }[] = []
   const scan = async (index: 'room_type_sort' | 'room_sender_sort', key: string) => {
     let cursor = await cx.db
       .transaction('events')
@@ -193,16 +210,14 @@ export async function recent(
     while (cursor && n < max + 1) {
       const r = cursor.value
       if (r.type === 'msg') {
-        out.push({ room, id: r.id, sk: r.sortKey })
+        filter.recent(room, r.id, r.sortKey)
         n += 1
       }
       cursor = await cursor.continue()
     }
   }
-  if (q.from) for (const ik of q.from) await scan('room_sender_sort', ik)
+  if (q.from) for (const ik of new Set(q.from)) await scan('room_sender_sort', ik)
   else await scan('room_type_sort', 'msg')
-  out.sort((a, b) => (a.sk < b.sk ? 1 : -1))
-  return { list: out.slice(0, max), more: out.length > max }
 }
 
 // Whether a channel id is one of the room's live text channels.

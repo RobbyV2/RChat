@@ -285,6 +285,14 @@ export interface PurgeRule {
   free(): void
 }
 
+export interface SearchScan {
+  recent(room: string, id: string, sk: string): void
+  merge(indexed: string, more: boolean): void
+  take(): string
+  allows(ch: string, sender: string, file: boolean, ms: number): boolean
+  free(): void
+}
+
 export interface SearchCandidates {
   intersect(ids: string): void
   any(): boolean
@@ -579,6 +587,7 @@ export interface P2pModule {
   PurgeRule: { read(content: string): PurgeRule | undefined }
   searchRowBytes(room: string, token: string, id: string, head: string): number
   searchPlanned(words: string, held: string, max: number): string
+  SearchScan: new (max: number, filters: string) => SearchScan
   SearchCandidates: new (rows: string, before?: string) => SearchCandidates
   pingRetention(rows: string, existing: number, now: number, keepMs: number, max: number): string
   markablePings(log: string, opened: string, counters: string): string
