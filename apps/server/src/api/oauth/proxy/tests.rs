@@ -127,6 +127,18 @@ async fn check_login_callback_and_grant_removal() {
             get(&http, uri, WIKI, &flow, peer).await.status(),
             StatusCode::BAD_REQUEST
         );
+        let other_name = cookie.trim_start_matches("__Host-");
+        for wrong in [other_name.to_owned(), format!("{cookie}; {cookie}")] {
+            assert_eq!(
+                get(&http, &check, backend, &wrong, peer).await.status(),
+                StatusCode::FOUND
+            );
+        }
+        let both = format!("{other_name}; {cookie}");
+        assert_eq!(
+            get(&http, &check, backend, &both, peer).await.status(),
+            StatusCode::OK
+        );
         // A long-lived proxy session does not use grant tokens. The weekly
         // grant-token sweep must leave its session (and cookie) intact.
         sqlx::query("UPDATE grant_sessions SET created_at=$1")

@@ -153,27 +153,71 @@ fn original(headers: &HeaderMap, kind: ProxyKind) -> Option<(String, String)> {
     ))
 }
 
+/// Resolve the site and the session against the same database snapshot.
+/// Both possible cookie names are lookup hints. Only the name selected by
+/// the live site's cookie policy can authenticate the request.
+async fn lookup(
+    state: &AppState,
+    host: &str,
+    internal: &str,
+    application: &str,
+    headers: &HeaderMap,
+) -> Result<Option<(Site, Option<sqlx::any::AnyRow>)>, ApiError> {
+    if !state.proxy.allows(host) {
+        return Ok(None);
+    }
+    let hint = |prefix: &str| {
+        cookie(headers, &format!("{prefix}rchat_proxy_{application}")).map(db::secret_key)
+    };
+    let now = state.clock.unix();
+    let (born, used) = state.limits.session_cutoffs(now);
+    let rows = sqlx::query(
+        "SELECT a.id,a.proxy,a.rev,a.paused_at,a.subject_group,a.subject_key_v,
+            p.key AS session_key,p.host,p.sid,p.grant_id,p.two_kinds,p.last_seen_at,
+            u.*,COALESCE(u.profile_updated_at,u.created_at) AS updated_at,
+            t.sso_two_factor,t.amr AS sso_amr,tp.issued_at AS temp_issued_at,tp.expires_at AS temp_expires_at,
+            CASE WHEN t.token IS NOT NULL AND s.sid IS NOT NULL AND g.id IS NOT NULL THEN 1 ELSE 0 END AS live
+        FROM proxy_hosts h JOIN applications a ON a.id=h.app_id
+        LEFT JOIN proxy_sessions p ON p.app_id=a.id AND p.key IN ($1,$2) AND p.expires_at>$3 AND p.last_seen_at>$4
+        LEFT JOIN users u ON u.uid=p.uid AND u.suspended_at IS NULL AND u.password_hash<>'!purging'
+        LEFT JOIN grants g ON g.id=p.grant_id AND g.kind='application' AND g.uid=u.uid AND g.app_id=p.app_id
+            AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>$3)
+        LEFT JOIN grant_sessions s ON s.sid=p.sid AND s.grant_id=g.id AND s.ended_at IS NULL
+        LEFT JOIN tokens t ON t.token=p.provider AND t.username=u.username
+            AND t.created_at>=$5 AND (t.created_at>=$6 OR t.last_used_at>=$6)
+        LEFT JOIN temp_passwords tp ON tp.username=u.username
+        WHERE h.host=$7 AND a.id=$8 AND a.kind='proxy' AND a.deleted_at IS NULL
+            AND NOT EXISTS(SELECT 1 FROM proxy_hosts other WHERE other.host=$9)")
+        .bind(hint("__Host-")).bind(hint("")).bind(now).bind(now-IDLE)
+        .bind(born).bind(used).bind(host).bind(application).bind(internal)
+        .fetch_all(&db::reader(&state.db)).await?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    let Some(site) = Site::from_row(state, host, row)? else {
+        return Ok(None);
+    };
+    if let Some(raw) = site.cookie(headers) {
+        let key = db::secret_key(raw);
+        for row in rows {
+            if row.try_get::<Option<String>, _>("session_key")?.as_ref() == Some(&key)
+                && row.try_get::<i64, _>("live")? != 0
+            {
+                return Ok(Some((site, Some(row))));
+            }
+        }
+    }
+    Ok(Some((site, None)))
+}
+
 async fn current(
     state: &AppState,
     site: &Site,
     request: &mut CheckRequest,
-    raw: &str,
+    row: sqlx::any::AnyRow,
     issuer: &str,
 ) -> Result<Option<Identity>, ApiError> {
-    let key = db::secret_key(raw);
     let now = state.clock.unix();
-    let (born, used) = state.limits.session_cutoffs(now);
-    let row=sqlx::query("SELECT u.*,COALESCE(u.profile_updated_at,u.created_at) AS updated_at,a.subject_group,a.subject_key_v,p.host,p.sid,p.grant_id,p.two_kinds,p.last_seen_at,t.sso_two_factor,t.amr AS sso_amr,
-        tp.issued_at AS temp_issued_at,tp.expires_at AS temp_expires_at
-        FROM proxy_sessions p JOIN users u ON u.uid=p.uid JOIN grants g ON g.id=p.grant_id AND g.kind='application' AND g.uid=u.uid AND g.app_id=p.app_id
-        JOIN applications a ON a.id=p.app_id JOIN grant_sessions s ON s.sid=p.sid AND s.grant_id=g.id
-        JOIN tokens t ON t.token=p.provider AND t.username=u.username LEFT JOIN temp_passwords tp ON tp.username=u.username
-        WHERE p.key=$1 AND p.app_id=$2 AND p.expires_at>$3 AND p.last_seen_at>$4 AND s.ended_at IS NULL
-        AND a.rev=$5 AND a.paused_at IS NULL AND a.deleted_at IS NULL AND g.revoked_at IS NULL
-        AND (g.expires_at IS NULL OR g.expires_at>$3) AND u.suspended_at IS NULL AND u.password_hash<>'!purging'
-        AND t.created_at>=$6 AND (t.created_at>=$7 OR t.last_used_at>=$7)")
-        .bind(&key).bind(&site.app.id).bind(now).bind(now-IDLE).bind(site.rev).bind(born).bind(used).fetch_optional(&db::reader(&state.db)).await?;
-    let Some(row) = row else { return Ok(None) };
     let host: String = row.try_get("host")?;
     if site.app.cookie_domain.is_none() && host != request.host {
         return Ok(None);
@@ -248,7 +292,7 @@ async fn current(
     if row.try_get::<i64, _>("last_seen_at")? <= now - 30 {
         sqlx::query("UPDATE proxy_sessions SET last_seen_at=$1 WHERE key=$2 AND last_seen_at<$1")
             .bind(now)
-            .bind(&key)
+            .bind(row.try_get::<String, _>("session_key")?)
             .execute(&state.db)
             .await?;
         sqlx::query("UPDATE grants SET last_used_at=$1 WHERE id=$2 AND (last_used_at IS NULL OR last_used_at<$1-300)").bind(now).bind(row.try_get::<i64,_>("grant_id")?).execute(&state.db).await?;
@@ -285,10 +329,10 @@ pub(crate) async fn check(
     let Some((host, uri)) = original(&headers, kind) else {
         return refuse();
     };
-    let Some(site) = Site::lookup(&state, &host, Some(&internal))
-        .await?
-        .filter(|s| Some(&s.app.id) == input.application.as_ref())
-    else {
+    let Some(id) = input.application.as_deref() else {
+        return refuse();
+    };
+    let Some((site, session)) = lookup(&state, &host, &internal, id, &headers).await? else {
         return refuse();
     };
     if site.app.paused
@@ -314,8 +358,8 @@ pub(crate) async fn check(
         cookie: None,
         allowed: None,
     };
-    let identity = if let Some(raw) = site.cookie(&headers) {
-        current(&state, &site, &mut request, raw, &issuer).await?
+    let identity = if let Some(row) = session {
+        current(&state, &site, &mut request, row, &issuer).await?
     } else {
         None
     };
