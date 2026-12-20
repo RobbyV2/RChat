@@ -117,9 +117,24 @@ fn delete_named(folder: &Path, ours: fn(&str) -> bool) -> std::io::Result<()> {
 // Deletes what the server wrote: the database, its backups and its logs, by the names it gives
 // them. Then each folder goes when nothing else is in it.
 pub fn delete_data(dir: &Path) -> std::io::Result<()> {
+    if !dir.try_exists()? {
+        return Ok(());
+    }
+    let path = rchat_server::db::sqlite_lock_path(&db_path(dir));
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)?;
+    lock.try_lock()?;
     for file in db_files(dir).into_iter().chain([dir.join(PROBE)]) {
         gone(fs::remove_file(file))?;
     }
+    if lock.metadata()?.len() == 0 {
+        gone(fs::remove_file(path))?;
+    }
+    drop(lock);
     delete_named(&backups_dir(dir), backups::named_here)?;
     delete_named(&logs_dir(dir), logs::named_here)?;
     // Each fails when something else is in the folder, and then the folder stays.
@@ -238,6 +253,22 @@ pub(crate) mod tests {
         }
         found.sort();
         found
+    }
+
+    #[test]
+    fn deletion_needs_the_database_to_itself() {
+        let dir = temp("delete busy");
+        let db = db_path(&dir);
+        fs::write(&db, "keep").expect("database");
+        let path = rchat_server::db::sqlite_lock_path(&db);
+        let lock = fs::File::create_new(&path).expect("lock file");
+        lock.lock_shared().expect("running server");
+        assert!(delete_data(&dir).is_err());
+        assert_eq!(fs::read(&db).expect("kept"), b"keep");
+        assert!(path.is_file());
+        drop(lock);
+        delete_data(&dir).expect("stopped");
+        assert!(!dir.exists());
     }
 
     #[test]
