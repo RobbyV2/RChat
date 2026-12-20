@@ -178,7 +178,9 @@ export function NetworkEditor({ state, initial }: { state: NetworkState; initial
             />
           )}
           {(draft.mode === 'pac' || draft.mode === 'system') && (
-            <p className="text-sm text-on-surface-variant">Calls use only this instance's relay.</p>
+            <p className="text-sm text-on-surface-variant">
+              Calls go through the relay for each account's instance.
+            </p>
           )}
           {dirty && (
             <p className="text-sm text-on-surface-variant">
