@@ -188,3 +188,73 @@ impl<'a, T: 'a> Call<'a, T, true> {
         )
     }
 }
+
+/// Request data for a dynamically selected operation. The generated calls
+/// choose the appropriate variant from the schema on behalf of Rust callers.
+#[derive(Default)]
+pub enum RawBody {
+    #[default]
+    Empty,
+    Json(Value),
+    Form(Vec<(String, String)>),
+    Bytes(Vec<u8>),
+    Png(Vec<u8>),
+    Multipart(reqwest::multipart::Form),
+}
+
+impl<'a> Api<'a> {
+    /// Resolve a generated operation name, substituting path parameters as
+    /// separate URL components. Dynamic clients can decode the response bytes
+    /// as JSON or keep a binary response intact. Headers still go through
+    /// `Call::header`, and pagination is available as `Response::next_cursor`.
+    pub fn call(
+        &self,
+        operation: &str,
+        path: &std::collections::BTreeMap<String, String>,
+        query: &Value,
+        body: RawBody,
+    ) -> Result<Call<'a, Vec<u8>, false>> {
+        let op = crate::api::OPS
+            .iter()
+            .find(|op| op.id == operation)
+            .ok_or(Error::Path)?;
+        let mut used = HashSet::new();
+        let mut parts = Vec::new();
+        for part in op.path.trim_start_matches('/').split('/') {
+            if let Some(name) = part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
+                let value = path
+                    .get(name)
+                    .filter(|s| !s.is_empty())
+                    .ok_or(Error::Path)?;
+                used.insert(name);
+                parts.push(value.clone());
+            } else {
+                parts.push(part.to_owned());
+            }
+        }
+        if used.len() != path.len() {
+            return Err(Error::Path);
+        }
+        let body = match body {
+            RawBody::Empty => Payload::Empty,
+            RawBody::Json(value) => Payload::json(&value)?,
+            RawBody::Bytes(bytes) => Payload::Bytes("application/octet-stream", bytes),
+            RawBody::Png(bytes) => Payload::Bytes("image/png", bytes),
+            RawBody::Multipart(form) => Payload::Form(form),
+            RawBody::Form(fields) => Payload::form(
+                &fields
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect::<Vec<_>>(),
+            )?,
+        };
+        Ok(Call::new(
+            self.0,
+            op,
+            parts,
+            Ok(parameters(query)?),
+            Ok(body),
+            Ok,
+        ))
+    }
+}
