@@ -27,6 +27,8 @@ export const missingLine = (m: Record<string, unknown>, now = time().now()): str
       return 'Set a backup phrase for your account'
     case 'sso':
       return 'Sign in with single sign-on once'
+    case 'totp':
+      return 'Turn on two-factor'
     case 'pow':
       return "Prove you're not a bot"
     case 'rules':
