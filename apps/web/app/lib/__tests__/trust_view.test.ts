@@ -60,9 +60,7 @@ describe('what the screens say about a check', () => {
 describe('what the settings say', () => {
   const NOW = 1_800_000_000_000
   test('a token: how long it is valid for, none yet, or not needed', () => {
-    expect(tokenLine({ wanted: false, expiresAt: null, serverNow: NOW })).toBe(
-      'Not needed on this instance'
-    )
+    expect(tokenLine({ wanted: false, expiresAt: null, serverNow: NOW })).toBe('No token needed')
     expect(tokenLine({ wanted: true, expiresAt: null, serverNow: NOW })).toBe('None yet')
     expect(tokenLine({ wanted: true, expiresAt: NOW / 1000 - 1, serverNow: NOW })).toBe('None yet')
     expect(tokenLine({ wanted: true, expiresAt: NOW / 1000 + 11.5 * 3600, serverNow: NOW })).toBe(

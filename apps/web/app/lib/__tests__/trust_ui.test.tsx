@@ -117,7 +117,7 @@ describe('the settings rows', () => {
   test("the account's row says the instance asks nothing when it asks nothing", () => {
     const html = render(<AccountTrustRow />)
     expect(html).toContain('Proof of work')
-    expect(html).toContain('Not needed on this instance')
+    expect(html).toContain('No token needed')
     expect(html).not.toContain('Renew now')
     expect(html).toContain('class="streamer')
   })
