@@ -1,6 +1,6 @@
 //! One room's local state and storage choices. Keep checked wires opaque so resuming a
 //! held delivery cannot reconstruct or drop any fields in the host's original object.
-use rchat_p2p::server::{receive, storage};
+use rchat_p2p::server::{bans, receive, storage};
 use serde_json::{from_str, to_string};
 use wasm_bindgen::prelude::*;
 
@@ -401,6 +401,26 @@ impl ServerLinks {
 }
 
 use rchat_p2p::server::roles::{Change, Draft, Refusal, new_position};
+
+#[wasm_bindgen(js_name=serverUnbanWait)]
+pub fn unban_wait(mine: bool, random: f64) -> f64 {
+    bans::wait(mine, random) as f64
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerBanDeadlines(bans::Deadlines);
+
+#[wasm_bindgen]
+impl ServerBanDeadlines {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerBanDeadlines {
+        Self::default()
+    }
+    pub fn sync(&mut self, rows: &str) -> Result<String, JsError> {
+        Ok(to_string(&self.0.sync(from_str(rows)?))?)
+    }
+}
 
 #[wasm_bindgen(js_name=serverRolePosition)]
 pub fn role_position(positions: &str, cap: f64, step: f64) -> Result<Option<f64>, JsError> {

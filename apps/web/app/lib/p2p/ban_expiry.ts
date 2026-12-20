@@ -1,4 +1,5 @@
 import { endsText } from '../durations'
+import { answer, core, type ServerBanDeadlines } from './core_load'
 import type { MemberView, ServerView } from './server/types'
 
 // A timed ban ends with an ordinary signed unban, written by the device of an online member
@@ -15,7 +16,7 @@ export const timedBan = (m: MemberView): m is Banned => m.m === 'ban' && m.banUn
 
 // How long this device waits past a ban's end before lifting it.
 export const unbanWait = (mine: boolean, random: () => number = Math.random) =>
-  mine ? 0 : Math.floor(random() * UNBAN_WAIT_MAX)
+  core().serverUnbanWait(mine, mine ? 0 : random())
 
 // The bans of `v` that ended and that this device may lift.
 export const dueUnbans = (v: Pick<ServerView, 'members'>, now: number): Banned[] =>
@@ -36,41 +37,38 @@ export interface BanExpiryEnv {
   clearTimer: (t: unknown) => void
   // The current view of a room, or null when it is gone.
   view: (room: string) => Pick<ServerView, 'members'> | null
-  unban: (room: string, ik: string) => void
+  unban: (room: string, ik: string, end: number) => void
 }
 
 // Lifts the timed bans this device may lift when they end, once per end.
 export class BanExpiry {
-  private timers = new Map<string, { until: number; timer: unknown }>()
-  // The bans this device wrote the unban of, by the end they had, until they leave the view or
-  // get another end.
-  private lifted = new Map<string, number>()
+  private timers = new Map<string, unknown>()
+  private deadlines?: ServerBanDeadlines
 
   constructor(private env: BanExpiryEnv) {}
 
   // Sets a timer for each timed ban of the rooms this device may lift, and drops the timers of
   // bans that are gone or changed.
   sync(rooms: Record<string, Pick<ServerView, 'members'>>) {
-    const live = new Set<string>()
+    const bans: [string, string, number, boolean][] = []
     for (const [room, v] of Object.entries(rooms))
-      for (const m of v.members) {
-        if (!timedBan(m) || !m.unban) continue
-        const key = `${room}\u0001${m.ik}`
-        live.add(key)
-        if (this.lifted.get(key) === m.banUntil) continue
-        this.lifted.delete(key)
-        if (this.timers.get(key)?.until === m.banUntil) continue
-        this.drop(key)
-        const at = m.banUntil + unbanWait(m.banMine === true, this.env.random)
-        this.arm(key, room, m.ik, m.banUntil, at)
-      }
-    for (const key of [...this.timers.keys()]) if (!live.has(key)) this.drop(key)
-    for (const key of [...this.lifted.keys()]) if (!live.has(key)) this.lifted.delete(key)
+      for (const m of v.members)
+        if (timedBan(m) && m.unban) bans.push([room, m.ik, m.banUntil, m.banMine === true])
+    // Hosted startup creates the adapter before the optional P2P module has loaded.
+    if (!bans.length) return this.stop()
+    this.deadlines ??= new (core().ServerBanDeadlines)()
+    const changes = answer<{ clear: string[]; arm: [string, string, string, number, boolean][] }>(
+      this.deadlines.sync(JSON.stringify(bans))
+    )
+    for (const key of changes.clear) this.drop(key)
+    for (const [key, room, ik, end, mine] of changes.arm)
+      this.arm(key, room, ik, end, end + unbanWait(mine, this.env.random))
   }
 
   stop() {
     for (const key of [...this.timers.keys()]) this.drop(key)
-    this.lifted.clear()
+    this.deadlines?.free()
+    this.deadlines = undefined
   }
 
   get pending() {
@@ -80,21 +78,20 @@ export class BanExpiry {
   private arm(key: string, room: string, ik: string, until: number, at: number) {
     const ms = Math.min(Math.max(0, at - this.env.now()), TIMER_MAX)
     const timer = this.env.setTimer(() => {
+      if (this.timers.get(key) !== timer) return
       this.timers.delete(key)
       if (this.env.now() < at) return this.arm(key, room, ik, until, at)
       const v = this.env.view(room)
       const due = v && dueUnbans(v, this.env.now()).some(m => m.ik === ik && m.banUntil === until)
       if (!due) return
-      this.lifted.set(key, until)
-      this.env.unban(room, ik)
+      this.env.unban(room, ik, until)
     }, ms)
-    this.timers.set(key, { until, timer })
+    this.timers.set(key, timer)
   }
 
   private drop(key: string) {
-    const t = this.timers.get(key)
-    if (!t) return
-    this.env.clearTimer(t.timer)
+    if (!this.timers.has(key)) return
+    this.env.clearTimer(this.timers.get(key))
     this.timers.delete(key)
   }
 }

@@ -50,6 +50,8 @@ pub struct Facts {
     positions: Option<Vec<i64>>,
     current: Option<Value>,
     membership: Option<String>,
+    ban_until: Option<i64>,
+    now: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +104,7 @@ pub enum Action {
     },
     Unban {
         to: String,
+        expiry: Option<i64>,
     },
     Timeout {
         to: String,
@@ -261,7 +264,19 @@ impl Change {
                 }
                 ("ban", body)
             }
-            Unban { to } => ("unban", json!({"to":to})),
+            Unban { to, expiry } => {
+                // A timer may have queued before a moderator extended the ban.
+                // Only the matching deadline can authorize an automatic lift.
+                if let Some(end) = expiry
+                    && (facts.membership.as_deref() != Some("ban")
+                        || !facts
+                            .now
+                            .is_some_and(|now| super::bans::due(end, facts.ban_until, now)))
+                {
+                    return Err(Refusal::Permission);
+                }
+                ("unban", json!({"to":to}))
+            }
             Timeout { to, seconds } if rules::timeouts(facts.rules) => {
                 duration =
                     Some((seconds.floor() * 1000.).clamp(0., rules::TIMEOUT_MAX_MS as f64) as i64);
@@ -371,6 +386,26 @@ mod tests {
                 .content(None, 10),
             json!({"seen":{}})
         );
+    }
+
+    #[test]
+    fn an_expiry_can_only_lift_the_due_ban_it_scheduled() {
+        let cmd = json!({"op":"unban","to":"p","expiry":20});
+        let attempt = |now, end| {
+            let mut f = facts();
+            f.membership = Some("ban".into());
+            f.ban_until = end;
+            f.now = Some(now);
+            resolve(cmd.clone(), f)
+        };
+        assert_eq!(attempt(19., Some(20)).unwrap_err(), Refusal::Permission);
+        assert_eq!(attempt(20., None).unwrap_err(), Refusal::Permission);
+        assert_eq!(attempt(30., Some(25)).unwrap_err(), Refusal::Permission);
+        assert_eq!(
+            attempt(20., Some(20)).unwrap().content(None, 21),
+            json!({"to":"p"})
+        );
+        assert!(resolve(json!({"op":"unban","to":"p"}), facts()).is_ok());
     }
 
     #[test]
