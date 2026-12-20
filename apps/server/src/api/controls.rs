@@ -993,6 +993,7 @@ mod tests {
                     ["any", "narrower", "site"] => "expected any, narrower or site".to_string(),
                     ["required", "encouraged"] => "expected required or encouraged".to_string(),
                     ["full", "truncated", "off"] => "expected full, truncated or off".to_string(),
+                    ["admins", "off"] => "expected admins or off".to_string(),
                     ["on", "not_admins", "off"] => "expected on, not_admins or off".to_string(),
                     ["off", "admins", "everyone"] => "expected off, admins or everyone".to_string(),
                     ["both", "guests", "accounts", "none"] => {
