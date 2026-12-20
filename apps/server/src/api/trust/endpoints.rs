@@ -392,11 +392,16 @@ pub(crate) async fn status(
         };
         Ok((needs, token))
     };
-    let (needs, token) = state
+    let (needs, mut token) = state
         .trust
         .run(&state, sent.as_slice(), read)
         .await?
         .map_err(refused)?;
+    if let Some(Some(status)) = &mut token
+        && let Some(total) = super::meter::shared_count(&state, status.meter_id()).await
+    {
+        state.trust.with(|trust| trust.meter_seen(status, total));
+    }
     Ok(Json(TrustStatus {
         enabled: true,
         token: token.map(|held| match held {

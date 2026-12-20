@@ -90,6 +90,30 @@ pub async fn flush(state: &AppState, shared: &Shared) {
     };
 }
 
+/// What every copy spent of the token `id`, as the shared count says. None without a Redis, when
+/// it does not answer in time (the copy then counts alone), or before any copy flushed a unit.
+pub async fn shared_count(state: &AppState, id: &[u8; 16]) -> Option<u32> {
+    let shared = state.bus.as_ref().map(crate::bus::Bus::shared)?;
+    let link = &state.trust.link;
+    if !link.up() {
+        return None;
+    }
+    let mut conn = shared.conn();
+    let mut cmd = redis::cmd("GET");
+    cmd.arg(spent_key(shared.prefix(), id));
+    match tokio::time::timeout(ANSWER, cmd.query_async::<Option<i64>>(&mut conn)).await {
+        Ok(Ok(count)) => count.map(|n| u32::try_from(n.max(0)).unwrap_or(u32::MAX)),
+        Ok(Err(e)) => {
+            link.missed("a token count", e);
+            None
+        }
+        Err(e) => {
+            link.missed("a token count", e);
+            None
+        }
+    }
+}
+
 /// Marks the solution `r` used on every copy until `until`. False when another copy (or this
 /// one) used it first. True when Redis does not answer: this copy's own set decides then.
 pub async fn first_use(state: &AppState, r: &str, until: u64) -> bool {
