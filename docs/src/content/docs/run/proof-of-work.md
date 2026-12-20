@@ -9,7 +9,7 @@ RChat asks an app to do a short calculation before it uses the API. The answer b
 
 ## Upgrading an instance
 
-Proof of work starts enabled on new and upgraded instances. The hosted web app updates itself. Older desktop and mobile apps and scripts can show “This instance needs a newer version of the app”.
+Proof of work starts enabled on new and upgraded instances. The hosted web app updates itself. Older apps can show “This instance needs a newer version of the app” when reopening a signed-in account. At sign-in, some show a wait message instead. Waiting alone won’t let those apps sign in. Update the app or use the compatibility settings below. Existing sessions stay signed in.
 
 To give people time to update, set both values before the first start.
 
