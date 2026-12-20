@@ -888,12 +888,21 @@ async fn rust_client_places_and_commands_follow_the_signed_in_account() {
     assert_eq!(command.name, "echo");
     assert_eq!(command.args, ["two words", "three", "four five"]);
     let reply = command.reply("Hello @guestreader").await.unwrap();
-    assert_eq!(reply.raw().reply_to.as_ref().unwrap().id, mine.raw().id);
+    assert_eq!(
+        reply.raw().unwrap().reply_to.as_ref().unwrap().id,
+        mine.raw().unwrap().id
+    );
     assert_eq!(reply.mentions(), ["guestreader"]);
     let sub = reply.thread("a thread").await.unwrap();
-    assert_eq!(sub.raw().thread_root_id, Some(reply.raw().id));
+    assert_eq!(
+        sub.raw().unwrap().thread_root_id,
+        Some(reply.raw().unwrap().id)
+    );
     let nested = sub.reply("inside").await.unwrap();
-    assert_eq!(nested.raw().thread_root_id, Some(reply.raw().id));
+    assert_eq!(
+        nested.raw().unwrap().thread_root_id,
+        Some(reply.raw().unwrap().id)
+    );
     assert!(
         reply
             .replies(None)
@@ -907,8 +916,8 @@ async fn rust_client_places_and_commands_follow_the_signed_in_account() {
     edited.react("👍").await.unwrap();
     let received = theirs.history(None).await.unwrap();
     let view = received.iter().find(|msg| msg.id() == mine.id()).unwrap();
-    assert_eq!(view.raw().reactions[0].count, 1);
-    assert!(!view.raw().reactions[0].me);
+    assert_eq!(view.raw().unwrap().reactions[0].count, 1);
+    assert!(!view.raw().unwrap().reactions[0].me);
     assert!(matches!(
         view.edit("from a different account").await,
         Err(Error::Api(_))
@@ -934,6 +943,9 @@ async fn rust_client_places_and_commands_follow_the_signed_in_account() {
     let incoming = messages.iter().find(|msg| msg.id() == sent.id()).unwrap();
     assert_eq!(incoming.content(), "private");
     let answer = incoming.reply("received").await.unwrap();
-    assert_eq!(answer.raw().reply_to.as_ref().unwrap().id, sent.raw().id);
+    assert_eq!(
+        answer.raw().unwrap().reply_to.as_ref().unwrap().id,
+        sent.raw().unwrap().id
+    );
     assert_eq!(answer.author().username, "guestreader");
 }

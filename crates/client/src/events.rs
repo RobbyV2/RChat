@@ -5,15 +5,29 @@ use std::time::Duration;
 
 pub enum Event {
     Ready,
-    Disconnected { code: u16 },
-    Resumed { gap: Duration },
-    Message { message: Message, raw: Box<WsEvent> },
+    Disconnected {
+        code: u16,
+    },
+    Resumed {
+        gap: Duration,
+    },
+    Message {
+        message: Message,
+        raw: Box<WsEvent>,
+    },
     Raw(Box<WsEvent>),
+    #[cfg(feature = "p2p")]
+    Peer {
+        message: Option<Message>,
+        raw: serde_json::Value,
+    },
 }
 
 pub struct Events {
     client: Client,
     gateway: Gateway,
+    #[cfg(feature = "p2p")]
+    peer: Option<crate::PeerEvents>,
 }
 
 impl Client {
@@ -22,6 +36,8 @@ impl Client {
         Ok(Events {
             client: self.clone(),
             gateway: self.gateway(subscriptions).await?,
+            #[cfg(feature = "p2p")]
+            peer: None,
         })
     }
 }
@@ -31,7 +47,30 @@ impl Events {
         &self.gateway
     }
 
+    /// Merge this identity's live notifications into the same ordered handler.
+    #[cfg(feature = "p2p")]
+    pub fn with_identity(mut self, identity: &crate::Identity) -> Self {
+        self.peer = Some(identity.events());
+        self
+    }
+
     pub async fn next(&mut self) -> Option<Result<Event>> {
+        #[cfg(feature = "p2p")]
+        let next = if let Some(peer) = &mut self.peer {
+            tokio::select! {
+                event = peer.next() => match event {
+                    Some(event) => return Some(event),
+                    None => {
+                        self.peer = None;
+                        self.gateway.next().await?
+                    }
+                },
+                event = self.gateway.next() => event?,
+            }
+        } else {
+            self.gateway.next().await?
+        };
+        #[cfg(not(feature = "p2p"))]
         let next = self.gateway.next().await?;
         Some(next.and_then(|item| {
             Ok(match item {
@@ -115,6 +154,20 @@ impl Context {
     }
 }
 
+async fn dispatch_message(
+    message: Message,
+    handler: &mut impl EventHandler,
+    commands: &Commands,
+) -> Result<()> {
+    if let Err(error) = handler.on_message(&message).await {
+        handler.on_error(error).await;
+    }
+    if let Some(context) = commands.parse(&message) {
+        handler.on_command(context).await?;
+    }
+    Ok(())
+}
+
 macro_rules! handlers {
     ($($variant:ident => $method:ident,)*) => {
         pub trait EventHandler: Send {
@@ -123,6 +176,8 @@ macro_rules! handlers {
             fn on_disconnected(&mut self, _code: u16) -> impl Future<Output = Result<()>> + Send { async { Ok(()) } }
             fn on_error(&mut self, _error: Error) -> impl Future<Output = ()> + Send { async {} }
             fn on_raw(&mut self, _event: &WsEvent) -> impl Future<Output = Result<()>> + Send { async { Ok(()) } }
+            #[cfg(feature = "p2p")]
+            fn on_peer_raw(&mut self, _event: &serde_json::Value) -> impl Future<Output = Result<()>> + Send { async { Ok(()) } }
             fn on_message(&mut self, _message: &Message) -> impl Future<Output = Result<()>> + Send { async { Ok(()) } }
             fn on_command(&mut self, _context: Context) -> impl Future<Output = Result<()>> + Send { async { Ok(()) } }
             $(
@@ -136,18 +191,19 @@ macro_rules! handlers {
                     && let Err(error) = handler.on_raw(raw).await {
                     handler.on_error(error).await;
                 }
+                #[cfg(feature = "p2p")]
+                if let Self::Peer { raw, .. } = &self && let Err(error) = handler.on_peer_raw(raw).await {
+                    handler.on_error(error).await;
+                }
                 let result = match self {
                     Self::Ready => handler.on_ready().await,
                     Self::Disconnected {code} => handler.on_disconnected(code).await,
                     Self::Resumed {gap} => handler.on_resumed(gap).await,
-                    Self::Message { message, .. } => {
-                        if let Err(error) = handler.on_message(&message).await {
-                            handler.on_error(error).await;
-                        }
-                        if let Some(context) = commands.parse(&message) {
-                            handler.on_command(context).await
-                        } else { Ok(()) }
-                    }
+                    Self::Message { message, .. } => dispatch_message(message, handler, commands).await,
+                    #[cfg(feature = "p2p")]
+                    Self::Peer { message: Some(message), .. } => dispatch_message(message, handler, commands).await,
+                    #[cfg(feature = "p2p")]
+                    Self::Peer { message: None, .. } => Ok(()),
                     Self::Raw(raw) => match raw.as_ref() {
                         WsEvent::Message { .. } => Ok(()),
                         $(WsEvent::$variant { .. } => handler.$method(&raw).await,)*
