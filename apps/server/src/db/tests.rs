@@ -12996,6 +12996,76 @@ async fn grant_sessions_upgrade_from_137_twice() {
 }
 
 #[tokio::test]
+async fn logout_upgrade_from_149_twice() {
+    on_each_database("logout_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE logout_watches",
+            "DROP TABLE logout_grants",
+            "DROP TABLE logout_deliveries",
+            "DROP TABLE logout_destinations",
+            "INSERT INTO applications(id,kind,name,subject_group,subject_key_v,created_at,updated_at) VALUES('app_kept','oauth','Books','app_kept',1,7,7)",
+            "UPDATE settings SET value='149' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM applications WHERE id='app_kept' AND name='Books'").await,
+                1
+            );
+            for sql in [
+                "SELECT COUNT(*) FROM logout_watches",
+                "SELECT COUNT(*) FROM logout_grants",
+                "SELECT COUNT(*) FROM logout_deliveries",
+                "SELECT COUNT(*) FROM logout_destinations",
+            ] {
+                assert_eq!(count(&db, sql).await, 0);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn proxy_upgrade_from_150_twice() {
+    on_each_database("proxy_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE proxy_sessions",
+            "DROP TABLE proxy_rule_accounts",
+            "DROP TABLE proxy_hosts",
+            "INSERT INTO applications(id,kind,name,subject_group,subject_key_v,created_at,updated_at) VALUES('app_kept','oauth','Books','app_kept',1,7,7)",
+            "UPDATE settings SET value='150' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM applications WHERE id='app_kept' AND name='Books'").await,
+                1
+            );
+            for sql in [
+                "SELECT COUNT(*) FROM proxy_sessions",
+                "SELECT COUNT(*) FROM proxy_rule_accounts",
+                "SELECT COUNT(*) FROM proxy_hosts",
+            ] {
+                assert_eq!(count(&db, sql).await, 0);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn grant_activity_upgrade_from_138_twice() {
     on_each_database("grant_activity_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

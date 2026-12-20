@@ -522,7 +522,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 147: server seats and application endorsements.
 /// 148: per-member leaderboard visibility.
 /// 149: server-bound automation causes for outgoing deliveries.
-pub const SCHEMA_VERSION: i64 = 149;
+/// 150: OpenID back-channel logout subscriptions, session watches and deliveries.
+/// 151: protected sites, account rules and forward-auth sessions.
+pub const SCHEMA_VERSION: i64 = 151;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
