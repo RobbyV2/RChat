@@ -7,6 +7,12 @@ import { join } from 'node:path'
 import { snippet, type ProxyKind } from '../../apps/web/app/lib/identity/proxy_setup'
 import { freePort, withSite, type Site } from './instance'
 import { decision, until } from './provider'
+import type {
+  AdminListedAccount,
+  ConnectedApplication,
+  ProxySite,
+  ProxySites,
+} from '../../apps/web/app/lib/api/gen'
 import { verifyJws, type Jwks } from './rp/oidc'
 
 const host = 'wiki.example.com'
@@ -164,12 +170,15 @@ async function runProxy(
       const result = await visit(target).catch(() => null)
       return result?.status === 302
     }, kind + ' to accept connections and redirect to sign-in')
-    const start = (await visit(target)).next()
-    assert.equal(start.pathname, '/_rchat/proxy/start')
-    const consent = await visit(start)
-    assert.equal(consent.status, 303)
-    const callback = await decision(site, session, consent.next())
-    const returned = await visit(callback)
+    const signIn = async (account: string) => {
+      const start = (await visit(target)).next()
+      assert.equal(start.pathname, '/_rchat/proxy/start')
+      const consent = await visit(start)
+      assert.equal(consent.status, 303)
+      const callback = await decision(site, account, consent.next())
+      return visit(callback)
+    }
+    const returned = await signIn(session)
     assert.equal(returned.status, 303)
     assert.equal(returned.next().href, target.href)
     assert.equal((await visit(target)).status, 200)
@@ -178,10 +187,64 @@ async function runProxy(
     assert.equal(ended.status, 303)
     assert.equal((await visit(target)).status, 302)
     console.log(kind + ' passed sign-in, protected navigation, identity headers and sign-out')
+    if (kind === 'caddy') {
+      assert.equal((await signIn(session)).status, 303)
+      assert.equal((await visit(target)).status, 200)
+      const grants = await site.api<ConnectedApplication[]>('/me/grants', 'GET', session)
+      const access = grants.find(g => g.application.id === id)
+      assert(access)
+      await site.api('/me/grants/' + access.id, 'DELETE', session)
+      assert.equal((await visit(target)).status, 302)
+      await accountRule(site, session, id, signIn)
+      assert.equal((await visit(target)).status, 302)
+      console.log('Grant removal and account reuse checks passed')
+    }
   } finally {
     if (started) await command(['docker', 'rm', '-f', name]).catch(() => {})
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+// A listed account remains the original account, even after someone else registers its name.
+async function accountRule(
+  site: Site,
+  admin: string,
+  id: string,
+  signIn: (account: string) => Promise<{ status: number }>
+) {
+  const account = async () => {
+    const users = await site.api<AdminListedAccount[]>('/admin/users?q=dana', 'GET', admin)
+    const dana = users.find(user => user.username === 'dana')
+    assert(dana?.uid)
+    return dana.uid
+  }
+  await site.register('dana')
+  const uid = await account()
+  const path = '/admin/proxy_applications'
+  const list = async () => {
+    const { applications } = await site.api<ProxySites>(path, 'GET', admin)
+    const app = applications.find(application => application.id === id)
+    assert(app)
+    return app
+  }
+  const app = await list()
+  const update = {
+    rev: app.rev,
+    settings: { ...app.settings, everyone: false, accounts: [uid] },
+  }
+  const changed = await site.api<ProxySite>(path + '/' + id, 'PUT', admin, update)
+  assert.equal(changed.accounts[0].username, 'dana')
+  await site.api(path + '/' + id, 'PUT', admin, update, 409)
+  await site.api('/admin/users/dana', 'DELETE', admin)
+  let replacement = ''
+  await until(async () => {
+    // Purge runs in the background and releases the username when it finishes.
+    replacement = await site.register('dana').catch(() => '')
+    return !!replacement
+  }, 'the username to be released')
+  assert.notEqual(await account(), uid)
+  assert.equal((await list()).accounts[0].username, null)
+  assert.equal((await signIn(replacement)).status, 403)
 }
 
 export async function forwardAuth() {

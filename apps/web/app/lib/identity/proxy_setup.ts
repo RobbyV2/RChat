@@ -158,6 +158,7 @@ const nginx = (s: Setup) => {
     '',
     `  location ~ ^/_rchat/proxy/(${PAGES})$ {`,
     `    proxy_pass http://${s.address};`,
+    '    proxy_redirect off;',
     `    proxy_set_header Host ${authority};`,
     '    proxy_set_header X-Forwarded-Proto $scheme;',
     '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
