@@ -528,6 +528,27 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
   ],
   network: [
     {
+      id: 'user_device_proxy',
+      label: 'Device proxy',
+      line: 'Change your connection or hold all traffic.',
+      keywords: [
+        'network',
+        'proxy chain',
+        'PAC',
+        'HTTP',
+        'SOCKS',
+        'Shadowsocks',
+        'pause',
+        'resume',
+      ],
+    },
+    {
+      id: 'user_proxy_rules',
+      label: 'Exceptions',
+      line: 'Choose a route for a host, account or P2P identity.',
+      keywords: ['network', 'proxy', 'domain', 'direct'],
+    },
+    {
       id: 'user_web_proxy',
       label: 'I use a proxy',
       line: 'Use TCP or TLS relays for calls and P2P.',
@@ -636,15 +657,21 @@ export const settingsRows = (
   {
     signedIn,
     desktop,
+    shell = desktop,
     security,
   }: {
     signedIn: boolean
     desktop: boolean
+    shell?: boolean
     security?: { on: boolean; enrol: boolean; phrase: boolean; tokens?: boolean }
   }
 ): SearchRow[] =>
   (section === 'desktop' && !desktop ? [] : ROWS[section])
-    .filter(row => !(desktop && row.id === 'user_web_proxy'))
+    .filter(row =>
+      shell
+        ? row.id !== 'user_web_proxy'
+        : row.id !== 'user_device_proxy' && row.id !== 'user_proxy_rules'
+    )
     .filter(r => signedIn || !r.account)
     .filter(r => {
       if (!security) return true

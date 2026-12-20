@@ -60,13 +60,41 @@ const open = async (
         window.addEventListener('preferences-ready', () => resolve(), { once: true })
       )
       const status = { token: 1, revision: 1, channel: 'stable', checkedAt: null, error: null }
+      let settings = {
+        v: 1,
+        mode: 'direct',
+        chain: [],
+        rules: [],
+        paused: false,
+        pac: null,
+        previewsThroughProxy: false,
+      }
+      const networkState = () => ({
+        settings,
+        enabled: settings.paused || settings.mode !== 'direct',
+        held: settings.paused ? 'paused' : null,
+        systemOnly: false,
+      })
       Object.assign(window, {
         __RCHAT_DESKTOP__: { os: 'linux', version: '0.4.0' },
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
         __TAURI_INTERNALS__: {
           transformCallback: () => 1,
-          async invoke(command: string, args: { action?: string } = {}) {
+          async invoke(
+            command: string,
+            args: { action?: string; settings?: typeof settings; paused?: boolean } = {}
+          ) {
             switch (command) {
+              case 'network_state':
+                return networkState()
+              case 'network_save':
+                if (!args.settings || JSON.stringify(args.settings).includes('example credential'))
+                  throw new Error('Invalid proxy settings')
+                settings = args.settings
+                return networkState()
+              case 'network_pause':
+                settings = { ...settings, paused: !!args.paused }
+                return networkState()
               case 'desktop_settings':
                 await ready
                 return {
@@ -171,6 +199,63 @@ const flashes = (page: Page, row: string) =>
 
 const browser = await chromium.launch()
 try {
+  for (const viewport of [DESKTOP, PHONE]) {
+    for (const scheme of ['dark', 'light'] as const) {
+      const { page, errors } = await open(browser, 'settings/network', {
+        viewport,
+        scheme,
+        desktop: true,
+      })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
+      await mode.waitFor()
+      assert.equal(await page.locator('#row-user_web_proxy').count(), 0)
+      await button('Hold all traffic now').click()
+      await button('Resume').click()
+      await button('Hold all traffic now').waitFor()
+      await mode.selectOption('chain')
+      const first = page.getByRole('group', { name: 'First proxy' })
+      await first.getByLabel('Host', { exact: true }).fill('proxy.test')
+      await first.getByLabel('User name (optional)').fill('fixture')
+      const secret = first.getByLabel('Password')
+      await secret.fill('example credential')
+      const dns = first.getByRole('switch')
+      await dns.click()
+      assert.equal(await dns.evaluate(el => el.matches(':focus-visible')), false)
+      await page.getByText(/Name lookups leave this device directly/).waitFor()
+      await page.keyboard.press('Tab')
+      assert.equal(
+        await button('Add a second proxy').evaluate(el => el.matches(':focus-visible')),
+        true
+      )
+      await page.keyboard.press('Enter')
+      const second = page.getByRole('group', { name: 'Second proxy' })
+      await second.getByLabel('Host', { exact: true }).fill('second.test')
+      assert.deepEqual(await second.locator('select option').allTextContents(), [
+        'HTTP CONNECT',
+        'HTTPS',
+      ])
+      assert.deepEqual(await sticksOut(page), [])
+      const add = button('Add an exception')
+      await add.click()
+      const sheet = page.getByRole('dialog', { name: 'Add an exception' })
+      await sheet.getByLabel(/Host or domain/).fill('.internal.test')
+      await page.keyboard.press('Escape')
+      await sheet.waitFor({ state: 'hidden' })
+      assert.equal(await add.evaluate(el => document.activeElement === el), true)
+      await page.keyboard.press('Enter')
+      await sheet.getByLabel(/Host or domain/).fill('.internal.test')
+      assert.deepEqual(await sticksOut(page), [])
+      await sheet.getByRole('button', { name: 'Done' }).click()
+      await page.getByText('.internal.test', { exact: true }).waitFor()
+      await button('Save changes').click()
+      await button('Save changes').waitFor({ state: 'detached' })
+      assert.equal(await secret.inputValue(), '')
+      assert.deepEqual(await sticksOut(page), [])
+      assert.deepEqual(errors, [])
+      await page.close()
+    }
+  }
   for (const viewport of [DESKTOP, PHONE]) {
     for (const scheme of ['dark', 'light'] as const) {
       const { page, errors } = await open(browser, 'tour/new', { viewport, scheme })
