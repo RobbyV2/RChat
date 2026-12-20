@@ -1,4 +1,5 @@
 import { $ } from 'bun'
+import { loadClient } from './pow'
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -76,15 +77,23 @@ export async function req(
   path: string,
   opts: { i?: number; method?: string; body?: unknown; ipn?: number } = {}
 ): Promise<Reply> {
-  const headers: Record<string, string> = { 'X-Forwarded-For': ip(opts.ipn ?? opts.i ?? 0) }
-  if (opts.i !== undefined) headers.Authorization = 'Bearer ' + tok(opts.i)
+  const client = loadClient(
+    baseUrl(),
+    opts.i === undefined ? undefined : tok(opts.i),
+    ip(opts.ipn ?? opts.i ?? 0)
+  )
+  const headers: Record<string, string> = {}
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   const t0 = performance.now()
-  const r = await fetch(baseUrl() + '/api/v1' + path, {
-    method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  })
+  const r = await client.send(
+    '/api/v1' + path,
+    {
+      method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    },
+    opts.body
+  )
   const text = await r.text()
   return {
     status: r.status,
@@ -118,14 +127,16 @@ export type Sock = {
   onFrame?: (ev: WsEvent, at: number) => void
 }
 
-export function openSock(
+export async function openSock(
   i: number,
   view: string | null,
   url = wsUrl()
 ): Promise<{ sock: Sock; ms: number; readyMs: number }> {
+  const client = loadClient(baseUrl(), tok(i), ip(i))
+  const payment = await client.socket()
   return new Promise((resolve, reject) => {
     const t0 = performance.now()
-    const ws = new WebSocket(url, { headers: { 'X-Forwarded-For': ip(i) } })
+    const ws = new WebSocket(url, { headers: payment.headers })
     const sock: Sock = { i, ws, frames: 0, bytes: 0 }
     let openMs = 0
     let done = false
@@ -139,7 +150,7 @@ export function openSock(
     }
     ws.onopen = () => {
       openMs = performance.now() - t0
-      ws.send(JSON.stringify({ type: 'auth', token: tok(i) }))
+      ws.send(JSON.stringify({ type: 'auth', token: tok(i), trust: payment.token }))
       if (view) ws.send(JSON.stringify({ type: 'viewing', server: view }))
       else ready(openMs)
     }
@@ -153,6 +164,16 @@ export function openSock(
         ev = JSON.parse(data) as WsEvent
       } catch {
         return
+      }
+      if (ev.type === 'trust_low') {
+        void client
+          .renew(payment.token)
+          .then(token => {
+            payment.token = token
+            if (ws.readyState === WebSocket.OPEN)
+              ws.send(JSON.stringify({ type: 'trust', trust: token }))
+          })
+          .catch(() => ws.close())
       }
       if (!done && ev.type === 'presence_snapshot') ready(at - t0)
       sock.onFrame?.(ev, at)

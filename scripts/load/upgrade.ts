@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { loadClient } from './pow'
 
 const USAGE =
   'Usage: bun scripts/load/upgrade.ts --old <bin> --new <bin> --db sqlite|postgres [--pg-url <url>] [--rolling] [--check <file.sql>] [--wait <seconds>]'
@@ -117,13 +118,17 @@ const apiOf = async (base: string) =>
 
 async function send(api: string, path: string, token?: string, body?: unknown, method?: string) {
   const headers: Record<string, string> = {}
-  if (token) headers.Authorization = 'Bearer ' + token
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  return fetch(api + path, {
-    method: method ?? (body !== undefined ? 'POST' : 'GET'),
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+  const instance = new URL(api)
+  return loadClient(instance.origin, token).send(
+    instance.pathname + path,
+    {
+      method: method ?? (body !== undefined ? 'POST' : 'GET'),
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    },
+    body
+  )
 }
 
 async function call<T>(api: string, path: string, token?: string, body?: unknown, method?: string) {
