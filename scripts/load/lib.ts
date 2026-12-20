@@ -75,10 +75,10 @@ type Reply = { status: number; ms: number; text: string; bytes: number; headers:
 
 export async function req(
   path: string,
-  opts: { i?: number; method?: string; body?: unknown; ipn?: number } = {}
+  opts: { i?: number; method?: string; body?: unknown; ipn?: number; base?: string } = {}
 ): Promise<Reply> {
   const client = loadClient(
-    baseUrl(),
+    opts.base ?? baseUrl(),
     opts.i === undefined ? undefined : tok(opts.i),
     ip(opts.ipn ?? opts.i ?? 0)
   )

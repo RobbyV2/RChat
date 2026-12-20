@@ -55,6 +55,7 @@ describe('load harness files', () => {
         'seed.sql',
         'trust.ts',
         'upgrade.ts',
+        'waiting.sql',
       ].sort()
     )
   })
