@@ -36,6 +36,9 @@ test('nginx separates the default server, the five browser routes and the intern
   expect(config).toContain('location = /_rchat_check {\n    internal;')
   expect(config).toContain('proxy_pass http://' + setup.address + check('nginx') + ';')
   expect(config).toContain('proxy_pass_request_headers off;')
+  expect(config).toContain('auth_request_set $rchat_start $upstream_http_location;')
+  expect(config).toContain('return 302 $rchat_start;')
+  expect(config).not.toContain('&rd=$scheme')
   expect(config).toContain('X-Original-URL $scheme://$server_name$request_uri;')
   expect(config).not.toMatch(/\$(?:http_)?host\b/)
   const protectedRoute = config.split('location / {')[1].split('}')[0]

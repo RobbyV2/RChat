@@ -659,11 +659,26 @@ mod tests {
                 ok_body(&http, "GET", "/applications", &admin, Value::Null).await,
                 json!([])
             );
-            sqlx::query("DELETE FROM users WHERE username='bob'")
-                .execute(&state.db)
+            ok_body(&http, "DELETE", "/admin/users/bob", &admin, Value::Null).await;
+            // The admin API hides the account and finishes its purge in the background.
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                while sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM pending_purges")
+                    .fetch_one(&state.db)
+                    .await
+                    .unwrap()
+                    != 0
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .expect("account purge");
+            register(&http, "bob").await;
+            let replacement: i64 = sqlx::query_scalar("SELECT uid FROM users WHERE username='bob'")
+                .fetch_one(&state.db)
                 .await
                 .unwrap();
-            register(&http, "bob").await;
+            assert_ne!(replacement, uid);
             let listed = ok_body(&http, "GET", LIST, &admin, Value::Null).await;
             let label = &listed["applications"][0]["accounts"][0];
             assert_eq!(label["uid"], uid);

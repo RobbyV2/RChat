@@ -85,14 +85,14 @@ async fn check_login_callback_and_grant_removal() {
             get(&http, &check, WIKI, "", peer).await.status(),
             StatusCode::FORBIDDEN
         );
-        assert_eq!(
-            get(&http, &check.replace("caddy", "nginx"), backend, "", peer)
-                .await
-                .status(),
-            StatusCode::UNAUTHORIZED
-        );
+        let nginx = get(&http, &check.replace("caddy", "nginx"), backend, "", peer).await;
+        assert_eq!(nginx.status(), StatusCode::UNAUTHORIZED);
         let login = get(&http, &check, backend, "", peer).await;
         assert_eq!(login.status(), StatusCode::FOUND);
+        assert_eq!(
+            nginx.headers()[header::LOCATION],
+            login.headers()[header::LOCATION]
+        );
         let start = Url::parse(login.headers()[header::LOCATION].to_str().unwrap()).unwrap();
         let consent = get(&http, &start[url::Position::BeforePath..], WIKI, "", peer).await;
         let flow = first_cookie(&consent, forward::FLOW_COOKIE);

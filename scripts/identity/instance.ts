@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AuthResp } from '../../apps/web/app/lib/api/gen'
 
-const freePort = () =>
+export const freePort = () =>
   new Promise<number>((accept, reject) => {
     const server = createServer()
     server.once('error', reject)
@@ -35,8 +35,15 @@ function site(base: string) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    if (status === undefined ? !response.ok : response.status !== status)
-      throw new Error(method + ' ' + path + ' returned ' + response.status)
+    if (status === undefined ? !response.ok : response.status !== status) {
+      const failure = (await response.json().catch(() => null)) as {
+        reason?: { field?: string }
+      } | null
+      const field = failure?.reason?.field
+      throw new Error(
+        method + ' ' + path + ' returned ' + response.status + (field ? ' for ' + field : '')
+      )
+    }
     return response.json() as Promise<T>
   }
   const register = async (username: string) =>
@@ -52,8 +59,11 @@ function site(base: string) {
 
 export type Site = ReturnType<typeof site>
 
-export async function withSite(run: (instance: Site) => Promise<void>) {
-  const port = await freePort()
+export async function withSite(
+  run: (instance: Site) => Promise<void>,
+  options: { port?: number; env?: Record<string, string> } = {}
+) {
+  const port = options.port ?? (await freePort())
   const base = 'http://127.0.0.1:' + port
   const dir = await mkdtemp(join(tmpdir(), 'rchat-identity-'))
   try {
@@ -76,6 +86,7 @@ export async function withSite(run: (instance: Site) => Promise<void>) {
         RARE_REQUESTS_PER_HOUR: '0',
         RARE_REQUESTS_PER_DAY: '0',
         RUST_LOG: 'error',
+        ...options.env,
       },
       stdout: 'ignore',
       stderr: 'inherit',

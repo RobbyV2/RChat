@@ -61,6 +61,42 @@ pub(super) struct Identity {
     pub rchat_servers: Option<Vec<ServerClaim>>,
 }
 
+/// The caller must have checked the live grant for this application and user
+/// in the query that yielded the row. A proxy check already has that row.
+pub(super) fn profile_for_grant(
+    row: &sqlx::any::AnyRow,
+    keys: &Snapshot,
+    issuer: &str,
+    include_profile: bool,
+) -> Result<(String, String, Option<Profile>), Problem> {
+    let uid = row.try_get("uid")?;
+    let username: String = row.try_get("username")?;
+    let group: String = row.try_get("subject_group")?;
+    let version =
+        u32::try_from(row.try_get::<i64, _>("subject_key_v")?).map_err(|_| Problem::server())?;
+    let sub =
+        subject::subject_of(&keys.pairwise, version, &group, uid).ok_or_else(Problem::server)?;
+    let avatar =
+        subject::avatar_key(&keys.pairwise, version, &group, uid).ok_or_else(Problem::server)?;
+    let profile = if include_profile {
+        let updated_at: i64 = row.try_get("updated_at")?;
+        let host = url::Url::parse(issuer)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .ok_or_else(Problem::server)?;
+        Some(Profile {
+            preferred_username: username,
+            name: row.try_get("display_name")?,
+            picture: format!("{}/api/v1/avatars/{avatar}.png?v={updated_at}", issuer),
+            updated_at,
+            rchat_instance: host,
+        })
+    } else {
+        None
+    };
+    Ok((sub, avatar, profile))
+}
+
 pub(super) async fn identity(
     conn: &mut AnyConnection,
     keys: &Snapshot,
@@ -76,33 +112,10 @@ pub(super) async fn identity(
         AND u.suspended_at IS NULL AND u.password_hash<>'!purging' AND a.paused_at IS NULL AND a.deleted_at IS NULL")
         .bind(grant_id).bind(client_id).bind(now).fetch_optional(&mut *conn).await?
         .ok_or_else(super::token::invalid_grant)?;
-    let uid = row.try_get("uid")?;
-    let username: String = row.try_get("username")?;
-    let group: String = row.try_get("subject_group")?;
-    let version =
-        u32::try_from(row.try_get::<i64, _>("subject_key_v")?).map_err(|_| Problem::server())?;
-    let sub =
-        subject::subject_of(&keys.pairwise, version, &group, uid).ok_or_else(Problem::server)?;
-    let avatar =
-        subject::avatar_key(&keys.pairwise, version, &group, uid).ok_or_else(Problem::server)?;
     let has = |name: &str| scopes.iter().any(|s| s == name);
-    let profile = if has("profile") {
-        let updated_at: i64 = row.try_get("updated_at")?;
-        let host = url::Url::parse(issuer)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned))
-            .ok_or_else(Problem::server)?;
-        Some(Profile {
-            preferred_username: username.clone(),
-            name: row.try_get("display_name")?,
-            picture: format!("{}/api/v1/avatars/{avatar}.png?v={updated_at}", issuer),
-            updated_at,
-            rchat_instance: host,
-        })
-    } else {
-        None
-    };
+    let (sub, avatar, profile) = profile_for_grant(&row, keys, issuer, has("profile"))?;
     let rchat_servers = if has("servers.members.read") && has("servers") {
+        let username: String = row.try_get("username")?;
         let picked = row
             .try_get::<Option<String>, _>("servers")?
             .map(|s| serde_json::from_str(&s))

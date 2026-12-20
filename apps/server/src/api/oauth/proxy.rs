@@ -49,11 +49,22 @@ struct Site {
 
 impl Site {
     async fn at(state: &AppState, host: &str) -> Result<Option<Self>, ApiError> {
+        Self::lookup(state, host, None).await
+    }
+
+    // The internal receiver of an auth subrequest must never be a protected
+    // host, including a host assigned to another application.
+    async fn lookup(
+        state: &AppState,
+        host: &str,
+        internal: Option<&str>,
+    ) -> Result<Option<Self>, ApiError> {
         if !state.proxy.ready() || !state.proxy.allows(host) {
             return Ok(None);
         }
-        let row=sqlx::query("SELECT a.id,a.proxy,a.rev,a.paused_at FROM proxy_hosts h JOIN applications a ON a.id=h.app_id WHERE h.host=$1 AND a.kind='proxy' AND a.deleted_at IS NULL")
-            .bind(host).fetch_optional(&state.db).await?;
+        let row=sqlx::query("SELECT a.id,a.proxy,a.rev,a.paused_at FROM proxy_hosts h JOIN applications a ON a.id=h.app_id WHERE h.host=$1 AND a.kind='proxy' AND a.deleted_at IS NULL
+            AND NOT EXISTS(SELECT 1 FROM proxy_hosts p WHERE p.host=$2)")
+            .bind(host).bind(internal).fetch_optional(&state.db).await?;
         let Some(row) = row else { return Ok(None) };
         let settings = ProxyDefinition::from_row(&row)?;
         if !settings.configured(&state.proxy) || !settings.hosts.iter().any(|h| h == host) {

@@ -163,9 +163,9 @@ async fn current(
     let key = db::secret_key(raw);
     let now = state.clock.unix();
     let (born, used) = state.limits.session_cutoffs(now);
-    let row=sqlx::query("SELECT u.*,p.host,p.sid,p.grant_id,p.two_kinds,p.last_seen_at,t.sso_two_factor,t.amr AS sso_amr,
+    let row=sqlx::query("SELECT u.*,COALESCE(u.profile_updated_at,u.created_at) AS updated_at,a.subject_group,a.subject_key_v,p.host,p.sid,p.grant_id,p.two_kinds,p.last_seen_at,t.sso_two_factor,t.amr AS sso_amr,
         tp.issued_at AS temp_issued_at,tp.expires_at AS temp_expires_at
-        FROM proxy_sessions p JOIN users u ON u.uid=p.uid JOIN grants g ON g.id=p.grant_id AND g.uid=u.uid AND g.app_id=p.app_id
+        FROM proxy_sessions p JOIN users u ON u.uid=p.uid JOIN grants g ON g.id=p.grant_id AND g.kind='application' AND g.uid=u.uid AND g.app_id=p.app_id
         JOIN applications a ON a.id=p.app_id JOIN grant_sessions s ON s.sid=p.sid AND s.grant_id=g.id
         JOIN tokens t ON t.token=p.provider AND t.username=u.username LEFT JOIN temp_passwords tp ON tp.username=u.username
         WHERE p.key=$1 AND p.app_id=$2 AND p.expires_at>$3 AND p.last_seen_at>$4 AND s.ended_at IS NULL
@@ -214,22 +214,14 @@ async fn current(
         return Ok(None);
     };
     let snapshot = keys::current(state).await.map_err(ApiError::internal)?;
-    let identity = super::super::id_token::identity(
-        &mut *state.db.acquire().await?,
-        &snapshot,
-        issuer,
-        &site.app.id,
-        row.try_get("grant_id")?,
-        &["profile".into()],
-        now,
-    )
-    .await
-    .map_err(|_| not_found())?;
-    let profile = identity.profile.ok_or_else(not_found)?;
+    let (sub, _, profile) =
+        super::super::id_token::profile_for_grant(&row, &snapshot, issuer, true)
+            .map_err(|_| not_found())?;
+    let profile = profile.ok_or_else(not_found)?;
     let mut answer = Identity {
         username: profile.preferred_username,
         display: profile.name,
-        sub: identity.sub,
+        sub,
         avatar: profile.picture,
         groups,
         assertion: String::new(),
@@ -293,7 +285,7 @@ pub(crate) async fn check(
     let Some((host, uri)) = original(&headers, kind) else {
         return refuse();
     };
-    let Some(site) = Site::at(&state, &host)
+    let Some(site) = Site::lookup(&state, &host, Some(&internal))
         .await?
         .filter(|s| Some(&s.app.id) == input.application.as_ref())
     else {
@@ -302,11 +294,6 @@ pub(crate) async fn check(
     if site.app.paused
         || forward::proxy_path("/_rchat/proxy/auth/check", &internal, &site.app.hosts)
             != forward::Routed::Serve
-        || sqlx::query_scalar::<_, String>("SELECT app_id FROM proxy_hosts WHERE host=$1")
-            .bind(&internal)
-            .fetch_optional(&state.db)
-            .await?
-            .is_some()
     {
         return refuse();
     }
@@ -336,6 +323,13 @@ pub(crate) async fn check(
         identity.expect("a live and allowed session has a checked identity")
     });
     let response = match answer {
+        // nginx auth_request expects 401 and exposes the upstream response
+        // headers to its named error handler. JSON callers keep the 401.
+        CheckAnswer::Unauthorized if request.kind == ProxyKind::Nginx && !request.wants_json => (
+            StatusCode::UNAUTHORIZED,
+            [(header::LOCATION, request.sign_in_url(&site.app))],
+        )
+            .into_response(),
         CheckAnswer::Unauthorized => StatusCode::UNAUTHORIZED.into_response(),
         CheckAnswer::Redirect { location } => {
             (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
