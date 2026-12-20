@@ -17,7 +17,7 @@ use crate::config::{AppConfig, Roles};
 use crate::peerjs::Peers;
 use crate::relay::Relay;
 pub use crate::server::Frontend;
-use crate::server::client_ip::ProxyTrust;
+use crate::server::client_ip::ProxyPeers;
 use crate::server::{build_router, cors_layer};
 use crate::state::AppState;
 use crate::ws::Hub;
@@ -491,13 +491,13 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         "Rate limiting: {} req/s, burst {}",
         config.limits.rate_limit_per_second, config.limits.rate_limit_burst
     );
-    match &config.proxy_trust {
-        ProxyTrust::Peer => {}
-        ProxyTrust::Any => info!(
-            "TRUST_PROXY: rate limits key on the last X-Forwarded-For / X-Real-IP / Forwarded hop from any peer"
-        ),
-        ProxyTrust::Listed(ranges) => info!(
-            "TRUSTED_PROXIES: rate limits key on X-Forwarded-For / X-Real-IP / Forwarded from {} trusted range(s)",
+    match &config.proxy_trust.peers {
+        ProxyPeers::Peer => {}
+        ProxyPeers::Any => {
+            info!("TRUST_PROXY: accepting the configured client address from any peer")
+        }
+        ProxyPeers::Listed(ranges) => info!(
+            "TRUSTED_PROXIES: accepting the configured client address from {} trusted range(s)",
             ranges.len()
         ),
     }

@@ -54,29 +54,78 @@ impl Cidr {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub enum ProxyTrust {
+pub(crate) enum ProxyPeers {
     #[default]
     Peer,
     Any,
     Listed(Arc<[Cidr]>),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum ClientHeader {
+    #[default]
+    Auto,
+    ForwardedFor,
+    Forwarded,
+    Single(&'static str),
+    ProxyProtocol,
+}
+
+const SINGLE: [&str; 4] = [
+    "x-real-ip",
+    "cf-connecting-ip",
+    "true-client-ip",
+    "fastly-client-ip",
+];
+
+impl ClientHeader {
+    fn parse(raw: Option<&str>) -> anyhow::Result<Self> {
+        let Some(raw) = raw else {
+            return Ok(Self::Auto);
+        };
+        let name = raw.trim().to_ascii_lowercase();
+        Ok(match name.as_str() {
+            "x-forwarded-for" => Self::ForwardedFor,
+            "forwarded" => Self::Forwarded,
+            "proxy-protocol" => Self::ProxyProtocol,
+            _ => match SINGLE.into_iter().find(|h| *h == name) {
+                Some(key) => Self::Single(key),
+                None => anyhow::bail!(
+                    "CLIENT_IP_HEADER must be x-forwarded-for, forwarded, x-real-ip, cf-connecting-ip, true-client-ip, fastly-client-ip or proxy-protocol"
+                ),
+            },
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProxyTrust {
+    pub(crate) peers: ProxyPeers,
+    source: ClientHeader,
+}
+
+#[derive(Default)]
+pub(crate) struct OriginHeaders<'a> {
+    pub(crate) host: Option<&'a str>,
+    pub(crate) https: bool,
+    pub(crate) port: Option<u16>,
+}
+
 impl ProxyTrust {
-    pub fn from_config(trust_proxy: bool, trusted: Option<&str>) -> anyhow::Result<ProxyTrust> {
-        let specs: Vec<&str> = trusted
+    #[cfg(test)]
+    pub(crate) const ANY: Self = Self {
+        peers: ProxyPeers::Any,
+        source: ClientHeader::Auto,
+    };
+
+    pub fn from_config(trust_proxy: bool, trusted: Option<&str>) -> anyhow::Result<Self> {
+        let mut cidrs = Vec::new();
+        for spec in trusted
             .unwrap_or_default()
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .collect();
-        if specs.is_empty() {
-            return Ok(match trust_proxy {
-                true => ProxyTrust::Any,
-                false => ProxyTrust::Peer,
-            });
-        }
-        let mut cidrs = Vec::with_capacity(specs.len());
-        for spec in specs {
+        {
             match Cidr::parse(spec) {
                 Some(cidr) => cidrs.push(cidr),
                 None => anyhow::bail!(
@@ -84,23 +133,73 @@ impl ProxyTrust {
                 ),
             }
         }
-        Ok(ProxyTrust::Listed(cidrs.into()))
+        let peers = if !cidrs.is_empty() {
+            ProxyPeers::Listed(cidrs.into())
+        } else if trust_proxy {
+            ProxyPeers::Any
+        } else {
+            ProxyPeers::Peer
+        };
+        Ok(Self {
+            peers,
+            source: ClientHeader::Auto,
+        })
+    }
+
+    pub(crate) fn with_header(mut self, raw: Option<&str>) -> anyhow::Result<Self> {
+        self.source = ClientHeader::parse(raw)?;
+        Ok(self)
     }
 
     pub fn trusts(&self, ip: IpAddr) -> bool {
-        match self {
-            ProxyTrust::Peer => false,
-            ProxyTrust::Any => true,
-            ProxyTrust::Listed(cidrs) => cidrs.iter().any(|c| c.contains(ip)),
+        match &self.peers {
+            ProxyPeers::Peer => false,
+            ProxyPeers::Any => true,
+            ProxyPeers::Listed(cidrs) => cidrs.iter().any(|c| c.contains(ip)),
         }
+    }
+
+    fn selected(&self, headers: &HeaderMap) -> ClientHeader {
+        match self.source {
+            ClientHeader::Auto if headers.contains_key("x-forwarded-for") => {
+                ClientHeader::ForwardedFor
+            }
+            ClientHeader::Auto if headers.contains_key("x-real-ip") => {
+                ClientHeader::Single("x-real-ip")
+            }
+            ClientHeader::Auto => ClientHeader::Forwarded,
+            source => source,
+        }
+    }
+
+    // Only follow a hop written by a trusted peer. TRUST_PROXY trusts one proxy.
+    fn walk<'a>(&self, hops: impl DoubleEndedIterator<Item = Option<Hop<'a>>>) -> Option<Hop<'a>> {
+        let mut last = None;
+        for next in hops.rev() {
+            let Some(hop) = next else { break };
+            let stop = matches!(self.peers, ProxyPeers::Any) || !self.trusts(hop.ip);
+            last = Some(hop);
+            if stop {
+                break;
+            }
+        }
+        last
+    }
+
+    fn forwarded<'a>(&self, headers: &'a HeaderMap) -> Option<Hop<'a>> {
+        self.walk(headers.get_all(FORWARDED).iter().flat_map(|value| {
+            parts(value.to_str().unwrap_or_default(), ',')
+                .map(forwarded_element)
+                .collect::<Vec<_>>()
+        }))
     }
 
     pub fn client(&self, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
         let peer = peer.to_canonical();
         if !self.trusts(peer) {
-            if matches!(self, ProxyTrust::Listed(_))
+            if matches!(self.peers, ProxyPeers::Listed(_))
                 && !WARNED.load(Ordering::Relaxed)
-                && !hops(headers).is_empty()
+                && ClientIp::forwarded(headers)
                 && !WARNED.swap(true, Ordering::Relaxed)
             {
                 warn!(
@@ -109,27 +208,89 @@ impl ProxyTrust {
             }
             return peer;
         }
-        if matches!(self, ProxyTrust::Any) {
-            return hops(headers).pop().flatten().unwrap_or(peer);
-        }
-        let mut client = peer;
-        for hop in hops(headers).into_iter().rev() {
-            match hop {
-                Some(ip) => {
-                    client = ip;
-                    if !self.trusts(ip) {
-                        break;
-                    }
+        match self.selected(headers) {
+            ClientHeader::ForwardedFor => self
+                .walk(headers.get_all("x-forwarded-for").iter().flat_map(|value| {
+                    value.to_str().unwrap_or_default().split(',').map(|raw| {
+                        Some(Hop {
+                            ip: hop(raw)?,
+                            host: None,
+                            proto: None,
+                        })
+                    })
+                }))
+                .map(|h| h.ip),
+            ClientHeader::Forwarded => self.forwarded(headers).map(|h| h.ip),
+            ClientHeader::Single(name) => {
+                let mut values = headers.get_all(name).iter();
+                let address = values.next().and_then(|v| v.to_str().ok()).and_then(hop);
+                if values.next().is_some() {
+                    return peer;
                 }
-                None => break,
+                address
             }
+            ClientHeader::ProxyProtocol | ClientHeader::Auto => None,
         }
-        client
+        .unwrap_or(peer)
+    }
+
+    pub(crate) fn origin_headers<'a>(
+        &self,
+        peer: Option<IpAddr>,
+        headers: &'a HeaderMap,
+    ) -> OriginHeaders<'a> {
+        if self.source == ClientHeader::ProxyProtocol || !peer.is_some_and(|ip| self.trusts(ip)) {
+            return OriginHeaders::default();
+        }
+        let first = |name: &str| {
+            headers
+                .get(name)?
+                .to_str()
+                .ok()?
+                .split(',')
+                .next()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        };
+        let host = first("x-forwarded-host");
+        let proto = first("x-forwarded-proto");
+        // Only take RFC 7239 metadata from the same element as the client address.
+        let entry = if (host.is_none() || proto.is_none())
+            && self.selected(headers) == ClientHeader::Forwarded
+        {
+            self.forwarded(headers)
+        } else {
+            None
+        };
+        OriginHeaders {
+            host: host.or_else(|| entry.as_ref()?.host),
+            https: proto
+                .or_else(|| entry.as_ref()?.proto)
+                .is_some_and(|p| p.eq_ignore_ascii_case("https")),
+            port: first("x-forwarded-port")
+                .and_then(|p| p.parse().ok())
+                .filter(|p| *p != 0),
+        }
+    }
+}
+
+struct Hop<'a> {
+    ip: IpAddr,
+    host: Option<&'a str>,
+    proto: Option<&'a str>,
+}
+
+fn unquote(raw: &str) -> Option<&str> {
+    let raw = raw.trim();
+    if let Some(start) = raw.strip_prefix('"') {
+        start.strip_suffix('"').filter(|s| !s.contains(['"', '\\']))
+    } else {
+        (!raw.contains('"')).then_some(raw)
     }
 }
 
 fn hop(raw: &str) -> Option<IpAddr> {
-    let raw = raw.trim().trim_matches('"');
+    let raw = unquote(raw)?;
     raw.parse::<IpAddr>()
         .ok()
         .or_else(|| raw.parse::<SocketAddr>().ok().map(|a| a.ip()))
@@ -141,32 +302,53 @@ fn hop(raw: &str) -> Option<IpAddr> {
         .map(|ip: IpAddr| ip.to_canonical())
 }
 
-fn forwarded_for(element: &str) -> Option<IpAddr> {
-    element.split(';').find_map(|pair| {
-        let (key, value) = pair.split_once('=')?;
-        key.trim().eq_ignore_ascii_case("for").then(|| hop(value))
-    })?
+// An extension parameter may contain a quoted comma or semicolon.
+fn parts(value: &str, delimiter: char) -> impl Iterator<Item = &str> {
+    let mut quoted = false;
+    let mut escaped = false;
+    value.split(move |c| {
+        if escaped {
+            escaped = false;
+        } else if quoted && c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            quoted = !quoted;
+        }
+        !quoted && c == delimiter
+    })
 }
 
-fn hops(headers: &HeaderMap) -> Vec<Option<IpAddr>> {
-    let lines = |name: &str, parse: fn(&str) -> Option<IpAddr>| -> Vec<Option<IpAddr>> {
-        headers
-            .get_all(name)
-            .iter()
-            .flat_map(|value| match value.to_str() {
-                Ok(line) => line.split(',').map(parse).collect(),
-                Err(_) => vec![None],
-            })
-            .collect()
-    };
-    let xff = lines("x-forwarded-for", hop);
-    if !xff.is_empty() {
-        return xff;
+fn forwarded_element(element: &str) -> Option<Hop<'_>> {
+    let (mut ip, mut host, mut proto) = (None, None, None);
+    for pair in parts(element, ';') {
+        let (name, value) = pair.split_once('=')?;
+        match name.trim() {
+            key if key.eq_ignore_ascii_case("for") => {
+                if ip.replace(hop(value)?).is_some() {
+                    return None;
+                }
+            }
+            key if key.eq_ignore_ascii_case("host") => {
+                if host.replace(unquote(value)?).is_some() {
+                    return None;
+                }
+            }
+            key if key.eq_ignore_ascii_case("proto") => {
+                if proto.replace(unquote(value)?).is_some() {
+                    return None;
+                }
+            }
+            _ => {
+                // A malformed extension cannot consume the comma before a later proxy.
+                unquote(value)?;
+            }
+        }
     }
-    if let Some(real) = headers.get("x-real-ip") {
-        return vec![real.to_str().ok().and_then(hop)];
-    }
-    lines(FORWARDED.as_str(), forwarded_for)
+    Some(Hop {
+        ip: ip?,
+        host,
+        proto,
+    })
 }
 
 #[derive(Clone)]
@@ -199,7 +381,9 @@ impl ClientIp {
 
     /// Whether the request names a client address in a forwarded header.
     pub(crate) fn forwarded(headers: &HeaderMap) -> bool {
-        !hops(headers).is_empty()
+        headers.contains_key("x-forwarded-for")
+            || headers.contains_key(FORWARDED)
+            || SINGLE.iter().any(|name| headers.contains_key(*name))
     }
 
     pub(crate) fn exact(&self, extensions: &Extensions, headers: &HeaderMap) -> Option<IpAddr> {
@@ -237,18 +421,18 @@ mod tests {
     fn trust_settings_parse() {
         assert_eq!(
             ProxyTrust::from_config(false, None).unwrap(),
-            ProxyTrust::Peer
+            ProxyTrust::default()
         );
         assert_eq!(
             ProxyTrust::from_config(true, None).unwrap(),
-            ProxyTrust::Any
+            ProxyTrust::ANY
         );
         assert_eq!(
             ProxyTrust::from_config(true, Some(" , ")).unwrap(),
-            ProxyTrust::Any
+            ProxyTrust::ANY
         );
         let trust = ProxyTrust::from_config(true, Some("10.0.0.0/8, 192.0.2.7,fd00::/8")).unwrap();
-        assert!(matches!(&trust, ProxyTrust::Listed(c) if c.len() == 3));
+        assert!(matches!(&trust.peers, ProxyPeers::Listed(c) if c.len() == 3));
         assert!(trust.trusts(ip("10.255.0.1")) && trust.trusts(ip("192.0.2.7")));
         assert!(!trust.trusts(ip("192.0.2.8")) && !trust.trusts(ip("11.0.0.1")));
         assert!(trust.trusts(ip("fd12::1")) && !trust.trusts(ip("fe80::1")));
@@ -269,7 +453,7 @@ mod tests {
             ("forwarded", "for=203.0.113.11"),
         ]);
         assert_eq!(
-            ProxyTrust::Peer.client(ip("198.51.100.4"), &spoofed),
+            ProxyTrust::default().client(ip("198.51.100.4"), &spoofed),
             ip("198.51.100.4")
         );
         let trust = listed("10.0.0.0/8");
@@ -297,7 +481,7 @@ mod tests {
         let inside = headers(&[("x-forwarded-for", "10.9.9.9, 10.0.0.7")]);
         assert_eq!(trust.client(ip("10.0.0.2"), &inside), ip("10.9.9.9"));
         assert_eq!(
-            ProxyTrust::Any.client(ip("10.0.0.2"), &chain),
+            ProxyTrust::ANY.client(ip("10.0.0.2"), &chain),
             ip("10.0.0.7")
         );
         assert_eq!(
@@ -310,16 +494,16 @@ mod tests {
     fn one_unlisted_proxy_gives_the_hop_it_wrote() {
         let peer = ip("10.0.0.2");
         let at =
-            |value: &str| ProxyTrust::Any.client(peer, &headers(&[("x-forwarded-for", value)]));
+            |value: &str| ProxyTrust::ANY.client(peer, &headers(&[("x-forwarded-for", value)]));
         assert_eq!(at("6.6.6.6, 203.0.113.9"), ip("203.0.113.9"));
         assert_eq!(at("203.0.113.9"), ip("203.0.113.9"));
         assert_eq!(at("203.0.113.9, garbage"), peer);
-        assert_eq!(ProxyTrust::Any.client(peer, &HeaderMap::new()), peer);
+        assert_eq!(ProxyTrust::ANY.client(peer, &HeaderMap::new()), peer);
         let lines = headers(&[
             ("x-forwarded-for", "6.6.6.6"),
             ("x-forwarded-for", "203.0.113.9"),
         ]);
-        assert_eq!(ProxyTrust::Any.client(peer, &lines), ip("203.0.113.9"));
+        assert_eq!(ProxyTrust::ANY.client(peer, &lines), ip("203.0.113.9"));
     }
 
     #[test]
@@ -378,6 +562,106 @@ mod tests {
         let passed_through =
             headers(&[("x-forwarded-for", "6.6.6.6"), ("x-real-ip", "203.0.113.9")]);
         assert_eq!(trust.client(peer, &passed_through), ip("6.6.6.6"));
+    }
+
+    #[test]
+    fn a_selected_header_is_the_only_source_and_requires_a_trusted_peer() {
+        let peer = ip("10.0.0.2");
+        let visitor = ip("192.0.2.33");
+        let all = [
+            ("x-forwarded-for", "192.0.2.1, 10.0.0.1"),
+            ("forwarded", "for=192.0.2.2, for=10.0.0.1"),
+            ("x-real-ip", "192.0.2.3"),
+            ("cf-connecting-ip", "192.0.2.4"),
+            ("true-client-ip", "192.0.2.5"),
+            ("fastly-client-ip", "192.0.2.6"),
+        ];
+        let headers = headers(&all);
+        for (index, (name, _)) in all.iter().enumerate() {
+            let trust = listed("10.0.0.0/8").with_header(Some(name)).unwrap();
+            assert_eq!(
+                trust.client(peer, &headers),
+                ip(&format!("192.0.2.{}", index + 1)),
+                "{name}"
+            );
+            assert_eq!(trust.client(visitor, &headers), visitor, "{name}");
+            let mut other = headers.clone();
+            other.remove(*name);
+            assert_eq!(trust.client(peer, &other), peer, "{name}");
+            other.insert(*name, HeaderValue::from_static("unknown"));
+            assert_eq!(trust.client(peer, &other), peer, "{name}");
+        }
+        let transport = listed("10.0.0.0/8")
+            .with_header(Some("proxy-protocol"))
+            .unwrap();
+        assert_eq!(transport.client(peer, &headers), peer);
+        assert!(
+            transport
+                .origin_headers(Some(peer), &headers)
+                .host
+                .is_none()
+        );
+        assert!(ProxyTrust::default().with_header(Some("x-user")).is_err());
+    }
+
+    #[test]
+    fn a_single_address_is_not_a_chain() {
+        let peer = ip("10.0.0.2");
+        for name in SINGLE {
+            let trust = listed("10.0.0.0/8").with_header(Some(name)).unwrap();
+            for h in [
+                headers(&[(name, "192.0.2.3, 192.0.2.4")]),
+                headers(&[(name, "192.0.2.3"), (name, "192.0.2.4")]),
+                headers(&[(name, "\"192.0.2.3")]),
+            ] {
+                assert!(ClientIp::forwarded(&h));
+                assert_eq!(trust.client(peer, &h), peer);
+            }
+            assert_eq!(
+                trust.client(peer, &headers(&[(name, "::ffff:192.0.2.17")])),
+                ip("192.0.2.17")
+            );
+        }
+    }
+
+    #[test]
+    fn origin_and_address_come_from_the_same_forwarded_hop() {
+        let proxy = ip("10.0.0.2");
+        let trust = listed("10.0.0.0/8").with_header(Some("forwarded")).unwrap();
+        let mut values = headers(&[
+            ("forwarded", "for=192.0.2.4;host=untrusted.example"),
+            (
+                "forwarded",
+                "For=\"[2001:db8::7]:1234\";proto=HTTPS;Host=\"chat.example:8443\";other=\"a, b; c\", for=10.0.0.3;host=inner.example",
+            ),
+            ("x-forwarded-port", "8443"),
+        ]);
+        assert_eq!(trust.client(proxy, &values), ip("2001:db8::7"));
+        let chosen = trust.origin_headers(Some(proxy), &values);
+        assert!(chosen.https);
+        assert_eq!(chosen.host, Some("chat.example:8443"));
+        assert_eq!(chosen.port, Some(8443));
+        for peer in [None, Some(ip("192.0.2.7"))] {
+            let direct = trust.origin_headers(peer, &values);
+            assert!(!direct.https && direct.host.is_none() && direct.port.is_none());
+        }
+        values.insert(
+            "x-forwarded-host",
+            HeaderValue::from_static("public.example"),
+        );
+        values.insert("x-forwarded-proto", HeaderValue::from_static("http"));
+        let preferred = trust.origin_headers(Some(proxy), &values);
+        assert_eq!(preferred.host, Some("public.example"));
+        assert!(!preferred.https);
+        for line in [
+            "for=192.0.2.4;for=192.0.2.5",
+            "for=192.0.2.4;ext=\"incomplete, for=192.0.2.5",
+            "for=unknown;host=untrusted.example",
+        ] {
+            let invalid = headers(&[("forwarded", line)]);
+            assert_eq!(trust.client(proxy, &invalid), proxy);
+            assert!(trust.origin_headers(Some(proxy), &invalid).host.is_none());
+        }
     }
 
     #[test]

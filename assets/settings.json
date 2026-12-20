@@ -2533,7 +2533,7 @@
         "value": "100000"
       },
       {
-        "note": "# Proxy addresses or CIDR ranges. Their X-Forwarded-For gives the client address."
+        "note": "# Proxy addresses or CIDR ranges that can report the client address."
       },
       {
         "env": "TRUSTED_PROXIES",
@@ -2542,13 +2542,25 @@
         "value": "10.0.0.0/8,192.0.2.10"
       },
       {
-        "note": "# Trust the last X-Forwarded-For entry from any peer, for one proxy in front. Prefer TRUSTED_PROXIES."
+        "note": "# Trust one proxy from any address. Prefer TRUSTED_PROXIES."
       },
       {
         "env": "TRUST_PROXY",
         "name": "TRUST_PROXY",
         "set": false,
         "value": "false"
+      },
+      {
+        "note": "# Read only x-forwarded-for, forwarded, x-real-ip, cf-connecting-ip, true-client-ip, fastly-client-ip or proxy-protocol."
+      },
+      {
+        "note": "# Unset checks X-Forwarded-For, then X-Real-IP, then Forwarded. Have the proxy replace incoming headers."
+      },
+      {
+        "env": "CLIENT_IP_HEADER",
+        "name": "CLIENT_IP_HEADER",
+        "set": false,
+        "value": "x-forwarded-for"
       },
       {
         "note": "# Docker only: on runs the separate PeerJS server in this container too. Default: only when"
@@ -6492,6 +6504,11 @@
       "default": "off",
       "env": "TRUST_PROXY",
       "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "env": "CLIENT_IP_HEADER",
+      "kind": "value",
       "scope": "start"
     },
     {

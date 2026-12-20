@@ -104,6 +104,7 @@ settings! {
     REDIS_HUB_MAXLEN: Number<u64> = number(100_000, 1000, 100_000_000);
     TRUSTED_PROXIES: Value = value();
     TRUST_PROXY: Switch = switch(false);
+    CLIENT_IP_HEADER: Value = value();
     RCHAT_PEERJS: Value = value_picked("on when the separate PeerJS server is needed").build();
     RATE_LIMIT_PER_SECOND: Number<u64> = number(10, 1, 1000);
     RATE_LIMIT_BURST: Number<u32> = number(60, 1, 1_000_000);
