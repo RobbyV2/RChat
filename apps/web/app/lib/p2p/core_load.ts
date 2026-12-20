@@ -489,7 +489,25 @@ interface ServerRoleWrite {
   free(): void
 }
 
+export interface PictureGateCore {
+  free(): void
+  candidate(ik: string, h: string): boolean
+  offers(ik: string, h: string, stored: string): string
+  holders(h: string): string
+  received(
+    ik: string,
+    h: string,
+    pixels: number,
+    animated: boolean,
+    bytes: number,
+    offers: string
+  ): string
+}
+
 export interface P2pModule {
+  PictureGate: new (facts: string) => PictureGateCore
+  fileKeepOk(seconds: number): boolean
+  filesExpired(seconds: number, at: number, now: number): boolean
   serverReportsPending(rows: string, sent: string, now: number): string
   serverReportsAdmit(rows: string, from: string): string
   serverLogged(kind: string, rules?: number): boolean

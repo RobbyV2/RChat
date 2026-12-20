@@ -393,7 +393,7 @@ impl Command {
                 ("intake", c.into())
             }
             SetFileKeep { keep } => {
-                if !matches!(int_of(&keep), Some(0 | 3600..=31_536_000)) {
+                if !int_of(&keep).is_some_and(crate::files::valid_keep) {
                     return Err(Refusal::FileKeep);
                 }
                 old.insert("keep".into(), keep);

@@ -4,6 +4,7 @@
 //! natively.
 
 pub mod dm;
+pub mod files;
 pub mod history;
 pub mod host;
 pub mod inbox;

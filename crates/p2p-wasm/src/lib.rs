@@ -3,6 +3,7 @@
 
 mod dm;
 mod events;
+mod files;
 mod history;
 mod inbox;
 mod links;
