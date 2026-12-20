@@ -9,6 +9,7 @@ export interface ServerCtx {
   check: Servers['check']
   checkMigrated: Servers['checkMigrated']
   clock: Servers['clock']
+  cutOut: Servers['cutOut']
   coAsks: Servers['coAsks']
   codeOpen: Servers['codeOpen']
   codeUseOf: Servers['codeUseOf']

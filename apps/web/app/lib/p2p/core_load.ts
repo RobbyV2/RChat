@@ -377,7 +377,26 @@ interface ServerSection {
   free(): void
 }
 
+export interface ServerLinks {
+  others(): string
+  candidates(): string
+  settling(now: number, settle: number): boolean
+  active(now: number, cut: number): boolean
+  lost(now: number, cut: number): boolean
+  cutOut(ik: string, now: number, cut: number): boolean
+  coMember(ik: string, preferred: boolean): boolean
+  access(
+    ik: string,
+    preferred: boolean,
+    redeeming: boolean,
+    now: number,
+    cut: number
+  ): 'full' | 'state' | undefined
+  free(): void
+}
+
 export interface P2pModule {
+  ServerLinks: new (snapshot: string) => ServerLinks
   ServerRoster: new () => ServerRoster
   ServerSection: new () => ServerSection
   ServerSeals: new () => ServerSeals

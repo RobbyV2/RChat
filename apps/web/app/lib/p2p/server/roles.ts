@@ -326,7 +326,11 @@ export async function forget(cx: ServerCtx, room: string) {
   await tx.done
   cx.rooms.delete(room)
   const rt = cx.rt(room)
-  if (rt) stopTimers(cx, rt)
+  if (rt) {
+    stopTimers(cx, rt)
+    rt.routes?.links.free()
+    rt.queue.clear()
+  }
   cx.rts.delete(room)
   cx.host.drop(room)
   // Downloaded files no other message here carries go too; files we sent stay.

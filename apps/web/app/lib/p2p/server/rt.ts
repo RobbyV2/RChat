@@ -1,7 +1,7 @@
 import type { Summary } from '../acl/summary'
 import type { RateWindow } from '../rate'
 import type { Carried, Reapply } from '../acl_room'
-import type { ServerQueue } from '../core_load'
+import type { ServerLinks, ServerQueue } from '../core_load'
 import type { Reached } from '../flows'
 import type { Migrated, Mod } from './types'
 
@@ -87,7 +87,7 @@ export interface XferRt {
   carryAckCount: number | null
   // The old copy as an upgrade carries it, and whether the carry-over into this
   // copy said it is done.
-  carried?: { up: string; s: Carried; set?: Set<string> }
+  carried?: { up: string; s: Carried }
   carryDone: boolean
   carryAckLater?: unknown
   // Acknowledgements posted (kept in the room record too), how many the carry-over can need
@@ -109,8 +109,18 @@ export interface XferRt {
 // The member lists the views read (the facade's "Rooms and members", the only writer) and who
 // may be sent our content of which channel (pushes).
 export interface ViewRt {
-  others: { sum: Summary; list: string[] } | null
-  candidates?: { sum: Summary; old: Summary; list: string[] }
+  routes?: {
+    links: ServerLinks
+    me: string
+    members: Summary['members']
+    old?: Summary['members']
+    carried?: Set<string> | readonly string[]
+    joining: boolean
+    legacy: boolean
+    cascade?: number | null
+    others?: string[]
+    candidates?: string[]
+  }
   // Who may be sent our content of which channel (`ik\nch`), in the current state (pushes).
   views: Map<string, boolean>
 }

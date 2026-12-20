@@ -118,22 +118,9 @@ export interface Reached {
   lost: string[]
 }
 
-// Two readings of "taken along" by a cascade: a member out with no removal of their
-// own whose join came through an invite (or a code) of someone removed.
-// - takenAlong: for the note to whoever removed them (Invite them again): someone *we* removed
-//   (kick, ban or leave) within the last day.
-// - cutOut: for the member themself (they keep the ACL and come back when invited again): their
-//   inviter was kicked, by anyone, within the last `cutMs` (limits.ts `misc`, a week); a ban or
-//   a disowned device means the invitees go for good.
+// Taken along by a removal we made in the last day. The separate rule for a
+// member recovering after a cascade lives with the server's link policy.
 const DAY = 24 * 60 * 60_000
-export const cutOut = (s: Summary, ik: string, now: number, lim: Pick<Local['misc'], 'cutMs'>) => {
-  const m = s.members[ik]
-  if (!m || m.m !== 'leave' || m.rem) return false
-  return [m.via, m.code].some(x => {
-    const r = x === undefined ? undefined : s.members[x]
-    return r?.m === 'leave' && r.remT === 'kick' && now - (r.remTs ?? -Infinity) < lim.cutMs
-  })
-}
 
 // Those `takenAlong` notes, new in `after`, by removed member.
 const takenAlong = (s: Summary, me: string, now: number) => {

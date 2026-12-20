@@ -37,7 +37,6 @@ import { serverWire, type RoomRecord, type ServerCache } from '../db'
 import { CARD_KIND, cardRef } from '../../server_about'
 import { evalKey } from '../eval_store'
 import { validate2, type CheckedWire2 } from '../event_v2'
-import { cutOut } from '../flows'
 import { cleanName } from '../keys'
 import { roomExtras, sameExtras } from '../../profile_fields'
 import { settleIntent } from '../../profile_reset'
@@ -492,14 +491,7 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
     for (const ms of cx.local.server.settleResample) cx.clock.set(() => cx.gossip.resample(), ms)
   // Out without a removal of our own (a cascade took our join): we keep syncing the
   // ACL with members, and join again by ourselves if someone invites us again.
-  if (
-    was === 'join' &&
-    now === 'leave' &&
-    !mine?.rem &&
-    r &&
-    !r.cascade &&
-    cutOut(cx.sumOf(room), cx.me, cx.clock.now(), cx.local.misc)
-  )
+  if (was === 'join' && now === 'leave' && !mine?.rem && r && !r.cascade && cx.cutOut(room, cx.me))
     await cx.updateRoom(room, cur => ({ ...cur, cascade: cx.clock.now() }))
   // Only after a cascade this device saw and recently: any other invite waits for the user.
   const lost = cx.rooms.get(room)

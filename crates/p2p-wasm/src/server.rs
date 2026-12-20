@@ -349,3 +349,53 @@ impl ServerLoad {
         ServerSeals(self.0.seals)
     }
 }
+
+use rchat_p2p::server::links::{Access, Links};
+
+#[wasm_bindgen]
+pub struct ServerLinks(Links);
+
+#[wasm_bindgen]
+impl ServerLinks {
+    #[wasm_bindgen(constructor)]
+    pub fn new(snapshot: &str) -> Result<ServerLinks, JsError> {
+        Ok(Self(Links::new(from_str(snapshot)?)))
+    }
+    pub fn others(&self) -> Result<String, JsError> {
+        Ok(to_string(self.0.others())?)
+    }
+    pub fn candidates(&self) -> Result<String, JsError> {
+        Ok(to_string(&self.0.candidates().collect::<Vec<_>>())?)
+    }
+    pub fn settling(&self, now: f64, settle: f64) -> bool {
+        self.0.settling(now, settle)
+    }
+    pub fn lost(&self, now: f64, cut: f64) -> bool {
+        self.0.lost(now, cut)
+    }
+    pub fn active(&self, now: f64, cut: f64) -> bool {
+        self.0.active(now, cut)
+    }
+    #[wasm_bindgen(js_name=cutOut)]
+    pub fn cut_out(&self, ik: &str, now: f64, cut: f64) -> bool {
+        self.0.cut_out(ik, now, cut)
+    }
+    #[wasm_bindgen(js_name=coMember)]
+    pub fn co_member(&self, ik: &str, preferred: bool) -> bool {
+        self.0.co_member(ik, preferred)
+    }
+    pub fn access(
+        &self,
+        ik: &str,
+        preferred: bool,
+        redeeming: bool,
+        now: f64,
+        cut: f64,
+    ) -> Option<String> {
+        match self.0.access(ik, preferred, redeeming, now, cut) {
+            Access::Full => Some("full".into()),
+            Access::State => Some("state".into()),
+            Access::None => None,
+        }
+    }
+}
