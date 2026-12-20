@@ -739,7 +739,7 @@ async fn a_password_change_with_codes_on_takes_a_code_after_the_password() {
 }
 
 #[tokio::test]
-async fn losing_an_authenticator_and_codes_still_allows_password_and_phrase() {
+async fn password_and_phrase_allow_recovery_after_losing_an_authenticator_and_codes() {
     let (state, path) = temp_state("lost_authenticator").await;
     let state = state.with_clock(Clock::fixed(T));
     let db = &state.db;

@@ -1509,6 +1509,11 @@ body {
   display: contents;
 }
 
+/* Keep account notices behind the navigation and member drawers, including during a swipe. */
+body:has([data-drawer-panel]) .banner-stack {
+  --z-index-banner: var(--z-index-popover);
+}
+
 @media (width >= 40rem) {
   .banner-stack {
     display: contents;
