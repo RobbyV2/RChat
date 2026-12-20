@@ -40,6 +40,7 @@ pub mod perms;
 pub mod ranks;
 pub mod rooms;
 mod rules;
+pub(crate) use rules::stored;
 pub mod subjects;
 #[cfg(test)]
 pub(crate) mod subjects_walk;
@@ -3587,9 +3588,11 @@ pub async fn resolve_e2ee_peer(
             compliance: false,
         });
     }
-    let shared = sqlx::query(
-        "SELECT 1 FROM users u WHERE u.username = $2 AND u.password_hash <> '!purging' AND (EXISTS(SELECT 1 FROM dms d WHERE (d.user_a = $1 AND d.user_b = $2) OR (d.user_a = $2 AND d.user_b = $1)) OR EXISTS(SELECT 1 FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND b.username = $2))",
-    )
+    let settings = crate::api::Settings::cached(db).await;
+    let shared = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT 1 FROM users u WHERE u.username = $2 AND u.password_hash <> '!purging' AND (EXISTS(SELECT 1 FROM dms d WHERE (d.user_a = $1 AND d.user_b = $2) OR (d.user_a = $2 AND d.user_b = $1)) OR EXISTS(SELECT 1 FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND b.username = $2 AND {both}))",
+        both = Joined::shared_sql(&settings)
+    )))
     .bind(&viewer.username)
     .bind(username)
     .fetch_optional(db)
@@ -4780,11 +4783,12 @@ impl ReportScope {
 /// permissions or a role), by name. Being a site admin adds none.
 pub(crate) async fn report_servers(db: &Db, user: &User) -> sqlx::Result<Vec<String>> {
     let bit = Perm::ManageReports as i64;
-    let rows = sqlx::query("SELECT m.server FROM members m JOIN servers s ON s.name=m.server LEFT JOIN users u ON u.username=m.username
-        WHERE m.username=$1 AND (s.mod_totp=0 OR u.totp_at IS NOT NULL OR $3=1)
+    let listed = Joined::listed_sql(&crate::api::Settings::cached(db).await);
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT m.server FROM members m JOIN servers s ON s.name=m.server LEFT JOIN users u ON u.username=m.username
+        WHERE m.username=$1 AND {listed} AND (s.mod_totp=0 OR u.totp_at IS NOT NULL OR $3=1)
         AND ((m.is_admin<>0 AND (m.perms=0 OR (m.perms & $2)<>0)) OR
         (m.is_admin=0 AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
-        WHERE ur.username=m.username AND ur.server=m.server AND (r.perms & $2)<>0 AND (r.requires_totp=0 OR u.totp_at IS NOT NULL OR $3=1)))) ORDER BY 1")
+        WHERE ur.username=m.username AND ur.server=m.server AND (r.perms & $2)<>0 AND (r.requires_totp=0 OR u.totp_at IS NOT NULL OR $3=1)))) ORDER BY 1")))
         .bind(&user.username)
         .bind(bit)
         .bind(i64::from(user.sso_two_factor.is_some()))
@@ -5108,14 +5112,12 @@ async fn is_member<'e, E>(ex: E, server: &str, username: &str) -> sqlx::Result<b
 where
     E: sqlx::Executor<'e, Database = sqlx::Any>,
 {
-    Ok(
-        sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2")
-            .bind(server)
-            .bind(username)
-            .fetch_optional(ex)
-            .await?
-            .is_some(),
-    )
+    Ok(sqlx::query(crate::api::access::stored::MEMBER)
+        .bind(server)
+        .bind(username)
+        .fetch_optional(ex)
+        .await?
+        .is_some())
 }
 
 /// The admin flag and stored permission bits of `username` in `server`, `None` for a
@@ -5128,12 +5130,11 @@ async fn member_role<'e, E>(
 where
     E: sqlx::Executor<'e, Database = sqlx::Any>,
 {
-    let row =
-        sqlx::query("SELECT is_admin, perms FROM members WHERE server = $1 AND username = $2")
-            .bind(server)
-            .bind(username)
-            .fetch_optional(ex)
-            .await?;
+    let row = sqlx::query(crate::api::access::stored::MEMBER_ROLE)
+        .bind(server)
+        .bind(username)
+        .fetch_optional(ex)
+        .await?;
     match row {
         Some(r) => Ok(Some((r.try_get::<i64, _>(0)? != 0, r.try_get(1)?))),
         None => Ok(None),
@@ -5534,9 +5535,11 @@ pub const USER_SCOPE_SMALL: i64 = 1000;
 /// client.
 pub async fn user_scope(db: &Db, user: &str) -> UserScope {
     let mut scope = UserScope::default();
-    if let Ok(rows) = sqlx::query(
-        "SELECT m.server, s.member_count FROM members m JOIN servers s ON s.name = m.server WHERE m.username = $1 ORDER BY m.joined_at DESC LIMIT $2",
-    )
+    let settings = crate::api::Settings::cached(db).await;
+    if let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT m.server, s.member_count FROM members m JOIN servers s ON s.name = m.server WHERE m.username = $1 AND {} ORDER BY m.joined_at DESC LIMIT $2",
+        Joined::listed_sql(&settings)
+    )))
     .bind(user)
     .bind(USER_SCOPE_SERVERS)
     .fetch_all(db)

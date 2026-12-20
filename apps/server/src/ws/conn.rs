@@ -430,6 +430,9 @@ async fn run(
             Err(e) => return refuse(e),
         }
     }
+    if let Err(e) = access.read_waiting(&state.db, &settings).await {
+        return refuse(e);
+    }
     access.since = since;
     access.setup_deadline = setup_deadline;
     access.session_ends = session_ends;

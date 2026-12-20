@@ -90,12 +90,21 @@ import {
 } from './types'
 import { SEPARATOR_LABEL_MAX } from '../../categories'
 import { type Rt } from './rt'
+import { waits } from './admission'
 import { autoRows, withRunnerPosts } from './auto_rows'
 
 // The read-only part of a room's runtime record a view reads.
 export type RtView = Pick<
   Rt,
-  'mods' | 'reached' | 'reapply' | 'joinWait' | 'conflict' | 'migrateDiff' | 'queue' | 'card'
+  | 'mods'
+  | 'reached'
+  | 'reapply'
+  | 'joinWait'
+  | 'conflict'
+  | 'migrateDiff'
+  | 'queue'
+  | 'card'
+  | 'roster'
 >
 
 // What else a server's view reads, from the facade, each when the view first needs it: our
@@ -184,13 +193,14 @@ export function roleViews(
   s: Summary,
   lim: Local['server'],
   rank?: Rank,
-  order = rolesOf(s)
+  order = rolesOf(s),
+  listed?: (ik: string) => boolean
 ): ServerView['roles'] {
   if (!order.length) return []
   const facts = chanFactsOf(s)
   const holders = new Map<string, number>()
-  for (const m of Object.values(s.members)) {
-    if (m.m !== 'join') continue
+  for (const [ik, m] of Object.entries(s.members)) {
+    if (m.m !== 'join' || (listed && !listed(ik))) continue
     for (const id of m.roles) holders.set(id, (holders.get(id) ?? 0) + 1)
   }
   return order.map(r => ({
@@ -237,8 +247,10 @@ export function serverView(
   const inviter = membershipOf(s, env.me) === 'join' && can(s, env.me, P.Invite)
   const order = rolesOf(s)
   const at = new Map(order.map((r, i) => [r.id, i]))
+  const listed = (ik: string) =>
+    rt && rt.roster === undefined ? owners.includes(ik) : !waits(s, rt?.roster?.role ?? null, ik)
   const members: MemberView[] = membersOf(s)
-    .filter(m => m.m === 'join' || m.m === 'invite' || m.m === 'ban')
+    .filter(m => (m.m === 'join' && listed(m.ik)) || m.m === 'invite' || m.m === 'ban')
     // A batch can insert several members in key order, while individual deltas arrive in
     // admission order. Keep the same list on every device, including after a cold start.
     .sort(
@@ -344,7 +356,9 @@ export function serverView(
     channels: readOnly ? [] : channelViews(s, env.me, me, env.lim.display, clock),
     categories: readOnly ? [] : categoryViews(s, env.lim.display),
     separators: readOnly ? [] : separatorViews(s),
-    roles: readOnly ? [] : roleViews(s, env.lim.server, me === 'join' ? meRank : undefined, order),
+    roles: readOnly
+      ? []
+      : roleViews(s, env.lim.server, me === 'join' ? meRank : undefined, order, listed),
     myRoles: me === 'join' ? (mine?.roles ?? []) : [],
     everyone: s.everyone,
     members: readOnly ? [] : members,

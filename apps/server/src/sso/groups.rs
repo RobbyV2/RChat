@@ -347,17 +347,12 @@ async fn reconcile_after_lookup(
             && !desired.contains_key(&0)
         {
             // Independent roles and direct permissions still need their membership.
-            if sqlx::query(
-                "SELECT 1 FROM members WHERE server=$1 AND username=$2 AND
-                (is_admin<>0 OR perms<>0 OR EXISTS(
-                    SELECT 1 FROM user_roles WHERE server=$1 AND username=$2
-                ))",
-            )
-            .bind(&server)
-            .bind(username)
-            .fetch_optional(&mut *tx)
-            .await?
-            .is_some()
+            if sqlx::query(crate::api::access::stored::INDEPENDENT_GRANT)
+                .bind(&server)
+                .bind(username)
+                .fetch_optional(&mut *tx)
+                .await?
+                .is_some()
             {
                 sqlx::query("DELETE FROM sso_grants WHERE server=$1 AND username=$2 AND role_id=0")
                     .bind(&server)

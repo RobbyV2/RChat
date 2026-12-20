@@ -162,10 +162,9 @@ export const joinWithCode = async (
   await pump(clock, () => who.servers.myMembership(room) === 'join', `${who.name} joined`)
   await pump(
     clock,
-    () =>
-      owner.servers.views.view(room)?.members.some(m => m.ik === who.node.ik && m.m === 'join') ===
-      true,
-    `${owner.name} sees ${who.name} join`
+    // A pending member has joined in the signed state but is still absent from the roster.
+    () => owner.servers.sumOf(room).members[who.node.ik]?.m === 'join',
+    `${owner.name} receives ${who.name}'s join`
   )
   return code
 }

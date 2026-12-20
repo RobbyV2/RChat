@@ -292,13 +292,20 @@ describe('the waiting list of a P2P server', () => {
     expect(await list.list()).toMatchObject([
       { id: b.node.ik, state: 'pending', missing: ['approval'] },
     ])
+    const listed = () => a.servers.views.view(room)?.members.some(m => m.ik === b.node.ik)
+    expect(listed()).toBe(false)
+    expect(a.servers.views.view(room)?.joined).toBe(1)
     await list.letIn(b.node.ik, false)
     const has = () => a.servers.sumOf(room).members[b.node.ik]?.roles.includes(gate.role) === true
     await pump(clock, has, 'Bob has the role')
     expect(await list.list()).toEqual([])
+    expect(listed()).toBe(true)
+    expect(a.servers.views.view(room)?.joined).toBe(2)
 
     await list.hold(b.node.ik, 'Spam')
     await pump(clock, () => !has(), 'Bob lost the role')
+    expect(listed()).toBe(false)
+    expect(a.servers.views.view(room)?.joined).toBe(1)
     expect(await list.list()).toMatchObject([{ id: b.node.ik, state: 'held', missing: ['held'] }])
     await pump(clock, async () => (await steps.mine()).state === 'held', 'Bob sees the hold')
     await steps.check()
@@ -306,6 +313,7 @@ describe('the waiting list of a P2P server', () => {
     expect(has()).toBe(false)
     await list.letIn(b.node.ik, false)
     await pump(clock, has, 'a Let in brings Bob back')
+    expect(listed()).toBe(true)
   }, 120_000)
 })
 

@@ -187,6 +187,8 @@ async fn apply(state: &AppState, caller: &TicketCaller, op: Op) -> Result<(), Ap
     let before = Restrict::read(&row, 1)?;
     let at = state.clock.unix();
     let opener = caller.ticket.opener.clone();
+    let listed =
+        crate::api::access::joining::Joined::listed_sql(&crate::api::Settings::cached(db).await);
     let mut tx = db.begin().await?;
     match op {
         Op::Claim => {
@@ -282,12 +284,14 @@ async fn apply(state: &AppState, caller: &TicketCaller, op: Op) -> Result<(), Ap
             return Err(ApiError::invalid("That is the ticket's opener", "username"));
         }
         Op::Add(name) => {
-            let member = sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2")
-                .bind(&caller.server)
-                .bind(&name)
-                .fetch_optional(&mut *tx)
-                .await?
-                .is_some();
+            let member = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT 1 FROM members m WHERE server = $1 AND username = $2 AND {listed}"
+            )))
+            .bind(&caller.server)
+            .bind(&name)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some();
             if !member {
                 return Err(not_found());
             }

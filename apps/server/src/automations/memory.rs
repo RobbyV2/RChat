@@ -43,7 +43,7 @@ pub async fn remember(
     if owner_of(&mut *conn, server).await?.is_none() {
         return Ok(());
     }
-    let member = sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2")
+    let member = sqlx::query(crate::api::access::stored::MEMBER)
         .bind(server)
         .bind(username)
         .fetch_optional(&mut *conn)
@@ -121,7 +121,7 @@ pub async fn restore(
     let Some(owner) = owner_of(&mut *conn, server).await? else {
         return Ok(Vec::new());
     };
-    let member: bool = sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2")
+    let member: bool = sqlx::query(crate::api::access::stored::MEMBER)
         .bind(server)
         .bind(&owner)
         .fetch_optional(&mut *conn)

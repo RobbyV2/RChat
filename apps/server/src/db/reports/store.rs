@@ -798,13 +798,12 @@ pub(crate) async fn server_owner(
     if creator.as_deref() == Some(given.as_str()) {
         return Ok(Some(given));
     }
-    let admin =
-        sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2 AND is_admin <> 0")
-            .bind(server)
-            .bind(&given)
-            .fetch_optional(db)
-            .await?
-            .is_some();
+    let admin = sqlx::query(crate::api::access::stored::ADMIN)
+        .bind(server)
+        .bind(&given)
+        .fetch_optional(db)
+        .await?
+        .is_some();
     Ok(admin.then_some(given))
 }
 

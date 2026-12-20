@@ -311,8 +311,9 @@ async fn chunk(
         ),
         false => ("CAST(NULL AS TEXT)", ""),
     };
+    let listed = crate::api::access::joining::Joined::listed_sql(ages.settings);
     let mut sql = format!(
-        "SELECT m.username, m.is_admin, m.perms, m.joined_at, u.created_at, u.display_name, p.profile, {named} FROM members m JOIN users u ON u.username = m.username LEFT JOIN privacy p ON p.username = m.username{profiles} WHERE m.server = $1"
+        "SELECT m.username, m.is_admin, m.perms, m.joined_at, u.created_at, u.display_name, p.profile, {named} FROM members m JOIN users u ON u.username = m.username LEFT JOIN privacy p ON p.username = m.username{profiles} WHERE m.server = $1 AND {listed}"
     );
     let mut args: Vec<Arg> = Vec::new();
     let bounds = [

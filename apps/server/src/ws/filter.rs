@@ -351,10 +351,11 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
         WsEvent::MemberGate {
             server,
             username,
-            state: _,
+            state,
             missing: _,
         } => {
             if Some(username.as_str()) == me {
+                access.gate_changed(server, state);
                 forget_server(access, server);
             }
         }

@@ -11,6 +11,62 @@ use super::perms::{
 };
 use crate::db::{Db, GRANT_TOUCH_SECS, User, get_user, now, queue_grant_touches, secret_key};
 
+/// Raw membership and rank for the operations that must retain them while a member waits.
+/// A hold must never demote someone for hierarchy checks, discard their SSO grants or
+/// prevent them finding their own server. These facts cannot confer access to other users.
+pub(crate) mod stored {
+    use super::ALL_PERMS;
+
+    pub(crate) const MEMBER: &str = "SELECT 1 FROM members WHERE server = $1 AND username = $2";
+    pub(crate) const LOCK_MEMBER: &str =
+        "SELECT 1 FROM members WHERE server = $1 AND username = $2 FOR UPDATE";
+    pub(crate) const MEMBER_ROLE: &str =
+        "SELECT is_admin, perms FROM members WHERE server = $1 AND username = $2";
+    pub(crate) const MEMBER_FACTS: &str =
+        "SELECT is_admin, perms, joined_at FROM members WHERE server = $1 AND username = $2";
+    pub(crate) const ADMIN: &str =
+        "SELECT 1 FROM members WHERE server = $1 AND username = $2 AND is_admin <> 0";
+    pub(crate) const INDEPENDENT_GRANT: &str =
+        "SELECT 1 FROM members WHERE server=$1 AND username=$2 AND
+                (is_admin<>0 OR perms<>0 OR EXISTS(
+                    SELECT 1 FROM user_roles WHERE server=$1 AND username=$2
+                ))";
+    pub(crate) const UNPROTECTED_MODERATORS: &str =
+        "SELECT m.username FROM members m JOIN users u ON u.username=m.username
+         WHERE m.server=$1 AND u.totp_at IS NULL AND u.password_hash <> '!purging'
+         AND ((m.is_admin<>0 AND (m.perms=0 OR (m.perms & $2)<>0))
+         OR (m.is_admin=0 AND EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+             WHERE ur.server=m.server AND ur.username=m.username AND (r.perms & $2)<>0)))
+         ORDER BY m.username";
+    pub(crate) const MODERATION_TARGETS: &str =
+        "SELECT username, is_admin, perms FROM members WHERE server = $1 AND username <> $2";
+    pub(crate) const ADMIN_BITS: &str =
+        "SELECT perms FROM members WHERE server = $1 AND username = $2 AND is_admin <> 0";
+    pub(crate) const MY_SERVERS: &str = "SELECT s.name, s.display_name, s.creator, m.is_admin, m.joined_at, s.banner_color, s.name_color, t.until, s.profiles_mode, s.icon_kind, s.icon_image, (SELECT f.enabled FROM server_features f WHERE f.server = s.name AND f.feature = 'appear_offline'), s.description, p.revision AS preview_revision, p.layout AS preview_layout FROM members m JOIN servers s ON s.name = m.server LEFT JOIN server_previews p ON p.server = s.name LEFT JOIN member_timeouts t ON t.server = m.server AND t.username = m.username WHERE m.username = $1";
+
+    pub(crate) fn rank_rows(list: &str) -> String {
+        format!(
+            "SELECT username, is_admin, perms FROM members WHERE server = $1 AND username IN ({list})"
+        )
+    }
+
+    pub(crate) fn held_above_sql(one: bool) -> String {
+        let bits = (0..i64::BITS)
+            .map(|i| 1i64 << i)
+            .filter(|b| ALL_PERMS & b != 0)
+            .map(|b| format!("MAX(r.perms & {b})"))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let role = match one {
+            true => " AND h.role_id = $4",
+            false => "",
+        };
+        format!(
+            "SELECT DISTINCT t.role_id FROM (SELECT h.role_id AS role_id, CASE WHEN m.is_admin <> 0 THEN CASE WHEN m.perms = 0 THEN {ALL_PERMS} ELSE m.perms & {ALL_PERMS} END ELSE {bits} END AS eff FROM user_roles h JOIN members m ON m.server = h.server AND m.username = h.username JOIN user_roles ur ON ur.server = h.server AND ur.username = h.username JOIN roles r ON r.id = ur.role_id WHERE h.server = $1 AND h.username <> $2{role} GROUP BY h.role_id, h.username, m.is_admin, m.perms) t WHERE (t.eff | $3) <> $3 OR t.eff = $3"
+        )
+    }
+}
+
 /// How the gate of `username` in `server` applies now; someone who is not a member is in.
 pub(super) async fn joined<'e, E>(
     ex: E,

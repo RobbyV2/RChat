@@ -729,3 +729,44 @@ fn a_presence_choice_reaches_only_its_user() {
     assert!(!wants(&ev, Some("bob"), true, &none, &none));
     assert!(!wants(&ev, None, false, &none, &none));
 }
+
+#[tokio::test]
+async fn a_waiting_socket_neither_publishes_nor_receives_server_presence() {
+    use crate::api::onboarding::members::GateState;
+    let hub = Hub::new();
+    let mut alice = viewer("alice", false);
+    let change = |access: &mut Access, state: GateState| {
+        track(
+            &WsEvent::MemberGate {
+                server: s("other"),
+                username: s("alice"),
+                state,
+                missing: vec![],
+            },
+            access,
+        );
+        access.sync(&hub, 1);
+    };
+    let bob = WsEvent::PresenceChanged {
+        server: s("other"),
+        username: s("bob"),
+        online: true,
+        online_count: 1,
+    };
+    for (gate, visible) in [
+        (GateState::Pending, false),
+        (GateState::In, true),
+        (GateState::Held, false),
+        (GateState::Rules, true),
+    ] {
+        change(&mut alice, gate);
+        assert!(alice.held("other"));
+        assert!(hub.is_online("rchat", "alice"));
+        assert_eq!(hub.is_online("other", "alice"), visible);
+        assert_eq!(alice.wants(&bob), visible);
+        assert_eq!(
+            crate::ws::rewrite::presence_snapshot(&hub, &alice, "other").is_some(),
+            visible
+        );
+    }
+}

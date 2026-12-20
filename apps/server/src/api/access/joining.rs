@@ -81,6 +81,13 @@ impl Joined {
         }
     }
 
+    /// A relationship through a common server requires two visible memberships.
+    /// The caller aliases the two rows as `a` and `b`.
+    pub(crate) fn shared_sql(settings: &Settings) -> String {
+        let waiting = Self::waiting_sql(settings);
+        format!("a.gate NOT IN {waiting} AND b.gate NOT IN {waiting}")
+    }
+
     /// The stored gates that keep a member out of member lists under `settings`, as SQL about
     /// the `members` row named `m`.
     pub fn listed_sql(settings: &Settings) -> &'static str {
@@ -89,6 +96,24 @@ impl Joined {
             false => "m.gate <> 2",
         }
     }
+}
+
+/// The servers in which a socket still gets gate updates but must neither
+/// publish nor receive presence.
+pub(crate) async fn waiting_servers(
+    db: &crate::db::Db,
+    user: &str,
+    settings: &Settings,
+) -> sqlx::Result<std::collections::HashSet<String>> {
+    let sql = format!(
+        "SELECT server FROM members WHERE username = $1 AND gate IN {}",
+        Joined::waiting_sql(settings)
+    );
+    let rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql))
+        .bind(user)
+        .fetch_all(db)
+        .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// The channels a waiting member is limited to where the server shows them a waiting room.

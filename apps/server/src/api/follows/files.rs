@@ -154,8 +154,10 @@ pub(in crate::api) async fn copies_of(
     let Some(user) = user else {
         return Ok(Vec::new());
     };
+    let listed =
+        crate::api::access::joining::Joined::listed_sql(&crate::api::Settings::cached(db).await);
     let sql = format!(
-        "SELECT f.message_id FROM follow_copies f {CARRIED_JOIN} WHERE f.media_id=$1 AND f.message_id IS NOT NULL AND o.id IS NOT NULL AND EXISTS (SELECT 1 FROM members b WHERE b.server=f.server AND b.username=$2) LIMIT $3"
+        "SELECT f.message_id FROM follow_copies f {CARRIED_JOIN} WHERE f.media_id=$1 AND f.message_id IS NOT NULL AND o.id IS NOT NULL AND EXISTS (SELECT 1 FROM members m WHERE m.server=f.server AND m.username=$2 AND {listed}) LIMIT $3"
     );
     Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
         .bind(media_id)

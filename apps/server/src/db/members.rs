@@ -115,13 +115,11 @@ pub(crate) async fn facts(
     server: &str,
     username: &str,
 ) -> sqlx::Result<Option<sqlx::any::AnyRow>> {
-    sqlx::query(
-        "SELECT is_admin, perms, joined_at FROM members WHERE server = $1 AND username = $2",
-    )
-    .bind(server)
-    .bind(username)
-    .fetch_optional(db)
-    .await
+    sqlx::query(crate::api::access::stored::MEMBER_FACTS)
+        .bind(server)
+        .bind(username)
+        .fetch_optional(db)
+        .await
 }
 
 /// A ban that stands at `$3`.
@@ -231,7 +229,7 @@ pub(crate) async fn lock_member(
     username: &str,
 ) -> sqlx::Result<()> {
     if conn.backend_name() == "PostgreSQL" {
-        sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2 FOR UPDATE")
+        sqlx::query(crate::api::access::stored::LOCK_MEMBER)
             .bind(server)
             .bind(username)
             .fetch_optional(&mut *conn)
