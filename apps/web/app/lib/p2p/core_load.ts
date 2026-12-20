@@ -109,6 +109,80 @@ export interface SessionCore {
   free(): void
 }
 
+// One room link and the gossip overlay, kept in the module. Frames cross as JSON text.
+export interface SyncLinkCore {
+  free(): void
+  ack(list: string): void
+  announce(frontier: string, options: string): string
+  answer(now: number, held: string | undefined, query: string): string | undefined
+  askCp(at: number): void
+  asking(): boolean
+  begin(from: string, state: boolean, others: number): string | undefined
+  clear(): void
+  cpAt(): number | undefined
+  cpDone(): void
+  cpLate(): boolean
+  cp(): boolean
+  enqueue(bytes: number): boolean
+  events(rid: number, count: number, bytes: number, more: boolean, denied: boolean): string
+  expand(from: string, have: string, raw: string, state: boolean): string | undefined
+  expects(rid: number): boolean
+  fetchNeed(held: string): string | undefined
+  finish(rid: number, added?: number): string
+  fresh(now: number): boolean
+  get(want: string): string | undefined
+  hd(): boolean
+  held(): boolean
+  horizon(): boolean
+  inFlight(): string
+  later(id: string): void
+  need(): string | undefined
+  peer(): string
+  pending(): boolean
+  processed(bytes: number): void
+  pulling(): boolean
+  push(id: string, bytes: number): boolean
+  question(): string | undefined
+  receive(frame: string, now: number): string
+  reconcile(now: number, heads: number): boolean
+  refuse(id: string): void
+  reset(): void
+  retry(list?: string): void
+  rs(): boolean
+  serveCp(n: number): boolean
+  serve(): boolean
+  served(): void
+  start(now: number, held: string): boolean
+  state(): boolean
+  take(rid: number, answer: string): boolean
+  unavailable(id: string): boolean
+  valid(query: string): boolean
+  want(rid: number, held: string, others: string): string | undefined
+}
+
+export interface GossipOverlayCore {
+  free(): void
+  allow(session: number, now: number, incoming: boolean): boolean
+  answered(room: string, ik: string, now: number, busy: boolean): void
+  ask(room: string, ik: string, now: number): void
+  busy(room: string, ik: string, now: number): boolean
+  clear(key: string): void
+  close(ik: string): void
+  keeps(room: string, ik: string, now: number, needs: boolean): boolean
+  leave(room: string): void
+  need(room: string, now: number, cap: number, target: number, live: number, flying: number): number
+  outgoing(room: string, ik: string, linked: boolean): void
+  prefer(room: string, ik: string, now: number): void
+  preferred(room: string, now: number): string
+  prefers(room: string, ik: string, now: number): boolean
+  prune(now: number): void
+  relay(key: string, now: number, on: boolean, changed: boolean, direct: boolean): boolean
+  requested(room: string, ik: string, now: number): boolean
+  resample(room: string, keep: string, now: number): string
+  settled(room: string, ik: string): void
+  victims(room: string, ranked: string, links: string, count: number): string
+}
+
 // A peer's filter of the event ids it holds, read in the module.
 export interface HaveFilterRead {
   mayHave(id: string): boolean
@@ -466,6 +540,9 @@ export interface P2pModule {
   pipeKey(key: Uint8Array, salt: Uint8Array): Bytes
   blobRootOf(size: number, flat: Uint8Array): string
   haveFilter(ids: string): string
+  headsDigest(frontier: string): string
+  SyncLink: new (limits: string) => SyncLinkCore
+  GossipOverlay: new (limits: string) => GossipOverlayCore
   HaveFilter: { read(raw: string): HaveFilterRead | undefined }
   salted(salt: string, ik: string): number
   weightOf(c: string): number

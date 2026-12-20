@@ -35,9 +35,15 @@ export const makeCard = (ik: KeyPair, certs: Cert[], name: string, host: string)
 const deflate = async (data: Uint8Array): Promise<Uint8Array> => {
   if (typeof CompressionStream === 'undefined') return storeRaw(data)
   try {
-    const stream = new Blob([data as BlobPart])
-      .stream()
-      .pipeThrough(new CompressionStream('deflate-raw'))
+    // WebKit reads a Blob stream through an internal URL. A last card refresh during
+    // pagehide can outlive that URL, so feed the bytes directly to the compressor.
+    const input = new ReadableStream({
+      start(controller) {
+        controller.enqueue(data)
+        controller.close()
+      },
+    })
+    const stream = input.pipeThrough(new CompressionStream('deflate-raw'))
     return new Uint8Array(await new Response(stream).arrayBuffer())
   } catch {
     return storeRaw(data)

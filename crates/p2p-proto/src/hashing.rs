@@ -118,14 +118,24 @@ pub fn weight_of(c: &Candidate) -> f64 {
 /// A weighted random order (Efraimidis-Spirakis): each member draws salted^(1/weight), highest
 /// first, ties by id.
 pub fn rank_candidates(list: &[Candidate], salt: &str) -> Vec<Candidate> {
-    let mut keyed: Vec<(f64, &Candidate)> = list
+    rank_indices(list, salt)
+        .into_iter()
+        .map(|i| list[i].clone())
+        .collect()
+}
+
+/// Keep the original indices so mapping the result to host objects takes one pass, including
+/// when several entries carry the same identity.
+pub fn rank_indices(list: &[Candidate], salt: &str) -> Vec<usize> {
+    let mut keyed: Vec<(f64, usize)> = list
         .iter()
-        .map(|c| (salted(salt, &c.ik).powf(1.0 / weight_of(c)), c))
+        .enumerate()
+        .map(|(i, c)| (salted(salt, &c.ik).powf(1.0 / weight_of(c)), i))
         .collect();
     keyed.sort_by(|(ka, a), (kb, b)| {
         kb.partial_cmp(ka)
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.ik.encode_utf16().cmp(b.ik.encode_utf16()))
+            .then_with(|| list[*a].ik.encode_utf16().cmp(list[*b].ik.encode_utf16()))
     });
-    keyed.into_iter().map(|(_, c)| c.clone()).collect()
+    keyed.into_iter().map(|(_, i)| i).collect()
 }

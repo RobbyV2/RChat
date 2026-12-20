@@ -3,6 +3,7 @@
 
 mod events;
 mod history;
+mod links;
 mod proto;
 mod rooms;
 mod session;

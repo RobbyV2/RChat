@@ -1,6 +1,6 @@
 import { isKeyId, signTagged, verifyTagged } from './keys'
 import { bytesOf } from './canonical'
-import { answer, core } from './core_load'
+import { answer, core, type GossipOverlayCore } from './core_load'
 import { readCaps, type Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import type { Clock, Session } from './session'
@@ -196,21 +196,13 @@ const listFrames = (limits: GossipLimits) => ({
 export class Gossip {
   readonly limits: GossipLimits
   private readonly frames: ReturnType<typeof listFrames>
-  // Room links we asked for, per room.
-  private out = new Map<string, Set<string>>()
-  private asked = new Map<string, number>()
-  private busy = new Map<string, number>()
-  // Members to link with first (who let us in, or invited us), until when.
-  private preferred = new Map<string, Map<string, number>>()
-  // Until when each needed member counts as needed, per room (never renewed).
-  private needed = new Map<string, Map<string, number>>()
+  private readonly overlay: GossipOverlayCore
   private seen = new Map<string, Map<string, number>>()
   // The rooms each member we have a session with appears offline in, as they last said.
   private saidHiding = new Map<string, Set<string>>()
   private typers = new Map<string, { until: number; timer: unknown }>()
-  // When we last relayed each typer's state, and frames per link this second.
-  private relayed = new Map<string, { at: number; on: boolean }>()
-  private budget = new WeakMap<Session, { sec: number; in: number; out: number }>()
+  private sessions = new WeakMap<Session, number>()
+  private nextSession = 0
   private salt: string
   private rankCache = new Map<string, { key: string; members: string[]; list: Candidate[] }>()
   // Sessions and when they came up: one without room links after askMs is handed back.
@@ -223,6 +215,7 @@ export class Gossip {
   constructor(private deps: GossipDeps) {
     this.limits = { ...GOSSIP, ...LOCAL.gossip, ...deps.limits }
     this.frames = listFrames(this.limits)
+    this.overlay = new (core().GossipOverlay)(JSON.stringify(this.limits))
     this.salt = String(deps.random())
   }
 
@@ -285,74 +278,47 @@ export class Gossip {
   }
 
   prefer(room: string, ik: string) {
-    const map = this.preferred.get(room) ?? new Map<string, number>()
-    map.delete(ik)
-    map.set(ik, this.deps.clock.now() + this.limits.preferMs)
-    while (map.size > this.limits.preferMax) map.delete(map.keys().next().value as string)
-    this.preferred.set(room, map)
+    this.overlay.prefer(room, ik, this.deps.clock.now())
     for (const s of this.deps.sessions(ik)) this.ask(s, [room])
   }
 
   isPreferred(room: string, ik: string) {
-    return (this.preferred.get(room)?.get(ik) ?? 0) > this.deps.clock.now()
+    return this.overlay.prefers(room, ik, this.deps.clock.now())
   }
 
   private keeps(room: string, ik: string) {
-    if (this.isPreferred(room, ik)) return true
-    if (!this.deps.needs?.(room, ik)) return false
-    const now = this.deps.clock.now()
-    const map = this.needed.get(room) ?? new Map<string, number>()
-    this.needed.set(room, map)
-    let until = map.get(ik)
-    if (until === undefined) map.set(ik, (until = now + this.limits.preferMs))
-    return until > now
+    return this.overlay.keeps(room, ik, this.deps.clock.now(), !!this.deps.needs?.(room, ik))
   }
 
   private preferredOf(room: string) {
-    const now = this.deps.clock.now()
-    return [...(this.preferred.get(room) ?? [])].filter(([, t]) => t > now).map(([ik]) => ik)
+    return answer<string[]>(this.overlay.preferred(room, this.deps.clock.now()))
   }
 
-  // A frame within the per-link typing budget.
+  // Every room sharing a session spends the same per-direction typing credit.
   private allow(s: Session, dir: 'in' | 'out') {
-    const sec = Math.floor(this.deps.clock.now() / 1000)
-    let b = this.budget.get(s)
-    if (!b || b.sec !== sec) {
-      b = { sec, in: 0, out: 0 }
-      this.budget.set(s, b)
-    }
-    if (b[dir] >= this.limits.typingPerSec) return false
-    b[dir] += 1
-    return true
+    let id = this.sessions.get(s)
+    if (id === undefined) this.sessions.set(s, (id = ++this.nextSession))
+    return this.overlay.allow(id, this.deps.clock.now(), dir === 'in')
   }
 
   private full(room: string, ik: string) {
     return this.deps.may(room, ik) === 'full'
   }
 
-  private key(ik: string, room: string) {
-    return `${ik}\n${room}`
-  }
-
-  private outOf(room: string) {
-    let set = this.out.get(room)
-    if (!set) {
-      set = new Set()
-      this.out.set(room, set)
-    }
-    return set
-  }
-
   private linked(room: string, ik: string) {
     return this.deps.links(room).some(l => l.ik === ik)
   }
 
-  // Link requests to a room still waiting for an answer.
-  private pending(room: string) {
-    const now = this.deps.clock.now()
-    let n = 0
-    for (const [k, until] of this.asked) if (until > now && k.endsWith(`\n${room}`)) n += 1
-    return n
+  private need(room: string, flying = 0) {
+    const { perRoom, outTarget } = this.cap(room)
+    return this.overlay.need(
+      room,
+      this.deps.clock.now(),
+      perRoom,
+      outTarget,
+      this.deps.links(room).length,
+      flying
+    )
   }
 
   private cap(room: string) {
@@ -363,13 +329,10 @@ export class Gossip {
   private wants(room: string, ik: string) {
     if (!this.deps.may(room, ik) || this.linked(room, ik)) return false
     const now = this.deps.clock.now()
-    const k = this.key(ik, room)
-    if ((this.busy.get(k) ?? 0) > now || (this.asked.get(k) ?? 0) > now) return false
-    if (this.isPreferred(room, ik)) return true
-    const asking = this.pending(room)
-    if (this.deps.links(room).length + asking >= this.cap(room).perRoom) return false
-    if (this.outOf(room).size + asking >= this.cap(room).outTarget) return false
-    return this.deps.members(room).includes(ik)
+    if (this.overlay.busy(room, ik, now) || this.overlay.requested(room, ik, now)) return false
+    return (
+      this.isPreferred(room, ik) || (this.need(room) > 0 && this.deps.members(room).includes(ik))
+    )
   }
 
   // Members in preference order (worked out once per tick, sampling period and member list).
@@ -411,8 +374,8 @@ export class Gossip {
   private ask(s: Session, rooms: string[]) {
     const ik = s.remote?.ik
     if (!ik || !rooms.length) return
-    const until = this.deps.clock.now() + this.limits.askMs
-    for (const room of rooms) this.asked.set(this.key(ik, room), until)
+    const now = this.deps.clock.now()
+    for (const room of rooms) this.overlay.ask(room, ik, now)
     for (let i = 0; i < rooms.length; i += this.limits.linkRooms)
       void s
         .send({ t: 'grlink', rooms: rooms.slice(i, i + this.limits.linkRooms), caps: GOSSIP_CAPS })
@@ -429,16 +392,7 @@ export class Gossip {
       const members = this.deps.members(room)
       let flying = 0
       if (this.deps.dialing) for (const ik of members) if (this.deps.dialing(ik)) flying += 1
-      const asking = this.pending(room)
-      const used = this.deps.links(room).length + asking + flying
-      // Only as many as the room still needs, so nobody is dialed just to be told it's busy.
-      const need = Math.max(
-        0,
-        Math.min(
-          this.cap(room).perRoom - used,
-          this.cap(room).outTarget - this.outOf(room).size - asking - flying
-        )
-      )
+      const need = this.need(room, flying)
       const list = [...pref, ...(need ? this.ranked(room).map(c => c.ik) : [])]
       let n = 0
       let fresh = 0
@@ -449,7 +403,7 @@ export class Gossip {
         if (seen.has(ik) || this.linked(room, ik) || this.deps.sessions(ik).length) continue
         if (!this.deps.may(room, ik)) continue
         // Answered busy lately: dialing again would only open a session to close.
-        if ((this.busy.get(this.key(ik, room)) ?? 0) > this.deps.clock.now()) continue
+        if (this.overlay.busy(room, ik, this.deps.clock.now())) continue
         if (this.deps.dialable && !this.deps.dialable(ik)) continue
         const c = this.deps.certs(ik)
         if (!c) continue
@@ -465,16 +419,14 @@ export class Gossip {
   // Asks live sessions for the rooms that need links, and keeps rooms within their budget.
   tick() {
     const now = this.deps.clock.now()
-    for (const [k, t] of this.asked) if (t <= now) this.asked.delete(k)
-    for (const [k, t] of this.busy) if (t <= now) this.busy.delete(k)
-    for (const [k, t] of this.relayed) if (now - t.at > this.limits.typingMs) this.relayed.delete(k)
+    this.overlay.prune(now)
     for (const [s, t] of this.since) if (now - t >= this.limits.askMs) this.checkIdle(s)
     for (const room of this.deps.rooms()) {
       for (const l of this.deps.links(room))
         if (!this.deps.may(room, l.ik)) this.drop(l.session, room)
-      const pref = this.preferred.get(room)
-      for (const [ik, t] of pref ?? [])
-        if (t <= now || this.deps.settled?.(room, ik)) pref?.delete(ik)
+      if (this.deps.settled)
+        for (const ik of this.preferredOf(room))
+          if (this.deps.settled(room, ik)) this.overlay.settled(room, ik)
       this.trim(room)
       // Members we already have a session with, best first, at most `candidates` a tick.
       let asks = 0
@@ -504,21 +456,21 @@ export class Gossip {
   // least preferred first.
   private trim(room: string) {
     const links = this.deps.links(room)
-    let extra = links.length - this.cap(room).perRoom
+    const extra = links.length - this.cap(room).perRoom
     if (extra <= 0) return
-    const order = new Map(this.ranked(room).map((c, i) => [c.ik, i]))
-    const victims = links
-      .filter(l => !this.keeps(room, l.ik))
-      .sort(
-        (a, b) =>
-          Number(this.outOf(room).has(a.ik)) - Number(this.outOf(room).has(b.ik)) ||
-          (order.get(b.ik) ?? 0) - (order.get(a.ik) ?? 0)
-      )
-    for (const l of victims) {
-      if (extra <= 0) break
-      this.drop(l.session, room)
-      extra -= 1
-    }
+    for (const link of this.victims(room, links, extra)) this.drop(link.session, room)
+  }
+
+  private victims(room: string, links: Link[], count: number) {
+    const order = this.ranked(room).map(c => c.ik)
+    const choices = links.map(l => [l.ik, this.keeps(room, l.ik)])
+    const indices = this.overlay.victims(
+      room,
+      JSON.stringify(order),
+      JSON.stringify(choices),
+      count
+    )
+    return answer<number[]>(indices).map(i => links[i])
   }
 
   // A new sampling period: links we asked for that the new order doesn't keep are ended, and
@@ -526,13 +478,11 @@ export class Gossip {
   resample() {
     this.salt = String(this.deps.random())
     for (const room of this.deps.rooms()) {
-      const keep = new Set(
-        this.ranked(room)
-          .slice(0, this.cap(room).outTarget)
-          .map(c => c.ik)
-      )
-      for (const ik of [...this.outOf(room)]) {
-        if (keep.has(ik) || this.isPreferred(room, ik)) continue
+      const keep = this.ranked(room)
+        .slice(0, this.cap(room).outTarget)
+        .map(c => c.ik)
+      const drop = this.overlay.resample(room, JSON.stringify(keep), this.deps.clock.now())
+      for (const ik of answer<string[]>(drop)) {
         for (const l of this.deps.links(room)) if (l.ik === ik) this.drop(l.session, room)
       }
     }
@@ -541,7 +491,7 @@ export class Gossip {
 
   private drop(s: Session, room: string) {
     const ik = s.remote?.ik
-    if (ik) this.outOf(room).delete(ik)
+    if (ik) this.overlay.outgoing(room, ik, false)
     this.deps.unlink(s, room)
     void s.send({ t: 'grlink_drop', rooms: [room] }).catch(() => {})
     this.checkIdle(s)
@@ -554,15 +504,7 @@ export class Gossip {
   // Room for a preferred (or needed) member at the cap: the least preferred link someone else
   // asked for goes. False when every link is preferred or needed.
   private evictFor(room: string) {
-    const order = new Map(this.ranked(room).map((c, i) => [c.ik, i]))
-    const victim = this.deps
-      .links(room)
-      .filter(l => !this.keeps(room, l.ik))
-      .sort(
-        (a, b) =>
-          Number(this.outOf(room).has(a.ik)) - Number(this.outOf(room).has(b.ik)) ||
-          (order.get(b.ik) ?? 0) - (order.get(a.ik) ?? 0)
-      )[0]
+    const [victim] = this.victims(room, this.deps.links(room), 1)
     if (!victim) return false
     this.drop(victim.session, room)
     return true
@@ -570,9 +512,7 @@ export class Gossip {
 
   // Ends every link of a room (we left it), after a moment, so our last events still go out.
   leave(room: string) {
-    this.out.delete(room)
-    this.preferred.delete(room)
-    this.needed.delete(room)
+    this.overlay.leave(room)
     this.timers.push(
       this.deps.clock.set(() => {
         if (this.deps.rooms().includes(room)) return
@@ -584,7 +524,7 @@ export class Gossip {
   private closed(s: Session) {
     const ik = s.remote?.ik
     if (!ik) return
-    for (const set of this.out.values()) if (!this.deps.sessions(ik).length) set.delete(ik)
+    if (!this.deps.sessions(ik).length) this.overlay.close(ik)
     if (!this.deps.sessions(ik).length && this.saidHiding.delete(ik))
       for (const room of this.deps.rooms()) this.deps.onPresence(room)
   }
@@ -623,18 +563,18 @@ export class Gossip {
     const busy = read.v.busy ?? []
     const now = this.deps.clock.now()
     for (const room of rooms) {
-      this.asked.delete(this.key(ik, room))
-      const atCap = !this.linked(room, ik) && this.deps.links(room).length >= this.cap(room).perRoom
-      const full = atCap && !(this.keeps(room, ik) && this.evictFor(room))
-      if (full || !this.deps.rooms().includes(room) || !this.deps.may(room, ik)) {
+      const allowed = this.deps.rooms().includes(room) && this.deps.may(room, ik)
+      if (allowed) this.overlay.answered(room, ik, now, false)
+      const atCap =
+        allowed && !this.linked(room, ik) && this.deps.links(room).length >= this.cap(room).perRoom
+      if (!allowed || (atCap && !(this.keeps(room, ik) && this.evictFor(room)))) {
         void s.send({ t: 'grlink_drop', rooms: [room] }).catch(() => {})
         continue
       }
-      if (this.deps.link(s, room)) this.outOf(room).add(ik)
+      if (this.deps.link(s, room)) this.overlay.outgoing(room, ik, true)
     }
     for (const room of busy) {
-      this.asked.delete(this.key(ik, room))
-      this.busy.set(this.key(ik, room), now + this.limits.busyMs)
+      if (this.deps.rooms().includes(room)) this.overlay.answered(room, ik, now, true)
     }
     this.checkIdle(s)
   }
@@ -645,7 +585,7 @@ export class Gossip {
     if ('unknown' in read) return
     if (!ik || 'strike' in read) return s.strike(malformed('rooms'))
     for (const room of read.v.rooms) {
-      this.outOf(room).delete(ik)
+      if (this.deps.rooms().includes(room)) this.overlay.outgoing(room, ik, false)
       this.deps.unlink(s, room)
     }
     this.checkIdle(s)
@@ -924,17 +864,9 @@ export class Gossip {
     // One hop: what a peer typed goes on to our other links of the room, and no further; at
     // most once per typingRelayMs per typer (a stop only when it changes something), within
     // each link's budget.
-    if (read.v.ik !== undefined) return
     const key = `${room}\n${place}\n${ik}`
-    const now = this.deps.clock.now()
-    const last = this.relayed.get(key)
-    if (on) {
-      if (last && now - last.at < this.limits.typingRelayMs) return
-      this.relayed.set(key, { at: now, on: true })
-    } else {
-      if (!changed || !last?.on) return
-      this.relayed.set(key, { at: now, on: false })
-    }
+    if (!this.overlay.relay(key, this.deps.clock.now(), on, changed, read.v.ik === undefined))
+      return
     const frame = root
       ? { t: 'ttyping', room, ch, root, on, ik }
       : { t: 'gtyping', room, ch, on, ik }
@@ -986,7 +918,7 @@ export class Gossip {
       if (room !== undefined && r !== room) continue
       if (this.deps.typingAllowed?.(r, place.split('#')[0]) === false) {
         this.typed(r, place, ik, false)
-        this.relayed.delete(key)
+        this.overlay.clear(key)
       }
     }
   }

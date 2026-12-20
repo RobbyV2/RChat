@@ -79,20 +79,7 @@ pub fn weight_of(c: &str) -> f64 {
 /// The places of `list` in the order gossip picks them.
 #[wasm_bindgen(js_name = rankCandidates)]
 pub fn rank_candidates(list: &str, salt: &str) -> String {
-    let all = candidates(list);
-    let ranked = hashing::rank_candidates(&all, salt);
-    let mut taken = vec![false; all.len()];
-    let order: Vec<usize> = ranked
-        .iter()
-        .map(|c| {
-            let at = (0..all.len())
-                .find(|i| !taken[*i] && all[*i].ik == c.ik)
-                .expect("a candidate of the list");
-            taken[at] = true;
-            at
-        })
-        .collect();
-    out(&json!(order))
+    out(&json!(hashing::rank_indices(&candidates(list), salt)))
 }
 
 // ----- Reconciliation -----

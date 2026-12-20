@@ -85,6 +85,11 @@ const exchange = async (clock: ManualClock, a: Member, b: Member, room: string, 
 }
 
 describe('heads digest', () => {
+  test('the previous client’s empty and sorted two-list digests are unchanged', () => {
+    expect(headsDigest([], [])).toBe('h4iyrkkbxsOVhAnEycSEUOhAmyq2eje_Qqtz3TzDPb0')
+    expect(headsDigest(['z', 'a'], ['q', 'b'])).toBe('pUYggEdrw-gEK_oC430p2hwQkR_SB3SUQ81gLGZL9RI')
+  })
+
   test('two new peers converge, and after the first exchange their heads frames carry changes', async () => {
     const { clock, a, b, room, ch } = await setup()
     const fromA = watchHeads(a, room)
