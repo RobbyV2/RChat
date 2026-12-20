@@ -1,3 +1,4 @@
+import { sharedRules } from './perms'
 import { nextAttempt, reconnectDelay, type ReconnectTimings } from './backoff'
 import { Restart } from './ws_restart'
 import { DEFAULT_LIMITS } from './instance_limits'
@@ -29,8 +30,6 @@ export function wsUrlFrom(
   return `${l.protocol === 'https:' ? 'wss' : 'ws'}://${l.host}${basePath}/api/ws`
 }
 
-export const CLOSE_TOO_MANY = 4008
-
 // The server closes the connection on a larger message (ws.rs FRAME_MAX).
 export const WS_MESSAGE_MAX = 64 * 1024
 
@@ -45,19 +44,8 @@ export const wsText = (msg: unknown): string | null => {
   return text
 }
 
-export const CLOSE_TOO_OFTEN = 4029
-
-// The session must change its temporary password before it gets a connection.
-export const CLOSE_PASSWORD_CHANGE = 4403
-
-export const reconnectsAfter = (code: number): boolean =>
-  code !== CLOSE_TOO_MANY && code !== CLOSE_PASSWORD_CHANGE
-
-const EARLY_AFTER = 5_000
-const LIMITED_ATTEMPT = 3
-
 export const mayConnectEarly = (failedAt: number | null, now: number, limited: boolean): boolean =>
-  !limited && (failedAt === null || now - failedAt >= EARLY_AFTER)
+  sharedRules().may_connect_early(failedAt === null ? undefined : now - failedAt, limited)
 
 const CONNECTING = 0
 const OPEN = 1
@@ -334,15 +322,23 @@ export class WsClient {
         this.dropped(false)
         return
       }
-      if (reconnectsAfter(e.code)) {
-        this.dropped(e.code === CLOSE_TOO_OFTEN)
-        return
+      switch (sharedRules().socket_action(e.code)) {
+        case 'authenticate':
+        case 'restart':
+        case 'retry':
+          this.dropped(false)
+          return
+        case 'slow':
+          this.dropped(true)
+          return
+        case 'password':
+          this.stopped = true
+          this.onPasswordChangeRequired()
+          break
+        case 'wait':
+          break
       }
       this.openedAt = null
-      if (e.code === CLOSE_PASSWORD_CHANGE) {
-        this.stopped = true
-        this.onPasswordChangeRequired()
-      }
       this.onStatus('red')
     }
     ws.onerror = () => ws.close()
@@ -353,8 +349,7 @@ export class WsClient {
     this.openedAt = null
     this.failedAt = time().now()
     this.limited = limited
-    this.attempt = nextAttempt(this.attempt, openFor)
-    if (limited) this.attempt = Math.max(this.attempt, LIMITED_ATTEMPT)
+    this.attempt = nextAttempt(this.attempt, openFor, limited)
     void this.probe()
     this.reconnectTimer = time().after(
       reconnectDelay(this.attempt - 1, this.endpoints.timings?.() ?? DEFAULT_LIMITS),

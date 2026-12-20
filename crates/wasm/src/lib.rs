@@ -7,6 +7,7 @@ pub mod identity;
 pub mod notify;
 pub mod perms;
 pub mod publication;
+pub mod reconnect;
 pub mod reports;
 pub mod route;
 pub mod subscription;

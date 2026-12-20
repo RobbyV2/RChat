@@ -7289,6 +7289,7 @@ dependencies = [
  "rchat-reports",
  "rchat-route",
  "rchat-settings",
+ "rchat-wire",
  "serde",
  "serde_json",
  "wasm-bindgen",

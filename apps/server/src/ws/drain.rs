@@ -6,7 +6,7 @@ use tokio::time::{Duration, Instant};
 use super::Hub;
 use super::protocol::close_frame;
 
-pub(super) const RESTART: (u16, &str) = (1012, "Service restart");
+pub(super) use rchat_wire::close::RESTART;
 
 pub(super) enum Drain {
     Serving(watch::Receiver<Option<Instant>>),

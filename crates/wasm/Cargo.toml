@@ -22,6 +22,7 @@ rchat-place = { path = "../place" }
 rchat-pow = { path = "../pow", default-features = false, features = ["client"] }
 rchat-reports = { path = "../reports" }
 rchat-route = { path = "../route" }
+rchat-wire = { path = "../wire" }
 serde = { version = "1", features = ["derive"] }
 rchat-settings = { path = "../settings" }
 serde_json = "1"
