@@ -250,7 +250,7 @@ async fn evaluate(script: Arc<str>, url: Url, host: String) -> Result<Path, Erro
         limits.set_stack_size_limit(4096);
         // Both arguments are generated from a parsed Destination, never a page URL.
         let source = format!(
-            "{}\n{}\n;FindProxyForURL({:?}, {:?})",
+            "{}\n;{}\n;FindProxyForURL({:?}, {:?})",
             include_str!("pac.js"),
             script,
             url.as_str(),
@@ -297,6 +297,9 @@ mod tests {
     #[tokio::test]
     async fn pac_helpers_do_not_resolve_or_expose_local_addresses() {
         let route = answer(r#"
+            if (typeof pacNow !== 'undefined' || typeof pacBetween !== 'undefined')
+                throw Error();
+            alert('discarded');
             if (dnsResolve(host) !== null || isResolvable(host) || myIpAddress() !== '127.0.0.1')
                 throw Error();
             if (shExpMatch(url, 'https://*.invalid/') && dnsDomainIs(host, '.invalid') &&
