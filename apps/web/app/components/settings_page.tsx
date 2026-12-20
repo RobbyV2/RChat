@@ -439,7 +439,7 @@ export function SettingsPage({
         block: target === body || target.clientHeight > pane.clientHeight ? 'start' : 'center',
         behavior: root.current?.hasAttribute('data-route-motion') ? 'smooth' : 'instant',
       })
-      if (target === body) return
+      if (!focus || target === body) return
       target.setAttribute('data-flash', '')
       const cancel = time().after(1600, () => target.removeAttribute('data-flash'))
       clear = () => {

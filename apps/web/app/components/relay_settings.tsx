@@ -21,7 +21,8 @@ import {
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Button, IconButton, TextField, Select } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
-import { CloseButton, FieldError, TopDialog, sectionCls } from './ui'
+import { PageHeading } from './settings_page'
+import { CloseButton, FieldError, TopDialog } from './ui'
 import { notAName } from '../lib/names'
 
 const relayLabel = (url: string) => displayHost(hostOf(url) ?? url)
@@ -156,9 +157,7 @@ export function RelaySection() {
     saveRelays({ ...prefs, allowed: prefs.allowed.filter(h => h !== host) })
   return (
     <section>
-      <Inset pad="md" inset="sides">
-        <p className={sectionCls}>Your relays</p>
-      </Inset>
+      <PageHeading>Your relays</PageHeading>
       <SettingNotes gap="md">
         <p className="text-xs text-on-surface-variant">
           Add your own STUN or TURN servers. P2P files and P2P calls use them along with the ones

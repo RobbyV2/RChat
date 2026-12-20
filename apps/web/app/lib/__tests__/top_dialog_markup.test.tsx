@@ -54,7 +54,9 @@ test('a sheet is a labelled modal panel over a dim backdrop, on its layer', () =
       body
     </Sheet>
   )
-  expect(html).toContain('fixed inset-x-0 top-app h-app *:pointer-events-auto z-top')
+  expect(html).toContain(
+    'fixed inset-x-0 top-app h-app overflow-hidden overscroll-contain *:pointer-events-auto z-top'
+  )
   expect(html).toContain('data-backdrop')
   expect(html).toContain('bg-scrim/40')
   const panel = panelOf(html)

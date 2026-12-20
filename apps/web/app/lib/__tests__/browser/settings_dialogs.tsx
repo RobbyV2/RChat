@@ -7,6 +7,11 @@ import ServerSettings from '../../../components/server_settings'
 import { HostedChannelFeatures } from '../../../components/features_section'
 import WebhooksDialog from '../../../components/webhooks_dialog'
 import AuditLogDialog from '../../../components/audit_log'
+import { OnboardingTour } from '../../../components/onboarding/tour'
+import { TourCard } from '../../../components/onboarding/tour_card'
+import { afterRegister, onboardingKey, parseOnboarding } from '../../onboarding'
+import { readLocal } from '../../instances'
+import { accountStorage } from '../../client/keys'
 import { MotionHost } from '../../../components/motion_host'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
 import { Anchored, Dialog, Sheet, TopDialog, smallFieldCls } from '../../../components/ui'
@@ -91,7 +96,18 @@ shown.api.setToken(Secret.of('reader-token'))
 shown.store.setState(s => ({
   me,
   guest: false,
-  settings: { ...s.settings, p2p: true },
+  settings: {
+    ...s.settings,
+    p2p: true,
+    onboarding: scene === 'tour',
+    backup_phrase: scene === 'tour' ? part === 'phrase' : s.settings.backup_phrase,
+  },
+  settingsLoaded: true,
+  tour:
+    scene === 'tour'
+      ? (parseOnboarding(readLocal(accountStorage(shown.conn).key(onboardingKey(me.username)))) ??
+        (part === 'new' || part === 'phrase' ? afterRegister() : null))
+      : null,
   instanceHost: 'chat.a.test',
   anim: location.search.includes('device')
     ? s.anim
@@ -372,6 +388,16 @@ root.render(
     <MotionHost />
     <div className="fixed inset-x-0 top-app bottom-0 overflow-hidden bg-surface text-on-surface">
       <div className="grid grid-cols-3 gap-4 p-6">
+        {scene === 'tour' && <TourCard />}
+        {scene === 'tour' && (
+          <Button
+            onClick={() =>
+              shown.store.getState().openDialog({ kind: 'settings', section: 'profile' })
+            }
+          >
+            Open account settings
+          </Button>
+        )}
         {scene === 'focus' && <Opener />}
         {scene === 'anchor' && <AnchorSample />}
         {Array.from({ length: 24 }, (_, i) => (
@@ -388,6 +414,7 @@ root.render(
         </BannerStack>
       </div>
     )}
+    {scene === 'tour' && <OnboardingTour />}
     <SettingsMenu />
     <ServerSettings />
     <HostedChannelFeatures />
