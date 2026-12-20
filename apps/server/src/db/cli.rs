@@ -11,7 +11,13 @@ use crate::db::{Db, DbOptions};
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum DbCommand {
     /// Apply database migrations without starting a server or changing site settings.
-    Migrate,
+    Migrate {
+        /// List pending changes without writing. Exit with status 3 when changes are pending.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Show the stored and built schema versions, database size and pending indexes.
+    Status,
     /// Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone
     /// from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead.
     Compact,
@@ -49,8 +55,53 @@ pub enum DbCommand {
 }
 
 pub async fn run(config: &AppConfig, command: DbCommand) -> anyhow::Result<String> {
-    match command {
-        DbCommand::Migrate => {
+    Ok(execute(config, command).await?.0)
+}
+
+async fn inspect(config: &AppConfig, check: bool) -> anyhow::Result<(String, u8)> {
+    use super::migrate::plan::Plan;
+    use sqlx::Connection;
+    let url = config.database_url();
+    let (plan, backend, size) = match super::pool::read_only(url).await? {
+        Some((mut conn, sqlite)) => {
+            let mut tx = conn.begin().await?;
+            if !sqlite {
+                sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            let plan = Plan::read(&mut tx, sqlite).await?;
+            let (backend, size) = if sqlite {
+                let file = super::sqlite_file(url)
+                    .ok_or_else(|| anyhow::anyhow!("Expected a SQLite file"))?;
+                ("SQLite connected", i64::try_from(file.metadata()?.len())?)
+            } else {
+                let bytes: i64 = sqlx::query_scalar("SELECT pg_database_size(current_database())")
+                    .fetch_one(&mut *tx)
+                    .await?;
+                ("PostgreSQL connected", bytes)
+            };
+            tx.rollback().await?;
+            conn.close().await?;
+            (plan, backend, size)
+        }
+        None => (Plan::empty_sqlite(), "SQLite file absent", 0),
+    };
+    let (mut text, pending) = plan.report(backend, size);
+    if check {
+        plan.compatible()?;
+    } else if let Err(error) = plan.compatible() {
+        text.push_str(&format!("\nIncompatible: {error}"));
+    }
+    let code = if check && pending { 3 } else { 0 };
+    Ok((text, code))
+}
+
+pub async fn execute(config: &AppConfig, command: DbCommand) -> anyhow::Result<(String, u8)> {
+    let message = match command {
+        DbCommand::Migrate { check: true } => return inspect(config, true).await,
+        DbCommand::Status => return inspect(config, false).await,
+        DbCommand::Migrate { check: false } => {
             with_db(config, Keys::Load, async |db| {
                 super::build_online(db, &config.limits).await?;
                 Ok(format!(
@@ -68,7 +119,8 @@ pub async fn run(config: &AppConfig, command: DbCommand) -> anyhow::Result<Strin
         } => backed_up(config, &path, &recipients, with_keys).await,
         DbCommand::Verify { path, identity } => verified(&path, identity.as_deref()),
         DbCommand::Restore { path, identity, to } => restored(config, &path, &identity, &to),
-    }
+    }?;
+    Ok((message, 0))
 }
 
 /// Commands which inspect key status or reclaim free pages must also work when
@@ -275,10 +327,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn schema_checks_read_the_same_plan_without_applying_it() {
+        on_each_database("migrate_check", async |config| {
+            let check = || execute(&config, DbCommand::Migrate { check: true });
+            let (empty, code) = check().await.unwrap();
+            assert_eq!(code, 3);
+            assert!(empty.contains("Create table users"), "{empty}");
+            assert!(empty.contains("Install database triggers"));
+            assert!(empty.contains("Seed instance_id"));
+            assert_eq!(stored(&config).await, None);
+            if let Some(file) = crate::db::sqlite_file(config.database_url()) {
+                assert!(!file.exists());
+            }
+            run(&config, DbCommand::Migrate { check: false })
+                .await
+                .unwrap();
+            let (ready, code) = check().await.unwrap();
+            assert_eq!(code, 0, "{ready}");
+            assert!(ready.contains("No changes pending."));
+            with_db(&config, Keys::Load, async |db| {
+                sqlx::query("DROP INDEX idx_users_uid").execute(db).await?;
+                sqlx::query("DELETE FROM settings WHERE key='restrict_backfill_v1'")
+                    .execute(db)
+                    .await?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+            for _ in 0..2 {
+                let (changes, code) = check().await.unwrap();
+                assert_eq!(code, 3);
+                assert!(changes.contains("Create index idx_users_uid"), "{changes}");
+                assert!(changes.contains("Seed restrict_backfill_v1"));
+                let (status, code) = execute(&config, DbCommand::Status).await.unwrap();
+                assert_eq!(code, 0);
+                assert!(status.contains("connected") && status.contains("bytes"));
+                assert!(status.contains("Create index idx_users_uid"));
+            }
+            run(&config, DbCommand::Migrate { check: false })
+                .await
+                .unwrap();
+            assert_eq!(check().await.unwrap().1, 0);
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn repeating_migrate_preserves_site_configuration() {
         on_each_database("migrate_command", async |config| {
             assert_eq!(
-                run(&config, DbCommand::Migrate).await.unwrap(),
+                run(&config, DbCommand::Migrate {check: false}).await.unwrap(),
                 format!("Database schema {} is ready.", crate::db::SCHEMA_VERSION)
             );
             with_db(&config, Keys::Load, async |db| {
@@ -286,7 +384,7 @@ mod tests {
                     .execute(db).await?;
                 Ok(())
             }).await.unwrap();
-            run(&config, DbCommand::Migrate).await.unwrap();
+            run(&config, DbCommand::Migrate {check: false}).await.unwrap();
             assert_eq!(stored(&config).await, Some(crate::db::SCHEMA_VERSION));
             with_db(&config, Keys::Load, async |db| {
                 let value: String =
@@ -305,7 +403,9 @@ mod tests {
     #[tokio::test]
     async fn migrate_brings_an_older_schema_up_and_refuses_a_newer_one() {
         on_each_database("migrate_versions", async |config| {
-            run(&config, DbCommand::Migrate).await.unwrap();
+            run(&config, DbCommand::Migrate { check: false })
+                .await
+                .unwrap();
             let mark = async |version: i64| {
                 with_db(&config, Keys::Load, async |db| {
                     sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
@@ -318,10 +418,26 @@ mod tests {
                 .unwrap();
             };
             mark(crate::db::SCHEMA_VERSION - 1).await;
-            run(&config, DbCommand::Migrate).await.unwrap();
+            let (_, code) = execute(&config, DbCommand::Migrate { check: true })
+                .await
+                .unwrap();
+            assert_eq!(code, 3);
+            assert_eq!(stored(&config).await, Some(crate::db::SCHEMA_VERSION - 1));
+            run(&config, DbCommand::Migrate { check: false })
+                .await
+                .unwrap();
             assert_eq!(stored(&config).await, Some(crate::db::SCHEMA_VERSION));
             mark(crate::db::SCHEMA_VERSION + 1).await;
-            let refused = run(&config, DbCommand::Migrate).await.unwrap_err();
+            assert!(
+                execute(&config, DbCommand::Migrate { check: true })
+                    .await
+                    .is_err()
+            );
+            let status = run(&config, DbCommand::Status).await.unwrap();
+            assert!(status.contains("Incompatible"));
+            let refused = run(&config, DbCommand::Migrate { check: false })
+                .await
+                .unwrap_err();
             assert!(refused.to_string().contains("newer release"), "{refused}");
             assert_eq!(stored(&config).await, Some(crate::db::SCHEMA_VERSION + 1));
         })
@@ -335,7 +451,11 @@ mod tests {
             "postgres://nobody@127.0.0.1:1/absent?connect_timeout=1",
         )])
         .unwrap();
-        assert!(run(&config, DbCommand::Migrate).await.is_err());
+        assert!(
+            run(&config, DbCommand::Migrate { check: false })
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

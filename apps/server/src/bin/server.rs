@@ -1,9 +1,10 @@
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use rchat_server::api::admin_cli::{self, UserCommand};
 use rchat_server::config::{AppConfig, CliOverrides};
 use rchat_server::crypt::cli::{self as keys_cli, KeysCommand};
 use rchat_server::db::cli::{self as db_cli, DbCommand};
 use rchat_server::run::{self, RunOptions};
+use std::io::Write;
 use tracing::info;
 
 /// The server's command line: with no command it runs the server.
@@ -21,6 +22,24 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Check whether the local server is responding.
+    Health {
+        /// Also check the database, realtime connections and shutdown state.
+        #[arg(long)]
+        ready: bool,
+    },
+    /// Show the server version, source commit and database schema.
+    Version {
+        /// Print a JSON object.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a completion script for Bash, Zsh or Fish.
+    Completions {
+        /// Shell that will load the generated script.
+        #[arg(value_enum)]
+        shell: Shell,
+    },
     /// Manage accounts in the instance's database. Works while the server runs.
     User {
         #[command(subcommand)]
@@ -38,6 +57,36 @@ enum Command {
     },
 }
 
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum Shell {
+    Bash,
+    Zsh,
+    Fish,
+}
+
+fn completions(shell: Shell) -> Vec<u8> {
+    let generator = match shell {
+        Shell::Bash => clap_complete::Shell::Bash,
+        Shell::Zsh => clap_complete::Shell::Zsh,
+        Shell::Fish => clap_complete::Shell::Fish,
+    };
+    let mut script = Vec::new();
+    clap_complete::generate(generator, &mut Cli::command(), "server", &mut script);
+    script
+}
+
+fn version(json: bool) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    let commit = env!("RCHAT_BUILD_COMMIT");
+    let schema = rchat_server::db::SCHEMA_VERSION;
+    match json {
+        true => {
+            serde_json::json!({"version": version, "commit": commit, "schema": schema}).to_string()
+        }
+        false => format!("RChat {version} (commit {commit}, database schema {schema})"),
+    }
+}
+
 /// A variable read outside `AppConfig`: the log filter, which is set up before the
 /// configuration loads so its errors are logged.
 #[allow(clippy::disallowed_methods)]
@@ -45,14 +94,38 @@ fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<std::process::ExitCode> {
     rchat_server::install_tls_provider();
     let runtime = rchat_server::threads::runtime().build()?;
     rchat_server::threads::block_on(&runtime, "server", command_line)?
 }
 
 /// Does what the command line asks for: a command, or the server until it is told to stop.
-async fn command_line() -> anyhow::Result<()> {
+async fn command_line() -> anyhow::Result<std::process::ExitCode> {
+    let Cli { overrides, command } = Cli::parse();
+    let config = || load_config(&overrides);
+    match command {
+        Some(Command::Health { ready }) => {
+            rchat_server::server::probe::health(&config()?, ready).await?;
+            println!("{}", if ready { "Ready" } else { "Healthy" });
+        }
+        Some(Command::Version { json }) => println!("{}", version(json)),
+        Some(Command::Completions { shell }) => {
+            std::io::stdout().lock().write_all(&completions(shell))?;
+        }
+        Some(Command::User { action }) => println!("{}", admin_cli::run(&config()?, action).await?),
+        Some(Command::Keys { action }) => println!("{}", keys_cli::run(&config()?, action).await?),
+        Some(Command::Db { action }) => {
+            let (text, code) = db_cli::execute(&config()?, action).await?;
+            println!("{text}");
+            return Ok(std::process::ExitCode::from(code));
+        }
+        None => serve(config()?).await?,
+    }
+    Ok(std::process::ExitCode::SUCCESS)
+}
+
+fn load_config(overrides: &CliOverrides) -> anyhow::Result<AppConfig> {
     rchat_server::env_file::load(".env.local")?;
     rchat_server::env_file::load(".env")?;
 
@@ -67,23 +140,10 @@ async fn command_line() -> anyhow::Result<()> {
         )
         .init();
 
-    let Cli { overrides, command } = Cli::parse();
-    let config = AppConfig::load(&overrides)?;
-    match command {
-        Some(Command::User { action }) => {
-            println!("{}", admin_cli::run(&config, action).await?);
-            return Ok(());
-        }
-        Some(Command::Keys { action }) => {
-            println!("{}", keys_cli::run(&config, action).await?);
-            return Ok(());
-        }
-        Some(Command::Db { action }) => {
-            println!("{}", db_cli::run(&config, action).await?);
-            return Ok(());
-        }
-        None => {}
-    }
+    AppConfig::load(overrides)
+}
+
+async fn serve(config: AppConfig) -> anyhow::Result<()> {
     let running = run::start(config, RunOptions::default()).await?;
     shutdown_signal().await;
     running.shutdown().await;
@@ -175,14 +235,100 @@ mod tests {
         );
         let file =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/generated/cli.json");
+        let mut manual = Vec::new();
+        let man = clap_mangen::Man::new(cmd.clone()).manual("RChat");
+        man.render_title(&mut manual).unwrap();
+        man.render_name_section(&mut manual).unwrap();
+        man.render_synopsis_section(&mut manual).unwrap();
+        man.render_options_section(&mut manual).unwrap();
+        manual.extend_from_slice(b".SH COMMANDS\n");
+        command_help(&cmd, &mut manual);
+        let man_file = file.with_file_name("server.1");
         if super::process_env("RCHAT_DOCS_WRITE").is_some() {
+            std::fs::write(&man_file, &manual).expect("write manual");
             std::fs::write(&file, &json).expect("write");
         }
+        assert!(
+            std::fs::read(man_file).unwrap_or_default() == manual,
+            "docs/generated/server.1 is out of date: run `just src docs-refs`"
+        );
         let committed = std::fs::read_to_string(&file).unwrap_or_default();
         assert!(
             committed == json,
             "docs/generated/cli.json is out of date: run `just src docs-refs`"
         );
+    }
+
+    fn command_help(parent: &clap::Command, manual: &mut Vec<u8>) {
+        use std::io::Write;
+        for cmd in parent
+            .get_subcommands()
+            .filter(|cmd| cmd.get_name() != "help" && !cmd.is_hide_set())
+        {
+            let text = cmd.clone().render_help().to_string();
+            let name = cmd.get_bin_name().unwrap_or(cmd.get_name());
+            writeln!(manual, ".SS \"{name}\"\n.nf").unwrap();
+            for line in text.lines() {
+                writeln!(
+                    manual,
+                    "\\&{}",
+                    line.trim_end().replace('\\', "\\e").replace('-', "\\-")
+                )
+                .unwrap();
+            }
+            writeln!(manual, ".fi").unwrap();
+            command_help(cmd, manual);
+        }
+    }
+
+    #[test]
+    fn the_default_health_probe_checks_only_liveness() {
+        assert!(matches!(
+            parsed(&["health"]).unwrap().command,
+            Some(Command::Health { ready: false })
+        ));
+        assert!(matches!(
+            parsed(&["health", "--ready"]).unwrap().command,
+            Some(Command::Health { ready: true })
+        ));
+    }
+
+    #[test]
+    fn server_version_identifies_the_build_and_schema() {
+        for (args, want_json) in [
+            (&["version"][..], false),
+            (&["version", "--json"][..], true),
+        ] {
+            let Some(Command::Version { json }) = parsed(args).expect("version").command else {
+                panic!("version")
+            };
+            assert_eq!(json, want_json);
+        }
+        let info: Value = serde_json::from_str(&super::version(true)).unwrap();
+        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(info["commit"], env!("RCHAT_BUILD_COMMIT"));
+        assert_eq!(info["schema"], rchat_server::db::SCHEMA_VERSION);
+        let plain = super::version(false);
+        assert!(plain.contains(env!("CARGO_PKG_VERSION")));
+        assert!(plain.contains(env!("RCHAT_BUILD_COMMIT")));
+        assert!(plain.contains(&info["schema"].to_string()));
+    }
+
+    #[test]
+    fn shell_scripts_complete_nested_commands() {
+        for name in ["bash", "zsh", "fish"] {
+            let Some(Command::Completions { shell }) =
+                parsed(&["completions", name]).unwrap().command
+            else {
+                panic!("completions")
+            };
+            let script = String::from_utf8(super::completions(shell)).unwrap();
+            assert!(
+                script.contains("server") && script.contains("migrate"),
+                "{name}"
+            );
+        }
+        assert!(parsed(&["completions", "missing"]).is_err());
     }
 
     fn parsed(args: &[&str]) -> Result<Cli, clap::Error> {
@@ -278,7 +424,10 @@ mod tests {
     fn keys_commands_parse() {
         let action = |args: &[&str]| match parsed(args).map(|cli| cli.command) {
             Ok(Some(Command::Keys { action })) => Some(action),
-            Ok(Some(Command::User { action: _ }))
+            Ok(Some(
+                Command::Health { .. } | Command::Version { .. } | Command::Completions { .. },
+            ))
+            | Ok(Some(Command::User { action: _ }))
             | Ok(Some(Command::Db { action: _ }))
             | Ok(None)
             | Err(_) => None,
@@ -378,11 +527,23 @@ mod tests {
     fn db_commands_parse() {
         let action = |args: &[&str]| match parsed(args).map(|cli| cli.command) {
             Ok(Some(Command::Db { action })) => Some(action),
-            Ok(Some(Command::User { action: _ }))
+            Ok(Some(
+                Command::Health { .. } | Command::Version { .. } | Command::Completions { .. },
+            ))
+            | Ok(Some(Command::User { action: _ }))
             | Ok(Some(Command::Keys { action: _ }))
             | Ok(None)
             | Err(_) => None,
         };
+        assert_eq!(
+            action(&["db", "migrate"]),
+            Some(DbCommand::Migrate { check: false })
+        );
+        assert_eq!(
+            action(&["db", "migrate", "--check"]),
+            Some(DbCommand::Migrate { check: true })
+        );
+        assert_eq!(action(&["db", "status"]), Some(DbCommand::Status));
         assert_eq!(action(&["db", "compact"]), Some(DbCommand::Compact));
         assert_eq!(
             action(&[

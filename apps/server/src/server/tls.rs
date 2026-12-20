@@ -33,7 +33,7 @@ impl Files {
         }
     }
 
-    fn read(&self) -> Result<ServerConfig> {
+    fn chain(&self) -> Result<Vec<CertificateDer<'static>>> {
         let chain = pem_file("TLS_CERT_FILE", &self.chain)?;
         let chain = CertificateDer::pem_slice_iter(&chain)
             .collect::<Result<Vec<_>, _>>()
@@ -41,6 +41,23 @@ impl Files {
         if chain.is_empty() {
             bail!("TLS_CERT_FILE contains no certificates");
         }
+        Ok(chain)
+    }
+
+    pub(super) fn probe_client(&self) -> Result<rustls::ClientConfig> {
+        let builder = rustls::ClientConfig::builder();
+        let pin = ListenerCert {
+            leaf: self.chain()?.remove(0),
+            algorithms: builder.crypto_provider().signature_verification_algorithms,
+        };
+        Ok(builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(pin))
+            .with_no_client_auth())
+    }
+
+    fn read(&self) -> Result<ServerConfig> {
+        let chain = self.chain()?;
         let key = pem_file("TLS_KEY_FILE", &self.key)?;
         let key = PrivateKeyDer::from_pem_slice(&key).context("Invalid PEM in TLS_KEY_FILE")?;
         let mut config = ServerConfig::builder()
@@ -70,6 +87,54 @@ impl Files {
                 Err(e) => tracing::warn!("Could not reload TLS files: {e}"),
             }
         }
+    }
+}
+
+// The listener certificate normally names the public host. Local probes authenticate
+// its exact leaf and verify the handshake with the same provider as the server.
+#[derive(Debug)]
+struct ListenerCert {
+    leaf: CertificateDer<'static>,
+    algorithms: rustls::crypto::WebPkiSupportedAlgorithms,
+}
+
+impl rustls::client::danger::ServerCertVerifier for ListenerCert {
+    fn verify_server_cert(
+        &self,
+        leaf: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if leaf != &self.leaf {
+            return Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::ApplicationVerificationFailure,
+            ));
+        }
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signature: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(message, cert, signature, &self.algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signature: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, signature, &self.algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.algorithms.supported_schemes()
     }
 }
 

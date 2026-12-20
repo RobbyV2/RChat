@@ -23,6 +23,7 @@ COPY apps/desktop/ apps/desktop/
 COPY crates/ crates/
 COPY proto/ proto/
 COPY assets/ assets/
+ARG RCHAT_BUILD_COMMIT
 RUN CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo build --release --locked --bin server
 # no-install: the wasm-bindgen above, and no unchecked wasm-opt download (the module is ~6% larger).
 RUN wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release

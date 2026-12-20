@@ -1,0 +1,324 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH server 1  "server " RChat
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+server \- Runs the server, or manages its accounts and keys
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBserver\fR [\fB\-H\fR|\fB\-\-host\fR] [\fB\-p\fR|\fB\-\-port\fR] [\fB\-m\fR|\fB\-\-mode\fR] [\fB\-\-roles\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIsubcommands\fR]
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-H\fR, \fB\-\-host\fR \fI<HOST>\fR
+Server host
+.TP
+\fB\-p\fR, \fB\-\-port\fR \fI<PORT>\fR
+Server port
+.TP
+\fB\-m\fR, \fB\-\-mode\fR \fI<MODE>\fR
+App mode (full, api\-only)
+.TP
+\fB\-\-roles\fR \fI<ROLES>\fR
+Service roles: all, or a comma list of api, gateway, media, search, embeds, jobs, web, relay, sfu, compliance
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH COMMANDS
+.SS "server health"
+.nf
+\&Check whether the local server is responding
+\&
+\&Usage: server health [OPTIONS]
+\&
+\&Options:
+\&      \-\-ready  Also check the database, realtime connections and shutdown state
+\&  \-h, \-\-help   Print help
+.fi
+.SS "server version"
+.nf
+\&Show the server version, source commit and database schema
+\&
+\&Usage: server version [OPTIONS]
+\&
+\&Options:
+\&      \-\-json  Print a JSON object
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server completions"
+.nf
+\&Print a completion script for Bash, Zsh or Fish
+\&
+\&Usage: server completions <SHELL>
+\&
+\&Arguments:
+\&  <SHELL>  Shell that will load the generated script [possible values: bash, zsh, fish]
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user"
+.nf
+\&Manage accounts in the instance's database. Works while the server runs
+\&
+\&Usage: server user <COMMAND>
+\&
+\&Commands:
+\&  create             Create an account with a temporary password. The first account administers the site
+\&  reset\-password     Give an account a new temporary password and end its sessions
+\&  protections        Show the protections required for this account and any deadlines
+\&  clear\-protections  Clear authenticator codes, recovery codes and remembered devices
+\&  help               Print this message or the help of the given subcommand(s)
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user create"
+.nf
+\&Create an account with a temporary password. The first account administers the site
+\&
+\&Usage: server user create [OPTIONS] <NAME>
+\&
+\&Arguments:
+\&  <NAME>  The username
+\&
+\&Options:
+\&      \-\-display\-name <DISPLAY_NAME>  The name shown for the account; the username when left out
+\&  \-h, \-\-help                         Print help
+.fi
+.SS "server user reset-password"
+.nf
+\&Give an account a new temporary password and end its sessions
+\&
+\&Usage: server user reset\-password <NAME>
+\&
+\&Arguments:
+\&  <NAME>  The username
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user protections"
+.nf
+\&Show the protections required for this account and any deadlines
+\&
+\&Usage: server user protections <NAME>
+\&
+\&Arguments:
+\&  <NAME>
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server user clear-protections"
+.nf
+\&Clear authenticator codes, recovery codes and remembered devices
+\&
+\&Usage: server user clear\-protections [OPTIONS] <NAME>
+\&
+\&Arguments:
+\&  <NAME>
+\&
+\&Options:
+\&      \-\-all            Also remove the backup phrase and its encrypted key backup header
+\&      \-\-keep\-sessions  Leave existing sessions signed in
+\&  \-h, \-\-help           Print help
+.fi
+.SS "server keys"
+.nf
+\&Manage the instance's encryption keys
+\&
+\&Usage: server keys <COMMAND>
+\&
+\&Commands:
+\&  new            Print a new key for ENCRYPTION_KEYS. Nothing is stored
+\&  show\-pairwise  Print PAIRWISE_KEY for backup. Anyone who can read it can derive pairwise subjects
+\&  status         Show where the keys come from, their fingerprints and the data keys they wrap
+\&  export         Write the keys to a file protected by a passphrase, to keep off the server
+\&  import         Open a file written by `keys export`: print its keys for ENCRYPTION_KEYS, or write them to a new key file
+\&  unseal         Store encrypted messages, their files, and the encrypted copies plain again: of every place, or of one server or DM. Stored secrets keep needing the keys
+\&  rewrap         Move data keys to the key service or the first key in ENCRYPTION_KEYS. With only ACCOUNT_SECRETS_KEY, move stored secrets to its first key. Run after every copy has the key. Copies that announce themselves over Redis do this automatically
+\&  rotate         Rotate data keys: the next generation becomes active and what the old one sealed is sealed again; the old one is destroyed a day after. Every purpose, or one
+\&  help           Print this message or the help of the given subcommand(s)
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server keys new"
+.nf
+\&Print a new key for ENCRYPTION_KEYS. Nothing is stored
+\&
+\&Usage: server keys new [OPTIONS]
+\&
+\&Options:
+\&      \-\-id <ID>  The id of the key [default: k1]
+\&  \-h, \-\-help     Print help
+.fi
+.SS "server keys show-pairwise"
+.nf
+\&Print PAIRWISE_KEY for backup. Anyone who can read it can derive pairwise subjects
+\&
+\&Usage: server keys show\-pairwise
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server keys status"
+.nf
+\&Show where the keys come from, their fingerprints and the data keys they wrap
+\&
+\&Usage: server keys status
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server keys export"
+.nf
+\&Write the keys to a file protected by a passphrase, to keep off the server
+\&
+\&Usage: server keys export [OPTIONS] \-\-out <OUT>
+\&
+\&Options:
+\&      \-\-out <OUT>
+\&          The file to write. It must not exist yet
+\&      \-\-passphrase\-file <PASSPHRASE_FILE>
+\&          A file holding the passphrase; it is asked for on the terminal when left out
+\&  \-h, \-\-help
+\&          Print help
+.fi
+.SS "server keys import"
+.nf
+\&Open a file written by `keys export`: print its keys for ENCRYPTION_KEYS, or write them to a new key file
+\&
+\&Usage: server keys import [OPTIONS] \-\-in <INPUT>
+\&
+\&Options:
+\&      \-\-in <INPUT>
+\&          The file `keys export` wrote
+\&      \-\-passphrase\-file <PASSPHRASE_FILE>
+\&          A file holding the passphrase; it is asked for on the terminal when left out
+\&      \-\-out <OUT>
+\&          A key file to write, for ENCRYPTION_KEYS_FILE. It must not exist yet
+\&  \-h, \-\-help
+\&          Print help
+.fi
+.SS "server keys unseal"
+.nf
+\&Store encrypted messages, their files, and the encrypted copies plain again: of every place, or of one server or DM. Stored secrets keep needing the keys
+\&
+\&Usage: server keys unseal [OPTIONS]
+\&
+\&Options:
+\&      \-\-server <SERVER>  Only this server
+\&      \-\-dm <DM>          Only this DM, by its id
+\&  \-h, \-\-help             Print help
+.fi
+.SS "server keys rewrap"
+.nf
+\&Move data keys to the key service or the first key in ENCRYPTION_KEYS. With only ACCOUNT_SECRETS_KEY, move stored secrets to its first key. Run after every copy has the key. Copies that announce themselves over Redis do this automatically
+\&
+\&Usage: server keys rewrap
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server keys rotate"
+.nf
+\&Rotate data keys: the next generation becomes active and what the old one sealed is sealed again; the old one is destroyed a day after. Every purpose, or one
+\&
+\&Usage: server keys rotate [OPTIONS]
+\&
+\&Options:
+\&      \-\-purpose <PURPOSE>  content, media, secrets, search or bus
+\&  \-h, \-\-help               Print help
+.fi
+.SS "server db"
+.nf
+\&Maintain the instance's database
+\&
+\&Usage: server db <COMMAND>
+\&
+\&Commands:
+\&  migrate  Apply database migrations without starting a server or changing site settings
+\&  status   Show the stored and built schema versions, database size and pending indexes
+\&  compact  Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead
+\&  backup   Write an encrypted backup of the SQLite database to PATH, for age recipients (\-\-recipient or BACKUP_RECIPIENTS). The root keys are left out unless \-\-with\-keys. Postgres: use pg_dump
+\&  verify   Check a backup: that it is one, and with \-\-identity that it opens and every file matches its manifest
+\&  restore  Restore a backup into the folder \-\-to: the database, and the root keys when it holds them. It checks that every key the data needs is at hand
+\&  help     Print this message or the help of the given subcommand(s)
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server db migrate"
+.nf
+\&Apply database migrations without starting a server or changing site settings
+\&
+\&Usage: server db migrate [OPTIONS]
+\&
+\&Options:
+\&      \-\-check  List pending changes without writing. Exit with status 3 when changes are pending
+\&  \-h, \-\-help   Print help
+.fi
+.SS "server db status"
+.nf
+\&Show the stored and built schema versions, database size and pending indexes
+\&
+\&Usage: server db status
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server db compact"
+.nf
+\&Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead
+\&
+\&Usage: server db compact
+\&
+\&Options:
+\&  \-h, \-\-help  Print help
+.fi
+.SS "server db backup"
+.nf
+\&Write an encrypted backup of the SQLite database to PATH, for age recipients (\-\-recipient or BACKUP_RECIPIENTS). The root keys are left out unless \-\-with\-keys. Postgres: use pg_dump
+\&
+\&Usage: server db backup [OPTIONS] <PATH>
+\&
+\&Arguments:
+\&  <PATH>
+\&
+\&Options:
+\&      \-\-recipient <RECIPIENTS>  An age X25519 recipient (age1...); give it more than once for several
+\&      \-\-with\-keys               Put the root keys inside the encrypted backup too
+\&  \-h, \-\-help                    Print help
+.fi
+.SS "server db verify"
+.nf
+\&Check a backup: that it is one, and with \-\-identity that it opens and every file matches its manifest
+\&
+\&Usage: server db verify [OPTIONS] <PATH>
+\&
+\&Arguments:
+\&  <PATH>
+\&
+\&Options:
+\&      \-\-identity <IDENTITY>  An age identity file (AGE\-SECRET\-KEY\-1...)
+\&  \-h, \-\-help                 Print help
+.fi
+.SS "server db restore"
+.nf
+\&Restore a backup into the folder \-\-to: the database, and the root keys when it holds them. It checks that every key the data needs is at hand
+\&
+\&Usage: server db restore \-\-identity <IDENTITY> \-\-to <TO> <PATH>
+\&
+\&Arguments:
+\&  <PATH>
+\&
+\&Options:
+\&      \-\-identity <IDENTITY>  An age identity file (AGE\-SECRET\-KEY\-1...)
+\&      \-\-to <TO>              A folder to write into; files there are never written over
+\&  \-h, \-\-help                 Print help
+.fi

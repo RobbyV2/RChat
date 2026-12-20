@@ -40,6 +40,57 @@
   ],
   "commands": [
     {
+      "about": "Check whether the local server is responding",
+      "args": [
+        {
+          "help": "Also check the database, realtime connections and shutdown state",
+          "id": "ready",
+          "long": "ready",
+          "positional": false,
+          "required": false,
+          "short": null,
+          "value": null
+        }
+      ],
+      "commands": [],
+      "name": "health",
+      "usage": "server health [OPTIONS]"
+    },
+    {
+      "about": "Show the server version, source commit and database schema",
+      "args": [
+        {
+          "help": "Print a JSON object",
+          "id": "json",
+          "long": "json",
+          "positional": false,
+          "required": false,
+          "short": null,
+          "value": null
+        }
+      ],
+      "commands": [],
+      "name": "version",
+      "usage": "server version [OPTIONS]"
+    },
+    {
+      "about": "Print a completion script for Bash, Zsh or Fish",
+      "args": [
+        {
+          "help": "Shell that will load the generated script",
+          "id": "shell",
+          "long": null,
+          "positional": true,
+          "required": true,
+          "short": null,
+          "value": "SHELL"
+        }
+      ],
+      "commands": [],
+      "name": "completions",
+      "usage": "server completions <SHELL>"
+    },
+    {
       "about": "Manage accounts in the instance's database. Works while the server runs",
       "args": [],
       "commands": [
@@ -298,10 +349,27 @@
       "commands": [
         {
           "about": "Apply database migrations without starting a server or changing site settings",
-          "args": [],
+          "args": [
+            {
+              "help": "List pending changes without writing. Exit with status 3 when changes are pending",
+              "id": "check",
+              "long": "check",
+              "positional": false,
+              "required": false,
+              "short": null,
+              "value": null
+            }
+          ],
           "commands": [],
           "name": "migrate",
-          "usage": "server db migrate"
+          "usage": "server db migrate [OPTIONS]"
+        },
+        {
+          "about": "Show the stored and built schema versions, database size and pending indexes",
+          "args": [],
+          "commands": [],
+          "name": "status",
+          "usage": "server db status"
         },
         {
           "about": "Rewrite the SQLite database so the pages deleted or rewritten text left behind are gone from the file. Stop the server first. Postgres: run VACUUM FULL (or pg_repack) instead",

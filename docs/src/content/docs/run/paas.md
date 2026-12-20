@@ -15,4 +15,4 @@ If the platform supports a release or pre-deploy step, run `/app/start.sh migrat
 
 Keep `PASSWORD_PEPPER`, `DATABASE_URL` and any storage credentials in the platform's secret store. Use a persistent database and object storage for data that must survive replacement of a container.
 
-The readiness endpoint is `/api/ready` and the liveness endpoint is `/api/health`. Forward HTTPS and WebSocket upgrades to the server port. Keep one process unless shared state and the scaling settings are configured.
+The readiness endpoint is `/api/ready` and the liveness endpoint is `/api/health`. Inside the container, run `/app/start.sh healthcheck` to test the web process with the platform port. With the server binary, use `server health` for liveness and `server health --ready` before sending traffic. Both commands exit with a nonzero status on failure. Forward HTTPS and WebSocket upgrades to the server port. Keep one process unless shared state and the scaling settings are configured.
