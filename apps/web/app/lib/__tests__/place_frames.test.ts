@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import type { ServerView } from '../p2p/server'
 import type { FrameChange, FrameLink, RoomFrame } from '../p2p/room_frames'
 import { featureAt, isUnsupported } from '../place/feature'
-import { frames, type FrameConfig } from '../place/frames'
+import { frames, roomFrameRow, type FrameConfig } from '../place/frames'
 import { serverDetail } from './fixtures'
 import { P } from '../p2p/state'
 import { ops } from '../api/gen'
@@ -154,6 +154,41 @@ placeContract(frames, (kind, world) => {
   })
 
   if (!hosted) {
+    test('a refresh triggered by the local write waits for the bridge address', async () => {
+      const w = world()
+      const { here, channel } = seat(w, w.ann, { manages: true, published: true }, [])
+      if (isUnsupported(here)) throw new Error(here.line)
+      const bridge = w.ann.app!.p2pServer
+      const links = bridge.frameLinks
+      let publishing = true
+      Object.assign(bridge, {
+        frameLinks: async (room: string) => (publishing ? [] : links(room)),
+      })
+      const creating = here.save(null, { ...CONFIG, channel })
+      const refreshing = here.page(null, new AbortController().signal)
+      publishing = false
+      const made = await creating
+      expect(made.url).toContain('/widget/?id=')
+      expect((await refreshing).items).toEqual([made])
+    })
+
+    test('an address without a private key is not a usable read link', () => {
+      const row = roomFrameRow(
+        'https://site.example',
+        {
+          id: 'f1',
+          ch: 'c1',
+          mode: 'read_link',
+          on: true,
+          composer: false,
+          origins: CONFIG.origins,
+          rev: 1,
+        },
+        [{ frame: 'f1', id: LINK_ID }]
+      )
+      expect(row.url).toBeNull()
+    })
+
     test('a server that is not published here, or a member without Manage server, changes nothing', () => {
       const unpublished = seat(world(), world().ann, { manages: true, published: false }, [])
       if (isUnsupported(unpublished.here)) throw new Error(unpublished.here.line)
