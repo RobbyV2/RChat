@@ -1693,7 +1693,7 @@ mod tests {
                     "is_creator": false,
                     "perms": 0,
                     "role_ids": [role],
-                    "roles": [{"id": role, "name": "mods", "color": "#ff0000", "perms": 4, "mentionable": false, "position": 0, "display_position": null, "hoist": false, "icon": null, "color_names": true}],
+                    "roles": [{"id": role, "name": "mods", "color": "#ff0000", "perms": 4, "mentionable": false, "position": 0, "display_position": null, "hoist": false, "icon": null, "color_names": true, "requires_totp": false}],
                     "joined_at": 200,
                     "online": false,
                 },
