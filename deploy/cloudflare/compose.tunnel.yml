@@ -1,0 +1,29 @@
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.3.0
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./tunnel.yml:/etc/cloudflared/config.yml:ro
+    secrets: [tunnel]
+    networks:
+      default:
+        ipv4_address: 10.240.96.20
+    depends_on: [rchat]
+  rchat:
+    image: ${RCHAT_IMAGE:-ghcr.io/robbyv2/rchat:weekly}
+    environment:
+      TRUSTED_PROXIES: 10.240.96.20
+      CLIENT_IP_HEADER: cf-connecting-ip
+      PUBLIC_URL: https://chat.example.com
+    volumes:
+      - data:/data
+secrets:
+  tunnel:
+    file: ${TUNNEL_CREDENTIALS:?set TUNNEL_CREDENTIALS to the tunnel credentials JSON path}
+volumes:
+  data:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.240.96.0/24

@@ -1,0 +1,49 @@
+http:
+  routers:
+    rchat-api:
+      rule: 'Host(`chat.example.com`) && PathRegexp(`^/(?:(?:api|\.well-known|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)`) && !PathRegexp(`^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)`)'
+      priority: 30
+      middlewares: [strip-identity]
+      service: rchat
+    rchat-pages:
+      rule: 'Host(`chat.example.com`) && !PathRegexp(`^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)`)'
+      priority: 10
+      middlewares: [strip-identity, check-page]
+      service: rchat
+    challenge:
+      rule: 'Host(`check.example.com`)'
+      middlewares: [strip-identity]
+      service: anubis
+  middlewares:
+    strip-identity:
+      headers:
+        customRequestHeaders:
+          Remote-User: ""
+          Remote-Name: ""
+          Remote-Groups: ""
+          Remote-Email: ""
+          X-Auth-Request-User: ""
+          X-Auth-Request-Preferred-Username: ""
+          X-Auth-Request-Groups: ""
+          X-Auth-Request-Email: ""
+          X-authentik-uid: ""
+          X-authentik-username: ""
+          X-authentik-name: ""
+          X-authentik-groups: ""
+          X-Pomerium-Jwt-Assertion: ""
+          X-RChat-Proxy-Secret: ""
+    check-page:
+      forwardAuth:
+        address: http://anubis:8923/.within.website/x/cmd/anubis/api/check
+        authRequestHeaders: [Cookie, User-Agent, Accept, Accept-Language, X-Real-Ip]
+  services:
+    rchat:
+      loadBalancer:
+        servers: [{ url: "http://rchat:3000" }]
+        healthCheck:
+          path: /api/v1/ready
+          interval: 10s
+          timeout: 3s
+    anubis:
+      loadBalancer:
+        servers: [{ url: "http://anubis:8923" }]

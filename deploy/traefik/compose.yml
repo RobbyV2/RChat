@@ -1,0 +1,36 @@
+services:
+  traefik:
+    image: traefik:v3.6.7
+    ports: ["127.0.0.1:${RCHAT_HTTP_PORT:-8080}:8080"]
+    volumes:
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./dynamic.yml:/etc/traefik/routes/dynamic.yml:ro
+    depends_on: [rchat, anubis]
+    networks:
+      default:
+        ipv4_address: 10.240.94.20
+  rchat:
+    image: ${RCHAT_IMAGE:-ghcr.io/robbyv2/rchat:weekly}
+    environment:
+      TRUSTED_PROXIES: 10.240.94.20
+      CLIENT_IP_HEADER: x-forwarded-for
+      FEATURE_POW_PAGES: "off"
+      PUBLIC_URL: https://chat.example.com
+    volumes:
+      - data:/data
+  anubis:
+    image: ghcr.io/techarohq/anubis:v1.25.0
+    environment:
+      BIND: ":8923"
+      TARGET: " "
+      REDIRECT_DOMAINS: chat.example.com
+      PUBLIC_URL: https://check.example.com
+      COOKIE_DOMAIN: example.com
+      SERVE_ROBOTS_TXT: "false"
+volumes:
+  data:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.240.94.0/24

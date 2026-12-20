@@ -1,0 +1,43 @@
+{
+    servers {
+        # Replace with your own upstream load balancer or remove for direct connections.
+        trusted_proxies static 192.0.2.10/32
+        trusted_proxies_strict
+    }
+}
+
+(backend) {
+    reverse_proxy rchat:3000 {
+        health_uri /api/v1/ready
+        header_up X-Real-IP {client_ip}
+    }
+}
+
+chat.example.com {
+    route {
+        @private path_regexp ^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)
+        respond @private 404
+        request_header -Remote-User
+        request_header -Remote-Name
+        request_header -Remote-Groups
+        request_header -Remote-Email
+        request_header -X-Auth-Request-User
+        request_header -X-Auth-Request-Preferred-Username
+        request_header -X-Auth-Request-Groups
+        request_header -X-Auth-Request-Email
+        request_header -X-authentik-uid
+        request_header -X-authentik-username
+        request_header -X-authentik-name
+        request_header -X-authentik-groups
+        request_header -X-Pomerium-Jwt-Assertion
+        request_header -X-RChat-Proxy-Secret
+        @clients path_regexp ^/(?:(?:api|\.well-known|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)
+        handle @clients {
+            import backend
+        }
+        import /etc/caddy/optional/*.caddy
+        handle {
+            import backend
+        }
+    }
+}

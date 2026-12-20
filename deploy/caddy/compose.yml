@@ -1,0 +1,29 @@
+services:
+  caddy:
+    image: caddy:2.11.2-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - config:/config
+    depends_on: [rchat]
+    networks:
+      default:
+        ipv4_address: 10.240.95.20
+  rchat:
+    image: ${RCHAT_IMAGE:-ghcr.io/robbyv2/rchat:weekly}
+    environment:
+      TRUSTED_PROXIES: 10.240.95.20
+      CLIENT_IP_HEADER: x-real-ip
+      PUBLIC_URL: https://chat.example.com
+    volumes:
+      - data:/data
+volumes:
+  certificates:
+  config:
+  data:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.240.95.0/24
