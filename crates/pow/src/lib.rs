@@ -215,6 +215,17 @@ pub fn bind(key: &[u8], prefix: &str, what: &str, value: &str) -> String {
     format!("{prefix}:{}", hex(&full[..10]))
 }
 
+/// Whether a received sealed string has the expected wire shape.
+pub fn envelope(kind: &str, text: &str) -> bool {
+    if crate::kid_of(kind, text).is_none() {
+        return false;
+    }
+    let mut parts = text.split('.').skip(2);
+    matches!((parts.next(), parts.next(), parts.next()),
+        (Some(body), Some(tag), None) if !body.is_empty() && crate::client_id_ok(tag)
+            && body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+}
+
 /// A client id from `X-Trust-Client`: 16 random bytes as 22 base64url characters.
 pub fn client_id_ok(id: &str) -> bool {
     id.len() == 22

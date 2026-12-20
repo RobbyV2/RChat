@@ -17,8 +17,7 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::{
-    K_MAX, SEALED_MAX, TRIES_MAX, client_id_ok, encode_nonces, kid_of, seed_of, solve_parallel,
-    target_for,
+    K_MAX, SEALED_MAX, TRIES_MAX, encode_nonces, envelope, seed_of, solve_parallel, target_for,
 };
 
 const ANSWER_MAX: u64 = 64 * 1024;
@@ -223,16 +222,6 @@ struct Issued {
     token: String,
     kind: String,
     level: u64,
-}
-
-fn envelope(kind: &str, text: &str) -> bool {
-    if kid_of(kind, text).is_none() {
-        return false;
-    }
-    let mut parts = text.split('.').skip(2);
-    matches!((parts.next(), parts.next(), parts.next()),
-        (Some(body), Some(tag), None) if !body.is_empty() && client_id_ok(tag)
-            && body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
 }
 
 fn token(
