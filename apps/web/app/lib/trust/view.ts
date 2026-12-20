@@ -44,7 +44,7 @@ export interface TokenView {
 
 // The account's token in the settings: how long it is valid for, or why there is none.
 export const tokenLine = ({ wanted, expiresAt, serverNow }: TokenView): string => {
-  if (!wanted) return 'Not needed on this instance'
+  if (!wanted) return 'No token needed'
   if (expiresAt === null || expiresAt * 1000 <= serverNow) return 'None yet'
   const ms = expiresAt * 1000 - serverNow
   const hours = Math.floor(ms / 3_600_000)

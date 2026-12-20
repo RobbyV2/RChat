@@ -115,7 +115,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_trust',
       label: 'Proof of work',
-      line: 'How long the token for this instance lasts, and renewing it.',
+      line: 'When your token expires and how to renew it.',
       keywords: ['proof of work', 'token', 'puzzle', 'renew', 'check'],
     },
     {
