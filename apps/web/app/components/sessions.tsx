@@ -40,6 +40,8 @@ function signInMethod(session: SignedInDevice) {
       return session.provider ? <Masked text={session.provider} /> : 'Single sign-on'
     case 'backup_phrase':
       return 'Backup phrase'
+    case 'device':
+      return 'Approved on another device'
     case 'device_move':
       return 'Moved from another device'
     case 'unknown':

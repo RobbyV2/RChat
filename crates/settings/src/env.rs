@@ -1041,6 +1041,10 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: sign in to other services with this site, on or off. Needs a web client at PUBLIC_URL.",
         ),
         shown(&FEATURE_OAUTH_PROVIDER.setting, "on"),
+        n(
+            "# Admin page: let people sign in to RChat on another device with a typed code, on, not_admins or off.",
+        ),
+        shown(&DEVICE_SIGN_IN.setting, "on"),
         n("# Admin page: who may register applications, everyone, nobody or some."),
         shown(&APPLICATION_REGISTRATION.setting, "everyone"),
         n(

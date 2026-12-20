@@ -4184,6 +4184,15 @@
         "value": "on"
       },
       {
+        "note": "# Admin page: let people sign in to RChat on another device with a typed code, on, not_admins or off."
+      },
+      {
+        "env": "DEVICE_SIGN_IN",
+        "name": "DEVICE_SIGN_IN",
+        "set": false,
+        "value": "on"
+      },
+      {
         "note": "# Admin page: who may register applications, everyone, nobody or some."
       },
       {
@@ -8077,6 +8086,16 @@
       "public": true,
       "scope": "live",
       "security": true
+    },
+    {
+      "default": "on",
+      "env": "DEVICE_SIGN_IN",
+      "key": "device_sign_in",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "security": true,
+      "words": ["on", "not_admins", "off"]
     },
     {
       "default": "everyone",

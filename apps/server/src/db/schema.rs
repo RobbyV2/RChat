@@ -68,10 +68,12 @@ CREATE INDEX IF NOT EXISTS idx_grant_tokens_grant ON grant_tokens(grant_id, kind
 CREATE INDEX IF NOT EXISTS idx_grant_tokens_family ON grant_tokens(family) WHERE family IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_grant_tokens_sid ON grant_tokens(sid) WHERE sid IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_grant_tokens_expires ON grant_tokens(expires_at);
-CREATE TABLE IF NOT EXISTS auth_pending(id TEXT PRIMARY KEY, kind TEXT NOT NULL, lookup TEXT, uid {INT}, app_id TEXT, data_sealed {BYTES} NOT NULL, tries {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, expires_at {INT} NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_pending(id TEXT PRIMARY KEY, kind TEXT NOT NULL, lookup TEXT, uid {INT}, app_id TEXT, device_group TEXT, data_sealed {BYTES} NOT NULL, tries {INT} NOT NULL DEFAULT 0, created_at {INT} NOT NULL, expires_at {INT} NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_auth_pending_expires ON auth_pending(expires_at);
 CREATE INDEX IF NOT EXISTS idx_auth_pending_account ON auth_pending(uid, kind);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_pending_lookup ON auth_pending(lookup) WHERE lookup IS NOT NULL;
+CREATE TABLE IF NOT EXISTS device_code_misses(key TEXT PRIMARY KEY, misses {INT} NOT NULL, expires_at {INT} NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_device_code_misses_expires ON device_code_misses(expires_at);
 CREATE TABLE IF NOT EXISTS push_subscriptions(id {ID}, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE, session_key TEXT NOT NULL REFERENCES tokens(token) ON DELETE CASCADE, device TEXT NOT NULL, transport TEXT NOT NULL DEFAULT 'web', endpoint_hash TEXT NOT NULL, service TEXT NOT NULL, attachment {BYTES} NOT NULL, label TEXT NOT NULL, previews {INT} NOT NULL DEFAULT 0, sound {INT} NOT NULL DEFAULT 1, created_at {INT} NOT NULL, last_ok {INT}, expires_at {INT}, UNIQUE(username, device), UNIQUE(username, endpoint_hash));
 CREATE TABLE IF NOT EXISTS push_pace(username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE, minute {INT} NOT NULL, used {INT} NOT NULL);
 CREATE TABLE IF NOT EXISTS push_rules(username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE, revision {INT} NOT NULL, document TEXT NOT NULL);

@@ -33896,6 +33896,218 @@
         }
       }
     },
+    "/api/v1/oauth/device": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Review a sign-in code",
+        "description": "Enter the code displayed by the requesting device. Compare the client,\nnetwork and time before approving anything. This operation never approves.",
+        "operationId": "review_device",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Device and permission review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired code; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The issuer is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many incorrect codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/oauth/device/decision": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Approve or deny a sign-in code",
+        "description": "Approval of a new RChat session always requires fresh proof. For an\napplication, select its permissions and confirm sensitive access.",
+        "operationId": "decide_device",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Decision recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid code or permissions; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in or confirm your account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The issuer is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Application limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many incorrect codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/oauth/requests/{handle}": {
       "get": {
         "tags": [
@@ -59009,6 +59221,94 @@
         }
       }
     },
+    "/oauth/device_authorization": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Start a sign-in on another device",
+        "description": "Send client_id and scope in a URL-encoded form. Confidential clients\nauthenticate as at the token endpoint. Display the user code separately\nfrom the verification URI. Never put a code in a link or QR code.",
+        "operationId": "device_authorization",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ten-minute request and polling interval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceAuthorization"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Client authentication failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The issuer is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many outstanding codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/oauth/jwks": {
       "get": {
         "tags": [
@@ -59153,8 +59453,8 @@
         "tags": [
           "Applications"
         ],
-        "summary": "Exchange an authorization code or refresh token",
-        "description": "Use a URL-encoded form. The authorization_code flow requires the original\nredirect_uri and PKCE code_verifier. The refresh_token flow rotates the\ncredential and may narrow scope. Confidential clients use HTTP Basic or\nclient_secret in the body, public clients send client_id alone.",
+        "summary": "Exchange an authorization code, device code or refresh token",
+        "description": "Poll a device request with its device_code and grant type\nurn:ietf:params:oauth:grant-type:device_code, respecting its interval.\nUse a URL-encoded form. The authorization_code flow requires the original\nredirect_uri and PKCE code_verifier. The refresh_token flow rotates the\ncredential and may narrow scope. Confidential clients use HTTP Basic or\nclient_secret in the body, public clients send client_id alone.",
         "operationId": "oauth_token",
         "requestBody": {
           "content": {
@@ -66321,6 +66621,41 @@
           }
         }
       },
+      "DeviceAuthorization": {
+        "type": "object",
+        "description": "The user code is for manual entry. Keep the device code on the requesting device.",
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "expires_in",
+          "interval"
+        ],
+        "properties": {
+          "device_code": {
+            "type": "string",
+            "description": "One-use polling credential."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lifetime of both codes in seconds."
+          },
+          "interval": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minimum seconds between polls, increased by five seconds after slow_down."
+          },
+          "user_code": {
+            "type": "string",
+            "description": "Code to display and compare on both devices."
+          },
+          "verification_uri": {
+            "type": "string",
+            "description": "Open this page and manually enter the code."
+          }
+        }
+      },
       "DeviceCert": {
         "type": "object",
         "description": "A device certificate under a new identity key.",
@@ -66338,6 +66673,39 @@
             "description": "A live device of the account."
           }
         }
+      },
+      "DeviceCode": {
+        "type": "object",
+        "description": "The code shown on the other device.",
+        "required": [
+          "user_code"
+        ],
+        "properties": {
+          "user_code": {
+            "type": "string",
+            "description": "Type or paste the code, never a URL."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeviceDecision": {
+        "type": "object",
+        "description": "One explicit approve or deny decision on a typed device code.",
+        "required": [
+          "user_code",
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/AuthorizationDecision",
+            "description": "Review outcome and any required proof."
+          },
+          "user_code": {
+            "type": "string",
+            "description": "The code shown on the requesting device."
+          }
+        },
+        "additionalProperties": false
       },
       "DeviceLabel": {
         "type": "object",
@@ -66454,6 +66822,94 @@
             "default": ""
           }
         }
+      },
+      "DeviceReview": {
+        "type": "object",
+        "description": "Sign-in facts for comparing with the device in front of the person.",
+        "required": [
+          "user_code",
+          "device",
+          "place",
+          "started",
+          "other_network",
+          "warning",
+          "scopes",
+          "optional_scopes",
+          "selected_scopes",
+          "reauthenticate"
+        ],
+        "properties": {
+          "application": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCard",
+                "description": "Absent for a new session in RChat itself."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "device": {
+            "type": "string",
+            "description": "The requesting device's client family, when known."
+          },
+          "optional_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional application permissions."
+          },
+          "other_network": {
+            "type": "boolean",
+            "description": "The request started on another network."
+          },
+          "place": {
+            "type": "string",
+            "description": "A truncated network hint."
+          },
+          "reauthenticate": {
+            "type": "boolean",
+            "description": "Confirm the account before accepting these permissions."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Requested permissions, or session for RChat itself."
+          },
+          "selected_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Initial selections for a new consent decision."
+          },
+          "started": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the request started."
+          },
+          "user_code": {
+            "type": "string",
+            "description": "The original code in groups of four."
+          },
+          "warning": {
+            "type": "string",
+            "description": "Safety reminder to show before approval."
+          }
+        }
+      },
+      "DeviceSignIn": {
+        "type": "string",
+        "description": "Who can approve a new RChat session from another signed-in device.",
+        "enum": [
+          "on",
+          "not_admins",
+          "off"
+        ]
       },
       "DeviceState": {
         "type": "object",
@@ -82841,6 +83297,7 @@
           "sso",
           "backup_phrase",
           "device_move",
+          "device",
           "unknown"
         ]
       },
@@ -82962,6 +83419,10 @@
           "device_move": {
             "type": "boolean",
             "description": "Whether people can move to another device through this site. Off: `POST\n/api/v1/move/slots` and the move relay answer 404."
+          },
+          "device_sign_in": {
+            "$ref": "#/components/schemas/DeviceSignIn",
+            "description": "Who can approve sign-in to RChat from another device."
           },
           "display_names": {
             "type": "boolean",
@@ -83436,6 +83897,17 @@
               "null"
             ],
             "description": "Moving to another device through this site."
+          },
+          "device_sign_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeviceSignIn",
+                "description": "Who can approve sign-in to RChat from another device."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "display_names": {
             "type": [
@@ -85294,7 +85766,6 @@
         "required": [
           "access_token",
           "token_type",
-          "expires_in",
           "scope"
         ],
         "properties": {
@@ -85303,9 +85774,12 @@
             "description": "A bearer credential issued to this application."
           },
           "expires_in": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "Access lifetime in seconds."
+            "description": "Access lifetime in seconds. Absent for a first-party session with no fixed expiry."
           },
           "id_token": {
             "type": [

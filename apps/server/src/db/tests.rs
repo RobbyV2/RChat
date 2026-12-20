@@ -12964,3 +12964,32 @@ async fn grant_activity_upgrade_from_138_twice() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn device_codes_upgrade_from_139_twice() {
+    on_each_database("device_codes_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE device_code_misses",
+            "ALTER TABLE auth_pending DROP COLUMN device_group",
+            "UPDATE settings SET value='139' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM device_code_misses").await,
+                0
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(device_group) FROM auth_pending").await,
+                0
+            );
+            close(&db).await;
+        }
+    })
+    .await;
+}

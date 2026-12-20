@@ -281,11 +281,13 @@ pub(crate) async fn narrow_grant(
 }
 
 async fn cancel_codes(conn: &mut AnyConnection, uid: i64, app: &str) -> Result<(), ApiError> {
-    sqlx::query("DELETE FROM auth_pending WHERE kind='code' AND uid=$1 AND app_id=$2")
-        .bind(uid)
-        .bind(app)
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "DELETE FROM auth_pending WHERE kind IN ('code','device') AND uid=$1 AND app_id=$2",
+    )
+    .bind(uid)
+    .bind(app)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 

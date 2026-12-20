@@ -2,6 +2,7 @@
 
 pub(crate) mod authorize;
 pub(crate) mod client;
+pub(crate) mod device;
 pub(crate) mod discovery;
 pub(crate) mod id_token;
 pub mod keys;

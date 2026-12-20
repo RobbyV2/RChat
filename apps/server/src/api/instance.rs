@@ -79,6 +79,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         two_factor: _,
         oauth_provider,
         application_registration: _,
+        device_sign_in: _,
         personal_tokens: _,
         personal_tokens_never_expire: _,
         p2p_backup: _,
@@ -577,6 +578,10 @@ pub(crate) fn oauth_routes(
         .route("/oauth/authorize", get(authorize).post(authorize_form))
         .route_layer(strict)
         .route("/oauth/par", post(push_authorization))
+        .route(
+            "/oauth/device_authorization",
+            post(super::oauth::device::device_authorization),
+        )
         .route("/oauth/token", post(super::oauth::token::oauth_token))
         .route(
             "/oauth/userinfo",

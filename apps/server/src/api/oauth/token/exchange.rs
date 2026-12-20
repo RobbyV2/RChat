@@ -73,6 +73,22 @@ pub(super) async fn redeem(
         tx.commit().await?;
         return Err(invalid_grant());
     }
+    issue(state, tx, client, &code, &keys, &key, now).await
+}
+
+/// The final checks and writes are identical for a PKCE exchange and a
+/// device code approved from an existing session.
+pub(in crate::api::oauth) async fn issue(
+    state: &AppState,
+    mut tx: sqlx::Transaction<'_, sqlx::Any>,
+    client: &Client,
+    code: &Code,
+    keys: &Snapshot,
+    key: &str,
+    now: i64,
+) -> Result<TokenResponse, Problem> {
+    let uid = code.uid;
+    let issuer = &code.issuer;
     let scope: Option<String> = sqlx::query_scalar(
         "SELECT scopes FROM grants WHERE id=$1 AND uid=$2 AND app_id=$3 AND revoked_at IS NULL",
     )
@@ -117,9 +133,9 @@ pub(super) async fn redeem(
             nonce: code.nonce.as_deref(),
         },
     };
-    let (tokens, avatar) = family.issue(&mut tx, &keys, client, now).await?;
+    let (tokens, avatar) = family.issue(&mut tx, keys, client, now).await?;
     sqlx::query("INSERT INTO grant_sessions(sid,grant_id,token_id,code_key,avatar_key,provider_mfa,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)")
-        .bind(&code.sid).bind(code.grant_id).bind(&code.session_id).bind(&key).bind(avatar).bind(i64::from(provider_mfa)).bind(now).execute(&mut *tx).await?;
+        .bind(&code.sid).bind(code.grant_id).bind(&code.session_id).bind(key).bind(avatar).bind(i64::from(provider_mfa)).bind(now).execute(&mut *tx).await?;
     family.save(&mut tx, &tokens, now).await?;
     tx.commit().await?;
     Ok(tokens)
