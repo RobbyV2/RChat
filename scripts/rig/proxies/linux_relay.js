@@ -7,6 +7,62 @@
   const check = (ok, why) => {
     if (!ok) throw new Error(why)
   }
+  // Send real Opus and VP8 over the relay without using a microphone or camera.
+  // The remote peer must receive audio and display a decoded video frame.
+  function call(a, b) {
+    const context = new window.AudioContext()
+    const audio = context.createMediaStreamDestination()
+    const tone = context.createOscillator()
+    tone.connect(audio)
+    tone.start()
+    void context.resume()
+    a.addTrack(audio.stream.getAudioTracks()[0], audio.stream)
+    const canvas = document.createElement('canvas')
+    canvas.width = 160
+    canvas.height = 120
+    document.body.append(canvas)
+    const painter = canvas.getContext('2d')
+    const picture = canvas.captureStream(10)
+    let count = 0
+    const frames = window.setInterval(() => {
+      painter.fillStyle = ++count % 2 ? '#e8e8ff' : '#ff8888'
+      painter.fillRect(0, 0, canvas.width, canvas.height)
+    }, 100)
+    a.addTrack(picture.getVideoTracks()[0], picture)
+    const video = document.createElement('video')
+    video.muted = true
+    document.body.append(video)
+    b.ontrack = event => {
+      if (event.track.kind === 'video') {
+        video.srcObject = new window.MediaStream([event.track])
+        void video.play()
+      }
+    }
+    return {
+      async playing() {
+        for (let i = 0; i < 80; i++) {
+          const stats = Array.from((await b.getStats()).values()).filter(
+            report => report.type === 'inbound-rtp'
+          )
+          if (
+            stats.some(report => report.kind === 'audio' && report.packetsReceived > 0) &&
+            stats.some(report => report.kind === 'video' && report.bytesReceived > 0) &&
+            video.videoWidth > 0 &&
+            video.readyState >= 2
+          )
+            return true
+          await new Promise(resolve => setTimeout(resolve, 100))
+        }
+        return false
+      },
+      stop() {
+        window.clearInterval(frames)
+        picture.getTracks().forEach(track => track.stop())
+        tone.stop()
+        void context.close()
+      },
+    }
+  }
   let step = 'start'
   const test = async () => {
     step = 'read'
@@ -136,6 +192,8 @@
     }
     const addedA = ice(a, b)
     const addedB = ice(b, a)
+    step = 'call'
+    const media = call(a, b)
     step = 'channel'
     const send = a.createDataChannel('network')
     const opened = new Promise(resolve => {
@@ -171,8 +229,11 @@
     step = 'transmit'
     send.send('isolated')
     check((await received) === 'isolated', 'delivery')
+    step = 'playback'
+    check(await media.playing(), 'delivery')
     check(!bad && relayed >= 2, 'unexpected-ice')
     if (resuming) {
+      media.stop()
       a.close()
       b.close()
       return 'resumed-data'

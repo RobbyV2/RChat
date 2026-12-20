@@ -20,6 +20,7 @@ seen = []
 closed = []
 checks = []
 data = []
+preview = threading.Event()
 embedded = os.environ.get('RCHAT_TEST_EMBEDDED') == '1'
 resuming = False
 
@@ -43,14 +44,23 @@ class Hop(socketserver.BaseRequestHandler):
         assert exact(client, 4) == b'\x05\x01\x00\x03'
         host = exact(client, exact(client, 1)[0]).decode()
         port = int.from_bytes(exact(client, 2), 'big')
-        assert hosts.get(host) == port
+        is_preview = (host, port) == ('story.example', 80)
+        assert is_preview or hosts.get(host) == port
+        client.sendall(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x00')
+        request = b''
+        while b'\r\n\r\n' not in request:
+            request += exact(client, 1)
+            assert len(request) < 16384
+        assert b'proxy-authorization:' not in request.lower()
+        if is_preview:
+            assert request.startswith(b'GET /news HTTP/1.1\r\n')
+            assert b'rchat-embed/1.0' in request
+            client.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n'
+                           b'Connection: close\r\n\r\n<title>Local test</title>')
+            print('SOCKS5 received a link preview from the embedded server')
+            preview.set()
+            return
         with socket.create_connection((loopback, port), 5, source_address=('127.0.0.3', 0)) as remote:
-            client.sendall(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x00')
-            request = b''
-            while b'\r\n\r\n' not in request:
-                request += exact(client, 1)
-                assert len(request) < 16384
-            assert b'proxy-authorization:' not in request.lower()
             if request.startswith(b'GET /api/v1/network/self HTTP/1.1\r\n'):
                 checks.append(host)
                 print('SOCKS5 network check', host)
@@ -93,6 +103,10 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         if embedded:
             api(3020, 'health')
+            if not resuming and not preview.is_set() and self.path == '/':
+                token, channel = create_account(3020, 'testhost')
+                api(3020, f'channels/{channel}/messages', {'content': 'http://story.example/news'}, token)
+                assert preview.wait(8), 'The posted link did not reach the proxy'
         # Resume with the fixture's existing session, as the app does after a
         # restart. The initial load must obtain its own session through WebKit.
         sessions = [token for _, token in data] if resuming else []
@@ -118,6 +132,14 @@ def api(port, path, payload=None, token=None):
     response = conn.getresponse()
     assert response.status in (200, 201), (path, response.status)
     return json.loads(response.read())
+
+
+def create_account(port, name):
+    token = api(port, 'auth/register', {'username': name, 'password': 'fixture-strong-pass-8',
+                'avatar_kind': 'identicon'})['token']
+    club = api(port, 'servers', {'name': 'testroom'}, token)
+    channel = next(room['id'] for room in club['channels'] if room['kind'] == 'text')
+    return token, channel
 
 
 def instance(stack, home, idx, host, port):
@@ -151,10 +173,7 @@ def instance(stack, home, idx, host, port):
         except ConnectionError:
             time.sleep(0.1)
     name = 'fixture' + str(idx)
-    token = api(port, 'auth/register', {'username': name, 'password': 'fixture-strong-pass-8',
-                'avatar_kind': 'identicon'})['token']
-    club = api(port, 'servers', {'name': 'testroom'}, token)
-    channel = next(room['id'] for room in club['channels'] if room['kind'] == 'text')
+    token, channel = create_account(port, name)
     return dict(origin=f'http://{host}:{port}', owner=dict(kind='account', id=name + '@' + host),
                 username=name, channel=channel, servers=[], stream=0, ticket=None), token
 
@@ -173,7 +192,7 @@ with tempfile.TemporaryDirectory() as work, contextlib.ExitStack() as cleanup:
         cleanup.callback(service.shutdown)
     private = root / 'data' / 'io.github.robbyv2.rchat'
     private.mkdir(parents=True)
-    settings = dict(v=1, mode='chain', chain=[dict(id='linuxrig', kind='socks5',
+    settings = dict(v=1, mode='chain', previewsThroughProxy=True, chain=[dict(id='linuxrig', kind='socks5',
                     host=loopback, port=socks.server_address[1])], rules=[
                     dict(tag=data[1][0]['owner'], use='direct')])
     (private / 'proxy.json').write_text(json.dumps(settings))
@@ -188,6 +207,7 @@ with tempfile.TemporaryDirectory() as work, contextlib.ExitStack() as cleanup:
         assert result.returncode == 0 and 'SMOKE PASS /' + verdict in result.stdout
         if embedded:
             assert 'SMOKE SERVER Running' in result.stdout
+            assert preview.is_set()
         assert sorted(seen) == sorted(hosts), seen
         assert sorted(closed) == sorted(hosts), closed
         assert sorted(checks) == sorted(hosts), checks
