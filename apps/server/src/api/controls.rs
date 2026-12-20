@@ -89,6 +89,7 @@ impl Control {
             default,
             scope: _,
             public,
+            security: _,
         } = *setting;
         let kind = match kind {
             rchat_settings::Kind::Switch => Kind::Switch,

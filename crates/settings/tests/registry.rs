@@ -56,11 +56,15 @@ fn only_live_settings_have_a_key_and_can_be_public() {
             default: _,
             scope,
             public,
+            security,
         } = **s;
         match scope {
             Scope::Live => assert!(key.is_some(), "{env} has a key"),
             Scope::Start | Scope::P2p | Scope::Provider | Scope::Build => {
-                assert!(key.is_none() && !public, "{env} is set only in the env")
+                assert!(
+                    key.is_none() && !public && !security,
+                    "{env} is set only in the env"
+                )
             }
         }
     }

@@ -9,6 +9,7 @@ use utoipa::openapi::{ContentBuilder, ObjectBuilder, Ref, RefOr, Required, Respo
 use utoipa::{Modify, OpenApi};
 use utoipa_swagger_ui::SwaggerUi;
 
+use super::oauth::scope_map::Permissions;
 use crate::state::AppState;
 
 struct Bearer;
@@ -689,7 +690,7 @@ impl Modify for Bearer {
         super::reports::export::Format
     )),
     servers((url = "/", description = "The instance serving this document")),
-    modifiers(&Bearer, &Busy, &AuditReason, &Discriminators),
+    modifiers(&Bearer, &Busy, &AuditReason, &Discriminators, &Permissions),
     info(
         title = "RChat API",
         version = env!("CARGO_PKG_VERSION"),
@@ -811,7 +812,7 @@ pub struct ApiDoc;
         super::announcements::schedule,
         super::announcements::remove,
     ),
-    modifiers(&Bearer, &Busy, &AuditReason, &Discriminators),
+    modifiers(&Bearer, &Busy, &AuditReason, &Discriminators, &Permissions),
     tags(
         (name = "Admin", description = "Site administration: settings, accounts, servers, reports to the instance, the instance audit log, branding, announcements and encryption keys. Every route answers 404 `Not found` to an account that is not a site administrator."),
     )

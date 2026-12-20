@@ -86,6 +86,8 @@ pub struct Setting {
     pub scope: Scope,
     /// Whether `GET /api/v1/settings` shows it.
     pub public: bool,
+    /// Application grants may never change this control, even with site administration.
+    pub security: bool,
 }
 
 impl Setting {
@@ -97,6 +99,7 @@ impl Setting {
             default,
             scope: Scope::Start,
             public: false,
+            security: false,
         }
     }
 
@@ -381,6 +384,12 @@ macro_rules! live {
                 self
             }
 
+            /// Changing this setting requires a direct session.
+            pub const fn security(mut self) -> Self {
+                self.setting.security = true;
+                self
+            }
+
             /// Left out of `GET /api/v1/settings`.
             pub const fn private(mut self) -> Self {
                 self.setting.public = false;
@@ -481,6 +490,7 @@ pub fn json() -> String {
                 default,
                 scope,
                 public,
+                security,
             } = **s;
             let mut row = json!({ "env": env });
             if let Some(key) = key {
@@ -546,6 +556,9 @@ pub fn json() -> String {
             });
             if scope == Scope::Live {
                 row["public"] = json!(public);
+                if security {
+                    row["security"] = json!(true);
+                }
             }
             row
         })
