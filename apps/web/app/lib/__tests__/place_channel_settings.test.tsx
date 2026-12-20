@@ -123,6 +123,28 @@ placeContract(channelSettings, (kind, world) => {
     )
   }
 
+  if (kind === 'p2pRoom') {
+    test('the follower count uses Manage channels in the room, even with an empty channel mask', () => {
+      open()
+      const { app } = world().ann
+      if (!app) throw new Error('Expected a P2P identity')
+      const room = world().room
+      const current = app.useP2p.getState().servers[room]
+      const channels = [{ ...peerChannelView('c1', 'deck', 'text'), announcement: true }]
+      Object.assign(app.p2pServer, {
+        followingLists: () => ({ follows: [], followers: [{ id: 'one' }] }),
+      })
+      const as = (perms: number) => {
+        const servers = { [room]: { ...current, channels, perms, owners: [] } }
+        app.useP2p.setState({ servers })
+        Object.assign(app.useP2p.getInitialState(), { servers })
+        return render()
+      }
+      expect(as(P.ManageChannels)).toContain('Followers (1)')
+      expect(as(0)).not.toContain('Followers (')
+    })
+  }
+
   test('one section draws either side with a participant limit only on voice channels', () => {
     open()
     const html = render()

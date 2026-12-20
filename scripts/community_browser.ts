@@ -5,6 +5,8 @@
 // card, a role panel, a server command, tickets, reminders, and an automation that a P2P member's
 // device runs. Fails on a missed step, a page error or a page wider than its screen.
 // CHECKS=a,b runs only those checks. SHOTS=<dir> keeps a screenshot of each step.
+// CHECKS=p2p_content also needs a running local bridge, WIDGET_BRIDGE=on, GUEST_CHAT_ENABLED=on
+// and OUTGOING_WEBHOOKS=true. It creates a hook for poll closures but sends no deliveries.
 import { chromium, type Locator, type Page } from 'playwright-core'
 import { join } from 'node:path'
 
@@ -73,6 +75,9 @@ async function signIn(user: User, size: Size, theme: Theme) {
     serviceWorkers: 'block',
   })
   await ctx.addInitScript(theme => localStorage.setItem('rchat_theme', theme), theme)
+  if (ONLY.includes('p2p_content')) {
+    await ctx.addInitScript(() => sessionStorage.setItem('rchat_badge_local', '1'))
+  }
   const page = await ctx.newPage()
   page.setDefaultTimeout(30000)
   page.on('pageerror', e => errors.push(`${user.username}: ${e.message}`))
@@ -157,6 +162,131 @@ const automation = async (n: string, body: unknown) => {
 const KICK = 4
 
 const CHECKS: Record<string, () => Promise<void>> = {
+  p2p_content: async () => {
+    const A = await signIn(alice, 'desktop', 'dark')
+    const B = await signIn(bob, 'phone', 'light')
+    await turnOnP2p(A, 'Alice')
+    await turnOnP2p(B, 'Bob')
+    const name = 'Harbor' + RUN
+    const destination = 'Lighthouse' + RUN
+    await createP2pRoom(B, destination)
+    await openP2p(B, B.locator('[aria-label="Create or join a P2P server"]:visible'))
+    await p2pRoom(A, B, name)
+    const button = (page: Page | Locator, name: string) =>
+      page.getByRole('button', { name, exact: true })
+    const section = async (tab: string) => {
+      console.log('P2P settings', tab)
+      await A.locator(`[aria-label*="${name}"]:visible`).first().click({ button: 'right' })
+      await A.getByRole('menuitem', { name: 'Server Settings' }).click()
+      await A.locator(`[data-settings-section="${tab}"]:visible`).first().click()
+    }
+    const enable = async (scope: Locator, label: string) => {
+      const field = scope.getByRole('switch', { name: label })
+      await field.click()
+      must(await until(async () => (await field.getAttribute('aria-checked')) === 'true'), label)
+    }
+    await section('visitors')
+    const visitors = A.locator('[data-p2p-visitors]')
+    await button(visitors, 'Publish').click()
+    await button(visitors, 'Stop publishing').waitFor({ timeout: 90000 })
+    await enable(visitors, 'Anyone can read this server')
+    await enable(visitors, 'Guests can send messages')
+    const frames = visitors.locator('[data-frames]')
+    const origins = frames.getByPlaceholder('https://community.example')
+    const allowed = 'https://community.example\nhttps://news.example'
+    await origins.fill(allowed)
+    await button(frames, 'Save widget').click()
+    await button(frames, 'Copy embed code').waitFor()
+    must((await origins.inputValue()) === allowed, 'The frame keeps both origins')
+    await looked(A, 'p2p-visitors-desktop-dark')
+    const publication = A.waitForResponse(r => r.url().includes('/bridge/publications/') && r.ok())
+    await button(visitors, 'Copy public link').click()
+    const { id } = await (await publication).json()
+    await A.keyboard.press('Escape')
+    const guest = await browser.newPage({ serviceWorkers: 'block' })
+    guest.on('pageerror', e => errors.push(e.message))
+    await guest.goto(`${BASE}/login/`)
+    await button(guest, 'Continue as a guest').click()
+    await guest.waitForURL(url => !url.pathname.startsWith('/login'))
+    await guest.goto(`${BASE}/room/${id}/`)
+    await guest.locator('[data-room-visit]').getByText('# general', { exact: true }).click()
+    const message = 'Visitor ' + RUN
+    const guestText = guest.locator('[data-visit-composer] textarea')
+    await guestText.fill(message)
+    const posted = guest.waitForResponse(
+      r => r.url().endsWith('/guest-messages') && r.request().method() === 'POST'
+    )
+    await guestText.press('Enter')
+    const result = await posted
+    must(result.ok(), 'Guest message arrives at the bridge')
+    await B.getByText(message, { exact: true }).first().waitFor()
+    await looked(B, 'p2p-guest-phone-light')
+    await A.getByText(message, { exact: true }).first().click({ button: 'right' })
+    await A.getByRole('menuitem', { name: 'Pause guest posting' }).click()
+    await button(A, 'Pause posting').click()
+    must(
+      await until(
+        async () => typeof (await (await guest.request.get(result.url())).json()) === 'number'
+      ),
+      'The bridge applied the guest pause'
+    )
+    await guestText.fill('After pause')
+    const refused = guest.waitForResponse(
+      r => r.url() === result.url() && r.request().method() === 'POST'
+    )
+    await guestText.press('Enter')
+    must((await refused).status() === 403, 'The paused guest cannot post again')
+    await guest
+      .locator('[data-visit-composer]')
+      .getByText(/paused/i)
+      .waitFor()
+    await close(guest)
+    await section('webhooks')
+    await button(A, 'New webhook').click()
+    await A.getByPlaceholder('Deploy bot').fill('Release bot')
+    await button(A, 'Create webhook').click()
+    await button(A, 'Done').click()
+    await button(A, 'New outgoing webhook').click()
+    await A.getByPlaceholder('Moderation log').fill('Poll alerts')
+    await A.getByPlaceholder('https://example.com/hooks/chat').fill(
+      'https://example.com/hooks/chat'
+    )
+    await A.getByText('Message sent', { exact: true }).click()
+    await A.getByText('Poll ended', { exact: true }).click()
+    await button(A, 'Create').click()
+    await button(A, 'Done').click()
+    await A.locator('[data-webhook="Release bot"]').waitFor()
+    await A.locator('[data-out-webhook]').getByText('Poll alerts', { exact: true }).waitFor()
+    await looked(A, 'p2p-webhooks-desktop-dark')
+    await A.keyboard.press('Escape')
+    await section('channels')
+    const general = A.locator('[data-channel-row="general"]')
+    await enable(general, 'Announcement channel')
+    await enable(general, 'Publish every message')
+    await button(B, 'Follow channel').click()
+    const follow = B.getByRole('dialog', { name: 'Follow #general' })
+    await follow.getByRole('combobox', { name: 'Server' }).selectOption({ label: destination })
+    await follow.getByRole('combobox', { name: 'Channel' }).selectOption({ label: '#general' })
+    await button(follow, 'Follow').click()
+    await follow.waitFor({ state: 'hidden' })
+    await button(general, 'Followers (1)').click()
+    await A.getByRole('dialog', { name: 'Followers of #general' }).getByText(destination).waitFor()
+    await looked(A, 'p2p-followers-desktop-dark')
+    await A.keyboard.press('Escape')
+    await A.keyboard.press('Escape')
+    await openP2p(B, B.locator(`[aria-label*="${destination}"]:visible`))
+    await B.locator(`[aria-label*="${destination}"]:visible`).first().click()
+    const post = 'News ' + RUN
+    await send(A, post)
+    await B.getByText(post, { exact: true }).first().waitFor()
+    await B.locator('[data-forward-pill]')
+      .filter({ hasText: name })
+      .getByText('Followed from')
+      .waitFor()
+    await looked(B, 'p2p-followed-phone-light')
+    await close(A)
+    await close(B)
+  },
   'timers-and-reactions': async () => {
     const { n, general } = await server('timers', bob)
     const short = await role(n, 'Short messages')
@@ -639,12 +769,16 @@ async function turnOnP2p(page: Page, name: string) {
   )
 }
 
-// A makes a P2P server and B joins it with its invite code.
-async function p2pRoom(A: Page, B: Page, name: string) {
+async function createP2pRoom(A: Page, name: string) {
   await A.locator('[aria-label="Create or join a P2P server"]:visible').first().click()
   await typeIn(A.getByRole('textbox', { name: 'Server name' }), name)
   await A.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click()
-  await A.waitForTimeout(1500)
+  await A.getByRole('dialog', { name: 'P2P server' }).waitFor({ state: 'hidden' })
+}
+
+// A makes a P2P server and B joins it with its invite code.
+async function p2pRoom(A: Page, B: Page, name: string) {
+  await createP2pRoom(A, name)
   await A.locator(`[aria-label*="${name}"]:visible`).first().click({ button: 'right' })
   await A.getByRole('menuitem', { name: 'Invite People' }).click()
   const field = A.getByRole('dialog', { name: 'Invite people' }).locator('textarea[data-p2p-code]')
@@ -655,6 +789,7 @@ async function p2pRoom(A: Page, B: Page, name: string) {
   await B.getByRole('tab', { name: 'Join with a code' }).click()
   await typeIn(B.getByRole('textbox', { name: 'Invite code' }), code)
   await B.getByRole('button', { name: 'Join', exact: true }).click()
+  await B.getByRole('dialog', { name: 'P2P server' }).waitFor({ state: 'hidden', timeout: 60000 })
   must(
     await until(
       async () => (await B.locator('textarea[data-composer="p2p"]:visible').count()) > 0,
@@ -674,6 +809,7 @@ const browser = await chromium.launch({
 let failed = 0
 try {
   for (const [name, run] of Object.entries(CHECKS)) {
+    if (name === 'p2p_content' && !ONLY.includes(name)) continue
     if (ONLY.length && !ONLY.includes(name)) continue
     const before = errors.length
     try {
