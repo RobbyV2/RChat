@@ -325,7 +325,7 @@ impl Posts {
                 return Post::Denied;
             }
         }
-        let mut msg = json!({"ch":ch,"body":body,"guest":g});
+        let mut msg = json!({"ch":ch,"body":body,"g":g});
         if let Some(reply) = ask["reply"].as_str().filter(|s| !s.is_empty()) {
             if bytes_of::<32>(reply).is_none() {
                 return Post::Denied;

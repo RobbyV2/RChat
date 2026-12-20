@@ -55,6 +55,7 @@ rchat-notify = { path = "../../crates/notify", features = ["schema"] }
 rchat-perms = { path = "../../crates/perms" }
 rchat-profanity = { path = "../../crates/profanity" }
 rchat-reports = { path = "../../crates/reports", features = ["schema"] }
+rchat-p2p-native = { path = "../../crates/p2p-native", features = ["widget-bridge"] }
 rchat-p2p-proto = { path = "../../crates/p2p-proto", features = ["schema"] }
 rchat-place = { path = "../../crates/place", features = ["schema"] }
 rchat-pow = { path = "../../crates/pow", default-features = false, features = [

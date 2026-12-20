@@ -20,9 +20,17 @@ use tokio_tungstenite::tungstenite::Message;
 use url::Url;
 
 #[cfg(feature = "widget-bridge")]
+mod config;
+#[cfg(feature = "widget-bridge")]
 mod legacy;
 #[cfg(feature = "widget-bridge")]
-pub mod member;
+mod member;
+#[cfg(feature = "widget-bridge")]
+mod replica;
+#[cfg(feature = "widget-bridge")]
+mod service;
+#[cfg(feature = "widget-bridge")]
+pub use {config::Config, service::run};
 #[cfg(test)]
 mod tests;
 

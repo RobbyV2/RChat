@@ -102,7 +102,7 @@ fn moderation_limits_only_the_target_guest_and_expires_at_the_signed_time() {
     assert_eq!(v.voice("voice", G, 4000), Some(true));
     assert_eq!(v.voice("voice", "invalid", 4000), None);
     assert!(v.moderated(false, 3001).is_empty());
-    let sent = Post::Send(json!({"ch":"chat","body":"hello","guest":G}));
+    let sent = Post::Send(json!({"ch":"chat","body":"hello","g":G}));
     assert_eq!(posts.reserve(&v, &ask, 3001), sent);
     assert_eq!(
         posts.reserve(&v, &ask, 3002),
