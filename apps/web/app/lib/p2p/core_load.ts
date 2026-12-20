@@ -268,7 +268,7 @@ export interface SealPolicy {
   setRoom(room: string, on: boolean): void
   setAll(on: boolean): void
   seal(room: string, available: boolean, wasSealed: boolean): boolean
-  fileRanges(available: boolean, room?: string): string
+  fileSealed(available: boolean, room?: string): boolean | undefined
   free(): void
 }
 
@@ -679,6 +679,7 @@ export interface P2pModule {
   searchRows(key: Uint8Array, id: number, room: string, word: string, exact: number): string
   SealPolicy: new (all: boolean, rooms: string) => SealPolicy
   sealBatch(): number
+  partKey(root: string, block: number): string | undefined
   sealPhase(rekey: boolean, current: string, advance: boolean): string | undefined
   resyncRoom(kept: string, joined: string, now: number): string
   p2pVersion(): string
@@ -900,7 +901,6 @@ export interface P2pModule {
   chunk(msg: Uint8Array): string
   messageFault(bytes: Uint8Array): string | undefined
   readCaps(x?: string): string | undefined
-  pipeKey(key: Uint8Array, salt: Uint8Array): Bytes
   blobRootOf(size: number, flat: Uint8Array): string
   haveFilter(ids: string): string
   NodeDialer: new () => NodeDialerCore

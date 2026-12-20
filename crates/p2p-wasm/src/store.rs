@@ -51,10 +51,9 @@ impl SealPolicy {
     pub fn seal(&self, room: &str, available: bool, was_sealed: bool) -> bool {
         self.0.writes_sealed(room, available, was_sealed)
     }
-    #[wasm_bindgen(js_name = fileRanges)]
-    pub fn file_ranges(&self, available: bool, room: Option<String>) -> String {
-        serde_json::to_string(&self.0.file_ranges(available, room.as_deref()))
-            .expect("prefixes are strings")
+    #[wasm_bindgen(js_name = fileSealed)]
+    pub fn file_sealed(&self, available: bool, room: Option<String>) -> Option<bool> {
+        self.0.file_sealed(available, room.as_deref())
     }
 }
 

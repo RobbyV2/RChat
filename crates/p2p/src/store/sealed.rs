@@ -123,16 +123,21 @@ impl Policy {
     pub fn writes_sealed(&self, room: &str, available: bool, was_sealed: bool) -> bool {
         available && (was_sealed || self.all || self.room(room))
     }
-    /// None means seal immediately. Otherwise the host checks the file index for each prefix.
-    pub fn file_ranges(&self, available: bool, room: Option<&str>) -> Option<Vec<String>> {
+    /// None means look up the file's live references and check the room of each.
+    pub fn file_sealed(&self, available: bool, room: Option<&str>) -> Option<bool> {
         if !available {
-            return Some(vec![]);
+            return Some(false);
         }
         if self.all || room.is_some_and(|s| self.room(s)) {
-            return None;
+            return Some(true);
         }
-        Some(self.rooms.iter().map(|r| format!("{r}\n")).collect())
+        self.rooms.is_empty().then_some(false)
     }
+}
+
+/// The record key used when sealing, opening and rekeying a stored block.
+pub fn part_key(root: &str, block: u32) -> String {
+    format!("{root}/{block}")
 }
 
 /// A phase ends only after its final page has committed. The caller keeps the last key

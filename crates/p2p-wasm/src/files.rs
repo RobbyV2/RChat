@@ -76,6 +76,11 @@ fn index(i: f64) -> Option<u32> {
     (i.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&i)).then_some(i as u32)
 }
 
+#[wasm_bindgen(js_name = partKey)]
+pub fn part_key(root: &str, block: f64) -> Option<String> {
+    Some(rchat_p2p::store::sealed::part_key(root, index(block)?))
+}
+
 #[wasm_bindgen(js_name = fileFits)]
 pub fn fits(bytes: f64) -> bool {
     bytes.fract() == 0.0 && bytes >= 0.0 && blocks::fits(bytes as u64)

@@ -81,12 +81,6 @@ pub fn read_caps(x: Option<String>) -> Option<String> {
     frames::read_caps(value.as_ref()).map(|c| json!(c).to_string())
 }
 
-/// The key of one direction of a bulk pipe.
-#[wasm_bindgen(js_name = pipeKey)]
-pub fn pipe_key(key: &[u8], salt: &[u8]) -> Vec<u8> {
-    session::pipe_key(key, salt).to_vec()
-}
-
 /// One direction of a key epoch.
 #[wasm_bindgen]
 pub struct FrameCipher {
