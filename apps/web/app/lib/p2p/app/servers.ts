@@ -24,7 +24,7 @@ import { roomLookOf, shownUser } from '../../server_profile'
 import type { ProfilesMode, SeparatorStyle, UserRef } from '../../types'
 import type { CategoryPatch, SeparatorPatch } from '../server/categories'
 import { BanExpiry } from '../ban_expiry'
-import type { P2pStore, RoomRecord } from '../db'
+import type { P2pDatabase, P2pStore, RoomRecord } from '../db'
 import { loadDmThread, loadDmThreadAround, loadDmThreads, type P2pMessage } from '../dm'
 import { metaOf, readCache } from '../dag'
 import { knownRules, rulesOf, type AdminFact } from '../acl/rules'
@@ -83,7 +83,10 @@ import { time } from '../../platform/time'
 import type { Cancel } from '../../clock'
 
 // What a server's onboarding screens act through.
-type OnboardingHost = P2pDocHost & P2pJoinHost & P2pWaitingHost & GateHost
+type OnboardingHost = P2pDocHost &
+  P2pJoinHost &
+  P2pWaitingHost &
+  GateHost & { readonly db: P2pDatabase }
 
 // Messages stored here that match (search panel). `from` is matched against member names.
 export interface P2pSearchArgs {

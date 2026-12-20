@@ -11,9 +11,12 @@ import { openTimeout } from '../place/moderation'
 import { HostedServer, P2pDm, P2pRoom } from '../place/place'
 import { composer, type CreatePollTarget } from '../place/composer'
 import { featureAt, isUnsupported } from '../place/feature'
+import { onboardingOf } from '../place/onboarding'
+import { hasWelcome } from '../server_onboarding'
 import { following, openFollowing } from '../place/following'
 import {
   AppWindow,
+  BookOpen,
   AtSign,
   BarChart3,
   PanelTop,
@@ -164,6 +167,21 @@ const peerTile = ({ target, identity }: ActionCtx) =>
 // The server a tile or header names, else the open one.
 const hostedTile = (ctx: ActionCtx) =>
   ctx.target.kind === 'server' ? railServer(ctx) : ctx.target.kind === 'none' ? ctx.server : null
+
+const serverGuide = (ctx: ActionCtx) => {
+  const peer = ctx.identity?.useP2p.getState().server
+  if (
+    ctx.identity &&
+    peer &&
+    (ctx.target.kind === 'none' ||
+      (ctx.target.kind === 'p2p_server' && ctx.target.v.id === peer.room))
+  )
+    return onboardingOf(P2pRoom.open(ctx.identity, peer.room)).guide
+  const server = hostedTile(ctx)
+  return server && server === ctx.server
+    ? onboardingOf(HostedServer.open(ctx.acct, server)).guide
+    : null
+}
 
 const waitingCount = (ctx: ActionCtx) => {
   const peer = peerTile(ctx)
@@ -675,6 +693,30 @@ export const placeActions: Action[] = [
       if (server)
         ctx.acct.store.getState().openDialog({ kind: 'server_settings', server, section: 'safety' })
     },
+  },
+  {
+    id: 'onboarding.guide',
+    title: 'Server guide',
+    icon: BookOpen,
+    scope: 'server',
+    targets: ['server', 'p2p_server'],
+    order: 203,
+    available: ctx => {
+      const guide = serverGuide(ctx)?.data.get()
+      return guide?.me.state === 'in' && hasWelcome(guide.config)
+    },
+    run: ctx => serverGuide(ctx)?.open('welcome'),
+  },
+  {
+    id: 'onboarding.customize',
+    title: 'Channels and roles',
+    keywords: ['browse', 'show all channels'],
+    icon: CheckCheck,
+    scope: 'server',
+    targets: ['server', 'p2p_server'],
+    order: 204,
+    available: ctx => serverGuide(ctx)?.data.get()?.me.state === 'in',
+    run: ctx => serverGuide(ctx)?.open('browse'),
   },
   {
     id: 'waiting_list',

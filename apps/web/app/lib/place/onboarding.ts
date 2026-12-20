@@ -20,6 +20,7 @@ import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
 import { constant, fromStore, type Live } from './live'
 import type { HostedServer, P2pRoom } from './place'
 import { ops } from '../api/gen'
+import { roomGuide, serverGuide } from './guide'
 
 // A server's onboarding as its screens use it, the same on both sides: the config (read, saved,
 // asked again), the viewer's own way in, and the waiting list its moderators act on. Ids are
@@ -34,6 +35,8 @@ export interface OnboardingAt {
   side: 'hosted' | 'p2p'
   source: OnboardingSource
   steps: JoinSteps
+  guide: ReturnType<typeof serverGuide>
+  threadChannel: Live<string | null>
   waiting: WaitingList
   revision: Live<number>
   waitingCount: Live<number | null>
@@ -84,10 +87,35 @@ const hosted = (place: HostedServer): OnboardingAt => {
   }
   const detail = () => store.getState().servers[server]
   const waiting = hostedWaiting(api, server)
+  const source = hostedOnboarding(api, server)
+  const steps = hostedJoinSteps(api, server)
   return {
     side: 'hosted',
-    source: hostedOnboarding(api, server),
-    steps: hostedJoinSteps(api, server),
+    source,
+    steps,
+    threadChannel: fromStore(store, s =>
+      s.panel?.kind === 'thread' && s.panel.root.channel_id !== null
+        ? String(s.panel.root.channel_id)
+        : null
+    ),
+    guide: serverGuide(source, steps, async change => {
+      const path = { name: server }
+      if ('seen' in change) await sendTo(account, ask.call(ops.see_welcome, { path }))
+      else if ('todo' in change)
+        await sendTo(account, ask.call(ops.complete_todo, { path: { ...path, id: change.todo } }))
+      else
+        await sendTo(
+          account,
+          ask.call(ops.pick_channels, {
+            path,
+            body: {
+              mode: change.mode,
+              show: change.show.map(Number),
+              hide: change.hide.map(Number),
+            },
+          })
+        )
+    }),
     waiting,
     revision: fromStore(store, s => s.onboardingUpdates[server]?.revision ?? 0),
     waitingCount: fromStore(store, s => s.onboardingUpdates[server]?.pending ?? null),
@@ -171,10 +199,14 @@ const peer = (place: P2pRoom): OnboardingAt => {
   }
   const view = () => app.useP2p.getState().servers[room]
   const nameOf = (ik: string) => app.memberName(room, ik)
+  const source = p2pOnboarding(through, room)
+  const steps = p2pJoinSteps(through, room)
   return {
     side: 'p2p',
-    source: p2pOnboarding(through, room),
-    steps: p2pJoinSteps(through, room),
+    source,
+    steps,
+    guide: roomGuide(place, source, steps),
+    threadChannel: fromStore(app.useP2p, s => (s.thread?.room === room ? s.thread.ch : null)),
     waiting: p2pWaiting(through, room, nameOf),
     revision: constant(0),
     waitingCount: fromStore(app.useP2p, s => s.servers[room]?.waitingCount ?? null),

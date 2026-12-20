@@ -20,7 +20,7 @@ import {
 } from '../lib/place/channels'
 import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
 import { categoryStyleOf, CATEGORIES_ZONE, NO_CATEGORY, fullIndex, zoneOf } from '../lib/categories'
-import { IconButton, SideRow, CheckRow } from './controls'
+import { Button, IconButton, SideRow, CheckRow } from './controls'
 import { OverflowTip, Tooltip } from './tooltip'
 import { channelHint } from './channel_hint'
 import { Covered } from './covered'
@@ -29,7 +29,12 @@ import { dragScope, useDrag, type DragSpec } from './drag'
 import { Row, Stack, Surface } from './layout'
 import { Masked, renameFieldCls } from './ui'
 import { enterKey } from '../lib/keys'
-import { useLive } from '../lib/place/react'
+import { useFeature, useLive } from '../lib/place/react'
+import { constant } from '../lib/place/live'
+import { isUnsupported } from '../lib/place/feature'
+import { onboarding } from '../lib/place/onboarding'
+import { curated, type GuideState } from '../lib/server_onboarding'
+import { useDrawerClose } from './drawer'
 import { useDisplay } from '../lib/display_store'
 import { MutedIcon } from './notify_menu'
 import { PingBadge } from './ping_badge'
@@ -172,7 +177,7 @@ function CreateField({
 // fields that add or rename a channel.
 export function ChannelList({
   channels,
-  state,
+  state: complete,
   rowProps,
   categoryProps,
 }: {
@@ -183,6 +188,13 @@ export function ChannelList({
 }) {
   const say = useNameLabels()
   const ends = useLive(channels.ends)
+  const joining = useFeature(onboarding)
+  const at = isUnsupported(joining) ? null : joining
+  const guide = useLive(at?.guide.data ?? constant<GuideState | null>(null))
+  const thread = useLive(at?.threadChannel ?? constant<string | null>(null))
+  const progress = guide?.me.state === 'in' ? guide.progress : undefined
+  const state = curated(complete, ends, progress, thread)
+  const closeDrawer = useDrawerClose()
   const mutedUnread = useDisplay(s => s.display.mutedUnread)
   const channelTyping = useDisplay(s => s.display.channelTyping)
   useLoaded(useServerLooks(ends.server), ends.ask)
@@ -203,7 +215,9 @@ export function ChannelList({
         const dest = now.categories.find(c => zoneOf(c.key) === zone)
         if (!dest && zone !== NO_CATEGORY) return
         const full = dest?.rows ?? now.loose
-        const shown = dest ? unfoldedRows(dest) : full
+        const onScreen = curated(now, channels.ends.get(), progress, thread)
+        const visible = onScreen.categories.find(c => zoneOf(c.key) === zone)
+        const shown = visible ? unfoldedRows(visible) : onScreen.loose
         channels.move({
           kind,
           key,
@@ -220,7 +234,18 @@ export function ChannelList({
           key: 'cat:' + key,
           zones: zone => zone === CATEGORIES_ZONE,
           onDrop: ({ index }) => {
-            if (channels.state.get().canManage) channels.move({ kind: 'category', key, index })
+            const now = channels.state.get()
+            if (now.canManage)
+              channels.move({
+                kind: 'category',
+                key,
+                index: fullIndex(
+                  now.categories.map(c => c.key),
+                  state.categories.map(c => c.key),
+                  key,
+                  index
+                ),
+              })
           },
         }
       : undefined
@@ -419,6 +444,17 @@ export function ChannelList({
       <UnreadEdges fill>
         <div ref={dragScope} className="min-h-0 flex-1 overflow-y-auto">
           <Stack gap="md">
+            {at && progress && (
+              <Button
+                align="start"
+                onClick={() => {
+                  closeDrawer()
+                  at.guide.open('browse')
+                }}
+              >
+                Browse channels
+              </Button>
+            )}
             <div
               data-drop-zone={loose}
               data-drop-label={loose === undefined ? undefined : 'No category'}

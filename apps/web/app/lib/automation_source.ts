@@ -54,6 +54,7 @@ import { arr, obj, opt, str } from './schema'
 export type { OnboardingConfig }
 
 export interface OnboardingState {
+  me?: MyJoining
   enabled: boolean
   // Goes up on every save of a hosted config; null on a P2P server, whose parts change one by one.
   version: number | null
@@ -87,6 +88,7 @@ export interface HostedOnboardingApi {
 }
 
 const hostedState = (o: ServerOnboarding): OnboardingState => ({
+  ...(o.me ? { me: hostedJoining(o.me) } : {}),
   enabled: o.enabled,
   version: o.version,
   rulesVersion: o.rules_version,
@@ -590,6 +592,7 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
 // Hosted servers keep it on the instance; on a P2P server the device keeps it and the members who
 // let people in act on it.
 export interface MyJoining {
+  guide?: import('./server_onboarding').GuideProgress
   state: 'in' | 'pending' | 'held' | 'rules'
   missing: Record<string, unknown>[]
   rulesVersion: number | null
@@ -613,6 +616,12 @@ export interface HostedJoinApi {
 }
 
 const hostedJoining = (o: MyOnboarding): MyJoining => ({
+  guide: {
+    mode: o.mode ?? 'all',
+    picked: (o.picked ?? []).map(String),
+    todos: o.todos ?? [],
+    welcomeDue: o.welcome_due === true,
+  },
   state: o.state,
   missing: o.missing,
   rulesVersion: o.rules_version,

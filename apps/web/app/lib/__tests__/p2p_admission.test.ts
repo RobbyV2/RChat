@@ -145,6 +145,7 @@ describe('a hosted member', () => {
       missing: missing.map(kind => ({ kind })),
       rules_version: 1,
       rules_due: null,
+      welcome_seen_at: null,
       answers: {},
       application: {},
     })

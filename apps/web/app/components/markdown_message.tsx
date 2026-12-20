@@ -1511,7 +1511,7 @@ export function EmbedsPreview({ embeds }: { embeds: RichEmbed[] }) {
   )
 }
 
-function useCardText() {
+export function useCardText() {
   const mask = useMask()
   return useMemo(() => {
     const plugins = [remarkGfm, remarkSpoiler, remarkMask(mask)]
