@@ -5,7 +5,7 @@ import { openDB } from 'idb'
 import { AREAS, assetPath, filesOf, vectorText } from '../../../scripts/p2p_vectors/areas'
 import { layoutOf } from '../../../scripts/p2p_vectors/records'
 import { fromB64u } from '../p2p/canonical'
-import { DB_VERSION, P2pStore, type EventRecord } from '../p2p/db'
+import { dbVersion, P2pStore, type EventRecord } from '../p2p/db'
 import { inflateRaw } from '../p2p/inflate'
 import { LOCAL } from '../p2p/limits'
 import { kdfBounds, open, summarize, unlockP2p, type P2pSection } from '../p2p/transfer'
@@ -152,7 +152,7 @@ describe('the stored records of assets/p2p/records.json', () => {
   test('are of the layout this build makes', async () => {
     expect(existsSync(assetPath('records'))).toBe(true)
     const records = json<Records>('records')
-    expect(records.db_version).toBe(DB_VERSION)
+    expect(records.db_version).toBe(dbVersion())
     const store = await P2pStore.create(`vectors-layout-${Math.random()}`)
     expect(records.layout).toEqual(JSON.parse(JSON.stringify(layoutOf(store))))
     store.close()

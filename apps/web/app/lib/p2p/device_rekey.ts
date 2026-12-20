@@ -1,3 +1,4 @@
+import { core } from './core_load'
 import type { EventRecord, P2pStore, PartRecord } from './db'
 import { PING_LOG, isSealedPing, logValue, parseLog } from './inbox'
 import type { Local } from './limits'
@@ -12,12 +13,7 @@ import { accountRows, indexEvent, unindex } from './search'
 // `meta` lets it go on after a restart.
 export const REKEY_META = 'device_rekey'
 
-// Rows read in one step.
-const STEP = 200
-
 type Phase = 'renew' | 'events' | 'search' | 'parts' | 'inbox' | 'done'
-
-const PHASES: readonly Phase[] = ['renew', 'events', 'search', 'parts', 'inbox', 'done']
 
 interface Marker {
   // The key being replaced.
@@ -30,8 +26,10 @@ interface Marker {
 const markerOf = (v: unknown): Marker | null => {
   if (typeof v !== 'object' || v === null) return null
   const o = v as Record<string, unknown>
-  if (!Number.isSafeInteger(o.from) || !PHASES.includes(o.phase as Phase)) return null
-  return { from: o.from as number, phase: o.phase as Phase, at: (o.at as IDBValidKey) ?? null }
+  if (!Number.isSafeInteger(o.from) || typeof o.phase !== 'string') return null
+  const phase = core().sealPhase(true, o.phase, false) as Phase | undefined
+  if (!phase) return null
+  return { from: o.from as number, phase, at: (o.at as IDBValidKey) ?? null }
 }
 
 // Whether a replacement runs on this device.
@@ -81,12 +79,13 @@ const after = (at: IDBValidKey | null) =>
 
 const nextPhase = (m: Marker): Marker => ({
   from: m.from,
-  phase: PHASES[PHASES.indexOf(m.phase) + 1] ?? 'done',
+  phase: core().sealPhase(true, m.phase, true) as Phase,
   at: null,
 })
 
 // One step of a replacement from marker `m`; answers the next marker.
 export async function rekeyStep(store: P2pStore, m: Marker, lim: Local['search']): Promise<Marker> {
+  const STEP = core().sealBatch()
   const db = store.db
   const sealing = store.sealing
   const raw = sealing.stored

@@ -12,7 +12,7 @@ import {
 } from '../../app/lib/__tests__/p2p_server_net'
 import { Hub, ManualClock, settle } from '../../app/lib/__tests__/p2p_net'
 import { b64u } from '../../app/lib/p2p/canonical'
-import { DB_VERSION, type P2pStore } from '../../app/lib/p2p/db'
+import { dbVersion, type P2pStore } from '../../app/lib/p2p/db'
 import { hashBytes } from '../../app/lib/p2p/hashing'
 import { inflateRaw } from '../../app/lib/p2p/inflate'
 import { DeviceSchedule } from '../../app/lib/p2p/scheduled'
@@ -334,7 +334,7 @@ export const recordsVectors = async () => {
     const move = await moveOf(a, clock.now())
     const out = {
       v: 1,
-      db_version: DB_VERSION,
+      db_version: dbVersion(),
       layout,
       at: AT,
       members: {

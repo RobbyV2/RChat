@@ -5,6 +5,7 @@ mod events;
 mod proto;
 mod rooms;
 mod session;
+mod store;
 mod sync;
 
 use rchat_p2p::proto::limits::registry;

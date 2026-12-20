@@ -13,10 +13,10 @@ use std::task::{Context, Poll, Wake, Waker};
 use rchat_crypto::aead::{self, Aead};
 
 use crate::host::{
-    Channel, Clock, Eval, Host, LinkId, LinkInput, Links, Local, Media, Net, Signal, Store, Timers,
-    Vault,
+    Channel, Clock, Eval, Host, LinkId, LinkInput, Links, Local, Media, Net, Signal, Timers, Vault,
 };
 use crate::proto::rng::FixedRng;
+use crate::store::memory::Memory;
 
 type Task = Pin<Box<dyn Future<Output = ()>>>;
 
@@ -125,6 +125,7 @@ impl Sim {
             id: inboxes.len() - 1,
             rng: Rc::new(FixedRng::new(name)),
             keys: Rc::new(RefCell::new(BTreeMap::new())),
+            store: Rc::new(Memory::default()),
         }
     }
 
@@ -218,6 +219,7 @@ pub struct SimHost {
     id: usize,
     rng: Rc<FixedRng>,
     keys: Rc<RefCell<BTreeMap<u32, [u8; 32]>>>,
+    store: Rc<Memory>,
 }
 
 impl SimHost {
@@ -400,13 +402,12 @@ impl Vault for SimHost {
     }
 }
 
-impl Store for SimHost {}
 impl Net for SimHost {}
 impl Eval for SimHost {}
 impl Media for SimHost {}
 
 impl Host for SimHost {
-    type Store = SimHost;
+    type Store = Memory;
     type Vault = SimHost;
     type Links = SimHost;
     type Signal = SimHost;
@@ -417,8 +418,8 @@ impl Host for SimHost {
     type Timers = SimHost;
     type Rng = FixedRng;
 
-    fn store(&self) -> &SimHost {
-        self
+    fn store(&self) -> &Memory {
+        &self.store
     }
     fn vault(&self) -> &SimHost {
         self

@@ -132,8 +132,7 @@ pub trait Vault {
     ) -> impl Future<Output = Result<Option<Vec<u8>>, Local>> + 'static;
 }
 
-/// Records and their indexes. Its shape arrives with the stores.
-pub trait Store {}
+pub use crate::store::Store;
 
 /// The calls the core makes to its instance.
 pub trait Net {}

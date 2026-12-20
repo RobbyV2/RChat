@@ -15,13 +15,12 @@ const partKey = (h: string, block: number) => `${h}/${block}`
 export async function sealsFile(db: P2pDatabase, h: string, room?: string): Promise<boolean> {
   const sealing = sealingOf(db)
   if (!sealing) return false
-  if (room !== undefined && sealing.on(room)) return true
-  if (sealing.everything) return sealing.on(room ?? '')
-  const rooms = sealing.sealedRooms().filter(r => sealing.on(r))
+  const prefixes = sealing.fileRanges(room)
+  if (prefixes === null) return true
   const raw = sealing.stored as unknown as P2pDatabase
-  for (const r of rooms) {
+  for (const prefix of prefixes) {
     const index = raw.transaction('events').store.index('file')
-    const range = IDBKeyRange.bound(`${r}\n`, `${r}\n\uffff`)
+    const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`)
     for (let c = await index.openKeyCursor(range); c; c = await c.continue())
       if ((c.key as string).endsWith(`\n${h}`)) return true
   }

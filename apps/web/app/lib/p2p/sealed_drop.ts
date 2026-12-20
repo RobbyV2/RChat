@@ -1,3 +1,4 @@
+import { answer, core } from './core_load'
 import { time } from '../platform/time'
 import { partRange } from './blobs'
 import { blankRoom, countOf, dropCache, moveCounts, readCache, TOTAL, TOTAL_BYTES } from './dag'
@@ -6,9 +7,6 @@ import { isSealedPing, logValue, parseLog, PING_LOG } from './inbox'
 import { isSealedScheduled } from './scheduled_rows'
 import { EARLIER_META } from './seal_earlier'
 import { isSealed, sealingOf } from './sealed_db'
-
-// How many of the members it knew a server is asked of again.
-const ASK = 32
 
 // A device that lost its device key can't open what it sealed. The rooms and DMs that hold sealed
 // events are emptied here (events, their links, outbox and index rows, counters), and their
@@ -68,16 +66,13 @@ export async function dropSealed(db: P2pDatabase, now = time().now()): Promise<s
     const from = Object.entries(cache?.sum?.members ?? {})
       .filter(([, m]) => m.m === 'join')
       .map(([ik]) => ik)
-      .slice(0, ASK)
-    const kept: RoomRecord = {
-      ...fresh,
-      kind: 'server',
-      joining: { at: now, via: 'resync', from },
-      ...(rec.name !== undefined ? { name: rec.name } : {}),
-      ...(rec.since !== undefined ? { since: rec.since } : {}),
-      ...(rec.prev !== undefined ? { prev: rec.prev } : {}),
-      ...(rec.next !== undefined ? { next: rec.next } : {}),
-    }
+    const { name, since, prev, next } = rec
+    const preserved = core().resyncRoom(
+      JSON.stringify({ name, since, prev, next }),
+      JSON.stringify(from),
+      now
+    )
+    const kept: RoomRecord = { ...fresh, ...answer<Partial<RoomRecord>>(preserved) }
     await tx.objectStore('rooms').put(kept)
   }
   const children = tx.objectStore('children')
