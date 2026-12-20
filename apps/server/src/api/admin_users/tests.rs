@@ -22,14 +22,14 @@ fn says(e: ApiError) -> (StatusCode, String) {
     (status, error)
 }
 
-async fn exec(state: &AppState, sql: &str) {
+pub(super) async fn exec(state: &AppState, sql: &str) {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
         .execute(&state.db)
         .await
         .expect(sql);
 }
 
-async fn count(state: &AppState, sql: &str) -> i64 {
+pub(super) async fn count(state: &AppState, sql: &str) -> i64 {
     sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
         .fetch_one(&state.db)
         .await

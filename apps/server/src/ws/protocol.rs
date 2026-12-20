@@ -296,6 +296,13 @@ pub const CLOSE_NO_AUTH: (u16, &str) = (4001, "No auth frame in time");
 /// first.
 pub const CLOSE_PASSWORD_CHANGE: (u16, &str) = (4403, "password_change");
 
+pub(super) fn setup_close(why: rchat_identity::protections::Reason) -> (u16, &'static str) {
+    match why {
+        rchat_identity::protections::Reason::PasswordChange => CLOSE_PASSWORD_CHANGE,
+        rchat_identity::protections::Reason::Setup => (4403, "setup"),
+    }
+}
+
 pub(super) fn close_frame((code, reason): (u16, &str)) -> Frame {
     Frame::Close(Some(CloseFrame {
         code,

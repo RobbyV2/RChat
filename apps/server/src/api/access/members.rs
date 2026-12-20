@@ -209,7 +209,7 @@ pub(crate) async fn ws_rosterless(
     let mut held: HashMap<String, (bool, i64, i64)> = HashMap::new();
     if let Some(user) = user {
         let sql = format!(
-            "SELECT m.server, m.is_admin, m.perms, r.perms FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.username = $1 AND m.server IN ({})",
+            "SELECT m.server, m.is_admin, m.perms, r.perms, r.requires_totp, s.mod_totp, u.totp_at FROM members m JOIN servers s ON s.name=m.server LEFT JOIN users u ON u.username=m.username LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.username = $1 AND m.server IN ({})",
             placeholders(2, servers.len())
         );
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(user);
@@ -217,9 +217,19 @@ pub(crate) async fn ws_rosterless(
             query = query.bind(*s);
         }
         for r in query.fetch_all(db).await? {
-            let roles = r.try_get::<Option<i64>, _>(3)?.unwrap_or(0);
+            let met = r.try_get::<Option<i64>, _>(6)?.is_some();
+            let blocked = !met && r.try_get::<i64, _>(5)? != 0;
+            let active = met || r.try_get::<Option<i64>, _>(4)?.unwrap_or(0) == 0;
+            let mut roles = if active {
+                r.try_get::<Option<i64>, _>(3)?.unwrap_or(0)
+            } else {
+                0
+            };
+            if blocked {
+                roles &= !super::perms::ALL_PERMS;
+            }
             let entry = held.entry(r.try_get(0)?).or_insert((
-                r.try_get::<i64, _>(1)? != 0,
+                !blocked && r.try_get::<i64, _>(1)? != 0,
                 r.try_get(2)?,
                 0,
             ));

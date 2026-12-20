@@ -43,6 +43,9 @@ use rchat_settings::features::DisplayNames;
 pub struct Me {
     /// Whether the account has a local password or sign-in words.
     pub has_password: bool,
+    /// Whether this account has authenticator codes enabled, even when new enrolments are off.
+    #[schema(required = false)]
+    pub two_factor: bool,
     /// Lowercase username, the account's unique key.
     #[schema(example = "alice")]
     pub username: String,
@@ -97,6 +100,10 @@ pub struct Me {
     /// seconds). `DELETE /api/v1/me/delete` keeps the account. Absent for every other account.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delete_at: Option<i64>,
+    /// The site's required protections the account hasn't met, and whether it can only finish
+    /// setting up now (see `GET /api/v1/me/protections`).
+    #[schema(required = false)]
+    pub protections: crate::api::two_factor::requirements::ProtectionSummary,
 }
 
 fn password_kind_schema() -> utoipa::openapi::Object {
@@ -110,6 +117,14 @@ fn password_kind_schema() -> utoipa::openapi::Object {
 /// A new session and the account it belongs to.
 #[derive(Serialize, ToSchema)]
 pub struct AuthResp {
+    /// Only present after a provider challenge. Whether the provider supports configured sign-out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub end_session: Option<bool>,
+    /// One-use Settings proof for a provider sign-in that explicitly requested confirmation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub confirmation: Option<crate::sso::flow::Confirmation>,
     /// Session token (64 hex characters). Send it as `Authorization: Bearer <token>`. It does
     /// not expire; it stays valid until logout, a password change from another session or a
     /// recovery.
@@ -634,18 +649,36 @@ pub async fn sweep_sessions(state: &AppState) -> sqlx::Result<u64> {
 }
 
 pub(crate) async fn me_payload(db: &Db, user: &User, at: i64) -> Result<Me, ApiError> {
+    let protections = crate::api::two_factor::requirements::summary(db, user, at).await?;
     let Page {
         items: servers,
         more: servers_more,
         next: servers_cursor,
-    } = my_servers_page(db, &user.username, 0, None, LIST_PAGE).await?;
+    } = if protections.restricted {
+        Page {
+            items: Vec::new(),
+            more: false,
+            next: None,
+        }
+    } else {
+        my_servers_page(db, &user.username, 0, None, LIST_PAGE).await?
+    };
     let Page {
         items: dms,
         more: dms_more,
         next: dms_cursor,
-    } = dm_page(db, &user.username, DmOrder::default(), 0, None, LIST_PAGE).await?;
+    } = if protections.restricted {
+        Page {
+            items: Vec::new(),
+            more: false,
+            next: None,
+        }
+    } else {
+        dm_page(db, &user.username, DmOrder::default(), 0, None, LIST_PAGE).await?
+    };
     Ok(Me {
         has_password: crate::sso::accounts::has_password(user),
+        two_factor: user.totp_at.is_some(),
         username: user.username.clone(),
         display_name: user.display_name.clone(),
         avatar_kind: user.avatar_kind,
@@ -663,10 +696,11 @@ pub(crate) async fn me_payload(db: &Db, user: &User, at: i64) -> Result<Me, ApiE
         dms,
         dms_more,
         dms_cursor,
-        can_create_servers: crate::api::policy::effective(db, Some(user))
-            .await
-            .can_create_servers()
-            .await?,
+        can_create_servers: !protections.restricted
+            && crate::api::policy::effective(db, Some(user))
+                .await
+                .can_create_servers()
+                .await?,
         password_temporary: match user.temp {
             Some(temp) => Some(TempView::of(
                 temp,
@@ -675,6 +709,7 @@ pub(crate) async fn me_payload(db: &Db, user: &User, at: i64) -> Result<Me, ApiE
             None => None,
         },
         delete_at: crate::api::account_deletion::due(db, &user.username).await?,
+        protections,
     })
 }
 
@@ -778,6 +813,8 @@ async fn register_unpaid(state: &AppState, req: RegisterReq) -> Result<Json<Auth
     let me = me_payload(&state.db, &user, state.clock.unix()).await?;
     announce_account(state, &user, joined).await;
     Ok(Json(AuthResp {
+        end_session: None,
+        confirmation: None,
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
@@ -1162,6 +1199,8 @@ pub(crate) async fn login_at(
     keep_cost(db, &user, &secret).await;
     let me = me_payload(db, &user, t).await?;
     Ok(Json(AuthResp {
+        end_session: None,
+        confirmation: None,
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
@@ -1176,10 +1215,10 @@ pub(crate) async fn login_at(
 #[utoipa::path(get, path = "/api/v1/me", tag = "Account", responses((status = 200, description = "The signed-in user's profile with the first page (50) of joined servers and of DMs; `servers_more`/`dms_more` say whether `/api/v1/me/servers` and `/api/v1/dms` have more, and `servers_cursor`/`dms_cursor` are the `cursor` values for their next pages (null when there are no more)", body = Me), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn me(
     State(state): State<AppState>,
-    Authed(user): Authed,
+    crate::api::SetupUser(user): crate::api::SetupUser,
 ) -> Result<Json<Me>, ApiError> {
     Ok(Json(
-        me_payload(&state.read(), &user, state.clock.unix()).await?,
+        me_payload(&state.db, &user, state.clock.unix()).await?,
     ))
 }
 
@@ -1207,17 +1246,15 @@ pub(crate) async fn me(
 #[utoipa::path(post, path = "/api/v1/me/password", tag = "Account", request_body(content = PasswordChange, description = "`current` and `new` each take exactly one of `password` (any non-empty text) or `words` (7 words, in order, from the account's word set). For a first password omit `current` and provide `reauth` with a fresh provider code or backup phrase signature. Switching between text and words is allowed"), responses((status = 200, description = "Password changed. Every other login token of the account is revoked and their live connections close; the token used for this request stays valid. With `keep_recovery: false` the backup phrase is removed too", body = OkResp), (status = 400, description = "Empty new password, new words that are not 7 words from the word set, not exactly one of `password` and `words` in `current` or `new`, or a new password equal to the temporary one the account signed in with (`Choose a password different from the temporary one`, reason `invalid`, field `new`). Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token (`Unauthorized`), or invalid password or confirmation", body = ApiErrorBody), (status = 403, description = "First password disabled by instance policy", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 423, description = "Password changes from this session locked for the day (UTC) after 50 wrong current passwords (separate from the login lockout; other sessions are unaffected)", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Less than 3 seconds since this session's last attempt (JSON `Wait 3 seconds between attempts`), or too many requests in the strict or general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn change_password(
     State(state): State<AppState>,
-    Authed(user): Authed,
-    headers: HeaderMap,
+    reauth::SetupSession(session): reauth::SetupSession,
     Json(req): Json<PasswordChange>,
 ) -> Result<Json<OkResp>, ApiError> {
-    change_password_at(&state, user, &headers, req, state.clock.unix()).await
+    change_password_at(&state, session, req, state.clock.unix()).await
 }
 
 async fn change_password_at(
     state: &AppState,
-    user: User,
-    headers: &HeaderMap,
+    session: Session,
     req: PasswordChange,
     t: i64,
 ) -> Result<Json<OkResp>, ApiError> {
@@ -1235,17 +1272,26 @@ async fn change_password_at(
     if new_password.as_ref().is_some_and(|p| p.expose().is_empty()) {
         return Err(ApiError::invalid("Password required", "password"));
     }
+    let user = &session.user;
     let (new_secret, new_kind) = secret_from(&user.username, new_password, new_words, true)?;
-    let token = bearer_token(headers).unwrap_or_default().to_string();
-    rare::check(state, Rare::Password, Some(&user))?;
-    if crate::sso::accounts::has_password(&user) {
+    let token = &session.token;
+    let settings = Settings::cached(&state.db).await;
+    if keep_recovery == Some(false) {
+        use super::two_factor::requirements;
+        let phrase = rchat_identity::protections::Key::BackupPhrase;
+        if requirements::requires(&settings, phrase, user) {
+            return Err(requirements::required_here(phrase));
+        }
+    }
+    rare::check(state, Rare::Password, Some(user))?;
+    if crate::sso::accounts::has_password(user) {
         let Secret { password, words } =
             current.ok_or_else(|| ApiError::invalid("Current password required", "current"))?;
         let (secret, _) = secret_from(&user.username, password, words, false)?;
-        let session = session_key(&token);
-        throttle_change(&state.db, &session, t).await?;
+        let key = session_key(token);
+        throttle_change(&state.db, &key, t).await?;
         if !verify_password(&secret, &user.password_hash).await {
-            note_change_failure(&state.db, &session).await?;
+            note_change_failure(&state.db, &key).await?;
             return Err(wrong_password());
         }
         if user.temp.is_some() && new_secret == secret {
@@ -1257,14 +1303,6 @@ async fn change_password_at(
                     ApiError::invalid_at(StatusCode::UNAUTHORIZED, reauth::CODE_NEEDED, "code")
                 })?
                 .after_password()?;
-            let (actor, created_at) = super::session_for_token(state, &token)
-                .await?
-                .ok_or_else(super::unauthorized)?;
-            let session = Session {
-                user: actor,
-                created_at,
-                token: token.clone(),
-            };
             reauth::check_after_password(state, &session, second, t).await?;
         }
     } else {
@@ -1274,7 +1312,7 @@ async fn change_password_at(
                 "current",
             ));
         }
-        if !crate::sso::accounts::may_set_password(state, &user).await {
+        if !crate::sso::accounts::may_set_password(state, user).await {
             return Err(ApiError::off_site(
                 StatusCode::FORBIDDEN,
                 "Password sign-in is off",
@@ -1288,17 +1326,9 @@ async fn change_password_at(
                 )
             })?
             .try_into()?;
-        let (actor, created_at) = super::session_for_token(state, &token)
-            .await?
-            .ok_or_else(super::unauthorized)?;
-        let session = Session {
-            user: actor,
-            created_at,
-            token: token.clone(),
-        };
         reauth::check_at(state, &session, proof, Purpose::SetPassword, t).await?;
     }
-    rare::take(state, Rare::Password, Some(&user))?;
+    rare::take(state, Rare::Password, Some(user))?;
     let hash = hash_password(&new_secret).await?;
     let mut tx = state.db.begin().await?;
     let changed = accounts::change_password(
@@ -1309,7 +1339,7 @@ async fn change_password_at(
             username: &user.username,
             was_hash: &user.password_hash,
             created_at: user.created_at,
-            token: &secret_key(&token),
+            token: &secret_key(token),
         },
     )
     .await?;
@@ -1326,7 +1356,7 @@ async fn change_password_at(
     }
     super::two_factor::sign_in::forget_failures(&mut tx, user.uid).await?;
     super::two_factor::devices::forget_all(&mut tx, user.uid).await?;
-    end_sessions(&mut tx, &user.username, Some(&secret_key(&token)), t).await?;
+    end_sessions(&mut tx, &user.username, Some(&secret_key(token)), t).await?;
     if crate::api::temp_passwords::clear(&mut tx, &user.username).await? {
         crate::api::instance_audit::record_in(
             &mut tx,
@@ -1338,12 +1368,15 @@ async fn change_password_at(
         )
         .await?;
     }
+    let protections =
+        super::two_factor::requirements::changed(&mut tx, &settings, &user.username, t).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username.clone(),
     });
+    state.hub.broadcast(protections);
     if remove_e2ee {
-        let own = crate::api::e2ee::device_of_token(&state.db, &token).await?;
+        let own = crate::api::e2ee::device_of_token(&state.db, token).await?;
         crate::e2ee::sessions::revoke_others(state, &user.username, own.as_deref()).await?;
     }
     crate::e2ee::sessions::ended(state).await;
@@ -1366,7 +1399,7 @@ pub struct LogoutResp {
 #[utoipa::path(post, path = "/api/v1/auth/logout", tag = "Auth", responses((status = 200, description = "Signed out: the login token used for this request is revoked and its live connections close; the account's other sessions stay signed in", body = LogoutResp), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn logout(
     State(state): State<AppState>,
-    Authed(user): Authed,
+    crate::api::SetupUser(user): crate::api::SetupUser,
     headers: HeaderMap,
 ) -> Result<impl axum::response::IntoResponse, ApiError> {
     let token = bearer_token(&headers).unwrap_or_default().to_string();
@@ -2709,15 +2742,13 @@ mod tests {
             .await
             .expect("load user")
             .expect("user exists");
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            axum::http::header::AUTHORIZATION,
-            format!("Bearer {token}").parse().expect("header"),
-        );
         change_password_at(
             state,
-            user,
-            &headers,
+            Session {
+                user,
+                token: token.to_string(),
+                created_at: t,
+            },
             PasswordChange {
                 current: Some(current),
                 reauth: None,
@@ -2737,15 +2768,13 @@ mod tests {
         current: Secret,
         new: Secret,
     ) -> Result<Json<OkResp>, ApiError> {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            axum::http::header::AUTHORIZATION,
-            format!("Bearer {token}").parse().expect("header"),
-        );
         change_password(
             State(state.clone()),
-            Authed(user),
-            headers,
+            reauth::SetupSession(Session {
+                user,
+                token: token.to_string(),
+                created_at: state.clock.unix(),
+            }),
             Json(PasswordChange {
                 current: Some(current),
                 reauth: None,
@@ -2838,15 +2867,13 @@ mod tests {
                     .await
                     .expect("load")
                     .expect("uma");
-                let mut headers = HeaderMap::new();
-                headers.insert(
-                    axum::http::header::AUTHORIZATION,
-                    format!("Bearer {token}").parse().expect("header"),
-                );
                 change_password_at(
                     &state,
-                    user,
-                    &headers,
+                    Session {
+                        user,
+                        token: token.to_string(),
+                        created_at: t,
+                    },
                     PasswordChange {
                         current: Some(text(current)),
                         reauth: None,
@@ -3321,7 +3348,7 @@ mod tests {
             axum::http::header::AUTHORIZATION,
             format!("Bearer {mine}").parse().expect("header"),
         );
-        let response = logout(State(state.clone()), Authed(user), headers)
+        let response = logout(State(state.clone()), crate::api::SetupUser(user), headers)
             .await
             .expect("logout");
         let response = axum::response::IntoResponse::into_response(response);

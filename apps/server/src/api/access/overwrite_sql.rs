@@ -14,6 +14,7 @@ use crate::api::features::Feature;
 /// which stored gates make a member wait under the site's settings.
 pub struct SqlViewer<'a> {
     name: &'a str,
+    provider: bool,
     waiting: &'static str,
     /// What a waiting member views, as SQL about the `channels` row `c`, where it is known;
     /// else whether servers show waiting rooms at all.
@@ -26,6 +27,7 @@ impl<'a> SqlViewer<'a> {
     pub(super) fn member(name: &'a str, joined: Joined, room: Option<&Room>) -> SqlViewer<'a> {
         SqlViewer {
             name,
+            provider: false,
             waiting: match joined.waits() {
                 true => "(0, 1, 2, 3)",
                 false => "(-1)",
@@ -37,10 +39,16 @@ impl<'a> SqlViewer<'a> {
         }
     }
 
+    pub fn with_provider(mut self, met: bool) -> Self {
+        self.provider = met;
+        self
+    }
+
     /// The viewer of a statement over many servers.
     pub fn of(name: &'a str, settings: &Settings) -> SqlViewer<'a> {
         SqlViewer {
             name,
+            provider: false,
             waiting: Joined::waiting_sql(settings),
             seen: Err(settings.on(Feature::ServerOnboarding)),
         }
@@ -131,6 +139,7 @@ pub fn private_sql() -> String {
 pub fn overwrite_sql(bit: Mask, viewer: Option<&SqlViewer<'_>>) -> String {
     let Some(SqlViewer {
         name,
+        provider,
         waiting,
         seen,
     }) = viewer
@@ -143,8 +152,17 @@ pub fn overwrite_sql(bit: Mask, viewer: Option<&SqlViewer<'_>>) -> String {
     let union = format!(
         "(({own} AND NOT ({overrides})) OR ow.subject IN (SELECT 'r:' || CAST(owu.role_id AS TEXT) FROM user_roles owu WHERE owu.server = c.server AND owu.username = {name}))"
     );
+    let active = match *provider {
+        true => "1=1".to_string(),
+        false => format!(
+            "(owr.requires_totp=0 OR EXISTS (SELECT 1 FROM users owa WHERE owa.username={name} AND owa.totp_at IS NOT NULL))"
+        ),
+    };
+    let grants = format!(
+        "(({own} AND NOT ({overrides})) OR ow.subject IN (SELECT 'r:' || CAST(owu.role_id AS TEXT) FROM user_roles owu JOIN roles owr ON owr.id=owu.role_id WHERE owu.server=c.server AND owu.username={name} AND {active}))"
+    );
     let base = format!(
-        "(({} & {bit}) <> 0 OR EXISTS(SELECT 1 FROM user_roles owu JOIN roles owr ON owr.id = owu.role_id WHERE owu.server = c.server AND owu.username = {name} AND (owr.perms & {bit}) <> 0))",
+        "(({} & {bit}) <> 0 OR EXISTS(SELECT 1 FROM user_roles owu JOIN roles owr ON owr.id = owu.role_id WHERE owu.server = c.server AND owu.username = {name} AND (owr.perms & {bit}) <> 0 AND {active}))",
         everyone_bits()
     );
     let (allow, deny) = (allows(bit), denies(bit));
@@ -166,7 +184,7 @@ pub fn overwrite_sql(bit: Mask, viewer: Option<&SqlViewer<'_>>) -> String {
         "(CASE WHEN {waits} THEN CASE WHEN {waiting_sees} THEN 1 ELSE 0 END WHEN {visits} THEN 0 WHEN {} THEN 1 WHEN {} THEN 0 WHEN {} THEN 1 WHEN {} THEN 0 WHEN {} THEN 1 ELSE 0 END = 1)",
         any(&format!("{own} AND {overrides} AND {allow}")),
         any(&format!("{own} AND {overrides} AND {deny}")),
-        any(&format!("{union} AND {allow}")),
+        any(&format!("{grants} AND {allow}")),
         any(&format!("{union} AND {deny}")),
         stage(bit, &base),
     )

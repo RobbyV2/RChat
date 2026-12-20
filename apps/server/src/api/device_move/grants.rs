@@ -260,6 +260,8 @@ pub(crate) async fn redeem_at(
         .ok_or_else(not_found)?;
     let me = me_payload(&state.db, &user, t).await?;
     Ok(AuthResp {
+        end_session: None,
+        confirmation: None,
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,

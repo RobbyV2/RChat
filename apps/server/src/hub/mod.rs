@@ -138,6 +138,7 @@ struct Inner {
     order: Mutex<()>,
     router: Router,
     channels: Channels,
+    protections: crate::api::two_factor::requirements::SessionCache,
     conns: AtomicU64,
     link: Option<Link>,
     epoch: watch::Sender<Epoch>,
@@ -194,6 +195,7 @@ impl Hub {
                 order: Mutex::new(()),
                 router: Router::default(),
                 channels: Channels::default(),
+                protections: Default::default(),
                 conns: AtomicU64::new(0),
                 link,
                 epoch: watch::channel(Epoch::default()).0,
@@ -314,6 +316,10 @@ impl Hub {
         self.inner.router.has_user(user)
     }
 
+    pub(crate) fn protections(&self) -> &crate::api::two_factor::requirements::SessionCache {
+        &self.inner.protections
+    }
+
     pub fn channels(&self) -> &Channels {
         &self.inner.channels
     }
@@ -377,6 +383,7 @@ impl Hub {
     }
 
     pub fn resync(&self, lossy: bool) {
+        self.protections().clear();
         self.inner.channels.clear();
         self.inner.epoch.send_modify(|e| {
             e.count += 1;
@@ -396,6 +403,7 @@ impl Hub {
 
     fn dispatch(&self, events: Vec<WsEvent>, live: bool) {
         for ev in events {
+            self.protections().observe(&ev);
             self.inner.channels.observe(&ev);
             if !live {
                 continue;
@@ -849,6 +857,9 @@ impl Hub {
     }
 
     pub fn broadcast(&self, ev: WsEvent) {
+        if self.inner.link.is_some() {
+            self.protections().observe(&ev);
+        }
         self.tapped(&ev);
         if let (
             WsEvent::ReadUpdated {
@@ -871,6 +882,9 @@ impl Hub {
     }
 
     pub async fn broadcast_confirmed(&self, ev: WsEvent) -> bool {
+        if self.inner.link.is_some() {
+            self.protections().observe(&ev);
+        }
         self.tapped(&ev);
         !matches!(self.ask(Op::Broadcast { event: ev }).await, Outcome::Lost)
     }

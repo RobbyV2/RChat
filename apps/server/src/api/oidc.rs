@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     sso::{
-        accounts::{NameIssue, SignIn, sign_in},
+        accounts::{NameIssue, SignIn},
         flow::{self, CallbackError, FlowKind, NewFlow, Return},
     },
     state::AppState,
@@ -387,7 +387,7 @@ pub enum ExchangeResp {
 /// Exchange the single-use code with the original verifier.
 ///
 /// Unknown, expired, consumed, and mismatched codes give the same error. Session tokens appear only in the JSON response.
-#[utoipa::path(post, path = "/api/v1/auth/oidc/exchange", tag = "Auth",request_body=ExchangeReq, responses((status=200,description="Session, linked provider or username selection",body=ExchangeResp),(status=400,description="Sign-in expired. Try again, or invalid username"),(status=403,description="Account or registration policy denied sign-in")), security(()))]
+#[utoipa::path(post, path = "/api/v1/auth/oidc/exchange", tag = "Auth",request_body=ExchangeReq, responses((status=200,description="Session, linked provider or username selection",body=ExchangeResp),(status=400,description="Sign-in expired. Try again, or invalid username"),(status=401,description="A local second factor is required. Send the challenge to /auth/second_factor.",body=super::ApiErrorBody),(status=403,description="Account or registration policy denied sign-in")), security(()))]
 pub(crate) async fn exchange(
     State(state): State<AppState>,
     paid: crate::api::trust::SigninPaid,
@@ -399,7 +399,7 @@ pub(crate) async fn exchange(
 /// Exchange a fresh saved-account login code for a session and Settings proof.
 ///
 /// Requires the original verifier and saved username in `confirm_as`. Only codes from an ordinary login started with `confirm=1` are accepted.
-#[utoipa::path(post, path = "/api/v1/auth/oidc/exchange/confirmation", tag = "Auth", request_body=ExchangeReq, responses((status=200,description="Session and one-use proof for the saved account",body=ExchangeResp),(status=400,description="Invalid, expired or incompatible exchange"),(status=403,description="Account or provider link does not permit sign-in")), security(()))]
+#[utoipa::path(post, path = "/api/v1/auth/oidc/exchange/confirmation", tag = "Auth", request_body=ExchangeReq, responses((status=200,description="Session and one-use proof for the saved account",body=ExchangeResp),(status=400,description="Invalid, expired or incompatible exchange"),(status=401,description="A local second factor is required. Send the challenge to /auth/second_factor.",body=super::ApiErrorBody),(status=403,description="Account or provider link does not permit sign-in")), security(()))]
 pub(crate) async fn exchange_confirmation(
     State(state): State<AppState>,
     paid: crate::api::trust::SigninPaid,
@@ -452,9 +452,9 @@ async fn exchange_code(
         }
         if let Some(name) = &q.confirm_as {
             super::check_len(name, NAME_MAX, "Username")?;
-            return crate::sso::accounts::confirm_sign_in(&state, &app, name).await;
         }
-        sign_in(&state, &app.identity, q.username.as_deref()).await
+        crate::sso::accounts::exchange(&state, &app, q.username.as_deref(), q.confirm_as.as_deref())
+            .await
     }
     .await;
     let response = match result {
@@ -532,16 +532,19 @@ pub(crate) async fn backchannel_logout(
         state.clock.unix(),
     )
     .map_err(invalid)?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     let users: Vec<String> = if let Some(sid) = claims.sid {
+        super::two_factor::provider::cancel(&mut tx, &id, Some(&oidc_key(&sid)), None).await?;
         sqlx::query_scalar(
             "DELETE FROM tokens WHERE sso_provider=$1 AND sso_sid=$2 RETURNING username",
         )
         .bind(&id)
         .bind(oidc_key(&sid).as_str())
-        .fetch_all(&state.db)
+        .fetch_all(&mut *tx)
         .await?
     } else {
         let sub = claims.sub.ok_or_else(invalid_request)?;
+        super::two_factor::provider::cancel(&mut tx, &id, None, Some(&oidc_key(&sub))).await?;
         sqlx::query_scalar(
             "DELETE FROM tokens WHERE sso_provider=$1 AND username IN
              (SELECT username FROM sso_links WHERE issuer=$2 AND subject=$3)
@@ -550,9 +553,10 @@ pub(crate) async fn backchannel_logout(
         .bind(&id)
         .bind(&cfg.issuer)
         .bind(oidc_key(&sub).as_str())
-        .fetch_all(&state.db)
+        .fetch_all(&mut *tx)
         .await?
     };
+    tx.commit().await?;
     let count = users.len();
     for username in users.into_iter().collect::<std::collections::BTreeSet<_>>() {
         state

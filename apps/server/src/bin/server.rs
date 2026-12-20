@@ -242,6 +242,37 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_phrase_or_keeping_sessions_requires_an_explicit_flag() {
+        for (args, all, keep_sessions) in [
+            (vec!["user", "clear-protections", "dana"], false, false),
+            (
+                vec!["user", "clear-protections", "dana", "--all"],
+                true,
+                false,
+            ),
+            (
+                vec!["user", "clear-protections", "dana", "--keep-sessions"],
+                false,
+                true,
+            ),
+        ] {
+            let Some(Command::User { action }) = parsed(&args).unwrap().command else {
+                panic!("no user command");
+            };
+            assert_eq!(
+                action,
+                UserCommand::ClearProtections {
+                    name: "dana".into(),
+                    all,
+                    keep_sessions
+                }
+            );
+        }
+        assert!(parsed(&["user", "protections", "dana"]).is_ok());
+        assert!(parsed(&["user", "clear-protections", "dana", "--only", "totp"]).is_err());
+    }
+
+    #[test]
     fn keys_commands_parse() {
         let action = |args: &[&str]| match parsed(args).map(|cli| cli.command) {
             Ok(Some(Command::Keys { action })) => Some(action),

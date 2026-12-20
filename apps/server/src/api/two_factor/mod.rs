@@ -4,9 +4,12 @@
 
 pub(crate) mod devices;
 pub(crate) mod notices;
+pub(crate) mod provider;
 pub(crate) mod ready;
+pub(crate) mod requirements;
 pub(crate) mod sign_in;
 
+use crate::api::reauth::SetupSession;
 use axum::Json;
 use axum::extract::State;
 use rchat_identity::{codes, totp};
@@ -29,6 +32,8 @@ use crate::db::{self, accounts, secret_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
+const TOTP: rchat_identity::protections::Key = rchat_identity::protections::Key::Totp;
+
 /// The identity feature level this build enforces. Later builds only raise it.
 pub const IDENTITY_LEVEL: i64 = 1;
 
@@ -46,6 +51,10 @@ const NOT_A_RECOVERY_CODE: &str = "That is not a recovery code";
 /// The account's authenticator codes.
 #[derive(Serialize, Debug, PartialEq, Eq, ToSchema)]
 pub struct TwoFactorStatus {
+    /// Managed accounts without local codes may rely on a provider that always verifies MFA.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub two_factor_by: Option<String>,
     /// Whether authenticator codes are on.
     pub on: bool,
     /// When they were turned on (unix seconds); null while off.
@@ -137,7 +146,7 @@ impl<'a> Held<'a> {
         })
     }
 
-    async fn status(&mut self, t: i64) -> Result<TwoFactorStatus, ApiError> {
+    async fn status(&mut self, state: &AppState, t: i64) -> Result<TwoFactorStatus, ApiError> {
         let remembered_devices = devices::count(&mut self.tx, self.uid, t).await?;
         let left: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM recovery_codes WHERE uid = $1 AND used_at IS NULL",
@@ -146,6 +155,16 @@ impl<'a> Held<'a> {
         .fetch_one(&mut *self.tx)
         .await?;
         Ok(TwoFactorStatus {
+            two_factor_by: if self.totp_at.is_none() {
+                crate::sso::accounts::managed_factor(
+                    &mut self.tx,
+                    &state.sso.config,
+                    &self.username,
+                )
+                .await?
+            } else {
+                None
+            },
             on: self.totp_at.is_some(),
             since: self.totp_at,
             recovery_codes_left: left,
@@ -176,7 +195,7 @@ impl<'a> Held<'a> {
     }
 }
 
-fn changed(state: &AppState, username: &str, on: bool) {
+pub(crate) fn changed(state: &AppState, username: &str, on: bool) {
     state.hub.broadcast(WsEvent::TwoFactorChanged {
         username: username.to_string(),
         on,
@@ -190,7 +209,7 @@ pub(crate) async fn status_at(
     t: i64,
 ) -> Result<TwoFactorStatus, ApiError> {
     let mut held = Held::open(state, session).await?;
-    let status = held.status(t).await?;
+    let status = held.status(state, t).await?;
     held.tx.commit().await?;
     Ok(status)
 }
@@ -351,7 +370,8 @@ pub(crate) async fn confirm_at(
     };
     held.audit("two_factor.on", t).await?;
     let told = notices::write(&mut held.tx, &held.username, notices::Security::CodesOn).await?;
-    let two_factor = held.status(t).await?;
+    let two_factor = held.status(state, t).await?;
+    let protections = requirements::changed(&mut held.tx, &settings, &held.username, t).await?;
     held.tx.commit().await?;
     told.send(state);
     if others > 0 {
@@ -360,10 +380,27 @@ pub(crate) async fn confirm_at(
         });
     }
     changed(state, &session.user.username, true);
+    state.hub.broadcast(protections);
     Ok(RecoveryCodes {
         recovery_codes,
         two_factor,
     })
+}
+
+/// Clear every proof of the old authenticator under the account lock, including
+/// enrolments and sign-ins that have yet to finish.
+pub(crate) async fn clear_totp(conn: &mut sqlx::AnyConnection, uid: i64) -> sqlx::Result<()> {
+    for sql in [
+        "DELETE FROM account_factors WHERE uid = $1 AND kind = 'totp'",
+        "DELETE FROM recovery_codes WHERE uid = $1",
+        "DELETE FROM trusted_devices WHERE uid = $1",
+        "DELETE FROM second_factor_failures WHERE uid = $1",
+        "DELETE FROM auth_pending WHERE uid = $1 AND kind IN ('second_factor', 'totp_enrol')",
+        "UPDATE users SET totp_at = NULL WHERE uid = $1",
+    ] {
+        sqlx::query(sql).bind(uid).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// Turns authenticator codes off for `session`, once `reauth` confirms it.
@@ -375,6 +412,10 @@ pub(crate) async fn off_at(
 ) -> Result<TwoFactorStatus, ApiError> {
     if session.user.totp_at.is_none() {
         return Err(ApiError::invalid(ALREADY_OFF, "reauth"));
+    }
+    let settings = Settings::cached(&state.db).await;
+    if requirements::requires(&settings, TOTP, &session.user) {
+        return Err(requirements::required_here(TOTP));
     }
     check_at(
         state,
@@ -388,24 +429,16 @@ pub(crate) async fn off_at(
     if held.totp_at.is_none() {
         return Err(ApiError::invalid(ALREADY_OFF, "reauth"));
     }
-    for sql in [
-        "DELETE FROM account_factors WHERE uid = $1 AND kind = 'totp'",
-        "DELETE FROM recovery_codes WHERE uid = $1",
-        "DELETE FROM trusted_devices WHERE uid = $1",
-        "UPDATE users SET totp_at = NULL WHERE uid = $1",
-    ] {
-        sqlx::query(sql)
-            .bind(held.uid)
-            .execute(&mut *held.tx)
-            .await?;
-    }
+    clear_totp(&mut held.tx, held.uid).await?;
     held.totp_at = None;
     held.audit("two_factor.off", t).await?;
     let told = notices::write(&mut held.tx, &held.username, notices::Security::CodesOff).await?;
-    let status = held.status(t).await?;
+    let status = held.status(state, t).await?;
+    let protections = requirements::changed(&mut held.tx, &settings, &held.username, t).await?;
     held.tx.commit().await?;
     told.send(state);
     changed(state, &session.user.username, false);
+    state.hub.broadcast(protections);
     Ok(status)
 }
 
@@ -442,7 +475,7 @@ pub(crate) async fn new_codes_at(
         notices::Security::NewRecoveryCodes,
     )
     .await?;
-    let two_factor = held.status(t).await?;
+    let two_factor = held.status(state, t).await?;
     held.tx.commit().await?;
     told.send(state);
     Ok(RecoveryCodes {
@@ -572,7 +605,7 @@ pub(crate) async fn check_code_on(
 #[utoipa::path(get, path = "/api/v1/me/two_factor", operation_id = "two_factor_status", tag = "Account", responses((status = 200, description = "The account's authenticator codes", body = TwoFactorStatus), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn status(
     State(state): State<AppState>,
-    AuthedSession(session): AuthedSession,
+    SetupSession(session): SetupSession,
 ) -> Result<Json<TwoFactorStatus>, ApiError> {
     status_at(&state, &session, state.clock.unix())
         .await
@@ -593,7 +626,7 @@ pub(crate) async fn status(
 #[utoipa::path(post, path = "/api/v1/me/two_factor/totp", operation_id = "two_factor_begin", tag = "Account", request_body = TwoFactorReAuth, responses((status = 200, description = "The new key, shown once", body = TotpEnrolment), (status = 400, description = "`Authenticator codes are already on`, or not exactly one way to confirm in `reauth`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, or a wrong confirmation", body = ApiErrorBody), (status = 404, description = "`Not found`: the `two_factor` switch is off", body = ApiErrorBody), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind, or too many requests in the strict or general bucket", body = ApiErrorBody), (status = 503, description = "`Not available while this site updates` (reason `unavailable`, control `identity_ready`), a missing key (control `ACCOUNT_SECRETS_KEY`), or the database is unavailable", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn begin(
     State(state): State<AppState>,
-    AuthedSession(session): AuthedSession,
+    SetupSession(session): SetupSession,
     Json(req): Json<TwoFactorReAuth>,
 ) -> Result<Json<TotpEnrolment>, ApiError> {
     begin_at(&state, &session, req.reauth, state.clock.unix())
@@ -610,7 +643,7 @@ pub(crate) async fn begin(
 #[utoipa::path(put, path = "/api/v1/me/two_factor/totp", operation_id = "two_factor_confirm", tag = "Account", request_body = TotpConfirm, responses((status = 200, description = "Authenticator codes are on; the recovery codes are shown once", body = RecoveryCodes), (status = 400, description = "`That code didn't match` (with `Check the time on your phone.` when the code belongs to a nearby time), `That is not a code`, or `Sign-in expired. Try again` (an unknown, used, ended or foreign set-up; reason field `pending`)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the `two_factor` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket", body = ApiErrorBody), (status = 503, description = "`Not available while this site updates`, a missing key (control `ACCOUNT_SECRETS_KEY`), or the database is unavailable", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn confirm(
     State(state): State<AppState>,
-    AuthedSession(session): AuthedSession,
+    SetupSession(session): SetupSession,
     Json(req): Json<TotpConfirm>,
 ) -> Result<Json<RecoveryCodes>, ApiError> {
     confirm_at(&state, &session, req, state.clock.unix())

@@ -123,11 +123,18 @@ pub struct Reason {
     /// For a sign-in that waits for its second proof: the body carries it beside `error`.
     #[serde(skip)]
     pub second_factor: Option<SecondFactorStep>,
+    /// The overdue protections in setup order.
+    #[serde(skip)]
+    pub setup: Option<Vec<String>>,
 }
 
 /// A sign-in whose password (or backup phrase) was right and that waits for a second proof.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct SecondFactorStep {
+    /// Local account name after the first proof, including when the spelling used to sign in differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub username: Option<String>,
     /// The handle to finish with at `POST /api/v1/auth/second_factor`.
     pub pending: String,
     /// The proofs it takes: `totp`, `recovery_code`, `phrase`.
@@ -255,6 +262,7 @@ impl Reason {
             detail: None,
             rule_message: None,
             second_factor: None,
+            setup: None,
         }
     }
 
@@ -287,6 +295,10 @@ pub struct ApiErrorBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub second_factor: Option<SecondFactorStep>,
+    /// For a restricted account, the protections to set up first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub setup: Option<Vec<String>>,
 }
 
 /// The answer to a message a server rule blocked.
@@ -405,6 +417,13 @@ impl ApiError {
             error,
             Reason::named(ReasonKind::OffSite, control.into()),
         )
+    }
+
+    /// The account may only finish setup or end sessions.
+    pub(crate) fn setup(text: &'static str, control: &str, keys: Vec<String>) -> ApiError {
+        let mut reason = Reason::by(ReasonKind::OffAccount, control);
+        reason.setup = Some(keys);
+        ApiError::because(StatusCode::FORBIDDEN, text, reason)
     }
 
     /// Refused because the setting `control` leaves this account out.
@@ -713,12 +732,14 @@ impl ApiError {
     pub fn with_fields(self, fields: serde_json::Map<String, serde_json::Value>) -> Response {
         let ApiError(status, error, reason) = self;
         let rule_message = reason.as_ref().and_then(|r| r.rule_message.clone());
+        let setup = reason.as_ref().and_then(|r| r.setup.clone());
         let second_factor = reason.as_ref().and_then(|r| r.second_factor.clone());
         let body = serde_json::to_value(ApiErrorBody {
             error,
             reason: reason.map(|r| *r),
             rule_message,
             second_factor,
+            setup,
         });
         match body {
             Ok(serde_json::Value::Object(mut body)) => {
@@ -746,6 +767,7 @@ impl IntoResponse for ApiError {
             });
         let reason = reason.map(|r| *r);
         let rule_message = reason.as_ref().and_then(|r| r.rule_message.clone());
+        let setup = reason.as_ref().and_then(|r| r.setup.clone());
         let second_factor = reason.as_ref().and_then(|r| r.second_factor.clone());
         let asked = second_factor.as_ref().is_some_and(|step| !step.wrong);
         let body = ApiErrorBody {
@@ -753,6 +775,7 @@ impl IntoResponse for ApiError {
             reason,
             rule_message,
             second_factor,
+            setup,
         };
         let mut res = (status, axum::Json(body)).into_response();
         if asked {

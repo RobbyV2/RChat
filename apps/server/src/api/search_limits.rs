@@ -330,6 +330,7 @@ mod tests {
             detail: None,
             rule_message: None,
             second_factor: None,
+            setup: None,
         }
     }
 
@@ -820,6 +821,7 @@ mod tests {
                 detail: None,
                 rule_message: None,
                 second_factor: None,
+                setup: None,
             }
         );
         assert!(

@@ -274,6 +274,7 @@ fn self_grants_are_recognized() {
             icon_kind: Default::default(),
             icon_image: None,
             joins_paused: None,
+            mod_totp: false,
             features: Vec::new(),
         },
     };
@@ -993,6 +994,7 @@ fn every_event() -> Vec<WsEvent> {
             WsEvent::RoleUpdated {
                 server: s(server),
                 role: crate::api::Role {
+                    requires_totp: false,
                     id: 1,
                     name: s("mods"),
                     color: s("#112233"),

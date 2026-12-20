@@ -1,3 +1,6 @@
+pub(crate) mod protection_counts;
+pub(crate) mod protections;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -11,6 +14,10 @@ use crate::api::auth::{
 use crate::api::features::Feature;
 use crate::api::policy::Policy;
 use crate::api::temp_passwords::{self, Issued, Issuer};
+use crate::api::two_factor::{
+    devices,
+    requirements::{self, RequiredProtection},
+};
 use crate::api::{
     ApiError, Authed, OkResp, ProfanityTarget, SERVER_ERROR, Settings, UserRef, check_profanity, ok,
 };
@@ -127,6 +134,21 @@ pub struct AdminUser {
     pub temporary: Option<Temporary>,
     /// Whether the account has a backup phrase.
     pub phrase: bool,
+    /// When the backup phrase was set, in Unix seconds.
+    #[serde(default)]
+    pub phrase_at: Option<i64>,
+    /// How the second factor is met.
+    #[serde(default)]
+    pub two_factor: String,
+    /// When authenticator codes were enabled, in Unix seconds.
+    #[serde(default)]
+    pub two_factor_at: Option<i64>,
+    /// Number of unexpired remembered devices.
+    #[serde(default)]
+    pub devices: i64,
+    /// Required protections and their state.
+    #[serde(default)]
+    pub protections: Vec<RequiredProtection>,
     /// Open sessions.
     pub sessions: i64,
     /// Servers the account is a member of.
@@ -145,17 +167,28 @@ pub(crate) async fn get_account(
 ) -> Result<Json<AdminUser>, ApiError> {
     SiteAdmin::of(user)?;
     let db = &state.read();
-    let Some(target) = get_user(db, &username).await? else {
+    let Some(mut target) = get_user(db, &username).await? else {
         return Err(not_found());
     };
     let t = state.clock.unix();
-    let temporary = temp_password(db, &target.username)
-        .await?
-        .map(|temp| Temporary {
-            issued_at: temp.issued_at,
-            expires_at: temp.expires_at,
-            expired: temp.expired(t),
-        });
+    target.temp = temp_password(db, &target.username).await?;
+    let settings = Settings::cached(&state.db).await;
+    let (devices, protections, managed) = {
+        let mut conn = db.acquire().await?;
+        let (evaluation, managed) =
+            requirements::assess_account(&mut conn, &state.sso.config, &settings, &target, t)
+                .await?;
+        (
+            devices::count(&mut conn, target.uid, t).await?,
+            requirements::ProtectionStatus::of(&evaluation).required,
+            managed,
+        )
+    };
+    let temporary = target.temp.map(|temp| Temporary {
+        issued_at: temp.issued_at,
+        expires_at: temp.expires_at,
+        expired: temp.expired(t),
+    });
     let (sessions, servers) = crate::db::accounts::footprint(db, &target.username).await?;
     Ok(Json(AdminUser {
         user: UserRef::from_user(&target),
@@ -163,6 +196,11 @@ pub(crate) async fn get_account(
         sign_in: target.password_kind.clone(),
         temporary,
         phrase: target.recovery_pub.is_some(),
+        phrase_at: target.recovery_set_at,
+        two_factor: protection_counts::factor_name(target.totp_at.is_some(), managed),
+        two_factor_at: target.totp_at,
+        devices,
+        protections,
         sessions,
         servers,
     }))
@@ -389,3 +427,6 @@ pub(crate) async fn add_to_server(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod protection_tests;

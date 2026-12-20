@@ -642,6 +642,7 @@ async fn a_new_role_shows_at_the_bottom_of_a_set_display_order() {
                 Authed(mem_user("alice", false)),
                 Path("club".to_string()),
                 Json(RoleReq {
+                    requires_totp: false,
                     name: name.to_string(),
                     color: "#123456".to_string(),
                     perms: 0,

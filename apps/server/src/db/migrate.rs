@@ -262,7 +262,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("users", "uid {INT}"),
     ("tokens", "amr TEXT NOT NULL DEFAULT 'pwd'"),
     ("tokens", "auth_time {INT}"),
+    ("tokens", "sso_two_factor TEXT"),
     ("users", "totp_at {INT}"),
+    ("servers", "mod_totp {INT} NOT NULL DEFAULT 0"),
+    ("roles", "requires_totp {INT} NOT NULL DEFAULT 0"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -486,7 +489,10 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// `users.totp_at`).
 /// 128: wrong second-factor codes per account and network (`second_factor_failures`).
 /// 129: devices that skip the authenticator code (`trusted_devices`).
-pub const SCHEMA_VERSION: i64 = 129;
+/// 130: when each account's required protections were first required (`protection_grace`).
+/// 131: the provider proof that met the second factor for this session (`tokens.sso_two_factor`).
+/// 132: hosted server and role requirements for moderator two-factor authentication.
+pub const SCHEMA_VERSION: i64 = 132;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
@@ -1139,6 +1145,7 @@ pub(super) async fn init_schema(
         Some(controls) => {
             let started = apply_controls(conn, controls).await?;
             crate::api::sessions::apply_address_policy(conn).await?;
+            crate::api::two_factor::requirements::check_start(conn).await?;
             started
         }
         None => ConfigStart::default(),

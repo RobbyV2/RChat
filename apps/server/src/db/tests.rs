@@ -12511,6 +12511,7 @@ async fn sign_in_proofs_are_added_to_an_old_database_and_keep_its_sessions() {
             "DROP TABLE auth_pending",
             "ALTER TABLE tokens DROP COLUMN amr",
             "ALTER TABLE tokens DROP COLUMN auth_time",
+            "ALTER TABLE tokens DROP COLUMN sso_two_factor",
             "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 5)",
             "INSERT INTO tokens(token, username, created_at, sign_in_method) VALUES('h:kept', 'alice', 7, 'backup_phrase')",
         ] {
@@ -12526,7 +12527,7 @@ async fn sign_in_proofs_are_added_to_an_old_database_and_keep_its_sessions() {
             let db = open_started(Some(&url)).await.expect("upgrade");
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
             assert_eq!(
-                count(&db, "SELECT COUNT(*) FROM tokens WHERE token = 'h:kept' AND username = 'alice' AND created_at = 7 AND sign_in_method = 'backup_phrase' AND amr = 'pwd' AND auth_time IS NULL").await,
+                count(&db, "SELECT COUNT(*) FROM tokens WHERE token = 'h:kept' AND username = 'alice' AND created_at = 7 AND sign_in_method = 'backup_phrase' AND amr = 'pwd' AND auth_time IS NULL AND sso_two_factor IS NULL").await,
                 1,
                 "{round}: an old session keeps its row, with the defaults"
             );
@@ -12563,6 +12564,8 @@ async fn sessions_record_what_their_sign_in_proved_and_when() {
         (
             "c".repeat(64),
             SignIn::Sso {
+                evidence: rchat_identity::signin::Sso { mode: rchat_identity::signin::SsoMode::Rchat, amr: vec![] },
+                second: None,
                 provider: "corp",
                 sid: None,
             },
@@ -12711,6 +12714,40 @@ async fn remembered_devices_are_added_to_an_old_database() {
                     .execute(&db)
                     .await
                     .expect("a device");
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn protection_grace_is_added_to_an_old_database() {
+    on_each_database("protection_grace_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE protection_grace",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 5)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert!(get_user(&db, "alice").await.expect("load").is_some(), "{round}");
+            assert_eq!(index_count(&db, "idx_protection_grace_key").await, 1, "{round}");
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM protection_grace").await, round, "{round}");
+            if round == 0 {
+                sqlx::query("INSERT INTO protection_grace(uid, key, required_since) SELECT uid, 'totp', 9 FROM users WHERE username = 'alice'")
+                    .execute(&db)
+                    .await
+                    .expect("a grace row");
             }
             close(&db).await;
         }

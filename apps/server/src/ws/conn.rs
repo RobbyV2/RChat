@@ -26,8 +26,8 @@ use super::p2p::{
     RECONNECTING, announce_drop, answer_who, hosting_ids, hosting_relays, p2p_refused, p2p_release,
 };
 use super::protocol::{
-    CLOSE_NO_AUTH, CLOSE_PASSWORD_CHANGE, CLOSE_TOO_MANY, CLOSE_TOO_MANY_ADDR,
-    CLOSE_TOO_MANY_GUESTS, CLOSE_TOO_OFTEN, ClientMsg, close_frame, first_frame, refuse,
+    CLOSE_NO_AUTH, CLOSE_TOO_MANY, CLOSE_TOO_MANY_ADDR, CLOSE_TOO_MANY_GUESTS, CLOSE_TOO_OFTEN,
+    ClientMsg, close_frame, first_frame, refuse, setup_close,
 };
 use super::rewrite::{channel_for, event_frame, layout_for, own_timeout, presence_snapshot};
 use super::room_voice;
@@ -324,31 +324,29 @@ async fn run(
     let mut lossy = epoch.borrow_and_update().lossy;
     let settings = Settings::cached(&state.read()).await;
     let account = match &token {
-        Some(token) => {
-            match socket_account(&state.read(), &state.limits, &state.clock, token).await {
-                Ok(account) => account,
-                Err(e) => return refuse(e),
-            }
-        }
+        Some(token) => match socket_account(&state.db, &state.limits, &state.clock, token).await {
+            Ok(account) => account,
+            Err(e) => return refuse(e),
+        },
         None => SocketAccount::Missing,
     };
-    let (username, is_site_admin, since, password_expires, session_ends) = match account {
+    let (username, is_site_admin, since, setup_deadline, session_ends) = match account {
         SocketAccount::Open {
             username,
             is_site_admin,
             since,
-            password_expires,
+            setup_deadline,
             session_ends,
         } => (
             Some(username),
             is_site_admin,
             Some(since),
-            password_expires,
+            setup_deadline,
             session_ends,
         ),
         SocketAccount::Missing => (None, false, None, None, None),
-        SocketAccount::Restricted => {
-            let _ = socket.send(close_frame(CLOSE_PASSWORD_CHANGE)).await;
+        SocketAccount::Restricted(why) => {
+            let _ = socket.send(close_frame(setup_close(why))).await;
             return;
         }
     };
@@ -433,12 +431,12 @@ async fn run(
         }
     }
     access.since = since;
-    access.password_expires = password_expires;
+    access.setup_deadline = setup_deadline;
     access.session_ends = session_ends;
     access.clock = state.clock.clone();
     access.reading = Some((settings.server_joining, settings.public_reading));
     access.member_lists = Some(settings.member_lists);
-    access.password_change = Some(settings.password_change);
+    access.protections = Some(crate::api::two_factor::requirements::controls(&settings));
     access.token = token.filter(|_| access.user.is_some());
     access.e2ee = caps.e2ee && access.user.is_some();
     access.note_closed(&state.read()).await;
@@ -468,7 +466,7 @@ async fn run(
     }
     access.sync(&state.hub, conn);
     loop {
-        let until_expiry = [access.password_expires, access.session_ends]
+        let until_expiry = [access.setup_deadline, access.session_ends]
             .into_iter()
             .flatten()
             .min()
@@ -796,8 +794,8 @@ async fn run(
             }
         }
     }
-    if access.restricted {
-        out.push(close_frame(CLOSE_PASSWORD_CHANGE));
+    if let Some(why) = access.restricted {
+        out.push(close_frame(setup_close(why)));
     } else if inbox.evicted() {
         out.push(close_frame(CLOSE_TOO_MANY));
     }

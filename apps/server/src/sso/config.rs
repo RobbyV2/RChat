@@ -28,6 +28,7 @@ pub struct ProviderConfig {
     pub sync_profile: bool,
     pub end_session: bool,
     pub token_auth: TokenAuth,
+    pub two_factor: rchat_identity::signin::SsoMode,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenAuth {
@@ -106,6 +107,20 @@ impl ProviderConfig {
         if !scopes.iter().any(|s| s == "openid") {
             scopes.insert(0, "openid".into());
         }
+        use rchat_identity::signin::SsoMode;
+        let two_factor = match value(&st::OIDC_ID_TWO_FACTOR.setting)
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            None | Some("rchat") => SsoMode::Rchat,
+            Some("amr") => SsoMode::Amr,
+            Some("provider") => SsoMode::Provider,
+            _ => bail!(
+                "{}: expected rchat, amr or provider",
+                key(&st::OIDC_ID_TWO_FACTOR.setting)
+            ),
+        };
         let token_auth = match value(&st::OIDC_ID_TOKEN_AUTH.setting)
             .as_deref()
             .map(str::to_ascii_lowercase)
@@ -136,6 +151,7 @@ impl ProviderConfig {
             auto_create: flag(&st::OIDC_ID_AUTO_CREATE.setting, true)?,
             sync_profile: flag(&st::OIDC_ID_SYNC_PROFILE.setting, true)?,
             end_session: flag(&st::OIDC_ID_END_SESSION.setting, false)?,
+            two_factor,
             token_auth,
             id,
         })
@@ -272,6 +288,7 @@ mod tests {
             ("OIDC_OKTA_CLIENT_ID", "0oa1"),
             ("OIDC_OKTA_CLIENT_SECRET", "s"),
             ("OIDC_OKTA_TOKEN_AUTH", "post"),
+            ("OIDC_OKTA_TWO_FACTOR", "amr"),
             URL,
         ])
         .expect("loads");
@@ -312,6 +329,7 @@ mod tests {
                 sync_profile,
                 end_session,
                 token_auth: _,
+                two_factor: _,
             } = p;
             assert_eq!(scopes, &["openid", "profile"]);
             assert_eq!(
@@ -328,6 +346,8 @@ mod tests {
                 (true, true, false)
             );
         }
+        assert_eq!(authentik.two_factor, rchat_identity::signin::SsoMode::Rchat);
+        assert_eq!(okta.two_factor, rchat_identity::signin::SsoMode::Amr);
         assert_eq!(authentik.token_auth, TokenAuth::Basic);
         assert!(authentik.client_secret.is_none());
         assert_eq!(okta.token_auth, TokenAuth::Post);
@@ -446,6 +466,10 @@ mod tests {
             (
                 vec![("SSO_GROUP_MAP", r#"{"g":[{"server":"a","rol":"b"}]}"#)],
                 "SSO_GROUP_MAP",
+            ),
+            (
+                vec![("OIDC_OKTA_TWO_FACTOR", "yes")],
+                "OIDC_OKTA_TWO_FACTOR",
             ),
             (
                 vec![("OIDC_OKTA_TOKEN_AUTH", "jwt")],

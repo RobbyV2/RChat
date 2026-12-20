@@ -21,7 +21,7 @@ use crate::api::reauth::{CHANGE_TEMPORARY, Purpose, ReAuth, Session, check_at};
 use crate::api::test_util::{
     PHRASE_KEY, done, each_db, mem_user, phrase_sign, site_sets, temp_state,
 };
-use crate::api::{ApiError, Authed, CHANGE_FIRST, RESTRICTED_MAY, ReasonKind, Settings};
+use crate::api::{ApiError, Authed, CHANGE_FIRST, ReasonKind, Settings};
 use crate::config::Roles;
 use crate::db::{NewUser, get_user, now, secret_key, temp_password};
 use crate::server::client_ip::{ClientIp, ProxyTrust};
@@ -207,7 +207,8 @@ async fn a_session_that_must_change_its_password_reaches_only_its_own_account() 
         let (status, body) = ask(&client, addr, 3 * n + 1, method, &path, Some(&held)).await;
         let stopped =
             status == StatusCode::FORBIDDEN && error_of(&body).as_deref() == Some(CHANGE_FIRST);
-        let may = RESTRICTED_MAY.contains(&(method.as_str(), pattern.as_str()));
+        let may =
+            rchat_identity::protections::allowed_while_restricted(method, &path, false, false);
         match (may, stopped) {
             (true, true) => wrong.push(format!("{method} {pattern}: refused, but it is allowed")),
             (true, false) => {}
@@ -229,12 +230,6 @@ async fn a_session_that_must_change_its_password_reaches_only_its_own_account() 
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(refused > 150, "only {refused} routes refused the session");
-    for (method, path) in RESTRICTED_MAY {
-        assert!(
-            routes.contains(&(method.to_string(), path.to_string())),
-            "{method} {path} is a route"
-        );
-    }
     add_token(&state, "dana", "dana-me").await;
     let (status, body) = ask(&client, addr, 900_001, "GET", "/me", Some("dana-me")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -285,7 +280,7 @@ async fn a_session_that_must_change_its_password_reaches_only_its_own_account() 
     let refusal: Value = serde_json::from_str(&body).expect("refusal");
     assert_eq!(
         refusal,
-        json!({"error": CHANGE_FIRST, "reason": {"kind": "off_account", "control": "password_change"}})
+        json!({"error": CHANGE_FIRST, "reason": {"kind": "off_account", "control": "password_change"}, "setup": ["new_password"]})
     );
     done(state, path).await;
 }
@@ -865,7 +860,12 @@ async fn the_account_list_filters_by_temporary_passwords() {
                     serde_json::from_value(json!({"filter": filter})).expect("query");
                 list_users(State(state), root(), Query(query))
                     .await
-                    .map(|page| page.0.into_iter().map(|u| u.username).collect::<Vec<_>>())
+                    .map(|page| {
+                        page.0
+                            .into_iter()
+                            .map(|u| u.user.username)
+                            .collect::<Vec<_>>()
+                    })
                     .map_err(says)
             }
         };
@@ -1063,5 +1063,93 @@ async fn sockets_of_sessions_that_must_change_their_password_close() {
         closed_with(&mut expiring, ceiling).await,
         Some((4403, "password_change".to_string()))
     );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn overdue_protections_limit_every_session_and_only_unusable_admins_can_repair_the_floor() {
+    let (state, path) = temp_state("overdue_sessions").await;
+    add(&state, "dana", true).await;
+    add(&state, "nora", true).await;
+    for t in ["laptop", "phone"] {
+        add_token(&state, "dana", t).await;
+    }
+    sqlx::query("UPDATE users SET totp_at = 1, recovery_pub = $1 WHERE username = 'nora'")
+        .bind(PHRASE_KEY)
+        .execute(&state.db)
+        .await
+        .expect("met");
+    site_sets(
+        &state,
+        json!({
+            "protection_totp": "admins",
+            "protection_totp_grace_hours": 0,
+            "protection_backup_phrase": "admins",
+            "protection_backup_phrase_grace_hours": 0
+        }),
+    )
+    .await;
+    let addr = serve(&state).await;
+    let client = reqwest::Client::new();
+    for t in ["laptop", "phone"] {
+        for endpoint in [
+            "/me",
+            "/me/sessions",
+            "/me/protections",
+            "/me/recovery",
+            "/me/two_factor",
+        ] {
+            let (status, body) = ask(&client, addr, 21, "GET", endpoint, Some(t)).await;
+            assert_eq!(status, StatusCode::OK, "{endpoint} {body}");
+            if endpoint == "/me/protections" {
+                let data: Value = serde_json::from_str(&body).expect("status");
+                assert_eq!(data["restricted"], true);
+                assert_eq!(data["next"], "totp");
+            }
+        }
+        for endpoint in ["/me/servers", "/admin/config", "/dms", "/servers/rchat"] {
+            let (status, body) = ask(&client, addr, 22, "GET", endpoint, Some(t)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{endpoint} {body}");
+            let reply: Value = serde_json::from_str(&body).expect("restricted");
+            assert_eq!(
+                reply,
+                json!({
+                    "error": "Finish setting up your account first",
+                    "reason": {"kind": "off_account", "control": "protection_totp"},
+                    "setup": ["totp", "backup_phrase"]
+                })
+            );
+        }
+    }
+    sqlx::query("UPDATE users SET suspended_at = 1 WHERE username = 'nora'")
+        .execute(&state.db)
+        .await
+        .expect("no usable admin");
+    let (status, body) = ask(&client, addr, 23, "GET", "/admin/config", Some("phone")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let patch = |body: Value| {
+        client
+            .patch(format!("http://{addr}/admin/settings"))
+            .header("x-forwarded-for", "12.1.1.1")
+            .bearer_auth("phone")
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+    };
+    let mixed = patch(json!({"protection_totp":"off", "registration":"closed"}))
+        .await
+        .unwrap();
+    assert_eq!(mixed.status(), StatusCode::FORBIDDEN);
+    let repaired = patch(json!({"protection_totp":"off", "protection_backup_phrase":"off"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        repaired.status(),
+        StatusCode::OK,
+        "{}",
+        repaired.text().await.unwrap()
+    );
+    let (status, body) = ask(&client, addr, 24, "GET", "/me/servers", Some("laptop")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     done(state, path).await;
 }

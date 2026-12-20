@@ -81,6 +81,7 @@ fn provider(id: &str, auto_create: bool) -> ProviderConfig {
         sync_profile: false,
         end_session: false,
         token_auth: TokenAuth::Basic,
+        two_factor: rchat_identity::signin::SsoMode::Rchat,
     }
 }
 

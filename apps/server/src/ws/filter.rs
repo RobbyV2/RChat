@@ -789,6 +789,11 @@ pub(super) fn wants(
         }
         | WsEvent::SessionsChanged { username }
         | WsEvent::TwoFactorChanged { username, on: _ }
+        | WsEvent::ProtectionsChanged {
+            username,
+            restricted: _,
+            next: _,
+        }
         | WsEvent::PrivacyChanged {
             username,
             privacy: _,

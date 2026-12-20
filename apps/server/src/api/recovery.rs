@@ -1,3 +1,4 @@
+use crate::api::reauth::SetupSession;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -247,6 +248,8 @@ pub(crate) async fn apply_recovery(
     user.password_kind = password_kind.to_string();
     let me = me_payload(db, &user, t).await?;
     Ok(Json(AuthResp {
+        end_session: None,
+        confirmation: None,
         token: crate::secret::Handed::new(token),
         user: me,
         trust: None,
@@ -311,7 +314,7 @@ async fn holds(
 /// the `backup_phrase` switch of `GET /api/v1/settings` is off. Requires a bearer token; guests
 /// can't call it. General rate-limit bucket.
 #[utoipa::path(get, path = "/api/v1/me/recovery", operation_id = "recovery_status", tag = "Account", responses((status = 200, description = "Whether a backup phrase is set and since when; `fresh_session` is always false", body = RecoveryStatus), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
-pub(crate) async fn status(AuthedSession(session): AuthedSession) -> Json<RecoveryStatus> {
+pub(crate) async fn status(SetupSession(session): SetupSession) -> Json<RecoveryStatus> {
     Json(status_of(&session.user))
 }
 
@@ -343,7 +346,7 @@ async fn store_phrase(
 #[utoipa::path(put, path = "/api/v1/me/recovery", tag = "Account", request_body = RecoverySet, responses((status = 200, description = "The new phrase is set. Every other session of the account is revoked and its live connections close", body = RecoveryStatus), (status = 400, description = "`key must be a base64url Ed25519 public key`, or not exactly one way to confirm in `reauth`. Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 401, description = "Missing, unknown or just revoked bearer token (`Unauthorized`), `Wrong password`, `Wrong backup phrase` (no phrase set, a used, expired or foreign nonce, or a wrong signature), or `Confirm with your password` (`fresh_session`)", body = ApiErrorBody), (status = 404, description = "`Not found`: the `backup_phrase` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Less than 3 seconds since this session's last try (JSON `Wait 3 seconds between attempts`), or too many requests in the strict or general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn set_phrase(
     State(state): State<AppState>,
-    AuthedSession(session): AuthedSession,
+    SetupSession(session): SetupSession,
     Json(req): Json<RecoverySet>,
 ) -> Result<Json<RecoveryStatus>, ApiError> {
     set_phrase_at(&state, session, req, state.clock.unix()).await
@@ -356,7 +359,8 @@ pub(crate) async fn set_phrase_at(
     t: i64,
 ) -> Result<Json<RecoveryStatus>, ApiError> {
     let RecoverySet { key, reauth } = req;
-    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let settings = Settings::cached(&state.db).await;
+    let switches = Switches::site(&settings);
     let phrases = switches.part::<BackupPhrase>().ok_or_else(not_found)?;
     if crate::identity::p2p_key(&key).is_none() {
         return Err(ApiError::invalid(BAD_KEY, "key"));
@@ -377,7 +381,11 @@ pub(crate) async fn set_phrase_at(
         return Err(unauthorized());
     }
     crate::api::auth::end_sessions(&mut tx, &user.username, Some(&secret_key(&token)), t).await?;
+    let protections =
+        crate::api::two_factor::requirements::changed(&mut tx, &settings, &user.username, t)
+            .await?;
     tx.commit().await?;
+    state.hub.broadcast(protections);
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username,
     });
@@ -439,6 +447,11 @@ pub(crate) async fn remove_phrase_at(
 ) -> Result<Json<RecoveryStatus>, ApiError> {
     let RecoveryRemove { reauth } = req;
     let reauth = ReAuth::try_from(reauth)?;
+    let phrase = rchat_identity::protections::Key::BackupPhrase;
+    let settings = Settings::cached(&state.db).await;
+    if crate::api::two_factor::requirements::requires(&settings, phrase, &session.user) {
+        return Err(crate::api::two_factor::requirements::required_here(phrase));
+    }
     rare::check(state, Rare::Phrase, Some(&session.user))?;
     check_at(state, &session, reauth, Purpose::RemovePhrase, t).await?;
     rare::take(state, Rare::Phrase, Some(&session.user))?;
@@ -452,7 +465,11 @@ pub(crate) async fn remove_phrase_at(
     if !holds(&mut tx, &user.username, &token).await? {
         return Err(unauthorized());
     }
+    let protections =
+        crate::api::two_factor::requirements::changed(&mut tx, &settings, &user.username, t)
+            .await?;
     tx.commit().await?;
+    state.hub.broadcast(protections);
     Ok(Json(RecoveryStatus {
         set: false,
         set_at: None,

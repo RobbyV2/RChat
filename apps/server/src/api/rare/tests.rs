@@ -104,6 +104,7 @@ fn answer<T>(res: Result<T, ApiError>) -> Answer {
                     detail: None,
                     rule_message: None,
                     second_factor: None,
+                    setup: None,
                 } => Answer::Refused(wait),
                 _ => Answer::Answered(StatusCode::TOO_MANY_REQUESTS),
             }
@@ -433,8 +434,7 @@ impl Route {
             Route::Password => answer(
                 change_password(
                     state(),
-                    Authed(w.user(&who).await),
-                    bearer(&format!("tok-{who}-{n}")),
+                    crate::api::reauth::SetupSession(w.session(&who, n).await.0),
                     body(json!({
                         "current": { "password": "pw" },
                         "new": { "password": "pw" },
@@ -445,7 +445,7 @@ impl Route {
             Route::SetPhrase => answer(
                 set_phrase(
                     state(),
-                    w.session(&who, n).await,
+                    crate::api::reauth::SetupSession(w.session(&who, n).await.0),
                     body(json!({ "key": PHRASE_KEY, "reauth": { "password": "pw" } })),
                 )
                 .await,
@@ -639,7 +639,7 @@ impl Route {
                 answer(
                     crate::api::two_factor::begin(
                         state(),
-                        w.session(&who, n).await,
+                        crate::api::reauth::SetupSession(w.session(&who, n).await.0),
                         body(json!({ "reauth": { "password": "pw" } })),
                     )
                     .await,
@@ -1025,8 +1025,11 @@ async fn new_password(state: &AppState, token: &str, current: &str, new: &str) -
     answer(
         change_password(
             State(state.clone()),
-            Authed(user),
-            bearer(token),
+            crate::api::reauth::SetupSession(Session {
+                user,
+                token: token.to_string(),
+                created_at: 0,
+            }),
             body(json!({ "current": { "password": current }, "new": { "password": new } })),
         )
         .await,
@@ -1048,7 +1051,7 @@ async fn new_phrase(state: &AppState, token: &str, set: bool, password: &str) ->
         true => answer(
             set_phrase(
                 State(state.clone()),
-                session,
+                crate::api::reauth::SetupSession(session.0),
                 body(json!({ "key": PHRASE_KEY, "reauth": reauth })),
             )
             .await,
@@ -1462,15 +1465,6 @@ impl Day {
     }
 }
 
-fn bearer(token: &str) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::AUTHORIZATION,
-        HeaderValue::from_str(&format!("Bearer {token}")).expect("header"),
-    );
-    headers
-}
-
 #[tokio::test]
 async fn an_ordinary_day_never_meets_the_limits() {
     let (state, path) = temp_state("rare_day").await;
@@ -1527,14 +1521,17 @@ async fn an_ordinary_day_never_meets_the_limits() {
     };
     let res = set_phrase(
         st(),
-        AuthedSession(session),
+        crate::api::reauth::SetupSession(session),
         body(json!({ "key": PHRASE_KEY, "reauth": { "password": "pw of Alice" } })),
     );
     day.ok("a backup phrase", res.await);
     let res = change_password(
         st(),
-        Authed(user("alice").await),
-        bearer("a mistyped session"),
+        crate::api::reauth::SetupSession(Session {
+            user: user("alice").await,
+            token: "a mistyped session".to_string(),
+            created_at: now(),
+        }),
         body(json!({ "current": { "password": "pw of Alce" }, "new": { "password": "next" } })),
     );
     let got = day.note("a mistyped password", res.await);
@@ -1550,8 +1547,11 @@ async fn an_ordinary_day_never_meets_the_limits() {
     let phone = phone.into_inner();
     let res = change_password(
         st(),
-        Authed(user("alice").await),
-        bearer(&phone),
+        crate::api::reauth::SetupSession(Session {
+            user: user("alice").await,
+            token: phone.clone(),
+            created_at: now(),
+        }),
         body(json!({ "current": { "password": "pw of Alice" }, "new": { "password": "next" } })),
     );
     day.ok("a new password", res.await);

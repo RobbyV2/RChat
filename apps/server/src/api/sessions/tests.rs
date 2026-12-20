@@ -136,6 +136,11 @@ async fn signed_in_clients_manage_their_own_sessions_and_notices() {
                 &[("x-rchat-client", "ios")],
             )
             .await;
+        sqlx::query("UPDATE tokens SET amr = 'mfa,otp,pwd' WHERE token = $1")
+            .bind(secret_key(&second))
+            .execute(&state.db)
+            .await
+            .expect("second proof");
         let list = web.ok("GET", "/me/sessions", &alice, Value::Null).await;
         let rows = list["sessions"].as_array().expect("sessions");
         assert_eq!(rows.len(), 2);
@@ -145,6 +150,9 @@ async fn signed_in_clients_manage_their_own_sessions_and_notices() {
         assert_eq!(rows[1]["current"], false);
         assert_eq!(rows[1]["client"], "iOS app");
         assert_eq!(rows[1]["method"], "password");
+        assert_eq!(rows[0]["two_factor"], false);
+        assert_eq!(rows[1]["two_factor"], true);
+        assert!(rows[1].get("amr").is_none());
         assert_eq!(rows[1]["first_address"], "2001:db8:3:4::17");
         assert_eq!(rows[1]["last_location"], Value::Null);
         let text = list.to_string();

@@ -63,6 +63,9 @@ pub struct AppCode {
     pub confirm: bool,
     pub kind: FlowKind,
     pub identity: Identity,
+    // Only registered methods from the verified ID token enter the exchange.
+    #[serde(default)]
+    pub amr: Vec<String>,
     pub client_id: String,
     #[serde(default)]
     admission_policy: Option<String>,
@@ -570,7 +573,18 @@ async fn complete(
     {
         return Err(CallbackError::Failed);
     }
+    let amr = match claims.claims.get("amr").and_then(|v| v.as_array()) {
+        Some(values) if values.iter().all(|v| v.is_string()) => {
+            rchat_identity::signin::REGISTERED_AMR
+                .into_iter()
+                .filter(|name| values.iter().any(|v| v.as_str() == Some(name)))
+                .map(str::to_owned)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
     let app = AppCode {
+        amr,
         confirm: p.flow.confirm,
         session_key: p.flow.session_key,
         kind: p.flow.kind,

@@ -11,7 +11,7 @@ use rchat_identity::signin::{self, Proof, USED_TEXT, amr_of, reauth_ok};
 use crate::api::access::Login;
 use crate::api::auth::{note_change_failure, session_key, throttle_change, verify_password};
 use crate::api::two_factor::{AccountCode, Checked, check_code};
-use crate::api::{ApiError, bearer_token, session_for_token, unauthorized};
+use crate::api::{ApiError, bearer_token, unauthorized};
 use crate::db::{Db, User};
 use crate::state::AppState;
 
@@ -45,27 +45,38 @@ pub struct Session {
 /// The `Session` of a request, with the lookup and errors of `Authed`.
 pub struct AuthedSession(pub Session);
 
+/// Signed-in account setup and ending other sessions. Only these handlers accept a
+/// session with overdue protections.
+pub(crate) struct SetupSession(pub Session);
+
+impl FromRequestParts<AppState> for SetupSession {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let caller = super::bearer_caller(parts, state)
+            .await?
+            .ok_or_else(unauthorized)?;
+        let token = bearer_token(&parts.headers).ok_or_else(unauthorized)?;
+        Ok(Self(Session {
+            user: caller.user,
+            token: token.to_string(),
+            created_at: caller.session_created_at,
+        }))
+    }
+}
+
 impl FromRequestParts<AppState> for AuthedSession {
     type Rejection = ApiError;
 
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<AuthedSession, ApiError> {
-        let token = bearer_token(&parts.headers).ok_or_else(unauthorized)?;
-        match session_for_token(state, token).await? {
-            Some((user, created_at)) => {
-                if !parts.headers.contains_key(super::BACKGROUND) {
-                    crate::db::queue_token_touch(&state.db, &crate::db::secret_key(token));
-                }
-                Ok(AuthedSession(Session {
-                    user,
-                    token: token.to_string(),
-                    created_at,
-                }))
-            }
-            None => Err(unauthorized()),
-        }
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let SetupSession(session) = SetupSession::from_request_parts(parts, state).await?;
+        super::two_factor::requirements::check_session(
+            state,
+            &session.user,
+            &crate::db::secret_key(&session.token),
+        )
+        .await?;
+        Ok(Self(session))
     }
 }
 
@@ -146,7 +157,7 @@ pub struct IdpCode {
     pub code: String,
 }
 
-/// How you confirm a sensitive change. Give exactly one field.
+/// How you confirm a sensitive change. With an authenticator enabled, combine two different kinds of proof.
 #[derive(Deserialize, ToSchema)]
 pub struct ReAuthBody {
     /// The account's text password.
@@ -280,6 +291,14 @@ pub enum Purpose {
     SignOutSessions {
         target: String,
     },
+    /// Resetting the authenticator for another account (lowercase username).
+    AdminResetTwoFactor {
+        target: String,
+    },
+    /// Extending a setup deadline (lowercase username, key and deadline).
+    AdminMoreTime {
+        extension: String,
+    },
     /// Encrypting or decrypting the stored messages of a place: `seal:<place>` or
     /// `unseal:<place>`, the place `s:<server>`, `d:<dm id>` or `*`.
     SealData {
@@ -334,6 +353,8 @@ impl Purpose {
             Purpose::StaffView { .. } => "staff_view",
             Purpose::DeleteAccount => "delete_account",
             Purpose::SignOutSessions { .. } => "sign_out_sessions",
+            Purpose::AdminResetTwoFactor { .. } => "admin_two_factor",
+            Purpose::AdminMoreTime { .. } => "admin_more_time",
             Purpose::SealData { .. } => "seal-data",
             Purpose::SealSetting { .. } => "seal-setting",
             Purpose::KeysSaved => "keys-saved",
@@ -363,7 +384,8 @@ impl Purpose {
             | Purpose::TotpOff
             | Purpose::NewRecoveryCodes
             | Purpose::PasswordChange => "",
-            Purpose::SignOutSessions { target } => target,
+            Purpose::SignOutSessions { target } | Purpose::AdminResetTwoFactor { target } => target,
+            Purpose::AdminMoreTime { extension } => extension,
             Purpose::LinkIdp { provider } | Purpose::UnlinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
             Purpose::StaffView { channel } => channel,
@@ -387,6 +409,8 @@ impl Purpose {
             | Purpose::UnlinkIdp { .. }
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
+            | Purpose::AdminResetTwoFactor { .. }
+            | Purpose::AdminMoreTime { .. }
             | Purpose::SignOutSessions { .. }
             | Purpose::SetPassword
             | Purpose::ApproveDevice { .. }
@@ -413,6 +437,8 @@ impl Purpose {
             | Purpose::P2pData { .. }
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
+            | Purpose::AdminResetTwoFactor { .. }
+            | Purpose::AdminMoreTime { .. }
             | Purpose::SignOutSessions { .. }
             | Purpose::SealData { .. }
             | Purpose::SealSetting { .. }
@@ -439,10 +465,12 @@ impl Purpose {
             Purpose::TotpOff => signin::Purpose::TotpOff,
             Purpose::NewRecoveryCodes => signin::Purpose::NewRecoveryCodes,
             Purpose::PasswordChange => signin::Purpose::PasswordChange,
+            Purpose::AdminResetTwoFactor { .. } => signin::Purpose::AdminResetTwoFactor,
             Purpose::UnlinkIdp { .. }
             | Purpose::P2pData { .. }
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
+            | Purpose::AdminMoreTime { .. }
             | Purpose::SignOutSessions { .. }
             | Purpose::SealData { .. }
             | Purpose::SealSetting { .. }
@@ -529,8 +557,9 @@ async fn check_two(
     for given in [first, second] {
         match given.single() {
             Ok(single) => {
-                paced |= matches!(single, ReAuth::Password(_) | ReAuth::Phrase { .. });
-                check_single(state, session, single, purpose.clone(), t).await?;
+                let uses_pace = matches!(single, ReAuth::Password(_) | ReAuth::Phrase { .. });
+                check_single_paced(state, session, single, purpose.clone(), t, paced).await?;
+                paced |= uses_pace;
             }
             Err(code) => codes.push(code),
         }
@@ -613,12 +642,16 @@ async fn fresh_sign_in(
     proofs: &[Proof],
     t: i64,
 ) -> Result<(), ApiError> {
-    sqlx::query("UPDATE tokens SET auth_time = $1, amr = $2 WHERE token = $3")
-        .bind(t)
-        .bind(amr_of(proofs, None).join(","))
-        .bind(crate::db::secret_key(&session.token))
-        .execute(&state.db)
-        .await?;
+    // This proof was checked locally. A provider that supplied MFA at sign-in
+    // no longer accounts for the session's most recent authentication.
+    sqlx::query(
+        "UPDATE tokens SET auth_time = $1, amr = $2, sso_two_factor = NULL WHERE token = $3",
+    )
+    .bind(t)
+    .bind(amr_of(proofs, None).join(","))
+    .bind(crate::db::secret_key(&session.token))
+    .execute(&state.db)
+    .await?;
     Ok(())
 }
 
@@ -1320,7 +1353,8 @@ mod tests {
             .await
             .expect("starved pool");
         let held = starved.acquire().await.expect("the only connection");
-        let stalled = state.clone().with_reader(starved.clone());
+        let mut stalled = state.clone();
+        stalled.db = starved.clone();
         let ApiError(code, msg, _) = extract(&stalled, Some(&format!("Bearer {token}")))
             .await
             .err()

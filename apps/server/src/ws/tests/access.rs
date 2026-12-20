@@ -1500,3 +1500,41 @@ async fn rosters_follow_the_member_list_rule(state: AppState) {
     bob.note_closed(db).await;
     assert_eq!(shown(&bob), all);
 }
+
+#[tokio::test]
+async fn a_socket_wakes_at_the_first_protection_deadline_and_closes_for_setup() {
+    use crate::api::test_util::{done, temp_state};
+    use crate::clock::Clock;
+    let (state, path) = temp_state("ws_setup_deadline").await;
+    let clock = Clock::fixed(90_000);
+    let state = state.with_clock(clock.clone());
+    let db = &state.db;
+    add_user(db, "tia").await;
+    sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, 'tia', 90000)")
+        .bind(crate::db::secret_key("laptop"))
+        .execute(db)
+        .await
+        .expect("token");
+    let mut socket = Access::new(Some(s("tia")), false, Default::default());
+    socket.token = Some(s("laptop"));
+    socket.clock = clock.clone();
+    let limits = crate::limits::Limits::default();
+    assert!(socket.token_live(db, &limits).await.unwrap());
+    assert_eq!(socket.setup_deadline, None);
+    let mut rules = crate::api::Settings::cached(db).await;
+    rules.protection_totp = crate::api::policy::ProtectionScope::Everyone;
+    rules.protection_totp_grace_hours = 2;
+    rules.protection_backup_phrase = crate::api::policy::ProtectionScope::Everyone;
+    rules.protection_backup_phrase_grace_hours = 1;
+    assert!(socket.settings_changed(&state, 1, &rules).await);
+    assert_eq!(socket.setup_deadline, Some(93_600));
+    clock.advance(3599);
+    assert!(socket.token_live(db, &limits).await.unwrap());
+    clock.advance(1);
+    assert!(!socket.token_live(db, &limits).await.unwrap());
+    assert_eq!(
+        crate::ws::protocol::setup_close(socket.restricted.expect("limited")),
+        (4403, "setup")
+    );
+    done(state, path).await;
+}

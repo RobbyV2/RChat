@@ -33,7 +33,7 @@ pub(crate) async fn notice(
     session: &Live<'_>,
     lock: bool,
 ) -> sqlx::Result<Option<AnyRow>> {
-    let sql = "SELECT t.notice_id, t.notice_client, t.notice_at FROM tokens t JOIN users u ON u.username = t.username WHERE t.username = $1 AND t.token = $2 AND t.created_at >= $3 AND (t.created_at >= $4 OR t.last_used_at >= $4) AND u.suspended_at IS NULL AND u.password_hash <> '!purging'";
+    let sql = "SELECT t.notice_id, t.notice_client, t.notice_at, (SELECT n.sso_provider FROM tokens n WHERE n.username=t.username AND n.session_id=t.notice_id AND n.sso_two_factor IS NOT NULL) AS notice_provider FROM tokens t JOIN users u ON u.username = t.username WHERE t.username = $1 AND t.token = $2 AND t.created_at >= $3 AND (t.created_at >= $4 OR t.last_used_at >= $4) AND u.suspended_at IS NULL AND u.password_hash <> '!purging'";
     let lock = if lock && conn.backend_name() == "PostgreSQL" {
         " FOR UPDATE OF t"
     } else {
@@ -87,7 +87,7 @@ pub(crate) async fn listed(
     session: &Live<'_>,
     after: Option<(i64, &str)>,
 ) -> sqlx::Result<Vec<AnyRow>> {
-    sqlx::query("SELECT * FROM (SELECT session_id, client_label, sign_in_method, sso_provider, created_at, first_address, first_network, last_address, last_network, CASE WHEN token = $2 THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS current_row, CASE WHEN last_used_at > created_at THEN last_used_at ELSE created_at END AS activity FROM tokens WHERE username = $1 AND created_at >= $3 AND (created_at >= $4 OR last_used_at >= $4) AND session_id IS NOT NULL) s WHERE CAST($5 AS BIGINT) = 0 OR (current_row = 0 AND (activity < $6 OR (activity = $6 AND session_id > $7))) ORDER BY current_row DESC, activity DESC, session_id LIMIT 51")
+    sqlx::query("SELECT * FROM (SELECT session_id, client_label, sign_in_method, sso_provider, sso_two_factor, amr, created_at, first_address, first_network, last_address, last_network, CASE WHEN token = $2 THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS current_row, CASE WHEN last_used_at > created_at THEN last_used_at ELSE created_at END AS activity FROM tokens WHERE username = $1 AND created_at >= $3 AND (created_at >= $4 OR last_used_at >= $4) AND session_id IS NOT NULL) s WHERE CAST($5 AS BIGINT) = 0 OR (current_row = 0 AND (activity < $6 OR (activity = $6 AND session_id > $7))) ORDER BY current_row DESC, activity DESC, session_id LIMIT 51")
         .bind(session.account).bind(session.token).bind(session.born_after).bind(session.used_after)
         .bind(i64::from(after.is_some())).bind(after.map_or(0, |c| c.0)).bind(after.map_or("", |c| c.1)).fetch_all(&mut *conn).await
 }

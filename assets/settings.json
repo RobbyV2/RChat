@@ -3418,6 +3418,15 @@
         "value": "false"
       },
       {
+        "note": "# Use RChat codes, accept ID token MFA claims (amr), or trust every sign-in (provider)."
+      },
+      {
+        "env": "OIDC_ID_TWO_FACTOR",
+        "name": "OIDC_AUTHENTIK_TWO_FACTOR",
+        "set": false,
+        "value": "rchat"
+      },
+      {
         "note": "# How the client secret is sent: basic or post."
       },
       {
@@ -3907,6 +3916,42 @@
         "name": "TWO_FACTOR_REMEMBER_DAYS",
         "set": false,
         "value": "30"
+      },
+      {
+        "note": "# Admin page: who must use authenticator codes, off, admins or everyone. Needs FEATURE_TWO_FACTOR on."
+      },
+      {
+        "env": "PROTECTION_TOTP",
+        "name": "PROTECTION_TOTP",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Admin page: hours to set them up before the account is limited, 0 to 720."
+      },
+      {
+        "env": "PROTECTION_TOTP_GRACE_HOURS",
+        "name": "PROTECTION_TOTP_GRACE_HOURS",
+        "set": false,
+        "value": "72"
+      },
+      {
+        "note": "# Admin page: who must save a backup phrase, off, admins or everyone. Needs FEATURE_BACKUP_PHRASE on."
+      },
+      {
+        "env": "PROTECTION_BACKUP_PHRASE",
+        "name": "PROTECTION_BACKUP_PHRASE",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Admin page: hours to save one before the account is limited, 0 to 720."
+      },
+      {
+        "env": "PROTECTION_BACKUP_PHRASE_GRACE_HOURS",
+        "name": "PROTECTION_BACKUP_PHRASE_GRACE_HOURS",
+        "set": false,
+        "value": "72"
       }
     ],
     [
@@ -7155,6 +7200,13 @@
       "scope": "provider"
     },
     {
+      "default": "rchat",
+      "env": "OIDC_ID_TWO_FACTOR",
+      "kind": "choice",
+      "scope": "provider",
+      "words": ["rchat", "amr", "provider"]
+    },
+    {
       "default": "basic",
       "env": "OIDC_ID_TOKEN_AUTH",
       "kind": "choice",
@@ -7516,6 +7568,44 @@
       "key": "two_factor_remember_days",
       "kind": "number",
       "max": 90,
+      "min": 0,
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "PROTECTION_TOTP",
+      "key": "protection_totp",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "words": ["off", "admins", "everyone"]
+    },
+    {
+      "default": 72,
+      "env": "PROTECTION_TOTP_GRACE_HOURS",
+      "key": "protection_totp_grace_hours",
+      "kind": "number",
+      "max": 720,
+      "min": 0,
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "PROTECTION_BACKUP_PHRASE",
+      "key": "protection_backup_phrase",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "words": ["off", "admins", "everyone"]
+    },
+    {
+      "default": 72,
+      "env": "PROTECTION_BACKUP_PHRASE_GRACE_HOURS",
+      "key": "protection_backup_phrase_grace_hours",
+      "kind": "number",
+      "max": 720,
       "min": 0,
       "public": true,
       "scope": "live"

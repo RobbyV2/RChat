@@ -175,6 +175,7 @@ async fn codes_go_on_with_a_confirmed_key_and_its_first_code() {
         assert_eq!(
             two_factor,
             TwoFactorStatus {
+                two_factor_by: None,
                 on: true,
                 since: Some(T + 3),
                 recovery_codes_left: 10,
@@ -233,6 +234,7 @@ async fn codes_go_on_with_a_confirmed_key_and_its_first_code() {
         assert_eq!(
             off,
             TwoFactorStatus {
+                two_factor_by: None,
                 on: false,
                 since: None,
                 recovery_codes_left: 0,
@@ -672,11 +674,6 @@ async fn a_password_change_with_codes_on_takes_a_code_after_the_password() {
     let alice = account(db, "alice").await;
     let (key, recovery) = codes_on(&state, &alice, T).await;
     let alice = reload(db, &alice).await;
-    let mut headers = axum::http::HeaderMap::new();
-    headers.insert(
-        axum::http::header::AUTHORIZATION,
-        format!("Bearer {}", alice.token).parse().expect("header"),
-    );
     let change = |reauth: serde_json::Value| {
         let mut body = json!({"current": {"password": PASSWORD}, "new": {"password": "another long password"}});
         if !reauth.is_null() {
@@ -687,8 +684,7 @@ async fn a_password_change_with_codes_on_takes_a_code_after_the_password() {
     state.clock.set(T + 30);
     let answer = crate::api::auth::change_password(
         State(state.clone()),
-        crate::api::Authed(alice.user.clone()),
-        headers.clone(),
+        crate::api::reauth::SetupSession(alice.clone()),
         change(serde_json::Value::Null),
     )
     .await;
@@ -702,8 +698,7 @@ async fn a_password_change_with_codes_on_takes_a_code_after_the_password() {
     state.clock.set(T + 60);
     let answer = crate::api::auth::change_password(
         State(state.clone()),
-        crate::api::Authed(alice.user.clone()),
-        headers.clone(),
+        crate::api::reauth::SetupSession(alice.clone()),
         change(json!({"password": PASSWORD})),
     )
     .await;
@@ -721,8 +716,7 @@ async fn a_password_change_with_codes_on_takes_a_code_after_the_password() {
     let sig = crate::api::test_util::phrase_sign("password_change", "alice", &nonce, "");
     let _changed = crate::api::auth::change_password(
         State(state.clone()),
-        crate::api::Authed(alice.user.clone()),
-        headers.clone(),
+        crate::api::reauth::SetupSession(alice.clone()),
         change(json!({"phrase": {"nonce": nonce, "sig": sig}})),
     )
     .await
@@ -735,12 +729,41 @@ async fn a_password_change_with_codes_on_takes_a_code_after_the_password() {
     state.clock.set(T + 120);
     let _changed = crate::api::auth::change_password(
         State(state.clone()),
-        crate::api::Authed(alice.user.clone()),
-        headers.clone(),
+        crate::api::reauth::SetupSession(alice.clone()),
         change(json!({"recovery_code": recovery[0]})),
     )
     .await
     .unwrap_or_else(|e| panic!("change: {}", e.error()));
     let _ = key;
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
+async fn losing_an_authenticator_and_codes_still_allows_password_and_phrase() {
+    let (state, path) = temp_state("lost_authenticator").await;
+    let state = state.with_clock(Clock::fixed(T));
+    let db = &state.db;
+    every_copy_ready(db).await;
+    let alice = account(db, "alice").await;
+    codes_on(&state, &alice, T).await;
+    sqlx::query("UPDATE users SET recovery_pub = $1 WHERE username = 'alice'")
+        .bind(crate::api::test_util::PHRASE_KEY)
+        .execute(db)
+        .await
+        .unwrap();
+    let alice = reload(db, &alice).await;
+    let nonce = crate::api::reauth::issue_nonce(db, "alice", T + 30)
+        .await
+        .unwrap();
+    let sig = crate::api::test_util::phrase_sign("totp_off", "alice", &nonce, "");
+    off_at(
+        &state,
+        &alice,
+        proofs(json!({"password": PASSWORD, "phrase": {"nonce": nonce, "sig": sig}})),
+        T + 30,
+    )
+    .await
+    .unwrap();
+    assert!(reload(db, &alice).await.user.totp_at.is_none());
     crate::api::test_util::done(state, path).await;
 }
