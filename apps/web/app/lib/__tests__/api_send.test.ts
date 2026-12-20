@@ -242,6 +242,24 @@ describe('credentials', () => {
     expect(sent[0].init.cache).toBe('no-store')
   })
 
+  test('a proxy exchange sends only its code, verifier and selected username', async () => {
+    const c = client()
+    c.setToken(Secret.of('existing-session'))
+    const sent = serve(
+      Response.json({ kind: 'pick_username', suggestion: 'alice', reason: 'taken' })
+    )
+    const input = { code: 'return-code', verifier: 'browser-verifier', username: 'alice' }
+    const response = await c.ssoExchange({ ...input, forward: true })
+    expect(response.kind).toBe('pick_username')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].url).toBe('https://chat.example/api/v1/auth/forward/exchange')
+    expect(JSON.parse(String(sent[0].init.body))).toEqual(input)
+    expect(header(sent[0], 'Authorization')).toBeUndefined()
+    expect(sent[0].init.credentials).toBe('omit')
+    expect(sent[0].init.redirect).toBe('error')
+    expect(sent[0].init.cache).toBe('no-store')
+  })
+
   test('a provider challenge sends only the second proof and preserves a saved-account confirmation', async () => {
     const c = client()
     c.setToken(Secret.of('existing-session'))

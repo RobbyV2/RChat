@@ -21,7 +21,7 @@ export function NetworkDetails({ check }: { check: Check }) {
       'Public address',
       check.scheme + '://' + check.host + (check.public_url_pinned ? ' (fixed)' : ''),
     ],
-    ['Proxy sign-in', check.forward_auth.enabled ? 'On' : 'Off'],
+    ['Proxy sign-in', check.forward_auth.enabled ? (check.forward_auth.preset ?? 'On') : 'Off'],
     ['Page pass', check.page_pass ? 'Valid' : 'None'],
     [
       'Proof of work',

@@ -76,6 +76,21 @@ pub fn register_routes(
         limited(peers.routes(key.clone()), key, &state.limits)
     });
     let router = api_router(config, state.clone());
+    let router = if config.roles.api || config.roles.web {
+        let pages = Router::new()
+            .route(
+                "/forward-auth",
+                axum::routing::get(crate::api::forward_auth::start),
+            )
+            .with_state(state.clone());
+        router.merge(limited(
+            pages,
+            ClientIp(config.proxy_trust.clone()),
+            &state.limits,
+        ))
+    } else {
+        router
+    };
     let router = match signaling {
         Some(signaling) => router.merge(signaling),
         None => router,

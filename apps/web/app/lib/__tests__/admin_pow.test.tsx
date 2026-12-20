@@ -106,7 +106,7 @@ test('the network report gives the origin, trust decision and hints', () => {
         host: 'chat.example.com',
         proxy_protocol: 'required',
         public_url_pinned: true,
-        forward_auth: { enabled: false },
+        forward_auth: { enabled: true, preset: 'authentik' },
         page_pass: false,
         trust: { enabled: true, class: 'read', needs_token: true, token: 'general' },
         hints: ['Check the proxy.'],
@@ -116,6 +116,7 @@ test('the network report gives the origin, trust decision and hints', () => {
   for (const text of [
     'https://chat.example.com',
     '10.0.0.1 (trusted)',
+    'authentik',
     'Valid token',
     'Check the proxy.',
     'Copy network check',

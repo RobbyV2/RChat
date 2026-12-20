@@ -1425,7 +1425,14 @@ pub(crate) async fn logout(
         });
         crate::e2ee::sessions::ended(&state).await;
     }
-    let mut end_session_url = None;
+    let mut end_session_url = state
+        .sso
+        .config
+        .forward
+        .as_ref()
+        .filter(|p| revoked.as_deref() == Some(p.name.as_str()))
+        .and_then(|p| p.logout.as_ref())
+        .map(ToString::to_string);
     if let Some(provider) = revoked.and_then(|id| state.sso.provider(&id))
         && provider.config.end_session
         && let Some(public) = &state.instance.public_url

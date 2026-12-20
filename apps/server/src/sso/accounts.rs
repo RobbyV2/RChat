@@ -124,6 +124,10 @@ pub(crate) async fn managed_factor(
         .providers
         .iter()
         .any(|p| p.two_factor == SsoMode::Provider)
+        && !config
+            .forward
+            .as_ref()
+            .is_some_and(|p| p.two_factor == SsoMode::Provider)
     {
         return Ok(None);
     }
@@ -132,10 +136,9 @@ pub(crate) async fn managed_factor(
     ).bind(username).bind(NO_PASSWORD_HASH).fetch_all(conn).await?;
     Ok(links.into_iter().find_map(|(id, issuer)| {
         config
-            .providers
-            .iter()
-            .find(|p| p.id == id && p.issuer == issuer && p.two_factor == SsoMode::Provider)
-            .map(|p| p.name.clone())
+            .policy(&id, &issuer)
+            .filter(|p| p.two_factor == SsoMode::Provider)
+            .map(|p| p.name.to_owned())
     }))
 }
 
@@ -198,9 +201,7 @@ async fn sign_in_once(
 ) -> Result<Option<SignIn>, ApiError> {
     let config = &state.sso.config;
     let provider = config
-        .providers
-        .iter()
-        .find(|p| p.id == id.provider && p.issuer == id.issuer)
+        .policy(&id.provider, &id.issuer)
         .ok_or_else(|| ApiError::conflict(StatusCode::FORBIDDEN, "Unknown sign-in provider"))?;
     let settings = Settings::cached(&state.db).await;
     let display = match (&id.display, provider.sync_profile) {
@@ -259,6 +260,12 @@ async fn sign_in_once(
                     "New accounts are closed",
                     &rchat_settings::items::AUTH_REGISTRATION,
                 ));
+            }
+            if let Some(proxy) = provider.forward
+                && proxy.first.as_ref() != Some(&id.subject)
+                && crate::db::accounts::any_account(&mut tx).await? == 0
+            {
+                return Err(crate::api::access::not_found());
             }
             let suggestion = picked
                 .map(str::to_owned)
@@ -355,6 +362,19 @@ async fn sign_in_once(
     if changed.rows_affected() != 1 {
         tx.rollback().await?;
         return Ok(None);
+    }
+    if provider.forward.is_some() && !already_linked {
+        for action in ["forward_auth_create", "forward_auth_link"] {
+            crate::api::instance_audit::record_in(
+                &mut tx,
+                &username,
+                action,
+                None,
+                serde_json::json!({"provider":id.provider}),
+                t,
+            )
+            .await?;
+        }
     }
     let session = ProviderSession {
         id,
@@ -489,7 +509,17 @@ pub(crate) async fn after_login(
     super::audit::note(
         &state.db,
         username,
-        "sso.sign_in",
+        if state
+            .sso
+            .config
+            .forward
+            .as_ref()
+            .is_some_and(|p| p.name == provider)
+        {
+            "forward_auth_signin"
+        } else {
+            "sso.sign_in"
+        },
         None,
         serde_json::json!({"provider":provider,"created":created}),
     )
@@ -584,12 +614,7 @@ pub(crate) async fn account_links<'e>(
     .await?;
     let usable: std::collections::HashSet<&str> = rows
         .iter()
-        .filter(|(id, issuer, _)| {
-            state
-                .sso
-                .provider(id)
-                .is_some_and(|p| p.config.issuer == *issuer)
-        })
+        .filter(|(id, issuer, _)| state.sso.config.policy(id, issuer).is_some())
         .map(|(id, _, _)| id.as_str())
         .collect();
     let protected = if !has_password(user) && usable.len() == 1 {

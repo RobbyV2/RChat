@@ -12,6 +12,8 @@ import { routeOwnerFor, selectPageAccount } from '../lib/client/account_paths'
 import type { AccountSession } from '../lib/client/session'
 import { accountPath, parseAccountPath, type RouteOwner } from '../lib/view'
 import { confirmationHint } from '../lib/provider_confirmation'
+import { LocalReturn } from '../sso/local_return'
+import { forwardReturn, readIntent } from '../lib/sso'
 import { safeNext } from '../lib/invite'
 import { privatePeerPath } from '../lib/message_links'
 import { awaitingInstance } from '../lib/instances'
@@ -23,6 +25,7 @@ import { SlowCheckDialog } from '../components/trust/slow_confirm'
 import StatusClock, { ThemeToggle } from '../components/status_clock'
 import { InstallButton, IosInstallHint } from '../components/pwa_register'
 export default function LoginPage() {
+  const [forward, setForward] = useState<ReturnType<typeof forwardReturn>>(null)
   const [destination, setDestination] = useState<
     | {
         account: AccountSession
@@ -33,6 +36,16 @@ export default function LoginPage() {
     | undefined
   >(undefined)
   useEffect(() => {
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('forward_code')) {
+      const pending = forwardReturn(url.search, readIntent())
+      url.searchParams.delete('forward_code')
+      window.history.replaceState(window.history.state, '', url.href)
+      if (pending) {
+        setForward(pending)
+        return
+      }
+    }
     const resolve = () => {
       const requested = safeNext(new URLSearchParams(window.location.search).get('next'))
       const next = requested
@@ -52,6 +65,7 @@ export default function LoginPage() {
     }
     return watchPagePolicy(resolve)
   }, [])
+  if (forward) return <LocalReturn forward={forward} />
   if (destination === undefined) return null
   if (!destination) return <UnavailableAccount />
   return (

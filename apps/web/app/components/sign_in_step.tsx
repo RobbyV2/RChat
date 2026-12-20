@@ -15,6 +15,7 @@ import type { RouteOwner } from '../lib/view'
 import type { AvatarKind } from '../lib/types'
 import type { AccountSession } from '../lib/client/session'
 import type { PassKind } from '../lib/password'
+import { parseTrustInfo } from '../lib/trust/policy'
 import { showPasswordForm, showRegister } from '../lib/sso'
 import { ProviderButtons } from './sso/provider_buttons'
 import { AvatarPicker } from './avatar_picker'
@@ -68,7 +69,9 @@ export function SignInStep({
       mounted.current = false
     }
   }, [])
-  const auth = useStore(s => s.instance?.auth)
+  const instance = useStore(s => s.instance)
+  const auth = instance?.auth
+  const trust = parseTrustInfo(instance)
   const passwordEnabled = showPasswordForm(
     auth,
     typeof window === 'undefined' ? '' : window.location.search
@@ -243,6 +246,7 @@ export function SignInStep({
         <ProviderButtons
           account={account}
           providers={auth.providers}
+          proxy={trust?.forwardAuth ? (trust.forwardName ?? 'proxy') : undefined}
           clientReturn={auth.client_return === true}
           back={back}
           username={owner?.username ?? null}

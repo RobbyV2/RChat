@@ -50,6 +50,10 @@ pub struct NetworkTrust {
 pub struct NetworkAuth {
     /// Whether the instance accepts sign-in from its proxy.
     enabled: bool,
+    /// Proxy identity format in use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    preset: Option<&'static str>,
 }
 
 /// How the server interpreted the administrator's own request.
@@ -190,7 +194,10 @@ fn diagnostics(
             Mode::Required => "required",
         },
         public_url_pinned: instance.pinned(),
-        forward_auth: NetworkAuth { enabled: false },
+        forward_auth: NetworkAuth {
+            enabled: false,
+            preset: None,
+        },
         page_pass,
         trust: NetworkTrust {
             enabled,
@@ -222,13 +229,21 @@ pub(crate) async fn admin_network(
     }
     let settings = PowSettings::cached(&state.db, &state.limits).await;
     let pass = trust::pages::valid_pass(&state, req.headers(), budget::client()).await;
-    Ok(no_store(diagnostics(
+    let mut report = diagnostics(
         &state.instance,
         req.extensions(),
         req.headers(),
         settings.core.enabled,
         pass,
-    )?))
+    )?;
+    if let Some(proxy) = &state.sso.config.forward {
+        report.forward_auth = NetworkAuth {
+            enabled: true,
+            preset: Some(proxy.preset),
+        };
+        report.hints.push("Proxy sign-in is on. Require authentication at /forward-auth and replace incoming identity headers.");
+    }
+    Ok(no_store(report))
 }
 
 #[cfg(test)]

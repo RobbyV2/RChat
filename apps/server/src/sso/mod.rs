@@ -4,6 +4,7 @@ pub mod config;
 #[cfg(test)]
 pub(crate) mod fake_idp;
 pub mod flow;
+pub mod forward;
 pub mod groups;
 pub mod jwt;
 pub mod provider;
@@ -61,6 +62,9 @@ impl Sso {
         crate::net_guard::operator_client(provider::FETCH_TIMEOUT, None)
     }
     pub fn new(config: SsoConfig) -> anyhow::Result<Self> {
+        if let Some(proxy) = &config.forward {
+            proxy.announce();
+        }
         let providers = config
             .providers
             .iter()
@@ -113,7 +117,7 @@ impl Sso {
         registration: Registration,
     ) -> Vec<&'static str> {
         let mut warnings = Vec::new();
-        if self.config.providers.is_empty() {
+        if self.config.providers.is_empty() && self.config.forward.is_none() {
             if !password_login {
                 warnings.push("password sign-in is off and OIDC_PROVIDERS is empty");
             }

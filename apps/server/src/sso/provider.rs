@@ -157,7 +157,12 @@ type MetadataResult = Result<Arc<Metadata>, SsoError>;
 pub struct Provider {
     pub config: ProviderConfig,
     discovery: Mutex<Option<(Instant, MetadataResult)>>,
-    keys: Mutex<KeyCache>,
+    keys: SigningKeys,
+}
+
+#[derive(Default)]
+pub(super) struct SigningKeys {
+    cache: Mutex<KeyCache>,
     fetches: AtomicU64,
 }
 
@@ -166,8 +171,7 @@ impl Provider {
         Self {
             config,
             discovery: Mutex::default(),
-            keys: Mutex::default(),
-            fetches: AtomicU64::default(),
+            keys: SigningKeys::default(),
         }
     }
 
@@ -202,15 +206,33 @@ impl Provider {
         alg: Alg,
         kid: Option<&str>,
     ) -> Result<DecodingKey, SsoError> {
+        let metadata = self.metadata(http).await?;
+        self.keys
+            .key(http, &metadata.jwks_uri, alg, kid, JWKS_REFRESH_MIN)
+            .await
+    }
+    pub fn jwks_fetches(&self) -> u64 {
+        self.keys.fetches.load(Ordering::Relaxed)
+    }
+}
+
+impl SigningKeys {
+    pub(super) async fn key(
+        &self,
+        http: &Outbound,
+        url: &Url,
+        alg: Alg,
+        kid: Option<&str>,
+        minimum: Duration,
+    ) -> Result<DecodingKey, SsoError> {
         #[derive(Deserialize)]
         struct Keys {
             keys: Vec<Value>,
         }
-        let mut cache = self.keys.lock().await;
-        let metadata = self.metadata(http).await?;
-        if cache.uri.as_ref() != Some(&metadata.jwks_uri) {
+        let mut cache = self.cache.lock().await;
+        if cache.uri.as_ref() != Some(url) {
             *cache = KeyCache {
-                uri: Some(metadata.jwks_uri.clone()),
+                uri: Some(url.clone()),
                 ..Default::default()
             };
         }
@@ -230,9 +252,9 @@ impl Provider {
                 SsoError::Unavailable
             });
         }
-        cache.retry_after = Some(Instant::now() + JWKS_REFRESH_MIN);
+        cache.retry_after = Some(Instant::now() + minimum);
         self.fetches.fetch_add(1, Ordering::Relaxed);
-        let doc: Keys = fetch(http, metadata.jwks_uri.as_str()).await?;
+        let doc: Keys = fetch(http, url.as_str()).await?;
         cache.keys = doc
             .keys
             .into_iter()
@@ -245,9 +267,6 @@ impl Provider {
             cache.retry_after = None;
         }
         key.ok_or(SsoError::Invalid("unknown signing key"))
-    }
-    pub fn jwks_fetches(&self) -> u64 {
-        self.fetches.load(Ordering::Relaxed)
     }
 }
 

@@ -8,6 +8,7 @@ use url::Url;
 
 #[derive(Clone, Default)]
 pub struct SsoConfig {
+    pub forward: Option<std::sync::Arc<super::forward::Forward>>,
     pub providers: Vec<ProviderConfig>,
     pub scim: Option<ScimConfig>,
     pub group_map: GroupMap,
@@ -157,7 +158,41 @@ impl ProviderConfig {
         })
     }
 }
+pub(crate) struct SignInPolicy<'a> {
+    pub name: &'a str,
+    pub auto_create: bool,
+    pub sync_profile: bool,
+    pub two_factor: rchat_identity::signin::SsoMode,
+    pub forward: Option<&'a super::forward::Forward>,
+}
+
 impl SsoConfig {
+    pub(crate) fn policy(&self, provider: &str, issuer: &str) -> Option<SignInPolicy<'_>> {
+        if let Some(p) = self
+            .forward
+            .as_deref()
+            .filter(|p| p.name == provider && p.issuer == issuer)
+        {
+            return Some(SignInPolicy {
+                name: &p.name,
+                auto_create: p.auto_create,
+                sync_profile: true,
+                two_factor: p.two_factor,
+                forward: Some(p),
+            });
+        }
+        self.providers
+            .iter()
+            .find(|p| p.id == provider && p.issuer == issuer)
+            .map(|p| SignInPolicy {
+                name: &p.name,
+                auto_create: p.auto_create,
+                sync_profile: p.sync_profile,
+                two_factor: p.two_factor,
+                forward: None,
+            })
+    }
+
     pub fn from_env(env: &HashMap<String, String>, public_url: Option<&str>) -> Result<Self> {
         Self::load(&|key| env.get(key).cloned(), public_url)
     }
@@ -233,7 +268,17 @@ impl SsoConfig {
                     .filter(|s| !s.is_empty());
             }
         }
+        let forward = super::forward::Forward::load(&e)?;
+        if let Some(proxy) = &forward {
+            ensure!(
+                !providers
+                    .iter()
+                    .any(|p| p.id.eq_ignore_ascii_case(&proxy.name)),
+                "FORWARD_AUTH_NAME must differ from the OIDC provider IDs"
+            );
+        }
         Ok(Self {
+            forward,
             providers,
             scim,
             group_map: GroupMap(groups),

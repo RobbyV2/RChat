@@ -13,6 +13,7 @@ export interface TrustInfo {
   wasm: string
   pageGate: boolean
   forwardAuth: boolean
+  forwardName?: string
 }
 
 export interface TrustSettings {
@@ -40,6 +41,9 @@ export const parseTrustInfo = (instance: unknown): TrustInfo | null => {
     wasm: typeof trust.wasm === 'string' ? trust.wasm : '/pow/rchat_pow.wasm',
     pageGate: trust.page_gate === true,
     forwardAuth: trust.forward_auth === true,
+    ...(trust.forward_auth === true && typeof trust.forward_name === 'string' && trust.forward_name
+      ? { forwardName: trust.forward_name }
+      : {}),
   }
 }
 

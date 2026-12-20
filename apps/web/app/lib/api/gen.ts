@@ -1379,6 +1379,7 @@ export type ExchangeResp = {
   confirmation: Confirmation | null
   end_session: boolean
   kind: 'session'
+  to: string | null
   token: string
   trust: TrustGrant | null
   user: Me
@@ -1386,10 +1387,10 @@ export type ExchangeResp = {
   kind: 'pick_username'
   reason: string
   suggestion: string | null
-} & { confirmation?: never; end_session?: never; provider?: never; token?: never; trust?: never; user?: never } | {
+} & { confirmation?: never; end_session?: never; provider?: never; to?: never; token?: never; trust?: never; user?: never } | {
   kind: 'linked'
   provider: string
-} & { confirmation?: never; end_session?: never; reason?: never; suggestion?: never; token?: never; trust?: never; user?: never }
+} & { confirmation?: never; end_session?: never; reason?: never; suggestion?: never; to?: never; token?: never; trust?: never; user?: never }
 
 export interface ExecuteReq {
   allowed_mentions?: AllowedMentions | null
@@ -2435,6 +2436,7 @@ export interface MyOnboarding {
 
 export interface NetworkAuth {
   enabled: boolean
+  preset: string | null
 }
 
 export type NetworkCheck = NetworkSelf & {
@@ -4891,6 +4893,7 @@ export interface TrustGrant {
 export interface TrustInfo {
   algs: string[]
   forward_auth: boolean
+  forward_name: string | null
   header: string
   page_gate: boolean
   version: number
@@ -6598,7 +6601,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Evidence: ref((): Schema<Evidence> => obj({ annotation_id: opt(nullable(int())), context: opt(arr(ref(() => decode.EvidenceContext))), fk: str(), inner: str(), message_id: int() }) as Schema<Evidence>),
   EvidenceContext: ref((): Schema<EvidenceContext> => obj({ fk: str(), inner: str(), message_id: int() }) as Schema<EvidenceContext>),
   ExchangeReq: ref((): Schema<ExchangeReq> => obj({ code: str(), confirm_as: opt(nullable(str())), username: opt(nullable(str())), verifier: str() }) as Schema<ExchangeReq>),
-  ExchangeResp: ref((): Schema<ExchangeResp> => union(obj({ confirmation: orNull(ref(() => decode.Confirmation)), end_session: bool, kind: choice('session'), token: str(), trust: orNull(ref(() => decode.TrustGrant)), user: ref(() => decode.Me) }), obj({ kind: choice('pick_username'), reason: str(), suggestion: orNull(str()) }), obj({ kind: choice('linked'), provider: str() })) as Schema<ExchangeResp>),
+  ExchangeResp: ref((): Schema<ExchangeResp> => union(obj({ confirmation: orNull(ref(() => decode.Confirmation)), end_session: bool, kind: choice('session'), to: orNull(str()), token: str(), trust: orNull(ref(() => decode.TrustGrant)), user: ref(() => decode.Me) }), obj({ kind: choice('pick_username'), reason: str(), suggestion: orNull(str()) }), obj({ kind: choice('linked'), provider: str() })) as Schema<ExchangeResp>),
   ExecuteReq: ref((): Schema<ExecuteReq> => obj({ allowed_mentions: opt(nullable(ref(() => decode.AllowedMentions))), avatar: opt(nullable(str())), content: opt(str()), embeds: opt(arr(ref(() => decode.RichEmbed))), media_spoiler: opt(nullable(bool)), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_id: opt(nullable(int())), username: opt(nullable(str())) }) as Schema<ExecuteReq>),
   ExpiryMode: ref((): Schema<ExpiryMode> => choice('default', 'custom', 'never') as Schema<ExpiryMode>),
   Extended: ref((): Schema<Extended> => obj({ bytes: int(), files: int(), left_bytes: int(), left_files: int() }) as Schema<Extended>),
@@ -6754,7 +6757,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MoveSlot: ref((): Schema<MoveSlot> => obj({ code: str(), expires_at: int(), seat: str(), slot: str() }) as Schema<MoveSlot>),
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
   MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), mode: opt(ref(() => decode.ChannelMode)), picked: opt(arr(int())), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState), todos: opt(arr(str())), welcome_due: opt(bool), welcome_seen_at: orNull(int()) }) as Schema<MyOnboarding>),
-  NetworkAuth: ref((): Schema<NetworkAuth> => obj({ enabled: bool }) as Schema<NetworkAuth>),
+  NetworkAuth: ref((): Schema<NetworkAuth> => obj({ enabled: bool, preset: orNull(str()) }) as Schema<NetworkAuth>),
   NetworkCheck: ref((): Schema<NetworkCheck> => merged(ref(() => decode.NetworkSelf), obj({ address_group: str(), forward_auth: ref(() => decode.NetworkAuth), hints: arr(str()), page_pass: bool, peer_address: str(), peer_trusted: bool, proxy_protocol: str(), public_url_pinned: bool, source: str(), trust: ref(() => decode.NetworkTrust) })) as Schema<NetworkCheck>),
   NetworkSelf: ref((): Schema<NetworkSelf> => obj({ client_address: str(), family: str(), host: str(), scheme: str(), via: str() }) as Schema<NetworkSelf>),
   NetworkTrust: ref((): Schema<NetworkTrust> => obj({ class: str(), enabled: bool, needs_token: bool, token: str() }) as Schema<NetworkTrust>),
@@ -7089,7 +7092,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TotpConfirm: ref((): Schema<TotpConfirm> => obj({ code: str(), enrolment: str(), sign_out_others: opt(nullable(bool)) }) as Schema<TotpConfirm>),
   TotpEnrolment: ref((): Schema<TotpEnrolment> => obj({ enrolment: str(), expires_at: int(), key: str(), uri: str() }) as Schema<TotpEnrolment>),
   TrustGrant: ref((): Schema<TrustGrant> => obj({ budget: int(), expires_at: int(), level: int(), renew_at: int(), token: str() }) as Schema<TrustGrant>),
-  TrustInfo: ref((): Schema<TrustInfo> => obj({ algs: arr(str()), forward_auth: bool, header: str(), page_gate: bool, version: int(), wasm: str() }) as Schema<TrustInfo>),
+  TrustInfo: ref((): Schema<TrustInfo> => obj({ algs: arr(str()), forward_auth: bool, forward_name: orNull(str()), header: str(), page_gate: bool, version: int(), wasm: str() }) as Schema<TrustInfo>),
   TrustStatus: ref((): Schema<TrustStatus> => obj({ enabled: bool, needs: ref(() => decode.TokenNeeds), token: orNull(ref(() => decode.TokenStatus)) }) as Schema<TrustStatus>),
   TrustedDevice: ref((): Schema<TrustedDevice> => obj({ created_at: int(), expires_at: int(), id: str(), label: str(), last_used_at: orNull(int()) }) as Schema<TrustedDevice>),
   TryReq: ref((): Schema<TryReq> => obj({ body: jsonObject, event: jsonObject }) as Schema<TryReq>),
@@ -7460,6 +7463,7 @@ export const ops = {
   follow_role_order: op<{ name: string }, never, RoleDisplayFollowReq, RoleOrder, false>({ method: 'DELETE', path: '/servers/{name}/roles/display_order', ok: ref(() => decode.RoleOrder), paged: false }),
   forget_every: op<never, never, never, OkResp, false>({ method: 'DELETE', path: '/me/trusted_devices', ok: ref(() => decode.OkResp), paged: false }),
   forget_one: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/trusted_devices/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  forward_exchange: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/forward/exchange', ok: ref(() => decode.ExchangeResp), paged: false }),
   framing: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/widgets/{id}/framing', ok: null, paged: false }),
   friendship: op<{ username: string }, never, never, Friendship, false>({ method: 'GET', path: '/users/{username}/friendship', ok: ref(() => decode.Friendship), paged: false }),
   gated_counts: op<never, never, never, GatedCounts, false>({ method: 'GET', path: '/admin/onboarding/counts', ok: ref(() => decode.GatedCounts), paged: false }),

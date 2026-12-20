@@ -22,5 +22,6 @@ export interface AccountServer {
 }
 
 export type ProviderConfirmation = Confirmation
-export type ExchangeRequest = ExchangeReq | { factor: SecondFactorReq; confirm_as?: string }
+export type ExchangeRequest =
+  (ExchangeReq & { forward?: true }) | { factor: SecondFactorReq; confirm_as?: string }
 export type ExchangeResponse = ExchangeResp

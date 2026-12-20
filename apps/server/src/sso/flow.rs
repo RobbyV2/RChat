@@ -59,6 +59,8 @@ struct Pending {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct AppCode {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward_to: Option<String>,
     #[serde(default)]
     pub confirm: bool,
     pub kind: FlowKind,
@@ -92,7 +94,47 @@ fn admission_policy(cfg: &ProviderConfig) -> Option<String> {
     Some(hex::encode(hash.finalize()))
 }
 
+pub(crate) enum LoginMethod<'a> {
+    Oidc(std::sync::Arc<Provider>),
+    Forward(&'a super::forward::Forward),
+}
+
+impl LoginMethod<'_> {
+    pub fn sync_profile(&self) -> bool {
+        match self {
+            Self::Oidc(p) => p.config.sync_profile,
+            Self::Forward(_) => true,
+        }
+    }
+    pub async fn end_session(&self, sso: &super::Sso) -> bool {
+        match self {
+            Self::Oidc(p) => {
+                p.config.end_session
+                    && p.metadata(sso.http())
+                        .await
+                        .is_ok_and(|m| m.end_session_endpoint.is_some())
+            }
+            Self::Forward(p) => p.logout.is_some(),
+        }
+    }
+}
+
 impl AppCode {
+    pub(crate) fn method<'a>(&self, sso: &'a super::Sso) -> Option<LoginMethod<'a>> {
+        match &self.forward_to {
+            Some(_) => sso
+                .config
+                .forward
+                .as_deref()
+                .filter(|p| p.matches(self))
+                .map(LoginMethod::Forward),
+            None => sso
+                .provider(&self.identity.provider)
+                .filter(|p| self.matches_provider(&p.config))
+                .map(LoginMethod::Oidc),
+        }
+    }
+
     pub fn matches_provider(&self, cfg: &ProviderConfig) -> bool {
         self.identity.provider == cfg.id
             && self.identity.issuer == cfg.issuer
@@ -560,17 +602,9 @@ async fn complete(
     {
         return Err(CallbackError::Failed);
     }
-    let amr = match claims.claims.get("amr").and_then(|v| v.as_array()) {
-        Some(values) if values.iter().all(|v| v.is_string()) => {
-            rchat_identity::signin::REGISTERED_AMR
-                .into_iter()
-                .filter(|name| values.iter().any(|v| v.as_str() == Some(name)))
-                .map(str::to_owned)
-                .collect()
-        }
-        _ => Vec::new(),
-    };
+    let amr = registered_amr(claims.claims.get("amr"));
     let app = AppCode {
+        forward_to: None,
         amr,
         confirm: p.flow.confirm,
         session_key: p.flow.session_key,
@@ -655,13 +689,62 @@ pub(super) async fn issue_confirmation(
     })
 }
 
+pub(super) fn registered_amr(claim: Option<&serde_json::Value>) -> Vec<String> {
+    match claim.and_then(|v| v.as_array()) {
+        Some(values) if values.iter().all(|v| v.is_string()) => {
+            rchat_identity::signin::REGISTERED_AMR
+                .into_iter()
+                .filter(|name| values.iter().any(|v| v.as_str() == Some(name)))
+                .map(str::to_owned)
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub(crate) async fn forward_code(
+    state: &AppState,
+    identity: Identity,
+    amr: Vec<String>,
+    challenge: String,
+    to: &str,
+) -> Result<String, ApiError> {
+    let code = random();
+    let app = AppCode {
+        confirm: false,
+        kind: FlowKind::Login,
+        client_id: identity.issuer.clone(),
+        identity,
+        amr,
+        admission_policy: None,
+        user: None,
+        session_key: None,
+        auth_time: None,
+        challenge,
+        expires_at: state.clock.unix() + 60,
+        forward_to: Some(to.to_owned()),
+    };
+    put_back(&state.db, &code, &app, app.expires_at).await?;
+    Ok(code)
+}
+
 pub async fn take_code(db: &Db, code: &str, at: i64) -> Result<AppCode, ApiError> {
+    take_login(db, code, at, false).await
+}
+
+pub(crate) async fn take_login(
+    db: &Db,
+    code: &str,
+    at: i64,
+    forward: bool,
+) -> Result<AppCode, ApiError> {
     let id = secret_key(code);
     let (data, expires_at, sealed): (String, i64, Option<Vec<u8>>) = sqlx::query_as(
-        "DELETE FROM sso_pending WHERE id=$1 AND kind='code' AND expires_at>$2 RETURNING data, expires_at, data_sealed",
+        "DELETE FROM sso_pending WHERE id=$1 AND kind=$3 AND expires_at>$2 RETURNING data, expires_at, data_sealed",
     )
     .bind(&id)
     .bind(at)
+    .bind(if forward {"forward"} else {"code"})
     .fetch_optional(db)
     .await?
     .ok_or_else(expired)?;
@@ -674,7 +757,11 @@ pub async fn put_back(db: &Db, code: &str, c: &AppCode, expires_at: i64) -> Resu
     store(
         db,
         code,
-        "code",
+        if c.forward_to.is_some() {
+            "forward"
+        } else {
+            "code"
+        },
         &c.identity.provider,
         c,
         c.expires_at.min(expires_at),

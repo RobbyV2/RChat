@@ -233,6 +233,7 @@ if (location.pathname === '/sso/') {
     user: { ...me, has_password: false },
     token: 'fixture-token',
     end_session: false,
+    to: null,
     confirmation: null,
     trust: null,
   })

@@ -2,6 +2,10 @@ import { unnamed } from '../names'
 import assert from 'node:assert/strict'
 import { test, expect } from 'bun:test'
 import {
+  beginLogin,
+  canForward,
+  clearIntent,
+  forwardReturn,
   challengeOf,
   newVerifier,
   parseReturn,
@@ -151,6 +155,7 @@ test('a mismatched pinned user is never entered, and a late exchange cannot reac
     user: me('jules'),
     token: 'fixture-jules',
     end_session: false,
+    to: null,
     confirmation: null,
     trust: null,
   }
@@ -198,6 +203,7 @@ test('cancelling an issued login while book admission waits revokes only its tok
       user: me('alice'),
       token: 'abandoned',
       end_session: false,
+      to: null,
       confirmation: null,
       trust: null,
     })
@@ -557,6 +563,7 @@ for (const sibling of [false, true])
         user: me('alice'),
         token,
         end_session: false,
+        to: null,
         confirmation: null,
         trust: null,
       })
@@ -615,6 +622,7 @@ test('a second provider proof pins the account named in the challenge', async ()
     user: me('jules'),
     token: 'other-session',
     end_session: false,
+    to: null,
     confirmation: null,
     trust: null,
   })
@@ -657,4 +665,70 @@ test('provider challenges name a local account only after a verified exchange', 
   expect(step?.shared).toBe(true)
   expect(providerChallenge(acct, challenge('bob'), 'alice')).toBeNull()
   expect(providerChallenge(acct, challenge(), 'alice')).toBeNull()
+})
+
+test('proxy sign-in stays in the issuing browser tab and sends only a challenge and local path', async () => {
+  const origin = 'https://login.example'
+  const account = testAccount('alice', origin)
+  const wasWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const wasLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const storage = new Map<string, string>()
+  const location = new URL(origin + '/login/')
+  const fixture = {
+    location,
+    sessionStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    },
+  }
+  Object.defineProperty(globalThis, 'window', { value: fixture, configurable: true })
+  Object.defineProperty(globalThis, 'location', { value: location, configurable: true })
+  let address = ''
+  const actions = {
+    navigate: (url: string) => {
+      address = url
+    },
+    popup: () => false,
+  }
+  const code = newVerifier()
+  const search = '?forward_code=' + code
+  try {
+    setAuthBrowser({ ...actions, returnTo: 'web' })
+    expect(canForward('https://other.example')).toBe(false)
+    expect(forwardReturn(search, null)).toBeNull()
+    await beginLogin(account, { forward: 'company' }, '/p/invite/#local-key', 'alice')
+    const intent = readIntent()!
+    expect(intent.forward).toBe(true)
+    expect(intent.username).toBe('alice')
+    expect(intent.back).toBe('/p/invite/#local-key')
+    const url = new URL(address, origin)
+    expect(url.pathname).toBe('/forward-auth')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      challenge: await challengeOf(intent.verifier),
+      to: '/p/invite/',
+    })
+    expect(address).not.toContain(intent.verifier)
+    expect(address).not.toContain('local-key')
+    expect(forwardReturn(search, intent)).toEqual({ code, verifier: intent.verifier })
+    expect(forwardReturn(search, { ...intent, forward: undefined })).toBeNull()
+    expect(forwardReturn(search, { ...intent, origin: 'https://other.example' })).toBeNull()
+    expect(forwardReturn(search + '&forward_code=' + code, intent)).toBeNull()
+    expect(forwardReturn('?forward_code=bad', intent)).toBeNull()
+    expect(parseIntent(JSON.stringify({ ...intent, confirm: true }), intent.at)).toBeNull()
+    expect(parseIntent(JSON.stringify({ ...intent, purpose: 'link' }), intent.at)).toBeNull()
+    clearIntent(intent)
+    expect(readIntent()).toBeNull()
+    setAuthBrowser({ ...actions, returnTo: 'app' })
+    expect(forwardReturn(search, intent)).toBeNull()
+    expect(canForward(origin)).toBe(false)
+    await assert.rejects(beginLogin(account, { forward: 'company' }, '/'))
+    expect(storage.size).toBe(0)
+  } finally {
+    setAuthBrowser()
+    if (wasWindow) Object.defineProperty(globalThis, 'window', wasWindow)
+    else Reflect.deleteProperty(globalThis, 'window')
+    if (wasLocation) Object.defineProperty(globalThis, 'location', wasLocation)
+    else Reflect.deleteProperty(globalThis, 'location')
+  }
 })
