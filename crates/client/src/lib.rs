@@ -8,7 +8,9 @@
 mod call;
 mod gateway;
 mod http;
+mod session;
 mod storage;
+pub use session::{SecondFactor, SignedIn};
 mod trust;
 pub use call::{Api, Call, Operation};
 pub use gateway::{Gateway, GatewayEvent, Subscriptions};

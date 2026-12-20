@@ -541,3 +541,66 @@ async fn rust_client_renews_guest_account_and_sign_in_trust() {
     .await
     .expect("account gateway");
 }
+
+#[tokio::test]
+async fn rust_client_signs_in_keeps_one_session_and_signs_out() {
+    use rchat_client::{Client, Error, Secret};
+    use serde_json::json;
+    let server = start(
+        "client-login",
+        &[
+            ("FEATURE_POW", "off"),
+            ("FEATURE_ONBOARDING", "off"),
+            ("AUTH_REGISTRATION", "open"),
+        ],
+    );
+    let origin = format!("http://127.0.0.1:{}", open(&server).listeners[0]);
+    let build = || {
+        Client::builder(&origin)
+            .data_dir(server.dir.join("data"))
+            .build()
+            .unwrap()
+    };
+    let guest = build();
+    assert!(guest.restore_session().await.unwrap().is_none());
+    let username = "chloe";
+    let password = "client-test-example";
+    let body = serde_json::from_value(
+        json!({"username":username,"password":password,"avatar_kind":"identicon"}),
+    )
+    .unwrap();
+    guest.api().register(&body).send().await.unwrap();
+    let no_second = |_| async { panic!("unexpected second factor") };
+    let denied = guest
+        .sign_in(username, Secret::new("incorrect".into()), no_second)
+        .await;
+    assert!(matches!(denied,Err(Error::Api(e)) if e.api.status==401));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let signed = guest
+        .sign_in(username, Secret::new(password.to_owned()), no_second)
+        .await
+        .unwrap();
+    assert_eq!(signed.user.username, username);
+    signed.client.save_session().await.unwrap();
+    let restored = build().restore_session().await.unwrap().unwrap();
+    assert_eq!(
+        restored.api().me().send().await.unwrap().value.username,
+        username
+    );
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let other = guest
+        .sign_in(username, Secret::new(password.to_owned()), no_second)
+        .await
+        .unwrap()
+        .client;
+    other.save_session().await.unwrap();
+    restored.sign_out().await.unwrap();
+    assert!(matches!(
+        restored.api().me().send().await,
+        Err(Error::Credential)
+    ));
+    assert!(build().restore_session().await.unwrap().is_some());
+    other.sign_out().await.unwrap();
+    assert!(build().restore_session().await.unwrap().is_none());
+    assert!(guest.api().me().send().await.is_err());
+}
