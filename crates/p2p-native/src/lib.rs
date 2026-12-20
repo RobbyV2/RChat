@@ -5,6 +5,7 @@ pub use rchat_p2p as core;
 pub mod bridge;
 mod eval;
 mod files;
+pub mod peerjs;
 pub mod rtc;
 mod runner;
 mod socket;

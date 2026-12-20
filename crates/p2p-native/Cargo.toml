@@ -10,7 +10,10 @@ description = "The P2P core outside a browser: its storage, its links and its ru
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 rchat-crypto = { path = "../crypto" }
 rchat-p2p = { path = "../p2p" }
+rchat-route = { path = "../route" }
+rchat-wire = { path = "../wire" }
 redb = "5"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 rustls-native-certs = "0.8"
 serde_json = "1"
