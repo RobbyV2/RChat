@@ -525,6 +525,12 @@ pub struct Limits {
     /// Longest message text, in characters: by default 4000 (`MESSAGE_MAX_CHARS`).
     #[schema(example = 4000)]
     pub message_chars: usize,
+    /// Messages an account can send at once. Zero disables the message bucket.
+    #[serde(default)]
+    pub message_rate_burst: u32,
+    /// Messages replenished each minute. Zero disables the message bucket.
+    #[serde(default)]
+    pub message_rate_per_minute: u32,
     /// Longest username, server, channel or role name, in characters.
     #[schema(example = 100)]
     pub name_chars: usize,
@@ -703,6 +709,8 @@ impl Limits {
     pub fn of(limits: &crate::limits::Limits) -> Limits {
         Limits {
             message_chars: limits.message_max_chars,
+            message_rate_burst: limits.message_rate_burst,
+            message_rate_per_minute: limits.message_rate_per_minute,
             voice_room_max: limits.voice_room_max,
             screen_share: ScreenShareLimits::of(limits),
             follows_per_channel: crate::api::default_follows_per_channel(),

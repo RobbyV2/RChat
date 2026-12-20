@@ -66256,6 +66256,18 @@
             "example": 4000,
             "minimum": 0
           },
+          "message_rate_burst": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Messages an account can send at once. Zero disables the message bucket.",
+            "minimum": 0
+          },
+          "message_rate_per_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Messages replenished each minute. Zero disables the message bucket.",
+            "minimum": 0
+          },
           "name_chars": {
             "type": "integer",
             "description": "Longest username, server, channel or role name, in characters.",
