@@ -1,3 +1,4 @@
+import { LAYERS_MAX, Receivers, subscriptions, type Subscription } from './subscriptions'
 import { frameConfig, protectReceiver, protectSender } from './e2ee'
 import { receiverKeys, type FrameKeys, type FrameSource, type SenderKeys } from './keys'
 import type { P2pFrameKeys } from './p2p_keys'
@@ -79,8 +80,7 @@ export interface VideoWishes {
   screens: ReadonlySet<string>
 }
 
-// Wishes the server takes per `layers` frame, and how often a call sends one at most.
-const LAYERS_MAX = 256
+// How often a call can send its wishes to the server.
 export const LAYERS_EVERY_MS = 250
 
 // Why a connection to the media server ended: it was left, the server refused or dropped it, or
@@ -103,10 +103,11 @@ export interface SfuDeps {
 
 // One server frame, read at the edge: unknown types and fields are ignored.
 export type SfuFrame =
-  | { type: 'joined'; sid: number; sdp: string }
+  | { type: 'joined'; sid: number; sdp: string; subscriptions?: true }
+  | { type: 'subscriptions'; tracks: Subscription[] }
   | { type: 'offer'; sdp: string }
   | { type: 'answer'; sdp: string }
-  | { type: 'peer'; sid: number; user: string | null }
+  | { type: 'peer'; sid: number; user: string | null; subscriptions?: true }
   | { type: 'gone'; sid: number }
   | { type: 'error'; message: string; capacity: boolean }
   | { type: 'left' }
@@ -120,15 +121,22 @@ export const readSfuFrame = (raw: unknown): SfuFrame | null => {
   if (raw.length * 3 > FRAME_MAX && new TextEncoder().encode(raw).length > FRAME_MAX) return null
   const v = jsonOr(raw, jsonObject, null)
   if (!v) return null
+  const selected = v.subscriptions === true ? { subscriptions: true as const } : {}
   switch (v.type) {
+    case 'subscriptions': {
+      const tracks = subscriptions(v.tracks)
+      return tracks && { type: 'subscriptions', tracks }
+    }
     case 'joined':
-      return int(v.sid) && text(v.sdp) ? { type: 'joined', sid: v.sid, sdp: v.sdp } : null
+      return int(v.sid) && text(v.sdp)
+        ? { type: 'joined', sid: v.sid, sdp: v.sdp, ...selected }
+        : null
     case 'offer':
     case 'answer':
       return text(v.sdp) ? { type: v.type, sdp: v.sdp } : null
     case 'peer':
       return int(v.sid) && (v.user === null || text(v.user, 256))
-        ? { type: 'peer', sid: v.sid, user: v.user }
+        ? { type: 'peer', sid: v.sid, user: v.user, ...selected }
         : null
     case 'gone':
       return int(v.sid) ? { type: 'gone', sid: v.sid } : null
@@ -151,6 +159,8 @@ export const readSfuFrame = (raw: unknown): SfuFrame | null => {
 // and gets everyone else's. With `keys`, every frame is sealed before it leaves and opened after
 // it arrives, so the server forwards frames it can't read.
 export class SfuClient {
+  private receivers = new Receivers()
+  private retireCbs: ((sid: string, t: MediaStreamTrack, source: FrameSource) => void)[] = []
   private ws: SocketLike | null = null
   private pc: RTCPeerConnection | null = null
   private keys: SfuKeys | undefined
@@ -159,11 +169,11 @@ export class SfuClient {
   private stepDeadline: Cancel | null = null
   private answered = false
   private disconnected: Cancel | null = null
-  private senders: Record<'audio' | VideoSource, RelaySender> | null = null
+  private senders: Partial<Record<FrameSource, RelaySender>> = {}
   private deadline: Cancel | null = null
   private guards: Cancel[] = []
   private trackCbs: ((from: string, t: MediaStreamTrack, source: FrameSource) => void)[] = []
-  private peerCbs: ((sid: string, user: string | null) => void)[] = []
+  private peerCbs: ((sid: string, user: string | null, selected: boolean) => void)[] = []
   private goneCbs: ((sid: string) => void)[] = []
   private endCbs: ((end: SfuEnd) => void)[] = []
   private joined: { done: () => void; fail: (e: Error) => void } | null = null
@@ -179,7 +189,11 @@ export class SfuClient {
     this.trackCbs.push(cb)
   }
 
-  onPeer(cb: (sid: string, user: string | null) => void) {
+  onRetire(cb: (sid: string, t: MediaStreamTrack, source: FrameSource) => void) {
+    this.retireCbs.push(cb)
+  }
+
+  onPeer(cb: (sid: string, user: string | null, selected: boolean) => void) {
     this.peerCbs.push(cb)
   }
 
@@ -214,25 +228,23 @@ export class SfuClient {
     })
     this.pc = pc
     const failed = () => this.end({ why: 'closed' })
-    const outgoing = (source: 'audio' | VideoSource) => {
-      const { sender } = pc.addTransceiver(source === 'audio' ? 'audio' : 'video', {
-        direction: 'sendonly',
-        ...(source === 'camera' ? { sendEncodings: SIMULCAST } : {}),
-      })
-      // Chromium needs the transform before negotiation, including on replacements.
-      if (keys) this.guards.push(protectSender(sender, keys.forSender(source)))
-      return new RelaySender(sender, failed)
-    }
-    this.senders = {
-      audio: outgoing('audio'),
-      camera: outgoing('camera'),
-      screen: outgoing('screen'),
-    }
+    this.outgoing(pc, 'audio')
+    this.outgoing(pc, 'camera')
+    const screenReceiver = this.outgoing(pc, 'screen')
+    screenReceiver.track.enabled = false
     pc.ontrack = e => {
+      // The screen m-line establishes video reception but never binds a publication.
+      if (e.receiver === screenReceiver) return
       const stream = e.streams[0]?.id
-      const from = stream === undefined ? null : readStream(e.track.kind, stream)
+      const selected = this.receivers.publisher(e.receiver)
+      const from = selected
+        ? { sid: String(selected.sid), source: selected.source }
+        : stream === undefined
+          ? null
+          : readStream(e.track.kind, stream)
       const keys = this.keys
-      if (keys) protectReceiver(e.receiver, (from && keys.from?.(from.sid)) || keys)
+      if (keys && !selected)
+        this.guards.push(protectReceiver(e.receiver, (from && keys.from?.(from.sid)) || keys))
       if (from) for (const cb of this.trackCbs) cb(from.sid, e.track, from.source)
     }
     pc.onconnectionstatechange = () => this.connection()
@@ -248,7 +260,7 @@ export class SfuClient {
         const sdp = pc.localDescription?.sdp
         if (this.ended) return
         if (!sdp) throw new Error('No offer')
-        ws.send(JSON.stringify({ type: 'join', target, sdp }))
+        ws.send(JSON.stringify({ type: 'join', target, sdp, subscriptions: true }))
       })
     }
     ws.onmessage = e => {
@@ -257,6 +269,21 @@ export class SfuClient {
     }
     ws.onclose = () => this.end({ why: 'closed' })
     return joined
+  }
+
+  private outgoing(pc: RTCPeerConnection, source: FrameSource) {
+    const audio = source === 'audio' || source === 'screen_audio'
+    const { sender, receiver } = pc.addTransceiver(audio ? 'audio' : 'video', {
+      // Negotiating the first incoming video after audio is already playing
+      // silences the first microphone in Chromium. Establish both directions
+      // on the screen slot up front. Only recvonly slots carry received media.
+      direction: source === 'screen' ? 'sendrecv' : 'sendonly',
+      ...(source === 'camera' ? { sendEncodings: SIMULCAST } : {}),
+    })
+    // Install the sender's transform before its first offer, including on replacements.
+    if (this.keys) this.guards.push(protectSender(sender, this.keys.forSender(source)))
+    this.senders[source] = new RelaySender(sender, () => this.end({ why: 'closed' }))
+    return receiver
   }
 
   // Sends `track` through the server, sealed when the call has keys (its sender was guarded at
@@ -280,7 +307,11 @@ export class SfuClient {
 
   // Sends `track` (the client owns it from now on) as the camera or the screen, or nothing.
   // `tune` then sets what its sender may spend.
-  async send(source: VideoSource, track: MediaStreamTrack | null, tune?: SenderTune) {
+  async send(
+    source: VideoSource | 'screen_audio',
+    track: MediaStreamTrack | null,
+    tune?: SenderTune
+  ) {
     const sender = this.senders?.[source]
     if (!sender) return track?.stop()
     await sender.replace(track, tune)
@@ -344,6 +375,21 @@ export class SfuClient {
     })
   }
 
+  private async offerReceivers(pc: RTCPeerConnection, ws: SocketLike, addedSender = false) {
+    const offer = await this.receivers.offer(
+      pc,
+      (p, t) => {
+        for (const cb of this.retireCbs) cb(String(p.sid), t, p.source)
+      },
+      (p, receiver) => {
+        const keys = this.keys
+        return keys ? protectReceiver(receiver, keys.from?.(String(p.sid)) ?? keys) : undefined
+      },
+      addedSender
+    )
+    if (offer && !this.ended) ws.send(JSON.stringify(offer))
+  }
+
   private frame(f: SfuFrame) {
     const { pc, ws } = this
     if (!pc || !ws || this.ended) return
@@ -353,6 +399,13 @@ export class SfuClient {
         this.sid = String(f.sid)
         this.step(async () => {
           await pc.setRemoteDescription({ type: 'answer', sdp: f.sdp })
+          if (this.ended) return
+          // Earlier servers treat every audio m-line as a microphone. Only add
+          // the share's audio after this server confirms the new negotiation.
+          if (f.subscriptions) {
+            this.outgoing(pc, 'screen_audio')
+            await this.offerReceivers(pc, ws, true)
+          }
           this.answered = true
           this.connection()
         })
@@ -368,11 +421,19 @@ export class SfuClient {
           if (sdp && !this.ended) ws.send(JSON.stringify({ type: 'answer', sdp }))
         })
         return
+      case 'subscriptions':
+        if (!this.sid) return
+        this.receivers.select(f.tracks)
+        this.step(() => this.offerReceivers(pc, ws))
+        return
       case 'answer':
-        this.step(() => pc.setRemoteDescription({ type: 'answer', sdp: f.sdp }))
+        this.step(async () => {
+          await pc.setRemoteDescription({ type: 'answer', sdp: f.sdp })
+          if (!this.ended) await this.offerReceivers(pc, ws)
+        })
         return
       case 'peer':
-        for (const cb of this.peerCbs) cb(String(f.sid), f.user)
+        for (const cb of this.peerCbs) cb(String(f.sid), f.user, !!f.subscriptions)
         return
       case 'gone':
         for (const cb of this.goneCbs) cb(String(f.sid))
@@ -398,8 +459,9 @@ export class SfuClient {
     this.stepDeadline = null
     this.disconnected?.()
     this.disconnected = null
-    if (this.senders) for (const sender of Object.values(this.senders)) sender.close()
-    this.senders = null
+    for (const sender of Object.values(this.senders)) sender.close()
+    this.senders = {}
+    this.receivers.close()
     for (const stop of this.guards.splice(0)) stop()
     if (this.pc) {
       this.pc.ontrack = null
@@ -428,7 +490,11 @@ export interface SfuLink {
   leave(): void
   // Sends a copy of the camera or the screen through the server (null: stops it), within the
   // budget `tune` gives its sender.
-  send(source: VideoSource, track: MediaStreamTrack | null, tune?: SenderTune): Promise<void>
+  send(
+    source: VideoSource | 'screen_audio',
+    track: MediaStreamTrack | null,
+    tune?: SenderTune
+  ): Promise<void>
   // The video the call shows now; the server sends only that.
   show(wishes: VideoWishes): void
   // Applies new, withdrawn and conflicting publisher identities to live tracks.
@@ -442,6 +508,8 @@ export interface SfuLink {
 export interface SfuEvents {
   // Called again on a roster change, including for tracks that arrived early.
   accepts?(user: string): boolean
+  peer?(user: string, selected: boolean): void
+  retire?(user: string, t: MediaStreamTrack, source: FrameSource): void
   track(user: string, t: MediaStreamTrack, source: FrameSource): void
   gone(user: string): void
   ended(): void
@@ -482,6 +550,7 @@ export function sfuLink(
     string,
     {
       user: string | null
+      selected: boolean
       tracks: Map<FrameSource, MediaStreamTrack>
     }
   >()
@@ -489,7 +558,7 @@ export function sfuLink(
   const observe = (sid: string) => {
     let p = publishers.get(sid)
     if (!p && publishers.size < VOICE_USER_LIMIT_MAX) {
-      p = { user: null, tracks: new Map() }
+      p = { user: null, selected: false, tracks: new Map() }
       publishers.set(sid, p)
     }
     return p
@@ -503,7 +572,7 @@ export function sfuLink(
   }
   const seal = opts.seal
   const rotations = new Set<Cancel>()
-  // The sender keys a join takes at once (audio, camera and screen).
+  // The sender keys a join takes at once (microphone, camera, screen and its audio).
   let pool: SenderKeys[] = []
   const keys: SfuKeys | undefined =
     opts.keys ??
@@ -574,6 +643,7 @@ export function sfuLink(
       }
       p.user = user
       owner.set(user, sid)
+      events.peer?.(user, p.selected)
       changed = undefined
     }
     if (!user) return
@@ -582,9 +652,12 @@ export function sfuLink(
       else if (changed === undefined || source === changed) events.track(user, t, source)
     }
   }
-  client.onPeer((sid, user) => {
+  client.onPeer((sid, user, selected) => {
     const p = observe(sid)
     if (!p) return
+    const changed = p.selected !== selected
+    p.selected = selected
+    if (p.user && changed && p.user === named(sid)) events.peer?.(p.user, selected)
     if (target.kind !== 'p2p') {
       if (user === null) users.delete(sid)
       else users.set(sid, user)
@@ -598,6 +671,12 @@ export function sfuLink(
     p.tracks.set(source, t)
     flush(sid, source)
     tell()
+  })
+  client.onRetire((sid, t, source) => {
+    const p = publishers.get(sid)
+    if (p?.tracks.get(source) !== t) return
+    p.tracks.delete(source)
+    if (p.user && owner.get(p.user) === sid) events.retire?.(p.user, t, source)
   })
   client.onGone(sid => {
     withdraw(sid)
@@ -621,7 +700,7 @@ export function sfuLink(
   return {
     join: async mic => {
       try {
-        if (seal) pool = await seal.take(3)
+        if (seal) pool = await seal.take(4)
         if (ended) throw new Error('The call ended')
         if (target.kind === 'p2p') {
           if (!keys) throw new Error('A P2P call seals its frames')

@@ -206,12 +206,16 @@ enum ClientFrame {
     Join {
         target: serde_json::Value,
         sdp: String,
+        #[serde(default)]
+        subscriptions: bool,
     },
     Answer {
         sdp: String,
     },
     Offer {
         sdp: String,
+        #[serde(default)]
+        bindings: Vec<super::subscriptions::Binding>,
     },
     Leave,
     Layers {
@@ -229,9 +233,13 @@ enum ClientFrame {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ServerFrame<'a> {
+    Subscriptions {
+        tracks: &'a [super::subscriptions::Subscription],
+    },
     Joined {
         sid: Sid,
         sdp: &'a str,
+        subscriptions: bool,
     },
     Offer {
         sdp: &'a str,
@@ -242,6 +250,7 @@ enum ServerFrame<'a> {
     Peer {
         sid: Sid,
         user: Option<&'a str>,
+        subscriptions: bool,
     },
     Gone {
         sid: Sid,
@@ -264,9 +273,15 @@ impl<'a> ServerFrame<'a> {
 
     fn of(signal: &'a Signal, refused: &'a mut Option<ApiError>) -> ServerFrame<'a> {
         match signal {
+            Signal::Subscriptions(tracks) => ServerFrame::Subscriptions { tracks },
             Signal::Offer(sdp) => ServerFrame::Offer { sdp },
             Signal::Answer(sdp) => ServerFrame::Answer { sdp },
-            Signal::Peer { sid, user } => ServerFrame::Peer {
+            Signal::Peer {
+                sid,
+                user,
+                subscriptions,
+            } => ServerFrame::Peer {
+                subscriptions: *subscriptions,
                 sid: *sid,
                 user: user.as_deref(),
             },
@@ -309,9 +324,18 @@ const FRAMES_PER_SEC: f64 = 10.0;
 /// `leave`. In `layers`, a `want` entry `{sid, q}` caps one sender's camera and
 /// `{sid, q, screen: true}` its screen (`q` is `h`, `m`, `l` or `off`), video without an entry
 /// gets `rest` (`h` when absent), and `last` limits cameras to those of that many most recent
-/// speakers. The server sends `joined` `{sid, sdp}` with its answer, `offer` `{sdp}` when
-/// tracks are added or removed, `answer` `{sdp}`, `peer` `{sid, user}` for each other
-/// participant (`user` is null in P2P calls; each forwarded track's stream id is the sender's
+/// speakers. A client can send `subscriptions: true` in `join` to negotiate its own receivers.
+/// The server then sends `subscriptions` with a `tracks` list of `{sid, track, source}` for the
+/// speakers and video it should receive. Sources are `audio`, `camera`, `screen` and
+/// `screen_audio`. A screen's audio follows its video and does not compete with microphones.
+/// The client offers a recvonly m-line per publication,
+/// with `bindings: [{sid, track, mid}]` mapping the publication to its receive MID. Changed
+/// selections stop retired receivers. Video starts off until the first layer request.
+/// The server sends `joined` `{sid, sdp, subscriptions}` with its answer. When
+/// `subscriptions` is true, a second outgoing audio m-line carries the screen's audio.
+/// Otherwise the server sends `offer` `{sdp}` when tracks are added or removed. It also sends
+/// `answer` `{sdp}`, `peer` `{sid, user, subscriptions}` for each other
+/// participant (`user` is null in P2P calls; on server offers a track's stream id is the sender's
 /// `sid`, followed by `-screen` for a screen), `gone` `{sid}`, `error` `{message}` and `left`.
 /// A voice channel needs the account in it, a DM call needs the account in the answered call,
 /// and P2P calls need an account; anything else is `Not found`. Video is forwarded only from
@@ -460,7 +484,11 @@ async fn client_frame(
     frame: ClientFrame,
 ) -> bool {
     match frame {
-        ClientFrame::Join { target, sdp } => {
+        ClientFrame::Join {
+            target,
+            sdp,
+            subscriptions,
+        } => {
             if let Some(j) = joined.take() {
                 sfu.leave(j.sid).await;
             }
@@ -477,7 +505,7 @@ async fn client_frame(
             };
             let (user, target) = (admitted.user.clone(), admitted.target.clone());
             let (out, signals) = mpsc::channel::<Signal>(sfu.signal_room());
-            match sfu.join(admitted, sdp, out).await {
+            match sfu.join(admitted, sdp, subscriptions, out).await {
                 Ok((sid, answer)) => {
                     *joined = Some(Joined {
                         sid,
@@ -485,7 +513,15 @@ async fn client_frame(
                         target,
                         signals,
                     });
-                    send(socket, &ServerFrame::Joined { sid, sdp: &answer }).await
+                    send(
+                        socket,
+                        &ServerFrame::Joined {
+                            sid,
+                            sdp: &answer,
+                            subscriptions,
+                        },
+                    )
+                    .await
                 }
                 Err(r) => send(socket, &ServerFrame::error(&r.error())).await,
             }
@@ -496,9 +532,9 @@ async fn client_frame(
             }
             true
         }
-        ClientFrame::Offer { sdp } => {
+        ClientFrame::Offer { sdp, bindings } => {
             if let Some(j) = joined {
-                sfu.offer(j.sid, sdp).await;
+                sfu.offer(j.sid, sdp, bindings).await;
             }
             true
         }

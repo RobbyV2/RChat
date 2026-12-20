@@ -29,11 +29,11 @@ const INDEX_MAX = 2 ** 22
 // at once.
 const PEER_IDS_MAX = 4
 const SENDERS_MAX = 8
-// A publisher can have four mesh slots and three relay senders, plus reconnects.
+// A publisher can have four mesh slots and four relay senders, plus reconnects.
 // A full budget cannot evict an existing key and reset its replay window.
 const INSTANCES_PER_SECRET = 64
-// A join guards its audio, camera and screen senders at once.
-const SPARES = 3
+// A join guards its microphone, camera, screen and screen audio senders at once.
+const SPARES = 4
 
 export const p2pKeyId = (index: number, generation: number) => index * 256 + (generation % 256)
 

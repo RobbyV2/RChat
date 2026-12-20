@@ -1570,6 +1570,29 @@ describe('the media server', () => {
     expect(micTo(alice, 'carol')).toBeNull()
   })
 
+  test('a quiet member stays on the relay when a receiver is retired', async () => {
+    const { alice, servers } = await call(2)
+    const [link] = servers[0].links
+    link.events.peer?.('bob', true)
+    link.events.peer?.('carol', true)
+    await settle()
+    expect(alice.transport()).toBe('sfu')
+    expect(heardMic(alice, 'bob')).toBeUndefined()
+    expect(micTo(alice, 'bob')).toBeNull()
+    const mic = new FakeTrack('audio') as unknown as MediaStreamTrack
+    link.events.track('bob', mic, 'audio')
+    expect(heardMic(alice, 'bob')).toBe(mic)
+    link.events.retire?.('bob', mic, 'audio')
+    await settle()
+    expect(heardMic(alice, 'bob')).toBeUndefined()
+    expect(micTo(alice, 'bob')).toBeNull()
+    expect(alice.transport()).toBe('sfu')
+    link.events.gone('bob')
+    await settle()
+    expect(alice.transport()).toBe('hybrid')
+    expect(micTo(alice, 'bob')).toBe(local(alice))
+  })
+
   test('when the server refuses or drops the call, every voice is back on the mesh at once', async () => {
     const { alice, servers } = await call(2)
     const [link] = servers[0].links
@@ -1630,8 +1653,9 @@ describe('the media server', () => {
     await alice.camera(true)
     await alice.share(true)
     alice.setMediaChoices({ cameraAllowed: false, screenAllowed: false })
-    expect(link.sent.slice(-2)).toEqual([
+    expect(link.sent.slice(-3)).toEqual([
       ['camera', null],
+      ['screen_audio', null],
       ['screen', null],
     ])
     await settle()

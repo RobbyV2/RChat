@@ -938,6 +938,23 @@ describe('voice participant sets', () => {
     expect(names(net, inCh(a))).toEqual(['A', 'F'])
   })
 
+  test('the signed join reaches existing participants before the first media key', async () => {
+    const net = new Net()
+    const [a, b] = ['A', 'B'].map(n => net.add(n))
+    net.connect(a, b)
+    await a.voice.join(ROOM, CH, { plan, muted: false })
+    await net.flush()
+    const sync = b.media.sync.bind(b.media)
+    b.media.sync = (users, replaced) => {
+      if (users.includes(a.ik) && !b.media.users.includes(a.ik))
+        b.voice.send(a.ik, { p2pRoom: ROOM, ch: CH }, { fk: { id: 1, k: 'A'.repeat(43) } })
+      sync(users, replaced)
+    }
+    await b.voice.join(ROOM, CH, { plan, muted: false })
+    await net.flush()
+    expect(a.media.signals).toEqual([b.ik])
+  })
+
   test('negotiation only with participants we connect media with', async () => {
     const net = new Net()
     const [a, b, c] = ['A', 'B', 'C'].map(n => net.add(n))

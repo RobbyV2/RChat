@@ -6,9 +6,11 @@ mod forward;
 mod peer;
 mod room;
 pub mod signal;
+mod subscriptions;
 #[cfg(test)]
 mod tests;
 mod video;
+mod workers;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -73,9 +75,16 @@ impl Refusal {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Signal {
     Offer(String),
+    Subscriptions(Vec<subscriptions::Subscription>),
     Answer(String),
-    Peer { sid: Sid, user: Option<String> },
-    Gone { sid: Sid },
+    Peer {
+        sid: Sid,
+        user: Option<String>,
+        subscriptions: bool,
+    },
+    Gone {
+        sid: Sid,
+    },
     Error(Refusal),
     Left,
 }
@@ -99,8 +108,10 @@ type Joined = Result<(Sid, String), Refusal>;
 
 enum Cmd {
     Join {
+        worker: Arc<usize>,
         admitted: Admitted,
         offer: String,
+        receiver_offers: bool,
         out: mpsc::Sender<Signal>,
         reply: oneshot::Sender<Joined>,
     },
@@ -111,6 +122,7 @@ enum Cmd {
     Offer {
         sid: Sid,
         sdp: String,
+        bindings: Vec<subscriptions::Binding>,
     },
     Leave {
         sid: Sid,
@@ -133,16 +145,17 @@ enum Cmd {
     },
 }
 
-/// The running media server: one UDP socket and the task that owns every call.
+/// Calls share a public UDP port and each stays on one media worker.
 pub struct Sfu {
-    tx: mpsc::Sender<Cmd>,
+    workers: Vec<mpsc::Sender<Cmd>>,
+    placement: workers::Placement,
     /// The address the socket is bound to.
     pub local: SocketAddr,
     /// The address clients reach it on.
     pub public: SocketAddr,
     /// Most participants in one call (`SFU_MAX_PARTICIPANTS`).
     pub max_participants: usize,
-    task: AbortHandle,
+    tasks: Vec<AbortHandle>,
 }
 
 /// The media socket's buffers ask the system for this much, so a busy moment of the media task
@@ -177,16 +190,48 @@ impl Sfu {
             .generate_certificate()
             .ok_or_else(|| anyhow::anyhow!("the media server could not make its certificate"))?;
         let socket = Arc::new(socket);
-        let core = room::Core::new(config.clone(), public, Arc::clone(&socket), crypto, cert);
-        let (tx, rx) = mpsc::channel(1024);
-        let task = tokio::spawn(run(core, socket, rx)).abort_handle();
+        let count = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(16);
+        let shared = Arc::new(workers::Shared::new(
+            config.max_streams,
+            config.user_bytes_per_sec,
+        ));
+        let mut workers = Vec::new();
+        let (others, receivers): (Vec<_>, Vec<_>) = (1..count).map(|_| mpsc::channel(2048)).unzip();
+        let port = workers::Inlet::Port {
+            socket: socket.clone(),
+            shared: shared.clone(),
+            others,
+        };
+        let inlets = std::iter::once(port).chain(receivers.into_iter().map(workers::Inlet::Routed));
+        let mut tasks = Vec::new();
+        for (index, datagrams) in inlets.enumerate() {
+            let core = room::Core::new(
+                config.clone(),
+                public,
+                socket.clone(),
+                crypto.clone(),
+                cert.clone(),
+                shared.clone(),
+                workers::Worker { index, count },
+            );
+            let (tx, rx) = mpsc::channel(1024);
+            workers.push(tx);
+            tasks.push(tokio::spawn(run(core, datagrams, rx)).abort_handle());
+        }
         Ok(Sfu {
-            tx,
+            workers,
+            placement: workers::Placement::default(),
             local,
             public,
             max_participants: config.max_participants,
-            task,
+            tasks,
         })
+    }
+
+    fn worker(&self, sid: Sid) -> &mpsc::Sender<Cmd> {
+        &self.workers[(sid % self.workers.len() as Sid) as usize]
     }
 
     /// How many signals a participant's socket may hold before the participant is dropped: a
@@ -200,70 +245,93 @@ impl Sfu {
         &self,
         admitted: Admitted,
         offer: String,
+        receiver_offers: bool,
         out: mpsc::Sender<Signal>,
     ) -> Joined {
         let (reply, answer) = oneshot::channel();
+        let worker = self.placement.assign(admitted.target(), self.workers.len());
+        let tx = &self.workers[*worker];
         let cmd = Cmd::Join {
+            worker,
             admitted,
             offer,
+            receiver_offers,
             out,
             reply,
         };
-        if self.tx.send(cmd).await.is_err() {
+        if tx.send(cmd).await.is_err() {
             return Err(Refusal::Full);
         }
         answer.await.unwrap_or(Err(Refusal::Full))
     }
 
     pub(crate) async fn answer(&self, sid: Sid, sdp: String) {
-        let _ = self.tx.send(Cmd::Answer { sid, sdp }).await;
+        let _ = self.worker(sid).send(Cmd::Answer { sid, sdp }).await;
     }
 
-    pub(crate) async fn offer(&self, sid: Sid, sdp: String) {
-        let _ = self.tx.send(Cmd::Offer { sid, sdp }).await;
+    pub(crate) async fn offer(&self, sid: Sid, sdp: String, bindings: Vec<subscriptions::Binding>) {
+        let _ = self
+            .worker(sid)
+            .send(Cmd::Offer { sid, sdp, bindings })
+            .await;
     }
 
     pub(crate) async fn leave(&self, sid: Sid) {
-        let _ = self.tx.send(Cmd::Leave { sid }).await;
+        let _ = self.worker(sid).send(Cmd::Leave { sid }).await;
     }
 
     /// Sets which video, and how good, the participant wants.
     pub(crate) async fn layers(&self, sid: Sid, layers: Layers) {
-        let _ = self.tx.send(Cmd::Layers { sid, layers }).await;
+        let _ = self.worker(sid).send(Cmd::Layers { sid, layers }).await;
     }
 
     /// Takes the participant's admission as the access rules give it now.
     pub(crate) async fn readmit(&self, sid: Sid, admitted: Admitted) {
-        let _ = self.tx.send(Cmd::Readmit { sid, admitted }).await;
+        let _ = self.worker(sid).send(Cmd::Readmit { sid, admitted }).await;
     }
 
     /// Holds the bandwidth estimate toward the participant at `bps`.
     #[cfg(test)]
     pub(crate) async fn estimate(&self, sid: Sid, bps: u64) {
-        let _ = self.tx.send(Cmd::Estimate { sid, bps }).await;
+        let _ = self.worker(sid).send(Cmd::Estimate { sid, bps }).await;
     }
 
     /// What it counted so far.
     pub async fn counters(&self) -> Counters {
-        let (reply, counters) = oneshot::channel();
-        let _ = self.tx.send(Cmd::Counters { reply }).await;
-        counters.await.unwrap_or_default()
+        let mut total = Counters::default();
+        for worker in &self.workers {
+            let (reply, counts) = oneshot::channel();
+            let _ = worker.send(Cmd::Counters { reply }).await;
+            if let Ok(c) = counts.await {
+                total.forwarded += c.forwarded;
+                total.video_forwarded += c.video_forwarded;
+                total.layer_switches += c.layer_switches;
+                total.keyframe_requests += c.keyframe_requests;
+                total.dropped += c.dropped;
+                total.withheld += c.withheld;
+                total.quiet += c.quiet;
+                total.refused_streams += c.refused_streams;
+                total.send_errors += c.send_errors;
+            }
+        }
+        total
     }
 
     /// Stops it, ending every call through it.
     pub fn close(&self) {
-        self.task.abort();
+        for task in &self.tasks {
+            task.abort();
+        }
     }
 }
 
 impl Drop for Sfu {
     fn drop(&mut self) {
-        self.task.abort();
+        self.close();
     }
 }
 
-async fn run(mut core: room::Core, socket: Arc<UdpSocket>, mut rx: mpsc::Receiver<Cmd>) {
-    let mut buf = vec![0u8; 2048];
+async fn run(mut core: room::Core, mut packets: workers::Inlet, mut rx: mpsc::Receiver<Cmd>) {
     loop {
         let now = tokio::time::Instant::now().into_std();
         if core.next_wake(now) <= now {
@@ -277,16 +345,8 @@ async fn run(mut core: room::Core, socket: Arc<UdpSocket>, mut rx: mpsc::Receive
                 Some(cmd) => command(&mut core, cmd),
                 None => return,
             },
-            got = socket.recv_from(&mut buf) => {
-                if let Ok((n, from)) = got {
-                    core.datagram(&buf[..n], from, tokio::time::Instant::now().into_std());
-                }
-                for _ in 1..BATCH {
-                    let Ok((n, from)) = socket.try_recv_from(&mut buf) else {
-                        break;
-                    };
-                    core.datagram(&buf[..n], from, tokio::time::Instant::now().into_std());
-                }
+            alive = packets.receive(&mut core) => {
+                if !alive { return; }
             }
             () = tokio::time::sleep_until(tokio::time::Instant::from_std(wake)) => {
                 core.timeouts(tokio::time::Instant::now().into_std());
@@ -298,20 +358,27 @@ async fn run(mut core: room::Core, socket: Arc<UdpSocket>, mut rx: mpsc::Receive
 fn command(core: &mut room::Core, cmd: Cmd) {
     match cmd {
         Cmd::Join {
+            worker,
             admitted,
             offer,
+            receiver_offers,
             out,
             reply,
         } => {
-            let _ = reply.send(core.join(
+            let joined = core.join(
+                worker,
                 admitted,
                 &offer,
+                receiver_offers,
                 out,
                 tokio::time::Instant::now().into_std(),
-            ));
+            );
+            if let Err(Ok((sid, _))) = reply.send(joined) {
+                core.remove(sid, false);
+            }
         }
         Cmd::Answer { sid, sdp } => core.answered(sid, &sdp),
-        Cmd::Offer { sid, sdp } => core.offered(sid, &sdp),
+        Cmd::Offer { sid, sdp, bindings } => core.offered(sid, &sdp, &bindings),
         Cmd::Leave { sid } => core.remove(sid, false),
         Cmd::Layers { sid, layers } => core.layers(sid, layers),
         Cmd::Readmit { sid, admitted } => core.readmit(sid, admitted),
