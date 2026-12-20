@@ -28,12 +28,23 @@ export async function mayKeepCopy(
   rec: EventRecord,
   get: (id: string) => Promise<EventRecord | undefined>
 ) {
-  if (rec.disappearAt !== undefined || rec.expired) return false
-  if (rec.type === 'fedit' && !rec.target) return false
-  const post = rec.target ? await get(rec.target) : rec
-  if (!post || post.room !== rec.room || post.disappearAt !== undefined || post.expired)
-    return false
-  if (!post.thread) return true
-  const root = await get(post.thread)
-  return !!root && root.room === rec.room && root.disappearAt === undefined && !root.expired
+  let row = rec
+  let relation: 'event' | 'target' | 'thread' = 'event'
+  for (;;) {
+    const step = core().historyCopyStep(
+      relation,
+      row.room === rec.room,
+      row.disappearAt !== undefined,
+      !!row.expired,
+      row.type === 'fedit',
+      !!row.target,
+      !!row.thread
+    )
+    if (step === 'keep' || step === 'omit') return step === 'keep'
+    const id = row[step]
+    const next = id && (await get(id))
+    if (!next) return false
+    relation = step
+    row = next
+  }
 }

@@ -12,6 +12,7 @@ use rchat_crypto::{
     kdf,
 };
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
 
 const TAG: &[u8] = b"rchat-p2p-transfer1\0";
@@ -167,13 +168,7 @@ impl Policy {
     ) -> Result<Sealed, Error> {
         let head = dump::Header::new(&b64u(&rng.bytes::<16>()), dump.head.at)
             .map_err(|_| Error::Damaged)?;
-        let raw = dump::write(
-            &head,
-            dump.rows
-                .iter()
-                .filter(|(name, _, _)| account::transferable(name))
-                .map(|(n, v, k)| (n.as_str(), v, k.as_ref())),
-        );
+        let raw = dump.portable(&head)?;
         let salt = rng.bytes::<16>();
         let iv = rng.bytes::<12>();
         let key = self.derive(pass, &salt, cost)?;
@@ -219,6 +214,90 @@ pub struct Opened {
     pub files_key: Option<[u8; 32]>,
 }
 
+fn may_copy(event: &Value, events: &HashMap<&str, &Value>) -> bool {
+    let mut row = event;
+    let mut relation = "event";
+    loop {
+        relation = crate::history::copy_step(
+            relation,
+            row["room"] == event["room"],
+            row.get("disappearAt").is_some(),
+            row["expired"] == true,
+            row["type"] == "fedit",
+            row["target"].as_str().is_some_and(|id| !id.is_empty()),
+            row["thread"].as_str().is_some_and(|id| !id.is_empty()),
+        );
+        match relation {
+            "keep" => return true,
+            "omit" => return false,
+            key => {
+                let Some(next) = row[key].as_str().and_then(|id| events.get(id)) else {
+                    return false;
+                };
+                row = next;
+            }
+        }
+    }
+}
+
+impl Opened {
+    /// Preserve the signed chain, never a durable copy of a disappearing
+    /// body or its pending send. Index first because edits can precede posts.
+    pub fn portable(&self, head: &dump::Header) -> Result<Vec<u8>, Error> {
+        let mut events = HashMap::new();
+        let mut omitted = HashMap::new();
+        for (table, row, _) in &self.rows {
+            if table != "events" {
+                continue;
+            }
+            let id = row["id"].as_str().ok_or(Error::Damaged)?;
+            if events.contains_key(id) || omitted.contains_key(id) {
+                return Err(Error::Damaged);
+            }
+            if row["unreadable"] == true {
+                omitted.insert(id, None);
+            } else {
+                events.insert(id, row);
+            }
+        }
+        for (&id, &row) in &events {
+            if row["layer"] != "c" || may_copy(row, &events) {
+                continue;
+            }
+            let mut header = row.clone();
+            let fields = header.as_object_mut().ok_or(Error::Damaged)?;
+            fields.remove("files");
+            fields.remove("atts");
+            header["wire"] = json!({"ev": row["wire"]["ev"],"c":null,"sig":row["wire"]["sig"]});
+            header["redacted"] = Value::Bool(true);
+            header["purged"] = Value::Bool(true);
+            header["expired"] = Value::Bool(true);
+            omitted.insert(id, Some(header));
+        }
+        Ok(dump::write(
+            head,
+            self.rows.iter().filter_map(|(name, row, key)| {
+                let value = match name.as_str() {
+                    "events" => match omitted.get(row["id"].as_str()?) {
+                        Some(header) => header.as_ref()?,
+                        None => row,
+                    },
+                    "outbox" => {
+                        let id = row["id"].as_str()?;
+                        if !events.contains_key(id) || omitted.contains_key(id) {
+                            return None;
+                        }
+                        row
+                    }
+                    _ if account::transferable(name) => row,
+                    _ => return None,
+                };
+                Some((name.as_str(), value, key.as_ref()))
+            }),
+        ))
+    }
+}
+
 pub struct Sealed {
     pub section: Value,
     pub attachments: Option<(Header, [u8; 32])>,
@@ -228,6 +307,63 @@ pub struct Sealed {
 mod tests {
     use super::*;
     use crate::proto::{limits::registry, rng::FixedRng};
+
+    #[test]
+    fn a_move_drops_timed_bodies_dependents_and_pending_sends() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../../assets/p2p/move.json")).unwrap();
+        let sec = &fixture["section"];
+        let pass = fixture["pass"].as_str().unwrap();
+        let cost = Cost::parse(&sec["kdf"]).unwrap();
+        let mut policy = Policy::new(&registry().local([]));
+        policy.min = cost;
+        let mut source = policy.open(sec, pass, None).unwrap();
+        source.rows.retain(|(name, ..)| name == "self");
+        source
+            .rows
+            .push(("outbox".into(), json!({"id":"gone"}), None));
+        for (id, extra) in [
+            ("edit", json!({"target":"reply"})),
+            ("reply", json!({"thread":"root"})),
+            ("root", json!({"disappearAt": 9000000000000_i64})),
+            ("missing", json!({"target":"gone"})),
+            ("unreadable", json!({"unreadable":true})),
+            ("kept", json!({})),
+        ] {
+            let mut event = json!({"id":id,"room":"r","layer":"c","files":["index"],"atts":["h"],
+                "wire":{"ev":{"id":id},"sig":"signature","c":{"body":"content"}}});
+            event
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            source.rows.push(("events".into(), event, None));
+            source.rows.push(("outbox".into(), json!({"id":id}), None));
+        }
+        let export = policy
+            .seal(&FixedRng::new("copy"), pass, cost, &source, false)
+            .unwrap();
+        let restored = policy.open(&export.section, pass, None).unwrap();
+        let mut headers = 0;
+        let mut pending = Vec::new();
+        for (name, row, _) in restored.rows {
+            match name.as_str() {
+                "outbox" => pending.push(row["id"].clone()),
+                "events" if row["id"] == "kept" => assert!(row["wire"]["c"].is_object()),
+                "events" => {
+                    assert_ne!(row["id"], "unreadable");
+                    assert!(row["wire"]["c"].is_null());
+                    assert_eq!(row["wire"]["sig"], "signature");
+                    assert_eq!(row["expired"], true);
+                    assert_eq!(row["purged"], true);
+                    assert!(row.get("files").is_none() && row.get("atts").is_none());
+                    headers += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(headers, 4);
+        assert_eq!(pending, [json!("kept")]);
+    }
 
     #[test]
     fn browser_section_is_reproduced_and_native_sections_reopen() {

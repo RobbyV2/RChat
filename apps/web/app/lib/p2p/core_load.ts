@@ -731,6 +731,15 @@ export interface P2pModule {
   expiresMs(sent: number, received: number, seconds: number): number | undefined
   historyExpired(deadline: number | undefined, already: boolean, now: number): boolean
   historyShorten(deadline: number | undefined, until: number | undefined): number | undefined
+  historyCopyStep(
+    relation: 'event' | 'target' | 'thread',
+    sameRoom: boolean,
+    timed: boolean,
+    expired: boolean,
+    followEdit: boolean,
+    target: boolean,
+    thread: boolean
+  ): 'target' | 'thread' | 'omit' | 'keep'
   shareLive(rows: string, now: number, hourMs: number, hours: number): string
   shareTotal(rows: string): string
   shareAdd(rows: string, now: number, bytes: number, hourMs: number): string
