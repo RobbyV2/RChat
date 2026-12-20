@@ -489,6 +489,23 @@ interface ServerRoleWrite {
   free(): void
 }
 
+export interface BulkPipeCore {
+  free(): void
+  start(epoch: number): Bytes | undefined
+  handshake(wire: Uint8Array): number | undefined
+  install(send: Uint8Array, recv: Uint8Array): Bytes | undefined
+  seal(part: Uint8Array): Bytes
+  block(hash: Uint8Array, index: number, offset: number, data: Uint8Array): Bytes
+  message(body: Uint8Array): void
+  take(): Bytes | undefined
+  receive(wire: Uint8Array): string
+  hash(): string | undefined
+  index(): number | undefined
+  offset(): number | undefined
+  data(): Bytes
+  bytes(): number
+}
+
 export interface FileBlocksCore {
   readonly size: number
   readonly pending: number
@@ -515,6 +532,7 @@ export interface PictureGateCore {
 }
 
 export interface P2pModule {
+  BulkPipe: new (opener: boolean, nonce: Uint8Array) => BulkPipeCore
   FileBlocks: new (size: number) => FileBlocksCore
   fileFits(bytes: number): boolean
   fileBlockLength(bytes: number, i: number): number | undefined

@@ -195,15 +195,29 @@ pub fn parse_data(payload: &[u8]) -> Result<(u8, u64, &[u8]), FrameError> {
 
 /// A message cut into chunks: a 4-byte sequence number, a last flag, then the data.
 pub fn chunk(msg: &[u8]) -> Result<Vec<Vec<u8>>, FrameError> {
+    chunks(msg, None)
+}
+
+/// Bulk control frames also carry the one-byte part kind inside the sealed
+/// payload. Keep the same wire maximum for both kinds of pipe.
+pub fn bulk_chunks(msg: &[u8], kind: u8) -> Result<Vec<Vec<u8>>, FrameError> {
+    chunks(msg, Some(kind))
+}
+
+fn chunks(msg: &[u8], kind: Option<u8>) -> Result<Vec<Vec<u8>>, FrameError> {
     if msg.len() > MESSAGE_MAX {
         return Err(FrameError::MessageTooLarge);
     }
-    let count = msg.len().div_ceil(CHUNK_DATA).max(1);
+    let capacity = CHUNK_DATA - usize::from(kind.is_some());
+    let count = msg.len().div_ceil(capacity).max(1);
     Ok((0..count)
         .map(|seq| {
-            let data =
-                &msg[(seq * CHUNK_DATA).min(msg.len())..((seq + 1) * CHUNK_DATA).min(msg.len())];
-            let mut out = Vec::with_capacity(CHUNK_HEADER + data.len());
+            let data = &msg[seq * capacity..((seq + 1) * capacity).min(msg.len())];
+            let mut out =
+                Vec::with_capacity(CHUNK_HEADER + data.len() + usize::from(kind.is_some()));
+            if let Some(kind) = kind {
+                out.push(kind);
+            }
             out.extend((seq as u32).to_be_bytes());
             out.push(u8::from(seq == count - 1));
             out.extend(data);
