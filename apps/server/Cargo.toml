@@ -55,7 +55,9 @@ rchat-notify = { path = "../../crates/notify", features = ["schema"] }
 rchat-perms = { path = "../../crates/perms" }
 rchat-profanity = { path = "../../crates/profanity" }
 rchat-reports = { path = "../../crates/reports", features = ["schema"] }
-rchat-p2p-native = { path = "../../crates/p2p-native", features = ["widget-bridge"] }
+rchat-p2p-native = { path = "../../crates/p2p-native", features = [
+  "widget-bridge",
+] }
 rchat-p2p-proto = { path = "../../crates/p2p-proto", features = ["schema"] }
 rchat-place = { path = "../../crates/place", features = ["schema"] }
 rchat-pow = { path = "../../crates/pow", default-features = false, features = [
@@ -64,14 +66,20 @@ rchat-pow = { path = "../../crates/pow", default-features = false, features = [
 ] }
 rchat-settings = { path = "../../crates/settings" }
 rchat-turn-stream = { path = "../../crates/turn-stream" }
-rchat-wire = { path = "../../crates/wire", features = ["schema", "cli", "pacing"] }
+rchat-wire = { path = "../../crates/wire", features = [
+  "schema",
+  "cli",
+  "pacing",
+] }
 rchat-e2ee = { path = "../../crates/e2ee" }
 rchat-identity = { path = "../../crates/identity", features = ["jose"] }
 sha2 = "0.11.1"
 subtle = "2"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
-chrono-tz = "0.10"
-time = { version = "0.3", features = ["formatting"] }
+jiff = { version = "0.2", default-features = false, features = [
+  "std",
+  "tzdb-bundle-always",
+] }
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 hmac = "0.13"
 hex = "0.4.3"
 age = "0.13.0"

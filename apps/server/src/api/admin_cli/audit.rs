@@ -1,8 +1,8 @@
 use crate::api::{grants::record::AuditMask, instance_audit::Entry};
+use crate::clock::{calendar_day, rfc3339};
 use crate::config::AppConfig;
 use crate::db::cli::snapshot;
 use crate::stored::Fields;
-use chrono::{DateTime, NaiveDate};
 use futures_util::TryStreamExt;
 use serde_json::{Value, json};
 use sqlx::{AnyConnection, Row};
@@ -28,13 +28,13 @@ fn instant(value: &str) -> Result<i64, &'static str> {
     if let Ok(n) = value.parse::<i64>() {
         return Ok(n);
     }
-    if let Ok(day) = NaiveDate::parse_from_str(value, "%Y-%m-%d") {
-        return Ok(day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp());
+    if let Ok(day) = calendar_day(value) {
+        return Ok(day.midnight().assume_utc().unix_timestamp());
     }
-    if let Ok(time) = DateTime::parse_from_rfc3339(value)
-        && time.timestamp_subsec_nanos() == 0
+    if let Ok(time) = rfc3339(value)
+        && time.nanosecond() == 0
     {
-        return Ok(time.timestamp());
+        return Ok(time.unix_timestamp());
     }
     Err("Use YYYY-MM-DD, a whole second with a time zone or Unix seconds")
 }

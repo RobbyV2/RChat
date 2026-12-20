@@ -433,10 +433,10 @@ async fn compliance_export_by_date_range() {
             .map(|e| e.status()),
         not_found
     );
-    let first = chrono::DateTime::from_timestamp(base, 0)
+    let first = time::OffsetDateTime::from_unix_timestamp(base)
         .expect("day")
-        .date_naive();
-    let name = |d: i64| (first + chrono::Days::new(d as u64)).to_string();
+        .date();
+    let name = |d: i64| (first + time::Duration::days(d)).to_string();
     let two = exported(&state, true, &name(0), &name(1))
         .await
         .expect("export");

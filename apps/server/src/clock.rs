@@ -8,6 +8,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) fn calendar_day(value: &str) -> Result<time::Date, time::error::Parse> {
+    time::Date::parse(
+        value,
+        time::macros::format_description!("[year]-[month]-[day]"),
+    )
+}
+
+pub(crate) fn rfc3339(value: &str) -> Result<time::OffsetDateTime, time::error::Parse> {
+    time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Clock(Source);
 
