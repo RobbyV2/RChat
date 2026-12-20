@@ -6,7 +6,6 @@ import {
   CERTS_MAX,
   checkCard,
   decodeCard,
-  encodeCard,
   looksLikeCard,
   makeCard,
   PREFIX,
@@ -121,7 +120,6 @@ export const cardsVectors = async () => {
     signCert(ik, key(`dk vera ${n}`).pk, AT + n, `Device ${n}`)
   )
   const card = makeCard(ik, [certs[0]], '  Vera  ', 'chat.example.org')
-  const full = makeCard(ik, certs.slice(0, CERTS_MAX), 'Vera', 'chat.example.org')
   const others = signCert(key('ik mallory'), key('dk mallory 1').pk, AT, 'Other')
   const texts: [string, string][] = [
     ['a card, compressed', CARD_COMPRESSED],
