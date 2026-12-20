@@ -1,0 +1,130 @@
+http:
+  middlewares:
+    rchat-strip:
+      headers:
+        customRequestHeaders:
+          X-Rchat-User: ""
+          X_rchat-User: ""
+          X-Rchat_user: ""
+          X_rchat_user: ""
+          X-Rchat-Name: ""
+          X_rchat-Name: ""
+          X-Rchat_name: ""
+          X_rchat_name: ""
+          X-Rchat-Subject: ""
+          X_rchat-Subject: ""
+          X-Rchat_subject: ""
+          X_rchat_subject: ""
+          X-Rchat-Groups: ""
+          X_rchat-Groups: ""
+          X-Rchat_groups: ""
+          X_rchat_groups: ""
+          X-Rchat-Avatar: ""
+          X_rchat-Avatar: ""
+          X-Rchat_avatar: ""
+          X_rchat_avatar: ""
+          X-Rchat-Assertion: ""
+          X_rchat-Assertion: ""
+          X-Rchat_assertion: ""
+          X_rchat_assertion: ""
+          Remote-User: ""
+          Remote_user: ""
+          Remote-Name: ""
+          Remote_name: ""
+          Remote-Groups: ""
+          Remote_groups: ""
+          Remote-Email: ""
+          Remote_email: ""
+          X-Authentik-Username: ""
+          X_authentik-Username: ""
+          X-Authentik_username: ""
+          X_authentik_username: ""
+          X-Authentik-Name: ""
+          X_authentik-Name: ""
+          X-Authentik_name: ""
+          X_authentik_name: ""
+          X-Authentik-Uid: ""
+          X_authentik-Uid: ""
+          X-Authentik_uid: ""
+          X_authentik_uid: ""
+          X-Authentik-Groups: ""
+          X_authentik-Groups: ""
+          X-Authentik_groups: ""
+          X_authentik_groups: ""
+          X-Authentik-Email: ""
+          X_authentik-Email: ""
+          X-Authentik_email: ""
+          X_authentik_email: ""
+          X-Authentik-Meta-App: ""
+          X_authentik-Meta-App: ""
+          X-Authentik_meta-App: ""
+          X_authentik_meta-App: ""
+          X-Authentik-Meta_app: ""
+          X_authentik-Meta_app: ""
+          X-Authentik_meta_app: ""
+          X_authentik_meta_app: ""
+          X-Auth-Request-User: ""
+          X_auth-Request-User: ""
+          X-Auth_request-User: ""
+          X_auth_request-User: ""
+          X-Auth-Request_user: ""
+          X_auth-Request_user: ""
+          X-Auth_request_user: ""
+          X_auth_request_user: ""
+          X-Auth-Request-Preferred-Username: ""
+          X_auth-Request-Preferred-Username: ""
+          X-Auth_request-Preferred-Username: ""
+          X_auth_request-Preferred-Username: ""
+          X-Auth-Request_preferred-Username: ""
+          X_auth-Request_preferred-Username: ""
+          X-Auth_request_preferred-Username: ""
+          X_auth_request_preferred-Username: ""
+          X-Auth-Request-Preferred_username: ""
+          X_auth-Request-Preferred_username: ""
+          X-Auth_request-Preferred_username: ""
+          X_auth_request-Preferred_username: ""
+          X-Auth-Request_preferred_username: ""
+          X_auth-Request_preferred_username: ""
+          X-Auth_request_preferred_username: ""
+          X_auth_request_preferred_username: ""
+          X-Auth-Request-Groups: ""
+          X_auth-Request-Groups: ""
+          X-Auth_request-Groups: ""
+          X_auth_request-Groups: ""
+          X-Auth-Request_groups: ""
+          X_auth-Request_groups: ""
+          X-Auth_request_groups: ""
+          X_auth_request_groups: ""
+          X-Auth-Request-Email: ""
+          X_auth-Request-Email: ""
+          X-Auth_request-Email: ""
+          X_auth_request-Email: ""
+          X-Auth-Request_email: ""
+          X_auth-Request_email: ""
+          X-Auth_request_email: ""
+          X_auth_request_email: ""
+    rchat-auth:
+      forwardAuth:
+        address: "http://rchat:3000/_rchat/proxy/auth/traefik?application=application_7Qk"
+        trustForwardHeader: false
+        preserveLocationHeader: true
+        authResponseHeaders: ["X-RChat-User", "X-RChat-Name", "X-RChat-Subject", "X-RChat-Groups", "X-RChat-Avatar", "X-RChat-Assertion"]
+  routers:
+    protected-rchat:
+      rule: "Host(`wiki.example.com`) && PathRegexp(`^/_rchat/proxy/(start|callback|sign_out|denied|needs_two_factor)$`)"
+      tls: {}
+      service: rchat
+    protected:
+      rule: "Host(`wiki.example.com`)"
+      middlewares: ["rchat-strip", "rchat-auth"]
+      tls: {}
+      service: protected
+  services:
+    rchat:
+      loadBalancer:
+        servers:
+          - url: "http://rchat:3000"
+    protected:
+      loadBalancer:
+        servers:
+          - url: "http://wiki:8080"
