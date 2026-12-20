@@ -226,7 +226,7 @@ function SwitchControl({ row }: { row: SwitchRow }) {
       const { pending, held, rules_locked } = await sendTo(account, ask.call(ops.gated_counts, {}))
       askConfirm({
         title: 'Turn off server onboarding?',
-        body: `Across all servers, ${pending} pending memberships will be let in and ${rules_locked} rules locks will be lifted until onboarding is turned back on. Moderator holds will stay in effect for ${held} memberships. All setups will be kept.`,
+        body: `Across all servers, ${pending} pending ${pending === 1 ? 'member' : 'members'} will be let in and ${rules_locked} ${rules_locked === 1 ? 'rules lock' : 'rules locks'} will be lifted until onboarding is turned back on. ${held} ${held === 1 ? 'member will stay on hold' : 'members will stay on hold'}. All setups will be kept.`,
         confirm: 'Turn off',
         action: save,
       })
