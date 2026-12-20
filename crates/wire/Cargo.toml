@@ -7,8 +7,23 @@ publish = false
 [features]
 pacing = ["dep:tokio"]
 default = ["events"]
-events = ["dep:rchat-automation", "dep:rchat-content", "dep:rchat-notify", "dep:rchat-perms", "dep:rchat-place", "dep:rchat-settings", "dep:time"]
-schema = ["events", "dep:utoipa", "rchat-automation/schema", "rchat-content/schema", "rchat-notify/schema", "rchat-place/schema"]
+events = [
+  "dep:rchat-automation",
+  "dep:rchat-content",
+  "dep:rchat-notify",
+  "dep:rchat-perms",
+  "dep:rchat-place",
+  "dep:rchat-settings",
+  "dep:time",
+]
+schema = [
+  "events",
+  "dep:utoipa",
+  "rchat-automation/schema",
+  "rchat-content/schema",
+  "rchat-notify/schema",
+  "rchat-place/schema",
+]
 cli = ["events", "dep:clap"]
 
 [dependencies]
