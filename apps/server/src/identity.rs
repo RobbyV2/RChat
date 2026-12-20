@@ -795,7 +795,7 @@ impl Verifier {
         let url = &issuer.keys;
         let checked = match self.rules.allow_local {
             true => crate::net_guard::pin_local(url).await,
-            false => crate::net_guard::check(url, &crate::net_guard::Policy::issuers()).await,
+            false => crate::net_guard::federation(url).await,
         }
         .map_err(|e| format!("{}: {e}", url.host_str().unwrap_or_default()))?;
         let client = checked

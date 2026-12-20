@@ -13,6 +13,7 @@ use crate::api::{ApiError, MediaRef};
 use crate::crypt::media::{Facts, MediaKey, ObjectReader, chunks};
 use crate::db::media as files;
 use crate::db::{Db, MediaKind, User, is_sqlite};
+use crate::outbound::storage::Storage as _;
 use crate::state::AppState;
 
 /// The refusal of an upload whose `place` is not one.
@@ -195,10 +196,9 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
     let data = match size {
         0 => Vec::new(),
         _ => bucket
-            .get_object(s3_key(id))
+            .read_object(s3_key(id))
             .await
-            .map_err(ApiError::internal)?
-            .to_vec(),
+            .map_err(ApiError::internal)?,
     };
     if data.len() as i64 != size {
         return Err(ApiError::internal(format!(
@@ -206,7 +206,7 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
         )));
     }
     bucket
-        .put_object_with_content_type(
+        .upload_object(
             sealed_key(id),
             &key.seal_object(id, &data),
             super::NEUTRAL_MIME,
@@ -224,7 +224,7 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
         return Ok(true);
     }
     let gone = !files::exists(db, id).await?;
-    if gone && let Err(e) = bucket.delete_object(sealed_key(id)).await {
+    if gone && let Err(e) = bucket.remove_object(sealed_key(id)).await {
         tracing::warn!("s3 delete failed for {}: {e}", sealed_key(id));
     }
     Ok(false)
@@ -237,7 +237,7 @@ async fn plain_gone(state: &AppState, id: &str) -> Result<(), ApiError> {
         return Ok(());
     };
     bucket
-        .delete_object(s3_key(id))
+        .remove_object(s3_key(id))
         .await
         .map_err(ApiError::internal)?;
     files::plain_object_gone(&state.db, id).await?;
@@ -373,10 +373,9 @@ pub(crate) async fn reseal_now(
         (true, None) => return Ok(Some(Outcome::Left)),
         (true, Some(bucket)) => {
             let object = bucket
-                .get_object(sealed_key(id))
+                .read_object(sealed_key(id))
                 .await
-                .map_err(ApiError::internal)?
-                .to_vec();
+                .map_err(ApiError::internal)?;
             let named = crate::crypt::media::object_header(&object)
                 .map_err(ApiError::internal)?
                 .0;
@@ -391,7 +390,7 @@ pub(crate) async fn reseal_now(
                 drop(object);
                 let data = parts.concat();
                 bucket
-                    .put_object_with_content_type(
+                    .upload_object(
                         sealed_key(id),
                         &fresh.seal_object(id, &data),
                         super::NEUTRAL_MIME,
@@ -425,7 +424,7 @@ pub(crate) async fn reseal_now(
         let now = files::seal_key(db, id).await?;
         if matches!(now, None | Some(None))
             && let Some(bucket) = state.bucket()
-            && let Err(e) = bucket.delete_object(sealed_key(id)).await
+            && let Err(e) = bucket.remove_object(sealed_key(id)).await
         {
             tracing::warn!("s3 delete failed for {}: {e}", sealed_key(id));
         }
@@ -471,11 +470,11 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
         }
         (true, Some(bucket)) => {
             let object = bucket
-                .get_object(sealed_key(id))
+                .read_object(sealed_key(id))
                 .await
                 .map_err(ApiError::internal)?;
             let mut reader = ObjectReader::new(id, size as u64, key.clone());
-            let Ok(parts) = reader.feed(&object.to_vec()) else {
+            let Ok(parts) = reader.feed(&object) else {
                 return Ok(false);
             };
             if !reader.finished() {
@@ -490,7 +489,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     }
     if let (true, Some(bucket)) = (in_s3, state.bucket()) {
         bucket
-            .put_object_with_content_type(s3_key(id), &data, &mime)
+            .upload_object(s3_key(id), &data, &mime)
             .await
             .map_err(ApiError::internal)?;
     }
@@ -505,7 +504,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     tx.commit().await?;
     if marked == 1
         && let Some(bucket) = state.bucket()
-        && let Err(e) = bucket.delete_object(sealed_key(id)).await
+        && let Err(e) = bucket.remove_object(sealed_key(id)).await
     {
         tracing::warn!("s3 delete failed for {}: {e}", sealed_key(id));
     }

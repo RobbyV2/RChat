@@ -51,6 +51,16 @@ fn bundled(app: &AppHandle) -> Option<Resolver> {
 }
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
+    let forwarder = app.state::<rchat_forwarder::Forwarder>().inner().clone();
+    rchat_desktop_core::server::install_connector(move |permit, tls, http2| {
+        let forwarder = forwarder.clone();
+        async move {
+            forwarder
+                .server_transport(&permit, tls, http2)
+                .await
+                .map_err(|_| std::io::Error::other("Server route unavailable"))
+        }
+    })?;
     let logs = Logs::new();
     logs.install(cfg!(dev));
     let built_in = dirs::default_dir(&app.path().app_data_dir()?);

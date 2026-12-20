@@ -58,8 +58,12 @@ impl Sso {
             http: OnceLock::new(),
         }
     }
-    fn client() -> reqwest::Result<crate::outbound::Outbound> {
-        crate::net_guard::operator_client(provider::FETCH_TIMEOUT, None)
+    fn client(config: &SsoConfig) -> reqwest::Result<crate::outbound::Outbound> {
+        crate::net_guard::operator_client(
+            config.providers.iter().map(|p| p.issuer.as_str()),
+            provider::FETCH_TIMEOUT,
+            None,
+        )
     }
     pub fn new(config: SsoConfig) -> anyhow::Result<Self> {
         if let Some(proxy) = &config.forward {
@@ -75,7 +79,7 @@ impl Sso {
         let http = if config.providers.is_empty() {
             OnceLock::new()
         } else {
-            OnceLock::from(Self::client()?)
+            OnceLock::from(Self::client(&config)?)
         };
         Ok(Self {
             config,
@@ -91,7 +95,7 @@ impl Sso {
     }
     pub fn http(&self) -> &crate::outbound::Outbound {
         self.http
-            .get_or_init(|| Self::client().expect("SSO client"))
+            .get_or_init(|| Self::client(&self.config).expect("SSO client"))
     }
     pub fn auth_info(&self, password_login: bool, registration: Registration) -> AuthInfo {
         let oidc = (!self.config.providers.is_empty()).then_some(true);
