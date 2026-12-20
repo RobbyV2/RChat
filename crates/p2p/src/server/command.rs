@@ -121,6 +121,24 @@ fn fields(src: &Content, keep: &[&str]) -> Content {
 
 // Unlike extensible registers, settings and channels are rewritten from known fields only.
 // An oversize extension planted by another author must not block our next write.
+pub(super) fn known_channel(channel: &Content) -> Content {
+    fields(
+        channel,
+        &[
+            "name",
+            "kind",
+            "pos",
+            "topic",
+            "gone",
+            "restrict_view",
+            "restrict_send",
+            "sensitive",
+            "text_only",
+            "slow",
+        ],
+    )
+}
+
 fn settings(src: &Content) -> Content {
     let mut out = fields(src, &["name", "color", "history"]);
     if let Some(system) = src.get("system").and_then(Value::as_object) {
@@ -218,21 +236,7 @@ impl Facts {
             }
         }
         // A rename must not cast another vote on independent timer and user-limit registers.
-        let mut out = fields(
-            channel,
-            &[
-                "name",
-                "kind",
-                "pos",
-                "topic",
-                "gone",
-                "restrict_view",
-                "restrict_send",
-                "sensitive",
-                "text_only",
-                "slow",
-            ],
-        );
+        let mut out = known_channel(channel);
         if let Some(name) = patch.get("name").and_then(Value::as_str) {
             patch.insert("name".into(), self.name(name));
         }

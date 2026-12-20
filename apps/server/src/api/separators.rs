@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::Row;
 use utoipa::ToSchema;
 
@@ -9,75 +9,14 @@ use crate::api::access::{Proof, grants, not_found, resolve_separator, resolve_se
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
 use crate::api::categories::{NEXT_POSITION, announce, bump, load_layout};
 use crate::api::{
-    ApiError, ApiErrorBody, Authed, ChannelLayout, NAME_MAX, OkResp, ProfanityTarget, Separator,
+    ApiError, ApiErrorBody, Authed, ChannelLayout, OkResp, ProfanityTarget, Separator,
     check_profanity, ok,
 };
 use crate::db::Db;
 use crate::state::AppState;
 
-/// How a category header is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum CategoryStyle {
-    /// The name in small capitals.
-    #[default]
-    Default,
-    /// The name exactly as written, followed by a dotted line.
-    Dots,
-    /// The name exactly as written, followed by a solid line.
-    Line,
-}
-
-impl CategoryStyle {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CategoryStyle::Default => "default",
-            CategoryStyle::Dots => "dots",
-            CategoryStyle::Line => "line",
-        }
-    }
-
-    /// The stored column; anything unknown reads as `default`.
-    pub fn stored(value: &str) -> Self {
-        match value {
-            "dots" => CategoryStyle::Dots,
-            "line" => CategoryStyle::Line,
-            _ => CategoryStyle::Default,
-        }
-    }
-}
-
-/// How a separator line is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum SeparatorStyle {
-    /// The label followed by a dotted line.
-    #[default]
-    Dots,
-    /// The label followed by a solid line.
-    Line,
-    /// The label alone, without a line (a bare line when the label is empty).
-    Plain,
-}
-
-impl SeparatorStyle {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SeparatorStyle::Dots => "dots",
-            SeparatorStyle::Line => "line",
-            SeparatorStyle::Plain => "plain",
-        }
-    }
-
-    /// The stored column; anything unknown reads as `dots`.
-    pub fn stored(value: &str) -> Self {
-        match value {
-            "line" => SeparatorStyle::Line,
-            "plain" => SeparatorStyle::Plain,
-            _ => SeparatorStyle::Dots,
-        }
-    }
-}
+pub use rchat_place::layout::{CategoryStyle, SeparatorStyle};
+use rchat_place::layout::{LabelError, SEPARATOR_LABEL_MAX, validate_label};
 
 /// Request body for creating a separator.
 #[derive(Deserialize, ToSchema)]
@@ -111,18 +50,15 @@ pub struct SeparatorPatch {
 
 async fn clean_label(db: &Db, raw: &str) -> Result<String, ApiError> {
     let label = raw.trim().to_string();
-    if label.chars().count() > NAME_MAX {
-        return Err(ApiError::invalid(
-            format!("Separator label must be at most {NAME_MAX} characters"),
+    validate_label(&label).map_err(|problem| match problem {
+        LabelError::TooLong => ApiError::invalid(
+            format!("Separator label must be at most {SEPARATOR_LABEL_MAX} characters"),
             "label",
-        ));
-    }
-    if label.chars().any(char::is_control) {
-        return Err(ApiError::invalid(
-            "Separator label cannot contain control characters",
-            "label",
-        ));
-    }
+        ),
+        LabelError::Control => {
+            ApiError::invalid("Separator label cannot contain control characters", "label")
+        }
+    })?;
     if !label.is_empty() {
         check_profanity(db, ProfanityTarget::CategoryNames, &label).await?;
     }

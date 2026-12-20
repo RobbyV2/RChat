@@ -324,7 +324,7 @@ async fn separator_writes_check_the_label_the_cap_and_who_asks() {
         add_member(db, "rchat", "alice", 1, 0, 0).await;
         add_member(db, "rchat", "bob", 0, 0, 0).await;
         let status = |r: Result<Separator, ApiError>| r.map(|_| ()).map_err(|ApiError(c, _, _)| c);
-        let long = "x".repeat(NAME_MAX + 1);
+        let long = "x".repeat(SEPARATOR_LABEL_MAX + 1);
         for bad in [long.as_str(), "line\nbreak"] {
             let Err(ApiError(code, _, reason)) =
                 new_separator(&state, "alice", serde_json::json!({ "label": bad })).await
@@ -338,7 +338,7 @@ async fn separator_writes_check_the_label_the_cap_and_who_asks() {
                 "{bad:?}"
             );
         }
-        let stars = "\u{2605}".repeat(NAME_MAX);
+        let stars = "\u{2605}".repeat(SEPARATOR_LABEL_MAX);
         let ok = new_separator(&state, "alice", serde_json::json!({ "label": stars }))
             .await
             .expect("100 characters");

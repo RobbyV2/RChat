@@ -269,27 +269,16 @@ fn items(layout: &ChannelLayout) -> Vec<(Item, Option<i64>)> {
         .chain(categories.iter().map(|c| (Some(c.id), &c.channels)));
     let mut out = Vec::new();
     for (category, channels) in groups {
-        let mut seps: Vec<&Separator> = separators
+        let seps = separators
             .iter()
             .filter(|s| s.category_id.filter(|c| known.contains(c)) == category)
-            .collect();
-        seps.sort_by_key(|s| s.after.clamp(0, channels.len() as i64));
-        let mut seps = seps.into_iter().peekable();
-        for (k, channel) in channels
-            .iter()
-            .map(Some)
-            .chain(std::iter::once(None))
-            .enumerate()
-        {
-            while let Some(sep) =
-                seps.next_if(|s| s.after.clamp(0, channels.len() as i64) <= k as i64)
-            {
-                out.push((Item::Separator(sep.id), category));
-            }
-            if let Some(id) = channel {
-                out.push((Item::Channel(*id), category));
-            }
-        }
+            .map(|s| (s.after, Item::Separator(s.id)));
+        let rows = channels.iter().copied().map(Item::Channel).collect();
+        out.extend(
+            rchat_place::layout::merge(rows, seps)
+                .into_iter()
+                .map(|row| (row, category)),
+        );
     }
     out
 }
