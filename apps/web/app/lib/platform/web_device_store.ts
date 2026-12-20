@@ -1,4 +1,4 @@
-import { readLocal, writeLocal } from '../instances'
+import { readLocal, writeLocal } from '../settings'
 import type { DeviceStore } from './device_store'
 
 export const webDeviceStore: DeviceStore = {

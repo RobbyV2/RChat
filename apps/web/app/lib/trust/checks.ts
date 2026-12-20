@@ -1,4 +1,4 @@
-import { cell } from './cell'
+import { cell } from '../place/live'
 import { SolveQueue, type Handle, type Priority } from './queue'
 import type { TrustKind } from './policy'
 

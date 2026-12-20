@@ -181,7 +181,7 @@ export function ProxyExceptions({
   )
   const [editing, setEditing] = useState<number | null>(requested ? rules.length : null)
   const owners = useOwners()
-  const issue = networkStatus.getState().issue
+  const issue = networkStatus.get().issue
   return (
     <Stack gap="xs">
       <SettingNotes>

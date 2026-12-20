@@ -9,6 +9,29 @@ export interface Live<T> {
   initial?: () => T
 }
 
+// A live value its owner can update without loading a page store.
+export interface Cell<T> extends Live<T> {
+  set: (next: T | ((now: T) => T)) => void
+}
+
+export const cell = <T>(initial: T): Cell<T> => {
+  let value = initial
+  const listeners = new Set<() => void>()
+  return {
+    get: () => value,
+    set: next => {
+      const made = typeof next === 'function' ? (next as (now: T) => T)(value) : next
+      if (Object.is(made, value)) return
+      value = made
+      for (const listener of [...listeners]) listener()
+    },
+    subscribe: changed => {
+      listeners.add(changed)
+      return () => void listeners.delete(changed)
+    },
+  }
+}
+
 const never = () => () => {}
 
 export const constant = <T>(value: T): Live<T> => ({ get: () => value, subscribe: never })

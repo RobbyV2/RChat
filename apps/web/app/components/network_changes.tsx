@@ -2,12 +2,13 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useStore } from 'zustand'
+import { useLive } from '../lib/place/react'
 import { Globe } from 'lucide-react'
 import { client } from '../lib/client/client'
 import { AccountProvider } from '../lib/client/react'
 import { inShell } from '../lib/platform/desktop'
 import { network } from '../lib/platform/network'
-import { networkStatus, showNetwork, syncNetwork } from '../lib/platform/network_status'
+import { networkIssue, showNetwork, syncNetwork } from '../lib/platform/network_status'
 import { NetworkBanner } from './network_banner'
 import { DeviceProxy } from './network_editor'
 import { SettingsPage } from './settings_page'
@@ -79,7 +80,7 @@ export function NetworkChanges() {
 function BeforeSignIn() {
   const account = useSyncExternalStore(client.subscribe, client.shown, client.shown)
   const signedIn = useStore(account.store, s => !!s.me || s.guest)
-  const issue = useStore(networkStatus, s => s.issue)
+  const issue = useLive(networkIssue)
   const [open, setOpen] = useState(false)
   if (signedIn || (!issue && !open)) return null
   return (

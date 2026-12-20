@@ -32,7 +32,7 @@ test('holds persist through unrelated success events, and paused traffic has a r
   ] as const) {
     syncNetwork({ ...state, held: why })
     showNetwork({ kind: 'ok' })
-    expect(networkStatus.getState().issue).toEqual({ kind: 'held', why })
+    expect(networkStatus.get().issue).toEqual({ kind: 'held', why })
     const text = notice({ kind: 'held', why })
     expect(text.includes('Resume')).toBe(why === 'paused')
     expect(text.includes('Network settings')).toBe(why !== 'restart')
@@ -58,7 +58,7 @@ test('a hidden-site refusal does not hold unrelated requests', () => {
   showNetwork({ kind: 'held', why: 'engine' })
   expect(waitForNetwork('https://chat.example')).toBeUndefined()
   showNetwork({ kind: 'ok' })
-  expect(networkStatus.getState().issue).toBeNull()
+  expect(networkStatus.get().issue).toBeNull()
 })
 
 test('Android port warning returns after an upstream error clears', () => {
@@ -67,7 +67,7 @@ test('Android port warning returns after an upstream error clears', () => {
     'Other apps on this phone can reach your proxy'
   )
   showNetwork({ kind: 'auth' })
-  expect(networkStatus.getState().issue).toEqual({ kind: 'auth' })
+  expect(networkStatus.get().issue).toEqual({ kind: 'auth' })
   showNetwork({ kind: 'ok' })
-  expect(networkStatus.getState().issue).toEqual({ kind: 'androidShared' })
+  expect(networkStatus.get().issue).toEqual({ kind: 'androidShared' })
 })
