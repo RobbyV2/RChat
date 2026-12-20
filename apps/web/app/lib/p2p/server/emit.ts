@@ -59,6 +59,7 @@ import {
 import { isQuotaError } from '../sync'
 import { STORAGE_FULL_TEXT } from '../dm'
 import type { ServerCtx } from './context'
+import * as ownerPrompts from './owner_prompts'
 import { verifying } from './checkpoints'
 import {
   SERVER,
@@ -387,19 +388,13 @@ export function onBundle(cx: ServerCtx, m: Message, s: Session) {
   const key = `${from}\n${room}`
   if (cx.coAsks.size >= cx.local.server.coOwnerAsks && !cx.coAsks.has(key))
     return answerBundle(cx, s, room, g, false)
-  cx.coAsks.set(key, {
+  ownerPrompts.offer(cx, cx.coAsks, key, {
     from,
     name: typeof g.name === 'string' ? clip(g.name, cx.local.server.nameMax) : '',
     room,
     g,
     s,
   })
-  const drop = () => {
-    if (cx.coAsks.delete(key)) cx.changed('')
-  }
-  s.onClose(drop)
-  cx.clock.set(drop, cx.local.server.coOwnerMs)
-  cx.changed('')
 }
 
 export function answerBundle(
@@ -428,9 +423,8 @@ export function coOwnerAsks(cx: ServerCtx) {
 }
 
 export function answerCoOwner(cx: ServerCtx, key: string, yes: boolean) {
-  const a = cx.coAsks.get(key)
+  const a = ownerPrompts.take(cx.coAsks, key)
   if (!a) return
-  cx.coAsks.delete(key)
   answerBundle(cx, a.s, a.room, a.g, yes)
   cx.changed('')
 }

@@ -188,6 +188,7 @@ export class Session {
 
   onClose(fn: (s: Session, why: CloseReason) => void) {
     this.closeFns.add(fn)
+    return () => void this.closeFns.delete(fn)
   }
 
   start() {
