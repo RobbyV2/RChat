@@ -11,6 +11,8 @@ import { useApiDoc, type ApiResponse } from '../lib/api_console'
 import { begin } from '../lib/command_log/capture'
 import { consoleMessagePlace, consoleMessageTarget } from '../lib/console_message'
 import { useCountdown } from '../lib/countdown'
+import { docsFor } from '../lib/docs_link'
+import { docsViewer } from '../lib/platform'
 import { clock } from '../lib/slowmode'
 import { hostedSlowMode } from '../lib/hosted_slowmode'
 import { isHosted } from '../lib/place/place'
@@ -340,6 +342,13 @@ function ResponseBody({ res }: { res: ApiResponse }) {
 
 function CurlButton({ op, values }: { op: Operation; values: Values }) {
   const account = useAccount()
+  const { label } = useInstanceLabel()
+  const docs = docsFor(
+    account.conn,
+    useStore(s => s.settings),
+    label
+  )
+  const proof = useStore(s => s.settings.pow === true)
   const guest = useStore(s => s.guest)
   const canMake = useStore(s => !!s.me && s.settings.personal_tokens === true)
   const preset = !guest && canMake ? operationPreset(op) : null
@@ -350,7 +359,7 @@ function CurlButton({ op, values }: { op: Operation; values: Values }) {
     const request = hideSecrets(op, values, built.request)
     const url = requestUrl(new URL(apiBaseOf(account), window.location.href).href, request)
     if (!url) return
-    void copyText(toCurl(url, request, null)).then(flash)
+    void copyText(toCurl(url, request, null, proof)).then(flash)
   }
   return (
     <Stack gap="sm">
@@ -373,10 +382,16 @@ function CurlButton({ op, values }: { op: Operation; values: Values }) {
             Make a token for this
           </Button>
         )}
+        {docs.kind === 'open' && (
+          <Button onClick={() => void docsViewer().open(`${docs.url}api/self-bots/`)}>
+            Automate your account
+          </Button>
+        )}
       </Row>
       {preset && (
         <p className="text-sm text-on-surface-variant">
-          Use your personal token as RCHAT_TOKEN in the copied command.
+          Set RCHAT_TOKEN to your personal token.
+          {proof && ' If the request needs proof of work, set RCHAT_TRUST to its trust token.'}
         </p>
       )}
     </Stack>
