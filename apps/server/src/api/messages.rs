@@ -5043,21 +5043,25 @@ const CANDIDATE_COLS: &str =
     "m.id,m.content,m.author,m.created_at,CAST(m.media_id IS NOT NULL AS INTEGER)";
 
 fn walk_sql(short_spans: bool, keyed: bool) -> String {
+    // Deduplicate the small set of terms once. With UNION, SQLite can sort each
+    // json_each branch separately to merge them before opening the posting lists.
     let short_spans = match short_spans {
         true => {
-            " UNION SELECT 3,'~' || (value->>0) FROM json_each($2)
-              UNION SELECT 4,'~' || (value->>1) FROM json_each($2)"
+            " UNION ALL SELECT 3,'~' || (value->>0) FROM json_each($2)
+              UNION ALL SELECT 4,'~' || (value->>1) FROM json_each($2)"
         }
         false => "",
     };
     let keyed = match keyed {
         true => format!(" UNION ALL SELECT ({POSTING_HEAD}) AS id,s.stream,s.floor,t.form,t.term FROM streams s JOIN
-            (SELECT 5+2*COALESCE(value->>3,0) AS form,value->>0 AS channel,value->>1 AS term FROM json_each($3) UNION
-             SELECT 6+2*COALESCE(value->>3,0),value->>0,value->>2 FROM json_each($3)) t ON t.channel=s.channel"),
+            (SELECT DISTINCT * FROM (
+             SELECT 5+2*COALESCE(value->>3,0) AS form,value->>0 AS channel,value->>1 AS term FROM json_each($3) UNION ALL
+             SELECT 6+2*COALESCE(value->>3,0),value->>0,value->>2 FROM json_each($3))) t ON t.channel=s.channel"),
         false => String::new(),
     };
-    format!("WITH RECURSIVE terms(form,term) AS MATERIALIZED (SELECT 0,value->>0 FROM json_each($2) UNION
-            SELECT 1,value->>1 FROM json_each($2) UNION SELECT 2,''{short_spans}),
+    format!("WITH RECURSIVE terms(form,term) AS MATERIALIZED (SELECT DISTINCT * FROM (
+            SELECT 0,value->>0 FROM json_each($2) UNION ALL
+            SELECT 1,value->>1 FROM json_each($2) UNION ALL SELECT 2,''{short_spans})),
         streams(stream,floor,ceiling,channel) AS MATERIALIZED (
             SELECT value->>0,value->>1,value->>2,value->>3 FROM json_each($1)),
         heads AS MATERIALIZED (SELECT ({POSTING_HEAD}) AS id,s.stream,s.floor,t.form,t.term FROM streams s CROSS JOIN terms t{keyed}),
