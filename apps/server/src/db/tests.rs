@@ -12855,6 +12855,7 @@ async fn grant_tokens_upgrade_and_delete_with_the_grant() {
             "DROP TABLE application_webhooks",
             "DROP TABLE application_joins",
             "DROP TABLE grant_tokens",
+            "DROP TABLE proxy_sessions",
             "DROP TABLE logout_watches",
             "DROP TABLE grant_sessions",
             "DROP TABLE grant_reads",
@@ -12904,10 +12905,13 @@ async fn application_registry_upgrades_from_135_twice() {
             "DROP TABLE application_name_keys",
             "DROP TABLE application_endorsements",
             "DROP TABLE application_seats",
+            "DROP TABLE proxy_sessions",
             "DROP TABLE logout_watches",
             "DROP TABLE logout_grants",
             "DROP TABLE logout_deliveries",
             "DROP TABLE logout_destinations",
+            "DROP TABLE proxy_hosts",
+            "DROP TABLE proxy_rule_accounts",
             "DROP TABLE applications",
             "UPDATE settings SET value = '135' WHERE key = 'schema_version'",
         ] {
@@ -12968,6 +12972,7 @@ async fn grant_sessions_upgrade_from_137_twice() {
     on_each_database("grant_sessions_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE proxy_sessions",
             "DROP TABLE logout_watches",
             "DROP TABLE grant_sessions",
             "ALTER TABLE users DROP COLUMN profile_updated_at",

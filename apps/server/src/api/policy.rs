@@ -10,8 +10,8 @@ use crate::api::{ApiError, SETTINGS_TTL, Settings};
 use crate::db::{Db, User, pool_key};
 
 pub use rchat_wire::{
-    Builtin, DeviceSignIn, DmCreation, PowWho, ProtectionScope, ServerCreation, ServerJoining,
-    TempChange,
+    Builtin, DeviceSignIn, DmCreation, PowWho, ProtectionScope, ProxyApps, ServerCreation,
+    ServerJoining, TempChange,
 };
 
 /// The control that says how many hours a temporary password signs in for; 0 is forever.

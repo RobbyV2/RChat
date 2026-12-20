@@ -197,13 +197,22 @@ pub(super) struct Client {
     pub may_ask_admin: bool,
     pub admin_scope: bool,
     pub metadata: bool,
+    pub proxy: bool,
 }
 
 impl Client {
     pub async fn find(conn: &mut AnyConnection, id: &str) -> Result<Option<Self>, ApiError> {
+        Ok(Self::for_consent(conn, id)
+            .await?
+            .filter(|client| !client.proxy))
+    }
+
+    /// Proxy applications can take part only in the issuer's internal consent flow.
+    /// Public authorize, token and client authentication continue to use find.
+    pub async fn for_consent(conn: &mut AnyConnection, id: &str) -> Result<Option<Self>, ApiError> {
         let Some(row) = sqlx::query(
             "SELECT a.*, COALESCE((SELECT value FROM settings WHERE key='application_admin_scope'),'0') AS admin_scope
-             FROM applications a WHERE a.id=$1 AND a.kind='oauth' AND a.deleted_at IS NULL
+             FROM applications a WHERE a.id=$1 AND a.deleted_at IS NULL
               AND (a.source<>'cimd' OR EXISTS (SELECT 1 FROM settings WHERE key='application_metadata_documents' AND value='1'))",
         )
         .bind(id)
@@ -216,6 +225,7 @@ impl Client {
             id: id.to_owned(),
             settings: ApplicationSettings::from_row(&row)?,
             metadata: row.try_get::<String, _>("source")? == "cimd",
+            proxy: row.try_get::<String, _>("kind")? == "proxy",
             paused: row.try_get::<Option<i64>, _>("paused_at")?.is_some(),
             rev: row.try_get("rev")?,
             identity_rev: row.try_get("identity_rev")?,

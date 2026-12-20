@@ -44,6 +44,7 @@ export interface SiteSettings {
   application_metadata_documents?: boolean
   application_registration?: ServerCreation
   device_sign_in?: 'on' | 'not_admins' | 'off'
+  proxy_apps?: 'admins' | 'off'
   personal_tokens?: boolean
   personal_tokens_never_expire?: boolean
   two_factor?: boolean

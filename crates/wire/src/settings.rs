@@ -350,6 +350,9 @@ pub struct Settings {
     /// Who can approve sign-in to RChat from another device.
     #[serde(default)]
     pub device_sign_in: DeviceSignIn,
+    /// Who can create proxy applications for protected sites.
+    #[serde(default)]
+    pub proxy_apps: ProxyApps,
     /// Creating and using personal tokens.
     #[serde(default = "yes")]
     pub personal_tokens: bool,
@@ -656,6 +659,7 @@ impl Settings {
         application_metadata_documents: false,
         application_registration: ServerCreation::Nobody,
         device_sign_in: DeviceSignIn::Off,
+        proxy_apps: ProxyApps::Off,
         personal_tokens: false,
         personal_tokens_never_expire: false,
         p2p_backup: false,
@@ -920,6 +924,22 @@ crate::text_enum! {
         #[default]
         Off = "off",
     }
+}
+
+crate::text_enum! {
+    /// Who can create proxy applications for protected sites.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+    #[serde(rename_all = "snake_case")]
+    pub enum ProxyApps {
+        Admins = "admins",
+        #[default]
+        Off = "off",
+    }
+}
+
+impl ProxyApps {
+    pub const KEY: &'static str = rchat_settings::items::PROXY_APPS.key();
 }
 
 impl DeviceSignIn {

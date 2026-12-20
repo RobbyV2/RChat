@@ -196,6 +196,8 @@ settings! {
     GUEST_GRANTS_PER_NETWORK: Number<u32> = number(50, 1, 1_000_000);
     GUEST_GRANT_MINTS_PER_NETWORK: Number<u32> = number(60, 1, 1_000_000);
     FORWARD_AUTH: Switch = switch(false);
+    FORWARD_AUTH_HOSTS: Value = value();
+    FORWARD_AUTH_CHECK_PEERS: Value = value();
     FORWARD_AUTH_PEERS: Value = value();
     FORWARD_AUTH_PRESET: Choice = choice(&["custom", "authelia", "oauth2-proxy", "authentik", "pomerium"], "custom");
     FORWARD_AUTH_NAME: Value = value_or("proxy");
@@ -277,6 +279,7 @@ settings! {
     FEATURE_OAUTH_PROVIDER: Switch = switch(true).live("oauth_provider").security();
     APP_ADMIN_SCOPE: Switch = switch(false).live("application_admin_scope").security();
     APP_METADATA_DOCUMENTS: Switch = switch(false).live("application_metadata_documents").security();
+    PROXY_APPS: Choice = choice(&["admins", "off"], "admins").live("proxy_apps").security();
     DEVICE_SIGN_IN: Choice = choice(&["on", "not_admins", "off"], "on").live("device_sign_in").security();
     APPLICATION_REGISTRATION: Choice = choice(&["everyone", "nobody", "some"], "everyone").live("application_registration").security();
     APPLICATION_REGISTRANTS: Form = names().live("application_registrants").private().security();

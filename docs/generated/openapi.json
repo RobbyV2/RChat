@@ -72352,6 +72352,14 @@
           }
         }
       },
+      "ProxyApps": {
+        "type": "string",
+        "description": "Who can create proxy applications for protected sites.",
+        "enum": [
+          "admins",
+          "off"
+        ]
+      },
       "PublicSettings": {
         "allOf": [
           {
@@ -78051,6 +78059,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Hours an account has to set up authenticator codes once they are required, 0 to 720. 72\nby default."
+          },
+          "proxy_apps": {
+            "$ref": "#/components/schemas/ProxyApps",
+            "description": "Who can create proxy applications for protected sites."
           },
           "public_reading": {
             "type": "boolean",

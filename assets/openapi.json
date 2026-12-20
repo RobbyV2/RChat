@@ -3192,6 +3192,393 @@
         }
       }
     },
+    "/api/v1/admin/proxy_applications": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List protected sites",
+        "description": "Only site administrators can read the operator's host list and account rules.",
+        "operationId": "admin_proxy_applications",
+        "responses": {
+          "200": {
+            "description": "Site-owned proxy applications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySites"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Site administrator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Protect a new site",
+        "description": "Reserve each exact host and bind account rules to existing account numbers.",
+        "operationId": "admin_create_proxy_application",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProxyDefinition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "New site and reserved hosts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySite"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid hosts or rules; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Site administrator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name or host already taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/admin/proxy_applications/{id}": {
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Change a protected site",
+        "description": "Editing a site ends existing proxy sessions. Changes to account rules preserve deleted accounts by number.",
+        "operationId": "admin_update_proxy_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Proxy application identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProxyEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxySite"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid hosts or rules; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name, host or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Stop protecting a site",
+        "description": "End the application's grants and release its hosts in one transaction.",
+        "operationId": "admin_delete_proxy_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Proxy application identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Application removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/admin/proxy_applications/{id}/test": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Test the first protected host",
+        "description": "Run the access check without a cookie to confirm that this site can start a sign-in.",
+        "operationId": "admin_test_proxy_application",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Proxy application identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sign-in can start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Proxy setup incomplete; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/admin/publications": {
       "get": {
         "tags": [
@@ -64374,6 +64761,11 @@
               "two_factor": {
                 "type": "string",
                 "description": "How the second factor is met."
+              },
+              "uid": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Stable account number for selecting access rules."
               }
             }
           }
@@ -81481,6 +81873,194 @@
           }
         }
       },
+      "ProxyAccount": {
+        "type": "object",
+        "description": "A listed account. A deleted account keeps its number and loses its name.",
+        "required": [
+          "uid"
+        ],
+        "properties": {
+          "uid": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stable account number."
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Current username, absent for a deleted account."
+          }
+        }
+      },
+      "ProxyApps": {
+        "type": "string",
+        "description": "Who can create proxy applications for protected sites.",
+        "enum": [
+          "admins",
+          "off"
+        ]
+      },
+      "ProxyDefinition": {
+        "type": "object",
+        "description": "Settings for one protected site, available only to site administrators.",
+        "required": [
+          "name",
+          "hosts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Up to 500 account identifiers, independent of the membership rule."
+          },
+          "cookie_domain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional shared domain under an operator-listed domain."
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "Admit every account. Turn this off to use server membership or listed accounts."
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One to twenty exact protected hosts including any nonstandard ports."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name shown on the sign-in page."
+          },
+          "needs_two_factor": {
+            "type": "boolean",
+            "description": "Require a sign-in that proved two factors."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Temporarily refuse access and end the site's existing sessions."
+          },
+          "preset": {
+            "type": "string",
+            "description": "Identity header format, one of rchat, authelia, authentik or oauth2-proxy."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Require one of these role identifiers for the server membership rule."
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional server whose members can use the site."
+          },
+          "session_hours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Maximum lifetime in hours, from 1 to 720."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProxyEdit": {
+        "type": "object",
+        "description": "New settings for one revision of a protected site.",
+        "required": [
+          "rev",
+          "settings"
+        ],
+        "properties": {
+          "rev": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Revision shown when editing began."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProxyDefinition",
+            "description": "Full replacement settings."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProxySite": {
+        "type": "object",
+        "description": "Settings and current account names for an administrator.",
+        "required": [
+          "id",
+          "rev",
+          "settings",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxyAccount"
+            },
+            "description": "Display names of the listed accounts."
+          },
+          "id": {
+            "type": "string",
+            "description": "The application identifier used by the reverse proxy."
+          },
+          "rev": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The current configuration revision."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProxyDefinition",
+            "description": "Protected hosts, access rules and header format."
+          }
+        }
+      },
+      "ProxySites": {
+        "type": "object",
+        "description": "Site-owned applications and the operator's setup status.",
+        "required": [
+          "may_create",
+          "hosts",
+          "has_check_peers",
+          "applications"
+        ],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxySite"
+            },
+            "description": "Live and paused proxy applications."
+          },
+          "has_check_peers": {
+            "type": "boolean",
+            "description": "Whether the operator selected reverse proxy addresses."
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hosts and domains configured by the operator."
+          },
+          "may_create": {
+            "type": "boolean",
+            "description": "Whether site admins can currently create proxy applications."
+          }
+        }
+      },
       "PublicSettings": {
         "allOf": [
           {
@@ -87776,6 +88356,10 @@
             "format": "int64",
             "description": "Hours an account has to set up authenticator codes once they are required, 0 to 720. 72\nby default."
           },
+          "proxy_apps": {
+            "$ref": "#/components/schemas/ProxyApps",
+            "description": "Who can create proxy applications for protected sites."
+          },
           "public_reading": {
             "type": "boolean",
             "description": "Whether servers can be read by people who aren't members: a server is readable by its\nname when its own `public_read` is `true`, or `null` while the server has no password\nand `server_joining` is `everyone`. Off: no server is, whatever its option says, and\n`PATCH /api/v1/servers/{name}` refuses `public_read: true` with reason `off_site`."
@@ -88468,6 +89052,17 @@
             ],
             "format": "int64",
             "description": "Hours to set up authenticator codes once required, 0 to 720."
+          },
+          "proxy_apps": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProxyApps",
+                "description": "Who can create proxy applications for protected sites."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "public_reading": {
             "type": [

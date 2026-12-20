@@ -82,7 +82,8 @@ async fn connected(
     }
     let rows=sqlx::query(
         "SELECT a.*,g.id AS grant_id,g.scopes AS granted,g.servers,g.joins,g.created_at AS granted_at,g.last_used_at,
-          (SELECT COUNT(DISTINCT s.sid) FROM grant_sessions s JOIN grant_tokens t ON t.sid=s.sid AND t.grant_id=s.grant_id
+          (SELECT COUNT(*) FROM proxy_sessions ps WHERE ps.grant_id=g.id AND ps.expires_at>$2 AND ps.last_seen_at>$2-43200)
+          + (SELECT COUNT(DISTINCT s.sid) FROM grant_sessions s JOIN grant_tokens t ON t.sid=s.sid AND t.grant_id=s.grant_id
            WHERE s.grant_id=g.id AND t.revoked_at IS NULL AND t.expires_at>$2 AND t.used_at IS NULL
              AND (t.offline=1 OR (s.ended_at IS NULL AND EXISTS(
                SELECT 1 FROM tokens original JOIN users account ON account.username=original.username
@@ -129,7 +130,7 @@ async fn owner(
     sessions::hold_owner(conn, state, session).await?;
     let app:String=sqlx::query_scalar("SELECT app_id FROM grants WHERE id=$1 AND uid=$2 AND kind='application' AND revoked_at IS NULL")
         .bind(id).bind(session.user.uid).fetch_optional(&mut *conn).await?.ok_or_else(not_found)?;
-    applications::lock(conn, &app).await?;
+    applications::lock_consent(conn, &app).await?;
     Ok(app)
 }
 
@@ -327,6 +328,10 @@ async fn end(
             .execute(&mut *tx)
             .await?;
     }
+    sqlx::query("DELETE FROM proxy_sessions WHERE grant_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     cancel_codes(&mut tx, uid, &app).await?;
     super::oauth::backchannel::end(&mut tx, id, None, remove, now).await?;
     if remove && hooks {

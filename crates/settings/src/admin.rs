@@ -231,6 +231,29 @@ pub const ROWS: &[Row] = &[
     feature(&features::APPLICATION_ADMIN_SCOPE),
     feature(&features::APPLICATION_METADATA_DOCUMENTS),
     row(
+        &PROXY_APPS.setting,
+        under("Accounts", "oauth_provider"),
+        "Who can create proxy applications",
+        "Use accounts here to sign in to sites behind a reverse proxy. Existing sites keep working when creation is off.",
+        &["proxy", "forward", "nginx", "caddy", "traefik"],
+        View::Choice {
+            options: &[
+                Opt {
+                    value: "admins",
+                    label: "Site admins",
+                    line: None,
+                },
+                Opt {
+                    value: "off",
+                    label: "Nobody",
+                    line: None,
+                },
+            ],
+            list: false,
+            note: None,
+        },
+    ),
+    row(
         &DEVICE_SIGN_IN.setting,
         under("Accounts", "oauth_provider"),
         "Sign in on another device",

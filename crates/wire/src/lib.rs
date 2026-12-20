@@ -63,6 +63,7 @@ pub const SCHEMAS: &[&str] = &[
     "ChannelLayout",
     "ClientMsg",
     "DeviceSignIn",
+    "ProxyApps",
     "Direction",
     "DmCreation",
     "DmPolicy",

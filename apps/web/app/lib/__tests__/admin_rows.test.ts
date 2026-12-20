@@ -46,6 +46,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   application_metadata_documents: true,
   application_registration: true,
   device_sign_in: true,
+  proxy_apps: true,
   personal_tokens: true,
   personal_tokens_never_expire: true,
   two_factor_remember_days: true,

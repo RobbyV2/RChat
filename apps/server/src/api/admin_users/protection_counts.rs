@@ -297,6 +297,9 @@ pub(crate) fn list_sql<'a>(
 /// An account in the site administrator's list.
 #[derive(Serialize, ToSchema)]
 pub struct AdminListedAccount {
+    /// Stable account number for selecting access rules.
+    #[serde(default)]
+    pub uid: i64,
     /// Public account details.
     #[serde(flatten)]
     pub user: UserRef,
@@ -365,6 +368,7 @@ pub(crate) fn listed(
     };
     let evaluation = protections::evaluate(c, &account, &session, t, &grace, &[]);
     Ok(AdminListedAccount {
+        uid: account.uid,
         user,
         two_factor: factor_name(account.totp_on, managed),
         phrase: account.phrase_set,

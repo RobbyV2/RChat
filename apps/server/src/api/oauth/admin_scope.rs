@@ -119,7 +119,7 @@ pub(crate) async fn admin_list_applications(
         WHERE a.id>$1 AND a.deleted_at IS NULL AND (
           $4='' OR ($4='paused' AND a.paused_at IS NOT NULL) OR ($4='verified' AND a.verified_at IS NOT NULL)
           OR ($4='metadata' AND a.source='cimd') OR ($4='pending' AND r.status='pending')
-          OR ($4='proxy' AND a.kind='proxy') OR ($4='unowned' AND NOT EXISTS(
+          OR ($4='proxy' AND a.kind='proxy') OR ($4='unowned' AND a.kind='oauth' AND NOT EXISTS(
              SELECT 1 FROM application_members m WHERE m.app_id=a.id AND m.seat='' AND m.role='owner' AND m.state='active')))
         AND (LOWER(a.name) LIKE $2 ESCAPE '\\' OR LOWER(a.id) LIKE $2 ESCAPE '\\') ORDER BY a.id LIMIT 50")
         .bind(query.after.unwrap_or_default()).bind(needle).bind(state.clock.unix()).bind(filter).fetch_all(&state.db).await?;
