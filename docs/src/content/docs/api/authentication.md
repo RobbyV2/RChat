@@ -9,6 +9,8 @@ The REST API lives under `/api/v1` on the instance's address. A path under `/api
 
 ## Session tokens
 
+Most instances also require [proof of work](/docs/run/proof-of-work/). For scripts, [automate your account](/docs/api/self-bots/) with a scoped personal token and a reusable trust token.
+
 `POST /api/v1/auth/register` creates an account and `POST /api/v1/auth/login` signs in to one. Both take a `username` and exactly one of `password` (any non-empty text) or `words` (the account's 7 words, in the order chosen), and return `token` and `user` once sign-in is complete.
 
 ```sh
@@ -50,7 +52,7 @@ For a password-protected server, guests send a guest grant too: `POST /api/v1/se
 
 ## WebSocket
 
-`GET /api/v1/ws` takes the token in the first frame, `{"type": "auth", "token": "<token>"}`, within 10 seconds. A frame without a token connects as a guest. See [Realtime events](/docs/api/realtime/).
+`GET /api/v1/ws` takes the token in the first frame within 10 seconds. Send `{"type":"auth","token":"<token>","trust":"<trust token>"}` when the instance requires proof of work. A frame without an account token connects as a guest. See [Realtime events](/docs/api/realtime/).
 
 ## SCIM
 

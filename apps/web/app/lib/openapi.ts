@@ -488,13 +488,14 @@ export const requestUrl = (apiBase: string, r: Pick<BuiltRequest, 'path' | 'quer
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
 
 // A curl command for the request. Without `token` the header reads `$RCHAT_TOKEN`.
-export const toCurl = (url: string, r: BuiltRequest, token: string | null) => {
+export const toCurl = (url: string, r: BuiltRequest, token: string | null, proof = false) => {
   const lines = [`curl -X ${r.method} ${quote(url)}`]
   lines.push(
     token === null
       ? `-H "Authorization: Bearer $RCHAT_TOKEN"`
       : `-H ${quote(`Authorization: Bearer ${token}`)}`
   )
+  if (proof) lines.push('-H "X-Trust-Token: ${RCHAT_TRUST:-}"')
   for (const [k, v] of Object.entries(r.headers)) lines.push(`-H ${quote(`${k}: ${v}`)}`)
   if (r.body !== undefined) {
     lines.push(`-H 'Content-Type: application/json'`)
