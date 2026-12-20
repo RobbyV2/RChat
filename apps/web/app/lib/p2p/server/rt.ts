@@ -1,7 +1,7 @@
 import type { Summary } from '../acl/summary'
 import type { RateWindow } from '../rate'
 import type { Carried, Reapply } from '../acl_room'
-import type { ServerLinks, ServerQueue } from '../core_load'
+import type { ServerInvites, ServerLinks, ServerQueue } from '../core_load'
 import type { Reached } from '../flows'
 import type { Migrated, Mod } from './types'
 
@@ -16,6 +16,7 @@ export interface SyncRt {
   joinPosted: boolean
   // Missing parents, future deliveries and bounded refusals are owned by the core.
   queue: ServerQueue
+  invites: ServerInvites
   // Invites (add ids, by inviter) another member posted: a tick posts a mark, so the invitee's
   // join has the acknowledgement of a third member it needs (W3(e)), while the invite is
   // pending and its inviter a member; at most one per inviter per `server.vouchInviterMs` and one per room

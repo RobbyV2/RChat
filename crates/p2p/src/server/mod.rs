@@ -1,6 +1,7 @@
 //! One server on this identity. The evaluator admits signed events. The server owns the
 //! queues and storage decisions around it, independently of the host's database and clock.
 pub mod checkpoints;
+pub mod codes;
 pub mod command;
 pub mod emit;
 pub mod layout;
