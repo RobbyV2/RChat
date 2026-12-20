@@ -85,16 +85,32 @@ Run `mem.ts` against a freshly started server. `PHASES` with `presence` or `send
 
 ## Proof of work
 
-Start the server with `FEATURE_POW=on` and `TRUST_PROXY=true`, then run `bun scripts/load/trust.ts`. Each client solves a challenge, trades it for a token and makes gated reads. With `FEATURE_POW=off` the same reads run without tokens. For several copies, start them on one Postgres with one `REDIS_URL` and list them in `BASES`; the script then reads each token's spent units after the copies flush their counts.
+Start the server with `FEATURE_POW=on` and `TRUST_PROXY=true`, then run `bun scripts/load/trust.ts`. Each client solves a challenge, trades it for a token and makes gated reads. With `FEATURE_POW=off` the same reads run without tokens. For several copies, start them on one Postgres with one `REDIS_URL` and list them in `BASES`. The script samples up to 50 tokens after the copies flush their counts.
 
-| Variable   | Meaning                                                              |
-| ---------- | -------------------------------------------------------------------- |
-| `CLIENTS`  | Clients, each with its own address and token. Default 2000.          |
-| `REQUESTS` | Gated reads per client. Default 100.                                 |
-| `CONC`     | Requests in flight. Default 200.                                     |
-| `READ`     | Path of the gated read. Default `/api/v1/report_forms`.              |
-| `BASES`    | Comma list of copies. Default: `BASE`.                               |
-| `BUDGET`   | Units of a guest token, as `POW_GUEST_BUDGET` sets it. Default 3000. |
+The default read measures the gate with minimal handler work. A guest pays one unit, then `/api/v1/report_forms` returns 401 because it requires a signed-in account. Use `READ=/api/v1/push/config` for a guest read that returns 200 and queries the database. Keep the sum of all copies' `DATABASE_MAX_CONNECTIONS` within the Postgres connection budget, leaving room for other clients. For example, four copies can each use 16 connections on a Postgres installation with 97 available.
+
+| Variable    | Meaning                                                                    |
+| ----------- | -------------------------------------------------------------------------- |
+| `CLIENTS`   | Clients, each with its own address and token. Default 2000.                |
+| `REQUESTS`  | Gated reads per client. Set to 0 to time redemption alone. Default 100.    |
+| `FROM`      | First client address number for this process. Default 1.                   |
+| `REDEEM_AT` | Start redeeming prepared solutions at this Unix timestamp in milliseconds. |
+| `CONC`      | Requests in flight. Default 200.                                           |
+| `READ`      | Path of the gated read. Default `/api/v1/report_forms`.                    |
+| `BASES`     | Comma list of copies. Default: `BASE`.                                     |
+| `BUDGET`    | Units of a guest token, as `POW_GUEST_BUDGET` sets it. Default 3000.       |
+
+To measure the token endpoint separately from the solver, give several processes the same start time and non-overlapping address ranges. Use a short puzzle on an isolated server, for example `POW_WORK=4096`. Allow enough time to solve the puzzles before the start, within the lifetime of a challenge. Each process exits with an error if it misses the start or a challenge is refused.
+
+```sh
+export CLIENTS=1000 REQUESTS=0 REDEEM_AT=$(($(date +%s) * 1000 + 20000))
+for first in 1 1001 2001 3001; do
+  FROM=$first bun scripts/load/trust.ts &
+done
+wait
+```
+
+Divide the total successful redemptions by the time from the common start to the latest token window end across all processes. Check the reported refusals and server errors alongside the rate.
 
 ## Replica visibility
 
