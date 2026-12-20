@@ -11,6 +11,7 @@ use crate::limits::Limits;
 /// on a table under `ONLINE_ROWS` rows, build it inside the schema init. On a bigger Postgres
 /// table `build_online` builds it after the start with `CREATE INDEX CONCURRENTLY`.
 pub(super) struct OnlineIndex {
+    pub unique: bool,
     pub name: &'static str,
     pub table: &'static str,
     /// What follows `CREATE INDEX [CONCURRENTLY] IF NOT EXISTS <name>`.
@@ -26,6 +27,15 @@ pub(super) struct OnlineIndex {
 /// `poll_votes`, `media`), every index that replaces or drops another, and the trigram indexes.
 pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
     OnlineIndex {
+        unique: true,
+        name: "idx_member_onboarding_pow_r",
+        table: "member_onboarding",
+        body: "ON member_onboarding(pow_r) WHERE pow_r IS NOT NULL",
+        replaces: &[],
+        extensions: &[],
+    },
+    OnlineIndex {
+        unique: false,
         name: "idx_messages_channel_text",
         table: "messages",
         body: "ON messages USING gist(channel_id, (LEAST(created_at, search_root_at)), rchat_search_grams(lower(content)) gist__intbig_ops(siglen=64), (id >> 32), (id & 4294967295)) WHERE channel_id IS NOT NULL AND kind IN ('user', 'poll') AND (thread_root_id IS NULL OR search_root_at IS NOT NULL)",
@@ -33,6 +43,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &["btree_gist", "intarray"],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_channel_grams",
         table: "messages",
         body: "ON messages USING gist(channel_id, (LEAST(created_at, search_root_at)), grams gist__intbig_ops(siglen=64), (id >> 32), (id & 4294967295)) WHERE grams IS NOT NULL AND channel_id IS NOT NULL AND kind IN ('user', 'poll') AND (thread_root_id IS NULL OR search_root_at IS NOT NULL)",
@@ -40,6 +51,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &["btree_gist", "intarray"],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_expires",
         table: "messages",
         body: "ON messages(expires_at) WHERE expires_at IS NOT NULL",
@@ -47,6 +59,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_sealed_scan",
         table: "messages",
         body: "ON messages(channel_id, id) WHERE body IS NOT NULL AND grams IS NULL AND channel_id IS NOT NULL",
@@ -54,6 +67,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_media_disappear",
         table: "media",
         body: "ON media(disappear_at) WHERE disappear_at IS NOT NULL",
@@ -61,6 +75,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_media_plain_object",
         table: "media",
         body: "ON media(plain_object, id) WHERE plain_object IS NOT NULL",
@@ -68,6 +83,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_content_trgm",
         table: "messages",
         body: "ON messages USING gin (lower(content) gin_trgm_ops)",
@@ -75,6 +91,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &["pg_trgm"],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_users_username_trgm",
         table: "users",
         body: "ON users USING gin (lower(username) gin_trgm_ops)",
@@ -82,6 +99,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &["pg_trgm"],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_users_display_name_trgm",
         table: "users",
         body: "ON users USING gin (lower(display_name) gin_trgm_ops)",
@@ -89,6 +107,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &["pg_trgm"],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_servers_name_trgm",
         table: "servers",
         body: "ON servers USING gin (lower(name) gin_trgm_ops)",
@@ -96,6 +115,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &["pg_trgm"],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_servers_display_name_trgm",
         table: "servers",
         body: "ON servers USING gin (lower(display_name) gin_trgm_ops)",
@@ -103,6 +123,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &["pg_trgm"],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_media_kept_by",
         table: "media",
         body: "ON media(kept_by, size) WHERE kept_by IS NOT NULL",
@@ -110,6 +131,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_media_uploader",
         table: "media",
         body: "ON media(uploader, uploaded_at)",
@@ -117,6 +139,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_media_charged_to",
         table: "media",
         body: "ON media(charged_to, uploaded_at) WHERE charged_to IS NOT NULL",
@@ -124,6 +147,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_media_charged_server",
         table: "media",
         body: "ON media(charged_server, uploaded_at) WHERE charged_server IS NOT NULL",
@@ -131,6 +155,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_members_user_joined",
         table: "members",
         body: "ON members(username, joined_at, server)",
@@ -138,6 +163,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_members_server_joined",
         table: "members",
         body: "ON members(server, joined_at)",
@@ -145,6 +171,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_members_invited_by",
         table: "members",
         body: "ON members(server, invited_by) WHERE invited_by IS NOT NULL",
@@ -152,6 +179,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_dms_b_latest",
         table: "dms",
         body: "ON dms(user_b, last_message_id, id)",
@@ -159,6 +187,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_reactions_agg",
         table: "reactions",
         body: "ON reactions(message_id, emoji, created_at, username)",
@@ -166,6 +195,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_group_pings_server_time",
         table: "group_pings",
         body: "ON group_pings(server, created_at, message_id)",
@@ -173,6 +203,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_pings_server",
         table: "pings",
         body: "ON pings(server)",
@@ -180,6 +211,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_dm",
         table: "messages",
         body: "ON messages(dm_id, id) WHERE dm_id IS NOT NULL",
@@ -187,6 +219,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_thread",
         table: "messages",
         body: "ON messages(thread_root_id, id) WHERE thread_root_id IS NOT NULL",
@@ -194,6 +227,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_dm_author",
         table: "messages",
         body: "ON messages(author, dm_id) WHERE dm_id IS NOT NULL",
@@ -201,6 +235,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_channel_threads",
         table: "messages",
         body: "ON messages(channel_id, thread_root_id, id) WHERE thread_root_id IS NOT NULL AND channel_id IS NOT NULL",
@@ -208,6 +243,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_messages_dm_threads",
         table: "messages",
         body: "ON messages(dm_id, thread_root_id, id) WHERE thread_root_id IS NOT NULL AND dm_id IS NOT NULL",
@@ -215,6 +251,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_audit_log_automation",
         table: "audit_log",
         body: "ON audit_log(server, automation_id, created_at) WHERE automation_id IS NOT NULL",
@@ -222,6 +259,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_members_gated",
         table: "members",
         body: "ON members(server, gate, username) WHERE gate <> 0",
@@ -229,6 +267,7 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        unique: false,
         name: "idx_user_roles_role_user",
         table: "user_roles",
         body: "ON user_roles(role_id, username)",
@@ -355,6 +394,7 @@ pub(super) async fn build_inline(
 ) -> anyhow::Result<()> {
     let mut big: HashMap<&str, bool> = HashMap::new();
     'entries: for OnlineIndex {
+        unique,
         name,
         table,
         body,
@@ -362,9 +402,14 @@ pub(super) async fn build_inline(
         extensions,
     } in entries
     {
+        let unique = if *unique { "UNIQUE " } else { "" };
         if is_sqlite {
             if extensions.is_empty() {
-                sql(conn, format!("CREATE INDEX IF NOT EXISTS {name} {body}")).await?;
+                sql(
+                    conn,
+                    format!("CREATE {unique}INDEX IF NOT EXISTS {name} {body}"),
+                )
+                .await?;
                 for old in *replaces {
                     sql(conn, format!("DROP INDEX IF EXISTS {old}")).await?;
                 }
@@ -395,7 +440,11 @@ pub(super) async fn build_inline(
             sql(conn, format!("DROP INDEX IF EXISTS {name}")).await?;
         }
         if state != Some(true)
-            && let Err(e) = guarded(conn, format!("CREATE INDEX IF NOT EXISTS {name} {body}")).await
+            && let Err(e) = guarded(
+                conn,
+                format!("CREATE {unique}INDEX IF NOT EXISTS {name} {body}"),
+            )
+            .await
         {
             tracing::warn!("index {name} not created: {e}");
             continue;
@@ -492,12 +541,14 @@ async fn build_one(
     done: &mut Built,
 ) -> sqlx::Result<()> {
     let OnlineIndex {
+        unique,
         name,
         table: _,
         body,
         replaces,
         extensions,
     } = entry;
+    let unique = if *unique { "UNIQUE " } else { "" };
     let state = index_valid(conn, name).await?;
     if state != Some(true) {
         for extension in *extensions {
@@ -513,7 +564,7 @@ async fn build_one(
         let started = Instant::now();
         sql(
             conn,
-            format!("CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} {body}"),
+            format!("CREATE {unique}INDEX CONCURRENTLY IF NOT EXISTS {name} {body}"),
         )
         .await?;
         tracing::info!(

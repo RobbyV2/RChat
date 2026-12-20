@@ -37,6 +37,7 @@ async fn big_table(db: &Db) {
 }
 
 const ON_BIG: &[OnlineIndex] = &[OnlineIndex {
+    unique: false,
     name: "idx_online_t_new",
     table: "online_t",
     body: "ON online_t(v, id)",
@@ -93,6 +94,7 @@ async fn an_incomplete_migration_reports_the_index_and_preserves_its_predecessor
     let db = open_started(Some(&pg.url)).await.expect("open");
     big_table(&db).await;
     let broken = [OnlineIndex {
+        unique: false,
         name: "idx_online_broken",
         table: "online_t",
         body: "ON online_t(missing_column)",
@@ -372,6 +374,7 @@ async fn sqlite_builds_online_indexes_inline() {
     run(&db, "CREATE INDEX idx_online_t_old ON online_t(v)").await;
     let entries = [
         OnlineIndex {
+            unique: false,
             name: "idx_online_t_new",
             table: "online_t",
             body: "ON online_t(v, id)",
@@ -379,6 +382,7 @@ async fn sqlite_builds_online_indexes_inline() {
             extensions: &[],
         },
         OnlineIndex {
+            unique: false,
             name: "idx_online_t_ext",
             table: "online_t",
             body: "ON online_t USING gin (lower(v) gin_trgm_ops)",
@@ -419,6 +423,7 @@ async fn a_missing_extension_skips_its_index() {
     big_table(&db).await;
     const NEEDS: &[OnlineIndex] = &[
         OnlineIndex {
+            unique: false,
             name: "idx_online_t_ext",
             table: "online_t",
             body: "ON online_t(v)",
@@ -426,6 +431,7 @@ async fn a_missing_extension_skips_its_index() {
             extensions: &["rchat_no_such_extension"],
         },
         OnlineIndex {
+            unique: false,
             name: "idx_online_t_new",
             table: "online_t",
             body: "ON online_t(v, id)",
@@ -1303,7 +1309,7 @@ fn new_indexes_on_big_tables_are_online_indexes() {
         table,
         body,
         replaces,
-        extensions: _,
+        ..
     } in ONLINE_INDEXES
     {
         assert!(

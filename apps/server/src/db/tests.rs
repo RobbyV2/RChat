@@ -12759,6 +12759,40 @@ async fn protection_grace_is_added_to_an_old_database() {
 }
 
 #[tokio::test]
+async fn upgrading_onboarding_preserves_channel_choices_and_scopes_each_proof_to_one_member() {
+    on_each_database("onboarding_choices", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP INDEX idx_member_onboarding_pow_r",
+            "ALTER TABLE member_onboarding DROP COLUMN pow_at",
+            "ALTER TABLE member_onboarding DROP COLUMN pow_work",
+            "ALTER TABLE member_onboarding DROP COLUMN pow_r",
+            "ALTER TABLE member_channels DROP COLUMN shown",
+            "INSERT INTO servers(name, display_name, created_at) VALUES('bookclub','Book club',1)",
+            "INSERT INTO channels(server, name, created_at) VALUES('bookclub','books',1)",
+            "INSERT INTO member_channels(server, username, channel_id) SELECT 'bookclub','frank',id FROM channels WHERE server='bookclub'",
+            "INSERT INTO member_onboarding(server, username, created_at) VALUES('bookclub','frank',1), ('bookclub','jane',2)",
+            "UPDATE settings SET value = '134' WHERE key = 'schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(index_count(&db, "idx_member_onboarding_pow_r").await, 1);
+            assert_eq!(count(&db, "SELECT shown FROM member_channels WHERE server='bookclub'").await, 1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM member_onboarding WHERE server='bookclub' AND pow_at IS NULL AND pow_work IS NULL AND pow_r IS NULL").await, 2-round);
+            if round == 0 {
+                sqlx::query("UPDATE member_onboarding SET pow_at=1, pow_work=256, pow_r='one' WHERE server='bookclub' AND username='frank'").execute(&db).await.expect("record");
+                assert!(sqlx::query("UPDATE member_onboarding SET pow_r='one' WHERE server='bookclub' AND username='jane'").execute(&db).await.unwrap_err().as_database_error().unwrap().is_unique_violation());
+            }
+            close(&db).await;
+        }
+    }).await;
+}
+
+#[tokio::test]
 async fn grant_tokens_upgrade_and_delete_with_the_grant() {
     on_each_database("grant_tokens_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

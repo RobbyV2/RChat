@@ -268,6 +268,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("roles", "requires_totp {INT} NOT NULL DEFAULT 0"),
     ("notices", "spans TEXT"),
     ("notices", "command_key TEXT"),
+    ("member_channels", "shown {INT} NOT NULL DEFAULT 1"),
+    ("member_onboarding", "pow_at {INT}"),
+    ("member_onboarding", "pow_work {INT}"),
+    ("member_onboarding", "pow_r TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -496,7 +500,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 132: hosted server and role requirements for moderator two-factor authentication.
 /// 133: notice argument spans and the command run that produced each reply.
 /// 134: application and personal token grants, including scopes, expiry and revocation.
-pub const SCHEMA_VERSION: i64 = 134;
+/// 135: channel choices and the proof of work used to join a server.
+pub const SCHEMA_VERSION: i64 = 135;
 
 /// The schema version that numbers accounts.
 pub(super) const ACCOUNT_UIDS_VERSION: i64 = 125;
