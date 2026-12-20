@@ -1659,17 +1659,21 @@ function Menu() {
   // Shortcut links open the General section directly at the row that contains their controls.
   // Other focus targets own their scrolling inside the section that renders them.
   const focusRow =
-    focus === 'shortcuts'
-      ? 'user_shortcuts'
-      : focus === 'backup_phrase'
-        ? 'user_phrase'
-        : focus === 'forget_devices'
-          ? 'user_devices'
-          : focus === 'create_token'
-            ? 'user_tokens'
-            : focus === 'approve_device_sign_in' || asked === 'sessions'
-              ? 'user_sessions'
-              : null
+    focus === 'network_check'
+      ? 'user_network_check'
+      : focus === 'proxy_exception'
+        ? 'user_proxy_rules'
+        : focus === 'shortcuts'
+          ? 'user_shortcuts'
+          : focus === 'backup_phrase'
+            ? 'user_phrase'
+            : focus === 'forget_devices'
+              ? 'user_devices'
+              : focus === 'create_token'
+                ? 'user_tokens'
+                : focus === 'approve_device_sign_in' || asked === 'sessions'
+                  ? 'user_sessions'
+                  : null
   const [row, setRow] = useState<string | null>(focusRow)
   const sso = useStore(s => s.activeDialog?.kind === 'settings' && s.activeDialog.sso)
   const askKey = sso || `${asked}|${focus}`

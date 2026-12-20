@@ -80,6 +80,7 @@ const placeOf = (s: RChatState, t: Target): Place => {
     case 'rail_account':
     case 'visited_room':
     case 'trust':
+    case 'network':
     case 'home':
     case 'dm_list':
     case 'timestamp':
@@ -140,6 +141,7 @@ const memberOf = (s: RChatState, t: Target) => {
     case 'rail_account':
     case 'visited_room':
     case 'trust':
+    case 'network':
     case 'home':
     case 'dm_list':
     case 'embed':
@@ -209,6 +211,7 @@ const listOf = (s: RChatState, t: Target) => {
     case 'rail_account':
     case 'visited_room':
     case 'trust':
+    case 'network':
     case 'home':
     case 'dm_list':
     case 'timestamp':
@@ -350,6 +353,7 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
     case 'rail_account':
     case 'visited_room':
     case 'trust':
+    case 'network':
     case 'home':
     case 'dm_list':
     case 'timestamp':

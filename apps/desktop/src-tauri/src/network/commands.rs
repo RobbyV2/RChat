@@ -157,6 +157,7 @@ fn change(app: &AppHandle, change: Change) -> Result<(), &'static str> {
         return Err(INVALID);
     }
     let mut next = forwarder.policy();
+    let resuming = next.stored.paused() && !stored.paused();
     next.stored = stored;
     if next.held() == Some(Held::Unsupported) {
         return Err("This device cannot apply that proxy setting.");
@@ -189,7 +190,9 @@ fn change(app: &AppHandle, change: Change) -> Result<(), &'static str> {
         app.restart();
     }
     if let Some(window) = main_window(app) {
-        if changes.close_page || changes.reload_webview || !changes.close.is_empty() {
+        let reload =
+            resuming || changes.close_page || changes.reload_webview || !changes.close.is_empty();
+        if reload {
             let _ = app.emit_to(MAIN, "proxy_state", json!({"kind":"reroute"}));
         }
         #[cfg(target_os = "linux")]
@@ -199,7 +202,7 @@ fn change(app: &AppHandle, change: Change) -> Result<(), &'static str> {
                 .with_webview(move |view| super::linux::apply(&view.inner(), &page))
                 .map_err(|_| SAVE)?;
         }
-        if changes.close_page || changes.reload_webview || !changes.close.is_empty() {
+        if reload {
             window.reload().map_err(|_| SAVE)?;
         }
     }

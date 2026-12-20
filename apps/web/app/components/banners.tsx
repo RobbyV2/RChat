@@ -18,6 +18,7 @@ import { time } from '../lib/platform/time'
 import type { RChatState } from '../lib/store_types'
 import { Banner, BannerAction, BannerStack } from './banner'
 import { ProxyBanner } from './trust/proxy_banner'
+import { NetworkBanner } from './network_banner'
 import { ConnectionBanner, StreamerBanner } from './app_banners'
 import dynamic from 'next/dynamic'
 import { pushSupported } from '../lib/platform/web_notifications'
@@ -122,6 +123,7 @@ export function Banners() {
   return (
     <div className="banner-stack">
       <BannerStack>
+        <NetworkBanner />
         {sessions.map(session => (
           <AccountProvider key={session.renderKey} session={session}>
             <AccountBanners />

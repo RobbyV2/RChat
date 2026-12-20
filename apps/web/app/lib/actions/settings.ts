@@ -39,6 +39,7 @@ import type { P2pApp } from '../p2p/app/runtime'
 import { settingsSections, type SettingsSection } from '../settings_sections'
 import { signInRowActions, ssoActions } from '../sso_actions'
 import { signedIn } from './global'
+import { networkActions } from './network'
 import { p2pLimitActions } from './p2p_limits'
 import type { Action } from './types'
 import { unnamed, notAName } from '../names'
@@ -442,7 +443,8 @@ export const settingsActions: Action[] = [
   section('developer', 'Manage developer applications', CodeXml),
   section('general', 'Settings: General', SlidersHorizontal),
   section('notifications', 'Settings: Notifications', Bell),
-  section('network', 'Settings: Network', Globe),
+  { ...section('network', 'Settings: Network', Globe), available: () => !inShell() },
+  ...networkActions,
   section('desktop', 'Settings: Desktop app', MonitorCog),
   section('privacy', 'Settings: Privacy', ShieldOff),
   section('p2p', 'Settings: P2P', Waypoints),
