@@ -75,6 +75,7 @@ import {
   type ReportAbout,
 } from './reports'
 import { keepRun } from './run_log'
+import { sendAutomation, webhookActions } from './out_hooks'
 import { aimedAt, type Aimed, pressOf } from './press_runs'
 import { argsHold, cmdOf, commandEvent, commandsOf, type RoomCommand } from './command_runs'
 import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
@@ -450,6 +451,7 @@ export const turnOf = (
 ): Turn => {
   const actions = actionsOf(doc.doc.body)
   const reports = reportActions(doc.doc.body)
+  const hooks = webhookActions(doc.doc.body)
   const about: ReportAbout | null = facts.message
     ? { kind: 'message', id: facts.message.id, ch: facts.message.chan }
     : e.event.member
@@ -529,6 +531,7 @@ export const turnOf = (
       (!reports.length || !about || mayReport(s, doc, cx.me, about)),
     eligible: managesHere,
     done: async s => {
+      if (hooks.some(h => s.hooksOut[h.hook]?.keeper === cx.me)) return false
       for (const report of reports) {
         if (!(await reportDone(cx, room, doc.doc.id, await idOf(report.aid)))) return false
       }
@@ -573,6 +576,11 @@ export const turnOf = (
       }
       for (const a of actions) {
         if (carry(a.kind) === 'report') continue
+        const hook = hooks.find(h => h.aid === a.aid)
+        if (hook) {
+          carried.push({ ...a, carried: await sendAutomation(cx, room, doc, e, hook) })
+          continue
+        }
         const mod = mods.find(m => m.aid === a.aid)
         const posted = posts.find(p => p.aid === a.aid)
         const changed = changes.find(c => c.aid === a.aid)
@@ -891,13 +899,15 @@ export async function runNotices(
   const st = stateOf(cx)
   const docs = await docsOf(cx, st, room, autos)
   const notifying = docs.autos.filter(a => notifyActions(a.doc.body).length > 0)
-  if (!notifying.length && !hasCounters(docs)) return
+  const ownHooks = own ? docs.autos.filter(a => webhookActions(a.doc.body).length > 0) : []
+  if (!notifying.length && !hasCounters(docs) && !ownHooks.length) return
   const look = await lookupOf(cx, room, docs, recs)
   const fresh = await autoEvents(recs, look)
   const batch = await withCounters(cx, room, docs, look, fresh, recs)
   if (own && runsHere(cx.deps.automations?.() ?? NO_RUNS, room, managesHere(s, cx.me))) {
     for (const e of batch) {
       if (e.event.kind === 'counter_reached') await fire(cx, st, room, docs, e, true)
+      else if (ownHooks.length) await fire(cx, st, room, { ...docs, autos: ownHooks }, e, true)
     }
   }
   st.n ??= detectors()

@@ -231,6 +231,7 @@ export type Carry =
   | 'kit'
   | 'local'
   | 'report'
+  | 'webhook'
   | 'not_built'
   | 'unknown'
 
@@ -296,6 +297,7 @@ export const carry = (kind: string): Carry => {
     case 'require_approval':
       return 'not_built'
     case 'webhook_out':
+      return 'webhook'
     case 'create_room':
     case 'post_giveaway':
       return 'not_built'

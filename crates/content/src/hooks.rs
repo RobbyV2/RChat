@@ -84,6 +84,13 @@ pub enum Data<M, U, I> {
         user: U,
         count: i64,
     },
+    Automation {
+        automation_id: I,
+        trigger: String,
+        channel_id: Option<I>,
+        message_id: Option<I>,
+        at: i64,
+    },
     Ping {
         webhook_id: i64,
     },
@@ -132,6 +139,19 @@ where
             "emoji": emoji,
             "user": user,
             "count": count,
+        }),
+        Data::Automation {
+            automation_id,
+            trigger,
+            channel_id,
+            message_id,
+            at,
+        } => serde_json::json!({
+            "automation_id": automation_id,
+            "trigger": trigger,
+            "channel_id": channel_id,
+            "message_id": message_id,
+            "at": at,
         }),
         Data::Ping { webhook_id } => serde_json::json!({ "webhook_id": webhook_id }),
     }

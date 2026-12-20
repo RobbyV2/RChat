@@ -207,6 +207,10 @@ const peer = (place: P2pRoom): AutomationsAt => {
         textOrVoice(c.kind) ? [{ id: c.id, name: c.name, kind: c.kind }] : []
       ),
     categories: () => (view()?.categories ?? []).map(c => ({ id: c.id, name: c.name })),
+    webhooks: async () =>
+      (view()?.outHooks ?? [])
+        .filter(h => h.events.includes('automation.action'))
+        .map(h => ({ id: h.id, name: h.name })),
     wireId: id => id,
     validate: body => problemsOf(validateP2p(body, host().sumOf(room).rules ?? RULES_VERSION)),
     myKey: () => app.useP2p.getState().me ?? '',

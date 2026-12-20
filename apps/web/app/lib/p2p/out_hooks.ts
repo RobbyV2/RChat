@@ -15,6 +15,7 @@ export const OUT_EVENTS: readonly string[] = [
   'reaction.added',
   'reaction.removed',
   'poll.ended',
+  'automation.action',
 ]
 
 export interface RoomOutHook {
@@ -86,6 +87,11 @@ export interface OutEvent {
   user?: OutUser
   kicked?: boolean
   banned?: boolean
+  // Only this room webhook gets a targeted action. Other events go to all subscribers.
+  destination?: string
+  automation_id?: string
+  trigger?: string
+  at?: number
 }
 
 export const OUT_KEEPER_NOTE =

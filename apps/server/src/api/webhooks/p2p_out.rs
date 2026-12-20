@@ -152,7 +152,8 @@ pub struct P2pOutMessage {
 /// needs follows from `type`: `message` for `message.created`, `message.updated` and
 /// `poll.ended`; `channel_id` and `ids` for `message.deleted`; `user` for `member.joined` and
 /// `member.left` (with `kicked` and `banned`); `message_id`, `emoji`, `user` and `count` for
-/// the reaction events.
+/// the reaction events. For `automation.action`, send `automation_id`, `trigger` and `at`, and
+/// the `channel_id` and `message_id` when the trigger has them.
 #[derive(Default, Deserialize, ToSchema)]
 pub struct P2pOutEvent {
     /// The event's id in the room. The same id is delivered once per webhook.
@@ -190,6 +191,15 @@ pub struct P2pOutEvent {
     /// Whether the member was banned.
     #[serde(default)]
     pub banned: bool,
+    /// The P2P automation document id for `automation.action`.
+    #[serde(default)]
+    pub automation_id: Option<String>,
+    /// The trigger name for `automation.action`.
+    #[serde(default)]
+    pub trigger: Option<String>,
+    /// The event time for `automation.action`, in Unix seconds.
+    #[serde(default)]
+    pub at: Option<i64>,
 }
 
 /// The events a device hands over.
@@ -290,7 +300,7 @@ pub(crate) async fn create_out_hook(
         events,
     } = new;
     let _target = P2pHookTarget::parse(&ik, &room, &hook)?;
-    let events = check_events(&events, false)?;
+    let events = check_events(&events)?;
     rare::take(&state, Rare::Webhook, Some(&user))?;
     let url = check_url(&url).await?;
     let secret = new_secret();
@@ -358,7 +368,7 @@ pub(crate) async fn update_out_hook(
         enabled,
     } = patch;
     if let Some(events) = events {
-        store::out_set_events(db, &owned, &check_events(&events, false)?).await?;
+        store::out_set_events(db, &owned, &check_events(&events)?).await?;
     }
     if let Some(url) = url {
         store::out_set_url(db, &owned, &check_url(&url).await?).await?;
@@ -549,6 +559,9 @@ fn told(event: P2pOutEvent) -> Result<Option<(&'static str, serde_json::Value)>,
         user,
         kicked,
         banned,
+        automation_id,
+        trigger,
+        at,
     } = event;
     let Some(name) = known_event(&kind) else {
         return Ok(None);
@@ -561,6 +574,19 @@ fn told(event: P2pOutEvent) -> Result<Option<(&'static str, serde_json::Value)>,
         None => None,
     };
     let built: Built = match name {
+        "automation.action" => Data::Automation {
+            automation_id: room_id(automation_id, "automation_id")?,
+            trigger: room_id(trigger, "trigger")?,
+            at: at
+                .filter(|at| *at >= 0)
+                .ok_or_else(|| ApiError::invalid("This event needs a valid time", "at"))?,
+            channel_id: channel_id
+                .map(|id| room_id(Some(id), "channel_id"))
+                .transpose()?,
+            message_id: message_id
+                .map(|id| room_id(Some(id), "message_id"))
+                .transpose()?,
+        },
         "message.created" | "message.updated" | "poll.ended" => {
             let message = message
                 .ok_or_else(|| ApiError::invalid("This event needs a message", "message"))?;
@@ -756,3 +782,47 @@ pub(crate) async fn sweep(db: &Db, cutoff: i64) -> sqlx::Result<u64> {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn peer_automation_delivery_is_trigger_metadata_only() {
+    let input = || P2pOutEvent {
+        kind: "automation.action".into(),
+        automation_id: Some("doc".into()),
+        trigger: Some("message_sent".into()),
+        channel_id: Some("ch".into()),
+        message_id: Some("msg".into()),
+        at: Some(100),
+        emoji: Some("private".into()),
+        ..Default::default()
+    };
+    let (kind, payload) = told(input()).expect("valid").expect("known");
+    assert_eq!(kind, "automation.action");
+    assert_eq!(
+        payload,
+        serde_json::json!({
+            "automation_id":"doc", "trigger":"message_sent", "channel_id":"ch",
+            "message_id":"msg", "at":100
+        })
+    );
+    assert!(
+        told(P2pOutEvent {
+            at: None,
+            ..input()
+        })
+        .is_err()
+    );
+    assert!(
+        told(P2pOutEvent {
+            automation_id: None,
+            ..input()
+        })
+        .is_err()
+    );
+    assert!(
+        told(P2pOutEvent {
+            trigger: Some("bad trigger".into()),
+            ..input()
+        })
+        .is_err()
+    );
+}

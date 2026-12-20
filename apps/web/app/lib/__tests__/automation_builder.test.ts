@@ -117,7 +117,7 @@ describe('the builder offers only what the shared rules take', () => {
     expect(offered['hosted staff_action_rate']).toContain('quarantine')
     expect(offered['hosted message_sent']).not.toContain('quarantine')
     expect(offered['hosted message_sent']).toContain('webhook_out')
-    expect(offered['p2p message_sent']).not.toContain('webhook_out')
+    expect(offered['p2p message_sent']).toContain('webhook_out')
     expect(offered['p2p message_sent']).toContain('reply')
     expect(offered['p2p message_sent']).not.toContain('block')
     expect(offered['p2p message_sent+guard']).toContain('block')

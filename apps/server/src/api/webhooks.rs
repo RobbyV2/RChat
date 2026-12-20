@@ -2044,13 +2044,10 @@ async fn outgoing_rows(
         .collect()
 }
 
-fn check_events(list: &[String], hosted: bool) -> Result<String, ApiError> {
+fn check_events(list: &[String]) -> Result<String, ApiError> {
     let mut out: Vec<&str> = Vec::new();
     for e in list {
-        let Some(known) = EVENTS
-            .iter()
-            .find(|k| **k == e.trim() && (hosted || **k != "automation.action"))
-        else {
+        let Some(known) = EVENTS.iter().find(|k| **k == e.trim()) else {
             return Err(ApiError::invalid("Unknown event", "events"));
         };
         if !out.contains(known) {
@@ -2161,7 +2158,7 @@ pub(crate) async fn create_outgoing(
         return Err(ApiError::invalid("Name is required", "name"));
     }
     check_len(&hook_name, NAME_MAX, "Name")?;
-    let events = check_events(&events, true)?;
+    let events = check_events(&events)?;
     let url = check_url(&url).await?;
     let secret = new_secret();
     let actor = manager_actor(db, &access, &user).await?;
@@ -2272,7 +2269,7 @@ pub(crate) async fn update_outgoing(
         None => before.name.clone(),
     };
     let events = match events {
-        Some(list) => check_events(&list, true)?,
+        Some(list) => check_events(&list)?,
         None => before.events.join(" "),
     };
     let enabled = enabled.unwrap_or(before.enabled);
@@ -3088,10 +3085,13 @@ async fn payload(
             {
                 return Ok(None);
             }
-            return Ok(Some((
-                event,
-                serde_json::json!({"automation_id":automation_id,"trigger":trigger,"channel_id":channel_id,"message_id":message_id,"at":at}),
-            )));
+            Some(Data::Automation {
+                automation_id: *automation_id,
+                trigger: trigger.clone(),
+                channel_id: *channel_id,
+                message_id: *message_id,
+                at: *at,
+            })
         }
         Fact::Created { id, .. } | Fact::Updated { id, .. } => {
             readable_message(db, owner, *id).await?.map(Data::Message)
@@ -5754,8 +5754,7 @@ mod tests {
     #[tokio::test]
     async fn webhook_out_continues_the_saved_chain_only_once_even_after_a_retry() {
         let events = vec![String::from("automation.action")];
-        assert_eq!(check_events(&events, true).unwrap(), "automation.action");
-        assert!(check_events(&events, false).is_err());
+        assert_eq!(check_events(&events).unwrap(), "automation.action");
         use crate::automations::{exec as worker, produce, queue as jobs, saved};
 
         let (state, path, cid) = setup("wh_auto_echo").await;
