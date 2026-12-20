@@ -7,9 +7,12 @@ publish = false
 
 [dependencies]
 base64 = "0.23"
+boa_engine = { version = "0.22.0", default-features = false }
 getrandom = "0.4"
 httparse = "1"
+proxy-watch = { version = "0.4", features = ["pac-native"] }
 rchat-route = { path = "../route" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "socks"] }
 rustls-native-certs = "0.8"
 secrecy = "0.10"
 shadowsocks = { version = "=1.25.0", default-features = false, features = ["aead-cipher", "aead-cipher-2022"] }

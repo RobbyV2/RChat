@@ -1,7 +1,7 @@
-use super::{ProxyState as Error, Secrets};
+use super::{ProxyState as Error, Secrets, auto::Automatic};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rchat_route::{
-    Entry, Hop, Path, Policy, Protocol, Route, admit,
+    Entry, Hop, Path, Policy, Protocol, Route, admit, admit_auto_direct,
     guard::{Host, Lookups, Refusal},
 };
 use secrecy::{ExposeSecret, SecretString};
@@ -60,6 +60,7 @@ impl Lookups for Answers {
 #[derive(Clone)]
 pub(crate) struct Dialer {
     secrets: Arc<dyn Secrets>,
+    auto: Arc<Automatic>,
     connector: Arc<OnceCell<TlsConnector>>,
     shadowsocks: Arc<OnceCell<SharedContext>>,
 }
@@ -68,6 +69,7 @@ impl Dialer {
     pub fn new(secrets: Arc<dyn Secrets>) -> Self {
         Self {
             secrets,
+            auto: Arc::default(),
             connector: Arc::default(),
             shadowsocks: Arc::default(),
         }
@@ -119,9 +121,24 @@ impl Dialer {
         let host = dest.host();
         let port = dest.port();
         let server = matches!(entry, Entry::Server(_));
+        let automatic;
+        let path = match route.path() {
+            Path::System | Path::Pac(_) => {
+                automatic = self.auto.resolve(route.path(), dest).await?;
+                &automatic
+            }
+            path => path,
+        };
+        let check = |answers: &mut Answers| {
+            if matches!(path, Path::Direct) && !route.udp() {
+                admit_auto_direct(policy, entry, route, answers)
+            } else {
+                admit(policy, entry, route, answers)
+            }
+        };
         let mut answers = Answers::Pending;
-        let first = admit(policy, entry, route, &mut answers);
-        let admitted = if route.udp() && matches!(answers, Answers::Requested) {
+        let first = check(&mut answers);
+        let admitted = if matches!(path, Path::Direct) && matches!(answers, Answers::Requested) {
             answers = Answers::Resolved(
                 lookup_host((host.as_str(), port))
                     .await
@@ -130,12 +147,12 @@ impl Dialer {
                     .map(|s| s.ip())
                     .collect(),
             );
-            admit(policy, entry, route, &mut answers)
+            check(&mut answers)
         } else {
             first
         }
         .map_err(|reason| Error::denied(reason, dest))?;
-        match admitted.route().path() {
+        match path {
             Path::Direct => tcp(admitted.pins().ok_or(Error::Refused)?).await,
             Path::Hops(hops) => {
                 let target = match admitted.pins().and_then(|p| p.first()) {
