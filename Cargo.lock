@@ -6709,6 +6709,7 @@ version = "0.4.0"
 dependencies = [
  "axum",
  "futures-util",
+ "rand 0.10.3",
  "rchat-netguard",
  "rchat-pow",
  "rchat-wire",
@@ -6718,6 +6719,7 @@ dependencies = [
  "serde_urlencoded",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "zeroize",
 ]
 

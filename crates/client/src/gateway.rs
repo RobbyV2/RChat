@@ -1,0 +1,391 @@
+//! The instance's realtime connection, including subscription replay and gap recovery.
+mod socket;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use futures_util::Stream;
+use serde::Deserialize;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
+
+use crate::wire::{At, ClientMsg, WsEvent, backoff, close};
+use crate::{Client, Error, Result, api::ChannelMessagesParams};
+use socket::{Incoming, Socket};
+
+#[derive(Clone, Default)]
+pub struct Subscriptions {
+    viewing: Option<String>,
+    servers: BTreeSet<String>,
+    channels: BTreeMap<i64, (String, i64)>,
+}
+
+impl Subscriptions {
+    pub fn viewing(mut self, server: impl Into<String>) -> Self {
+        self.viewing = Some(server.into());
+        self
+    }
+
+    pub fn subscribe(mut self, server: impl Into<String>) -> Self {
+        self.servers.insert(server.into());
+        self
+    }
+
+    /// Also recover top-level channel messages after this id when reconnecting.
+    pub fn watch(mut self, server: impl Into<String>, channel: i64, after: i64) -> Self {
+        let server = server.into();
+        self.channels.insert(channel, (server.clone(), after));
+        self.subscribe(server)
+    }
+
+    async fn apply(&self, socket: &mut Socket) -> Result<()> {
+        socket::send(
+            socket,
+            ClientMsg::Viewing {
+                server: self.viewing.clone(),
+            },
+        )
+        .await?;
+        socket::send(
+            socket,
+            ClientMsg::Subscribe {
+                servers: self.servers.iter().cloned().collect(),
+                grants: Default::default(),
+            },
+        )
+        .await
+    }
+}
+
+pub enum GatewayEvent {
+    Connected,
+    Event { event: Box<WsEvent>, catch_up: bool },
+    Disconnected { code: u16 },
+    Resumed { gap: Duration },
+}
+
+/// A bounded stream. Dropping the stream cancels connection attempts and any pending reads.
+pub struct Gateway {
+    rx: mpsc::Receiver<Result<GatewayEvent>>,
+    desired: watch::Sender<Subscriptions>,
+}
+
+impl Stream for Gateway {
+    type Item = Result<GatewayEvent>;
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.rx.poll_recv(cx)
+    }
+}
+
+impl Gateway {
+    /// Replace the servers and channels in use, retaining progress on watched channels.
+    /// After a connection limit (4008), this explicitly requests the connection again.
+    pub fn update(&self, subscriptions: Subscriptions) -> Result<()> {
+        self.desired
+            .send(subscriptions)
+            .map_err(|_| Error::Transport)
+    }
+}
+
+impl Client {
+    pub async fn gateway(&self, subscriptions: Subscriptions) -> Result<Gateway> {
+        let limits = self.api().instance().send().await?.value.limits;
+        let millis = |n: i64| u32::try_from(n).map_err(|_| Error::Decode);
+        let timings = backoff::Timings {
+            base_ms: millis(limits.reconnect_base_ms)?,
+            cap_ms: millis(limits.reconnect_cap_ms)?,
+            floor_ms: millis(limits.reconnect_floor_ms)?.max(1),
+        };
+        Ok(self.connect(subscriptions, timings, millis(limits.catch_up_delay_ms)?))
+    }
+
+    fn connect(
+        &self,
+        subscriptions: Subscriptions,
+        timings: backoff::Timings,
+        catch_up_ms: u32,
+    ) -> Gateway {
+        let (tx, rx) = mpsc::channel(64);
+        let (desired, changes) = watch::channel(subscriptions);
+        let mut worker = Worker {
+            client: self.clone(),
+            tx: tx.clone(),
+            changes,
+            active: Subscriptions::default(),
+            catch_up_ms,
+            timings,
+            connected: false,
+            gap: None,
+        };
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = tx.closed() => {}
+                _ = worker.run() => {}
+            }
+        });
+        Gateway { rx, desired }
+    }
+}
+
+struct Worker {
+    client: Client,
+    tx: mpsc::Sender<Result<GatewayEvent>>,
+    changes: watch::Receiver<Subscriptions>,
+    active: Subscriptions,
+    catch_up_ms: u32,
+    timings: backoff::Timings,
+    connected: bool,
+    gap: Option<Instant>,
+}
+
+fn elapsed(since: Instant) -> u64 {
+    since.elapsed().as_millis().try_into().unwrap_or(u64::MAX)
+}
+
+impl Worker {
+    async fn emit(&self, event: GatewayEvent) -> Result<()> {
+        self.tx.send(Ok(event)).await.map_err(|_| Error::Transport)
+    }
+
+    async fn run(&mut self) {
+        let mut attempt = 0;
+        loop {
+            let mut opened = None;
+            let code = match self.connection(&mut opened).await {
+                Ok(code) => code,
+                Err(error) => {
+                    if self.tx.send(Err(error)).await.is_err() {
+                        return;
+                    }
+                    1006
+                }
+            };
+            if self.connected {
+                self.gap.get_or_insert_with(Instant::now);
+            }
+            if self
+                .emit(GatewayEvent::Disconnected { code })
+                .await
+                .is_err()
+            {
+                return;
+            }
+            let limited = match close::action(code) {
+                close::Action::ChangePassword => return,
+                close::Action::WaitForUse => {
+                    if self.changes.changed().await.is_err() {
+                        return;
+                    }
+                    continue;
+                }
+                close::Action::SlowDown => true,
+                close::Action::Authenticate | close::Action::Retry | close::Action::Restart => {
+                    false
+                }
+            };
+            attempt = backoff::next_attempt(attempt, opened.map(elapsed), limited);
+            let delay = self.timings.delay(attempt - 1, rand::random());
+            sleep(Duration::from_millis(delay.into())).await;
+        }
+    }
+
+    fn refresh(&mut self) {
+        let mut next = self.changes.borrow_and_update().clone();
+        for (id, (server, after)) in &mut next.channels {
+            if let Some((old_server, last)) = self.active.channels.get(id)
+                && old_server == server
+            {
+                *after = (*after).max(*last);
+            }
+        }
+        self.active = next;
+    }
+
+    async fn connection(&mut self, opened: &mut Option<Instant>) -> Result<u16> {
+        let mut socket = socket::open(&self.client).await?;
+        self.refresh();
+        let token = self.client.session();
+        socket::send(
+            &mut socket,
+            ClientMsg::Auth {
+                token: token.as_ref().map(|s| s.expose().clone()),
+                caps: vec![],
+                trust: None,
+            },
+        )
+        .await?;
+        self.active.apply(&mut socket).await?;
+        socket::barrier(&mut socket).await?;
+        let mut pending = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match tokio::time::timeout_at(deadline, socket::read(&mut socket))
+                .await
+                .map_err(|_| Error::Transport)??
+            {
+                Incoming::Closed(code) => return Ok(code),
+                Incoming::Ready => break,
+                Incoming::Heartbeat => continue,
+                Incoming::Text(s) => {
+                    if pending.len() >= 128 {
+                        return Err(Error::TooLarge);
+                    }
+                    pending.push(s);
+                }
+            }
+        }
+        *opened = Some(Instant::now());
+        let mut recovered = BTreeMap::new();
+        if let Some(since) = self.gap {
+            let delay = backoff::catch_up(elapsed(since), self.catch_up_ms, rand::random());
+            sleep(Duration::from_millis(delay.into())).await;
+            self.recover(&mut recovered).await?;
+            self.emit(GatewayEvent::Resumed {
+                gap: since.elapsed(),
+            })
+            .await?;
+            self.gap = None;
+        } else {
+            self.emit(GatewayEvent::Connected).await?;
+            self.connected = true;
+        }
+        let mut restart = None;
+        for text in pending {
+            self.receive(&text, &mut recovered, &mut restart).await?;
+        }
+        loop {
+            tokio::select! {
+                _ = async { if let Some(at) = restart { sleep_until(at).await } else { std::future::pending().await } } => {
+                    let _ = socket.close(None).await;
+                    return Ok(close::RESTART.0);
+                }
+                changed = self.changes.changed() => {
+                    changed.map_err(|_| Error::Transport)?;
+                    self.refresh();
+                    self.active.apply(&mut socket).await?;
+                }
+                next = timeout(Duration::from_secs(100), socket::read(&mut socket)) => match next.map_err(|_| Error::Transport)?? {
+                    Incoming::Closed(code) => return Ok(code),
+                    Incoming::Ready | Incoming::Heartbeat => {}
+                    Incoming::Text(s) => self.receive(&s, &mut recovered, &mut restart).await?,
+                }
+            }
+        }
+    }
+
+    async fn recover(&mut self, recovered: &mut BTreeMap<i64, i64>) -> Result<()> {
+        for (channel, (server, after)) in &mut self.active.channels {
+            loop {
+                let query = ChannelMessagesParams {
+                    after: Some(*after),
+                    limit: Some(100),
+                    ..Default::default()
+                };
+                let mut page = match self
+                    .client
+                    .api()
+                    .channel_messages(*channel, &query)
+                    .send()
+                    .await
+                {
+                    Ok(r) => r.value,
+                    Err(Error::Api(e)) if matches!(e.api.status, 403 | 404) => {
+                        self.tx
+                            .send(Err(Error::Api(e)))
+                            .await
+                            .map_err(|_| Error::Transport)?;
+                        break;
+                    }
+                    Err(e) => return Err(e),
+                };
+                let count = page.len();
+                page.sort_unstable_by_key(|m| m.id);
+                for message in page {
+                    if message.id <= *after
+                        || message.channel_id != Some(*channel)
+                        || message.thread_root_id.is_some()
+                    {
+                        return Err(Error::Decode);
+                    }
+                    *after = message.id;
+                    recovered.insert(*channel, message.id);
+                    let at = At {
+                        server: Some(server.clone()),
+                        channel_id: Some(*channel),
+                        ..Default::default()
+                    };
+                    let event = Box::new(WsEvent::Message {
+                        at,
+                        message: Box::new(message),
+                    });
+                    self.tx
+                        .send(Ok(GatewayEvent::Event {
+                            event,
+                            catch_up: true,
+                        }))
+                        .await
+                        .map_err(|_| Error::Transport)?;
+                }
+                if count < 100 {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn receive(
+        &mut self,
+        text: &str,
+        recovered: &mut BTreeMap<i64, i64>,
+        restart: &mut Option<Instant>,
+    ) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Notice {
+            #[serde(rename = "type")]
+            kind: String,
+            after_ms: Option<u32>,
+        }
+        let Ok(notice) = serde_json::from_str::<Notice>(text) else {
+            return Ok(());
+        };
+        if notice.kind == "reconnect" {
+            if let Some(ms) = notice.after_ms.and_then(close::restart_delay) {
+                restart.get_or_insert(Instant::now() + Duration::from_millis(ms.into()));
+            }
+            return Ok(());
+        }
+        let Ok(event) = serde_json::from_str::<WsEvent>(text) else {
+            return Ok(());
+        };
+        if let WsEvent::Message { message, .. } = &event
+            && message.thread_root_id.is_none()
+            && let Some(id) = message.channel_id
+            && let Some((_, last)) = self.active.channels.get_mut(&id)
+        {
+            if recovered.get(&id).is_some_and(|end| message.id <= *end) {
+                return Ok(());
+            }
+            *last = (*last).max(message.id);
+        }
+        let resync = matches!(event, WsEvent::Resync);
+        self.emit(GatewayEvent::Event {
+            event: Box::new(event),
+            catch_up: false,
+        })
+        .await?;
+        if resync {
+            let since = Instant::now();
+            self.recover(recovered).await?;
+            self.emit(GatewayEvent::Resumed {
+                gap: since.elapsed(),
+            })
+            .await?;
+        }
+        Ok(())
+    }
+}
