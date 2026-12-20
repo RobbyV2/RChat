@@ -17,6 +17,7 @@ import {
   localTime,
   mapAutomationRoles,
   mayRun,
+  moderationComponents,
   needsProblems,
   missing,
   NO_AUTOMATIONS,
@@ -490,6 +491,30 @@ describe('the wall clock of a time zone', () => {
     expect(zoneOffsets('Not/AZone')).toBeNull()
   })
 })
+
+for (const [name, build] of builds)
+  test(name + ' creates moderation controls from the same event and member gate', async () => {
+    await loadAutomation(build)
+    const buttons = (kind: string, gate: number) =>
+      moderationComponents({ kind, at: 10, member: { name: 'alex', gate } })
+    for (const gate of [1, 2]) {
+      const rows = buttons('member_joined', gate)
+      expect(rows[0]).toHaveLength(2)
+      expect(rows[0][0]).toMatchObject({
+        cid: 'mod-let-in',
+        do: 'moderation',
+        action: 'let_in',
+        target: 'alex',
+      })
+      expect(rows[0][1]).toMatchObject({ cid: 'mod-timeout', action: 'timeout', target: 'alex' })
+    }
+    expect(buttons('member_joined', 0)[0]).toHaveLength(1)
+    expect(
+      moderationComponents({ kind: 'message_sent', at: 20, message: 'm' })[0][0]
+    ).toMatchObject({ cid: 'mod-delete', target: 'm', do: 'moderation', action: 'delete_message' })
+    expect(moderationComponents({ kind: 'message_sent', at: 20 })).toEqual([])
+    expect(moderationComponents({ kind: 'member_left', at: 20, banned: true })).toEqual([])
+  })
 
 test('the shared card rules gather ten items, bound IDs and keep overflow private', async () => {
   await loadAutomation()

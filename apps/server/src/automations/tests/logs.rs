@@ -1,4 +1,5 @@
 use serde_json::json;
+use sqlx::Row;
 
 use super::*;
 
@@ -51,6 +52,67 @@ async fn logs_and_alerts_post_their_cards_in_their_channel() {
             card(alerts).await.as_deref(),
             Some("Someone asks: carol\n\nMessage sent \u{b7} carol \u{b7} in #general")
         );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn gathered_alert_cards_drop_ambiguous_moderation_controls() {
+    for mut w in worlds("logs_alert_controls").await {
+        w.state = w.state.clone().with_clock(Clock::fixed(now(w.db()).await));
+        let modlog = int(w.db(), "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'mod-log', 'text', 1) RETURNING id").await;
+        let automation = save(
+            &w,
+            Some("alice"),
+            json!({
+                "name": "Alerts",
+                "trigger": {"type": "message_sent"},
+                "actions": [{"aid": "a", "type": "alert", "channel": modlog, "text": "Review this"}]
+            }),
+        )
+        .await;
+
+        send(&w, "carol", w.general, "first").await;
+        queue::run_due(&w.state).await.expect("first alert");
+        let message = sqlx::query(
+            "SELECT message_id, components FROM automation_posts WHERE server = 'club'",
+        )
+        .fetch_one(w.db())
+        .await
+        .expect("alert post");
+        let message_id: i64 = message.try_get(0).expect("message id");
+        let first_components: Option<String> = message.try_get(1).expect("components");
+        assert!(first_components.is_some(), "single alert keeps controls");
+        assert!(
+            first_components
+                .as_deref()
+                .unwrap()
+                .contains("delete_message")
+        );
+
+        send(&w, "carol", w.general, "second").await;
+        queue::run_due(&w.state).await.expect("second alert");
+        let components: Option<String> =
+            sqlx::query("SELECT components FROM automation_posts WHERE message_id = $1")
+                .bind(message_id)
+                .fetch_one(w.db())
+                .await
+                .expect("updated alert")
+                .try_get(0)
+                .expect("components");
+        assert!(
+            components.is_none(),
+            "gathered alert has no ambiguous controls"
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                &format!("SELECT COUNT(*) FROM messages WHERE channel_id = {modlog}")
+            )
+            .await,
+            1
+        );
+        assert!(automation > 0);
         w.done().await;
     }
 }
