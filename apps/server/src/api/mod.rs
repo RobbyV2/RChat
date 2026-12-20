@@ -1902,6 +1902,9 @@ pub struct Settings {
     /// Connecting applications to this account.
     #[serde(default = "yes")]
     pub oauth_provider: bool,
+    /// Approved applications can ask for permission to manage this site.
+    #[serde(default)]
+    pub application_admin_scope: bool,
     /// Who may register applications. The list of allowed people stays private.
     #[serde(default)]
     pub application_registration: ServerCreation,
@@ -2328,6 +2331,7 @@ impl Settings {
         backup_phrase: false,
         two_factor: false,
         oauth_provider: false,
+        application_admin_scope: false,
         application_registration: ServerCreation::Nobody,
         device_sign_in: policy::DeviceSignIn::Off,
         personal_tokens: false,
@@ -2458,6 +2462,7 @@ impl Settings {
             backup_phrase: feature(Feature::BackupPhrase),
             two_factor: feature(Feature::TwoFactor),
             oauth_provider: feature(Feature::OAuthProvider),
+            application_admin_scope: feature(Feature::ApplicationAdminScope),
             device_sign_in: policy::DeviceSignIn::from_text(&stored(policy::DeviceSignIn::KEY))
                 .unwrap_or_default(),
             application_registration: ServerCreation::from_text(&stored(
@@ -2652,6 +2657,7 @@ impl Settings {
             backup_phrase,
             two_factor,
             oauth_provider,
+            application_admin_scope,
             personal_tokens,
             personal_tokens_never_expire,
             p2p_backup,
@@ -3239,6 +3245,11 @@ pub fn routes(
             .route("/widgets/{id}/guest-access", post(widgets::guest_access))
             .route("/servers", post(servers::create_server))
             .route("/admin/servers", post(admin::create_server_for))
+            .route(
+                "/admin/applications/{id}/may_ask_admin",
+                post(oauth::admin_scope::admin_allow_admin_scope)
+                    .delete(oauth::admin_scope::admin_disallow_admin_scope),
+            )
             .route("/admin/users", post(admin_users::create_account))
             .route(
                 "/admin/protections",
@@ -4230,6 +4241,10 @@ fn api_routes(
         .route(
             "/admin/report_forms",
             get(admin::get_report_forms).put(admin::put_report_forms),
+        )
+        .route(
+            "/admin/applications",
+            get(oauth::admin_scope::admin_list_applications),
         )
         .route("/admin/config", get(admin::repair_config))
         .route("/admin/onboarding/counts", get(admin::gated_counts))

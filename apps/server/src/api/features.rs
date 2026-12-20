@@ -40,6 +40,7 @@ site_features! {
     BackupPhrase => BACKUP_PHRASE,
     TwoFactor => TWO_FACTOR,
     OAuthProvider => OAUTH_PROVIDER,
+    ApplicationAdminScope => APPLICATION_ADMIN_SCOPE,
     PersonalTokens => PERSONAL_TOKENS,
     PersonalTokensNeverExpire => PERSONAL_TOKENS_NEVER_EXPIRE,
     P2pBackup => P2P_BACKUP,

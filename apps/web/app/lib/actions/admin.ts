@@ -1,6 +1,6 @@
 // Site admin actions. They show only in the hidden site admin's own session.
 
-import { KeyRound, LogOut, Shield, UserPlus, UserRound } from 'lucide-react'
+import { AppWindow, KeyRound, LogOut, Shield, UserPlus, UserRound } from 'lucide-react'
 import { isNotice } from '../system_messages'
 import type { UserRef } from '../types'
 import { isKeyedAuthor, isWebhookMessage } from '../webhooks'
@@ -54,6 +54,15 @@ export const adminActions: Action[] = [
     icon: Shield,
     available: ({ s }) => signedIn(s) && s.me?.is_site_admin === true,
     run: ({ acct }) => acct.store.getState().openAdmin('security'),
+  },
+  {
+    id: 'admin.applications',
+    title: 'Open applications in site administration',
+    scope: 'admin',
+    icon: AppWindow,
+    keywords: ['oauth', 'clients', 'permissions'],
+    available: ({ s }) => signedIn(s) && s.me?.is_site_admin === true,
+    run: ({ acct }) => acct.store.getState().openAdmin('applications'),
   },
   {
     id: 'admin.pow',

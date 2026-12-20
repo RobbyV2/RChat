@@ -157,6 +157,11 @@ pub(in crate::api::oauth) async fn issue(
     {
         return Err(invalid_grant());
     }
+    if code.scopes.iter().any(|s| s == "admin")
+        && !crate::api::oauth::admin_scope::is_admin(&mut tx, uid).await?
+    {
+        return Err(invalid_grant());
+    }
     let provider_mfa =
         validate_session(&mut tx, state, code.grant_id, &code.session_id, now).await?;
     if client.grants("refresh_token") {

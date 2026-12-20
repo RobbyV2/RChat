@@ -98,6 +98,10 @@ impl ApplicationSettings {
     }
 
     pub(super) fn validate(&mut self) -> Result<(), ApiError> {
+        self.validate_edit(false)
+    }
+
+    pub(super) fn validate_edit(&mut self, allow_admin: bool) -> Result<(), ApiError> {
         let client = match self.client_type.as_str() {
             "public" => ClientType::Public,
             "confidential" => ClientType::Confidential,
@@ -197,12 +201,15 @@ impl ApplicationSettings {
         if self
             .scopes
             .iter()
-            .any(|s| s == "admin" || s.starts_with("encrypted."))
+            .any(|s| (s == "admin" && !allow_admin) || s.starts_with("encrypted."))
         {
             return Err(ApiError::invalid(
                 "This application cannot request that permission",
                 "scopes",
             ));
+        }
+        if self.scopes.iter().any(|s| s == "admin") {
+            self.optional_scopes.push("admin".to_owned());
         }
         for entries in [&mut self.optional_scopes, &mut self.grant_types] {
             entries.sort();

@@ -248,3 +248,164 @@ pub(in crate::api) async fn signed_in(state: &AppState) -> (Router, String, Stri
     assert_eq!(tokens["token_type"], "Bearer");
     (http, session, id, secret, tokens)
 }
+
+#[tokio::test]
+async fn admin_needs_the_app_mark_and_the_control() {
+    use crate::api::test_util::{
+        identity::{call, register},
+        site_sets,
+    };
+    for (state, temp) in each_db("oauth_admin_scope").await {
+        let state = pin(state);
+        keys::initialize(&state, None, None).await.unwrap();
+        let (http, owner, id, secret) = setup(&state, false).await;
+        let member = register(&http, "bob").await;
+        sqlx::query("UPDATE users SET is_site_admin=CASE WHEN username='alice' THEN 1 ELSE 0 END")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let mark = format!("/admin/applications/{id}/may_ask_admin");
+        let edit = format!("/applications/{id}");
+        let request = json!({"change":"add_scope","scope":"admin","optional":false});
+        let list = "/admin/applications?q=read";
+        assert_eq!(
+            call(&http, "GET", list, &member, Value::Null).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            call(&http, "POST", &mark, &member, Value::Null).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let apps = ok_body(&http, "GET", list, &owner, Value::Null).await;
+        assert_eq!(apps[0]["id"], id);
+        assert_eq!(apps[0]["may_ask_admin"], false);
+        assert!(
+            !crate::api::Settings::cached(&state.db)
+                .await
+                .application_admin_scope
+        );
+        site_sets(&state, json!({"application_admin_scope":true})).await;
+        assert_eq!(
+            call(&http, "PATCH", &edit, &owner, request.clone()).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        site_sets(&state, json!({"application_admin_scope":false})).await;
+        ok_body(&http, "POST", &mark, &owner, Value::Null).await;
+        assert_eq!(
+            call(&http, "PATCH", &edit, &owner, request.clone()).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        site_sets(&state, json!({"application_admin_scope":true})).await;
+        ok_body(&http, "PATCH", &edit, &owner, request).await;
+        let query = fields(&id).replace("friends", "admin");
+        let mut first = None;
+        for (session, wants, staff) in [
+            (&member, true, false),
+            (&owner, false, false),
+            (&owner, true, true),
+            (&owner, true, true),
+        ] {
+            let path = request_path(&send(&http, "/oauth/authorize", Some(&query), None).await);
+            let screen = ok_body(&http, "GET", &path, session, Value::Null).await;
+            assert_eq!(
+                screen["optional_scopes"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("admin")),
+                session == &owner
+            );
+            assert!(
+                !screen["selected_scopes"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("admin"))
+            );
+            assert_eq!(screen["covered"], false);
+            let path = format!("{path}/decision");
+            let mut choice = json!({"approve":true,"scopes":["openid","profile"]});
+            if wants {
+                choice["scopes"] = json!(["openid", "profile", "admin"]);
+            }
+            if staff {
+                assert_eq!(
+                    call(&http, "POST", &path, session, choice.clone()).await.0,
+                    StatusCode::UNAUTHORIZED
+                );
+                // The two approvals use the same session reauthentication budget.
+                state.clock.advance(3);
+                choice["reauth"] = json!({"password":"pw"});
+            }
+            let redirect = ok_body(&http, "POST", &path, session, choice).await;
+            let target: Url = redirect["redirect_to"].as_str().unwrap().parse().unwrap();
+            let tokens = post(&http, &id, &secret, &exchange(&parameter(&target, "code"))).await;
+            assert_eq!(
+                tokens["scope"],
+                if staff {
+                    "openid profile admin"
+                } else {
+                    "openid profile"
+                }
+            );
+            let access = tokens["access_token"].as_str().unwrap();
+            assert_eq!(
+                call(&http, "GET", "/admin/overview", access, Value::Null)
+                    .await
+                    .0,
+                if staff {
+                    StatusCode::OK
+                } else {
+                    StatusCode::FORBIDDEN
+                }
+            );
+            assert_eq!(
+                call(&http, "DELETE", &mark, access, Value::Null).await.0,
+                StatusCode::FORBIDDEN
+            );
+            if !staff {
+                continue;
+            }
+            if let Some(old) = first.as_deref() {
+                assert_eq!(
+                    call(&http, "GET", "/admin/overview", old, Value::Null)
+                        .await
+                        .0,
+                    StatusCode::FORBIDDEN
+                );
+                site_sets(&state, json!({"application_admin_scope":false})).await;
+            } else {
+                ok_body(&http, "DELETE", &mark, &owner, Value::Null).await;
+                first = Some(access.to_owned());
+            }
+            let denied = send(&http, "/oauth/authorize", Some(&query), None).await;
+            let target: Url = denied.headers()[header::LOCATION]
+                .to_str()
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert_eq!(parameter(&target, "error"), "invalid_scope");
+            let stored: Vec<String> = sqlx::query_scalar("SELECT scopes FROM grant_tokens")
+                .fetch_all(&state.db)
+                .await
+                .unwrap();
+            assert!(
+                stored
+                    .iter()
+                    .all(|s| !s.split_ascii_whitespace().any(|p| p == "admin"))
+            );
+            assert_eq!(
+                call(&http, "GET", "/admin/overview", access, Value::Null)
+                    .await
+                    .0,
+                StatusCode::FORBIDDEN
+            );
+            ok_body(&http, "POST", &mark, &owner, Value::Null).await;
+            site_sets(&state, json!({"application_admin_scope":true})).await;
+            let refresh = tokens["refresh_token"].as_str().unwrap();
+            let data = format!("grant_type=refresh_token&refresh_token={refresh}");
+            let renewed = post(&http, &id, &secret, &data).await;
+            assert_eq!(renewed["scope"], "openid profile");
+        }
+        drop(http);
+        temp.done(state).await;
+    }
+}

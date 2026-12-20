@@ -64,10 +64,23 @@ export const groupRows = (group: AdminGroup) =>
 export const rowsUnder = (key: string): AdminRow[] =>
   ADMIN_ROWS.filter(row => row.under === key).flatMap(row => [row, ...rowsUnder(row.key)])
 
-// What search finds in the Features section.
+export const APPLICATION_CONTROLS = ['oauth_provider', 'personal_tokens']
+const applicationKeys = new Set(
+  APPLICATION_CONTROLS.flatMap(key => [key, ...rowsUnder(key).map(row => row.key)])
+)
+export const applicationControl = (row: AdminRow) => applicationKeys.has(row.key)
+
+// Each control points search to its section.
 export const featureSearchRows = (): SearchRow[] =>
   ADMIN_ROWS.map(r => ({
-    section: r.kind === 'link' ? r.to : securityControl(r) ? 'security' : 'features',
+    section:
+      r.kind === 'link'
+        ? r.to
+        : securityControl(r)
+          ? 'security'
+          : applicationControl(r)
+            ? 'applications'
+            : 'features',
     group: r.kind === 'link' ? undefined : r.group,
     id: r.key,
     label: r.label,

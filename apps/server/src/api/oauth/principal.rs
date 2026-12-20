@@ -103,6 +103,8 @@ pub(crate) async fn resolve(
         "SELECT u.*, t.created_at AS token_created, t.scopes AS token_scopes,
                 t.expires_at AS token_expires, g.expires_at AS grant_expires,
                 g.id AS grant_id, g.app_id, g.last_used_at AS grant_used_at, g.scopes AS grant_scopes, g.servers, g.level,
+                CAST(CASE WHEN EXISTS(SELECT 1 FROM applications a WHERE a.id=g.app_id AND a.may_ask_admin=1)
+                    AND (SELECT value FROM settings WHERE key='application_admin_scope')='1' THEN 1 ELSE 0 END AS BIGINT) AS admin_allowed,
                 g.register_apps, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at
          FROM grant_tokens t JOIN grants g ON g.id=t.grant_id JOIN users u ON u.uid=g.uid
          LEFT JOIN temp_passwords tp ON tp.username=u.username
@@ -144,7 +146,13 @@ pub(crate) async fn resolve(
         .filter(|s| issued.contains(s) && scopes::scope_def(s).is_some())
         .map(str::to_owned)
         .collect();
-    if application.is_none() || user.staff().is_none() {
+    if application.is_none()
+        || user.staff().is_none()
+        || row
+            .try_get::<i64, _>("admin_allowed")
+            .map_err(auth_unavailable)?
+            != 1
+    {
         scopes.remove("admin");
     }
     let servers = row

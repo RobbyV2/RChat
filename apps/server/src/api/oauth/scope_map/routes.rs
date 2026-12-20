@@ -221,7 +221,7 @@ operations! {
         jwks, well_known, oauth_jwks, openid_configuration, authorization_server,
         user_info, user_info_form, provider_avatar,
         device_authorization, review_device, decide_device,
-        authorize, authorize_form, push_authorization, oauth_token, authorization_request, decide_authorization, scrape, get_brand, get_asset, bridge_card, bridge_join,
+        authorize, authorize_form, push_authorization, oauth_token, introspect_token, revoke_application_token, authorization_request, decide_authorization, scrape, get_brand, get_asset, bridge_card, bridge_join,
         bridge_publication, health, ready, instance, network_self, get_settings, about, socket, peerjs_challenge,
         new_id,
     ];
@@ -294,6 +294,7 @@ operations! {
 
     // Site administration. Security, credentials, branding and exports stay closed even with admin.
     NEVER => [
+        admin_list_applications, admin_allow_admin_scope, admin_disallow_admin_scope,
         admin_put_brand_asset, admin_delete_brand_asset, admin_e2ee_compliance_export,
         admin_e2ee_problems, admin_encryption, admin_keys_backed_up, admin_confirm_copies,
         admin_require_encryption, admin_rotate_keys, rotate_provider_keys, admin_pow_patch, admin_pow_rotate,

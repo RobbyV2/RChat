@@ -228,6 +228,7 @@ pub const ROWS: &[Row] = &[
     feature(&features::BACKUP_PHRASE),
     feature(&features::TWO_FACTOR),
     feature(&features::OAUTH_PROVIDER),
+    feature(&features::APPLICATION_ADMIN_SCOPE),
     row(
         &DEVICE_SIGN_IN.setting,
         under("Accounts", "oauth_provider"),

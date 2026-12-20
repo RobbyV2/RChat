@@ -29,15 +29,22 @@ pub(crate) async fn openid_configuration(
     headers: HeaderMap,
 ) -> Result<Document, ApiError> {
     let issuer = client::issuer(&state, &headers).await?;
+    let admin = crate::api::Settings::cached(&state.db)
+        .await
+        .application_admin_scope;
     let supported: Vec<_> = scopes::all_scopes()
         .into_iter()
-        .filter(|s| !matches!(*s, "admin" | "encrypted.read" | "encrypted.send"))
+        .filter(|s| !matches!(*s, "encrypted.read" | "encrypted.send") && (*s != "admin" || admin))
         .collect();
     let doc = json!({
         "issuer":issuer,
         "authorization_endpoint":format!("{issuer}/oauth/authorize"),
         "pushed_authorization_request_endpoint":format!("{issuer}/oauth/par"),
         "token_endpoint":format!("{issuer}/oauth/token"),
+        "introspection_endpoint":format!("{issuer}/oauth/introspect"),
+        "revocation_endpoint":format!("{issuer}/oauth/revoke"),
+        "introspection_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","none"],
+        "revocation_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","none"],
         "device_authorization_endpoint":format!("{issuer}/oauth/device_authorization"),
         "userinfo_endpoint":format!("{issuer}/oauth/userinfo"),
         "jwks_uri":format!("{issuer}/oauth/jwks"),

@@ -53315,6 +53315,87 @@
         }
       }
     },
+    "/oauth/introspect": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Inspect an application token",
+        "description": "Submit a URL-encoded token and client credentials. Public clients submit\nclient_id. An unknown, inactive or foreign token returns active=false.",
+        "operationId": "introspect_token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The active flag and claims for an active application token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing token or malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Client authentication failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The site does not offer sign-in"
+          },
+          "429": {
+            "description": "Request budget exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/oauth/jwks": {
       "get": {
         "tags": [
@@ -53404,6 +53485,80 @@
           },
           "400": {
             "description": "Invalid authorization request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Client authentication failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The site does not offer sign-in"
+          },
+          "429": {
+            "description": "Request budget exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/oauth/revoke": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Revoke an application token",
+        "description": "Submit a URL-encoded token and client credentials. A refresh token ends its\nfamily. An access token ends only itself. Other tokens have no effect.",
+        "operationId": "revoke_application_token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The credential is no longer usable by the requesting client"
+          },
+          "400": {
+            "description": "Missing token or malformed request",
             "content": {
               "application/json": {
                 "schema": {
@@ -74776,6 +74931,10 @@
           "animated_profile_pictures": {
             "type": "boolean",
             "description": "Whether an animated upload keeps its animation (under `profile_pictures`). Off: an\nupload keeps only its first frame, `GET /api/v1/avatars/{id}/{size}/animated` answers\n404, and clients draw the stills."
+          },
+          "application_admin_scope": {
+            "type": "boolean",
+            "description": "Approved applications can ask for permission to manage this site."
           },
           "application_registration": {
             "$ref": "#/components/schemas/ServerCreation",

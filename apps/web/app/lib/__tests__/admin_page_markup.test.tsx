@@ -8,7 +8,7 @@ import { AdminHost } from '../../components/admin/admin_host'
 import { AccountRows } from '../../components/admin/users'
 import { ServerRail } from '../../components/server_rail'
 import { securityControl } from '../admin/security'
-import { ADMIN_ROWS } from '../admin_rows'
+import { ADMIN_ROWS, applicationControl, featureSearchRows } from '../admin_rows'
 import { paletteCtx } from '../actions/ctx'
 import { registerAppActions } from '../actions/index'
 import { paletteCommands } from '../actions/palette'
@@ -75,13 +75,24 @@ test('every section renders', () => {
   for (const section of ADMIN_SECTIONS) expect(page(place(section)).length).toBeGreaterThan(500)
 })
 
-test('the Features and Security sections have one anchor for each control', () => {
+test('each administration control has one anchor in its own section', () => {
   const html = page(place('features'))
   const security = page(place('security'))
+  const applications = page(place('applications'))
+  expect(applications).toContain('Search by application name or client ID')
+  const sections = { features: html, security, applications }
   for (const row of ADMIN_ROWS) {
     const anchor = `id="${rowAnchor(row.key)}"`
-    expect(securityControl(row) ? security : html).toContain(anchor)
-    expect(securityControl(row) ? html : security).not.toContain(anchor)
+    const section = applicationControl(row)
+      ? 'applications'
+      : securityControl(row)
+        ? 'security'
+        : 'features'
+    for (const [key, markup] of Object.entries(sections)) {
+      expect(markup.includes(anchor)).toBe(section === key)
+    }
+    if (applicationControl(row))
+      expect(featureSearchRows().find(item => item.id === row.key)?.section).toBe('applications')
   }
   expect(html.indexOf('id="row-registration"')).toBeLessThan(
     html.indexOf('id="row-password_login"')
@@ -167,7 +178,13 @@ test('someone who is not the site admin gets nothing, and the page module is not
 })
 
 test('only the site admin has the palette command that opens the page', () => {
-  const siteActions = ['admin.security', 'admin.pow', 'admin.network_check', 'admin.pow_rotate']
+  const siteActions = [
+    'admin.applications',
+    'admin.security',
+    'admin.pow',
+    'admin.network_check',
+    'admin.pow_rotate',
+  ]
   const visibleActions = () =>
     paletteCommands(paletteCtx(useStore.getState()))
       .map(r => r.id)

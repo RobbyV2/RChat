@@ -135,6 +135,9 @@ pub(crate) async fn authorization_request(
     let (request, client) = load(&state, &handle, &issuer).await?;
     let Json(application) =
         applications::application_card(State(state.clone()), Path(client.id.clone())).await?;
+    let is_admin = auth
+        .as_ref()
+        .is_ok_and(|AuthedSession(session)| session.user.staff().is_some());
     let mut reauthenticate = request.prompt("login");
     let mut selected_servers = Vec::new();
     let mut covered = false;
@@ -155,17 +158,22 @@ pub(crate) async fn authorization_request(
         }
     }
     let rules = permission_rules(&client);
-    let optional_scopes = request
-        .scopes
+    let visible = scopes::granted(
+        &request.scopes,
+        is_admin,
+        client.may_ask_admin,
+        client.admin_scope,
+    );
+    let optional_scopes = visible
         .iter()
         .filter(|s| scopes::is_optional(&rules, s))
         .cloned()
         .collect();
-    let selected_scopes = scopes::initial_ticks(&request.scopes, &rules, false);
+    let selected_scopes = scopes::initial_ticks(&visible, &rules, is_admin);
     Ok(private(AuthorizationRequest {
         application,
         redirect_host: request.host(),
-        scopes: request.scopes,
+        scopes: visible,
         optional_scopes,
         selected_scopes,
         join_servers: request.join_servers,
@@ -372,8 +380,14 @@ pub(crate) async fn decide_authorization(
             }
             Ok(AuthedSession(session)) => {
                 let proof = authentication(&mut *state.db.acquire().await?, &session).await?;
-                let selection =
+                let mut selection =
                     validate(&request.scopes, &request.join_servers, &client, &mut body)?;
+                selection.scopes = scopes::granted(
+                    &selection.scopes,
+                    session.user.staff().is_some(),
+                    client.may_ask_admin,
+                    client.admin_scope,
+                );
                 let step_up = selection
                     .scopes
                     .iter()
@@ -432,8 +446,13 @@ pub(crate) async fn decide_authorization(
         tx.commit().await?;
         return Ok(denied(&request, code, reason));
     }
-    let (session, selection) = approved.ok_or_else(crate::api::unauthorized)?;
+    let (session, mut selection) = approved.ok_or_else(crate::api::unauthorized)?;
     let uid = session.user.uid;
+    if selection.scopes.iter().any(|s| s == "admin")
+        && !super::admin_scope::is_admin(&mut tx, uid).await?
+    {
+        selection.scopes.retain(|s| s != "admin");
+    }
     let previous = grants::previous(&mut tx, uid, &client, now).await?;
     if silent
         && !previous

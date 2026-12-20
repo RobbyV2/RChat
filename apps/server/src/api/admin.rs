@@ -411,6 +411,8 @@ pub struct SettingsPatch {
     two_factor: Option<bool>,
     /// Let accounts connect applications.
     oauth_provider: Option<bool>,
+    /// Allow individually approved applications to request site administration permission.
+    application_admin_scope: Option<bool>,
     /// Who can approve sign-in to RChat from another device.
     device_sign_in: Option<super::policy::DeviceSignIn>,
     /// Everyone, nobody or the people and role holders on the registrants list.
@@ -728,6 +730,7 @@ async fn apply_settings(
         backup_phrase,
         two_factor,
         oauth_provider,
+        application_admin_scope,
         personal_tokens,
         personal_tokens_never_expire,
         p2p_backup,
@@ -993,6 +996,7 @@ async fn apply_settings(
         backup_phrase,
         two_factor,
         oauth_provider,
+        application_admin_scope,
         personal_tokens,
         personal_tokens_never_expire,
         p2p_backup,
@@ -1305,6 +1309,15 @@ impl<'a> SettingsEdit<'a> {
                 sso,
             )
             .await?;
+        }
+        if before
+            .get("application_admin_scope")
+            .is_some_and(|v| v == "1")
+            && after
+                .get("application_admin_scope")
+                .is_none_or(|v| v != "1")
+        {
+            super::oauth::admin_scope::remove_all(conn, t).await?;
         }
         let mut rebranded = false;
         for control in touched {

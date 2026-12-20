@@ -78,6 +78,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         backup_phrase: _,
         two_factor: _,
         oauth_provider,
+        application_admin_scope: _,
         application_registration: _,
         device_sign_in: _,
         personal_tokens: _,
@@ -583,6 +584,14 @@ pub(crate) fn oauth_routes(
             post(super::oauth::device::device_authorization),
         )
         .route("/oauth/token", post(super::oauth::token::oauth_token))
+        .route(
+            "/oauth/introspect",
+            post(super::oauth::introspect::introspect_token),
+        )
+        .route(
+            "/oauth/revoke",
+            post(super::oauth::introspect::revoke_application_token),
+        )
         .route(
             "/oauth/userinfo",
             get(super::oauth::userinfo::user_info).post(super::oauth::userinfo::user_info_form),

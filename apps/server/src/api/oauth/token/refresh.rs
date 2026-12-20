@@ -113,7 +113,7 @@ pub(super) async fn rotate(
     check_client(&mut tx, client).await?;
     let now = state.clock.unix();
     let row=sqlx::query("SELECT t.grant_id,t.sid,t.family,t.family_started_at,t.expires_at,t.used_at,t.successor,t.scopes,t.amr,t.auth_time,t.offline,
-            s.provider_mfa,s.token_id,g.scopes AS granted,u.username
+            s.provider_mfa,s.token_id,g.scopes AS granted,u.username,u.is_site_admin
         FROM grant_tokens t JOIN grant_sessions s ON s.sid=t.sid AND s.grant_id=t.grant_id
         JOIN grants g ON g.id=t.grant_id JOIN users u ON u.uid=g.uid
         WHERE t.key=$1 AND t.kind='refresh' AND g.app_id=$2 AND t.revoked_at IS NULL AND g.revoked_at IS NULL
@@ -138,7 +138,13 @@ pub(super) async fn rotate(
     }
     let issued: String = row.try_get("scopes")?;
     let current: String = row.try_get("granted")?;
-    let scopes = narrowed(client, fields, &issued, &current)?;
+    let mut scopes = narrowed(client, fields, &issued, &current)?;
+    if row.try_get::<i64, _>("is_site_admin")? == 0 {
+        scopes.retain(|s| s != "admin");
+        if scopes.is_empty() {
+            return Err(invalid_grant());
+        }
+    }
     if row.try_get::<i64, _>("offline")? == 0 || !scopes.iter().any(|s| s == "offline_access") {
         let token_id: String = row
             .try_get::<Option<String>, _>("token_id")?
