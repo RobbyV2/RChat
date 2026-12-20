@@ -25,8 +25,10 @@ pub enum Principal {
     Grant(Arc<Grant>),
 }
 
+#[derive(PartialEq, Eq)]
 pub struct Grant {
     pub id: i64,
+    pub expires_at: Option<i64>,
     /// Personal tokens have no application.
     pub application: Option<String>,
     pub scopes: BTreeSet<String>,
@@ -93,6 +95,7 @@ pub(crate) async fn resolve(
     let stored = secret_key(token);
     let row = sqlx::query(
         "SELECT u.*, t.created_at AS token_created, t.scopes AS token_scopes,
+                t.expires_at AS token_expires, g.expires_at AS grant_expires,
                 g.id AS grant_id, g.app_id, g.last_used_at AS grant_used_at, g.scopes AS grant_scopes, g.servers, g.level,
                 g.register_apps, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at
          FROM grant_tokens t JOIN grants g ON g.id=t.grant_id JOIN users u ON u.uid=g.uid
@@ -151,8 +154,17 @@ pub(crate) async fn resolve(
     crate::db::session_records::record_grant_use(state, id, last)
         .await
         .map_err(auth_unavailable)?;
+    let expires_at = [
+        row.try_get::<Option<i64>, _>("token_expires")
+            .map_err(auth_unavailable)?,
+        row.try_get("grant_expires").map_err(auth_unavailable)?,
+    ]
+    .into_iter()
+    .flatten()
+    .min();
     user.principal = Principal::Grant(Arc::new(Grant {
         id,
+        expires_at,
         application,
         scopes,
         servers,

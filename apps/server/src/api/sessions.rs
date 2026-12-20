@@ -446,7 +446,7 @@ pub(crate) fn changed(state: &AppState, username: &str) {
     });
 }
 
-fn revoked(state: &AppState, username: &str) {
+pub(crate) fn revoked(state: &AppState, username: &str) {
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: username.to_string(),
     });

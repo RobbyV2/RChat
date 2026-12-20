@@ -1336,3 +1336,73 @@ async fn a_voice_snapshot_with_many_muted_seats_fits_a_small_outbox() {
     end_events(&state);
     crate::api::test_util::done(state, path).await;
 }
+
+#[tokio::test]
+async fn grant_sockets_respect_picks_hide_account_security_and_close_on_revocation() {
+    use rchat_identity::codes::{SecretKind, new_secret};
+    for (state, temp) in crate::api::test_util::each_db("grant_socket").await {
+        let addr = serve(&state).await;
+        for (name, admin) in [("alice", true), ("bob", false)] {
+            let db = &state.db;
+            crate::db::NewUser::plain(name).admin(admin).add(db).await;
+            crate::api::test_util::add_member(db, "rchat", name, 0, 0, 1).await;
+            let secret = new_secret(SecretKind::Access);
+            let id:i64=sqlx::query_scalar("INSERT INTO grants(uid,kind,app_id,scopes,servers,created_at,updated_at) VALUES((SELECT uid FROM users WHERE username=$1),'application','app','servers.read','[\"rchat\"]',1,1) RETURNING id")
+            .bind(name).fetch_one(db).await.unwrap();
+            sqlx::query("INSERT INTO grant_tokens(key,grant_id,kind,scopes,created_at) VALUES($1,$2,'access','realtime servers.read',1)")
+                .bind(crate::db::secret_key(&secret)).bind(id).execute(db).await.unwrap();
+            let mut denied = dial(addr, "203.0.113.29").await.unwrap();
+            send_auth(&mut denied, Some(&secret)).await;
+            assert_eq!(
+                closed_with(&mut denied, Duration::from_secs(10)).await,
+                Some(4401)
+            );
+            sqlx::query("UPDATE grants SET scopes='realtime servers.read' WHERE id=$1")
+                .bind(id)
+                .execute(db)
+                .await
+                .unwrap();
+            let mut socket = dial(addr, "203.0.113.29").await.unwrap();
+            send_auth(&mut socket, Some(&secret)).await;
+            socket
+                .send(tokio_tungstenite::tungstenite::Message::text(
+                    r#"{"type":"viewing","server":"rchat"}"#,
+                ))
+                .await
+                .unwrap();
+            next_of_type(&mut socket, "presence_snapshot", Duration::from_secs(10))
+                .await
+                .expect("viewing");
+            state
+                .hub
+                .broadcast(WsEvent::SessionsChanged { username: s(name) });
+            state.hub.broadcast(WsEvent::ServerBanned {
+                server: s("other"),
+                username: s(name),
+            });
+            state.hub.broadcast(WsEvent::ReadUpdated {
+                username: s(name),
+                scope: s("d1"),
+                last_read: 7,
+                pings_until: 0,
+            });
+            end_events(&state);
+            let seen = frames_until(&mut socket, |frame| {
+                frame["type"] == "upload_expiry_changed"
+            })
+            .await;
+            assert_eq!(seen.len(), 1, "{seen:?}");
+            sqlx::query("DELETE FROM grants WHERE id=$1")
+                .bind(id)
+                .execute(db)
+                .await
+                .unwrap();
+            crate::api::sessions::revoked(&state, name);
+            assert_eq!(
+                closed_with(&mut socket, Duration::from_secs(10)).await,
+                Some(4401)
+            );
+        }
+        temp.done(state).await;
+    }
+}
