@@ -59,6 +59,11 @@ pub const SERVER_BIOS: Column = Column {
     table: "member_profiles",
     column: "bio_sealed",
 };
+/// A staff note, bound to its immutable row id.
+pub const MEMBER_NOTES: Column = Column {
+    table: "member_notes",
+    column: "sealed",
+};
 /// `member_onboarding.sealed`: a member's answers and application in a server, by
 /// `<server>/<username>`.
 pub const ONBOARDING: Column = Column {

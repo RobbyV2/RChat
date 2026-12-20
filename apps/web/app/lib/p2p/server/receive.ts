@@ -13,6 +13,7 @@ import * as codes from './codes'
 import * as views from './views'
 import { noteStored } from './out_hooks'
 import { sealsStored } from './seals'
+import { receivedWarnings } from './member_notes'
 import { notePresses } from './press_runs'
 import { restoreOn } from './memory_runs'
 import { runNotices, runStored } from './triggers'
@@ -696,6 +697,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[], via
   const lasting = fresh.filter(r => keep.has(r))
   noteStored(cx, room, durable)
   void runStored(cx, room, durable).catch(() => {})
+  void receivedWarnings(cx, room, durable).catch(() => {})
   void notePresses(cx, room, lasting).catch(() => {})
   void runNotices(cx, room, durable).catch(() => {})
   void restoreOn(cx, room, lasting).catch(() => {})

@@ -2649,6 +2649,18 @@ MemberLook = TypedDict("MemberLook", {
     "name": NotRequired[str | None],
 })
 
+MemberNote = TypedDict("MemberNote", {
+    "author": NotRequired[str | None],
+    "created_at": int,
+    "id": int,
+    "note": str,
+    "username": str,
+})
+
+MemberNoteReq = TypedDict("MemberNoteReq", {
+    "note": str,
+})
+
 MemberPreview = TypedDict("MemberPreview", {
     "layout": PreviewLayout,
     "revision": int,
@@ -3005,7 +3017,7 @@ Notice = TypedDict("Notice", {
     "text": str,
 })
 
-NoticeKind = Literal["automation", "reminder", "scheduled", "security"]
+NoticeKind = Literal["automation", "reminder", "scheduled", "security", "warning"]
 
 NoticePage = TypedDict("NoticePage", {
     "next": NotRequired[int | None],
@@ -3263,6 +3275,8 @@ P2pMatch = TypedDict("P2pMatch", {
 })
 
 P2pOutEvent = TypedDict("P2pOutEvent", {
+    "at": NotRequired[int | None],
+    "automation_id": NotRequired[str | None],
     "banned": NotRequired[bool],
     "channel_id": NotRequired[str | None],
     "count": NotRequired[int | None],
@@ -3273,6 +3287,7 @@ P2pOutEvent = TypedDict("P2pOutEvent", {
     "message": NotRequired[P2pOutMessage | None],
     "message_id": NotRequired[str | None],
     "thread_root_id": NotRequired[str | None],
+    "trigger": NotRequired[str | None],
     "type": str,
     "user": NotRequired[P2pOutUser | None],
 })
@@ -5809,6 +5824,10 @@ WakeRoute = TypedDict("WakeRoute", {
     "target": str,
 })
 
+WarnMemberReq = TypedDict("WarnMemberReq", {
+    "reason": str,
+})
+
 Webhook = TypedDict("Webhook", {
     "application": NotRequired[str | None],
     "avatar_color": NotRequired[str | None],
@@ -7095,8 +7114,12 @@ OperationId = Literal[
     "list_members",
     "search_members",
     "member_counters",
+    "list_member_notes",
+    "add_member_note",
+    "delete_member_note",
     "unlock_member_profile",
     "reset_member_profile",
+    "warn_member",
     "mentions",
     "moderators_without_two_factor",
     "get_onboarding",
@@ -7211,7 +7234,7 @@ class _Operations:
     @overload
     async def call(self, operation: Literal["admin_schedule_announcement"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> Announcement: ...
     @overload
-    async def call(self, operation: Literal["admin_remove_announcement", "admin_allow_admin_scope", "admin_disallow_admin_scope", "admin_moderate_application", "admin_ban_user", "admin_delete_brand_asset", "admin_confirm_copies", "admin_delete_message", "rotate_provider_keys", "admin_delete_proxy_application", "admin_test_proxy_application", "admin_remove_publication", "admin_mute_reporter", "admin_unmute_reporter", "admin_delete_server", "admin_delete_user", "admin_more_time", "admin_add_to_server", "admin_sign_out", "admin_reset_two_factor", "dismiss", "answer_application_invitation", "revoke_application_secret", "unblock_user", "delete_category", "set_category_perm", "clear_category_perm", "delete_channel", "remove_follower", "set_channel_perm", "sync_channel_perms", "clear_channel_perm", "claim_ticket", "close_ticket", "add_ticket_person", "remove_ticket_person", "reopen_ticket", "delete_share", "close_dm", "put_dm_seal", "e2ee_delete_backup", "e2ee_revoke", "e2ee_leave", "e2ee_problem", "e2ee_rejoin", "e2ee_delete_welcome", "delete_follow", "cancel_request", "deny_request", "mark_seen", "read_item", "read_all", "cancel", "remove_connection", "sign_out_application", "mark_notices_seen", "delete_backup", "delete_version", "delete_identity", "change_password", "delete_push_subscription", "end_peer_wakes", "delete_reminder", "delete_scheduled", "dismiss_session_notice", "sign_out_others", "revoke_session", "unlink_ticket_provider", "unlink", "revoke_tokens", "revoke_token", "forget_every", "forget_one", "delete_message", "e2ee_remove_annotation", "delete_embed", "delete_media", "pause", "pin_message", "unpin_message", "unpublish_message", "add_reaction", "remove_reaction", "delete_rich_embed", "revoke_move_grant", "decide_device", "delete_hook", "ack_posts", "put_listing", "delete_listing", "delete_out_hook", "test_out_hook", "mark_read_batch", "delete_separator", "delete_server", "grant_admin", "revoke_admin", "set_admin_perms", "accept_seat", "remove_seat", "delete_automation", "post_role_panel", "unban_member", "accept_endorsement", "withdraw_server_endorsement", "delete_standing_invite", "resume_invites", "kick_member", "set_leaderboard_hidden", "leave_server", "unlock_member_profile", "reset_member_profile", "delete_outgoing", "test_outgoing", "revoke_password", "mute_reporter", "unmute_reporter", "delete_role", "assign_role", "unassign_role", "remove_timeout", "transfer_admin", "disconnect_guest", "mute_guest", "unmute_guest", "delete_webhook", "remove_friend"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> OkResp: ...
+    async def call(self, operation: Literal["admin_remove_announcement", "admin_allow_admin_scope", "admin_disallow_admin_scope", "admin_moderate_application", "admin_ban_user", "admin_delete_brand_asset", "admin_confirm_copies", "admin_delete_message", "rotate_provider_keys", "admin_delete_proxy_application", "admin_test_proxy_application", "admin_remove_publication", "admin_mute_reporter", "admin_unmute_reporter", "admin_delete_server", "admin_delete_user", "admin_more_time", "admin_add_to_server", "admin_sign_out", "admin_reset_two_factor", "dismiss", "answer_application_invitation", "revoke_application_secret", "unblock_user", "delete_category", "set_category_perm", "clear_category_perm", "delete_channel", "remove_follower", "set_channel_perm", "sync_channel_perms", "clear_channel_perm", "claim_ticket", "close_ticket", "add_ticket_person", "remove_ticket_person", "reopen_ticket", "delete_share", "close_dm", "put_dm_seal", "e2ee_delete_backup", "e2ee_revoke", "e2ee_leave", "e2ee_problem", "e2ee_rejoin", "e2ee_delete_welcome", "delete_follow", "cancel_request", "deny_request", "mark_seen", "read_item", "read_all", "cancel", "remove_connection", "sign_out_application", "mark_notices_seen", "delete_backup", "delete_version", "delete_identity", "change_password", "delete_push_subscription", "end_peer_wakes", "delete_reminder", "delete_scheduled", "dismiss_session_notice", "sign_out_others", "revoke_session", "unlink_ticket_provider", "unlink", "revoke_tokens", "revoke_token", "forget_every", "forget_one", "delete_message", "e2ee_remove_annotation", "delete_embed", "delete_media", "pause", "pin_message", "unpin_message", "unpublish_message", "add_reaction", "remove_reaction", "delete_rich_embed", "revoke_move_grant", "decide_device", "delete_hook", "ack_posts", "put_listing", "delete_listing", "delete_out_hook", "test_out_hook", "mark_read_batch", "delete_separator", "delete_server", "grant_admin", "revoke_admin", "set_admin_perms", "accept_seat", "remove_seat", "delete_automation", "post_role_panel", "unban_member", "accept_endorsement", "withdraw_server_endorsement", "delete_standing_invite", "resume_invites", "kick_member", "set_leaderboard_hidden", "leave_server", "delete_member_note", "unlock_member_profile", "reset_member_profile", "warn_member", "delete_outgoing", "test_outgoing", "revoke_password", "mute_reporter", "unmute_reporter", "delete_role", "assign_role", "unassign_role", "remove_timeout", "transfer_admin", "disconnect_guest", "mute_guest", "unmute_guest", "delete_webhook", "remove_friend"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> OkResp: ...
     @overload
     async def call(self, operation: Literal["admin_list_applications"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[AdminApplication]: ...
     @overload
@@ -7680,6 +7703,10 @@ class _Operations:
     async def call(self, operation: Literal["search_members"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[MemberHit]: ...
     @overload
     async def call(self, operation: Literal["member_counters"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[MemberCounter]: ...
+    @overload
+    async def call(self, operation: Literal["list_member_notes"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> list[MemberNote]: ...
+    @overload
+    async def call(self, operation: Literal["add_member_note"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> MemberNote: ...
     @overload
     async def call(self, operation: Literal["get_onboarding", "put_onboarding", "reprompt"], *, raw: Literal[False] = ..., **kwargs: Unpack[_CallOptions]) -> ServerOnboarding: ...
     @overload

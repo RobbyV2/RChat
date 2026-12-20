@@ -17,7 +17,15 @@ const moves = (body: Record<string, unknown>) =>
   Array.isArray(body.actions) &&
   body.actions.some(a => isRecord(a) && (a.type === 'counter_add' || a.type === 'counter_set'))
 
-export const hasCounters = (docs: Docs) => docs.autos.some(d => moves(d.doc.body))
+// Warnings are intrinsic counter events even when no automation writes a counter.
+export const hasCounters = (docs: Docs) =>
+  docs.autos.some(
+    ({ doc: { body } }) =>
+      moves(body) ||
+      (body.enabled !== false &&
+        ((isRecord(body.trigger) && body.trigger.type === 'counter_reached') ||
+          JSON.stringify(body.conditions ?? []).includes('"counter"')))
+  )
 
 // A projection belongs to this loaded room. Peer records carry only the original facts.
 // Out-of-order arrivals, edits to the live docs and changes of membership force a replay.
@@ -40,12 +48,19 @@ export async function deriveCounters(
   records: readonly EventRecord[],
   read: Read
 ): Promise<Projection> {
-  if (!hasCounters(docs)) return EMPTY
+  if (
+    !hasCounters(docs) &&
+    !(await cx.db.countFromIndex(
+      'events',
+      'room_type_sort',
+      IDBKeyRange.bound([room, 'member_warn', ''], [room, 'member_warn', '\uffff'])
+    ))
+  )
+    return EMPTY
   const s = cx.sumOf(room)
   if (s.rules === null) return EMPTY
   const paused = autoPaused(s.autoState)
   const actions = docs.autos.filter(a => moves(a.doc.body) && (!paused || lockedDoc(a.doc)))
-  if (!actions.length) return EMPTY
   const mark = JSON.stringify([s.rules, s.count, actions.map(d => d.event)])
   const keys = fresh.map(f => f.key)
   const seq = cx.rooms.get(room)?.lastSeq ?? 0

@@ -174,6 +174,8 @@ test('member list, moderator: kick, ban and time out after DM', () => {
   state({ perms: Perm.Kick | Perm.BanMembers | Perm.TimeoutMembers })
   expect(labels(at('bob'))).toEqual([
     DM,
+    'Staff notes',
+    'Warn',
     'Kick',
     'Ban from server',
     'Time Out',
@@ -182,7 +184,7 @@ test('member list, moderator: kick, ban and time out after DM', () => {
     COPY,
   ])
   state({ perms: Perm.Kick, bob: { role_ids: [1] } })
-  expect(labels(at('bob'))).toEqual([DM, 'Add friend', 'Block', COPY])
+  expect(labels(at('bob'))).toEqual([DM, 'Staff notes', 'Add friend', 'Block', COPY])
 })
 
 test('masked moderator actions explain why and open two-factor setup, without exposing it on other members', () => {
@@ -209,6 +211,8 @@ test('member list, admin actions', () => {
   })
   expect(labels(at('bob'))).toEqual([
     DM,
+    'Staff notes',
+    'Warn',
     'Kick',
     'Ban from server',
     'Revoke Admin',
@@ -221,6 +225,8 @@ test('member list, admin actions', () => {
   state({ owner: true, bob: { is_admin: true, perms: Perm.Kick } })
   expect(labels(at('bob'))).toEqual([
     DM,
+    'Staff notes',
+    'Warn',
     'Kick',
     'Revoke Their Invites',
     'Ban from server',
@@ -235,6 +241,8 @@ test('member list, admin actions', () => {
   state({ owner: true })
   expect(labels(at('bob'))).toEqual([
     DM,
+    'Staff notes',
+    'Warn',
     'Kick',
     'Revoke Their Invites',
     'Ban from server',
@@ -277,6 +285,8 @@ test('member list, the hidden site admin', () => {
   state({ siteAdmin: true })
   expect(labels(at('bob'))).toEqual([
     DM,
+    'Staff notes',
+    'Warn',
     'Kick',
     'Revoke Their Invites',
     'Ban from server',
@@ -560,6 +570,11 @@ test('each member row runs its action', async () => {
   state({ siteAdmin: true, bob: { is_admin: true, perms: Perm.Kick } })
   expect(await effects(items(at('bob')))).toEqual([
     [DM, [['startDm', 'bob']]],
+    [
+      'Staff notes',
+      [['openDialog', { kind: 'member_notes', place: here(), who: 'bob', warn: false }]],
+    ],
+    ['Warn', [['openDialog', { kind: 'member_notes', place: here(), who: 'bob', warn: true }]]],
     [
       'Kick',
       [

@@ -101,6 +101,7 @@ test('the actions marked as danger', () => {
     'session_remove_device',
     'session_sign_out',
     'session_sign_out_others',
+    'member_warn',
     'member_kick',
     'member_send_to_waiting_room',
     'member_revoke_invites',

@@ -2498,6 +2498,18 @@ export interface MemberLook extends MemberLookExtra {
   name: string | null
 }
 
+export interface MemberNote {
+  author: string | null
+  created_at: number
+  id: number
+  note: string
+  username: string
+}
+
+export interface MemberNoteReq {
+  note: string
+}
+
 export interface MemberPreview {
   layout: PreviewLayout
   revision: number
@@ -2841,7 +2853,7 @@ export interface Notice {
   text: string
 }
 
-export type NoticeKind = 'automation' | 'reminder' | 'scheduled' | 'security'
+export type NoticeKind = 'automation' | 'reminder' | 'scheduled' | 'security' | 'warning'
 
 export interface NoticePage {
   next: number | null
@@ -3081,6 +3093,8 @@ export interface P2pMatch {
 }
 
 export interface P2pOutEvent {
+  at?: number | null
+  automation_id?: string | null
   banned?: boolean
   channel_id?: string | null
   count?: number | null
@@ -3091,6 +3105,7 @@ export interface P2pOutEvent {
   message?: P2pOutMessage | null
   message_id?: string | null
   thread_root_id?: string | null
+  trigger?: string | null
   type: string
   user?: P2pOutUser | null
 }
@@ -5465,6 +5480,10 @@ export interface WakeRoute {
   target: string
 }
 
+export interface WarnMemberReq {
+  reason: string
+}
+
 export interface Webhook {
   application: string | null
   avatar_color: string | null
@@ -6462,6 +6481,8 @@ export interface Decoded {
   MemberGate: MemberGate
   MemberHit: MemberHit
   MemberLook: MemberLook
+  MemberNote: MemberNote
+  MemberNoteReq: MemberNoteReq
   MemberPreview: MemberPreview
   MemberSort: MemberSort
   MemberTimeout: MemberTimeout
@@ -6859,6 +6880,7 @@ export interface Decoded {
   VoteReq: VoteReq
   WaitingMember: WaitingMember
   WakeRoute: WakeRoute
+  WarnMemberReq: WarnMemberReq
   Webhook: Webhook
   WebhookEdit: WebhookEdit
   WebhookInfo: WebhookInfo
@@ -7244,6 +7266,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MemberGate: ref((): Schema<MemberGate> => obj({ missing: arr(jsonObject), state: ref(() => decode.GateState) }) as Schema<MemberGate>),
   MemberHit: ref((): Schema<MemberHit> => merged(ref(() => decode.Member), obj({ created_at: orNull(int()), joined_at: int() })) as Schema<MemberHit>),
   MemberLook: ref((): Schema<MemberLook> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: orNull(ref(() => decode.AvatarKind)), name: orNull(str()) }) as Schema<MemberLook>),
+  MemberNote: ref((): Schema<MemberNote> => obj({ author: orNull(str()), created_at: int(), id: int(), note: str(), username: str() }) as Schema<MemberNote>),
+  MemberNoteReq: ref((): Schema<MemberNoteReq> => obj({ note: str() }) as Schema<MemberNoteReq>),
   MemberPreview: ref((): Schema<MemberPreview> => obj({ layout: ref(() => decode.PreviewLayout), revision: int() }) as Schema<MemberPreview>),
   MemberSort: ref((): Schema<MemberSort> => choice('name', 'joined_desc', 'joined_asc', 'created_desc', 'created_asc') as Schema<MemberSort>),
   MemberTimeout: ref((): Schema<MemberTimeout> => obj({ reason: orNull(str()), remaining: int(), until: int() }) as Schema<MemberTimeout>),
@@ -7290,7 +7314,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: int(), name: str() }) as Schema<NewWebhook>),
   NoteBody: ref((): Schema<NoteBody> => obj({ text: str() }) as Schema<NoteBody>),
   Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.NoticeKind), seen: bool, server: orNull(str()), spans: orNull(arr(ref(() => decode.FeedbackSpan))), text: str() }) as Schema<Notice>),
-  NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder', 'scheduled', 'security') as Schema<NoticeKind>),
+  NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder', 'scheduled', 'security', 'warning') as Schema<NoticeKind>),
   NoticePage: ref((): Schema<NoticePage> => obj({ next: orNull(int()), notices: arr(ref(() => decode.Notice)) }) as Schema<NoticePage>),
   NoticeResponse: ref((): Schema<NoticeResponse> => obj({ notice: orNull(ref(() => decode.SessionNotice)) }) as Schema<NoticeResponse>),
   NoticesSeenReq: ref((): Schema<NoticesSeenReq> => obj({ ids: arr(int()) }) as Schema<NoticesSeenReq>),
@@ -7330,7 +7354,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   P2pHookSecret: ref((): Schema<P2pHookSecret> => merged(ref(() => decode.P2pHook), obj({ path: str(), token: str() })) as Schema<P2pHookSecret>),
   P2pListing: ref((): Schema<P2pListing> => obj({ about: str(), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), refreshed_at: int(), room: str() }) as Schema<P2pListing>),
   P2pMatch: ref((): Schema<P2pMatch> => obj({ about: str(), listed_by: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), room: str() }) as Schema<P2pMatch>),
-  P2pOutEvent: ref((): Schema<P2pOutEvent> => obj({ banned: opt(bool), channel_id: opt(nullable(str())), count: opt(nullable(int())), emoji: opt(nullable(str())), id: str(), ids: opt(arr(str())), kicked: opt(bool), message: opt(nullable(ref(() => decode.P2pOutMessage))), message_id: opt(nullable(str())), thread_root_id: opt(nullable(str())), type: str(), user: opt(nullable(ref(() => decode.P2pOutUser))) }) as Schema<P2pOutEvent>),
+  P2pOutEvent: ref((): Schema<P2pOutEvent> => obj({ at: opt(nullable(int())), automation_id: opt(nullable(str())), banned: opt(bool), channel_id: opt(nullable(str())), count: opt(nullable(int())), emoji: opt(nullable(str())), id: str(), ids: opt(arr(str())), kicked: opt(bool), message: opt(nullable(ref(() => decode.P2pOutMessage))), message_id: opt(nullable(str())), thread_root_id: opt(nullable(str())), trigger: opt(nullable(str())), type: str(), user: opt(nullable(ref(() => decode.P2pOutUser))) }) as Schema<P2pOutEvent>),
   P2pOutEvents: ref((): Schema<P2pOutEvents> => obj({ events: arr(ref(() => decode.P2pOutEvent)) }) as Schema<P2pOutEvents>),
   P2pOutHook: ref((): Schema<P2pOutHook> => obj({ created_at: int(), disabled_at: orNull(int()), disabled_reason: orNull(str()), enabled: bool, events: arr(str()), failures: int(), hook: str(), id: int(), ik: str(), room: str(), url: str() }) as Schema<P2pOutHook>),
   P2pOutList: ref((): Schema<P2pOutList> => obj({ available: bool, webhooks: arr(ref(() => decode.P2pOutHook)) }) as Schema<P2pOutList>),
@@ -7645,6 +7669,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
   WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), quarantined: bool, state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),
   WakeRoute: ref((): Schema<WakeRoute> => obj({ site: str(), target: str() }) as Schema<WakeRoute>),
+  WarnMemberReq: ref((): Schema<WarnMemberReq> => obj({ reason: str() }) as Schema<WarnMemberReq>),
   Webhook: ref((): Schema<Webhook> => obj({ application: orNull(str()), avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), follow: opt(ref(() => decode.HookFollow)), id: int(), kind: opt(ref(() => decode.HookKind)), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
   WebhookEdit: ref((): Schema<WebhookEdit> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))) }) as Schema<WebhookEdit>),
   WebhookInfo: ref((): Schema<WebhookInfo> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), id: int(), name: str() }) as Schema<WebhookInfo>),
@@ -7787,6 +7812,7 @@ export const ops = {
   account_sessions: op<never, { cursor?: string | null }, never, SessionPage, false>({ method: 'GET', path: '/me/sessions', ok: ref(() => decode.SessionPage), paged: false }),
   ack_posts: op<{ id: number }, never, P2pPostAck, OkResp, false>({ method: 'POST', path: '/p2p/hooks/{id}/posts/ack', ok: ref(() => decode.OkResp), paged: false }),
   active: op<never, never, never, Feed, false>({ method: 'GET', path: '/announcements', ok: ref(() => decode.Feed), paged: false }),
+  add_member_note: op<{ name: string; username: string }, never, MemberNoteReq, MemberNote, false>({ method: 'POST', path: '/servers/{name}/members/{username}/notes', ok: ref(() => decode.MemberNote), paged: false }),
   add_note: op<{ id: number }, never, NoteBody, ReportDetail, false>({ method: 'POST', path: '/reports/{id}/notes', ok: ref(() => decode.ReportDetail), paged: false }),
   add_option: op<{ id: number }, never, AddOptionReq, Poll, false>({ method: 'POST', path: '/polls/{id}/options', ok: ref(() => decode.Poll), paged: false }),
   add_reaction: op<{ id: number; emoji: string }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/reactions/{emoji}', ok: ref(() => decode.OkResp), paged: false }),
@@ -7940,6 +7966,7 @@ export const ops = {
   delete_identity: op<{ ik: string }, never, IdentityDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.OkResp), paged: false }),
   delete_listing: op<{ room: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/listings/{room}', ok: ref(() => decode.OkResp), paged: false }),
   delete_media: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/media', ok: ref(() => decode.OkResp), paged: false }),
+  delete_member_note: op<{ name: string; username: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/members/{username}/notes/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_my_avatar: op<never, never, never, MeUpdated, false>({ method: 'DELETE', path: '/me/avatar', ok: ref(() => decode.MeUpdated), paged: false }),
   delete_out_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/out_hooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
@@ -8086,6 +8113,7 @@ export const ops = {
   list_interacted: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; channel_id?: number | null }, never, UserRef[], true>({ method: 'GET', path: '/servers/{name}/interacted', ok: arr(ref(() => decode.UserRef)), paged: true }),
   list_jobs: op<never, never, never, BulkJob[], false>({ method: 'GET', path: '/messages/bulk_delete/jobs', ok: arr(ref(() => decode.BulkJob)), paged: false }),
   list_listings: op<never, never, never, P2pListing[], false>({ method: 'GET', path: '/p2p/listings', ok: arr(ref(() => decode.P2pListing)), paged: false }),
+  list_member_notes: op<{ name: string; username: string }, never, never, MemberNote[], false>({ method: 'GET', path: '/servers/{name}/members/{username}/notes', ok: arr(ref(() => decode.MemberNote)), paged: false }),
   list_members: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; usernames?: string[] | null; q?: string | null; admins?: boolean | null; suggest?: boolean | null; role?: number | null; top_hoisted?: boolean | null; unhoisted?: boolean | null; channel_id?: number | null }, never, Member[], true>({ method: 'GET', path: '/servers/{name}/members', ok: arr(ref(() => decode.Member)), paged: true }),
   list_mutes: op<{ name: string }, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/servers/{name}/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
   list_my_servers: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; names?: string[] | null }, never, ServerSummary[], true>({ method: 'GET', path: '/me/servers', ok: arr(ref(() => decode.ServerSummary)), paged: true }),
@@ -8323,6 +8351,7 @@ export const ops = {
   vote: op<{ id: number }, never, VoteReq, Poll, false>({ method: 'PUT', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
   vote_application: op<{ id: string; key: number }, never, VoteApplication, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/proposals/{key}/vote', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   vote_seat: op<{ name: string; app: string; key: number }, never, VoteApplication, ApplicationOutcome, false>({ method: 'POST', path: '/servers/{name}/app_seats/{app}/proposals/{key}/vote', ok: ref(() => decode.ApplicationOutcome), paged: false }),
+  warn_member: op<{ name: string; username: string }, never, WarnMemberReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/warn', ok: ref(() => decode.OkResp), paged: false }),
   webhook_info: op<{ id: string; token: string }, never, never, WebhookInfo, false>({ method: 'GET', path: '/webhooks/{id}/{token}', ok: ref(() => decode.WebhookInfo), paged: false }),
   widget_create: op<{ name: string }, never, WidgetConfig, Widget, false>({ method: 'POST', path: '/servers/{name}/widgets', ok: ref(() => decode.Widget), paged: false }),
   widget_guest_access: op<{ id: string }, never, GuestAccessReq, GuestGrant, false>({ method: 'POST', path: '/widgets/{id}/guest-access', ok: ref(() => decode.GuestGrant), paged: false }),

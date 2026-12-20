@@ -1098,6 +1098,18 @@ export function createServersPart(
       withServers(s => s.leaderboard.getLeaderboard(room, counter, cursor), true),
     setLeaderboardHidden: (room: string, hidden: boolean) =>
       withServers(s => s.leaderboard.setLeaderboardHidden(room, hidden), true),
+    noteChannels: (room: string, who: string) =>
+      withServers(s => s.memberNotes.noteChannels(room, who), true),
+    listNotes: (room: string, who: string, ch: string) =>
+      withServers(s => s.memberNotes.listNotes(room, who, ch), true),
+    writeNote: (
+      room: string,
+      who: string,
+      ch: string,
+      change: { note: string } | { remove: string }
+    ) => withServers(s => s.memberNotes.writeNote(room, who, ch, change), true),
+    warnMember: (room: string, who: string, reason: string) =>
+      withServers(s => s.memberNotes.warn(room, who, reason), true),
     memberCounters: (room: string, ik: string) =>
       withServers(s => s.leaderboard.memberCounters(room, ik), true),
     commands: (room: string) => withServers(s => s.commandRuns.roomCommands(room), true),

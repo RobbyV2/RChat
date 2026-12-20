@@ -48,6 +48,7 @@ pub mod link_previews;
 pub mod lookup;
 pub mod media;
 pub mod media_cookie;
+pub mod member_notes;
 pub mod member_search;
 pub mod messages;
 pub(crate) mod metrics;
@@ -2315,6 +2316,18 @@ fn api_routes(
         .route(
             "/servers/{name}/automations",
             get(automations::list_automations),
+        )
+        .route(
+            "/servers/{name}/members/{username}/notes",
+            get(member_notes::list_member_notes).post(member_notes::add_member_note),
+        )
+        .route(
+            "/servers/{name}/members/{username}/notes/{id}",
+            delete(member_notes::delete_member_note),
+        )
+        .route(
+            "/servers/{name}/members/{username}/warn",
+            post(member_notes::warn_member),
         )
         .route(
             "/servers/{name}/members/{username}/counters",

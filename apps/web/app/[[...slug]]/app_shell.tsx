@@ -65,6 +65,7 @@ import AuditLogDialog from '../components/audit_log'
 import WebhooksDialog from '../components/webhooks_dialog'
 import PermsDialog from '../components/perm_dialog'
 import { HostedChannelFeatures } from '../components/features_section'
+import MemberNotesHost from '../components/member_notes'
 import TimeoutDialog from '../components/timeout_dialog'
 import ServerProfileDialog from '../components/server_profile_dialog'
 import { HostedInviteDialog } from '../components/invite_dialog'
@@ -464,6 +465,7 @@ function OverlayLayer() {
       <PermsDialog />
       <HostedChannelFeatures />
       <TimeoutDialog />
+      <MemberNotesHost />
       <ServerProfileDialog />
       <HostedInviteDialog />
       <BanDialog />

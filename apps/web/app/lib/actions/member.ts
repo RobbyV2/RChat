@@ -3,6 +3,7 @@ import { client } from '../client/client'
 // A person's menu: a member row, someone who interacted, a friend or request row, a sidebar DM's
 // other person, and a message's author.
 
+import { openMemberNotes } from '../place/member_notes'
 import { askKick, openBan, openReport, openTimeout } from '../place/moderation'
 import { HostedServer, P2pRoom } from '../place/place'
 import { mayTakeRole, viewCan } from '../p2p/roles'
@@ -228,6 +229,7 @@ interface MemberAt {
   place: HostedServer | P2pRoom
   who: string
   self: boolean
+  notes: boolean
   kick: boolean
   ban: boolean
   report: boolean
@@ -266,6 +268,7 @@ const hostedMember = (ctx: ActionCtx): MemberAt | null => {
     place,
     who: user.username,
     self: seat.self,
+    notes: !seat.self && !seat.left && can(Perm.Kick),
     kick: over && can(Perm.Kick),
     ban: over && can(Perm.BanMembers),
     report: !seat.self && !s.guest && s.settings.server_reports,
@@ -356,6 +359,7 @@ const peerMember = (ctx: ActionCtx): MemberAt | null => {
     place,
     who: m.ik,
     self,
+    notes: !self && joined && can(P.Kick),
     kick: over(P.Kick) && joined,
     ban: over(P.Ban) && m.m !== 'ban',
     report: v.me === 'join' && !self,
@@ -507,6 +511,31 @@ export const memberActions: Action[] = [
       ctx.acct.store
         .getState()
         .openDialog({ kind: 'settings', section: 'security', focus: 'totp_on' }),
+  },
+  {
+    id: 'member_notes',
+    title: 'Staff notes',
+    secret: true,
+    ...onModerated,
+    order: 397,
+    available: ctx => !!memberAt(ctx)?.notes,
+    run: ctx => {
+      const at = memberAt(ctx)
+      if (at?.notes) openMemberNotes(at.place, at.who, false)
+    },
+  },
+  {
+    id: 'member_warn',
+    title: 'Warn',
+    secret: true,
+    danger: true,
+    ...onModerated,
+    order: 398,
+    available: ctx => !!memberAt(ctx)?.kick,
+    run: ctx => {
+      const at = memberAt(ctx)
+      if (at?.kick) openMemberNotes(at.place, at.who, true)
+    },
   },
   {
     id: 'member_kick',

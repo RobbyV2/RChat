@@ -274,6 +274,11 @@ CREATE INDEX IF NOT EXISTS idx_member_onboarding_left ON member_onboarding(left_
 CREATE INDEX IF NOT EXISTS idx_member_onboarding_username ON member_onboarding(username);
 CREATE INDEX IF NOT EXISTS idx_member_onboarding_held_by ON member_onboarding(held_by) WHERE held_by IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_member_onboarding_approved_by ON member_onboarding(approved_by) WHERE approved_by IS NOT NULL;
+CREATE TABLE IF NOT EXISTS member_notes(id {ID}, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, author TEXT, note TEXT NOT NULL, sealed {BYTES}, left_at {INT}, created_at {INT} NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_member_notes_user ON member_notes(username);
+CREATE INDEX IF NOT EXISTS idx_member_notes_author ON member_notes(author) WHERE author IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_member_notes_member ON member_notes(server, username, id);
+CREATE INDEX IF NOT EXISTS idx_member_notes_left ON member_notes(left_at) WHERE left_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS member_channels(server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, username TEXT NOT NULL, channel_id {INT} NOT NULL REFERENCES channels(id) ON DELETE CASCADE, shown {INT} NOT NULL DEFAULT 1, PRIMARY KEY(server, username, channel_id));
 CREATE INDEX IF NOT EXISTS idx_member_channels_user ON member_channels(username, server);
 CREATE INDEX IF NOT EXISTS idx_member_channels_channel ON member_channels(channel_id);

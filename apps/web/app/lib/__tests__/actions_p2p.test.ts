@@ -671,6 +671,8 @@ describe("a P2P member's menu", () => {
     const plain = onMember(v, { ...MEMBERS.carol, resetProfile: true })
     expect(items(plain).map(i => [i.label, !!i.danger, i.icon ?? null])).toEqual([
       ['Contact details', false, null],
+      ['Staff notes', false, null],
+      ['Warn', true, null],
       ['Kick', true, null],
       ['Report Member', false, Flag],
       ['Reset Server Profile', true, Eraser],
@@ -682,6 +684,8 @@ describe("a P2P member's menu", () => {
     const locked = onMember(v, { ...MEMBERS.carol, resetProfile: true, profileLocked: true })
     expect(labels(locked)).toEqual([
       'Contact details',
+      'Staff notes',
+      'Warn',
       'Kick',
       'Report Member',
       'Reset Server Profile',
@@ -696,6 +700,8 @@ describe("a P2P member's menu", () => {
     const theirs = onMember(v, { ...MEMBERS.carol, profileLocked: true })
     expect(labels(theirs)).toEqual([
       'Contact details',
+      'Staff notes',
+      'Warn',
       'Kick',
       'Report Member',
       'Copy Identity Key',
@@ -705,7 +711,14 @@ describe("a P2P member's menu", () => {
       resetProfile: true,
       profileLocked: true,
     })
-    expect(labels(off)).toEqual(['Contact details', 'Kick', 'Report Member', 'Copy Identity Key'])
+    expect(labels(off)).toEqual([
+      'Contact details',
+      'Staff notes',
+      'Warn',
+      'Kick',
+      'Report Member',
+      'Copy Identity Key',
+    ])
   })
 
   test('as a moderator owner: roles, kick, transfer and ban; transfer is danger', () => {
@@ -714,6 +727,8 @@ describe("a P2P member's menu", () => {
     const list = items(onMember(v, MEMBERS.carol))
     expect(list.map(i => [i.label, !!i.danger])).toEqual([
       ['Contact details', false],
+      ['Staff notes', false],
+      ['Warn', true],
       ['Kick', true],
       ['Send to the Waiting Room', true],
       ['Report Member', false],
@@ -722,8 +737,8 @@ describe("a P2P member's menu", () => {
       ['Assign Role', false],
       ['Copy Identity Key', false],
     ])
-    expect(list[5].icon).toBe(Crown)
-    expect(list[6].submenu?.map(i => [i.label, !!i.danger])).toEqual([
+    expect(list[7].icon).toBe(Crown)
+    expect(list[8].submenu?.map(i => [i.label, !!i.danger])).toEqual([
       ['Remove Mods', true],
       ['Assign Helpers', false],
       ['Assign Fans', false],

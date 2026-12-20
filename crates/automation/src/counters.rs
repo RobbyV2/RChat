@@ -217,6 +217,34 @@ pub fn derive(
                     out.before
                         .insert(key.clone(), history.values(ev.at, Some(&m.name)));
                 }
+                // Only admitted signed warning markers become member.warn audit facts.
+                // Emit the built-in counter even in rooms without a counter_add action.
+                if ev.kind == "audit_entry" && ev.action.as_deref() == Some("member.warn") {
+                    let total = history
+                        .totals
+                        .entry(("warnings".into(), m.name.clone()))
+                        .or_default();
+                    let before = *total;
+                    *total = total.saturating_add(1);
+                    let id = format!("counter_reached\n{key}\nwarnings");
+                    let event = Event {
+                        kind: "counter_reached".into(),
+                        at: ev.at,
+                        member: Some(m.clone()),
+                        counter: Some("warnings".into()),
+                        counter_value: Some(*total),
+                        counter_before: Some(before),
+                        ..Event::default()
+                    };
+                    if emit {
+                        out.changes.push(Crossing {
+                            source: source.clone(),
+                            key: id.clone(),
+                            event: event.clone(),
+                        });
+                    }
+                    pending.push_back((id, event));
+                }
             }
             history.memory.observe("", &ev);
             for (doc, compiled) in &history.docs {
@@ -328,6 +356,32 @@ mod tests {
             },
             local: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn warnings_count_once_with_no_rules_and_emit_only_for_fresh_markers() {
+        let mut warning = fact("a", 10);
+        warning.event.kind = "audit_entry".into();
+        warning.event.action = Some("member.warn".into());
+        let mut next = warning.clone();
+        next.key = "b".into();
+        let out = derive(
+            &mut History::default(),
+            vec![warning, next.clone(), next],
+            &["b".into()].into(),
+            11,
+        );
+        assert_eq!(
+            out.values,
+            [Value {
+                name: "warnings".into(),
+                target: "alice".into(),
+                value: 2
+            }]
+        );
+        assert_eq!(out.changes.len(), 1);
+        assert_eq!(out.changes[0].event.counter_before, Some(1));
+        assert_eq!(out.changes[0].event.counter_value, Some(2));
     }
 
     #[test]

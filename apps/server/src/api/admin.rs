@@ -2704,6 +2704,8 @@ async fn forget_links(
         "DELETE FROM server_bans WHERE username = $1",
         "DELETE FROM member_timeouts WHERE username = $1",
         "DELETE FROM member_profiles WHERE username = $1",
+        "DELETE FROM member_notes WHERE username = $1",
+        "UPDATE member_notes SET author = NULL WHERE author = $1",
         "DELETE FROM member_onboarding WHERE username = $1",
         "DELETE FROM member_channels WHERE username = $1",
         "UPDATE member_onboarding SET held_by = NULL WHERE held_by = $1",

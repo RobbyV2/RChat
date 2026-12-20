@@ -94,6 +94,7 @@ crate::stored::text_enum! {
         MemberJoin = "member.join",
         MemberKick = "member.kick",
         MemberBan = "member.ban",
+        MemberWarn = "member.warn",
         MemberUnban = "member.unban",
         MemberTimeout = "member.timeout",
         MemberUntimeout = "member.untimeout",

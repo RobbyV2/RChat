@@ -10,6 +10,7 @@ import { PersonalNote } from './personal_note'
 
 import { ActorLabel, useActorSuffix, useViewActor } from './view_actor'
 import { useAccount, useStoreApi } from '../lib/client/react'
+import { openMemberNotes } from '../lib/place/member_notes'
 import { askKick, openBan, openTimeout } from '../lib/place/moderation'
 import { HostedServer } from '../lib/place/place'
 
@@ -22,6 +23,8 @@ import {
   Copy,
   Eraser,
   Gavel,
+  NotebookPen,
+  TriangleAlert,
   LockOpen,
   Pencil,
   Plus,
@@ -73,7 +76,7 @@ import { memberRank } from '../lib/hierarchy'
 import { useShallow } from 'zustand/react/shallow'
 import { limitsOf } from '../lib/instance_limits'
 import { sendKey } from '../lib/keys'
-import type { Member, Profile, Role, UserRef } from '../lib/types'
+import { Perm, hasPerm, type Member, type Profile, type Role, type UserRef } from '../lib/types'
 import { useLook } from './shown_user'
 import { UserAvatar } from './user_avatar'
 import {
@@ -719,6 +722,32 @@ function CardBody({
                 </Surface>
               )}
               <Stack gap="none">
+                {known &&
+                  input.signedIn &&
+                  server &&
+                  member &&
+                  !self &&
+                  hasPerm(perms, Perm.Kick) && (
+                    <ListRow
+                      icon={NotebookPen}
+                      label="Staff notes"
+                      onClick={() => {
+                        close()
+                        openMemberNotes(HostedServer.open(account, server), username, false)
+                      }}
+                    />
+                  )}
+                {server && actions.includes('kick') && (
+                  <ListRow
+                    tone="danger"
+                    icon={TriangleAlert}
+                    label="Warn"
+                    onClick={() => {
+                      close()
+                      openMemberNotes(HostedServer.open(account, server), username, true)
+                    }}
+                  />
+                )}
                 {actions.map(a => {
                   const { icon } = ACTIONS[a]
                   const label = a === 'timeout' && timeout ? 'Change timeout' : ACTIONS[a].label
