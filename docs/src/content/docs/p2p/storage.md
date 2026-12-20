@@ -7,7 +7,7 @@ sidebar:
 
 ## On each device
 
-All P2P data lives in the browser, in one IndexedDB database per instance and account (`db.ts`). Another browser, profile or device holds no P2P data until synced from a peer or imported from an export.
+The web app keeps one IndexedDB database per instance and account. The browser adapter in `apps/web/app/lib/p2p/db.ts` uses the store definitions in `crates/p2p/src/store/schema.rs`. The native client keeps its records in redb and protects private data with its local vault. A new profile or device receives history when you sync with a peer or import an export.
 
 | Store                                   | What it holds                                                                                     |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------- |

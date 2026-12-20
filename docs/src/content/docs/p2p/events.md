@@ -11,7 +11,7 @@ The event id is the base64url SHA-256 of a domain tag and the canonical JSON of 
 
 ## DM events (format 1)
 
-Defined in `apps/web/app/lib/p2p/event_v1.ts`.
+Defined in `crates/p2p-proto/src/event1.rs`.
 
 | Field           | Meaning                                                                                              |
 | --------------- | ---------------------------------------------------------------------------------------------------- |
@@ -27,7 +27,7 @@ Tags: `rchat-p2p-ev1` for the id, `rchat-p2p-sig1` for the signature. A message 
 
 ## Server events (format 2)
 
-Defined in `event_v2.ts`. A P2P server is the DAG growing from a genesis event, and the server id is the genesis event's id.
+Defined in `crates/p2p-proto/src/event2.rs`. A P2P server is the DAG growing from a genesis event, and the server id is the genesis event's id.
 
 | Field            | Meaning                                                                          |
 | ---------------- | -------------------------------------------------------------------------------- |
