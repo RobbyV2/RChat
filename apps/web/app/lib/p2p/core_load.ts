@@ -377,6 +377,34 @@ interface ServerSection {
   free(): void
 }
 
+export interface ServerInvites {
+  waiting(): boolean
+  syncing(ik: string, now: number): boolean
+  paused(code: string, now: number): boolean
+  settle(links: ServerLinks): void
+  decide(
+    links: ServerLinks,
+    request: string,
+    now: number
+  ): 'joined' | 'existing' | 'post' | 'used' | 'banned' | 'paused' | 'busy'
+  posted(
+    ik: string,
+    code: string | undefined,
+    add: string | undefined,
+    now: number,
+    ttl: number
+  ): void
+  due(now: number): string | undefined
+  lapse(
+    ik: string,
+    adds: string,
+    now: number,
+    limit: number,
+    pause: number
+  ): 'skip' | 'withdraw' | 'pause'
+  free(): void
+}
+
 export interface ServerLinks {
   others(): string
   candidates(): string
@@ -404,6 +432,10 @@ interface ServerRoleWrite {
 }
 
 export interface P2pModule {
+  serverInviteParse(text: string, link: boolean): string | undefined
+  serverInviteEncode(raw: string, link: boolean): string | undefined
+  serverInviteHash(secret: string): string | undefined
+  ServerInvites: new () => ServerInvites
   ServerRoleWrite: new (request: string, facts: string) => ServerRoleWrite
   serverSupportsTimeout(version?: number): boolean
   serverSupportsAdmin(version?: number): boolean

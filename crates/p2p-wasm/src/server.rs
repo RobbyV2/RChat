@@ -470,3 +470,78 @@ pub fn permissions(request: Option<String>, facts: &str) -> Result<String, JsErr
         to_string(&state.widened())?
     })
 }
+
+use rchat_p2p::server::codes;
+
+#[wasm_bindgen(js_name=serverInviteParse)]
+pub fn invite_parse(raw: &str, link: bool) -> Option<String> {
+    codes::parse(raw, link).map(|v| v.to_string())
+}
+
+#[wasm_bindgen(js_name=serverInviteEncode)]
+pub fn invite_encode(raw: &str, link: bool) -> Option<String> {
+    codes::encode(&from_str(raw).ok()?, link)
+}
+
+#[wasm_bindgen(js_name=serverInviteHash)]
+pub fn invite_hash(secret: &str) -> Option<String> {
+    codes::hash(secret)
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct ServerInvites(codes::Invites);
+
+#[wasm_bindgen]
+impl ServerInvites {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ServerInvites {
+        Self::default()
+    }
+    pub fn waiting(&self) -> bool {
+        self.0.waiting()
+    }
+    pub fn syncing(&self, ik: &str, now: f64) -> bool {
+        self.0.syncing(ik, now)
+    }
+    pub fn paused(&self, code: &str, now: f64) -> bool {
+        self.0.paused(code, now)
+    }
+    pub fn settle(&mut self, links: &ServerLinks) {
+        self.0.settle(&links.0);
+    }
+    pub fn decide(
+        &mut self,
+        links: &ServerLinks,
+        request: &str,
+        now: f64,
+    ) -> Result<String, JsError> {
+        Ok(self.0.decide(&links.0, from_str(request)?, now).into())
+    }
+    pub fn posted(
+        &mut self,
+        ik: String,
+        code: Option<String>,
+        add: Option<String>,
+        now: f64,
+        ttl: f64,
+    ) {
+        self.0.posted(ik, code, add, now, ttl);
+    }
+    pub fn due(&self, now: f64) -> Option<String> {
+        self.0.due(now).map(str::to_owned)
+    }
+    pub fn lapse(
+        &mut self,
+        ik: &str,
+        adds: &str,
+        now: f64,
+        limit: usize,
+        pause: f64,
+    ) -> Result<String, JsError> {
+        Ok(self
+            .0
+            .lapse(ik, &from_str::<Vec<_>>(adds)?, now, limit, pause)
+            .into())
+    }
+}

@@ -52,7 +52,6 @@ import {
   webLocks,
   type ServerArrival,
   type SearchQuery,
-  type Redeemer,
   type ServerDeps,
   type EmitOpts,
   type Outgoing,
@@ -807,6 +806,7 @@ export class Servers {
         loading: null,
         joinPosted: false,
         queue: new (core().ServerQueue)(),
+        invites: new (core().ServerInvites)(),
         vouch: new Map(),
         vouchedAt: -Infinity,
         need: new Set(),
@@ -986,7 +986,7 @@ export class Servers {
         legacy,
         cascade,
         members: Object.entries(members).map(
-          ([ik, { m, rem, by, remT, remTs, via, code, joinTs }]) => ({
+          ([ik, { m, rem, by, remT, remTs, via, code, codeId, joinTs }]) => ({
             ik,
             m,
             rem,
@@ -995,6 +995,7 @@ export class Servers {
             remTs,
             via,
             code,
+            codeId,
             joinTs,
           })
         ),
@@ -1075,7 +1076,7 @@ export class Servers {
       this.routes(r).links.access(
         ik,
         !!r.joining && this.gossip.isPreferred(room, ik),
-        !!this.redeemers.get(room)?.has(ik) && this.redeeming(room, ik),
+        this.redeeming(room, ik),
         this.clock.now(),
         this.local.misc.cutMs
       ) ?? false
@@ -1095,78 +1096,56 @@ export class Servers {
     this.gossip.prefer(room, ik)
   }
 
-  // People who redeemed a code with us and may sync the ACL to join, per room.
-  private redeemers = new Map<string, Map<string, Redeemer>>()
-
-  private redeemersOf(room: string) {
-    const map = this.redeemers.get(room)
-    if (!map) return new Map<string, Redeemer>()
-    const s = this.sumOf(room)
-    for (const [ik, r] of map) {
-      const m = membershipOf(s, ik)
-      if (m === 'join') {
-        // A real joiner: the code's limits are for invites nobody uses.
-        const u = this.codeUseOf(room, r.code)
-        u.lapses = 0
-        const i = r.at === undefined ? -1 : u.adds.indexOf(r.at)
-        if (i >= 0) u.adds.splice(i, 1)
-      }
-      if (m === 'join' || m === 'ban') map.delete(ik)
-    }
-    return map
-  }
-
-  // What each code made us post here: invites not used yet, by our clock, and lapses in
-  // a row.
-  private codeUse = new Map<string, { adds: number[]; lapses: number; until: number }>()
-
-  private codeUseOf(room: string, code: string) {
-    const key = `${room}\n${code}`
-    let u = this.codeUse.get(key)
-    if (!u) this.codeUse.set(key, (u = { adds: [], lapses: 0, until: 0 }))
-    return u
-  }
-
-  // Whether we take a code now: not paused here, and under its hourly invites.
-  private codeOpen(room: string, code: string, now: number) {
-    const u = this.codeUseOf(room, code)
-    const per = this.local.server.codeAddsPerHour
-    const adds = new RateWindow(60 * 60_000, per, u.adds).count(now)
-    return u.until <= now && adds < per
-  }
-
-  // Codes we stopped taking here, by hash.
   pausedCodes(room: string) {
     const now = this.clock.now()
     const out = new Set<string>()
-    for (const [id, c] of Object.entries(this.sumOf(room).codes))
-      if ((this.codeUse.get(`${room}\n${id}`)?.until ?? 0) > now) out.add(c.h)
+    const invites = this.rt(room)?.invites
+    if (invites)
+      for (const [id, c] of Object.entries(this.sumOf(room).codes))
+        if (invites.paused(id, now)) out.add(c.h)
     return out
   }
 
   private redeeming(room: string, ik: string) {
-    const r = this.redeemersOf(room).get(ik)
-    return !!r && r.until > this.clock.now()
+    const invites = this.rt(room)?.invites
+    if (!invites?.syncing(ik, this.clock.now())) return false
+    const r = this.rooms.get(room)
+    if (!r) return false
+    invites.settle(this.routes(r).links)
+    return invites.syncing(ik, this.clock.now())
   }
 
-  // Housekeeping: an invite posted for a redeemer who didn't join within the redeem
-  // time is withdrawn.
+  // Only withdraw the add that this device posted for a redeem and still sees.
   private async lapseRedeems(room: string) {
-    const map = this.redeemersOf(room)
+    const invites = this.rt(room)?.invites
+    if (!invites?.waiting()) return
+    const r = this.rooms.get(room)
+    if (!r) return
+    invites.settle(this.routes(r).links)
     const now = this.clock.now()
-    for (const [ik, r] of map) {
-      if (r.until > now) continue
-      map.delete(ik)
-      const m = memberOf(this.sumOf(room), ik)
-      if (m?.m !== 'invite' || !m.adds?.includes(r.add)) continue
-      const u = this.codeUseOf(room, r.code)
-      if ((u.lapses += 1) >= this.local.server.codeLapses) {
-        u.until = now + this.local.server.codePauseMs
-        u.lapses = 0
-        this.changed(room)
+    if (!invites.due(now)) return
+    await this.locked(room, async () => {
+      const lim = this.local.server
+      for (;;) {
+        const current = this.rooms.get(room)
+        if (!current || this.rt(room)?.invites !== invites) return
+        invites.settle(this.routes(current).links)
+        const ik = invites.due(now)
+        if (!ik) return
+        const m = memberOf(this.sumOf(room), ik)
+        const adds = m?.m === 'invite' ? m.adds : undefined
+        const action = invites.lapse(
+          ik,
+          JSON.stringify(adds ?? []),
+          now,
+          lim.codeLapses,
+          lim.codePauseMs
+        )
+        if (action === 'skip') continue
+        if (action === 'pause') this.changed(room)
+        await this.emitNow(room, 'uninvite', () => ({ to: ik })).catch(() => {})
       }
-      await this.emit(room, 'uninvite', () => ({ to: ik })).catch(() => {})
-    }
+    })
   }
 
   // A session with someone who isn't a contact, left without room links: closed shortly after,

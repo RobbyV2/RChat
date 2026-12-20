@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Membership {
+pub(super) enum Membership {
     Join,
     Invite,
     Leave,
@@ -26,6 +26,7 @@ struct Member {
     rem_ts: Option<f64>,
     via: Option<String>,
     code: Option<String>,
+    code_id: Option<String>,
     join_ts: Option<f64>,
 }
 
@@ -124,8 +125,14 @@ impl Links {
                     && m.rem_ts.is_some_and(|t| now - t < cut)
             })
     }
-    fn membership(&self, ik: &str) -> Option<Membership> {
+    pub(super) fn membership(&self, ik: &str) -> Option<Membership> {
         self.members.get(ik).map(|m| m.m)
+    }
+    pub(super) fn uses(&self, code: &str) -> usize {
+        self.members
+            .values()
+            .filter(|m| m.code_id.as_deref() == Some(code))
+            .count()
     }
     pub fn active(&self, now: f64, cut: f64) -> bool {
         !self.legacy

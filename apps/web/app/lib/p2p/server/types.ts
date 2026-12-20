@@ -1,12 +1,10 @@
-import { core } from '../core_load'
-import { sha256 } from '../../crypto/hash'
+import { answer, core, loaded } from '../core_load'
 import type { Narrowing } from '../../search_query'
 import type { RoomHook } from '../hooks'
 import type { OutEvent, RoomOutHook } from '../out_hooks'
 import type { GroupKind } from '../../types'
 import type { PeerGroups } from '../group_mentions'
 import type { P2pPic } from '../pictures'
-import { isRecord } from '../../bytes'
 import type { AdminFact, Rank } from '../acl/rules'
 import type { OverSum } from '../acl/summary'
 import type { RoomExtras } from '../../profile_fields'
@@ -21,7 +19,7 @@ import type { FeatureChoices } from '../../features/state'
 import type { RoomJoin } from '../../join_modes'
 import { INVITES_PAUSED, type RoomPause } from '../../invite_rules'
 import type { Disowned, Reapply } from '../acl_room'
-import { b64u, bytesOf, canonical, fromB64u, randomBytes, utf8 } from '../canonical'
+import { b64u, canonical, CanonicalError, jsonText, randomBytes, utf8 } from '../canonical'
 import { storedSize } from '../dag'
 import { serverWire, type Carry, type EventRecord, type P2pStore } from '../db'
 import type { Wire } from '../event_v1'
@@ -37,7 +35,6 @@ import type { Delivery, SyncLimits } from '../sync'
 import type { VoiceLimits, VoiceUser } from '../voice'
 import type { Dms, P2pMessage } from '../dm'
 import { clip } from '../rate'
-import { jsonObject, jsonOr } from '../../schema'
 
 // P2P servers: groups whose membership, permissions, channels and
 // messages live only on their members' devices. Every event is a signed v2 event of one of two
@@ -129,56 +126,19 @@ export interface InviteCode {
   chn?: string
 }
 
-export const isPeerId = (x: unknown) =>
-  typeof x === 'string' && /^rcp-[a-z2-7]{26}(-[1-9])?$/.test(x)
-
-export const encodeCode = (c: InviteCode) => CODE_PREFIX + b64u(utf8(canonical(c)))
-
-export const parseCode = (text: string): InviteCode | null => {
-  const t = text.trim()
-  if (!t.startsWith(CODE_PREFIX)) return null
-  try {
-    const x = jsonOr(
-      new TextDecoder().decode(fromB64u(t.slice(CODE_PREFIX.length))),
-      jsonObject,
-      null
-    )
-    if (
-      !isRecord(x) ||
-      x.v !== 1 ||
-      bytesOf(x.room, 32) === null ||
-      typeof x.name !== 'string' ||
-      Array.from(x.name).length > 100 ||
-      bytesOf(x.secret, 16) === null ||
-      !Array.isArray(x.peers) ||
-      x.peers.length > SERVER.codePeers ||
-      !x.peers.every(isPeerId) ||
-      (x.code !== undefined && bytesOf(x.code, 32) === null)
-    )
-      return null
-    const landing =
-      typeof x.ch === 'string' &&
-      x.ch.length > 0 &&
-      x.ch.length <= 64 &&
-      typeof x.chn === 'string' &&
-      Array.from(x.chn).length <= 100
-        ? { ch: x.ch, chn: x.chn }
-        : {}
-    return {
-      v: 1,
-      room: x.room as string,
-      name: x.name,
-      ...(x.code !== undefined ? { code: x.code as string } : {}),
-      secret: x.secret as string,
-      peers: x.peers as string[],
-      ...landing,
-    }
-  } catch {
-    return null
-  }
+const checked = (text: string | undefined) => {
+  if (text === undefined) throw new CanonicalError('Invalid invitation')
+  return text
 }
 
-export const codeHash = (secret: string) => b64u(sha256(fromB64u(secret)))
+export const encodeCode = (c: InviteCode) => checked(core().serverInviteEncode(jsonText(c), false))
+
+export const parseCode = (text: string): InviteCode | null => {
+  const parsed = core().serverInviteParse(text, false)
+  return parsed ? answer<InviteCode>(parsed) : null
+}
+
+export const codeHash = (secret: string) => checked(core().serverInviteHash(secret))
 
 // A room's link: the room, its name and the peer ids of up to 4 members who may let people in.
 // Anyone with it joins a room whose join mode is `name` (and `password`, with the password).
@@ -191,36 +151,16 @@ export interface RoomLink {
 
 export const LINK_PREFIX = 'rcl1.'
 
-export const encodeLink = (l: RoomLink) => LINK_PREFIX + b64u(utf8(canonical(l)))
+// Server search can open a listing before any P2P identity (or the module) is loaded.
+export const encodeLink = (l: RoomLink) =>
+  loaded()
+    ? checked(core().serverInviteEncode(jsonText(l), true))
+    : LINK_PREFIX + b64u(utf8(canonical(l)))
 
 export const parseLink = (text: string): RoomLink | null => {
-  const t = text.trim()
-  if (!t.startsWith(LINK_PREFIX)) return null
-  try {
-    const x = jsonOr(
-      new TextDecoder().decode(fromB64u(t.slice(LINK_PREFIX.length))),
-      jsonObject,
-      null
-    )
-    if (
-      !isRecord(x) ||
-      x.v !== 1 ||
-      bytesOf(x.room, 32) === null ||
-      typeof x.name !== 'string' ||
-      Array.from(x.name).length > 100 ||
-      !Array.isArray(x.peers) ||
-      x.peers.length > SERVER.codePeers ||
-      !x.peers.every(isPeerId)
-    )
-      return null
-    return { v: 1, room: x.room as string, name: x.name, peers: x.peers as string[] }
-  } catch {
-    return null
-  }
+  const parsed = core().serverInviteParse(text, true)
+  return parsed ? answer<RoomLink>(parsed) : null
 }
-
-// The slot of a code's hourly invites that joins by link take.
-export const LINK_SLOT = 'link'
 
 // Whether this device lets in people who come with a link: `auto` for owners and Manage server
 // holders.
@@ -546,16 +486,6 @@ export interface Mod {
   run: () => Promise<unknown>
   done: (v: unknown) => void
   fail: (e: unknown) => void
-}
-
-// Someone who redeemed a code with us: they may sync the ACL until `until` to join; the invite
-// we posted for them is withdrawn after that unless they joined.
-export interface Redeemer {
-  code: string
-  until: number
-  add: string
-  // When its invite took one of the code's hourly slots (none: it was invited already).
-  at?: number
 }
 
 export interface ServerDeps {

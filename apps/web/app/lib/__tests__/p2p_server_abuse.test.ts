@@ -1040,10 +1040,13 @@ describe('invite codes', () => {
     const code = await a.servers.issueCode(room, DAY)
     expect(parseCode(code)?.peers.length).toBe(2)
     // Alice has no slot left for the code right now; Bob, the code's next member, has.
-    const use = (
-      a.servers as unknown as { codeUseOf(r: string, c: string): { adds: number[] } }
-    ).codeUseOf(room, parseCode(code)!.code!)
-    use.adds.push(...Array.from({ length: LOCAL.server.codeAddsPerHour }, () => clock.now()))
+    limits(a).server.codeAddsPerHour = 1
+    const first = await makeMember(hub, 'Waiting', clock)
+    const firstEmit = emit(first)
+    ;(first.servers as unknown as { emit: Emit }).emit = (r, t, ...rest) =>
+      t === 'join' ? Promise.reject(new Error('skip join')) : firstEmit(r, t, ...rest)
+    expect(await failure(first.servers.codes.redeem(code))).toBe('ok')
+    expect(membershipAt(a, room, first.node.ik)).toBe('invite')
     const x = await makeMember(hub, 'Xena', clock)
     expect(await failure(x.servers.codes.redeem(code))).toBe('ok')
     await pump(clock, () => x.servers.myMembership(room) === 'join', 'xena joined', 1_000)
