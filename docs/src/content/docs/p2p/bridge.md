@@ -94,15 +94,19 @@ Members on other instances do not connect to the bridge. They sync with the serv
 
 ## Running the bridge
 
+Run `server bridge` as one process with a persistent, private data directory. The container accepts `/app/start.sh bridge` as its command. Use the same `BRIDGE_SECRET` on the server and bridge, or mount it as a file and set `BRIDGE_SECRET_FILE`. Keep the connection to the server on loopback or a private network. The bridge listens on no port.
+
+When upgrading from the Bun bridge, stop the old process, keep its entire `BRIDGE_DATA_DIR` volume, and start the new process with that volume. The first start imports the identity, contacts, rooms, codes and publication list into `member/` and leaves the old SQLite files in place. Keep a member online while the bridge retrieves room history. Once created, the new store stays authoritative. If the original identity cannot be read, startup stops so you can restore the data before retrying.
+
 | Setting                     | Default                             | Meaning                                                                                                           |
 | --------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `BRIDGE_ENABLED`            | `false`                             | The start script runs the bridge beside a single server process that has `PEERJS_BUILTIN` on.                     |
 | `WIDGET_BRIDGE`             | off                                 | The admin switch. Off: publishing answers 404, and no pipe opens. Published servers and the bridge's copies stay. |
 | `WIDGET_BRIDGE_SERVERS_MAX` | 50                                  | Servers the bridge joins.                                                                                         |
-| `BRIDGE_SECRET`             | made per start                      | Shared secret used by the bridge to open `/api/internal/bridge/link`.                                             |
+| `BRIDGE_SECRET`             | made per start                      | Shared secret used by the bridge to open `/api/v1/internal/bridge/link`.                                          |
 | `BRIDGE_API_URL`            | `http://127.0.0.1` on `SERVER_PORT` | Where the bridge reaches the server.                                                                              |
-| `BRIDGE_DATA_DIR`           | `/data/bridge`                      | The bridge's identity and server copies, in SQLite files.                                                         |
+| `BRIDGE_DATA_DIR`           | `/data/bridge`                      | The bridge's identity and server copies, in the encrypted member store.                                           |
 
-Reverse proxies block `/api/internal/` (the bundled `deploy/nginx.conf` answers 404). The bridge listens on no port.
+Block external access to `/api/internal/` and `/api/v1/internal/` at the reverse proxy. The bundled `deploy/nginx.conf` returns 404 on both paths.
 
 The site admin sees the published servers under Admin → Servers → Published P2P servers: names and what visitors may do. Remove ends a publication. Both are written to the audit log.

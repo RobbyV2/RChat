@@ -7,10 +7,11 @@ repository = "https://github.com/RobbyV2/RChat"
 description = "The P2P core outside a browser: its storage, its links and its runner"
 
 [features]
-widget-bridge = ["dep:sqlx"]
+widget-bridge = ["dep:rchat-automation", "dep:sqlx"]
 
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+rchat-automation = { path = "../automation", default-features = false, optional = true }
 rchat-crypto = { path = "../crypto" }
 rchat-p2p = { path = "../p2p" }
 rchat-route = { path = "../route" }

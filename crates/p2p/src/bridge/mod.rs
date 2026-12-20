@@ -1,6 +1,7 @@
 //! Publishing a P2P room for the instance's widget. Only a verified ACL can
 //! authorize visitors. The persisted list alone keeps no visitor privileges.
 mod visits;
+pub mod voice;
 use crate::acl::rules::SERVER;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

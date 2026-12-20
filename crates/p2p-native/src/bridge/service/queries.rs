@@ -16,6 +16,7 @@ impl Connection<'_> {
                         self.leave(&room).await?
                     }
                     self.pipes.clear();
+                    self.voice = super::voice::Voice::new(&self.node.limits);
                     self.dials.clear();
                     self.dialing.clear();
                 }
@@ -31,6 +32,7 @@ impl Connection<'_> {
                 }
             }
             "leave" => self.leave(room).await?,
+            "vleave" | "vhush" | "vrtc" if self.on => self.voice_control(room, &msg).await?,
             "framed" => {
                 if let Some(r) = self.node.rooms.get_mut(room) {
                     r.frames = Some(frame_links_of(&msg["frames"]));
@@ -55,6 +57,9 @@ impl Connection<'_> {
     }
 
     async fn answer(&mut self, room: &str, ask: &Value) -> Result<Option<Value>, Local> {
+        if ask["what"] == "voice" {
+            return self.seat_guest(room, ask).await;
+        }
         let r = self.node.rooms.get_mut(room).ok_or_else(invalid)?;
         let Some(view) = r.view.as_ref() else {
             return Ok(None);
@@ -70,7 +75,13 @@ impl Connection<'_> {
                     None
                 }
             }
-            "frame" => ask["frame"].as_str().and_then(|id| view.frame(id)),
+            "frame" => {
+                if let Some(id) = ask["frame"].as_str() {
+                    r.frame(eval, id, at).await?
+                } else {
+                    None
+                }
+            }
             "frame_page" => {
                 if let Some(id) = ask["frame"].as_str()
                     && let Some(frame) = view.frame(id)

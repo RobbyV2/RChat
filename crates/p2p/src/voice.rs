@@ -42,6 +42,21 @@ pub struct Seat {
     direct: bool,
 }
 
+impl Seat {
+    pub fn device(&self) -> &str {
+        &self.frame.dk
+    }
+    pub fn channel(&self) -> &str {
+        &self.frame.ch
+    }
+    pub fn muted(&self) -> bool {
+        self.frame.aud["m"] == true
+    }
+    pub fn deafened(&self) -> bool {
+        self.frame.aud["d"] == true
+    }
+}
+
 /// Arrival priority when a signed start is missing or too far from our clock.
 pub struct Arrival {
     pub now: f64,
