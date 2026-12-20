@@ -148,6 +148,31 @@ pub async fn rights_of_holders(
         .rows_affected())
 }
 
+/// The server-wide @everyone bits changed. Every automation owner in the server may have a
+/// different effective standing now, so queue one owner check for each automation. The caller
+/// keeps this on the same write transaction as the permission change.
+pub async fn rights_of_everyone(conn: &mut AnyConnection, server: &str) -> sqlx::Result<u64> {
+    let now = crate::db::db_now(&mut *conn).await?;
+    Ok(sqlx::query("INSERT INTO automation_jobs(server, username, automation_id, kind, due_at, created_at) SELECT server, owner, id, 'owner_check', $2, $2 FROM automations WHERE server = $1")
+        .bind(server)
+        .bind(now)
+        .execute(conn)
+        .await?
+        .rows_affected())
+}
+
+/// An account's identity protections changed. Its automations can live in many servers, so queue
+/// checks across all of them on the caller's transaction.
+pub async fn rights_of_account(conn: &mut AnyConnection, username: &str) -> sqlx::Result<u64> {
+    let now = crate::db::db_now(&mut *conn).await?;
+    Ok(sqlx::query("INSERT INTO automation_jobs(server, username, automation_id, kind, due_at, created_at) SELECT server, owner, id, 'owner_check', $2, $2 FROM automations WHERE owner = $1")
+        .bind(username)
+        .bind(now)
+        .execute(conn)
+        .await?
+        .rows_affected())
+}
+
 /// A member's admin flag, direct bits or gate changed: owner checks for their automations.
 pub async fn rights(conn: &mut AnyConnection, server: &str, member: &str) -> sqlx::Result<()> {
     queue_owner_checks(conn, server, member).await?;

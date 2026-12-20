@@ -2601,6 +2601,48 @@ async fn drop_sso_rows(tx: &mut sqlx::Transaction<'_, sqlx::Any>, key: &str) -> 
     Ok(())
 }
 
+/// Remove deleted account names from historical automation refusal details. Run history is kept
+/// for the automation, but a target that no longer names an account must not remain recoverable
+/// through `skipped[].target`.
+async fn scrub_automation_targets(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    key: &str,
+) -> sqlx::Result<()> {
+    let rows = sqlx::query("SELECT id, detail FROM automation_runs")
+        .fetch_all(&mut **tx)
+        .await?;
+    for row in rows {
+        let id: i64 = row.try_get(0)?;
+        let raw: String = row.try_get(1)?;
+        let Ok(mut detail) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let Some(skipped) = detail
+            .get_mut("skipped")
+            .and_then(serde_json::Value::as_array_mut)
+        else {
+            continue;
+        };
+        let mut changed = false;
+        for item in skipped {
+            if item.get("target").and_then(serde_json::Value::as_str) == Some(key)
+                && let Some(object) = item.as_object_mut()
+            {
+                object.remove("target");
+                changed = true;
+            }
+        }
+        if changed {
+            sqlx::query("UPDATE automation_runs SET detail = $1 WHERE id = $2")
+                .bind(detail.to_string())
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 /// Ends the links, memberships and choices of the account `key` that hiding it and purging it
 /// both remove: its sessions, P2P data, server memberships and the rows naming it as a maker.
 async fn forget_links(
@@ -2609,6 +2651,7 @@ async fn forget_links(
     at: i64,
 ) -> sqlx::Result<()> {
     drop_sso_rows(tx, key).await?;
+    scrub_automation_targets(tx, key).await?;
     // The account's live links end before their maker is forgotten.
     sqlx::query("DELETE FROM guest_grants WHERE password_id IN (SELECT id FROM server_passwords WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL)")
         .bind(key)
@@ -2841,6 +2884,7 @@ pub(crate) async fn remove_phrase(
         crate::api::recovery::clear_phrase(&mut tx, &key, crate::api::recovery::Clearing::Live)
             .await?;
     if removed {
+        crate::automations::members::rights_of_account(&mut tx, &key).await?;
         crate::api::instance_audit::record_in(
             &mut tx,
             &user.username,

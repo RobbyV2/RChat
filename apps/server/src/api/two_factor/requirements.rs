@@ -534,6 +534,7 @@ pub(crate) async fn changed(
         .ok_or_else(crate::api::unauthorized)?;
     user.temp = crate::db::temp_password(&mut *conn, username).await?;
     let evaluation = evaluate(conn, settings, &user, t).await?;
+    crate::automations::members::rights_of_account(conn, username).await?;
     Ok(WsEvent::ProtectionsChanged {
         username: username.to_string(),
         restricted: evaluation.restricted,

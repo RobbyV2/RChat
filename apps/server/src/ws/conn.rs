@@ -815,9 +815,19 @@ async fn run(
         if let Some(ev) = typer.stop(&state.db, user).await {
             state.hub.broadcast(ev);
         }
+        // A hub-side connection drop can remove the last seat from one or more voice rooms
+        // without going through the explicit VoiceLeave message. Snapshot the rooms first and
+        // emit the automation event for the rooms that are gone after this seat is dropped.
+        let before_voice = state.hub.voice_rooms_of(user);
         let (ends, drop) = state.hub.drop_conn(user, conn).await;
         for end in ends {
             finalize_call_log(&state, end, false).await;
+        }
+        let after_voice = state.hub.voice_rooms_of(user);
+        for channel in before_voice {
+            if !after_voice.contains(&channel) {
+                crate::automations::produce::voice_out(&state, channel, user, None).await;
+            }
         }
         let cached = access.hosted_scope.take().map(|(_, scope)| scope);
         announce_drop(&state, user, drop, cached).await;
