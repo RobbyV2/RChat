@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { prng } from './p2p_net'
 import { b64u } from '../p2p/canonical'
 import { CAPS_MAX, readCaps } from '../p2p/frames'
 import { keyId, newKeyPair } from '../p2p/keys'
@@ -63,6 +64,29 @@ describe('what earns a strike', () => {
     expect(kind(readVoiceRtc({ ...vrtc, ...more, target: { ...vrtc.target, dm: 3 } }))).toBe(
       'frame'
     )
+  })
+
+  test('unrecognized fields, operations and message kinds never strike a peer', () => {
+    const random = prng(739812)
+    const nextName = () => 'x' + Math.floor(random() * 0x100000000).toString(36)
+    const frame = tagged('t', { call: obj({ op: str() }) })
+    for (let i = 0; i < 512; i++) {
+      const extra = Object.fromEntries(
+        Array.from({ length: 1 + Math.floor(random() * 6) }, () => [
+          nextName(),
+          [null, false, nextName(), random(), [nextName()], { [nextName()]: i }][
+            Math.floor(random() * 6)
+          ],
+        ])
+      )
+      expect(kind(readCallFrame({ ...call, ...extra }))).toBe('frame')
+      expect(kind(readRtcFrame({ ...rtc, ...extra, payload: { ...rtc.payload, ...extra } }))).toBe(
+        'frame'
+      )
+      expect(kind(readVoiceFrame({ ...voice, ...extra }))).toBe('frame')
+      expect(kind(readCallFrame({ ...call, ...extra, op: nextName() }))).toBe('unknown')
+      expect(kind(readWith(frame, { ...extra, t: nextName() }, 'call'))).toBe('unknown')
+    }
   })
 
   test('a media source, capability or repeated relay a newer peer sends costs nothing', () => {
