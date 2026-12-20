@@ -1,0 +1,56 @@
+services:
+  rchat:
+    image: ${RCHAT_IMAGE:-ghcr.io/robbyv2/rchat:weekly}
+    environment:
+      PUBLIC_URL: https://chat.example.com
+      SECURITY_LOG: "on"
+      CLIENT_IP_HEADER: x-real-ip
+      TRUSTED_PROXIES: 10.240.97.20
+    command: ["/bin/sh", "-c", "exec /app/start.sh 2>>/logs/server.log"]
+    volumes:
+      - data:/data
+      - ${RCHAT_LOG_DIR:?set RCHAT_LOG_DIR}:/logs
+  traefik:
+    image: traefik:v3.6.7
+    ports: ["127.0.0.1:${RCHAT_HTTP_PORT:-8080}:8080"]
+    command:
+      - --entrypoints.web.address=:8080
+      - --providers.file.filename=/etc/traefik/routes.yml
+      - --experimental.plugins.bouncer.modulename=github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+      - --experimental.plugins.bouncer.version=v1.8.5
+      - --accesslog.filepath=/var/log/traefik/access.log
+      - --accesslog.format=json
+      - --accesslog.fields.headers.defaultmode=drop
+    environment:
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:?set a unique bouncer key}
+    volumes:
+      - ./routes.yml:/etc/traefik/routes.yml:ro
+      - access:/var/log/traefik
+    networks:
+      default:
+        ipv4_address: 10.240.97.20
+    depends_on: [rchat, crowdsec]
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.7.6
+    environment:
+      COLLECTIONS: crowdsecurity/traefik
+      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?set a unique bouncer key}
+    volumes:
+      - ./acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - ./parsers/rchat-security.yaml:/etc/crowdsec/parsers/s01-parse/rchat-security.yaml:ro
+      - ./scenarios/rchat-signin-bf.yaml:/etc/crowdsec/scenarios/rchat-signin-bf.yaml:ro
+      - ./scenarios/rchat-pow-abuse.yaml:/etc/crowdsec/scenarios/rchat-pow-abuse.yaml:ro
+      - ${RCHAT_LOG_DIR:?set RCHAT_LOG_DIR}:/logs:ro
+      - access:/var/log/traefik:ro
+      - decisions:/var/lib/crowdsec/data
+      - settings:/etc/crowdsec
+volumes:
+  data:
+  access:
+  decisions:
+  settings:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.240.97.0/24

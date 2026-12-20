@@ -1,0 +1,21 @@
+http:
+  routers:
+    chat:
+      rule: 'Host(`chat.example.com`) && !PathRegexp(`^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)`)'
+      service: rchat
+      middlewares: [decisions]
+  middlewares:
+    decisions:
+      plugin:
+        bouncer:
+          enabled: true
+          crowdsecMode: stream
+          crowdsecLapiHost: crowdsec:8080
+          crowdsecLapiKey: '{{ env "CROWDSEC_BOUNCER_KEY" }}'
+          crowdsecLapiScheme: http
+  services:
+    rchat:
+      loadBalancer:
+        servers: [{ url: "http://rchat:3000" }]
+        healthCheck:
+          path: /api/v1/ready
