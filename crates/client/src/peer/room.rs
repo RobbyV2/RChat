@@ -598,6 +598,22 @@ impl Room {
             row["chans"] = json!({});
         }
         rows.push(("rooms".into(), row, None));
+        // DMs keep a signed header for a removed post. An edit carries a
+        // second copy of its text, even if it arrived before the post.
+        let mut stripped = HashSet::new();
+        if peer.is_some() {
+            for (id, entry) in &self.entries {
+                if !entry.live()
+                    || entry.expires.is_some()
+                    || self.marks.get(id).into_iter().flatten().any(|mark| {
+                        let op = &self.entries[mark].wire["ev"];
+                        op["type"] == "redact" && op["sender"] == entry.wire["ev"]["sender"]
+                    })
+                {
+                    stripped.insert(id.as_str());
+                }
+            }
+        }
         for id in &self.order {
             let e = &self.entries[id];
             let w = &e.wire;
@@ -626,15 +642,15 @@ impl Room {
             if let Some(end) = e.expires {
                 row["disappearAt"] = end.into();
             }
-            if peer.is_some() {
-                let redacted = self.marks.get(id).into_iter().flatten().any(|mark| {
-                    let op = &self.entries[mark].wire["ev"];
-                    op["type"] == "redact" && op["sender"] == w["ev"]["sender"]
-                });
-                if redacted || !e.live() || e.expires.is_some() {
-                    row["redacted"] = true.into();
-                    row["wire"]["c"] = Value::Null;
-                }
+            if stripped.contains(id.as_str())
+                || (peer.is_some()
+                    && w["ev"]["type"] == "edit"
+                    && w["c"]["target"].as_str().is_none_or(|target| {
+                        stripped.contains(target) || !self.entries.contains_key(target)
+                    }))
+            {
+                row["redacted"] = true.into();
+                row["wire"]["c"] = Value::Null;
             }
             rows.push(("events".into(), row, None));
         }
