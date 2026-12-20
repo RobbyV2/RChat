@@ -12,6 +12,7 @@ import { GateNote } from './gate_note'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError, sectionCls } from './ui'
 import { useAction } from './loaded'
+import { GuidePanel } from './onboarding_join/welcome'
 
 const REFRESH_MS = 30_000
 
@@ -22,23 +23,15 @@ function useJoining(at: OnboardingAt) {
   const revision = useLive(at.revision)
   const moderates = useLive(at.moderates)
   useEffect(() => (moderates ? at.readCount() : undefined), [at, moderates])
-  const [mine, setMine] = useState<MyJoining | null>(null)
-  const [config, setConfig] = useState<OnboardingConfig | null>(null)
+  const data = useLive(at.guide.data)
   const refresh = useCallback(() => {
-    at.source.load().then(
-      s => {
-        setConfig(s.config)
-        if (s.enabled) at.steps.mine().then(setMine, () => {})
-        else setMine(null)
-      },
-      () => {}
-    )
+    void at.guide.refresh().catch(() => {})
   }, [at])
   useEffect(() => {
     refresh()
     return clock.every(REFRESH_MS, refresh)
   }, [refresh, clock, revision])
-  return { mine, setMine, config, refresh }
+  return { data, refresh }
 }
 
 // The line in a server's composer area for a member who isn't let in yet, or who is asked to
@@ -49,11 +42,12 @@ export function JoinBanner() {
 }
 
 function Banner({ at }: { at: OnboardingAt }) {
-  const { mine, setMine, config, refresh } = useJoining(at)
+  const { data, refresh } = useJoining(at)
   const [open, setOpen] = useState(false)
-  if (!mine || !config) return null
+  if (!data) return null
+  const { me: mine, config } = data
   const due = mine.rulesDue !== null
-  if (mine.state === 'in' && !due) return null
+  if (mine.state === 'in' && !due) return <GuidePanel at={at} data={data} />
   const line =
     mine.state === 'held'
       ? 'A moderator has to let you in.'
@@ -76,7 +70,6 @@ function Banner({ at }: { at: OnboardingAt }) {
           mine={mine}
           config={config}
           onDone={next => {
-            setMine(next)
             if (next.state === 'in' && next.rulesDue === null) setOpen(false)
             refresh()
           }}
