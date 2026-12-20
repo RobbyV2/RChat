@@ -24,6 +24,8 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 ## Features
 
 - Servers with text channels, voice channels, threads, categories and roles
+- [Automations](docs/src/content/docs/use/automations.md) with counters, levels, a leaderboard, giveaways and staff safety
+- A searchable [command log](docs/src/content/docs/use/command-log.md) with local history and JSON or CSV export
 - Direct messages, friends, blocking and an email-style inbox with filters and spam controls
 - Voice, video and screen share, in channels and in DMs, with live microphone, camera and output switching
 - P2P contacts, DMs, servers, calls and files, kept on the members' devices
