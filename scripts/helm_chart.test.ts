@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const chart = resolve(import.meta.dir, '../deploy/helm/rchat')
@@ -33,9 +34,12 @@ type Doc = {
     strategy?: { type: string; rollingUpdate?: { maxSurge: number } }
     template?: {
       spec: {
+        terminationGracePeriodSeconds: number
         containers: {
+          name: string
           env?: { name: string; value?: string }[]
-          readinessProbe?: { httpGet: { scheme: string } }
+          livenessProbe?: { httpGet: { path: string } }
+          readinessProbe?: { httpGet: { scheme: string; path: string } }
         }[]
       }
     }
@@ -67,7 +71,36 @@ function manifests(values: object, versions?: string[]) {
   return { docs, one }
 }
 
+function checkProbes(docs: Doc[], drain: number) {
+  const deployments = docs.filter(doc => doc.kind === 'Deployment')
+  let checked = 0
+  for (const deployment of deployments) {
+    const spec = deployment.spec.template!.spec
+    const app = spec.containers[0]
+    if (app.name === 'peerjs' || app.name === 'deny') continue
+    expect(spec.terminationGracePeriodSeconds).toBeGreaterThanOrEqual(drain + 20)
+    expect(app.livenessProbe?.httpGet.path).toBe('/api/v1/health')
+    expect(app.readinessProbe?.httpGet.path).toBe('/api/v1/ready')
+    checked++
+  }
+  expect(checked).toBeGreaterThan(0)
+}
+
+test('the Kubernetes role manifests allow the default drain and cleanup windows', () => {
+  const roles = readFileSync(resolve(chart, '../../k8s/roles.yaml'), 'utf8')
+  checkProbes(Bun.YAML.parse(roles) as Doc[], 20)
+})
+
 describe.skipIf(!helm)('Kubernetes chart', () => {
+  test('the probes and grace period track the configured drain for every role', () => {
+    checkProbes(manifests({}).docs, 20)
+    for (const seconds of [5, 45]) {
+      const { docs, one } = manifests({ ...split, drain: { seconds } })
+      expect(one('ConfigMap').data?.WS_DRAIN_SECS).toBe(String(seconds))
+      checkProbes(docs, seconds)
+    }
+  })
+
   test('single copy retains one data volume and never surges', () => {
     const lint = spawnSync(helm!, ['lint', chart], { encoding: 'utf8' })
     expect(lint.status, lint.stderr || lint.stdout).toBe(0)

@@ -51,7 +51,7 @@ spec:
       {{- if $u.identity }}
       serviceAccountName: {{ $r.Release.Name }}-media
       {{- end }}
-      terminationGracePeriodSeconds: {{ add $v.drain.seconds 15 }}
+      terminationGracePeriodSeconds: {{ add $v.drain.seconds 20 }}
       {{- with $pool.nodeSelector }}
       nodeSelector: {{ . | toYaml | nindent 8 }}
       {{- end }}

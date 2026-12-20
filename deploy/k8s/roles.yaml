@@ -12,7 +12,7 @@ spec:
         app.kubernetes.io/name: rchat-api
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 35
+      terminationGracePeriodSeconds: 40
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -100,7 +100,7 @@ spec:
         app.kubernetes.io/name: rchat-gateway
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 35
+      terminationGracePeriodSeconds: 40
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -184,7 +184,7 @@ spec:
         app.kubernetes.io/name: rchat-media
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 35
+      terminationGracePeriodSeconds: 40
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -268,7 +268,7 @@ spec:
         app.kubernetes.io/name: rchat-search
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 35
+      terminationGracePeriodSeconds: 40
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -352,7 +352,7 @@ spec:
         app.kubernetes.io/name: rchat-embeds
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 35
+      terminationGracePeriodSeconds: 40
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -436,7 +436,7 @@ spec:
         app.kubernetes.io/name: rchat-jobs
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 35
+      terminationGracePeriodSeconds: 40
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly
@@ -519,7 +519,7 @@ spec:
         app.kubernetes.io/name: rchat-web
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 35
+      terminationGracePeriodSeconds: 40
       containers:
         - name: rchat
           image: ghcr.io/robbyv2/rchat:weekly

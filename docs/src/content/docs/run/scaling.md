@@ -47,8 +47,12 @@ Large installations keep uploads in S3 (see [Database and file storage](/docs/ru
 
 ## Restart and recovery
 
-During shutdown, readiness returns 503. The server spreads WebSocket reconnects over
-`WS_DRAIN_SECS` (20 seconds by default). Allow extra time for HTTP requests and database cleanup.
+Use `GET` or `HEAD` on `/api/v1/health` for liveness and `/api/v1/ready` for readiness.
+During shutdown, liveness stays healthy while readiness and new WebSocket upgrades return 503.
+The server spreads reconnects over `WS_DRAIN_SECS` (20 seconds by default). Set the termination
+grace period at least 20 seconds longer to allow for HTTP requests and database cleanup.
+The Helm chart calculates this automatically. When changing the drain window in the plain
+Kubernetes manifests, update `terminationGracePeriodSeconds` on every RChat Deployment.
 Back up the database and keys before running `server db migrate` with the new binary. Stop the SQLite server first. On PostgreSQL, either stop all copies or [prepare their connection pools](/docs/run/backups-and-upgrades/#upgrades) before the migration. An older server can refuse to start on a newer schema.
 
 For SQLite, set `BACKUP_RECIPIENTS` to an age public key and `SQLITE_BACKUP_HOURS` to 1 through 168. The jobs process writes encrypted archives under `backups/` beside the database. It keeps

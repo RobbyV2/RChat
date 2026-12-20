@@ -159,6 +159,7 @@ async fn serve(state: &AppState) -> std::net::SocketAddr {
         ClientIp(trusted),
         None,
     )
+    .merge(crate::api::health::routes())
     .with_state(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -1000,6 +1001,45 @@ async fn live_replies_reach_only_members_who_may_read_their_root() {
         ],
         "dave reads the old root"
     );
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
+async fn draining_keeps_liveness_but_refuses_upgrades_and_readiness() {
+    let (state, path, addr) = live("ws_drain_probes").await;
+    let http = reqwest::Client::new();
+    for draining in [false, true] {
+        if draining {
+            state
+                .hub
+                .begin_drain(Instant::now() + Duration::from_secs(20));
+        }
+        for route in ["ready", "health"] {
+            let url = format!("http://{addr}/{route}");
+            let expected = if draining && route == "ready" {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                StatusCode::OK
+            };
+            let head = http.head(&url).send().await.unwrap();
+            assert_eq!(head.status(), expected);
+            assert!(head.bytes().await.unwrap().is_empty());
+            let get = http.get(&url).send().await.unwrap();
+            assert_eq!(get.status(), expected);
+            if route == "ready" {
+                let body: serde_json::Value =
+                    serde_json::from_slice(&get.bytes().await.unwrap()).unwrap();
+                assert_eq!(body["draining"], draining);
+            }
+        }
+    }
+    let Err(tokio_tungstenite::tungstenite::Error::Http(res)) = dial(addr, "192.0.2.20").await
+    else {
+        panic!("expected an HTTP refusal during drain");
+    };
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(res.headers()["retry-after"], "5");
+    assert_eq!(state.hub.sockets(), 0);
     crate::api::test_util::done(state, path).await;
 }
 
