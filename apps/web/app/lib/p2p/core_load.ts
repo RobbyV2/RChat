@@ -4,6 +4,8 @@ import type { CheckedWire2 } from './event_v2'
 // has no P2P.
 import { probeWasm, unavailable } from '../capabilities'
 import { rulesBase } from '../perms_load'
+import { appModule } from '../api/assets'
+import { getBasePath } from '../basePath'
 import { anything, parseJson } from '../schema'
 
 export const P2P_MODULE = 'rchat_p2p_wasm'
@@ -1210,18 +1212,46 @@ export interface P2pModule {
   ) => SessionCore
 }
 
-type Built = P2pModule & { default: (init: { module_or_path: string }) => Promise<unknown> }
+type Built = P2pModule & {
+  default: (init: { module_or_path: string | WebAssembly.Module }) => Promise<unknown>
+}
 
-// The built module under `from`, started.
+// Pages compile the core once. Each worker instantiates it in its own realm,
+// without sharing linear memory, keys or state. File-based hosts load by URL.
+let compiled: { base: string; module: WebAssembly.Module } | null = null
+const sent = new WeakSet<object>()
+export function postWithCore(
+  worker: { postMessage(m: unknown): void },
+  request: { base: string } & Record<string, unknown>
+) {
+  if (compiled?.base === request.base && !sent.has(worker)) {
+    try {
+      worker.postMessage({ ...request, compiled: compiled.module })
+      sent.add(worker)
+      return
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'DataCloneError')) throw e
+      // The browser can't clone modules. The worker can still load from its URL.
+      sent.add(worker)
+    }
+  }
+  worker.postMessage(request)
+}
+
 export const p2pModule =
-  (from: string, wasm = probeWasm) =>
+  (from: string, wasm = probeWasm, shared?: WebAssembly.Module) =>
   async (): Promise<P2pModule> => {
     if (!wasm()) throw new Error(NO_P2P)
-    const path = `${from}/${P2P_MODULE}`
-    const built = (await import(
-      /* webpackIgnore: true */ /* turbopackIgnore: true */ `${path}.js`
-    )) as Built
-    await built.default({ module_or_path: `${path}_bg.wasm` })
+    const path = from + '/' + P2P_MODULE
+    const [built, module] = await Promise.all([
+      import(/* webpackIgnore: true */ /* turbopackIgnore: true */ path + '.js') as Promise<Built>,
+      shared ??
+        (from === getBasePath() + '/wasm'
+          ? appModule('/wasm/' + P2P_MODULE + '_bg.wasm')
+          : undefined),
+    ])
+    await built.default({ module_or_path: module ?? path + '_bg.wasm' })
+    if (module) compiled = { base: from, module }
     return built
   }
 
@@ -1243,6 +1273,7 @@ export const ready = (load: () => Promise<P2pModule> = p2pModule(rulesBase())): 
 export const loaded = () => mod !== null
 
 export const unload = () => {
+  compiled = null
   mod = null
   loading = null
 }

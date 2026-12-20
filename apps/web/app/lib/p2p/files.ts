@@ -8,6 +8,7 @@ import { LIMITS as EV } from './content'
 import type { Local } from './limits'
 import { time } from '../platform/time'
 import { rulesBase } from '../perms_load'
+import { postWithCore } from './core_load'
 
 // Browser side of P2P attachments: hashing in a worker, thumbnails made by the sender and
 // checked again by the receiver, safe download names and free space.
@@ -48,7 +49,7 @@ export const hashFile = (file: Cleaned<Blob>, progress?: (n: number) => void): P
     const id = ++seq
     jobs.set(id, { done, fail, progress })
     try {
-      hashWorker().postMessage({ id, file, base: rulesBase() })
+      postWithCore(hashWorker(), { id, file, base: rulesBase() })
     } catch {
       jobs.delete(id)
       void hashBlob(file, (d, t) => progress?.(t ? d / t : 1)).then(done, fail)

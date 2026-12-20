@@ -9,6 +9,7 @@
 // and OUTGOING_WEBHOOKS=true. It creates a hook for poll closures but sends no deliveries.
 // CHECKS=p2p_storage checks both devices' stored rows before and after a reload.
 // CHECKS=p2p_move exports an encrypted identity with a file into a fresh browser profile.
+// CHECKS=p2p_tabs checks the reader snapshot, live updates and Use here.
 // CHECKS=p2p_call checks incoming microphone audio on both ends of a direct call.
 // BROWSER=firefox runs these checks in Playwright Firefox.
 import { chromium, firefox, type Locator, type Page } from 'playwright-core'
@@ -182,6 +183,15 @@ async function messages(
 
 const close = (page: Page) => page.context().close()
 
+// Firefox can offer background notifications over Use here or a contact request.
+const dismissNotificationOffer = (page: Page) =>
+  page.addLocatorHandler(
+    page.getByText('Get notifications for this account when RChat is closed.'),
+    async () => {
+      await page.getByRole('button', { name: 'Dismiss', exact: true }).first().click()
+    }
+  )
+
 async function server(name: string, ...members: User[]) {
   const sv = await api('POST', '/servers', { name: name + RUN }, alice.token)
   for (const m of members) await api('POST', `/servers/${sv.name}/join`, {}, m.token)
@@ -201,16 +211,43 @@ const automation = async (n: string, body: unknown) => {
 const KICK = 4
 
 const CHECKS: Record<string, () => Promise<void>> = {
+  p2p_tabs: async () => {
+    const first = await signIn(alice, 'desktop', 'dark')
+    await turnOnP2p(first, 'Alice')
+    const room = 'Before' + RUN
+    await createP2pRoom(first, room)
+    const next = await first.context().newPage()
+    next.setDefaultTimeout(30000)
+    await dismissNotificationOffer(next)
+    next.on('pageerror', e => errors.push('reader: ' + e.message))
+    await next.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
+    const useHere = (page: Page) => page.locator('[data-p2p-use-here]').first()
+    const seesRoom = async (page: Page, name: string) => {
+      await page
+        .locator('[aria-label*="' + name + '"]:visible')
+        .first()
+        .waitFor()
+    }
+    await openP2p(next, useHere(next))
+    await seesRoom(next, room)
+    const during = 'During' + RUN
+    await createP2pRoom(first, during)
+    await seesRoom(next, during)
+    await looked(next, 'p2p-reader')
+    await useHere(next).click()
+    await openP2p(next, next.locator('[data-p2p-status="online"]'))
+    await openP2p(first, useHere(first))
+    const after = 'After' + RUN
+    await createP2pRoom(next, after)
+    await seesRoom(first, after)
+    await seesRoom(first, room)
+    await looked(first, 'p2p-reader-after-handoff')
+    await close(first)
+  },
   p2p_call: async () => {
     const caller = await signIn(alice, 'desktop', 'dark')
     const peer = await signIn(bob, 'phone', 'light')
-    // Firefox can offer background notifications over the contact request.
-    await peer.addLocatorHandler(
-      peer.getByText('Get notifications for this account when RChat is closed.'),
-      async () => {
-        await peer.getByRole('button', { name: 'Dismiss', exact: true }).first().click()
-      }
-    )
+    await dismissNotificationOffer(peer)
     await turnOnP2p(caller, 'Alice')
     await turnOnP2p(peer, 'Bob')
     const drawer = peer
@@ -1091,6 +1128,7 @@ try {
     if (name === 'p2p_content' && !ONLY.includes(name)) continue
     if (name === 'p2p_storage' && !ONLY.includes(name)) continue
     if (name === 'p2p_move' && !ONLY.includes(name)) continue
+    if (name === 'p2p_tabs' && !ONLY.includes(name)) continue
     if (name === 'p2p_call' && !ONLY.includes(name)) continue
     if (ONLY.length && !ONLY.includes(name)) continue
     const before = errors.length

@@ -720,6 +720,7 @@ describe('layering', () => {
   test('pure: the shared rules, the ACL rules, the hashes, the P2P module and what those load', () => {
     const files = [...importsOf('apps/web/app/lib/p2p/automation_runner.ts')].sort()
     expect(files).toEqual([
+      'apps/web/app/lib/api/assets.ts',
       'apps/web/app/lib/automation.ts',
       'apps/web/app/lib/basePath.ts',
       'apps/web/app/lib/bytes.ts',
