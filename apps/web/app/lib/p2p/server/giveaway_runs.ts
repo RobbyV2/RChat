@@ -43,7 +43,7 @@ const data = (r: EventRecord): Record<string, unknown> => {
 }
 
 export const giveawayText = (kit: Kit) =>
-  `Giveaway - ${kit.prize}\n${kit.winners} ${kit.winners === 1 ? 'winner' : 'winners'} - Ends <t:${kit.endsAt}:F>`
+  `Giveaway - ${kit.prize}\n\n${kit.winners} ${kit.winners === 1 ? 'winner' : 'winners'} - Ends <t:${kit.endsAt}:F>`
 
 export async function postGiveaway(
   cx: ServerCtx,

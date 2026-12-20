@@ -41,6 +41,18 @@ async fn enter(w: &World, id: i64, user: &str) {
 async fn giveaway_managers_end_and_reroll_with_a_verifiable_seed() {
     for w in worlds("giveaway_reroll").await {
         let id = giveaway(&w).await;
+        let message = || {
+            text(
+                w.db(),
+                "SELECT content FROM messages WHERE id=(SELECT message_id FROM giveaways)",
+            )
+        };
+        assert!(
+            message()
+                .await
+                .expect("giveaway post")
+                .starts_with("Giveaway - A scarf\n\n1 winner - Ends")
+        );
         for name in ["alice", "bob", "carol", "carol"] {
             enter(&w, id, name).await
         }
@@ -116,6 +128,12 @@ async fn giveaway_managers_end_and_reroll_with_a_verifiable_seed() {
             .expect("reroll");
         let Json(second) = read().await.expect("second draw");
         assert_eq!(second.round, 2);
+        assert!(
+            message()
+                .await
+                .expect("rerolled post")
+                .starts_with("Giveaway - A scarf\n\nEnded - Draw 2 - Congratulations,")
+        );
         assert_eq!(second.winners.len(), 1);
         assert_ne!(first.winners, second.winners);
         assert_ne!(second.winners, ["carol"]);

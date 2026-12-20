@@ -62,7 +62,7 @@ pub(super) async fn post(run: &Run<'_>, aid: &str) -> Result<Acted, ApiError> {
     ]];
     let prize = prize.replace('{', "{{").replace('}', "}}");
     let text = format!(
-        "Giveaway - {prize}\n{winners} {} - Ends <t:{ends_at}:F>",
+        "Giveaway - {prize}\n\n{winners} {} - Ends <t:{ends_at}:F>",
         if *winners == 1 { "winner" } else { "winners" }
     );
     posts::post(
@@ -333,7 +333,7 @@ pub(crate) async fn finish(state: &AppState, job: &Job, now: i64) -> Result<RunO
         )
     };
     let title = opened.parts.content.lines().next().unwrap_or("Giveaway");
-    opened.parts.content = format!("{title}\nEnded - Draw {round} - {winner_text}");
+    opened.parts.content = format!("{title}\n\nEnded - Draw {round} - {winner_text}");
     store_parts(&mut tx, writer.as_ref(), message, &author, &opened.parts).await?;
     sqlx::query("UPDATE messages SET edited_at=$1 WHERE id=$2")
         .bind(now)

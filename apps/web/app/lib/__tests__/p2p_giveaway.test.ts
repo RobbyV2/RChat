@@ -46,7 +46,9 @@ describe('a giveaway shared by three members', () => {
       'everyone sees the post',
       1000
     )
-    const target = (await post(owner))!.id
+    const original = (await post(owner))!
+    expect(original.body).toBe(`Giveaway - Scarf\n\n1 winner - Ends <t:${ends_at}:F>`)
+    const target = original.id
     const state = async (m: Member) => (await m.servers.presses.panelOf(room, target))?.giveaway
     const press = (m: Member, cid: string) => m.servers.press(room, target, cid)
     const results = async (m: Member) =>
