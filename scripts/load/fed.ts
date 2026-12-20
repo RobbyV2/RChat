@@ -330,7 +330,20 @@ const call = async (cfg: Config, s: Signer, method: string, shot: Shot): Promise
   }
 }
 
-export async function run(cfg: Config, given?: KeyServer): Promise<Report> {
+interface Pace {
+  now(): number
+  wait(until: number, pending: readonly Promise<unknown>[]): Promise<void>
+}
+
+const live: Pace = {
+  now: () => performance.now(),
+  async wait(until) {
+    const delay = until - performance.now()
+    if (delay > 0) await Bun.sleep(delay)
+  },
+}
+
+export async function run(cfg: Config, given?: KeyServer, pace: Pace = live): Promise<Report> {
   const refused = refusal(cfg)
   if (refused) throw new Error(refused)
   const keys = given ?? keyServer(cfg.keysPort, cfg.keysHost)
@@ -378,9 +391,9 @@ export async function run(cfg: Config, given?: KeyServer): Promise<Report> {
   const holds = new Map<string, number>()
   const paced = async (kind: Kind, from: { signer: Signer; network: string }, method: string) => {
     const keysOf = [from.signer.host, `${from.signer.host} ${method}`]
-    if (keysOf.some(key => (holds.get(key) ?? 0) > Date.now())) return count(kind, 'held')
+    if (keysOf.some(key => (holds.get(key) ?? 0) > pace.now())) return count(kind, 'held')
     const answer = record(kind, await call(cfg, from.signer, method, { network: from.network }))
-    const until = Date.now() + Math.max(1, answer.retryAfter) * 1000
+    const until = pace.now() + Math.max(1, answer.retryAfter) * 1000
     if (answer.refusal === RefusalReason.BUSY) holds.set(keysOf[0], until)
     else if (answer.label === '429') holds.set(keysOf[1], until)
   }
@@ -389,12 +402,11 @@ export async function run(cfg: Config, given?: KeyServer): Promise<Report> {
   const mintedTotal = Math.round((cfg.minted * cfg.seconds) / 60)
   const neighbourTotal = Math.round(cfg.neighbour * cfg.seconds)
   const pending: Promise<unknown>[] = []
-  const started = performance.now()
+  const started = pace.now()
   let minted = 0
   let crowded = 0
   for (let n = 0; n < total; n += 1) {
-    const wait = started + (n * 1000) / cfg.rate - performance.now()
-    if (wait > 0) await Bun.sleep(wait)
+    await pace.wait(started + (n * 1000) / cfg.rate, pending)
     const from = honest[n % honest.length]
     const slot = n % 10
     pending.push(paced('honest', from, slot === 0 ? HELLO : slot < 7 ? DELIVER : PREVIEW))

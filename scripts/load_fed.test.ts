@@ -291,7 +291,15 @@ describe('the load run against a fake target', () => {
 
   test('honest calls pass, forged and stale ones get 401, a newcomer gets through with one stamp', async () => {
     const { cfg, target, keys } = rig()
-    const report = await run(cfg, keys)
+    // Each tick hears the previous replies before deciding which calls are held.
+    let elapsed = 0
+    const report = await run(cfg, keys, {
+      now: () => elapsed,
+      async wait(until, pending) {
+        await Promise.all(pending)
+        elapsed = until
+      },
+    })
     const by = (kind: keyof typeof report.kinds) => Object.fromEntries(report.kinds[kind].by)
     expect(Object.keys(by('honest'))).toEqual(['200'])
     expect(by('honest')['200']).toBeGreaterThanOrEqual(50)
