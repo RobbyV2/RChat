@@ -62,7 +62,7 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
       if (!visits) return null
       if (ask.what === 'view') return visits.view(ask.room)
       if (ask.what === 'page' && ask.ch) return visits.page(ask.room, ask.ch, ask.before)
-      if (ask.what === 'frame' && ask.frame) return visits.frame(ask.room, ask.frame)
+      if (ask.what === 'frame' && ask.frame) return visits.frameWithJoining(ask.room, ask.frame)
       if (ask.what === 'frame_page' && ask.frame) return visits.framePage(ask.room, ask.frame)
       if (ask.what === 'post' && ask.ch && ask.body !== undefined && ask.g)
         return visits.post(ask.room, ask.ch, ask.body, ask.reply, ask.g)

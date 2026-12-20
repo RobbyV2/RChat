@@ -21,6 +21,9 @@ import { constant, fromStore, type Live } from './live'
 import type { HostedServer, P2pRoom } from './place'
 import { ops } from '../api/gen'
 import { roomGuide, serverGuide } from './guide'
+import { pendingAnswers, clearAnswers } from '../widget_join'
+import type { QuickAnswers } from '../onboarding_steps'
+import type { OnboardingConfig } from '../automation_source'
 import { proveMembership } from './onboarding_proof'
 
 // A server's onboarding as its screens use it, the same on both sides: the config (read, saved,
@@ -38,6 +41,11 @@ export interface OnboardingAt {
   steps: JoinSteps
   prove?: (signal: AbortSignal, progress: (fraction: number) => void) => Promise<void>
   setupTotp?: () => void
+  widget?: {
+    draft(config: OnboardingConfig): QuickAnswers | null
+    clear(): void
+    submit(steps: QuickAnswers): Promise<void>
+  }
   guide: ReturnType<typeof serverGuide>
   threadChannel: Live<string | null>
   waiting: WaitingList
@@ -209,6 +217,14 @@ const peer = (place: P2pRoom): OnboardingAt => {
   const steps = p2pJoinSteps(through, room)
   return {
     side: 'p2p',
+    widget: {
+      draft: config => pendingAnswers(app, room, config),
+      clear: () => clearAnswers(app, room),
+      submit: async steps => {
+        await host().admission.answer(room, steps.rules_version, steps.answers)
+        clearAnswers(app, room)
+      },
+    },
     source,
     steps,
     guide: roomGuide(place, source, steps),

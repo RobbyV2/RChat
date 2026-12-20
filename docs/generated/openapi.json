@@ -57319,6 +57319,32 @@
           }
         }
       },
+      "FrameOnboarding": {
+        "type": "object",
+        "description": "What a public chat frame can show before the visitor joins with their own P2P identity.\nNo invitation, member identity or list of the room's channels goes through the widget.",
+        "required": [
+          "room",
+          "rules",
+          "questions"
+        ],
+        "properties": {
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingQuestion"
+            },
+            "description": "Public questions shown before joining, without roles or channel references."
+          },
+          "room": {
+            "type": "string",
+            "description": "The listed room, for matching against the chosen account's search results."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/OnboardingRules",
+            "description": "The current rules to agree to before joining."
+          }
+        }
+      },
       "Franked": {
         "type": "object",
         "description": "What the server found when a reporter revealed an end-to-end encrypted message. `content`\nholds the revealed text only when it verified.",
@@ -72264,9 +72290,24 @@
                 "type": "string",
                 "description": "Channel name."
               },
+              "onboarding": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FrameOnboarding",
+                    "description": "Public P2P chat only. Quick join uses the visitor's own P2P identity."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "participate": {
                 "type": "boolean",
                 "description": "Whether the viewer may send text or join voice here."
+              },
+              "quick_join": {
+                "type": "boolean",
+                "description": "Signed-in visitors to a public chat may use the ordinary join flow here."
               },
               "room_messages": {
                 "type": "array",

@@ -838,6 +838,13 @@ pub struct View {
     /// empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     room_messages: Vec<RoomMessage>,
+    /// Public P2P chat only. Quick join uses the visitor's own P2P identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    onboarding: Option<frames::FrameOnboarding>,
+    /// Signed-in visitors to a public chat may use the ordinary join flow here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    quick_join: bool,
     /// Voice participants visible to this viewer.
     users: Vec<String>,
 }
@@ -887,6 +894,8 @@ pub(crate) async fn view(
                 screen_share_off: false,
                 messages: vec![],
                 room_messages,
+                onboarding: shown.onboarding,
+                quick_join: false,
                 users: vec![],
             }));
         }
@@ -937,6 +946,12 @@ pub(crate) async fn view(
         screen_share_off,
         messages,
         room_messages: vec![],
+        onboarding: None,
+        quick_join: user.is_some()
+            && widget.config.mode == Mode::PublicChat
+            && widget.config.composer
+            && channel.server().lite().join_mode == super::join_modes::JoinMode::Name
+            && On::<WidgetChat>::at_site(&Settings::cached(&state.db).await).is_some(),
         users,
     }))
 }

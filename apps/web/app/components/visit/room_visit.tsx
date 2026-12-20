@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { RoomChannel, RoomMessage, RoomView } from '../../lib/api/gen'
 import { useAccount } from '../../lib/client/react'
+import { roomOffer, type RoomDraft } from '../../lib/widget_join'
+import { openRoomOffer } from '../../lib/client/peer_links'
 import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { useStore } from '../../lib/store'
@@ -174,6 +176,18 @@ function VisitVoice({ id, channel }: { id: string; channel: RoomChannel }) {
 function VisitBody({ view, ch, want }: { view: RoomView; ch: string | null; want: string | null }) {
   const acct = useAccount()
   const show = useStore(s => s.showRoomChannel)
+  const close = useStore(s => s.closeRoomVisit)
+  const [draft, setDraft] = useState<RoomDraft | null>(null)
+  const { busy, error, run } = useAction()
+  useEffect(() => {
+    if (acct.conn.origin === location.origin) return roomOffer(view.id, setDraft)
+  }, [acct, view.id])
+  const join = () => {
+    if (!draft) return
+    void run(async () => {
+      if (await openRoomOffer(acct, view, draft)) close()
+    })
+  }
   useEffect(() => acct.rooms.seen(view), [acct, view])
   const wanted = want === null ? null : (view.channels.find(c => c.id === want) ?? null)
   useEffect(() => {
@@ -188,6 +202,14 @@ function VisitBody({ view, ch, want }: { view: RoomView; ch: string | null; want
           <Note>{view.members === 1 ? '1 member' : `${view.members} members`}</Note>
         )}
         <Note>{VISIT_NOTE}</Note>
+        {draft && (
+          <>
+            <Button variant="filled" busy={busy} onClick={join}>
+              Join with a P2P identity
+            </Button>
+            <FieldError message={error} />
+          </>
+        )}
       </Stack>
       {view.channels.length ? (
         <Chips

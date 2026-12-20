@@ -1489,6 +1489,12 @@ export interface ForwardRef extends ForwardRefExtra {
   source_id: number
 }
 
+export interface FrameOnboarding {
+  questions: OnboardingQuestion[]
+  room: string
+  rules: OnboardingRules
+}
+
 export interface Franked {
   annotation_id: number | null
   author_mismatch: boolean
@@ -4872,7 +4878,9 @@ export interface UsernameReq {
 export type View = RoomMetadata & {
   messages: Message[]
   name: string
+  onboarding: FrameOnboarding | null
   participate: boolean
+  quick_join?: boolean
   room_messages?: RoomMessage[]
   screen_share_off?: boolean
   users: string[]
@@ -5748,6 +5756,7 @@ export interface Decoded {
   Format: Format
   ForwardPlain: ForwardPlain
   ForwardRef: ForwardRef
+  FrameOnboarding: FrameOnboarding
   Franked: Franked
   Friend: Friend
   FriendReq: FriendReq
@@ -6464,6 +6473,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Format: ref((): Schema<Format> => choice('csv', 'json') as Schema<Format>),
   ForwardPlain: ref((): Schema<ForwardPlain> => obj({ fk: str(), inner: str(), media_id: opt(nullable(str())), target: ref(() => decode.PlainTarget) }) as Schema<ForwardPlain>),
   ForwardRef: ref((): Schema<ForwardRef> => obj({ author: orNull(ref(() => decode.UserRef)), created_at: int(), dropped: orNull(str()), origin: orNull(str()), origin_channel: orNull(str()), origin_channel_id: orNull(int()), origin_dm: opt(bool), origin_sensitive: opt(bool), origin_server: orNull(str()), origin_server_channel: orNull(str()), source_id: int() }) as Schema<ForwardRef>),
+  FrameOnboarding: ref((): Schema<FrameOnboarding> => obj({ questions: arr(ref(() => decode.OnboardingQuestion)), room: str(), rules: ref(() => decode.OnboardingRules) }) as Schema<FrameOnboarding>),
   Franked: ref((): Schema<Franked> => obj({ annotation_id: orNull(int()), author_mismatch: bool, ping_mismatch: bool, verified: bool }) as Schema<Franked>),
   Friend: ref((): Schema<Friend> => obj({ online: bool, since: int(), user: ref(() => decode.UserRef) }) as Schema<Friend>),
   FriendReq: ref((): Schema<FriendReq> => obj({ username: str() }) as Schema<FriendReq>),
@@ -6938,7 +6948,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   UserCard: ref((): Schema<UserCard> => obj({ member: orNull(ref(() => decode.MemberFacts)), profile: orNull(ref(() => decode.ProfileFacts)), user: ref(() => decode.UserRef) }) as Schema<UserCard>),
   UserRef: ref((): Schema<UserRef> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), display_name: str(), reply_preference: opt(ref(() => decode.ReplyPreference)), username: str() }) as Schema<UserRef>),
   UsernameReq: ref((): Schema<UsernameReq> => obj({ username: str() }) as Schema<UsernameReq>),
-  View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), participate: bool, room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
+  View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), onboarding: orNull(ref(() => decode.FrameOnboarding)), participate: bool, quick_join: opt(bool), room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
   WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),
   WakeRoute: ref((): Schema<WakeRoute> => obj({ site: str(), target: str() }) as Schema<WakeRoute>),

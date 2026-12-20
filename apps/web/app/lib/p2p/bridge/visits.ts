@@ -1,4 +1,9 @@
 import type { Summary } from '../acl/summary'
+import { parseRoomJoin } from '../../join_modes'
+import { decode } from '../../api/gen'
+import { assembled } from '../server/admission'
+import type { Docs } from '../automation_docs'
+import { visibleSteps } from '../../onboarding_steps'
 import { visitorReadsHistory, visitorSees, visitorSends, visitorVoice } from '../acl/rules'
 import { registeredSwitches } from '../../features/parts'
 import { guestPausedUntil, isGuestId } from '../guest_mod'
@@ -91,6 +96,7 @@ export type VisitPush =
   | { room: string; kind: 'updated' }
 
 export interface VisitServers {
+  readonly docs?: { roomDocs(room: string): Promise<Docs> }
   readonly me: string
   readonly views: { view: (room: string) => ServerView | null }
   sumOf: (room: string) => Summary
@@ -341,6 +347,34 @@ export class BridgeVisits {
 
   frame(room: string, id: string): VisitFrame | null {
     return this.live(room, id)?.shown ?? null
+  }
+
+  // One shared bridge sees a public frame. The viewer joins on their own device through
+  // the listed room, never as the bridge. Private setup messages stay inside the room.
+  async frameWithJoining(room: string, id: string) {
+    const shown = this.frame(room, id)
+    const { servers } = this.deps
+    if (shown?.mode !== 'public_chat' || !shown.composer || !servers.docs) return shown
+    const mayJoin = (s: Summary) => {
+      const join = parseRoomJoin(s.joinMode)
+      return join.listed && (join.mode === 'name' || join.mode === 'password')
+    }
+    if (!mayJoin(servers.sumOf(room))) return shown
+    const docs = await servers.docs.roomDocs(room).catch(() => null)
+    const now = this.frame(room, id)
+    const sum = this.open(room)
+    if (!docs || !sum || !now?.composer || now.mode !== 'public_chat' || !mayJoin(sum)) return now
+    const visible = new Set(
+      this.channels(room, sum)
+        .filter(ch => ch.history && !ch.sensitive)
+        .map(ch => ch.id)
+    )
+    const { requirements, rules, questions } = docs.onboarding
+    if ([requirements, rules, questions].some(d => d && (!d.channel || !visible.has(d.channel))))
+      return now
+    const config = decode.OnboardingConfig.parse(assembled(docs))
+    if (!config.ok || !config.value.enabled) return now
+    return { ...now, onboarding: { room, ...visibleSteps(config.value) } }
   }
 
   // The newest messages of the channel the frame shows, oldest first. A public frame of a

@@ -20,7 +20,9 @@ use crate::api::{ApiError, Settings, User, require_guest_ok};
 use crate::db::{ChannelKind, Db};
 use crate::identity::random_id;
 use crate::state::AppState;
-use rchat_settings::features::Calls;
+use rchat_automation::onboarding::{self, Rules, When};
+use rchat_settings::features::{Calls, WidgetChat};
+use utoipa::ToSchema;
 
 /// The most frames kept for one published room, and the most parent origins of one frame.
 pub(crate) const FRAMES_MAX: usize = 50;
@@ -295,6 +297,32 @@ pub(super) async fn fetch(db: &Db, id: &str) -> Result<RoomFrame, ApiError> {
     })
 }
 
+/// What a public chat frame can show before the visitor joins with their own P2P identity.
+/// No invitation, member identity or list of the room's channels goes through the widget.
+#[derive(Deserialize, Serialize, ToSchema)]
+pub struct FrameOnboarding {
+    /// The listed room, for matching against the chosen account's search results.
+    pub room: String,
+    /// The current rules to agree to before joining.
+    pub rules: Rules,
+    /// Public questions shown before joining, without roles or channel references.
+    pub questions: Vec<onboarding::Question>,
+}
+
+impl FrameOnboarding {
+    fn for_room(mut self, room: &str) -> Option<Self> {
+        if self.room != room {
+            return None;
+        }
+        self.questions.retain(|q| q.when == When::Before);
+        for choice in self.questions.iter_mut().flat_map(|q| &mut q.options) {
+            choice.channels.clear();
+            choice.roles.clear();
+        }
+        Some(self)
+    }
+}
+
 #[derive(Deserialize)]
 struct ShownFrame {
     ch: String,
@@ -310,6 +338,8 @@ struct ShownFrame {
     composer: bool,
     #[serde(default)]
     send: bool,
+    #[serde(default)]
+    onboarding: Option<FrameOnboarding>,
 }
 
 /// The channel a room's frame shows to one viewer right now.
@@ -321,6 +351,7 @@ pub(crate) struct FrameRoom {
     pub sensitive: bool,
     /// Whether the viewer, a guest, may send text through the frame, or join its voice channel.
     pub participate: bool,
+    pub onboarding: Option<FrameOnboarding>,
 }
 
 impl FrameRoom {
@@ -357,6 +388,7 @@ pub(super) async fn frame_room(
         mode,
         composer,
         send,
+        onboarding,
     } = serde_json::from_value(asked(state, &room, question).await?)
         .map_err(|_| ApiError::unavailable(DOWN, Some(30)))?;
     let kind = match kind.as_str() {
@@ -382,7 +414,15 @@ pub(super) async fn frame_room(
             (Mode::Voice, ChannelKind::Voice) => guest_voice,
             (_, _) => false,
         };
+    let onboarding = onboarding
+        .filter(|_| {
+            frame.mode == Mode::PublicChat
+                && composer
+                && On::<WidgetChat>::at_site(&settings).is_some()
+        })
+        .and_then(|steps| steps.for_room(room.room()));
     Ok(FrameRoom {
+        onboarding,
         frame,
         room,
         name: clip(name, NAME_MAX),
@@ -408,4 +448,33 @@ pub(super) async fn frame_messages(
         .take(PAGE_MAX)
         .filter_map(|shown: Value| message(shown, state.clock.unix()))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FrameOnboarding;
+    use serde_json::json;
+
+    #[test]
+    fn public_chat_frames_only_show_the_current_rooms_before_questions() {
+        let steps = || {
+            serde_json::from_value::<FrameOnboarding>(json!({
+                "room": "listed",
+                "rules": {"version": 3},
+                "questions": [
+                    {"id":"pick","options":[{"id":"art","roles":["role"],"channels":["gallery"]}]},
+                    {"id":"later","when":"after"}
+                ]
+            }))
+            .unwrap()
+        };
+        assert!(steps().for_room("another").is_none());
+        let shown = steps().for_room("listed").unwrap();
+        assert_eq!(shown.rules.version, 3);
+        assert_eq!(shown.questions.len(), 1);
+        let choice = &shown.questions[0].options[0];
+        assert_eq!(choice.id, "art");
+        assert!(choice.roles.is_empty());
+        assert!(choice.channels.is_empty());
+    }
 }

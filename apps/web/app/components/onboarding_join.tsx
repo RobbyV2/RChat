@@ -8,7 +8,9 @@ import { useFeature, useLive } from '../lib/place/react'
 import { missingLine } from '../lib/onboarding_text'
 import { solveTime } from '../lib/place/onboarding_proof'
 import { useClock } from '../lib/client/react'
-import { Button, CheckRow, RadioRow } from './controls'
+import { Button, CheckRow } from './controls'
+import { beforeQuestions, joinAnswers } from '../lib/onboarding_steps'
+import { JoinRules, JoinQuestions } from './onboarding_join/steps'
 import { GateNote } from './gate_note'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError, sectionCls } from './ui'
@@ -48,6 +50,7 @@ function Banner({ at }: { at: OnboardingAt }) {
   if (!data) return null
   const { me: mine, config } = data
   const due = mine.rulesDue !== null
+  const offer = mine.state === 'pending' && at.widget?.draft(config)
   if (mine.state === 'in' && !due) return <GuidePanel at={at} data={data} />
   const line =
     mine.state === 'held'
@@ -65,8 +68,9 @@ function Banner({ at }: { at: OnboardingAt }) {
           </Button>
         )}
       </GateNote>
-      {open && (
+      {(open || offer) && (
         <JoinSteps
+          key={config.rules?.version ?? 0}
           at={at}
           mine={mine}
           config={config}
@@ -74,7 +78,11 @@ function Banner({ at }: { at: OnboardingAt }) {
             if (next.state === 'in' && next.rulesDue === null) setOpen(false)
             refresh()
           }}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            at.widget?.clear()
+            setOpen(false)
+            refresh()
+          }}
         />
       )}
     </>
@@ -99,9 +107,12 @@ function JoinSteps({
   const rules = config.rules ?? { version: 0, items: [] }
   const version = mine.rulesDue ?? rules.version ?? 0
   const behind = mine.rulesDue !== null
-  const questions = (config.questions ?? []).filter(q => (q.when ?? 'before') === 'before')
-  const [picks, setPicks] = useState<Record<string, string[]>>(mine.answers)
-  const [agreed, setAgreed] = useState(false)
+  const questions = beforeQuestions(config)
+  const widget = mine.state === 'pending' ? at.widget : undefined
+  const draft = widget?.draft(config)
+  const [picks, setPicks] = useState<Record<string, string[]>>(draft?.answers ?? mine.answers)
+  const [agreed, setAgreed] = useState(!!draft && draft.rules_version === version)
+  const answer = draft && joinAnswers(config, agreed, picks)
   const { busy, error, run: runAction } = useAction()
   const step = (run: () => Promise<MyJoining>) => {
     void runAction(() => run().then(onDone))
@@ -133,37 +144,21 @@ function JoinSteps({
     .filter(item => item.kind !== 'totp' && item.kind !== 'pow')
     .map(m => missingLine(m))
     .filter((line): line is string => line !== null)
-  const toggle = (q: string, choice: string, one: boolean) =>
-    setPicks(p => {
-      const had = p[q] ?? []
-      const next = one
-        ? [choice]
-        : had.includes(choice)
-          ? had.filter(c => c !== choice)
-          : [...had, choice]
-      return { ...p, [q]: next }
-    })
   return (
     <Dialog title={mine.state === 'pending' ? 'Finish joining' : 'The rules'} onClose={onClose}>
       <Stack gap="xl" data-join-steps>
         {(rules.items?.length ?? 0) > 0 && (
-          <Stack gap="none">
-            <p className={sectionCls}>Rules</p>
-            <Stack gap="sm">
-              {rules.intro && <p className="text-sm text-on-surface-variant">{rules.intro}</p>}
-              <ol className="list-inside list-decimal text-sm text-on-surface">
-                {(rules.items ?? []).map(r => (
-                  <li key={r.id}>{r.text}</li>
-                ))}
-              </ol>
-              {behind && (
-                <Row gap="sm" wrap>
-                  <CheckRow
-                    checked={agreed}
-                    onChange={setAgreed}
-                    label="I've read the rules and agree"
-                    place="w-fit"
-                  />
+          <Stack gap="sm">
+            <JoinRules config={config} />
+            {behind && (
+              <Row gap="sm" wrap>
+                <CheckRow
+                  checked={agreed}
+                  onChange={setAgreed}
+                  label="I've read the rules and agree"
+                  place="w-fit"
+                />
+                {!draft && (
                   <Button
                     variant="filled"
                     disabled={!agreed}
@@ -172,50 +167,42 @@ function JoinSteps({
                   >
                     Agree
                   </Button>
-                </Row>
-              )}
-            </Stack>
+                )}
+              </Row>
+            )}
           </Stack>
         )}
         {mine.state === 'pending' && questions.length > 0 && (
           <Stack gap="md">
-            {questions.map(q => {
-              const one = (q.kind ?? 'single') === 'single'
-              return (
-                <fieldset key={q.id} className="min-w-0">
-                  <legend className="text-sm font-medium text-on-surface">
-                    {q.title}
-                    {q.required ? '' : ' (optional)'}
-                  </legend>
-                  {q.help && <p className="text-xs text-on-surface-variant">{q.help}</p>}
-                  <Stack gap="none">
-                    {(q.options ?? []).map(o => {
-                      const pick = {
-                        name: `q-${q.id}`,
-                        checked: (picks[q.id ?? ''] ?? []).includes(o.id ?? ''),
-                        onChange: () => toggle(q.id ?? '', o.id ?? '', one),
-                        label: o.label,
-                      }
-                      return one ? (
-                        <RadioRow key={o.id} {...pick} />
-                      ) : (
-                        <CheckRow key={o.id} {...pick} />
-                      )
-                    })}
-                  </Stack>
-                </fieldset>
-              )
-            })}
-            <Row gap="sm">
-              <Button
-                variant="filled"
-                busy={busy}
-                onClick={() => step(() => at.steps.answer(picks))}
-              >
-                Save answers
-              </Button>
-            </Row>
+            <JoinQuestions config={config} picks={picks} onChange={setPicks} disabled={busy} />
+            {!draft && (
+              <Row gap="sm">
+                <Button
+                  variant="filled"
+                  busy={busy}
+                  onClick={() => step(() => at.steps.answer(picks))}
+                >
+                  Save answers
+                </Button>
+              </Row>
+            )}
           </Stack>
+        )}
+        {draft && widget && (
+          <Button
+            variant="filled"
+            busy={busy}
+            disabled={!answer}
+            onClick={() => {
+              if (answer)
+                step(async () => {
+                  await widget.submit(answer)
+                  return at.steps.mine()
+                })
+            }}
+          >
+            Confirm and send answers
+          </Button>
         )}
         {left.length > 0 && (
           <Stack gap="xs">

@@ -1,6 +1,6 @@
-import type { Mode, Widget } from './api/gen'
+import type { FrameOnboarding, Mode, Widget } from './api/gen'
 import type { Message } from './types'
-export type { Widget, WidgetConfig } from './api/gen'
+export type { FrameOnboarding, Widget, WidgetConfig } from './api/gen'
 export type WidgetMode = Mode
 export interface WidgetRoomMetadata {
   server: string
@@ -15,6 +15,8 @@ export interface WidgetRoomMetadata {
 export const frameChannelKey = (room: Pick<WidgetRoomMetadata, 'channel_id' | 'room_channel'>) =>
   room.room_channel ?? room.channel_id
 export interface WidgetRoom extends WidgetRoomMetadata {
+  onboarding?: FrameOnboarding | null
+  quick_join?: boolean
   name: string
   participate: boolean
   messages: Message[]
