@@ -367,6 +367,16 @@ pub enum Refused {
     },
 }
 
+pub(super) async fn commit_view(db: &Db, gid: &str, expected: i64) -> Result<View, Refused> {
+    let (epoch, view) = Views::shared().load(db, gid).await?;
+    if epoch != expected {
+        let mut conn = db.acquire().await?;
+        let after = crate::e2ee::log::last_id(&mut conn, gid).await?;
+        return Err(Refused::Stale { epoch, after });
+    }
+    Ok(view)
+}
+
 impl From<ApiError> for Refused {
     fn from(e: ApiError) -> Refused {
         Refused::Error(e)
@@ -624,10 +634,8 @@ pub(crate) async fn accept_commit(
         });
     }
     let invalid = || ApiError::invalid(INVALID_COMMIT, "commit");
-    let mut view = Views::shared()
-        .proposals_at(db, gid, req.epoch, req.after)
-        .await
-        .map_err(|_| invalid())?;
+    let mut view = commit_view(db, gid, req.epoch).await?;
+    Views::include_proposals(db, gid, &mut view, req.after).await?;
     let leaves = view.leaves().map_err(|_| invalid())?;
     let checked = view.check_commit(&commit).map_err(|_| invalid())?;
     let staged = checked.staged.clone();

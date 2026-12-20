@@ -296,48 +296,49 @@ async fn only_the_requested_creator_may_create() {
 
 #[tokio::test]
 async fn views_reload_on_newer_epoch() {
-    let (state, path, alice, _bob, gid) = world("e2ee_group_views").await;
-    let ds = crate::e2ee::ds_keys(&state.db)
-        .await
-        .expect("keys")
-        .signer
-        .public();
-    put(
-        &state,
-        device(&alice, "alice"),
-        &gid,
-        &made(&alice, &gid, &binding(), &ds),
-    )
-    .await
-    .expect("live");
+    use super::commit_tests::{issue_add, live, req, send};
+    let (state, path, alice, mut bob, gid, mut mls) = live("e2ee_group_views").await;
     let other = Views::default();
     let (epoch, view) = other.load(&state.db, &gid).await.expect("loaded");
     assert_eq!((epoch, view.epoch()), (0, 0));
-    let (_, mut moved) = Views::shared().load(&state.db, &gid).await.expect("loaded");
-    let mut ann = rchat_e2ee::client::Device::new(
-        rchat_e2ee::codec::Identity {
-            kind: rchat_e2ee::codec::Kind::Device,
-            username: "bob".to_string(),
-            device_id: "0b".repeat(16),
-        },
-        None,
+
+    let repaired = Views::default();
+    for epoch in [1_i64, 0] {
+        sqlx::query("UPDATE e2ee_groups SET epoch = $2 WHERE id = $1")
+            .bind(&gid)
+            .bind(epoch)
+            .execute(&state.db)
+            .await
+            .expect("write epoch");
+        if epoch == 1 {
+            assert!(repaired.load(&state.db, &gid).await.is_err());
+        }
+    }
+
+    let g = gid_bytes(&gid);
+    let add = issue_add(&state, &gid, 0, &mut bob).await;
+    mls.stage(&g, &add.message).expect("staged");
+    let made = mls
+        .commit_refs(&g, &[hex::decode(&add.r#ref).expect("ref")], false)
+        .expect("commit");
+    send(
+        &state,
+        &alice,
+        "alice",
+        &gid,
+        req(0, add.id, &[&add], &made),
     )
-    .expect("device");
-    let kp = ann
-        .key_packages(1, false, state.clock.unix() as u64, 56)
-        .expect("package")
-        .remove(0);
-    let keys = crate::e2ee::ds_keys(&state.db).await.expect("keys");
-    let (proposed, _) = moved.add_proposal(&kp, &keys.signer).expect("proposal");
-    moved.store_proposal(&proposed.message).expect("stored");
-    sqlx::query("UPDATE e2ee_groups SET epoch = 1, public_state = $2 WHERE id = $1")
-        .bind(&gid)
-        .bind(moved.save())
-        .execute(&state.db)
-        .await
-        .expect("written by another copy");
+    .await
+    .map_err(|_| "refused")
+    .expect("added");
     let (epoch, view) = other.load(&state.db, &gid).await.expect("reloaded");
-    assert_eq!(epoch, 1);
-    assert_eq!(view.pending().expect("pending").len(), 1);
+    assert_eq!((epoch, view.epoch()), (1, 1));
+    assert_eq!(view.leaves().expect("members").len(), 2);
+
+    let (epoch, view) = repaired
+        .load(&state.db, &gid)
+        .await
+        .expect("the mismatched state was not cached");
+    assert_eq!((epoch, view.epoch()), (1, 1));
     done(state, path).await;
 }

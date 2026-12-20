@@ -152,6 +152,26 @@ async fn a_device_that_lost_its_state_rejoins_once_a_pace() {
 }
 
 #[tokio::test]
+async fn a_rejoin_between_reading_the_group_and_loading_its_view_reports_the_new_epoch() {
+    let (state, path, _alice, bob, gid) = with_bob("e2ee_rejoin_race", Limits::default()).await;
+    let previous = crate::e2ee::store::group_row(&state.db, &gid)
+        .await
+        .unwrap()
+        .unwrap();
+    let current = join(&state, &bob, "bob", &gid)
+        .await
+        .ok()
+        .expect("rejoined");
+    let result = super::groups::commit_view(&state.db, &gid, previous.epoch).await;
+    assert!(
+        matches!(result, Err(Refused::Stale { epoch, after }) if epoch == current && after > 0)
+    );
+    let loaded = super::groups::commit_view(&state.db, &gid, current).await;
+    assert!(matches!(loaded, Ok(view) if view.epoch() == current as u64));
+    done(state, path).await;
+}
+
+#[tokio::test]
 async fn a_pending_removal_lands_before_a_rejoin() {
     let (state, path, _alice, bob, gid) = with_bob("e2ee_resync_waits", Limits::default()).await;
     sqlx::query("INSERT INTO e2ee_pending(group_id, device_id, op, urgent, reason, epoch, proposal_ref, due_at, created_at) VALUES($1, 'x', 'remove', 1, 'kick', 1, 'ab', 0, 0)")
