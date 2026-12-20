@@ -21,6 +21,10 @@ exit "\${CURL_STATUS:-0}"
     writeFileSync(
       join(cwd, 'server'),
       `#!/bin/sh
+if [ "$#" -gt 0 ]; then
+  printf '%s\\n' "$@" "$PGSSLMODE"
+  exit "\${MIGRATE_STATUS:-0}"
+fi
 printf '%s\\n' "$SERVER_PORT" "$PORT" "$HOST" "$HOSTNAME" "$AUTH_REGISTRATION" "$PGSSLMODE" "$PUBLIC_URL"
 `,
       { mode: 0o755 }
@@ -44,6 +48,24 @@ printf '%s\\n' "$SERVER_PORT" "$PORT" "$HOST" "$HOSTNAME" "$AUTH_REGISTRATION" "
 }
 
 describe('single-port platform deployment', () => {
+  test('a release job runs just the migration without a web port and returns its status', () => {
+    const env = { RCHAT_SINGLE_PORT: 'true', PORT: '', APP_MODE: 'full', RCHAT_PEERJS: 'on' }
+    const run = launch(env, ['migrate'])
+    expect(run.status).toBe(0)
+    expect(run.stdout).toBe('db\nmigrate\nrequire\n')
+    const check = launch({ ...env, PGSSLMODE: 'verify-full', MIGRATE_STATUS: '3' }, [
+      'single-port',
+      'migrate',
+      '--check',
+    ])
+    expect(check.status).toBe(3)
+    expect(check.stdout).toBe('db\nmigrate\n--check\nverify-full\n')
+    expect(launch({ ...env, DATABASE_URL: 'local.db' }, ['migrate']).status).toBe(1)
+    const local = launch({ DATABASE_URL: 'local.db' }, ['migrate'])
+    expect(local.status).toBe(0)
+    expect(local.stdout).toBe('db\nmigrate\n\n')
+  })
+
   test('the Docker health check follows the public port and reports curl failures', () => {
     const dockerfile = readFileSync(join(import.meta.dir, '..', 'Dockerfile'), 'utf8')
     expect(dockerfile).toContain('CMD ["/app/start.sh", "healthcheck"]')

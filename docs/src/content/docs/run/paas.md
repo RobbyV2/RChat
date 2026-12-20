@@ -11,7 +11,7 @@ Platforms that expose one dynamic web port should set `RCHAT_SINGLE_PORT=true`. 
 
 Set `PUBLIC_URL` to the HTTPS address people open. If the platform assigns a host name, set `RCHAT_PLATFORM_DOMAIN` to that name and leave `PUBLIC_URL` empty. Supply a persistent PostgreSQL address in `DATABASE_URL` or mount it as a [secret file](/docs/run/docker/) and set `DATABASE_URL_FILE` to its path.
 
-If the platform supports a release or pre-deploy step, run `/app/server db migrate` there. When the platform keeps old containers serving requests during that step, [prepare their PostgreSQL connection pools](/docs/run/backups-and-upgrades/#upgrades) before deploying the new image.
+If the platform supports a release or pre-deploy step, run `/app/start.sh migrate` from the image's working directory. This runs `/app/server db migrate` once with the same database settings as the web process. It needs no web port. Start the new containers only if the command succeeds. When old containers keep serving requests during that step, [prepare their PostgreSQL connection pools](/docs/run/backups-and-upgrades/#upgrades) before deploying the new image.
 
 Keep `PASSWORD_PEPPER`, `DATABASE_URL` and any storage credentials in the platform's secret store. Use a persistent database and object storage for data that must survive replacement of a container.
 
