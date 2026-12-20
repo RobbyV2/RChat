@@ -22,6 +22,13 @@ import {
 } from './model'
 import * as Model from './model'
 import { oracleAfterEach } from './vectors-hook'
+import {
+  boundedModeration,
+  boundedProofsAndHolds,
+  mixedProofPosition,
+  redactionStability,
+  visibilityBudget,
+} from '../p2p_acl_implementation_vectors'
 
 oracleAfterEach() // the exact G5 oracle checks every world built below
 
@@ -510,15 +517,12 @@ describe('stale tabs, device moves, promotions and duels', () => {
     expect(S.facts.mem.has('T')).toBe(true)
   })
 
-  test.todo(
-    'content-layer redactions/pins bounded by t.ap ⊆ C(r.ap): implementation vector, content is outside the model'
-  )
-  test.todo('content floods, proof storms, Hold after decide: implementation vectors')
-  test.todo(
-    'proof admission (y.ap ⊆ B(proof)): implementation vector, the model has no content headers'
-  )
-  test.todo('stability S2 for redactions: implementation vector')
-  test.todo('complexity budgets: performance suite')
+  // Content is outside the model. Exercise the supported room versions in the implementation.
+  test('content-layer redactions/pins bounded by t.ap ⊆ C(r.ap)', boundedModeration)
+  test('content floods, proof storms, Hold after decide', boundedProofsAndHolds)
+  test('proof admission requires y.ap ⊆ B(proof)', mixedProofPosition)
+  test('stability S2 for redactions', redactionStability)
+  test('complexity budgets for visibility by position', visibilityBudget, 90_000)
 })
 
 describe('invite subtrees, rank and rejoins', () => {
