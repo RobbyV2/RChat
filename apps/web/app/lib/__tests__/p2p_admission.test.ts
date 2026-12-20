@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { ready } from '../automation'
 import {
+  p2pAutomations,
   hostedJoinSteps,
   hostedWaiting,
   p2pJoinSteps,
@@ -15,7 +16,7 @@ import { ServerStorageFull } from '../p2p/server/types'
 import type { Summary } from '../p2p/acl/summary'
 import { runGate } from '../p2p/member_gate'
 import { consent, NO_RUNS, type DeviceRuns } from '../automation_device'
-import { ROLES, rulesOf } from '../p2p/acl/rules'
+import { KICK, ROLES, rulesOf } from '../p2p/acl/rules'
 import { bit, toWire } from '../perms'
 import { order } from '../p2p/automation_runner'
 import { serverWire } from '../p2p/db'
@@ -265,6 +266,73 @@ describe('admission through the runners of a P2P server', () => {
 
 describe('the waiting list of a P2P server', () => {
   afterEach(() => stopAll())
+
+  test('two kicks of established members quarantine the moderator and Restore returns their roles and admin appointment', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const [a, b, c, d] = await Promise.all(
+      ['Alice', 'Bob', 'Cora', 'Dan'].map(name => makeMember(hub, name, clock))
+    )
+    const room = await a.servers.create('Guild')
+    const lobby = general(a, room)
+    const { role } = await runGate(
+      a.servers,
+      room,
+      { role: null, name: 'Member', waitingRooms: [lobby], talk: false },
+      10
+    )
+    expect('ok' in (await p2pOnboarding(a.servers, room).save(config(role, lobby)))).toBe(true)
+    const list = p2pWaiting(a.servers, room)
+    for (const m of [b, c, d]) {
+      await joinWithCode(clock, a, room, m)
+      await list.letIn(m.node.ik, false)
+    }
+    const target = b.node.ik
+    const badge = await a.servers.roles.createRole(room, { name: 'Veteran', color: null, bits: 0 })
+    await a.servers.roles.assignRole(room, target, badge)
+    const admin = { bits: KICK, adm: false }
+    await a.servers.roles.setAdmin(room, target, admin)
+    const saved = await p2pAutomations(a.servers, room).create({
+      name: 'Staff safety',
+      enabled: true,
+      options: { locked: true },
+      trigger: { type: 'staff_action_rate', actions: ['kick'], count: 1, minutes: 2 },
+      actions: [{ aid: 'a1', type: 'quarantine', reason: 'Too many kicks' }],
+    })
+    expect(saved).toHaveProperty('ok')
+    const member = (m: Member) => m.servers.sumOf(room).members[target]
+    await pump(
+      clock,
+      () => !!member(b)?.admin && !!b.servers.sumOf(room).members[d.node.ik],
+      'Bob can kick both members'
+    )
+    clock.t += 86_401_000
+    await b.servers.roles.kick(room, c.node.ik)
+    await pump(clock, () => a.servers.sumOf(room).members[c.node.ik]?.m === 'leave', 'first kick')
+    expect(member(a).admin).toEqual(admin)
+    await b.servers.roles.kick(room, d.node.ik)
+    await pump(clock, () => !member(a).roles.includes(role), 'Alice quarantines Bob')
+    expect(member(a).roles).toEqual([])
+    expect(member(a).admin).toBeUndefined()
+    expect(await list.list()).toMatchObject([{ id: target, state: 'held', quarantined: true }])
+    expect(
+      await list.letIn(target, false).then(
+        () => null,
+        (e: Error) => e.message
+      )
+    ).toContain('Restore')
+    await list.restore!(target)
+    expect(await list.list()).toEqual([])
+    await pump(
+      clock,
+      () => !!member(b).admin && member(b).roles.includes(role),
+      'Bob sees his restored roles'
+    )
+    for (const m of [a, b]) {
+      expect([...member(m).roles].sort()).toEqual([badge, role].sort())
+      expect(member(m).admin).toEqual(admin)
+    }
+  }, 180_000)
 
   test('a moderator lets in a member who waits for approval, holds them, and only a Let in brings them back', async () => {
     const clock = new ManualClock()

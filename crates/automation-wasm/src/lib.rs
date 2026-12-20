@@ -812,7 +812,11 @@ pub fn automation_check_needs(body: &str, place: &str) -> String {
     ) else {
         return write(&unread());
     };
-    write(&validate::check_needs(&a, place.refs().owner_bits))
+    write(&validate::check_needs_at(
+        &a,
+        place.refs().owner_bits,
+        place.rules.is_some(),
+    ))
 }
 
 /// Unique channel ids as the settings page addresses them on either kind of server.
@@ -1220,4 +1224,21 @@ pub fn automation_level(xp: f64) -> u32 {
 #[wasm_bindgen]
 pub fn automation_leaderboard(input: &str) -> String {
     write(&read(input).and_then(rchat_automation::levels::leaderboard))
+}
+
+/// Staff safety reads only admitted changes, in the resolved ACL order.
+#[wasm_bindgen]
+pub fn automation_staff_windows(rows: &str, fresh: &str) -> String {
+    write(&rchat_automation::safety::peer::windows(
+        read(rows).unwrap_or_default(),
+        &read(fresh).unwrap_or_default(),
+    ))
+}
+
+#[wasm_bindgen]
+pub fn automation_quarantines(rows: &str, member_role: &str) -> String {
+    write(&rchat_automation::safety::peer::holds(
+        read(rows).unwrap_or_default(),
+        member_role,
+    ))
 }

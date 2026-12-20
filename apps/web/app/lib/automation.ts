@@ -106,6 +106,8 @@ export interface AutomationModule {
   CounterHistory: new (docs: string, rules: number) => CounterHistoryHandle
   automation_level(xp: number): number
   automation_leaderboard(input: string): string
+  automation_staff_windows(rows: string, fresh: string): string
+  automation_quarantines(rows: string, member_role: string): string
   Guards: new (input: string) => GuardsHandle
 }
 
@@ -673,6 +675,8 @@ export interface AutoEvent {
   banned?: boolean
   via?: string
   action?: string
+  // Staff-safety trigger history by action name, in Unix seconds.
+  staff_actions?: Record<string, number[]>
   reason?: string
   joins?: { count: number; seconds: number }
   cause?: string[]
@@ -705,6 +709,26 @@ interface CounterHistoryHandle {
   derive(facts: string, fresh: string, now: number): string
   free(): void
 }
+
+const staffWindow = obj({
+  id: str(),
+  by: str(),
+  at: num(),
+  action: str(),
+  staff_actions: record(arr(num())),
+})
+export const staffWindows = (rows: unknown[], fresh: string[]) =>
+  jsonOr(
+    rules().automation_staff_windows(JSON.stringify(rows), JSON.stringify(fresh)),
+    arr(staffWindow),
+    []
+  )
+const snapshot = obj({ roles: arr(str()), admin: nullable(obj({ bits: num(), adm: bool })) })
+export const quarantineSnapshots = (
+  rows: unknown[],
+  memberRole: string
+): Record<string, Infer<typeof snapshot>> =>
+  jsonOr(rules().automation_quarantines(JSON.stringify(rows), memberRole), record(snapshot), {})
 
 export const levelOf = (xp: number) => rules().automation_level(xp)
 

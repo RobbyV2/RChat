@@ -98,7 +98,6 @@ describe('the builder offers only what the shared rules take', () => {
         ['p2p', p2pProblems],
         ['hosted', hostedProblems],
       ] as const) {
-        if (side === 'p2p' && spec.type === 'staff_action_rate') continue
         const fits = ACTIONS.flatMap(a => {
           const fit = fitOf(validate, body, 'actions', a)
           return fit === 'no' ? [] : [[a, fit] as const]
@@ -115,6 +114,7 @@ describe('the builder offers only what the shared rules take', () => {
       }
     }
     expect(offered['hosted staff_action_rate']).toContain('quarantine')
+    expect(offered['p2p staff_action_rate']).toContain('quarantine')
     expect(offered['hosted message_sent']).not.toContain('quarantine')
     expect(offered['hosted message_sent']).toContain('webhook_out')
     expect(offered['p2p message_sent']).toContain('webhook_out')
@@ -141,7 +141,6 @@ describe('the builder offers only what the shared rules take', () => {
     const alert = ACTIONS.find(a => a.type === 'alert')!
     let offered = 0
     for (const spec of TRIGGERS) {
-      if (spec.type === 'staff_action_rate') continue
       const body = withAction(
         { ...named(blankAutomation()), trigger: { ...retyped({}, spec), ...asked[spec.type] } },
         alert
@@ -181,10 +180,7 @@ describe('the builder offers only what the shared rules take', () => {
     const safety = all.find(p => p.id === 'staff_safety')!
     expect(safety.gated).toBe(true)
     expect(safety.automations[0].options).toMatchObject({ locked: true })
-    expect(p2pProblems(filled(safety.automations[0]) as Rec)).toContainEqual({
-      path: 'trigger',
-      reason: 'not_allowed',
-    })
+    expect(p2pProblems(filled(safety.automations[0]) as Rec)).toEqual([])
     expect(all.map(p => p.id)).toContain('honeypot')
     const honeypot = all.find(p => p.id === 'honeypot')!
     expect(honeypot.offer_locked).toBe(true)

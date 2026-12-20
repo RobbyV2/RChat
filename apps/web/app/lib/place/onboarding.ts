@@ -210,6 +210,7 @@ const peer = (place: P2pRoom): OnboardingAt => {
         host().admission.answer(r, v, a),
       waitingList: (r: string) => host().admission.waitingList(r),
       letIn: (r: string, ik: string) => host().admission.letIn(r, ik),
+      restore: (r: string, ik: string) => host().admission.restore(r, ik),
       letInAll: (r: string, before: number) => host().admission.letInAll(r, before),
       holdMember: (r: string, ik: string, reason?: string) =>
         host().admission.holdMember(r, ik, reason),
@@ -242,7 +243,10 @@ const peer = (place: P2pRoom): OnboardingAt => {
       const h = app.p2pServer.onboardingHost()
       return !!s.me && !!s.servers[room] && !!h && managesAutomationsIn(h.sumOf(room), s.me)
     }),
-    restores: constant(false),
+    restores: fromStore(app.useP2p, s => {
+      const v = s.servers[room]
+      return !!v && viewCan(v, ROLES)
+    }),
     moderates: fromStore(app.useP2p, s => {
       const v = s.servers[room]
       return !!v && viewCan(v, ROLES)

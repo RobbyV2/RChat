@@ -143,7 +143,7 @@ function PresetGallery({
   onBack: () => void
   onPick: (p: Preset) => void
 }) {
-  const canSetUpSafety = useLive(at.locks) && at.side === 'hosted'
+  const canSetUpSafety = useLive(at.locks)
   const [all, setAll] = useState<Preset[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {

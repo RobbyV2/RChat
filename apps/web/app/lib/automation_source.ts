@@ -40,6 +40,7 @@ import {
   docFits,
   type Held,
   lockedDoc,
+  safetyRule,
   onboardingOf,
 } from './p2p/automation_docs'
 import { b64u, canonical, randomBytes } from './p2p/canonical'
@@ -533,7 +534,8 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
   }
   // Only an owner changes a locked automation, or locks one.
   const mayChange = (s: Summary, ...bodies: Record<string, unknown>[]) => {
-    if (bodies.some(isLocked) && !isOwner(s, host.me)) throw new Error(LOCKED)
+    if (!isOwner(s, host.me) && bodies.some(body => isLocked(body) || safetyRule(body)))
+      throw new Error(LOCKED)
   }
   const post = async (s: Summary, doc: Record<string, unknown>) => {
     if (!docFits(doc)) return [{ path: '', reason: 'too_big' }]
@@ -788,6 +790,7 @@ export interface P2pWaitingHost {
       }[]
     >
     letIn(room: string, ik: string): Promise<void>
+    restore(room: string, ik: string): Promise<void>
     letInAll(room: string, before: number): Promise<number>
     holdMember(room: string, ik: string, reason?: string): Promise<void>
   }
@@ -806,6 +809,7 @@ export const p2pWaiting = (
       ...row,
     })),
   letIn: id => host.admission.letIn(room, id),
+  restore: id => host.admission.restore(room, id),
   letInAll: before => host.admission.letInAll(room, before),
   hold: (id, reason) => host.admission.holdMember(room, id, reason),
 })

@@ -134,7 +134,11 @@ const NEEDS = new Map<string, number>([
 // The bits an action needs under the room's `rules`, or null for one runners never carry out.
 // Giving and taking roles needs what the room's ACL asks of an `assign` or `revoke`.
 export const needsOf = (action: string, rules: unknown = RULES_VERSION) =>
-  ROLE_KINDS.has(action) ? assignBit(rules) : (NEEDS.get(action) ?? null)
+  action === 'quarantine'
+    ? KICK | assignBit(rules)
+    : ROLE_KINDS.has(action)
+      ? assignBit(rules)
+      : (NEEDS.get(action) ?? null)
 
 // Who is online, as far as this device knows.
 export interface Presence {

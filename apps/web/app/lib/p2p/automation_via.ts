@@ -8,22 +8,27 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/
 
 // The doc an op runs for, with the undo of a timed change, or the press it answers.
 export type Via =
-  string | { auto: string; until: number; was?: number } | { auto: string; press: string }
+  | string
+  | { auto: string; until: number; was?: number }
+  | { auto: string; press: string }
+  | { auto: string; quarantine: string }
 
 export const viaField = (via?: Via): { via?: Record<string, unknown> } =>
   via === undefined || via === ''
     ? {}
     : typeof via === 'string'
       ? { via: { auto: via } }
-      : 'press' in via
-        ? { via: { auto: via.auto, press: via.press } }
-        : {
-            via: {
-              auto: via.auto,
-              until: via.until,
-              ...(via.was !== undefined ? { was: via.was } : {}),
-            },
-          }
+      : 'quarantine' in via
+        ? { via: { auto: via.auto, quarantine: via.quarantine } }
+        : 'press' in via
+          ? { via: { auto: via.auto, press: via.press } }
+          : {
+              via: {
+                auto: via.auto,
+                until: via.until,
+                ...(via.was !== undefined ? { was: via.was } : {}),
+              },
+            }
 
 // The doc an op says it ran for, read at display only; null when it says none or can't be read.
 export const viaOf = (c: Record<string, unknown>): string | null =>
