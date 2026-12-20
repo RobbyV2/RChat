@@ -19,6 +19,8 @@ P2P chats and files are not on the instance: each person's devices hold them (se
 
 ## Upgrades
 
+Check [proof of work compatibility](/docs/run/proof-of-work/#upgrading-an-instance) before the first start. Older installed apps and scripts need an update or a change to the instance settings.
+
 A new release upgrades the schema on startup, adding tables, columns and indexes without dropping or renaming existing ones. Indexes on large tables (`messages`, `reactions`, `members` and others) build in the background after startup, and Site administration → Config shows their progress.
 
 Back up the database and keys before upgrading. An older build refuses to start on a newer schema with `the database has schema version N, but this build only knows version M`. To roll back, restore the matching backup before starting the older build.

@@ -76,7 +76,9 @@ Every instance serves the docs at http://localhost:3000/docs/ (`/docs`), built b
 - Multi-replica with nginx, Postgres and Valkey: `docker compose -f deploy/compose.scale.yml up -d` serves RChat on http://localhost:8080; see the top of `deploy/compose.scale.yml` for required variables.
 - Kubernetes: use the [Helm chart](deploy/helm/rchat/README.md), or with Kustomize fill in `deploy/k8s/secrets.env` (from `secrets.env.example`), the `REPLACE` values in `deploy/k8s/config.yaml` and the host in `deploy/k8s/ingress.yaml`, then run `kubectl apply -k deploy/k8s`.
 
-Put a reverse proxy in front of `SERVER_PORT` on the HTTPS address set in `PUBLIC_URL`, forwarding every path and WebSocket upgrades for `/api/ws` and `/peerjs`.
+Put a reverse proxy in front of `SERVER_PORT` on the HTTPS address set in `PUBLIC_URL`. Forward WebSocket upgrades and keep browser challenges off API and app traffic. See [Proxy and TLS](docs/src/content/docs/run/proxy.md).
+
+Proof of work is on by default, including after an upgrade. The hosted web app updates itself. To keep older apps and scripts working, set `POW_WHO=none` and `POW_SIGNIN=off` before the first start. See [Proof of work](docs/src/content/docs/run/proof-of-work.md).
 
 `server user create <name>` makes an account with a temporary password and `server user reset-password <name>` resets a password, also while the server runs (Docker: `docker exec <container> /app/server user create <name>`).
 
