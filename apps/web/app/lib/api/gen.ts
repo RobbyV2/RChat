@@ -2245,6 +2245,8 @@ export interface Limits {
   follows_per_server?: number
   media_retention_secs: number
   message_chars: number
+  message_rate_burst?: number
+  message_rate_per_minute?: number
   name_chars: number
   p2p: Record<string, number>
   p2p_backup_bytes: number
@@ -7136,7 +7138,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LeaderboardEntry: ref((): Schema<LeaderboardEntry> => obj({ level: orNull(int()), rank: int(), username: str(), value: int() }) as Schema<LeaderboardEntry>),
   LeaderboardHidden: ref((): Schema<LeaderboardHidden> => obj({ hidden: bool }) as Schema<LeaderboardHidden>),
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
-  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), e2ee: opt(ref(() => decode.E2eeLimits)), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), screen_share: opt(ref(() => decode.ScreenShareLimits)), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
+  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), e2ee: opt(ref(() => decode.E2eeLimits)), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), message_rate_burst: opt(int()), message_rate_per_minute: opt(int()), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), screen_share: opt(ref(() => decode.ScreenShareLimits)), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
   Link: ref((): Schema<Link> => obj({ label: str(), url: str() }) as Schema<Link>),
   LinkPreview: ref((): Schema<LinkPreview> => obj({ description: orNull(str()), image: orNull(str()), site_name: orNull(str()), title: orNull(str()), url: str() }) as Schema<LinkPreview>),
   LinkPreviewsReq: ref((): Schema<LinkPreviewsReq> => obj({ urls: arr(str()) }) as Schema<LinkPreviewsReq>),

@@ -2364,6 +2364,8 @@ Limits = TypedDict("Limits", {
     "follows_per_server": NotRequired[int],
     "media_retention_secs": int,
     "message_chars": int,
+    "message_rate_burst": NotRequired[int],
+    "message_rate_per_minute": NotRequired[int],
     "name_chars": int,
     "p2p": dict[str, float],
     "p2p_backup_bytes": int,

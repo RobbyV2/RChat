@@ -2854,6 +2854,10 @@ pub struct Limits {
     pub follows_per_server: Option<i64>,
     pub media_retention_secs: i64,
     pub message_chars: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_rate_burst: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_rate_per_minute: Option<i64>,
     pub name_chars: i64,
     pub p2p: std::collections::BTreeMap<String, serde_json::Number>,
     pub p2p_backup_bytes: i64,
