@@ -80,7 +80,12 @@ export function Welcome({
           {recommendations.map((rec, i) => (
             <Button key={i} align="start" onClick={() => open(String(rec.channel))}>
               {rec.emoji ?? '#'} <Masked text={visible.get(String(rec.channel)) ?? ''} />
-              {rec.text && <Masked text={rec.text} />}
+              {rec.text && (
+                <>
+                  {' - '}
+                  <Masked text={rec.text} />
+                </>
+              )}
             </Button>
           ))}
         </Stack>
