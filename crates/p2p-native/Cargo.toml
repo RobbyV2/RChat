@@ -7,12 +7,17 @@ repository = "https://github.com/RobbyV2/RChat"
 description = "The P2P core outside a browser: its storage, its links and its runner"
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 rchat-crypto = { path = "../crypto" }
 rchat-p2p = { path = "../p2p" }
 redb = "5"
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+rustls-native-certs = "0.8"
 serde_json = "1"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+url = "2.5"
 zeroize = "1"
 
 [dev-dependencies]

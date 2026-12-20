@@ -2,9 +2,11 @@
 
 pub use rchat_p2p as core;
 
+pub mod bridge;
 mod eval;
 mod files;
 mod runner;
+mod socket;
 mod store;
 mod vault;
 pub use eval::EvalPool;
