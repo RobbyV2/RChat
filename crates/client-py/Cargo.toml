@@ -28,6 +28,6 @@ pyo3-stub-gen = { version = "0.23.3", default-features = false, features = [
   "infer_signature",
 ], optional = true }
 pythonize = "0.30"
-rchat-client = { path = "../client" }
+rchat-client = { path = "../client", features = ["p2p"] }
 serde_json = "1"
 tokio = { version = "1", features = ["sync"] }

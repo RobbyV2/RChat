@@ -9,6 +9,7 @@ __all__ = [
     "Client",
     "Context",
     "Events",
+    "Identity",
     "Member",
     "Message",
     "Place",
@@ -30,6 +31,10 @@ class Channel:
     @property
     def place(self) -> Place: ...
     def send(self, content: builtins.str) -> typing.Awaitable[Message]: ...
+    def send_file(self, content: builtins.str, name: builtins.str, data: typing.Sequence[builtins.int]) -> typing.Awaitable[Message]:
+        r"""
+        Stage a file and send it in a signed direct message.
+        """
     def history(self, before: typing.Optional[builtins.int] = None) -> typing.Awaitable[builtins.list[Message]]: ...
 
 @typing.final
@@ -45,7 +50,11 @@ class Client:
     def sign_out(self) -> typing.Awaitable[None]: ...
     def server(self, name: builtins.str) -> typing.Awaitable[Place]: ...
     def dm(self, name: builtins.str) -> typing.Awaitable[Place]: ...
-    def events(self, prefix: builtins.str, servers: typing.Sequence[builtins.str], watches: typing.Sequence[tuple[builtins.str, builtins.int, builtins.int]]) -> typing.Awaitable[Events]: ...
+    def create_identity(self, slot: builtins.str, interface: builtins.str, relays: typing.Sequence[builtins.str], name: builtins.str) -> typing.Awaitable[Identity]: ...
+    def open_identity(self, slot: builtins.str, interface: builtins.str, relays: typing.Sequence[builtins.str]) -> typing.Awaitable[Identity]: ...
+    def import_identity(self, slot: builtins.str, interface: builtins.str, relays: typing.Sequence[builtins.str], section: typing.Any, passphrase: builtins.str) -> typing.Awaitable[Identity]: ...
+    def pair_identity(self, slot: builtins.str, interface: builtins.str, relays: typing.Sequence[builtins.str], dump: typing.Sequence[builtins.int]) -> typing.Awaitable[Identity]: ...
+    def events(self, prefix: builtins.str, servers: typing.Sequence[builtins.str], watches: typing.Sequence[tuple[builtins.str, builtins.int, builtins.int]], identity: typing.Optional[Identity] = None) -> typing.Awaitable[Events]: ...
 
 @typing.final
 class Context:
@@ -62,6 +71,38 @@ class Context:
 @typing.final
 class Events:
     def next(self) -> typing.Awaitable[typing.Optional[tuple[builtins.str, typing.Any, typing.Optional[Message], typing.Optional[Context]]]]: ...
+
+@typing.final
+class Identity:
+    @property
+    def id(self) -> builtins.str: ...
+    @property
+    def device_id(self) -> builtins.str: ...
+    @property
+    def card(self) -> builtins.str: ...
+    def add_contact(self, code: builtins.str) -> typing.Awaitable[Place]:
+        r"""
+        Pin a contact's signed certificates and return the DM.
+        """
+    def connect(self, room: builtins.str) -> typing.Awaitable[None]:
+        r"""
+        Dial a saved contact by its DM's id.
+        """
+    def room(self, id: builtins.str) -> typing.Awaitable[Place]: ...
+    def join(self, code: builtins.str) -> typing.Awaitable[Place]:
+        r"""
+        Redeem a server invitation and wait for membership.
+        """
+    def export(self, passphrase: builtins.str) -> typing.Awaitable[typing.Any]:
+        r"""
+        Return an encrypted transfer section suitable for import_identity.
+        """
+    def next(self) -> typing.Awaitable[typing.Optional[tuple[typing.Any, typing.Optional[Message]]]]:
+        r"""
+        Receive a signed event and, for a new message, its typed view.
+        This stream is independent of the Client event handlers.
+        """
+    def close(self) -> typing.Awaitable[None]: ...
 
 @typing.final
 class Member:
@@ -88,6 +129,8 @@ class Message:
     def mentions(self) -> builtins.list[builtins.str]: ...
     @property
     def raw(self) -> typing.Any: ...
+    @property
+    def before(self) -> builtins.int: ...
     def edit(self, content: builtins.str) -> typing.Awaitable[Message]: ...
     def reply(self, content: builtins.str) -> typing.Awaitable[Message]: ...
     def thread(self, content: builtins.str) -> typing.Awaitable[Message]: ...

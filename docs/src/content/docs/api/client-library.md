@@ -91,6 +91,33 @@ async fn listen(
 
 Implement `on_message` and `on_command` on your `EventHandler`. The command receives a `Context` with the name, parsed arguments and original message. See `crates/client/examples/commands.rs` for a complete handler. For password sign-in, build without a token and use `client.sign_in(username, Secret::new(password), callback).await?`. Use the returned `SignedIn.client` for subsequent requests. The callback receives the available methods and returns a future yielding an optional `SecondFactor`.
 
+## Peer identities
+
+Choose a private data directory and sign in to the instance that provides signaling. Each identity has a slot under the account's directory. Supply the local interface address you are willing to share with the peer. The native client refuses a configured HTTP proxy because it cannot carry WebRTC over that route. Leave `allowed_relays` empty unless you have approved extra relay hosts.
+
+Create a device once with `await client.create_identity("Notebook", interface=address, slot="notes")`. Save the directory and share only its public `identity.card` with the other person. After both people add one another's contact codes, either can dial the direct conversation. On later runs open the same slot.
+
+```python
+async def exchange(client: rchat.Client, address: str, contact_code: str) -> None:
+    identity = await client.open_identity(interface=address, slot="notes")
+    async with client:
+        dm = await identity.add_contact(contact_code)
+        await identity.connect(dm.id)
+        message = await dm.channels[0].send("Hello")
+        await message.react("👍")
+        await dm.channels[0].send_file("Notes", "notes.txt", b"Page one")
+```
+
+Use `await identity.join(invitation)` with a private server invitation. The result is a place with the text channels you can see. Read the next page of members with `await place.members(cursor)` until the cursor is `None`. Reopen a saved place with `await identity.room(place_id)`. A peer message has a signed string ID. Use `message.before` for paging through history. Sending requires a connected recipient. Keep the identity open while the contact downloads a file.
+
+Create or open the identity before starting the event loop. The client calls `on_peer_raw` with a signed envelope and `on_message` with the typed message. Only new, locally authored posts can run commands. For a script that uses no gateway handlers, `await identity.next()` returns a pair containing the envelope and an optional message. It returns `None` on shutdown.
+
+In Rust enable the `p2p` feature of `rchat-client` and set a data directory on the client builder. Use `PeerOptions::new("notes", address)` with `Identity::create` or `Identity::open`. Call `events.with_identity(&identity)` to include peer events in a gateway handler, or use `identity.events()` for a separate stream. Use `Message::peer_raw()` for the signed envelope and `Message::raw()` for an instance message.
+
+### Move an identity
+
+Use `await identity.export(passphrase)` to create an encrypted P2P transfer section. The export excludes file bytes. Import it into a new slot with `await client.import_identity(section, passphrase, interface=address, slot="new")`. For a transfer already received over a verified pairing channel, `await client.pair_identity(dump, interface=address, slot="new")` takes the compressed private dump. The destination keeps the identity and signs with a new device key. Stop using the old device after moving. Keep pairing data, passphrases and the device directory private.
+
 ## Events and raw operations
 
 The gateway delivers [realtime events](/docs/api/realtime/) to `on_raw` before the specific handler, such as `on_message`, `on_message_edit` or `on_reaction_add`. Command handling comes last. A failed handler reaches `on_error`, and dispatch continues. Handle errors without printing message contents, response bodies or credentials.
