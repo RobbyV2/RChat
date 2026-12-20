@@ -1,4 +1,5 @@
 import { noCandidates, requireIce, routeIce, webProxy } from './net/browser'
+import { inShell } from './platform/desktop'
 import type { InstanceConnection } from './instances'
 import type { IceCache } from './ice'
 import { SpeakingDetector } from './vad'
@@ -367,7 +368,7 @@ export class RtcManager {
 
   // `links`: how the call's links seal their media.
   async join(me: string, target: RtcTarget, muted = false, links: CallLinks | null = null) {
-    if (webProxy.read()) requireIce(this.ice(me))
+    if (inShell() || webProxy.read()) requireIce(this.ice(me))
     this.leave()
     this.setLinks(links)
     const gen = this.gen

@@ -7,6 +7,8 @@ import { time } from './platform/time'
 import { defineSetting } from './settings'
 import { bool, jsonOr, lit, obj, orElse } from './schema'
 import { ops } from './api/gen'
+import { inShell } from './platform/desktop'
+import { ShellIce } from './platform/network_ice'
 
 // The only source of ICE servers. Without it, PeerJS uses its own public STUN and TURN servers,
 // so every Peer and RTCPeerConnection gets its config from its owner. The instance supplies the
@@ -14,6 +16,7 @@ import { ops } from './api/gen'
 // signed-in users, refreshed at 80% of their lifetime.
 
 export interface IceSource {
+  shell?: ShellIce
   origin?: () => string
   info: () => InstanceIce | null | undefined
   fetch: () => Promise<IceServers>
@@ -62,6 +65,7 @@ const copy = (s: RTCIceServer): RTCIceServer => ({
 })
 
 export class IceCache {
+  private builtin?: string
   private list: RTCIceServer[] = []
   private expires = 0
   private signedIn = false
@@ -107,11 +111,24 @@ export class IceCache {
     return this.src.origin?.()
   }
 
+  native() {
+    return !!this.src.shell
+  }
+
+  route(config: RTCConfiguration, local?: string) {
+    if (this.src.shell) return this.src.shell.route(config, this.builtin, local)
+    return routeIce(config, this.origin())
+  }
+
+  prepare(config: RTCConfiguration, local?: string) {
+    return this.src.shell?.prepare(config, this.builtin, local)
+  }
+
   config(): RTCConfiguration {
     const config: RTCConfiguration = { iceServers: this.servers() }
     const policy = this.policy ?? (this.relayActive() ? 'relay' : null)
     if (policy) config.iceTransportPolicy = policy
-    return routeIce(config, this.origin()) ?? noCandidates()
+    return this.route(config) ?? noCandidates()
   }
 
   helpersOn() {
@@ -134,10 +151,15 @@ export class IceCache {
   // has a TURN relay. Then connections use relayed candidates only, even before the credentials
   // arrive, so they fail rather than show the user's IP address.
   relayActive() {
-    return webProxy.read() || relayOnly(this.src.info(), this.helpers, this.relay, this.ownTurn)
+    return (
+      (!this.src.shell && webProxy.read()) ||
+      relayOnly(this.src.info(), this.helpers, this.relay, this.ownTurn)
+    )
   }
 
   setSignedIn(on: boolean) {
+    this.src.shell?.clear()
+    this.src.shell?.start(() => this.emit())
     this.signedIn = on
     return this.refresh()
   }
@@ -177,6 +199,17 @@ export class IceCache {
         const res = await this.src.fetch()
         if (gen !== this.gen) return this.config()
         next = cleanServers(res.ice_servers)
+        // The first TURN entry is the instance's own relay when advertised.
+        // The TLS URL shares its credentials. Operators' other relays do not.
+        const built = next.find(s => [s.urls].flat().some(url => url.startsWith('turn:')))
+        if (info.relay && info.turns?.length && built) {
+          built.urls = [
+            ...new Set([
+              ...[built.urls].flat(),
+              ...urlsOf(info.turns).filter(url => url.startsWith('turns:')),
+            ]),
+          ]
+        }
         this.expires = res.expires_at * 1000
         const ttl = this.expires - this.src.now()
         this.schedule(ttl > 0 ? ttl * REFRESH_SHARE : RETRY_MS)
@@ -186,12 +219,25 @@ export class IceCache {
         this.schedule(RETRY_MS)
       }
     } else this.expires = 0
+    this.builtin =
+      info?.stream && this.signedIn
+        ? next
+            .flatMap(s => (s.username && s.credential ? [s.urls].flat() : []))
+            .find(url => url.startsWith('turn:') && url.endsWith('?transport=udp'))
+        : undefined
+    if (this.src.shell && JSON.stringify(this.list) !== JSON.stringify(next)) this.src.shell.clear()
     this.list = next
+    if (this.src.shell) {
+      await this.prepare({ iceServers: this.servers() })
+      if (gen !== this.gen) return this.config()
+    }
     this.emit()
     return this.config()
   }
 
   stop() {
+    this.src.shell?.stop()
+    this.builtin = undefined
     this.gen++
     this.cancel()
     this.signedIn = false
@@ -253,8 +299,14 @@ const forcedPolicy = (): RTCIceTransportPolicy | null => {
   }
 }
 
-export function createIceCache(conn: InstanceConnection) {
+export function createIceCache(
+  conn: InstanceConnection,
+  account: () => string = () => `~guest@${conn.host}`
+) {
   const cache = new IceCache({
+    shell: inShell()
+      ? new ShellIce(conn.origin, account, () => sendTo(conn, ask.call(ops.relay_ticket, {})))
+      : undefined,
     origin: () => conn.origin,
     info: () => conn.info?.ice,
     fetch: () => sendTo(conn, ask.call(ops.ice, {})),
@@ -278,12 +330,18 @@ export const iceOffer = (info: InstanceIce | null | undefined): string[] => {
 
 // Whether a TURN relay hands out relayed candidates with these settings: the check before a
 // manual relay is used for an upload or a call.
-export const probeRelay = (server: RTCIceServer, timeoutMs = 8000): Promise<boolean> => {
+export const probeRelay = (
+  server: RTCIceServer,
+  timeoutMs = 8000,
+  config?: RTCConfiguration
+): Promise<boolean> => {
   if (typeof RTCPeerConnection === 'undefined') return Promise.resolve(false)
   return new Promise(resolve => {
     let pc: RTCPeerConnection
     try {
-      pc = new RTCPeerConnection(requireIce({ iceServers: [server], iceTransportPolicy: 'relay' }))
+      pc = new RTCPeerConnection(
+        requireIce({ iceServers: config?.iceServers ?? [server], iceTransportPolicy: 'relay' })
+      )
     } catch {
       resolve(false)
       return
@@ -346,5 +404,8 @@ export const probeAddress = (
 
 // The one peer connection of a call through the instance's media server: the instance ICE
 // config, with what the call's frame transforms need.
-export const openSfuPeer = (ice: IceCache, extra: RTCConfiguration = {}) =>
-  new RTCPeerConnection(requireIce({ ...extra, ...ice.config() }, ice.origin()))
+export const openSfuPeer = (
+  ice: IceCache,
+  extra: RTCConfiguration = {},
+  selected?: RTCConfiguration
+) => new RTCPeerConnection(requireIce({ ...extra, ...(selected ?? ice.config()) }, ice.origin()))

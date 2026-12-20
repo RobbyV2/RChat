@@ -119,7 +119,11 @@ describe('ICE config', () => {
       expect(peers.filter(m => !config.test(m[1]))).toEqual([])
     }
     const transport = files.find(({ f }) => f.endsWith('/p2p/transport.ts'))?.src ?? ''
-    expect(/answerConfig = [^]*?const config = book\.autoConfig\(\)/.test(transport)).toBe(true)
+    expect(/answerConfig = [^]*?const config = book\.autoConfig\(local\)/.test(transport)).toBe(
+      true
+    )
+    expect(transport).toContain('this.book.resolve(AUTO, this.local)')
+    expect(transport).toContain('answerConfig(hooked, this.owner.relays, this.local)')
     const relays = files.find(({ f }) => f.endsWith('/relays.ts'))
     expect(/cache\.instanceServers\(\)/.test(relays?.src ?? '')).toBe(true)
   })

@@ -545,7 +545,7 @@ export function createAccountPart(
         transport:
           scope.options.transport?.(deps.transport, deps.account) ??
           withPipes(
-            new PeerTransport(deps.transport, undefined, undefined, deps.account),
+            new PeerTransport(deps.transport, undefined, undefined, deps.account, scope.localId),
             new PipeDialer(
               query => deps.account.conn.pipe(query) as unknown as PipeSocket,
               deps.transport
@@ -664,7 +664,7 @@ export function createAccountPart(
       roomOf: ik => dmRoomId(n.ik, ik),
       name: ik => parts.dms.contactName(ik),
       media: parts.calls.callRtc,
-      plan: choice => account.relays.check(choice ?? account.relays.prefs.choice),
+      plan: choice => account.relays.check(choice ?? account.relays.prefs.choice, scope.localId),
       hidesIp,
       consent: hosts => account.relays.consent(hosts),
       log: async (room, call) => {
@@ -931,7 +931,7 @@ export function createAccountPart(
 
   // Relay only hides the address on purpose, and connects through the relay.
   const checkAddress = async (n: P2pNode, account: AccountSession) => {
-    const { iceServers, iceTransportPolicy } = account.relays.autoConfig()
+    const { iceServers, iceTransportPolicy } = account.relays.autoConfig(scope.localId)
     if (iceTransportPolicy === 'relay') return
     const seen = await probeAddress({ iceServers })
     if (state.node === n) useP2p.setState({ addressHidden: seen === 'hidden' })

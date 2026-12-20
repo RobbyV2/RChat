@@ -36,7 +36,7 @@ export const p2pSfu = (deps: {
       const userOf = (sid: string) => voice.sfuUser(sid)
       const client = new SfuClient({
         socket: () => conn.sfuSocket() as unknown as SocketLike,
-        peer: config => openSfuPeer(ice, config),
+        peer: config => openSfuPeer(ice, config, ice.native() ? voice.config() : undefined),
       })
       const link = sfuLink(client, { kind: 'p2p', rid }, events, { seal: keys, userOf })
       let active = true

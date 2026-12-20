@@ -168,7 +168,7 @@ export function createCallsPart(
         // Other calls end only once this join may go ahead.
         await sv.voice.join(room, ch, {
           plan: async () => {
-            const plan = await relayBook.check(relayBook.prefs.choice)
+            const plan = await relayBook.check(relayBook.prefs.choice, scope.localId)
             return { config: plan.config, declared: plan.declared, hidesIp: hidesIp(plan) }
           },
           muted: () =>
