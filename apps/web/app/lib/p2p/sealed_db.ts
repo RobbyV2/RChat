@@ -410,15 +410,21 @@ export class Sealing {
     return answer<string[]>(this.policy.rooms())
   }
 
-  // No ranges means no reference can require sealing. Null means the file is already covered.
-  fileRanges(room?: string) {
-    return answer<string[] | null>(this.policy.fileRanges(this.cur !== null, room))
+  // Undefined means the host needs to look up the rooms that reference this file.
+  fileSealed(room?: string) {
+    return this.policy.fileSealed(this.cur !== null, room)
   }
 
   // A device record of `plain` under the current key; null without one.
   async sealBytes(store: string, key: string, room: string, plain: Uint8Array) {
-    const cur = this.cur
-    return cur ? sealDevice(cur.key, cur.id, deviceAad(store, key, room), plain) : null
+    // Key rotation can finish while WebCrypto is working. The old key will be
+    // removed after rekeying, so retry with the active key before committing.
+    while (this.cur) {
+      const cur = this.cur
+      const bytes = await sealDevice(cur.key, cur.id, deviceAad(store, key, room), plain)
+      if (this.cur === cur) return bytes
+    }
+    return null
   }
 
   // What a device record holds; null, and counted, when it doesn't open.

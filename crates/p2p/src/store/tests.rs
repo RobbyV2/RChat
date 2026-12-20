@@ -207,18 +207,19 @@ fn switch_changes_preserve_sealed_rows_and_control_file_lookups() {
     let mut policy = sealed::Policy::new(false, vec!["other".into(), "room".into()]);
     assert!(policy.writes_sealed("room", true, false));
     assert!(!policy.writes_sealed("room", false, true));
-    assert_eq!(policy.file_ranges(true, Some("room")), None);
+    assert_eq!(policy.file_sealed(true, Some("room")), Some(true));
     policy.set_room("room", false);
     assert!(!policy.writes_sealed("room", true, false));
     assert!(policy.writes_sealed("room", true, true));
-    assert_eq!(
-        policy.file_ranges(true, Some("room")),
-        Some(vec!["other\n".into()])
-    );
+    assert_eq!(policy.file_sealed(true, Some("room")), None);
+    assert_eq!(policy.file_sealed(true, None), None);
+    policy.set_room("other", false);
+    assert_eq!(policy.file_sealed(true, None), Some(false));
     policy.set_all(true);
     assert!(policy.writes_sealed("room", true, false));
-    assert_eq!(policy.file_ranges(true, None), None);
-    assert_eq!(policy.file_ranges(false, None), Some(vec![]));
+    assert_eq!(policy.file_sealed(true, None), Some(true));
+    assert_eq!(policy.file_sealed(false, None), Some(false));
+    assert_eq!(sealed::part_key("hash", 42), "hash/42");
 }
 
 #[test]

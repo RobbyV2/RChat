@@ -125,36 +125,64 @@ export const assemble = async (db: P2pDatabase, h: string): Promise<Blob | null>
   return new Blob(data, { type })
 }
 
-// A background seal must not recreate a block removed while encryption was running.
-async function putSealedPart(db: P2pDatabase, h: string, index: number, bytes: Uint8Array) {
+// Recheck the source in the write transaction after WebCrypto has returned.
+// A background seal must not recreate a removed block or replace a newer copy.
+async function putSealedPart(
+  db: P2pDatabase,
+  h: string,
+  index: number,
+  bytes: Uint8Array,
+  source?: BlobRecord
+) {
   const part = await storedPart(db, h, index, bytes, true)
   const tx = db.transaction(['blobs', 'blob_parts'], 'readwrite')
-  const held = await tx.objectStore('blobs').getKey(h)
-  if (held) await tx.objectStore('blob_parts').put(part)
+  const held = await tx.objectStore('blobs').get(h)
+  const parts = tx.objectStore('blob_parts')
+  const current =
+    held &&
+    (source
+      ? held.created === source.created &&
+        held.size === source.size &&
+        !!held.file === !!source.file
+      : held.own && !held.done)
+  if (current) {
+    if (source && !source.file) {
+      const existing = await parts.get([h, index])
+      if (existing && !existing.sealed) await parts.put(part)
+    } else await parts.put(part)
+  }
   await tx.done
-  return !!held
+  return !!current
 }
 
-// Stores the blocks of the finished file `h` sealed where they are plain; its own whole copy
-// becomes sealed blocks. Blocks sealed already are left as they are.
+// A download can pause with only a few blocks present, in any order. Encrypt
+// those blocks without changing its progress. A whole local file is converted
+// to blocks before dropping the plain copy.
 export async function sealStoredFile(store: P2pStore, h: string) {
   const db = store.db
   const rec = await db.get('blobs', h)
-  if (!rec?.done) return
+  if (!rec || !core().fileFits(rec.size)) return
+  if (!rec.file) {
+    for (const key of await db.getAllKeys('blob_parts', partRange(h))) {
+      const part = await db.get('blob_parts', key)
+      if (!part || part.sealed) continue
+      const bytes = await partBytes(db, part)
+      if (!bytes || bytes.length !== blockLen(rec.size, part.block)) continue
+      if (!(await putSealedPart(db, h, part.block, bytes, rec))) return
+    }
+    return
+  }
   const count = blockCount(rec.size)
   for (let i = 0; i < count; i++) {
-    const part = rec.file ? undefined : await db.get('blob_parts', [h, i])
-    if (part?.sealed === true) continue
     const bytes = await readBlock(db, rec, i)
     if (!bytes) return
-    if (!(await putSealedPart(db, h, i, bytes))) return
+    if (!(await putSealedPart(db, h, i, bytes, rec))) return
   }
-  if (rec.file)
-    await store.updateBlob(h, cur => {
-      if (!cur) return null
-      const { file: _file, ...rest } = cur
-      return { ...rest, have: count }
-    })
+  await store.updateBlob(h, cur => {
+    if (!cur?.file || cur.created !== rec.created || cur.size !== rec.size) return null
+    const { file: _file, ...rest } = cur
+    return { ...rest, have: count }
+  })
 }
 
 export const readBlock = async (db: P2pDatabase, rec: BlobRecord, i: number) => {
@@ -629,8 +657,8 @@ export class Download {
   writes: Promise<unknown> = Promise.resolve()
   // Blocks received and not stored yet.
   writing = 0
-  // Whether its blocks are stored sealed (sealed_files.ts), decided at the first block.
-  sealed: boolean | null = null
+  // Sealing may turn on while a download runs. Once on, keep the remaining blocks sealed.
+  sealed = false
 
   constructor(
     readonly h: string,
@@ -1258,7 +1286,7 @@ export class Blobs {
   private async storeBlock(dl: Download, f: Fetch, pictures?: string[]) {
     if (dl.state === 'removed' || dl.have.has(f.block)) return
     try {
-      dl.sealed ??= await sealsFile(this.db, dl.h)
+      dl.sealed ||= await sealsFile(this.db, dl.h)
       const part = await storedPart(this.db, dl.h, f.block, f.buf, dl.sealed)
       const tx = this.db.transaction(['blobs', 'blob_parts'], 'readwrite')
       tx.done.catch(() => {})
@@ -1913,7 +1941,7 @@ export class Blobs {
     this.changed(hashed.h)
   }
 
-  // Stores the blocks of the finished file `h` sealed where they are plain (`sealStoredFile`).
+  // Seals the file's stored blocks, including a paused download (`sealStoredFile`).
   async sealStored(h: string) {
     await sealStoredFile(this.store, h)
     this.changed(h)

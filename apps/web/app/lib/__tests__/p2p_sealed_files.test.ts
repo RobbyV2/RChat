@@ -3,7 +3,9 @@ import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Hub, ManualClock } from './p2p_net'
 import type { PartRecord } from '../p2p/db'
-import { partRange } from '../p2p/blobs'
+import { partRange, readBlock, sealStoredFile } from '../p2p/blobs'
+import { BLOCK } from '../p2p/hashing'
+import { sealsFile, storedPart } from '../p2p/sealed_files'
 import { dropSealed } from '../p2p/sealed_drop'
 import { DEVICE_KEYS_META } from '../platform/device_keys'
 import {
@@ -44,6 +46,65 @@ const opened = async (m: Member, h: string) => {
 const head = async (p: PartRecord) => [...new Uint8Array(await p.data.slice(0, 2).arrayBuffer())]
 
 describe('files of an encrypted P2P server', () => {
+  test('a write that needs a key cannot silently become a plain block', async () => {
+    const bytes = new Uint8Array([1, 2, 3])
+    expect((await storedPart({}, 'h', 0, bytes, false)).sealed).toBeUndefined()
+    await expect(storedPart({}, 'h', 0, bytes, true)).rejects.toThrow('Device key unavailable')
+    await expect(storedPart({}, 'h', 2 ** 32, bytes, true)).rejects.toThrow('Invalid file block')
+  })
+
+  test('only a live reference in an encrypted room covers another copy of the file', async () => {
+    const a = await makeMember(new Hub(), 'Alice', new ManualClock())
+    const room = await a.servers.create('Vault')
+    const { db, sealing } = a.store
+    const { att } = await fileOf(1, 7, 'tiny.bin')
+    await a.servers.messages.send(room, { ch: general(a, room), body: 'tiny', att: [att] })
+    expect(await sealsFile(db, att.h)).toBe(false)
+    await sealing.setRoom(room, true)
+    expect(await sealsFile(db, att.h, 'other')).toBe(true)
+    const [event] = await db.getAllFromIndex('events', 'att', att.h)
+    const { files: _files, ...header } = event
+    await db.put('events', { ...header, evicted: true })
+    expect(await sealsFile(db, att.h)).toBe(false)
+    expect(await sealsFile(db, att.h, room)).toBe(true)
+  })
+
+  test('encrypt earlier covers sparse downloads without completing them or recreating removed blocks', async () => {
+    const a = await makeMember(new Hub(), 'Alice', new ManualClock())
+    const { db, sealing } = a.store
+    await sealing.setRoom('room', true)
+    const h = 'partial'
+    const rec = {
+      h,
+      size: 2 * BLOCK + 7,
+      hashed: true,
+      have: 1,
+      done: false,
+      type: null,
+      own: false,
+      wanted: true,
+      created: 0,
+      lastUsed: 0,
+    }
+    const tail = new Uint8Array(7).fill(42)
+    const part = { h, block: 2, data: new Blob([tail]) }
+    await db.put('blobs', rec)
+    await db.put('blob_parts', part)
+    await sealStoredFile(a.store, h)
+    expect(await db.get('blobs', h)).toEqual(rec)
+    expect((await parts(a, h)).map(p => [p.block, p.sealed])).toEqual([[2, true]])
+    expect(await readBlock(db, rec, 2)).toEqual(tail)
+
+    await db.put('blob_parts', part)
+    const seal = sealing.sealBytes.bind(sealing)
+    sealing.sealBytes = async (...args) => {
+      await db.delete('blob_parts', [h, 2])
+      return seal(...args)
+    }
+    await sealStoredFile(a.store, h)
+    expect(await parts(a, h)).toEqual([])
+  })
+
   test('are stored as sealed blocks on every device, served and opened', async () => {
     const clock = new ManualClock()
     const hub = new Hub()

@@ -679,15 +679,18 @@ describe('bulk transfers', () => {
       async () => bb.pipes.every(l => l.state !== 'open' || hub.bulkWires.length > 1),
       'closed'
     )
-    // A new pipe takes over and the rest arrives.
+    // The new pipe must pick up a storage policy change on the same download.
+    await b.store.sealing.setAll(true)
     bb.kick()
     await eventually(async () => !!(await bb.record(att.h))?.done, 'download')
     expect(hub.bulkWires.length).toBeGreaterThan(1)
     expect(kept).toBeGreaterThanOrEqual(2)
     expect(same(await contentsOf(await bb.file(att.h)), data)).toBe(true)
     // Every block is stored once; the one cut in the middle was fetched again whole.
-    const parts = await b.store.db.getAllKeys('blob_parts', partRange(att.h))
+    const parts = await b.store.db.getAll('blob_parts', partRange(att.h))
     expect(parts.length).toBe(6)
+    expect(parts.filter(p => !p.sealed).length).toBeGreaterThanOrEqual(kept)
+    expect(parts.some(p => p.sealed)).toBe(true)
   }, 60_000)
 
   test('a download resumes after a reload', async () => {

@@ -273,6 +273,8 @@ printf damaged > "$2"`
     expect(read('Dockerfile')).toContain(`RUN ${pack}\n`)
     expect(OPTIMIZED.rchat_p2p_wasm).toEqual([
       ...OPT_FLAGS,
+      '--reorder-functions',
+      '--reorder-locals',
       '--merge-similar-functions',
       '--duplicate-function-elimination',
       '--remove-unused-module-elements',

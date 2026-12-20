@@ -139,7 +139,9 @@ export async function rekeyStep(store: P2pStore, m: Marker, lim: Local['search']
       if (p.sealed !== true) continue
       const bytes = new Uint8Array(await p.data.arrayBuffer())
       if (sealing.keyOf(bytes) !== m.from) continue
-      const record = await sealing.rebox(PART_STORE, `${p.h}/${p.block}`, '', bytes)
+      const key = core().partKey(p.h, p.block)
+      if (key === undefined) continue
+      const record = await sealing.rebox(PART_STORE, key, '', bytes)
       if (!record) continue
       const tx = raw.transaction(PART_STORE, 'readwrite')
       const now = (await tx.store.get([p.h, p.block])) as PartRecord | undefined

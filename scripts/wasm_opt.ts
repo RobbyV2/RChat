@@ -12,9 +12,12 @@ export const SIZE_FLAGS = ['-Oz', '--strip-debug', '--strip-producers'] as const
 export const OPTIMIZED = {
   rchat_crypto_wasm: OPT_FLAGS,
   rchat_e2ee_wasm: OPT_FLAGS,
-  // Deduplicate similar Rust specializations after the hot paths have been inlined.
+  // Assign shorter indices to frequent calls and locals, then deduplicate
+  // Rust specializations after the hot paths have been inlined.
   rchat_p2p_wasm: [
     ...OPT_FLAGS,
+    '--reorder-functions',
+    '--reorder-locals',
     '--merge-similar-functions',
     '--duplicate-function-elimination',
     '--remove-unused-module-elements',
