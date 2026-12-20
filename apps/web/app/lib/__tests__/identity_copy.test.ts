@@ -18,6 +18,7 @@ test('account identity helpers and their sign-in adapter are present', () => {
   expect(files.sort()).toEqual([
     'binding.ts',
     'consent.ts',
+    'device.ts',
     'grants.ts',
     'link_template.ts',
     'protections.ts',

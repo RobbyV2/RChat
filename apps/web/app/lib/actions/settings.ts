@@ -124,6 +124,22 @@ const tokenActions: Action[] = (
 export const settingsActions: Action[] = [
   ...tokenActions,
   {
+    id: 'devices.approve_sign_in',
+    title: 'Approve a sign-in on another device',
+    icon: MonitorSmartphone,
+    scope: 'global',
+    group: 'settings',
+    secret: true,
+    keywords: ['device code', 'CLI', 'sign in'],
+    available: ({ s }) => signedIn(s) && s.settings.oauth_provider === true,
+    run: ({ acct }) =>
+      acct.store.getState().openDialog({
+        kind: 'settings',
+        section: 'security',
+        focus: 'approve_device_sign_in',
+      }),
+  },
+  {
     id: 'tokens.create',
     secret: true,
     title: 'Create a personal token',

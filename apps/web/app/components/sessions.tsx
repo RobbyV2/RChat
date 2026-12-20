@@ -13,6 +13,7 @@ import { Covered } from './covered'
 import { longPress } from './context_menu'
 import { Row, Stack, Surface } from './layout'
 import { Loaded, More, useAccountPages } from './loaded'
+import { ApproveDeviceButton } from './oauth/device'
 import { SecurityGroup } from './settings/security/group'
 import { PeerSessionDevices } from './p2p/session_devices'
 import { ReAuthPrompt } from './backup_phrase/reauth_prompt'
@@ -243,10 +244,12 @@ function HostedSessions() {
 export function SessionsSection() {
   const info = useStore(s => s.instance)
   const peers = useStore(s => s.settings.p2p)
+  const approvals = useStore(s => s.settings.oauth_provider === true)
   const username = useStore(s => s.me?.username)
   return (
     <Stack gap="xl">
       <SecurityGroup title="Signed-in devices">
+        {approvals && <ApproveDeviceButton />}
         {info?.features?.sessions ? (
           <HostedSessions key={username} />
         ) : (
