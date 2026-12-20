@@ -246,6 +246,11 @@ function GrantRow({
         />
       </Row>
       <Stack gap="xs">
+        {app.run_by && (
+          <p className="text-sm">
+            Run by <Masked text={app.run_by} />
+          </p>
+        )}
         {app.owners.length > 0 && (
           <Row gap="xs" wrap>
             <span className="text-sm">Made by</span>

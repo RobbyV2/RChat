@@ -549,8 +549,10 @@ pub struct ApplicationCard {
     terms_url: Option<String>,
     /// Display names of active account owners.
     owners: Vec<String>,
+    /// Public name of the site that runs this proxy application.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    run_by: String,
     /// Display name of the server sharing ownership, when visible to this account.
-    #[serde(skip_serializing_if = "Option::is_none")]
     run_with: Option<String>,
     /// Current endorsements visible to this account.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -586,12 +588,17 @@ pub(crate) async fn application_card(
             .brand
             .instance_name
             .clone();
-        return Ok(Json(ApplicationCard::from_row(&row, id, vec![name])?));
+        return Ok(Json(ApplicationCard::from_row(&row, id, vec![], name)?));
     }
     let owners=sqlx::query_scalar("SELECT u.display_name FROM application_members m JOIN users u ON m.uid=u.uid
         WHERE m.app_id=$1 AND m.role='owner' AND m.state='active' AND m.seat='' ORDER BY m.added_at,u.uid")
         .bind(&id).fetch_all(&state.db).await?;
-    Ok(Json(ApplicationCard::from_row(&row, id, owners)?))
+    Ok(Json(ApplicationCard::from_row(
+        &row,
+        id,
+        owners,
+        String::new(),
+    )?))
 }
 
 impl ApplicationCard {
@@ -602,6 +609,7 @@ impl ApplicationCard {
         row: &AnyRow,
         id: String,
         owners: Vec<String>,
+        run_by: String,
     ) -> Result<Self, ApiError> {
         Ok(Self {
             id,
@@ -613,6 +621,7 @@ impl ApplicationCard {
             privacy_url: row.try_get("privacy_url")?,
             terms_url: row.try_get("terms_url")?,
             owners,
+            run_by,
             run_with: None,
             endorsed_by: vec![],
             verified: row.try_get::<Option<i64>, _>("verified_at")?.is_some(),

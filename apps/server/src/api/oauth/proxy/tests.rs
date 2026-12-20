@@ -99,7 +99,9 @@ async fn check_login_callback_and_grant_removal() {
         let path = request_path(&consent);
         let card = ok_body(&http, "GET", &path, &session, Value::Null).await;
         assert_eq!(card["application"]["name"], "Wiki");
-        assert!(!card["application"]["owners"].as_array().unwrap().is_empty());
+        assert_eq!(card["application"]["owners"], json!([]));
+        assert!(!card["application"]["run_by"].as_str().unwrap().is_empty());
+        assert_eq!(card["application"]["run_with"], Value::Null);
         let approved = ok_body(
             &http,
             "POST",
@@ -152,6 +154,11 @@ async fn check_login_callback_and_grant_removal() {
         }
         let grants = ok_body(&http, "GET", "/me/grants", &session, Value::Null).await;
         assert_eq!(grants[0]["devices"], 1);
+        assert_eq!(grants[0]["application"]["owners"], json!([]));
+        assert_eq!(
+            grants[0]["application"]["run_by"],
+            card["application"]["run_by"]
+        );
         let grant = grants[0]["id"].as_i64().unwrap();
         ok_body(
             &http,
