@@ -1,5 +1,5 @@
 import { answer, core } from '../core_load'
-import { validTimerSetting, postTimer } from '../../message_timer'
+import { postTimer } from '../../message_timer'
 import { durableEvents, noteDeadline } from './disappear'
 import { expired } from '../disappear'
 import * as receive from './receive'
@@ -10,25 +10,16 @@ import * as codesOps from './codes'
 import { FORUMS_ENABLED } from '../../forum/rules'
 import { noteStored } from './out_hooks'
 import { owe, sealsStored } from './seals'
-import { mayRemember, restoreOn } from './memory_runs'
+import { restoreOn } from './memory_runs'
 import { runNotices } from './triggers'
-import { autoStateContent } from '../automation_docs'
+import { command } from './command'
 import { roomPauseContent, type RoomPause } from '../../invite_rules'
-import { FILE_KEEP_TEXT, fileKeepContent, fileKeepOk } from '../file_expiry'
-import { VISITORS_FULL_TEXT, visitorsContent, type VisitorsChange } from '../visitors'
+import type { VisitorsChange } from '../visitors'
 import { reasonField } from '../../audit_format'
 import { type Via, viaField } from '../automation_via'
 import { isRecord } from '../../bytes'
 import { deviceCertOk, genesisBundle, genesisSrv, ownerKey } from '../acl/binding'
-import {
-  aclContentOk,
-  checkedUnder,
-  knownRules,
-  quantumRules,
-  RULES_VERSION,
-  textOnlyRules,
-} from '../acl/rules'
-import { VOICE_USER_LIMIT_MAX, voiceLimitProblem } from '../../voice_capacity'
+import { aclContentOk, checkedUnder, knownRules, quantumRules, RULES_VERSION } from '../acl/rules'
 import type { Judged, Plan } from '../acl_room'
 import type { Summary } from '../acl/summary'
 import { b64u, bytesOf, randomBytes } from '../canonical'
@@ -46,26 +37,15 @@ import {
 } from '../flows'
 import type { Message } from '../frames'
 import { identityTexts, keyId } from '../keys'
-import { announcementContent, validAnnouncement, type AnnouncementChange } from '../announcements'
-import { intakeContent, validIntake, type IntakeChange } from '../channel_follows'
+import type { AnnouncementChange } from '../announcements'
+import type { IntakeChange } from '../channel_follows'
 import type { Session } from '../session'
 import type { Remote } from '../handshake'
-import {
-  can,
-  channelOf,
-  channelsOf,
-  knownChannel,
-  knownSettings,
-  managesAutomationsIn,
-  P,
-  type HistoryVis,
-  type SystemContent,
-} from '../state'
+import { can, channelsOf, P, type HistoryVis, type SystemContent } from '../state'
 import { p2pAboutContent, type AboutChange } from '../../server_about'
 import { writeCard } from './card'
-import { p2pMemberListContent, type P2pMemberListChange } from '../../member_list'
-import { roomColorsContent, type RoomColorsChange } from '../../server_colors'
-import { switchesContent } from '../../features/register'
+import type { P2pMemberListChange } from '../../member_list'
+import type { RoomColorsChange } from '../../server_colors'
 import type { FeatureChoices } from '../../features/state'
 import {
   ROOM_PASSWORD_MIN,
@@ -453,15 +433,6 @@ export function answerCoOwner(cx: ServerCtx, key: string, yes: boolean) {
   cx.changed('')
 }
 
-// Only the fields this version knows are written again: one planted by someone else never
-// makes our change too big to send.
-export function settings(cx: ServerCtx, room: string, patch: Record<string, unknown>) {
-  return cx.emit(room, 'settings', () => ({
-    ...knownSettings(cx.sumOf(room).settings ?? {}),
-    ...patch,
-  }))
-}
-
 // The server's description and icon (`about`): the admitted content with only our fields
 // changed, so fields a newer app wrote stay.
 // A change of the card writes the sections an invite shows into the register, which invitees
@@ -477,19 +448,13 @@ export async function setAbout(cx: ServerCtx, room: string, change: AboutChange)
 // Who sees the member list (`member_list`): the admitted content with only our change, so fields
 // a newer app wrote stay.
 export async function setMemberList(cx: ServerCtx, room: string, change: P2pMemberListChange) {
-  if (!can(cx.sumOf(room), cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'member_list', () =>
-    p2pMemberListContent(cx.sumOf(room).memberList as Record<string, unknown> | null, change)
-  )
+  return command(cx, room, { op: 'setMemberList', change }, s => s.memberList)
 }
 
 // The header's colors (`colors`): the admitted content with only our change, so fields a newer
 // app wrote stay.
 export async function setColors(cx: ServerCtx, room: string, change: RoomColorsChange) {
-  if (!can(cx.sumOf(room), cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'colors', () =>
-    roomColorsContent(cx.sumOf(room).colors as Record<string, unknown> | null, change)
-  )
+  return command(cx, room, { op: 'setColors', change }, s => s.colors)
 }
 
 // How people join (`join_mode`), with a new password for a password room: the admitted content
@@ -546,42 +511,23 @@ export async function setJoinsPause(
 
 // Pauses or resumes every automation of the room; locked ones keep running.
 export async function setAutomationsPaused(cx: ServerCtx, room: string, paused: boolean) {
-  if (!managesAutomationsIn(cx.sumOf(room), cx.me)) throw new ServerError(CANT_TEXT)
-  await cx.emit(room, 'auto_state', () =>
-    autoStateContent(cx.sumOf(room).autoState as Record<string, unknown> | null, { paused })
-  )
+  await command(cx, room, { op: 'setAutomationsPaused', paused }, s => s.autoState)
 }
 
 // Turns role memory on or off: the roles of members who rejoin come back (`memory_runs.ts`).
 export async function setRoleMemory(cx: ServerCtx, room: string, memory: boolean) {
-  if (!mayRemember(cx.sumOf(room), cx.me)) throw new ServerError(CANT_TEXT)
-  await cx.emit(room, 'auto_state', () =>
-    autoStateContent(cx.sumOf(room).autoState as Record<string, unknown> | null, { memory })
-  )
+  await command(cx, room, { op: 'setRoleMemory', memory }, s => s.autoState)
 }
 
 // How long the room keeps its files: `keep` seconds after a message is posted, 0 until removed.
 export async function setFileKeep(cx: ServerCtx, room: string, keep: number) {
-  const s = cx.sumOf(room)
-  if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  if (!fileKeepOk(keep)) throw new ServerError(FILE_KEEP_TEXT)
-  await cx.emit(room, 'files', () =>
-    fileKeepContent(cx.sumOf(room).files as Record<string, unknown> | null, keep)
-  )
+  await command(cx, room, { op: 'setFileKeep', keep }, s => s.files)
 }
 
 // The bridges the room is published through and what visitors may do there (`visitors`): the
 // admitted content with only our change, so fields a newer version wrote stay.
 export async function setVisitors(cx: ServerCtx, room: string, change: VisitorsChange) {
-  const s = cx.sumOf(room)
-  if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  if (visitorsContent(s.visitors as Record<string, unknown> | null, change) === null)
-    throw new ServerError(VISITORS_FULL_TEXT)
-  await cx.emit(
-    room,
-    'visitors',
-    () => visitorsContent(cx.sumOf(room).visitors as Record<string, unknown> | null, change) ?? {}
-  )
+  await command(cx, room, { op: 'setVisitors', change }, s => s.visitors)
 }
 
 export async function setChannelIntake(
@@ -590,19 +536,7 @@ export async function setChannelIntake(
   ch: string,
   change: IntakeChange
 ) {
-  return cx.locked(room, () => {
-    const sum = cx.sumOf(room)
-    if (
-      !can(sum, cx.me, P.ManageChannels) ||
-      !sum.channels[ch] ||
-      sum.channels[ch].gone ||
-      sum.channels[ch].kind === 'voice'
-    )
-      throw new ServerError(CANT_TEXT)
-    const c = intakeContent(sum.intake?.[ch], ch, change)
-    if (!validIntake(c)) throw new ServerError('Invalid channel posting settings')
-    return cx.emitNow(room, 'intake', () => c)
-  })
+  return command(cx, room, { op: 'setChannelIntake', ch, change }, s => s.intake?.[ch])
 }
 
 export async function setAnnouncement(
@@ -611,19 +545,7 @@ export async function setAnnouncement(
   ch: string,
   change: AnnouncementChange
 ) {
-  return cx.locked(room, () => {
-    const sum = cx.sumOf(room)
-    if (
-      !can(sum, cx.me, P.ManageChannels) ||
-      !sum.channels[ch] ||
-      sum.channels[ch].gone ||
-      sum.channels[ch].kind === 'voice'
-    )
-      throw new ServerError(CANT_TEXT)
-    const c = announcementContent(sum.annc?.[ch], ch, change)
-    if (!validAnnouncement(c)) throw new ServerError('Invalid announcement settings')
-    return cx.emitNow(room, 'annc', () => c)
-  })
+  return command(cx, room, { op: 'setAnnouncement', ch, change }, s => s.annc?.[ch])
 }
 
 // Only a manager of channels can change a live channel's own choices.
@@ -633,36 +555,25 @@ export async function setChannelFeatures(
   ch: string,
   change: FeatureChoices
 ) {
-  const sum = cx.sumOf(room)
-  if (!can(sum, cx.me, P.ManageChannels) || !sum.channels[ch] || sum.channels[ch].gone)
-    throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'chfeatures', () => ({
-    ...switchesContent(cx.sumOf(room).channelFeatures?.[ch] ?? null, change),
-    ch,
-  }))
+  return command(cx, room, { op: 'setChannelFeatures', ch, change }, s => s.channelFeatures?.[ch])
 }
 
 // The room's feature choices (`features`): the admitted value with only our change, so keys a
 // newer app wrote stay.
 export async function setFeatures(cx: ServerCtx, room: string, change: FeatureChoices) {
-  if (!can(cx.sumOf(room), cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'features', () =>
-    switchesContent(cx.sumOf(room).features as Record<string, unknown> | null, change)
-  )
+  return command(cx, room, { op: 'setFeatures', change }, s => s.features)
 }
 
 export function setName(cx: ServerCtx, room: string, name: string, color?: number | null) {
-  const patch: Record<string, unknown> = { name: clip(name.trim(), cx.local.server.nameMax) }
-  if (typeof color === 'number') patch.color = color
-  return settings(cx, room, patch)
+  return command(cx, room, { op: 'setName', name, color }, s => s.settings)
 }
 
 export function setHistory(cx: ServerCtx, room: string, vis: HistoryVis) {
-  return settings(cx, room, { history: vis })
+  return command(cx, room, { op: 'setHistory', history: vis }, s => s.settings)
 }
 
 export function setSystem(cx: ServerCtx, room: string, sys: SystemContent) {
-  return settings(cx, room, { system: sys })
+  return command(cx, room, { op: 'setSystem', system: sys }, s => s.settings)
 }
 
 // The place after every channel and separator of the room's channel list.
@@ -680,18 +591,16 @@ export function addChannel(
   name: string,
   opts: import('./types').NewChannel = {}
 ) {
-  if (opts.kind === 'forum' && !FORUMS_ENABLED) throw new ServerError(CANT_TEXT)
-  const pos = Math.ceil(lastPlace(cx.sumOf(room), cx.local.display))
   const id = newShortId()
-  return cx
-    .emit(room, 'channel', () => ({
-      id,
-      name: clip(name.trim(), cx.local.server.nameMax),
-      kind: opts.kind ?? 'text',
-      pos,
-      ...(opts.restrictView ? { restrict_view: true } : {}),
-    }))
-    .then(() => id)
+  return command(cx, room, s => ({
+    op: 'addChannel',
+    id,
+    name,
+    kind: opts.kind ?? 'text',
+    pos: Math.ceil(lastPlace(s, cx.local.display)),
+    restrict: !!opts.restrictView,
+    forums: FORUMS_ENABLED,
+  })).then(() => id)
 }
 
 // Restrictions and slow mode (seconds) too; a restriction off or slow mode 0 is left out.
@@ -703,40 +612,7 @@ export function editChannel(
   patch: ChannelPatch,
   via?: Via
 ) {
-  // Resolve the current value and authority under the signing lock. A timer change
-  // must not restore a stale name, topic or access restriction.
-  return cx.emit(room, 'channel', () => channelEdit(cx, room, id, patch, via))
-}
-
-function channelEdit(cx: ServerCtx, room: string, id: string, patch: ChannelPatch, via?: Via) {
-  const sum = cx.sumOf(room)
-  const cur = channelOf(sum, id)
-  if (!cur) throw new ServerError('Unknown channel')
-  if (patch.disappear_seconds !== undefined && !can(sum, cx.me, P.ManageChannels))
-    throw new ServerError(CANT_TEXT)
-  const supports = textOnlyRules(sum.rules) && (cur.kind ?? 'text') === 'text'
-  if (patch.text_only !== undefined && !supports)
-    throw new ServerError('Text-only mode is unavailable in this channel.')
-  const next: Record<string, unknown> = { ...knownChannel(cur), ...patch, id }
-  if (
-    patch.disappear_seconds !== undefined &&
-    (cur.kind === 'voice' || !validTimerSetting(patch.disappear_seconds))
-  )
-    throw new ServerError('Choose a message timer for a text channel')
-  if (patch.userLimit === undefined) delete next.userLimit
-  else {
-    const max = cx.deps.voiceUserLimitMax?.() ?? VOICE_USER_LIMIT_MAX
-    if (cur.kind !== 'voice') throw new ServerError('Only voice channels have a user limit')
-    const problem = voiceLimitProblem(patch.userLimit, Math.min(max, VOICE_USER_LIMIT_MAX))
-    if (problem) throw new ServerError(problem)
-  }
-  if (!supports || next.text_only !== true) delete next.text_only
-  if (patch.name !== undefined) next.name = clip(patch.name.trim(), cx.local.server.nameMax)
-  if (next.topic === '') delete next.topic
-  for (const k of ['restrict_view', 'restrict_send', 'sensitive'])
-    if (next[k] !== true) delete next[k]
-  if (!Number.isSafeInteger(next.slow) || (next.slow as number) <= 0) delete next.slow
-  return { ...next, ...viaField(via) }
+  return command(cx, room, { op: 'editChannel', ch: id, patch, ...viaField(via) })
 }
 
 // A channel overwrite (`chperm`): `subj` is `r:<role>` or `u:<ik>`; allow and deny 0

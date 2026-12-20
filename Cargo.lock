@@ -6944,6 +6944,7 @@ dependencies = [
  "rchat-p2p-acl",
  "rchat-p2p-proto",
  "rchat-perms",
+ "rchat-place",
  "serde",
  "serde_json",
  "unicode-normalization",

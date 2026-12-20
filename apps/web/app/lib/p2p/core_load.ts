@@ -382,7 +382,7 @@ export interface P2pModule {
   ): 'unknown' | 'conflict' | 'sync' | 'mark' | 'sign'
   serverPosition(plan: string, chain: string, heads: string): string
   serverSignedMs(now: number, parent: number, after?: number): number
-  serverStore(current: string, on: boolean, earlier: boolean): string
+  serverCommand(intent: string, facts: string): string
   serverSeparator(id: string, row: string): string
   serverRoleMeta(id: string, row: string, patch: string, max: number): string
   serverSealState(

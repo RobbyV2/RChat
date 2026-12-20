@@ -153,7 +153,7 @@ impl CheckpointFetch {
     }
 }
 
-use rchat_p2p::server::{emit, seals};
+use rchat_p2p::server::{command, emit, seals};
 use serde_json::json;
 
 #[wasm_bindgen(js_name=serverRefusal)]
@@ -183,9 +183,10 @@ pub fn position(plan: &str, chain: &str, heads: &str) -> Result<String, JsError>
 pub fn signed_ms(now: f64, parent: f64, after: Option<f64>) -> f64 {
     emit::signed_ms(now, parent, after)
 }
-#[wasm_bindgen(js_name=serverStore)]
-pub fn store(current: &str, on: bool, earlier: bool) -> Result<String, JsError> {
-    Ok(emit::store(from_str(current)?, on, earlier).to_string())
+#[wasm_bindgen(js_name=serverCommand)]
+pub fn command(request: &str, facts: &str) -> Result<String, JsError> {
+    let cmd = from_str::<command::Command>(request)?;
+    Ok(to_string(&cmd.resolve(from_str(facts)?))?)
 }
 #[wasm_bindgen(js_name=serverSeparator)]
 pub fn separator(id: &str, row: &str) -> Result<String, JsError> {
