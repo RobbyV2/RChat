@@ -3,7 +3,7 @@
 mod exchange;
 mod refresh;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::{
     authorize,

@@ -255,6 +255,7 @@ describe('requests carry the connection token', () => {
       ['GET', '/brand'],
       ['GET', '/settings'],
       ['GET', '/auth/words/alice'],
+      ['GET', '/avatars/pairwise.png?v=12'],
       ['GET', '/avatars/a1/64'],
     ] as const)
       await api.send(method, path)
@@ -460,7 +461,8 @@ describe('the routes the client knows', () => {
       ['POST', '/brand'],
       ['GET', '/me'],
       ['GET', '/media/x'],
-      ['GET', '/avatars/x'],
+      ['GET', '/avatars'],
+      ['POST', '/avatars/x'],
     ])
       expect(isExemptRoute(method, path)).toBe(false)
   })

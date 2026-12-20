@@ -105,7 +105,10 @@ pub fn classify(method: &Method, path: &str) -> Class {
             true,
             _,
             _,
-            ["applications", _, "icon"] | ["avatars", _, _] | ["avatars", _, _, "animated"],
+            ["applications", _, "icon"]
+            | ["avatars", _]
+            | ["avatars", _, _]
+            | ["avatars", _, _, "animated"],
         ) => Class::Exempt(Why::Image),
         (true, _, _, ["openapi.json"] | ["swagger-ui", ..]) => Class::Exempt(Why::Docs),
         (true, _, _, ["sfu", "ws"] | ["move", "relay"] | ["p2p", "pipe"]) => {

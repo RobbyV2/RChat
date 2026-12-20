@@ -32,7 +32,10 @@ use zeroize::{Zeroize, Zeroizing};
 pub(super) async fn issuer(state: &AppState, _headers: &HeaderMap) -> Result<String, ApiError> {
     let url = state.instance.public_url.as_ref().ok_or_else(not_found)?;
     if !Settings::cached(&state.db).await.oauth_provider {
-        return Err(not_found());
+        return Err(crate::api::policy::refused(
+            &rchat_settings::items::FEATURE_OAUTH_PROVIDER,
+            not_found(),
+        ));
     }
     Ok(url.origin().ascii_serialization())
 }
@@ -78,7 +81,7 @@ impl Problem {
             ..Self::new("server_error", "The server could not complete this request")
         }
     }
-    fn slow(wait: Duration, capacity: bool) -> Self {
+    pub(super) fn slow(wait: Duration, capacity: bool) -> Self {
         Self {
             status: 429,
             retry: Some(wait.as_secs_f64().ceil().max(1.) as u64),

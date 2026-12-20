@@ -444,6 +444,7 @@ impl Instance {
             peerjs_url,
             instance_url: format!("{origin}/api/instance"),
             jwks_uri: format!("{origin}{JWKS_PATH}"),
+            oauth: None,
             ice: self.ice_info(&origin),
             features,
             limits: Limits::of(limits),
@@ -733,6 +734,15 @@ impl Limits {
     }
 }
 
+/// The local OpenID provider. Present while the site offers a pinned issuer.
+#[derive(Clone, Serialize, ToSchema)]
+pub struct OAuthInfo {
+    /// The exact issuer that appears in signed ID tokens.
+    pub issuer: String,
+    /// Location of the OpenID provider metadata, including its own public keys.
+    pub metadata_url: String,
+}
+
 /// Who this instance is and where its services live. URLs come from `PUBLIC_URL` and the
 /// related settings when set, otherwise from the request's host (forwarded headers count only
 /// from trusted proxies).
@@ -790,6 +800,9 @@ pub struct InstanceInfo {
     /// URL of the instance's JSON Web Key Set.
     #[schema(example = "https://chat.example.com/.well-known/jwks.json")]
     pub jwks_uri: String,
+    /// Where clients can discover this site's OpenID provider, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<OAuthInfo>,
     /// ICE servers for peer-to-peer connections. Empty and off unless the operator enables
     /// them.
     pub ice: Ice,

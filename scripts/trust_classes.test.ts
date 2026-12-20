@@ -136,6 +136,7 @@ describe('trust classes', () => {
       docs: ['GET /openapi.json'],
       image: [
         'GET /applications/{id}/icon',
+        'GET /avatars/{file}',
         'GET /avatars/{id}/{size}',
         'GET /avatars/{id}/{size}/animated',
       ],

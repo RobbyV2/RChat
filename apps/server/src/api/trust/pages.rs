@@ -30,7 +30,7 @@ const PAGE: &str = include_str!("pages/gate.html");
 
 /// Paths the check never stands in front of: the solver itself, what the app loads beside its
 /// pages, and pages made to be embedded in other sites.
-const PASSED: [&str; 10] = [
+const PASSED: [&str; 11] = [
     "/api",
     "/pow/",
     "/_next/",
@@ -40,6 +40,7 @@ const PASSED: [&str; 10] = [
     "/icons/",
     "/brand/",
     "/.well-known/",
+    "/oauth/",
     "/widget",
 ];
 

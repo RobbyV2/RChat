@@ -64,6 +64,122 @@
         }
       }
     },
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Discover the OAuth authorization server",
+        "description": "Returns the same metadata as the OpenID discovery document.",
+        "operationId": "authorization_server",
+        "responses": {
+          "200": {
+            "description": "OAuth authorization server metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No provider is available here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/.well-known/openid-configuration": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Discover the OpenID provider",
+        "description": "The issuer and endpoints use the configured public URL. Supports authorization\ncodes with S256 PKCE and pairwise subjects. Publicly cacheable for five minutes.",
+        "operationId": "openid_configuration",
+        "responses": {
+          "200": {
+            "description": "OpenID Provider Metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No provider is available here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/.well-known/rchat": {
       "get": {
         "tags": [
@@ -3467,6 +3583,90 @@
           },
           "429": {
             "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/avatars/{file}": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "summary": "Download a profile picture shared with an OpenID client",
+        "description": "The picture URL is specific to the application. Removing the profile\npermission or revoking the grant disables it. A static 128 pixel PNG.",
+        "operationId": "provider_avatar",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "description": "Pairwise picture key followed by .png",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "Profile revision",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile picture",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such shared picture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
             "content": {
               "application/json": {
                 "schema": {
@@ -52347,6 +52547,195 @@
         }
       }
     },
+    "/oauth/userinfo": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Read the person's granted OpenID claims",
+        "description": "Requires a live application access token with openid. Profile and selected\nserver claims follow the current grant. Limit of 60 requests per token per minute.",
+        "operationId": "user_info",
+        "responses": {
+          "200": {
+            "description": "Pairwise subject and allowed claims",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Multiple access tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired bearer access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing openid permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No provider is available here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Read the person's granted OpenID claims with a form",
+        "description": "Send access_token in a URL-encoded form or a bearer token in the header.\nReturns the same claims as GET and shares its rate limit.",
+        "operationId": "user_info_form",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Pairwise subject and allowed claims",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed form or multiple access tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired bearer access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing openid permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No provider is available here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/peerjs": {
       "get": {
         "tags": [
@@ -61144,6 +61533,17 @@
             "description": "Display name of the instance (`instance_name` of `GET /api/v1/brand`, default `RChat`).",
             "example": "RChat"
           },
+          "oauth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OAuthInfo",
+                "description": "Where clients can discover this site's OpenID provider, when available."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "peerjs_url": {
             "type": "string",
             "description": "PeerJS signalling server used for peer-to-peer file sharing and calls: `/peerjs` of this\norigin, unless the operator names another address (`PUBLIC_PEERJS_URL`) or the port of a\nseparate PeerJS server on this host (`PEERJS_PORT`). Left out while the instance has\nboth `p2p` and `p2p_attachments` off: it runs no signalling then.",
@@ -64470,6 +64870,24 @@
             "type": "boolean",
             "description": "Silence mentions addressed through a role.",
             "default": false
+          }
+        }
+      },
+      "OAuthInfo": {
+        "type": "object",
+        "description": "The local OpenID provider. Present while the site offers a pinned issuer.",
+        "required": [
+          "issuer",
+          "metadata_url"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "description": "The exact issuer that appears in signed ID tokens."
+          },
+          "metadata_url": {
+            "type": "string",
+            "description": "Location of the OpenID provider metadata, including its own public keys."
           }
         }
       },
