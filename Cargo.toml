@@ -21,6 +21,7 @@ members = [
   "crates/e2ee",
   "crates/e2ee-wasm",
   "crates/fed",
+  "crates/forwarder",
   "crates/identity",
   "crates/media-strip",
   "crates/media-strip-wasm",

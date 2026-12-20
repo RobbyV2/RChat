@@ -4,6 +4,7 @@ use rchat_netguard::{Guard, Lookups, Outbound, Refusal};
 
 use super::{Engine, Held, Made, Policy, Route, Tag, hidden};
 
+#[derive(Clone, Copy)]
 pub enum Entry<'a> {
     Webview { own_ports: &'a [u16] },
     Account { tag: &'a Tag, own_ports: &'a [u16] },
