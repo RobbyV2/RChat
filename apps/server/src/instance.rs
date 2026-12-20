@@ -841,6 +841,10 @@ pub struct TrustInfo {
     pub page_gate: bool,
     /// Whether sign-in through the proxy in front of the instance is on.
     pub forward_auth: bool,
+    /// Name shown on the hosted proxy sign-in button.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub forward_name: Option<String>,
 }
 
 impl TrustInfo {
@@ -855,6 +859,7 @@ impl TrustInfo {
             wasm: TrustInfo::WASM.to_string(),
             page_gate: true,
             forward_auth: false,
+            forward_name: None,
         }
     }
 }

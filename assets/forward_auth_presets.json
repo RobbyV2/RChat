@@ -1,0 +1,27 @@
+{
+  "custom": {},
+  "authelia": {
+    "subject": "Remote-User",
+    "user": "Remote-User",
+    "name": "Remote-Name",
+    "groups": "Remote-Groups",
+    "separator": ","
+  },
+  "oauth2-proxy": {
+    "subject": "X-Auth-Request-User",
+    "user": "X-Auth-Request-Preferred-Username",
+    "fallback": "X-Auth-Request-User",
+    "groups": "X-Auth-Request-Groups",
+    "separator": ","
+  },
+  "authentik": {
+    "subject": "X-authentik-uid",
+    "user": "X-authentik-username",
+    "name": "X-authentik-name",
+    "groups": "X-authentik-groups",
+    "separator": "|"
+  },
+  "pomerium": {
+    "assertion": "X-Pomerium-Jwt-Assertion"
+  }
+}

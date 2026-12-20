@@ -31,6 +31,7 @@ pub mod error;
 pub mod features;
 pub(crate) mod follows;
 pub mod form_heads;
+pub(crate) mod forward_auth;
 pub mod friends;
 pub mod gifs;
 pub mod guest_chat;
@@ -3165,6 +3166,10 @@ pub fn routes(
             .route("/me/sso/ticket", post(oidc::ticket))
             .route("/auth/oidc/client-consent", post(oidc::client_consent))
             .route("/auth/oidc/exchange", post(oidc::exchange))
+            .route(
+                "/auth/forward/exchange",
+                post(forward_auth::forward_exchange),
+            )
             .route(
                 "/auth/oidc/exchange/confirmation",
                 post(oidc::exchange_confirmation),

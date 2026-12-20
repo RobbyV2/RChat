@@ -2180,6 +2180,105 @@
         }
       }
     },
+    "/api/v1/auth/forward/exchange": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Exchange a proxy sign-in code on the same browser.",
+        "description": "Supply the original verifier. If the suggested account name is taken, repeat with a chosen\nusername. The exchange uses only the saved identity and never reads proxy identity headers.",
+        "operationId": "forward_exchange",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in or waiting for a username",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired code or invalid username; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A local second factor is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sign-in refused by account or registration policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Sign-in or request limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -57950,6 +58049,13 @@
                   "session"
                 ]
               },
+              "to": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Local return path for a sign-in through the site's proxy."
+              },
               "token": {
                 "type": "string",
                 "description": "Bearer token for the signed-in account."
@@ -73570,6 +73676,13 @@
           "forward_auth": {
             "type": "boolean",
             "description": "Whether sign-in through the proxy in front of the instance is on."
+          },
+          "forward_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name shown on the hosted proxy sign-in button."
           },
           "header": {
             "type": "string",

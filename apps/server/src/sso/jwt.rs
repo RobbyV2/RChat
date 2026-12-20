@@ -87,13 +87,19 @@ fn date(claims: &Claims, name: &'static str) -> Result<Option<i64>, SsoError> {
         .transpose()
 }
 
-fn verified(
+pub(super) enum TokenKind {
+    Oidc,
+    Proxy,
+}
+
+pub(super) fn verified(
     token: &str,
     key: &DecodingKey,
     alg: Alg,
     issuer: &str,
     client: &str,
     now: i64,
+    kind: TokenKind,
 ) -> Result<Claims, SsoError> {
     let mut validation = Validation::new(alg.into());
     // Check dates against the caller's clock and validate both audience forms below.
@@ -122,7 +128,9 @@ fn verified(
         return Err(SsoError::Invalid("authorized party mismatch"));
     }
     let latest = now.saturating_add(SKEW_SECS);
-    if date(&claims, "iat")?.is_none_or(|iat| iat > latest)
+    let issued = date(&claims, "iat")?;
+    if (matches!(kind, TokenKind::Oidc) && issued.is_none())
+        || issued.is_some_and(|iat| iat > latest)
         || date(&claims, "nbf")?.is_some_and(|nbf| nbf > latest)
     {
         return Err(SsoError::Invalid("token not yet valid"));
@@ -139,7 +147,15 @@ pub fn verify_id_token(
     alg: Alg,
     expect: &Expect<'_>,
 ) -> Result<IdClaims, SsoError> {
-    let claims = verified(token, key, alg, expect.issuer, expect.client_id, expect.now)?;
+    let claims = verified(
+        token,
+        key,
+        alg,
+        expect.issuer,
+        expect.client_id,
+        expect.now,
+        TokenKind::Oidc,
+    )?;
     if string(&claims, "nonce")? != Some(expect.nonce) {
         return Err(SsoError::Invalid("nonce mismatch"));
     }
@@ -165,7 +181,7 @@ pub fn verify_logout_token(
     client_id: &str,
     now: i64,
 ) -> Result<LogoutClaims, SsoError> {
-    let claims = verified(token, key, alg, issuer, client_id, now)?;
+    let claims = verified(token, key, alg, issuer, client_id, now, TokenKind::Oidc)?;
     if claims.contains_key("nonce")
         || string(&claims, "jti")?.is_none()
         || !claims

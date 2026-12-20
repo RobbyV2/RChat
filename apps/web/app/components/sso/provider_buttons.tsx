@@ -11,10 +11,11 @@ import {
   confirmationLoginGuard,
 } from '../../lib/provider_confirmation'
 import { client } from '../../lib/client/client'
-import { beginLogin, canBegin, clearIntent, type SsoIntent } from '../../lib/sso'
+import { beginLogin, canBegin, canForward, clearIntent, type SsoIntent } from '../../lib/sso'
 export function ProviderButtons({
   account,
   providers,
+  proxy,
   clientReturn,
   back,
   username,
@@ -24,6 +25,7 @@ export function ProviderButtons({
   account: AccountSession
   clientReturn: boolean
   providers: AuthInfo['providers']
+  proxy?: string
   back: string
   username: string | null
   onSuccess: (account: AccountSession) => void
@@ -47,7 +49,8 @@ export function ProviderButtons({
       if (pending.current) clearIntent(pending.current)
     }
   }, [account, username])
-  if (!providers.length) return null
+  const forward = proxy && canForward(account.conn.origin) ? proxy : undefined
+  if (!providers.length && !forward) return null
   if (!allowsAccountOrigin(account.conn.origin)) return null
   if (!canBegin(account.conn.origin) && !clientReturn)
     return (
@@ -68,7 +71,7 @@ export function ProviderButtons({
   const hint =
     account.store.getState().instance?.auth?.confirm_login === true && confirmationHint(account)
   const confirmProvider = hint && hint.username === username ? hint.provider : undefined
-  async function start(provider: string, confirm: boolean) {
+  async function start(provider: string | { forward: string }, confirm: boolean) {
     if (confirm && (confirmationHint(account)?.provider !== provider || !username)) return
     const signedOut = confirm && username ? confirmationLoginGuard(account, username) : undefined
     const current = () => client.canWritePage(account) && (!signedOut || signedOut())
@@ -88,9 +91,9 @@ export function ProviderButtons({
         back,
         username,
         intent => {
-          if (!active.current || (confirm && !current())) return false
+          if (!active.current || ((confirm || intent.forward) && !current())) return false
           pending.current = intent
-          if (confirm)
+          if (confirm || intent.forward)
             cancelStale.current = () => {
               if (!current()) {
                 clearIntent(intent)
@@ -123,6 +126,16 @@ export function ProviderButtons({
             Sign in again to confirm with {p.name}
           </Button>
         ))}
+      {forward && (
+        <Button
+          variant="tonal"
+          size="md"
+          disabled={busy}
+          onClick={() => void start({ forward }, false)}
+        >
+          Continue with {forward}
+        </Button>
+      )}
       {providers.map(p => (
         <Button
           key={p.id}

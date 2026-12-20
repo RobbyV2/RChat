@@ -91,3 +91,49 @@ pub(crate) async fn register(app: &Router, name: &str) -> String {
         .unwrap()
         .to_owned()
 }
+
+pub(crate) async fn enable_codes(
+    state: &AppState,
+    name: &str,
+    token: String,
+) -> (String, Vec<String>) {
+    use crate::api::{reauth::Session, two_factor};
+    use rchat_identity::totp;
+    let db = &state.db;
+    let password = "a long enough password";
+    let hash = crate::api::auth::hash_password(password).await.unwrap();
+    sqlx::query("UPDATE users SET password_hash=$1 WHERE username=$2")
+        .bind(hash)
+        .bind(name)
+        .execute(db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(crate::api::seal::COPIES).bind(env!("CARGO_PKG_VERSION"))
+            .execute(db).await.unwrap();
+    let session = Session {
+        user: crate::db::get_user(db, name).await.unwrap().unwrap(),
+        token,
+        created_at: state.clock.unix(),
+    };
+    let reauth = serde_json::from_value(json!({"password":password})).unwrap();
+    let t = state.clock.unix() - 60;
+    let setup = two_factor::begin_at(state, &session, reauth, t)
+        .await
+        .expect("begin");
+    let key = totp::Secret::from_base32(&setup.key.replace(' ', "")).unwrap();
+    let code = totp::totp(key.bytes(), t, totp::DIGITS, totp::Algo::Sha1).unwrap();
+    let codes = two_factor::confirm_at(
+        state,
+        &session,
+        two_factor::TotpConfirm {
+            enrolment: setup.enrolment,
+            code,
+            sign_out_others: Some(false),
+        },
+        t,
+    )
+    .await
+    .expect("confirm");
+    (setup.key, codes.recovery_codes)
+}

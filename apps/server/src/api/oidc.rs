@@ -360,6 +360,10 @@ pub enum ExchangeResp {
         user: Box<Me>,
         /// Whether this provider supports configured sign-out.
         end_session: bool,
+        /// Local return path for a sign-in through the site's proxy.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schema(required = false)]
+        to: Option<String>,
         /// Fresh Settings proof when explicitly requested at sign-in.
         #[serde(skip_serializing_if = "Option::is_none")]
         confirmation: Option<flow::Confirmation>,
@@ -393,7 +397,7 @@ pub(crate) async fn exchange(
     paid: crate::api::trust::SigninPaid,
     Json(q): Json<ExchangeReq>,
 ) -> Result<Response, ApiError> {
-    exchange_code(state, paid, q, false).await
+    exchange_code(state, paid, q, Exchange::Login).await
 }
 
 /// Exchange a fresh saved-account login code for a session and Settings proof.
@@ -405,27 +409,51 @@ pub(crate) async fn exchange_confirmation(
     paid: crate::api::trust::SigninPaid,
     Json(q): Json<ExchangeReq>,
 ) -> Result<Response, ApiError> {
-    exchange_code(state, paid, q, true).await
+    exchange_code(state, paid, q, Exchange::Confirm).await
 }
 
-async fn exchange_code(
+pub(crate) enum Exchange {
+    Login,
+    Confirm,
+    Forward,
+}
+
+pub(crate) async fn exchange_code(
     state: AppState,
     paid: crate::api::trust::SigninPaid,
     q: ExchangeReq,
-    confirm: bool,
+    mode: Exchange,
 ) -> Result<Response, ApiError> {
-    if q.code.len() > 64 || !rchat_identity::pkce::verifier_shape(&q.verifier) {
-        return Err(flow::expired());
+    let confirm = matches!(mode, Exchange::Confirm);
+    let forward = matches!(mode, Exchange::Forward);
+    let invalid = || {
+        if forward {
+            ApiError::invalid("Invalid or expired code", "code")
+        } else {
+            flow::expired()
+        }
+    };
+    if q.code.len() > 64
+        || !rchat_identity::pkce::verifier_shape(&q.verifier)
+        || (forward && q.confirm_as.is_some())
+    {
+        return Err(invalid());
     }
-    let app = flow::take_code(&state.db, &q.code, state.clock.unix()).await?;
-    if !rchat_identity::pkce::verifier_ok(&q.verifier, &app.challenge) {
-        return Err(flow::expired());
+    let app = flow::take_login(&state.db, &q.code, state.clock.unix(), forward)
+        .await
+        .map_err(|error| {
+            if error.status() == StatusCode::BAD_REQUEST {
+                invalid()
+            } else {
+                error
+            }
+        })?;
+    if app.forward_to.is_some() != forward
+        || !rchat_identity::pkce::verifier_ok(&q.verifier, &app.challenge)
+    {
+        return Err(invalid());
     }
-    let provider = state
-        .sso
-        .provider(&app.identity.provider)
-        .filter(|provider| app.matches_provider(&provider.config))
-        .ok_or_else(flow::expired)?;
+    let provider = app.method(&state.sso).ok_or_else(invalid)?;
     if app.confirm != confirm
         || confirm != q.confirm_as.is_some()
         || (confirm && (app.kind != FlowKind::Login || q.username.is_some()))
@@ -465,16 +493,13 @@ async fn exchange_code(
             ..
         }) => {
             let me = me_payload(&state.db, &user, state.clock.unix()).await?;
-            let end_session = provider.config.end_session
-                && provider
-                    .metadata(state.sso.http())
-                    .await
-                    .is_ok_and(|m| m.end_session_endpoint.is_some());
+            let end_session = provider.end_session(&state.sso).await;
             let trust = paid.for_new_session(&state, &token).await;
             ExchangeResp::Session {
                 token,
                 user: Box::new(me),
                 end_session,
+                to: app.forward_to,
                 confirmation,
                 trust,
             }

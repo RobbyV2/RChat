@@ -145,11 +145,7 @@ impl Login {
     ) -> Result<Json<AuthResp>, ApiError> {
         self.app.expires_at = self.expires_at;
         let id = &self.app.identity;
-        let provider = state
-            .sso
-            .provider(&id.provider)
-            .filter(|p| self.app.matches_provider(&p.config))
-            .ok_or_else(pending::expired)?;
+        let provider = self.app.method(&state.sso).ok_or_else(pending::expired)?;
         self.apply_link(state, &mut tx, &user, t).await?;
         let session = ProviderSession {
             id,
@@ -161,7 +157,7 @@ impl Login {
             },
             second: Some(second),
         };
-        let display = if provider.config.sync_profile {
+        let display = if provider.sync_profile() {
             id.display.clone()
         } else {
             None
@@ -171,11 +167,7 @@ impl Login {
             .await?;
         tx.commit().await?;
         accounts::after_login(state, &user, &token, &id.provider, None, renamed).await?;
-        let end_session = provider.config.end_session
-            && provider
-                .metadata(state.sso.http())
-                .await
-                .is_ok_and(|m| m.end_session_endpoint.is_some());
+        let end_session = provider.end_session(&state.sso).await;
         Ok(Json(AuthResp {
             token: crate::secret::Handed::new(token),
             user: me_payload(&state.db, &user, t).await?,

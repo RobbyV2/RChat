@@ -2,8 +2,8 @@ import { apiBaseOf } from './asks'
 import { watchProviderConfirmation } from './provider_confirmation'
 import type { AccountSession } from './client/session'
 import { allowsAccountOrigin } from './client/hosted_policy'
-import { authBrowser } from './platform'
-import { readLocal, writeLocal, sessionStore } from './instances'
+import { authBrowser, shellInfo } from './platform'
+import { ownInstance, readLocal, writeLocal, sessionStore } from './instances'
 import { apiRoot } from './api_version'
 import { safeNext } from './invite'
 import type { AuthInfo, LinkedProvider, Me } from './types'
@@ -53,6 +53,7 @@ export interface SsoIntent {
   v: 1
   purpose: SsoPurpose
   confirm?: true
+  forward?: true
   origin: string
   username: string | null
   provider: string
@@ -94,6 +95,7 @@ const INTENT = obj({
   v: lit(1),
   purpose: choice('login', 'link', 'reauth'),
   confirm: opt(lit(true)),
+  forward: opt(lit(true)),
   origin: str(),
   username: nullable(str()),
   provider: str(),
@@ -110,6 +112,7 @@ export function parseIntent(raw: string | null, now: number): SsoIntent | null {
     if (
       !i ||
       (i.confirm !== undefined && (i.purpose !== 'login' || !i.username)) ||
+      (i.forward && (i.purpose !== 'login' || i.confirm || i.code || i.error)) ||
       i.at > now ||
       now - i.at >= INTENT_TTL_MS ||
       !/^[A-Za-z0-9_-]{43,128}$/.test(i.verifier) ||
@@ -181,11 +184,28 @@ function saveIntent(intent: SsoIntent) {
   }
   sessionStore.setItem(SSO_KEY, JSON.stringify(intent))
 }
+export const canForward = (origin: string) =>
+  typeof window !== 'undefined' &&
+  !shellInfo() &&
+  authBrowser().returnTo === 'web' &&
+  window.location.origin === origin &&
+  ownInstance()?.origin === origin &&
+  allowsAccountOrigin(origin)
+
+export function forwardReturn(search: string, intent: SsoIntent | null) {
+  if (!intent?.forward || !canForward(intent.origin)) return null
+  const codes = new URLSearchParams(search).getAll('forward_code')
+  return codes.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(codes[0])
+    ? { code: codes[0], verifier: intent.verifier }
+    : null
+}
+
+type SignInProvider = string | { forward: string }
 export const canBegin = (origin: string) =>
   allowsAccountOrigin(origin) && (authBrowser().returnTo === 'app' || location.origin === origin)
 async function begin(
   owner: AccountSession,
-  provider: string,
+  provider: SignInProvider,
   back: string,
   username: string | null,
   purpose: SsoPurpose,
@@ -194,11 +214,15 @@ async function begin(
 ) {
   const origin = owner.conn.origin,
     mark = owner.lifetime.sessionMark()
-  if (!canBegin(origin)) throw new Error(errorText('not_allowed'))
+  const forward = typeof provider !== 'string'
+  const allowed = () =>
+    forward ? purpose === 'login' && !confirm && !ticket && canForward(origin) : canBegin(origin)
+  if (!allowed()) throw new Error(errorText('not_allowed'))
   const intent: SsoIntent = {
     v: 1,
     origin,
-    provider,
+    provider: forward ? provider.forward : provider,
+    ...(forward ? { forward: true as const } : {}),
     username,
     purpose,
     ...(confirm ? { confirm: true as const } : {}),
@@ -210,7 +234,7 @@ async function begin(
   const challenge = await challengeOf(intent.verifier)
   if (
     mark !== owner.lifetime.sessionMark() ||
-    !canBegin(origin) ||
+    !allowed() ||
     readIntent()?.verifier !== intent.verifier
   ) {
     clearIntent(intent)
@@ -218,12 +242,15 @@ async function begin(
   }
   return {
     intent,
-    url: startUrl(apiBaseOf(owner), provider, authBrowser().returnTo, challenge, ticket, confirm),
+    // Peer invite fragments stay in the tab alongside the verifier.
+    url: forward
+      ? '/forward-auth?' + new URLSearchParams({ to: intent.back.split('#', 1)[0], challenge })
+      : startUrl(apiBaseOf(owner), provider, authBrowser().returnTo, challenge, ticket, confirm),
   }
 }
 export async function beginLogin(
   owner: AccountSession,
-  provider: string,
+  provider: SignInProvider,
   back: string,
   username: string | null = null,
   accept: (intent: SsoIntent) => boolean = () => true,

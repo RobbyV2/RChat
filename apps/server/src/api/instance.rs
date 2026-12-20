@@ -172,6 +172,10 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         state.sso.auth_info(password_login, registration),
         &state.limits,
     );
+    if let Some(proxy) = &state.sso.config.forward {
+        info.trust.forward_auth = true;
+        info.trust.forward_name = Some(proxy.name.clone());
+    }
     info.limits.follows_per_channel = follows_per_channel;
     info.limits.follows_per_server = follows_per_server;
     info.limits.followers_per_channel = followers_per_channel;

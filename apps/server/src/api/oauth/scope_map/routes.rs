@@ -239,7 +239,7 @@ operations! {
 
     // Accounts, provider links, sign-in, trust and device credentials stay with the session.
     NEVER => [
-        login, logout, redeem_move_grant, client_consent, exchange, exchange_confirmation,
+        login, logout, redeem_move_grant, client_consent, exchange, exchange_confirmation, forward_exchange,
         backchannel_logout, callback, start, recover, challenge, register, finish, words,
     ];
     NEVER => [

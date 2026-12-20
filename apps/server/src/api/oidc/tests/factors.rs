@@ -1,7 +1,5 @@
 use super::*;
-use crate::api::{reauth::Session, two_factor};
 use rchat_identity::signin::SsoMode;
-use rchat_identity::totp;
 
 impl Fixture {
     async fn account_view(&self, token: &str, path: &str) -> Value {
@@ -17,43 +15,7 @@ impl Fixture {
     }
 
     async fn enable_codes(&self, token: String) -> (String, Vec<String>) {
-        let db = &self.state.db;
-        let password = "a long enough password";
-        let hash = crate::api::auth::hash_password(password).await.unwrap();
-        sqlx::query("UPDATE users SET password_hash=$1 WHERE username=$2")
-            .bind(hash)
-            .bind(&self.name)
-            .execute(db)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-            .bind(crate::api::seal::COPIES).bind(env!("CARGO_PKG_VERSION"))
-            .execute(db).await.unwrap();
-        let session = Session {
-            user: crate::db::get_user(db, &self.name).await.unwrap().unwrap(),
-            token,
-            created_at: self.state.clock.unix(),
-        };
-        let reauth = serde_json::from_value(json!({"password":password})).unwrap();
-        let t = self.state.clock.unix() - 60;
-        let setup = two_factor::begin_at(&self.state, &session, reauth, t)
-            .await
-            .expect("begin");
-        let key = totp::Secret::from_base32(&setup.key.replace(' ', "")).unwrap();
-        let code = totp::totp(key.bytes(), t, totp::DIGITS, totp::Algo::Sha1).unwrap();
-        let codes = two_factor::confirm_at(
-            &self.state,
-            &session,
-            two_factor::TotpConfirm {
-                enrolment: setup.enrolment,
-                code,
-                sign_out_others: Some(false),
-            },
-            t,
-        )
-        .await
-        .expect("confirm");
-        (setup.key, codes.recovery_codes)
+        crate::api::test_util::identity::enable_codes(&self.state, &self.name, token).await
     }
 
     async fn finish_provider(&self, step: &Value, proof: Value) -> Response {

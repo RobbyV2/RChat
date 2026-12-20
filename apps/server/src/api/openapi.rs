@@ -245,6 +245,7 @@ impl Modify for Bearer {
         super::oidc::unlink_ticket_provider,
         super::oidc::callback,
         super::oidc::exchange,
+        super::forward_auth::forward_exchange,
         super::oidc::exchange_confirmation,
         super::oidc::backchannel_logout,
         super::oidc::client_consent,

@@ -26,6 +26,12 @@ describe('parseTrustInfo', () => {
     })
   })
 
+  test('the proxy name is shown only when proxy sign-in is advertised', () => {
+    const trust = { ...INSTANCE.trust, forward_name: 'company' }
+    expect(parseTrustInfo({ trust })?.forwardName).toBeUndefined()
+    expect(parseTrustInfo({ trust: { ...trust, forward_auth: true } })?.forwardName).toBe('company')
+  })
+
   test('fills what a version 1 instance leaves out', () => {
     expect(parseTrustInfo({ trust: { version: 1, algs: ['argon', 's256'] } })).toEqual({
       version: 1,

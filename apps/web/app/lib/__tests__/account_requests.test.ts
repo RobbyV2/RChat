@@ -255,6 +255,7 @@ for (const stage of ['discovery', 'settings'] as const) {
         user: me('alice'),
         token: 'issued',
         end_session: false,
+        to: null,
         confirmation: null,
         trust: null,
       })

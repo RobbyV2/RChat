@@ -3406,6 +3406,149 @@
     ],
     [
       {
+        "note": "# Sign-in through an authentication proxy"
+      },
+      {
+        "note": "# Protect /forward-auth at the proxy and replace all identity headers there."
+      },
+      {
+        "env": "FORWARD_AUTH",
+        "name": "FORWARD_AUTH",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Allowed proxy addresses or CIDR ranges, comma separated. Leave TRUST_PROXY off."
+      },
+      {
+        "env": "FORWARD_AUTH_PEERS",
+        "name": "FORWARD_AUTH_PEERS",
+        "set": false,
+        "value": "192.0.2.10"
+      },
+      {
+        "note": "# custom, authelia, oauth2-proxy, authentik or pomerium. Keep the provider ID stable."
+      },
+      {
+        "env": "FORWARD_AUTH_PRESET",
+        "name": "FORWARD_AUTH_PRESET",
+        "set": false,
+        "value": "custom"
+      },
+      {
+        "env": "FORWARD_AUTH_NAME",
+        "name": "FORWARD_AUTH_NAME",
+        "set": false,
+        "value": "proxy"
+      },
+      {
+        "note": "# For custom, set both the stable subject and username headers. Other presets supply defaults."
+      },
+      {
+        "env": "FORWARD_AUTH_SUBJECT_HEADER",
+        "name": "FORWARD_AUTH_SUBJECT_HEADER",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FORWARD_AUTH_USER_HEADER",
+        "name": "FORWARD_AUTH_USER_HEADER",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FORWARD_AUTH_NAME_HEADER",
+        "name": "FORWARD_AUTH_NAME_HEADER",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FORWARD_AUTH_GROUPS_HEADER",
+        "name": "FORWARD_AUTH_GROUPS_HEADER",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FORWARD_AUTH_GROUPS_SEPARATOR",
+        "name": "FORWARD_AUTH_GROUPS_SEPARATOR",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Set this header at the proxy only after authentication. Supply the secret directly or by file."
+      },
+      {
+        "env": "FORWARD_AUTH_SECRET_HEADER",
+        "name": "FORWARD_AUTH_SECRET_HEADER",
+        "set": false,
+        "value": "X-RChat-Proxy-Secret"
+      },
+      {
+        "env": "FORWARD_AUTH_SECRET",
+        "name": "FORWARD_AUTH_SECRET",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FORWARD_AUTH_SECRET_FILE",
+        "name": "FORWARD_AUTH_SECRET_FILE",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Pomerium uses its signed assertion. Set the signing key URL, audience and issuer together."
+      },
+      {
+        "env": "FORWARD_AUTH_JWKS_URL",
+        "name": "FORWARD_AUTH_JWKS_URL",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FORWARD_AUTH_AUDIENCE",
+        "name": "FORWARD_AUTH_AUDIENCE",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FORWARD_AUTH_ISSUER",
+        "name": "FORWARD_AUTH_ISSUER",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Create accounts on first sign-in when registration allows it. Only the named subject can create the first site administrator."
+      },
+      {
+        "env": "FORWARD_AUTH_AUTO_CREATE",
+        "name": "FORWARD_AUTH_AUTO_CREATE",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "env": "FORWARD_AUTH_FIRST_SUBJECT",
+        "name": "FORWARD_AUTH_FIRST_SUBJECT",
+        "set": false,
+        "value": ""
+      },
+      {
+        "env": "FORWARD_AUTH_LOGOUT_URL",
+        "name": "FORWARD_AUTH_LOGOUT_URL",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# rchat asks for a local code when enrolled. Proxy sign-ins carry no amr. Use provider only if the proxy always requires two factors."
+      },
+      {
+        "env": "FORWARD_AUTH_TWO_FACTOR",
+        "name": "FORWARD_AUTH_TWO_FACTOR",
+        "set": false,
+        "value": "rchat"
+      }
+    ],
+    [
+      {
         "note": "# Sign-in providers"
       },
       {
@@ -7337,6 +7480,109 @@
       "max": 1000000,
       "min": 1,
       "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "FORWARD_AUTH",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_PEERS",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "custom",
+      "env": "FORWARD_AUTH_PRESET",
+      "kind": "choice",
+      "scope": "start",
+      "words": ["custom", "authelia", "oauth2-proxy", "authentik", "pomerium"]
+    },
+    {
+      "default": "proxy",
+      "env": "FORWARD_AUTH_NAME",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_SUBJECT_HEADER",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_USER_HEADER",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_NAME_HEADER",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_GROUPS_HEADER",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_GROUPS_SEPARATOR",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "X-RChat-Proxy-Secret",
+      "env": "FORWARD_AUTH_SECRET_HEADER",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_SECRET",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_SECRET_FILE",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_JWKS_URL",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_AUDIENCE",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_ISSUER",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "FORWARD_AUTH_AUTO_CREATE",
+      "kind": "switch",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_FIRST_SUBJECT",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "FORWARD_AUTH_LOGOUT_URL",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "default": "rchat",
+      "env": "FORWARD_AUTH_TWO_FACTOR",
+      "kind": "choice",
+      "scope": "start",
+      "words": ["rchat", "amr", "provider"]
     },
     {
       "env": "OIDC_PROVIDERS",

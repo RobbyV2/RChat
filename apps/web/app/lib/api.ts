@@ -269,15 +269,23 @@ export class ApiClient {
   async ssoExchange(body: ExchangeRequest): Promise<ExchangeResponse> {
     const confirmation = body.confirm_as !== undefined
     const factor = 'factor' in body
+    const forward = !factor && body.forward === true
     const path = factor
       ? ops.finish.path
-      : confirmation
-        ? '/auth/oidc/exchange/confirmation'
-        : '/auth/oidc/exchange'
+      : forward
+        ? ops.forward_exchange.path
+        : confirmation
+          ? ops.exchange_confirmation.path
+          : ops.exchange.path
     // The exchange code is already spent. Only the one-use handle and local proof
     // belong on the second-factor endpoint, including on a saved-account return.
-    const response = await this.send('POST', path, factor ? body.factor : body, {
-      under: 'root',
+    const payload = factor
+      ? body.factor
+      : forward
+        ? { code: body.code, verifier: body.verifier, username: body.username }
+        : body
+    const response = await this.send('POST', path, payload, {
+      under: forward ? 'base' : 'root',
       as: 'nobody',
       cookies: 'omit',
       redirect: 'error',
@@ -300,9 +308,13 @@ export class ApiClient {
         trust,
         confirmation,
         end_session: end_session ?? false,
+        to: null,
       }
     }
-    return answered(response, confirmation ? ops.exchange_confirmation : ops.exchange)
+    return answered(
+      response,
+      forward ? ops.forward_exchange : confirmation ? ops.exchange_confirmation : ops.exchange
+    )
   }
 
   // The instance's discovery document, on the unversioned path every version serves. Only a JSON
