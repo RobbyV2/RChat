@@ -59,8 +59,8 @@ class Hop(socketserver.BaseRequestHandler):
                 return
             method, path, _ = request.split(b' ', 2)
             if method in (b'OPTIONS', b'GET', b'POST') and re.fullmatch(
-                    rb'/api/v1/(auth/login|channels/[0-9]+/messages|media|p2p/ice|relay/ticket)', path):
-                print('SOCKS5', host, method.decode(), path.decode())
+                    rb'/api/v1/(auth/login|channels/[0-9]+/messages|media(?:/[a-f0-9]{32})?|p2p/ice|relay/ticket)', path):
+                print('SOCKS5', host, method.decode(), path.split(b'/')[3].decode())
                 remote.sendall(request)
                 self.pump(client, remote)
                 return
@@ -83,8 +83,6 @@ class Hop(socketserver.BaseRequestHandler):
                 raw = src.recv(65536)
                 if not raw:
                     return
-                if src is remote and raw.startswith(b'HTTP/1.1 '):
-                    print("status", raw[9:12].decode())
                 (remote if src is client else client).sendall(raw)
 
 
@@ -95,7 +93,11 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         if embedded:
             api(3020, 'health')
-        fixture = json.dumps(dict(data=data, resuming=resuming)).replace('<', r'\u003c')
+        # Resume with the fixture's existing session, as the app does after a
+        # restart. The initial load must obtain its own session through WebKit.
+        sessions = [token for _, token in data] if resuming else []
+        fixture = json.dumps(dict(data=[info for info, _ in data], sessions=sessions,
+                                  resuming=resuming)).replace('<', r'\u003c')
         body = ('<!DOCTYPE html><title>Smoke</title><script id="fixture" type="application/json">'
                 + fixture + '</script>').encode()
         self.send_response(200)
@@ -154,7 +156,7 @@ def instance(stack, home, idx, host, port):
     club = api(port, 'servers', {'name': 'testroom'}, token)
     channel = next(room['id'] for room in club['channels'] if room['kind'] == 'text')
     return dict(origin=f'http://{host}:{port}', owner=dict(kind='account', id=name + '@' + host),
-                username=name, channel=channel, servers=[], stream=0, ticket=None)
+                username=name, channel=channel, servers=[], stream=0, ticket=None), token
 
 
 if {name for _, name in socket.if_nameindex()} != {'lo'}:
@@ -173,9 +175,9 @@ with tempfile.TemporaryDirectory() as work, contextlib.ExitStack() as cleanup:
     private.mkdir(parents=True)
     settings = dict(v=1, mode='chain', chain=[dict(id='linuxrig', kind='socks5',
                     host=loopback, port=socks.server_address[1])], rules=[
-                    dict(tag=data[1]['owner'], use='direct')])
+                    dict(tag=data[1][0]['owner'], use='direct')])
     (private / 'proxy.json').write_text(json.dumps(settings))
-    env = dict(os.environ, RCHAT_SMOKE='/rig/linux_relay.js', XDG_CONFIG_HOME=str(root / 'config'),
+    env = dict(os.environ, RCHAT_SMOKE='/rig/linux_relay.js', XDG_CONFIG_HOME=str(root / 'config'), RUST_LOG='error',
                XDG_DATA_HOME=str(root / 'data'), XDG_CACHE_HOME=str(root / 'cache'))
     if embedded:
         env['RCHAT_SMOKE_SERVER'] = '3020'
