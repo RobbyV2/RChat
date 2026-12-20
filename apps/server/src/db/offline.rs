@@ -5,15 +5,21 @@ use crate::config::AppConfig;
 use anyhow::{Context, Result, ensure};
 use sqlx::{AnyConnection, Connection};
 use std::fs::{File, OpenOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MOVE_LOCK: i64 = 0x7263_6861_7402;
 const BUSY: &str = "The database is in use. Stop every server and wait for other moves to finish.";
 
+/// The coordination file next to a SQLite database.
+pub fn sqlite_lock_path(path: &Path) -> PathBuf {
+    let mut lock = path.as_os_str().to_owned();
+    lock.push(".rchat.lock");
+    lock.into()
+}
+
 fn lock_file(path: &Path, exclusive: bool) -> Result<File> {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    let mut lock = canonical.into_os_string();
-    lock.push(".rchat.lock");
+    let lock = sqlite_lock_path(&canonical);
     let file = OpenOptions::new()
         .read(true)
         .write(true)
