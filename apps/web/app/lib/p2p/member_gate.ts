@@ -5,6 +5,8 @@
 // steps are ordinary ACL ops of the device that runs them, so a run can stop anywhere and the
 // next one goes on from what the server shows.
 import { isRecord } from '../bytes'
+import { answer, core } from './core_load'
+import { ServerAuthorityDenied } from './server/types'
 import { EVERYONE, P } from './acl/rules'
 import type { Summary } from './acl/summary'
 
@@ -50,45 +52,49 @@ const roomRule = (talk: boolean) => (talk ? GATE_BITS : P.ViewChannel)
 export const takenBits = (setup: Pick<GateSetup, 'waitingRooms'>) =>
   setup.waitingRooms.length ? GATE_BITS : P.SendMessages
 
-// What is left to do for `setup` in the server `s` shows now.
-export const gatePlan = (s: Summary, setup: GateSetup): GatePlan => {
-  const role = setup.role !== null && s.roles[setup.role] ? setup.role : null
-  const skip = new Set(bridgesOf(s))
-  const members = Object.entries(s.members)
-    .filter(([ik, m]) => m.m === 'join' && !skip.has(ik))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-  const owners = new Set(s.owners)
-  const holds = (roles: string[]) =>
-    roles.reduce((bits, r) => bits | (s.roles[r]?.bits ?? 0), 0) & GATE_BITS
-  const give = members
-    .filter(
-      ([ik, m]) =>
-        !owners.has(ik) &&
-        (role === null || !m.roles.includes(role)) &&
-        holds(m.roles.filter(r => r !== role)) !== GATE_BITS
-    )
-    .map(([ik]) => ik)
-  const want = roomRule(setup.talk)
-  const rooms = setup.waitingRooms.filter(ch => {
-    const rule = s.overwrites[ch]?.[EVERYONE_RULE]
-    return s.channels[ch] !== undefined && (rule?.allow ?? 0) !== want
+const roster = (s: Summary, only?: string) =>
+  JSON.stringify({
+    owners: s.owners,
+    bridges: bridgesOf(s),
+    members: (only === undefined ? Object.keys(s.members) : [only]).map(ik => {
+      const m = s.members[ik]
+      return [ik, m?.m === 'join', m?.roles ?? []]
+    }),
   })
-  const everyone = s.everyone & takenBits(setup)
-  const bits = role === null ? 0 : (s.roles[role]?.bits ?? 0) & GATE_BITS
-  return {
-    role,
-    give,
-    total: members.length,
-    rooms,
-    everyone,
-    done:
-      role !== null &&
-      bits === GATE_BITS &&
-      give.length === 0 &&
-      rooms.length === 0 &&
-      everyone === 0,
-  }
-}
+
+export const waitingMembers = (s: Summary, role: string): string[] =>
+  answer(core().serverWaiting(roster(s), role))
+
+// Under the room lock, a queued assignment only needs to read one identity.
+export const stillWaiting = (s: Summary, role: string, ik: string): boolean =>
+  answer<string[]>(core().serverWaiting(roster(s, ik), role)).length === 1
+
+// What is left to do for the setup given the current server summary.
+const planFor = (
+  s: Summary,
+  setup: Pick<GateSetup, 'role' | 'waitingRooms' | 'talk'>,
+  only?: string
+): GatePlan =>
+  answer(
+    core().serverMemberPlan(
+      roster(s, only),
+      JSON.stringify({
+        role: setup.role,
+        roles: Object.fromEntries(Object.entries(s.roles).map(([r, row]) => [r, row.bits])),
+        everyone: s.everyone,
+        talk: setup.talk,
+        rooms: setup.waitingRooms.map(ch => [
+          ch,
+          s.channels[ch] === undefined ? null : (s.overwrites[ch]?.[EVERYONE_RULE]?.allow ?? 0),
+        ]),
+      })
+    )
+  )
+
+export const gatePlan = (s: Summary, setup: GateSetup) => planFor(s, setup)
+
+export const needsGrant = (s: Summary, role: string, ik: string) =>
+  !!s.roles[role] && planFor(s, { role, waitingRooms: [], talk: false }, ik).give.length === 1
 
 // What the gate needs of a device's P2P servers.
 export interface GateHost {
@@ -123,7 +129,7 @@ export interface GateProgress {
 // Keep each run within the allowance for signed role assignments. Both the initial
 // gate setup and subsequent admissions can resume from the current signed state.
 export const gateBatch = (members: string[], batch = 50) =>
-  members.slice(0, Math.max(0, Math.min(50, batch)))
+  members.slice(0, Math.max(0, Math.min(core().serverAdmissionBatch(), batch)))
 
 // One run of the gate's setup: makes the role, gives it to at most `batch` more members, and
 // once nobody is left without it writes the waiting rooms' rules and takes the bits from
@@ -155,7 +161,12 @@ export async function runGate(
   for (const bit of [P.ViewChannel, P.SendMessages])
     if ((held & bit) === 0) await host.roles.setRoleBit(room, role, bit, true)
   for (const ik of gateBatch(plan.give, batch)) {
-    await host.roles.grandfatherRole(room, ik, role).catch(() => blocked.push(ik))
+    try {
+      await host.roles.grandfatherRole(room, ik, role)
+    } catch (error) {
+      if (!(error instanceof ServerAuthorityDenied)) throw error
+      blocked.push(ik)
+    }
     onProgress?.(at())
   }
   if (at().given < plan.total) return { role, ...at() }

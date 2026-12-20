@@ -14,7 +14,8 @@ import { mayAdmit } from '../automation_runner'
 import { serverWire } from '../db'
 import type { Message } from '../frames'
 import { liveCerts, peerId } from '../keys'
-import { bridgesOf, gateBatch } from '../member_gate'
+import { bridgesOf, gateBatch, stillWaiting, waitingMembers } from '../member_gate'
+import { answer as decode, core } from '../core_load'
 import type { Session } from '../session'
 import { can, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state'
 import { ROLES, rulesOf } from '../acl/rules'
@@ -23,9 +24,9 @@ import { malformed, readWith, unentitled, volume } from '../strike'
 import { anything, int, obj, str } from '../../schema'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
-import { assignRole, revokeRole } from './roles'
+import { memberRoleNow } from './roles'
 import { take, type Turn } from './runner'
-import { ServerError } from './types'
+import { ServerAuthorityDenied, ServerError } from './types'
 
 // Admission to a P2P server whose onboarding names a Member role: a member without it waits.
 // They agree to the rules and answer the questions on their own device, which keeps the answer and
@@ -59,7 +60,6 @@ const QUEUE_META = 'onb_answers'
 const WAITING_META = 'onb_waiting'
 const WAITING_MAX = 500
 const PER_SESSION = 20
-const ID_MAX = 16
 const IN = 0
 const PENDING = 1
 
@@ -131,13 +131,21 @@ export const missingFor = (
 const admits = (s: Summary, ik: string) =>
   membershipOf(s, ik) === 'join' && (s.owners.includes(ik) || can(s, ik, ROLES))
 
-const readQueue = async (cx: ServerCtx): Promise<OnbAnswer[]> => {
-  const raw = await cx.db.get('meta', QUEUE_META).catch(() => null)
-  return Array.isArray(raw) ? (raw as OnbAnswer[]) : []
-}
+const answersOf = (raw: unknown) => (Array.isArray(raw) ? (raw as OnbAnswer[]) : [])
 
-const writeQueue = (cx: ServerCtx, q: OnbAnswer[]) =>
-  cx.db.put('meta', q, QUEUE_META).catch(() => {})
+const readQueue = async (cx: ServerCtx) =>
+  answersOf(await cx.db.get('meta', QUEUE_META).catch(() => null))
+
+// Room locks are separate. Read and update the shared answer list in one database
+// transaction so a reply or retry in one room cannot overwrite another room's answer.
+async function updateQueue<T>(cx: ServerCtx, update: (q: OnbAnswer[]) => [OnbAnswer[], T]) {
+  const tx = cx.db.transaction('meta', 'readwrite')
+  const old = answersOf(await tx.store.get(QUEUE_META))
+  const [next, result] = update(old)
+  if (next !== old) await tx.store.put(next, QUEUE_META)
+  await tx.done
+  return result
+}
 
 const wireOf = (a: OnbAnswer): Message => ({
   t: 'onb_answer',
@@ -207,17 +215,14 @@ export async function answer(
 ): Promise<boolean> {
   if (cx.myMembership(room) !== 'join') throw new ServerError('Join the server first')
   const config = await configOf(cx, room)
-  const before = await myAnswer(cx, room)
-  const picks = answers ?? before?.answers ?? {}
-  const read = checkAnswers(config, picks)
-  if ('problems' in read) throw new ServerError("Those answers don't fit this server's questions")
-  const a: OnbAnswer = {
-    room,
-    v: v ?? before?.v ?? null,
-    answers: read.ok,
-    at: cx.clock.now(),
-  }
-  await writeQueue(cx, [...(await readQueue(cx)).filter(x => x.room !== room), a])
+  const a = await updateQueue<OnbAnswer>(cx, queue => {
+    const before = queue.find(x => x.room === room)
+    const picks = answers ?? before?.answers ?? {}
+    const read = checkAnswers(config, picks)
+    if ('problems' in read) throw new ServerError("Those answers don't fit this server's questions")
+    const next = { room, v: v ?? before?.v ?? null, answers: read.ok, at: cx.clock.now() }
+    return [[...queue.filter(x => x.room !== room), next], next]
+  })
   const s = cx.sumOf(room)
   if (!waits(s, memberRole(config, s), cx.me)) return true
   const took = await deliver(cx, a)
@@ -230,7 +235,10 @@ export async function retryAnswers(cx: ServerCtx, s: Session) {
   const ik = s.remote?.ik
   if (!ik) return
   const now = cx.clock.now()
-  const q = (await readQueue(cx)).filter(a => now - a.at < QUEUE_MS)
+  const q = await updateQueue<OnbAnswer[]>(cx, queue => {
+    const fresh = queue.filter(a => now - a.at < QUEUE_MS)
+    return [fresh.length === queue.length ? queue : fresh, fresh]
+  })
   for (const a of q) {
     const st = cx.sumOf(a.room)
     if (cx.myMembership(a.room) !== 'join' || !admits(st, ik)) continue
@@ -238,13 +246,16 @@ export async function retryAnswers(cx: ServerCtx, s: Session) {
     if (config && waits(st, memberRole(config, st), cx.me) && (await offer(cx, s, a)))
       cx.changed(a.room)
   }
-  await writeQueue(cx, q)
 }
 
 // Whether a moderator took the Member role from `ik`: the latest admitted assign or revoke of the
 // role to them is a revoke by someone else. Every device reads it from the same events, and
 // nobody but a moderator's Let in gives the role to them again.
 export async function heldIn(cx: ServerCtx, room: string, role: string, ik: string) {
+  return (await heldMembers(cx, room, role, ik)).has(ik)
+}
+
+async function heldMembers(cx: ServerCtx, room: string, role: string, only?: string) {
   const of = (type: 'assign' | 'revoke') =>
     cx.db.getAllFromIndex(
       'events',
@@ -252,15 +263,15 @@ export async function heldIn(cx: ServerCtx, room: string, role: string, ik: stri
       IDBKeyRange.bound([room, type, ''], [room, type, '￿'])
     )
   const recs = (await Promise.all([of('assign'), of('revoke')])).flat()
-  let latest: { aseq: number; revoke: boolean; by: string } | null = null
+  const rows: [string, number, boolean, string][] = []
   for (const r of recs) {
     if (r.aseq === undefined) continue
     const c = serverWire(r).c as Record<string, unknown> | undefined
-    if (c?.to !== ik || c.role !== role) continue
-    if (!latest || r.aseq > latest.aseq)
-      latest = { aseq: r.aseq, revoke: r.type === 'revoke', by: r.sender }
+    if (typeof c?.to !== 'string' || c.role !== role || (only !== undefined && only !== c.to))
+      continue
+    rows.push([c.to, r.aseq, r.type === 'revoke', r.sender])
   }
-  return latest !== null && latest.revoke && latest.by !== ik
+  return new Set(decode<string[]>(core().serverHeld(JSON.stringify(rows))))
 }
 
 interface Waiting {
@@ -278,9 +289,12 @@ const readWaiting = async (cx: ServerCtx): Promise<WaitingStore> => {
 }
 
 const keepWaiting = async (cx: ServerCtx, room: string, w: Waiting) => {
-  const all = await readWaiting(cx)
+  const tx = cx.db.transaction('meta', 'readwrite')
+  const raw = await tx.store.get(WAITING_META)
+  const all = isRecord(raw) ? (raw as WaitingStore) : {}
   const list = [...(all[room] ?? []).filter(x => x.ik !== w.ik), w].slice(-WAITING_MAX)
-  await cx.db.put('meta', { ...all, [room]: list }, WAITING_META).catch(() => {})
+  await tx.store.put({ ...all, [room]: list }, WAITING_META)
+  await tx.done
 }
 
 export interface WaitingRow {
@@ -298,8 +312,7 @@ const queues = new WeakMap<Summary, { role: string; ids: string[] }>()
 export function waitingIds(s: Summary, role: string): string[] {
   const cached = queues.get(s)
   if (cached?.role === role) return cached.ids
-  const bridges = new Set(bridgesOf(s))
-  const ids = Object.keys(s.members).filter(ik => !bridges.has(ik) && waits(s, role, ik))
+  const ids = waitingMembers(s, role)
   queues.set(s, { role, ids })
   return ids
 }
@@ -314,9 +327,12 @@ export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingR
   const kept = new Map(((await readWaiting(cx))[room] ?? []).map(w => [w.ik, w]))
   const now = cx.clock.now()
   const rows: WaitingRow[] = []
-  for (const ik of waitingIds(s, role)) {
+  const ids = waitingIds(s, role)
+  if (!ids.length) return []
+  const holds = await heldMembers(cx, room, role)
+  for (const ik of ids) {
     const w = kept.get(ik) ?? null
-    const held = await heldIn(cx, room, role, ik)
+    const held = holds.has(ik)
     rows.push({
       ik,
       state: held ? 'held' : 'pending',
@@ -328,17 +344,40 @@ export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingR
   return rows.sort((a, b) => (a.joinedAt ?? 0) - (b.joinedAt ?? 0) || (a.ik < b.ik ? -1 : 1))
 }
 
-// A moderator's Let in: this device gives `ik` the Member role, past whatever is left.
+// Resolve the active role and the target under the same lock as the signed op.
+// Manual approval can lift a hold. Batch approval must preserve later holds.
+type Decision =
+  | { kind: 'letIn' }
+  | { kind: 'batch'; role: string; before: number }
+  | { kind: 'hold'; reason?: string }
+
+const decideMember = (cx: ServerCtx, room: string, ik: string, change: Decision) =>
+  cx.locked(room, async () => {
+    await cx.ensureRt(room).loading
+    const s = cx.sumOf(room)
+    const role = memberRole(await configOf(cx, room), s)
+    if (!role) throw new ServerError("This server doesn't let people in by a role")
+    if (change.kind === 'hold') {
+      if (!memberOf(s, ik)?.roles.includes(role)) return false
+      await memberRoleNow(cx, room, ik, role, true, change.reason)
+      return true
+    }
+    if (!stillWaiting(s, role, ik)) return false
+    if (
+      change.kind === 'batch' &&
+      (role !== change.role ||
+        (memberOf(s, ik)?.joinTs ?? Infinity) >= change.before ||
+        (await heldIn(cx, room, role, ik)))
+    )
+      return false
+    await memberRoleNow(cx, room, ik, role, false)
+    return true
+  })
+
 export async function letIn(cx: ServerCtx, room: string, ik: string) {
-  const s = cx.sumOf(room)
-  const role = memberRole(await configOf(cx, room), s)
-  if (!role) throw new ServerError("This server doesn't let people in by a role")
-  if (bridgesOf(s).includes(ik) || !waits(s, role, ik)) return
-  await assignRole(cx, room, ik, role)
+  await decideMember(cx, room, ik, { kind: 'letIn' })
 }
 
-// A batch acts on the confirmed pending queue. The signed event still checks the
-// assigning member's permissions and rank. Never override a hold that came in meanwhile.
 export async function letInAll(cx: ServerCtx, room: string, before: number): Promise<number> {
   const role = memberRole(await configOf(cx, room), cx.sumOf(room))
   if (!role) throw new ServerError("This server doesn't let people in by a role")
@@ -347,55 +386,27 @@ export async function letInAll(cx: ServerCtx, room: string, before: number): Pro
     .map(w => w.ik)
   let given = 0
   for (const ik of gateBatch(names)) {
-    if (await heldIn(cx, room, role, ik)) continue
-    const s = cx.sumOf(room)
-    if (
-      !waits(s, role, ik) ||
-      bridgesOf(s).includes(ik) ||
-      (memberOf(s, ik)?.joinTs ?? Infinity) >= before
-    )
-      continue
     try {
-      await assignRole(cx, room, ik, role)
-      given++
+      if (await decideMember(cx, room, ik, { kind: 'batch', role, before })) given++
     } catch (error) {
-      if (!(error instanceof ServerError)) throw error
+      if (!(error instanceof ServerAuthorityDenied)) throw error
     }
   }
   return given
 }
 
-// A moderator's Send to the waiting room: this device takes the Member role from `ik`. Until a
-// moderator lets them in again, no device gives it back for their answers.
 export async function holdMember(cx: ServerCtx, room: string, ik: string, reason?: string) {
-  const s = cx.sumOf(room)
-  const role = memberRole(await configOf(cx, room), s)
-  if (!role) throw new ServerError("This server doesn't let people in by a role")
-  if (!memberOf(s, ik)?.roles.includes(role)) return
-  await revokeRole(cx, room, ik, role, reason)
+  await decideMember(cx, room, ik, { kind: 'hold', reason })
 }
 
 const sessionCounts = new WeakMap<Session, number>()
 
-const idList = (x: unknown, max: number): string[] | null =>
-  Array.isArray(x) &&
-  x.length <= max &&
-  x.every(id => typeof id === 'string' && id.length >= 1 && id.length <= ID_MAX)
-    ? (x as string[])
-    : null
-
 const parseAnswers = (cx: ServerCtx, x: unknown): OnbAnswers | null => {
   if (!isRecord(x)) return null
-  const lim = cx.local.automation
-  const entries = Object.entries(x)
-  if (entries.length > lim.questions) return null
-  const out: OnbAnswers = {}
-  for (const [q, picks] of entries) {
-    const ids = idList(picks, lim.choices)
-    if (q.length < 1 || q.length > ID_MAX || !ids) return null
-    out[q] = ids
-  }
-  return out
+  const { questions, choices } = cx.local.automation
+  return core().serverAcceptsAnswers(JSON.stringify(x), questions, choices)
+    ? (x as OnbAnswers)
+    : null
 }
 
 // An answer a member who waits sent us: when we give roles here and nothing is left for them, we
@@ -435,14 +446,22 @@ export async function onAnswer(cx: ServerCtx, m: Message, s: Session) {
   if (left === null) return reply(false)
   if (await heldIn(cx, room, role, r.ik)) return reply(false, ['held'])
   if (left.length) {
-    await keepWaiting(cx, room, { ik: r.ik, v: v ?? null, answers: read.ok, at: cx.clock.now() })
+    await keepWaiting(cx, room, {
+      ik: r.ik,
+      v: v ?? null,
+      answers: read.ok,
+      at: cx.clock.now(),
+    }).catch(() => {})
     cx.changed(room)
     return reply(
       false,
       left.map(x => String(x.kind))
     )
   }
-  const turn = admission(cx, room, r.ik, role, docs.onboarding.requirements?.author ?? null)
+  const turn = admission(cx, room, r.ik, role, docs.onboarding.requirements?.author ?? null, {
+    v: v ?? null,
+    answers: read.ok,
+  })
   const taken = take(cx, turn)
   const first = await Promise.race([taken, Promise.resolve(null)])
   reply(first === null || first === 'busy' || first === 'acted' || first === 'seen')
@@ -459,26 +478,44 @@ export const admission = (
   room: string,
   ik: string,
   role: string,
-  author: string | null
-): Turn => ({
-  room,
-  event: `onb\n${ik}`,
-  authors: author ? [author] : [],
-  automation: ONBOARDING_RUN,
-  locked: false,
-  pausable: false,
-  moderation: false,
-  allowed: s =>
-    !bridgesOf(s).includes(ik) &&
-    author !== null &&
-    mayAdmit(
-      standingOf(s, author),
-      standingOf(s, cx.me),
-      { rank: rankOf(s, ik) },
-      { rank: roleRank(s, role), bits: s.roles[role]?.bits ?? 0 },
-      rulesOf(s.rules)
-    ),
-  eligible: (s, x) => admits(s, x),
-  done: s => !waits(s, role, ik),
-  act: () => cx.emit(room, 'assign', () => ({ to: ik, role })).then(() => {}),
-})
+  author: string | null,
+  submitted: Pick<OnbAnswer, 'v' | 'answers'>
+): Turn => {
+  const turn: Turn = {
+    room,
+    event: `onb\n${ik}`,
+    authors: author ? [author] : [],
+    automation: ONBOARDING_RUN,
+    locked: false,
+    pausable: false,
+    moderation: false,
+    allowed: s =>
+      !bridgesOf(s).includes(ik) &&
+      author !== null &&
+      mayAdmit(
+        standingOf(s, author),
+        standingOf(s, cx.me),
+        { rank: rankOf(s, ik) },
+        { rank: roleRank(s, role), bits: s.roles[role]?.bits ?? 0 },
+        rulesOf(s.rules)
+      ),
+    eligible: (s, x) => admits(s, x),
+    done: s => !waits(s, role, ik),
+    act: () =>
+      cx.locked(room, async () => {
+        await cx.ensureRt(room).loading
+        const s = cx.sumOf(room)
+        if (!turn.allowed(s) || !stillWaiting(s, role, ik)) return
+        // An answer may wait behind a new rules version, a changed author, or a hold.
+        const docs = await roomDocs(cx, room)
+        if (docs.onboarding.requirements?.author !== author) return
+        const config = assembled(docs)
+        if (memberRole(config, s) !== role || 'problems' in checkAnswers(config, submitted.answers))
+          return
+        const left = missingFor(config, s, ik, submitted, cx.clock.now())
+        if (left?.length !== 0 || (await heldIn(cx, room, role, ik))) return
+        await memberRoleNow(cx, room, ik, role, false)
+      }),
+  }
+  return turn
+}
