@@ -175,7 +175,14 @@ impl ApplicationEdit {
             }
             Self::SubjectGroup { .. } => {}
         }
-        app.validate()?;
+        // Leaving an approved permission in place must not block unrelated
+        // changes while the site switch is off. Every addition requires both.
+        let adding_admin = matches!(self, Self::AddScope{scope,..} if scope=="admin");
+        app.validate_edit(
+            !adding_admin
+                || (row.try_get::<i64, _>("may_ask_admin")? != 0
+                    && row.try_get::<String, _>("admin_scope")? == "1"),
+        )?;
         if let Self::RemoveScope { scope } = self
             && app.scopes.contains(scope)
         {

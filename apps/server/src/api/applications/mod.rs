@@ -117,7 +117,9 @@ pub(crate) async fn lock(conn: &mut AnyConnection, id: &str) -> Result<(), ApiEr
 }
 
 async fn member(conn: &mut AnyConnection, id: &str, uid: i64) -> Result<AnyRow, ApiError> {
-    sqlx::query("SELECT a.*,m.role,m.uid AS member_id FROM applications a JOIN application_members m ON a.id=m.app_id
+    sqlx::query("SELECT a.*,m.role,m.uid AS member_id,
+            COALESCE((SELECT value FROM settings WHERE key='application_admin_scope'),'0') AS admin_scope
+            FROM applications a JOIN application_members m ON a.id=m.app_id
             WHERE a.id=$1 AND m.uid=$2 AND m.state='active' AND m.seat='' AND a.deleted_at IS NULL AND a.kind='oauth'")
         .bind(id).bind(uid).fetch_optional(conn).await?.ok_or_else(not_found)
 }

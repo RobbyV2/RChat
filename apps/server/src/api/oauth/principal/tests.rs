@@ -64,6 +64,18 @@ async fn grant(state: &AppState, owner: &str, application: Option<&str>, scopes:
     if let Some(id) = application {
         sqlx::query("INSERT INTO applications(id, kind, name, subject_group, subject_key_v, created_at, updated_at) VALUES($1,'oauth',$1,$1,1,1,1) ON CONFLICT(id) DO NOTHING")
             .bind(id).execute(db).await.unwrap();
+        if scopes.split_ascii_whitespace().any(|s| s == "admin") {
+            crate::api::test_util::site_sets(
+                state,
+                serde_json::json!({"application_admin_scope":true}),
+            )
+            .await;
+            sqlx::query("UPDATE applications SET may_ask_admin=1 WHERE id=$1")
+                .bind(id)
+                .execute(db)
+                .await
+                .unwrap();
+        }
     }
     let token = new_secret(secret);
     let id:i64 = sqlx::query_scalar(
@@ -630,6 +642,10 @@ async fn application_admin_cannot_change_proof_of_work() {
             ("/admin/pow", r#"{"pow":"on"}"#),
             ("/admin/pow", r#"{"pow_k":"8"}"#),
             ("/admin/settings", r#"{"pow":"on"}"#),
+            (
+                "/admin/settings",
+                r#"{"application_admin_scope":false,"p2p":false}"#,
+            ),
         ] {
             let (status, headers, body) = ask_with(&app, "PATCH", path, &token, patch).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");

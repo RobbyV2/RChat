@@ -212,6 +212,15 @@ const requiredLine = (e: InstanceAuditEntry): AuditPart[] => {
 
 // Actions with a line of their own: what follows the actor.
 const LINES: Record<string, (e: InstanceAuditEntry) => AuditPart[]> = {
+  'application.may_ask_admin': e => [
+    { text: detailOf(e).enabled ? ' allowed ' : ' stopped ' },
+    { text: e.target ?? 'an application' },
+    {
+      text: detailOf(e).enabled
+        ? ' to request site administration'
+        : ' from requesting site administration',
+    },
+  ],
   'settings.change': settingLine,
   'settings.config': settingLine,
   'server.create': serverLine,

@@ -8,6 +8,7 @@ import { securityControl } from '../../lib/admin/security'
 import { controlOf, saveWarning, shownValue } from '../../lib/admin_config'
 import {
   ADMIN_GROUPS,
+  applicationControl,
   groupRows,
   registrationOptions,
   rowsUnder,
@@ -497,7 +498,9 @@ export function FeaturesSection() {
       <ConfigTrouble />
       <PageGroups
         groups={ADMIN_GROUPS.map(group => {
-          const rows = groupRows(group).filter(row => !securityControl(row))
+          const rows = groupRows(group).filter(
+            row => !securityControl(row) && !applicationControl(row)
+          )
           return (
             rows.length > 0 && {
               label: group,

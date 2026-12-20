@@ -1042,6 +1042,10 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&FEATURE_OAUTH_PROVIDER.setting, "on"),
         n(
+            "# Admin page: let approved applications request site administration permission, on or off.",
+        ),
+        shown(&APP_ADMIN_SCOPE.setting, "off"),
+        n(
             "# Admin page: let people sign in to RChat on another device with a typed code, on, not_admins or off.",
         ),
         shown(&DEVICE_SIGN_IN.setting, "on"),

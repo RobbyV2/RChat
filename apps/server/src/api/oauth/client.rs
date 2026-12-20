@@ -193,12 +193,15 @@ pub(super) struct Client {
     pub rev: i64,
     pub identity_rev: i64,
     pub disabled: Vec<String>,
+    pub may_ask_admin: bool,
+    pub admin_scope: bool,
 }
 
 impl Client {
     pub async fn find(conn: &mut AnyConnection, id: &str) -> Result<Option<Self>, ApiError> {
         let Some(row) = sqlx::query(
-            "SELECT * FROM applications WHERE id=$1 AND kind='oauth' AND deleted_at IS NULL",
+            "SELECT a.*, COALESCE((SELECT value FROM settings WHERE key='application_admin_scope'),'0') AS admin_scope
+             FROM applications a WHERE a.id=$1 AND a.kind='oauth' AND a.deleted_at IS NULL",
         )
         .bind(id)
         .fetch_optional(conn)
@@ -212,12 +215,16 @@ impl Client {
             paused: row.try_get::<Option<i64>, _>("paused_at")?.is_some(),
             rev: row.try_get("rev")?,
             identity_rev: row.try_get("identity_rev")?,
+            may_ask_admin: row.try_get::<i64, _>("may_ask_admin")? != 0,
+            admin_scope: row.try_get::<String, _>("admin_scope")? == "1",
             disabled: serde_json::from_str(&row.try_get::<String, _>("scopes_off")?)
                 .map_err(ApiError::internal)?,
         }))
     }
     pub fn allows(&self, scope: &str) -> bool {
-        self.settings.scopes.iter().any(|s| s == scope) && !self.disabled.iter().any(|s| s == scope)
+        (scope != "admin" || (self.may_ask_admin && self.admin_scope))
+            && self.settings.scopes.iter().any(|s| s == scope)
+            && !self.disabled.iter().any(|s| s == scope)
     }
     pub fn grants(&self, grant: &str) -> bool {
         self.settings.grant_types.iter().any(|g| g == grant)

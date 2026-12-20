@@ -201,6 +201,26 @@
       "channel": "no",
       "dms": false,
       "group": "Accounts",
+      "key": "application_admin_scope",
+      "keywords": ["oauth", "admin", "permissions"],
+      "label": "Site administration through applications",
+      "line": "Let approved applications ask site admins for permission to administer this site.",
+      "off": "Existing applications lose this permission.",
+      "p2p": "no",
+      "p2p_site": false,
+      "parent": "oauth_provider",
+      "server": "no",
+      "site": "APP_ADMIN_SCOPE",
+      "subject": {
+        "one": "Site administration through applications"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
       "key": "personal_tokens",
       "keywords": ["api", "access token"],
       "label": "Personal tokens",
@@ -4184,6 +4204,15 @@
         "value": "on"
       },
       {
+        "note": "# Admin page: let approved applications request site administration permission, on or off."
+      },
+      {
+        "env": "APP_ADMIN_SCOPE",
+        "name": "APP_ADMIN_SCOPE",
+        "set": false,
+        "value": "off"
+      },
+      {
         "note": "# Admin page: let people sign in to RChat on another device with a typed code, on, not_admins or off."
       },
       {
@@ -8082,6 +8111,15 @@
       "default": "on",
       "env": "FEATURE_OAUTH_PROVIDER",
       "key": "oauth_provider",
+      "kind": "switch",
+      "public": true,
+      "scope": "live",
+      "security": true
+    },
+    {
+      "default": "off",
+      "env": "APP_ADMIN_SCOPE",
+      "key": "application_admin_scope",
       "kind": "switch",
       "public": true,
       "scope": "live",

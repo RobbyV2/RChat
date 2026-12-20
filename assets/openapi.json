@@ -555,6 +555,293 @@
         }
       }
     },
+    "/api/v1/admin/applications": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List applications registered on this site",
+        "description": "Search by name or client identifier. Pages contain at most 50 rows, ordered by id.",
+        "operationId": "admin_list_applications",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Match part of the application name or client id.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Continue after this application id.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Registered applications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminApplication"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in with a session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/api/v1/admin/applications/{id}/may_ask_admin": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Allow an application to request site administration",
+        "description": "This never grants a permission. The site switch and a site administrator's\nexplicit consent are required for each sign-in that uses this permission.",
+        "operationId": "admin_allow_admin_scope",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The app can request the permission when the site allows it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in with a session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a site administrator or no such application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Stop an application from requesting site administration",
+        "description": "Existing authorizations lose the permission immediately.",
+        "operationId": "admin_disallow_admin_scope",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Client identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The permission is removed from grants and cannot be requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in with a session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a site administrator or no such application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/api/v1/admin/audit": {
       "get": {
         "tags": [
@@ -59511,6 +59798,87 @@
         }
       }
     },
+    "/oauth/introspect": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Inspect an application token",
+        "description": "Submit a URL-encoded token and client credentials. Public clients submit\nclient_id. An unknown, inactive or foreign token returns active=false.",
+        "operationId": "introspect_token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The active flag and claims for an active application token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing token or malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Client authentication failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The site does not offer sign-in"
+          },
+          "429": {
+            "description": "Request budget exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
     "/oauth/jwks": {
       "get": {
         "tags": [
@@ -59600,6 +59968,80 @@
           },
           "400": {
             "description": "Invalid authorization request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Client authentication failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The site does not offer sign-in"
+          },
+          "429": {
+            "description": "Request budget exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-rchat-scope": {
+          "default": "never"
+        }
+      }
+    },
+    "/oauth/revoke": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Revoke an application token",
+        "description": "Submit a URL-encoded token and client credentials. A refresh token ends its\nfamily. An access token ends only itself. Other tokens have no effect.",
+        "operationId": "revoke_application_token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The credential is no longer usable by the requesting client"
+          },
+          "400": {
+            "description": "Missing token or malformed request",
             "content": {
               "application/json": {
                 "schema": {
@@ -61229,6 +61671,45 @@
           "user": {
             "$ref": "#/components/schemas/UserRef",
             "description": "The account."
+          }
+        }
+      },
+      "AdminApplication": {
+        "type": "object",
+        "description": "An OAuth application visible in site administration. Contains no credentials or individual grants.",
+        "required": [
+          "id",
+          "name",
+          "may_ask_admin",
+          "paused",
+          "verified",
+          "grants"
+        ],
+        "properties": {
+          "grants": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of active grants across all accounts."
+          },
+          "id": {
+            "type": "string",
+            "description": "Client identifier."
+          },
+          "may_ask_admin": {
+            "type": "boolean",
+            "description": "Whether the site administrator has approved requests for the optional admin scope."
+          },
+          "name": {
+            "type": "string",
+            "description": "Public name of the application."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "True while this application cannot sign people in."
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "True if the current application identity has been verified by this site."
           }
         }
       },
@@ -83676,6 +84157,10 @@
             "type": "boolean",
             "description": "Whether an animated upload keeps its animation (under `profile_pictures`). Off: an\nupload keeps only its first frame, `GET /api/v1/avatars/{id}/{size}/animated` answers\n404, and clients draw the stills."
           },
+          "application_admin_scope": {
+            "type": "boolean",
+            "description": "Approved applications can ask for permission to manage this site."
+          },
           "application_registration": {
             "$ref": "#/components/schemas/ServerCreation",
             "description": "Who may register applications. The list of allowed people stays private."
@@ -84089,6 +84574,13 @@
               "null"
             ],
             "description": "The short name of the app, for home screens."
+          },
+          "application_admin_scope": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Allow individually approved applications to request site administration permission."
           },
           "application_registrants": {
             "type": [

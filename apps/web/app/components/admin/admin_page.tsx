@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import {
+  AppWindow,
   Cpu,
   Flag,
   KeyRound,
@@ -23,6 +24,7 @@ import { adminRow, featureSearchRows } from '../../lib/admin_rows'
 import { useStore } from '../../lib/store'
 import type { AdminSection } from '../../lib/view'
 import { SettingsPage, type PageSection } from '../settings_page'
+import { ApplicationsSection } from './applications'
 import { AuditSection } from './audit'
 import { BRAND_IMAGE_ROWS, BrandingSection } from './branding'
 import { ConfigSection, controlLabel } from './config'
@@ -44,6 +46,7 @@ const SECTIONS: Record<AdminSection, { label: string; icon: LucideIcon }> = {
   branding: { label: 'Branding', icon: Palette },
   users: { label: 'Users', icon: Users },
   security: { label: 'Security', icon: ShieldCheck },
+  applications: { label: 'Applications', icon: AppWindow },
   pow: { label: 'Proof of work', icon: Cpu },
   servers: { label: 'Servers', icon: Server },
   audit: { label: 'Audit log', icon: ScrollText },
@@ -70,6 +73,7 @@ function Page() {
       branding: () => <BrandingSection />,
       users: () => (item === null ? <UsersSection /> : <UserPage key={item} username={item} />),
       security: () => <SecuritySection />,
+      applications: () => <ApplicationsSection />,
       pow: () => <PowSection />,
       servers: () => (item === null ? <ServersSection /> : <ServerPage key={item} name={item} />),
       audit: () => <AuditSection />,
@@ -87,8 +91,8 @@ function Page() {
       id,
       ...SECTIONS[id],
       rows:
-        id === 'security'
-          ? featureSearchRows().filter(r => r.section === 'security')
+        id === 'security' || id === 'applications'
+          ? featureSearchRows().filter(r => r.section === id)
           : id === 'features'
             ? [
                 ...featureSearchRows().filter(r => r.section === 'features'),

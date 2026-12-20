@@ -332,6 +332,15 @@ features! {
         keywords: &["oauth", "openid connect", "provider", "applications"],
         ..site(&st::FEATURE_OAUTH_PROVIDER, "Accounts")
     };
+    ApplicationAdminScope APPLICATION_ADMIN_SCOPE = FeatureSwitch {
+        label: "Site administration through applications",
+        subject: Subject::One("Site administration through applications"),
+        line: "Let approved applications ask site admins for permission to administer this site.",
+        off_line: Some("Existing applications lose this permission."),
+        keywords: &["oauth", "admin", "permissions"],
+        parent:Some(&OAUTH_PROVIDER),
+        ..site(&st::APP_ADMIN_SCOPE, "Accounts")
+    };
     PersonalTokens PERSONAL_TOKENS = FeatureSwitch {
         label: "Personal tokens",
         subject: Subject::Many("Personal tokens"),

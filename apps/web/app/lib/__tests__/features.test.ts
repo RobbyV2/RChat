@@ -41,6 +41,7 @@ const SWITCHES = [
   'backup_phrase',
   'two_factor',
   'oauth_provider',
+  'application_admin_scope',
   'personal_tokens',
   'personal_tokens_never_expire',
   'p2p_backup',

@@ -1547,6 +1547,9 @@ async fn apply_controls(
                 for (key, value) in control.rows(&to) {
                     store_setting(conn, key, &value).await?;
                 }
+                if control.key == "application_admin_scope" && to == "0" {
+                    crate::api::oauth::admin_scope::remove_all(conn, t).await?;
+                }
                 crate::api::instance_audit::record_config(
                     conn,
                     "settings.config",
