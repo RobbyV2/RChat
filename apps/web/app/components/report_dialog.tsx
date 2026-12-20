@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { featureAt, isUnsupported } from '../lib/place/feature'
-import { reports as reportsFeature, type ReportPlace, type Reports } from '../lib/place/reports'
+import { reports as reportsFeature, type ReportPlace, type Sent } from '../lib/place/reports'
 import { REPORT_NOTE_MAX, formFor, reasonsOf, type ReportAbout } from '../lib/reports'
+import type { ReportForms } from '../lib/api/gen'
 import { useStore } from '../lib/store'
 import { useSource, Loaded } from './loaded'
 import { Button, CheckRow, TextArea } from './controls'
@@ -46,8 +47,11 @@ export function ReportDialog({
   if (isUnsupported(here)) return null
   return (
     <ReportForm
-      reports={here}
-      about={about}
+      title={TITLE[about.kind]}
+      kind={about.kind}
+      notice={here.notice(about)}
+      forms={here.forms}
+      submit={(reason, note, context) => here.send(about, reason, note, context)}
       context={place.kind === 'hostedServer' || place.kind === 'hostedDm'}
       onSent={line => {
         place.account.store.getState().showToast(line)
@@ -58,40 +62,47 @@ export function ReportDialog({
   )
 }
 
-function ReportForm({
-  reports,
-  about,
+export function ReportForm({
+  title,
+  layer,
+  kind,
+  notice,
+  forms,
+  submit,
   context: offersContext,
   onSent,
   onClose,
 }: {
-  reports: Reports
-  about: ReportAbout
+  title: string
+  layer?: 'dialog' | 'confirm'
+  kind: ReportAbout['kind']
+  notice: ReactNode
+  forms: () => Promise<ReportForms>
+  submit: (reason: string, note: string, context: boolean) => Promise<Sent>
   context: boolean
   onSent: (line: string) => void
   onClose: () => void
 }) {
-  const [load] = useSource(() => reports.forms(), [reports])
+  const [load] = useSource(forms, [forms])
   const [reason, setReason] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [context, setContext] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const notice = reports.notice(about)
   const send = async () => {
     if (!reason || busy) return
     setBusy(true)
     setError(null)
-    const sent = await reports.send(about, reason, note, context)
+    const sent = await submit(reason, note, context)
     setBusy(false)
     if (sent.ok) onSent(sent.line)
     else setError(sent.error)
   }
   return (
-    <Dialog compact title={TITLE[about.kind]} onClose={onClose}>
+    <Dialog compact title={title} layer={layer} onClose={onClose}>
       <Loaded load={load} what="the report form">
         {forms => {
-          const form = formFor(forms, about.kind)
+          const form = formFor(forms, kind)
           if (!form)
             return (
               <p className="text-sm text-on-surface-variant">
@@ -100,9 +111,7 @@ function ReportForm({
             )
           const reasons = reasonsOf(form)
           const withContext =
-            offersContext &&
-            about.kind === 'message' &&
-            !!form.fields?.some(f => f.id === 'context')
+            offersContext && kind === 'message' && !!form.fields?.some(f => f.id === 'context')
           return (
             <Stack gap="lg" data-report-form={form.id}>
               <Stack gap="sm">

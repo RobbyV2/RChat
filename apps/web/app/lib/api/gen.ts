@@ -98,6 +98,7 @@ export interface AdminAccount {
 }
 
 export interface AdminApplication {
+  admin_requested: boolean
   grants: number
   id: string
   may_ask_admin: boolean
@@ -262,6 +263,10 @@ export interface ApiErrorBody {
   setup: string[] | null
 }
 
+export interface ApplicationAdminRequest {
+  status: string
+}
+
 export interface ApplicationAuditEntry {
   action: string
   actor: number | null
@@ -355,6 +360,13 @@ export interface ApplicationOutcome {
   status: string
 }
 
+export interface ApplicationOwner {
+  seat: string
+  state: string
+  uid: number
+  username: string | null
+}
+
 export interface ApplicationPerson {
   added_at: number
   display_name: string
@@ -387,6 +399,20 @@ export interface ApplicationRemoval {
   expires_at: number
   id: number
   removed: RemovedSetting
+}
+
+export interface ApplicationReview {
+  application: AdminApplication
+  audit: ApplicationAuditEntry[]
+  kind: string
+  last_used_at: number | null
+  owners: ApplicationOwner[]
+  paused_by: string | null
+  redirect_uris: string[]
+  reports: number
+  scopes: string[]
+  scopes_off: string[]
+  source: string
 }
 
 export type ApplicationRole = 'owner' | 'developer' | 'viewer'
@@ -2525,6 +2551,28 @@ export type MobileTransport = 'apns' | 'fcm'
 export type ModAction = 'delete' | 'timeout' | 'kick' | 'ban' | 'delete_server' | 'ban_owner'
 
 export type Mode = 'public_read' | 'public_chat' | 'members' | 'read_link' | 'voice'
+
+export type ModerateApplication = {
+  action: 'pause'
+} & { enabled?: never; scope?: never; uid?: never; username?: never } | {
+  action: 'resume'
+} & { enabled?: never; scope?: never; uid?: never; username?: never } | {
+  action: 'verify'
+} & { enabled?: never; scope?: never; uid?: never; username?: never } | {
+  action: 'unverify'
+} & { enabled?: never; scope?: never; uid?: never; username?: never } | {
+  action: 'assign_owner'
+  username: string
+} & { enabled?: never; scope?: never; uid?: never } | {
+  action: 'remove_lapsed_owner'
+  uid: number
+} & { enabled?: never; scope?: never; username?: never } | {
+  action: 'permission'
+  enabled: boolean
+  scope: string
+} & { uid?: never; username?: never } | {
+  action: 'delete'
+} & { enabled?: never; scope?: never; uid?: never; username?: never }
 
 export interface MoreTime {
   key: string
@@ -4910,6 +4958,7 @@ export interface SnapUser {
 }
 
 export interface Snapshot {
+  application: string | null
   automation: string | null
   blocked: string | null
   channel: string | null
@@ -4995,13 +5044,14 @@ export interface SystemMessagesPatch {
 }
 
 export interface Target {
+  application?: string | null
   id?: number | null
   kind: TargetKind
   server?: string | null
   username?: string | null
 }
 
-export type TargetKind = 'message' | 'member' | 'account' | 'server' | 'none'
+export type TargetKind = 'message' | 'member' | 'account' | 'server' | 'application' | 'none'
 
 export type TempChange = 'required' | 'encouraged'
 
@@ -5971,15 +6021,18 @@ export interface Decoded {
   AnswerApplicationInvitation: AnswerApplicationInvitation
   AnswersReq: AnswersReq
   ApiErrorBody: ApiErrorBody
+  ApplicationAdminRequest: ApplicationAdminRequest
   ApplicationAuditEntry: ApplicationAuditEntry
   ApplicationCard: ApplicationCard
   ApplicationDetail: ApplicationDetail
   ApplicationEdit: ApplicationEdit
   ApplicationInvitation: ApplicationInvitation
   ApplicationOutcome: ApplicationOutcome
+  ApplicationOwner: ApplicationOwner
   ApplicationPerson: ApplicationPerson
   ApplicationProposal: ApplicationProposal
   ApplicationRemoval: ApplicationRemoval
+  ApplicationReview: ApplicationReview
   ApplicationRole: ApplicationRole
   ApplicationSettings: ApplicationSettings
   ApplicationSummary: ApplicationSummary
@@ -6282,6 +6335,7 @@ export interface Decoded {
   MobileTransport: MobileTransport
   ModAction: ModAction
   Mode: Mode
+  ModerateApplication: ModerateApplication
   MoreTime: MoreTime
   MoveClaim: MoveClaim
   MoveClaimReq: MoveClaimReq
@@ -6679,7 +6733,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AddToServerReq: ref((): Schema<AddToServerReq> => obj({ roles: opt(arr(int())), server: str() }) as Schema<AddToServerReq>),
   AddressPolicy: ref((): Schema<AddressPolicy> => choice('full', 'truncated', 'off') as Schema<AddressPolicy>),
   AdminAccount: ref((): Schema<AdminAccount> => obj({ created_at: int(), devices: opt(int()), phrase: bool, phrase_at: orNull(int()), protections: opt(arr(ref(() => decode.RequiredProtection))), servers: int(), sessions: int(), sign_in: str(), temporary: orNull(ref(() => decode.TemporaryPassword)), two_factor: opt(str()), two_factor_at: orNull(int()), user: ref(() => decode.UserRef) }) as Schema<AdminAccount>),
-  AdminApplication: ref((): Schema<AdminApplication> => obj({ grants: int(), id: str(), may_ask_admin: bool, name: str(), paused: bool, verified: bool }) as Schema<AdminApplication>),
+  AdminApplication: ref((): Schema<AdminApplication> => obj({ admin_requested: bool, grants: int(), id: str(), may_ask_admin: bool, name: str(), paused: bool, verified: bool }) as Schema<AdminApplication>),
   AdminBanReq: ref((): Schema<AdminBanReq> => obj({ username: str() }) as Schema<AdminBanReq>),
   AdminConfig: ref((): Schema<AdminConfig> => obj({ controls: arr(ref(() => decode.ConfigControl)), database: ref(() => decode.DatabaseStatus), limits: arr(ref(() => decode.ConfigLimit)), mobile_push_applications: orNull(ref(() => decode.MobileApplications)), push_services_used: opt(arr(str())) }) as Schema<AdminConfig>),
   AdminDataKey: ref((): Schema<AdminDataKey> => obj({ generation: int(), held: bool, id: int(), kek: str(), mismatch: bool, purpose: str(), state: str() }) as Schema<AdminDataKey>),
@@ -6706,15 +6760,18 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AnswerApplicationInvitation: ref((): Schema<AnswerApplicationInvitation> => obj({ accept: bool }) as Schema<AnswerApplicationInvitation>),
   AnswersReq: ref((): Schema<AnswersReq> => obj({ answers: record(arr(str())), application: opt(nullable(record(str()))) }) as Schema<AnswersReq>),
   ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)), rule_message: orNull(str()), second_factor: orNull(ref(() => decode.SecondFactorStep)), setup: orNull(arr(str())) }) as Schema<ApiErrorBody>),
+  ApplicationAdminRequest: ref((): Schema<ApplicationAdminRequest> => obj({ status: str() }) as Schema<ApplicationAdminRequest>),
   ApplicationAuditEntry: ref((): Schema<ApplicationAuditEntry> => obj({ action: str(), actor: orNull(int()), at: int(), detail: anything, id: int() }) as Schema<ApplicationAuditEntry>),
   ApplicationCard: ref((): Schema<ApplicationCard> => obj({ created_at: int(), description: orNull(str()), homepage_url: orNull(str()), icon_color: orNull(str()), icon_kind: str(), id: str(), name: str(), owners: arr(str()), paused: bool, privacy_url: orNull(str()), rev: int(), terms_url: orNull(str()), verified: bool }) as Schema<ApplicationCard>),
   ApplicationDetail: ref((): Schema<ApplicationDetail> => obj({ application: ref(() => decode.ApplicationSummary), secrets: arr(ref(() => decode.SecretSummary)), settings: ref(() => decode.ApplicationSettings), subject_group: str() }) as Schema<ApplicationDetail>),
   ApplicationEdit: ref((): Schema<ApplicationEdit> => union(obj({ change: choice('description'), description: opt(nullable(str())) }), obj({ change: choice('name'), name: str() }), obj({ change: choice('icon_color'), icon_color: opt(nullable(str())) }), obj({ change: choice('links'), homepage_url: opt(nullable(str())), privacy_url: opt(nullable(str())), terms_url: opt(nullable(str())) }), obj({ change: choice('login_uri'), initiate_login_uri: opt(nullable(str())) }), obj({ change: choice('add_redirect'), uri: str() }), obj({ change: choice('remove_redirect'), uri: str() }), obj({ backchannel_session: bool, backchannel_uri: opt(nullable(str())), change: choice('logout'), post_logout_uris: arr(str()) }), obj({ change: choice('add_scope'), optional: bool, scope: str() }), obj({ change: choice('remove_scope'), scope: str() }), obj({ change: choice('sign_in'), client_type: str(), grant_types: arr(str()), id_token_alg: str(), require_par: bool }), obj({ application: str(), change: choice('subject_group') }), obj({ change: choice('pause') }), obj({ change: choice('resume') })) as Schema<ApplicationEdit>),
   ApplicationInvitation: ref((): Schema<ApplicationInvitation> => obj({ expires_at: int(), id: str(), name: str(), role: str() }) as Schema<ApplicationInvitation>),
   ApplicationOutcome: ref((): Schema<ApplicationOutcome> => obj({ proposal_id: orNull(int()), status: str() }) as Schema<ApplicationOutcome>),
+  ApplicationOwner: ref((): Schema<ApplicationOwner> => obj({ seat: str(), state: str(), uid: int(), username: orNull(str()) }) as Schema<ApplicationOwner>),
   ApplicationPerson: ref((): Schema<ApplicationPerson> => obj({ added_at: int(), display_name: str(), expires_at: orNull(int()), inactive_since: orNull(int()), role: str(), state: str(), uid: int() }) as Schema<ApplicationPerson>),
   ApplicationProposal: ref((): Schema<ApplicationProposal> => obj({ change: str(), closed_at: orNull(int()), closes_at: int(), created_at: int(), detail: anything, id: int(), need: int(), no: arr(int()), proposer: int(), status: str(), time_locked: bool, voters: arr(int()), yes: arr(int()) }) as Schema<ApplicationProposal>),
   ApplicationRemoval: ref((): Schema<ApplicationRemoval> => obj({ at: int(), by_uid: int(), expires_at: int(), id: int(), removed: ref(() => decode.RemovedSetting) }) as Schema<ApplicationRemoval>),
+  ApplicationReview: ref((): Schema<ApplicationReview> => obj({ application: ref(() => decode.AdminApplication), audit: arr(ref(() => decode.ApplicationAuditEntry)), kind: str(), last_used_at: orNull(int()), owners: arr(ref(() => decode.ApplicationOwner)), paused_by: orNull(str()), redirect_uris: arr(str()), reports: int(), scopes: arr(str()), scopes_off: arr(str()), source: str() }) as Schema<ApplicationReview>),
   ApplicationRole: ref((): Schema<ApplicationRole> => choice('owner', 'developer', 'viewer') as Schema<ApplicationRole>),
   ApplicationSettings: ref((): Schema<ApplicationSettings> => obj({ backchannel_session: opt(bool), backchannel_uri: opt(nullable(str())), client_type: opt(str()), description: opt(nullable(str())), grant_types: opt(arr(str())), homepage_url: opt(nullable(str())), icon_color: opt(nullable(str())), id_token_alg: opt(str()), initiate_login_uri: opt(nullable(str())), name: str(), optional_scopes: opt(arr(str())), post_logout_uris: opt(arr(str())), privacy_url: opt(nullable(str())), redirect_uris: opt(arr(str())), require_par: opt(bool), scopes: opt(arr(str())), terms_url: opt(nullable(str())) }) as Schema<ApplicationSettings>),
   ApplicationSummary: ref((): Schema<ApplicationSummary> => obj({ created_at: int(), icon_color: orNull(str()), icon_kind: str(), id: str(), member_id: int(), name: str(), paused: bool, rev: int(), role: str(), verified: bool }) as Schema<ApplicationSummary>),
@@ -7041,6 +7098,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MobileTransport: ref((): Schema<MobileTransport> => choice('apns', 'fcm') as Schema<MobileTransport>),
   ModAction: ref((): Schema<ModAction> => choice('delete', 'timeout', 'kick', 'ban', 'delete_server', 'ban_owner') as Schema<ModAction>),
   Mode: ref((): Schema<Mode> => choice('public_read', 'public_chat', 'members', 'read_link', 'voice') as Schema<Mode>),
+  ModerateApplication: ref((): Schema<ModerateApplication> => union(obj({ action: choice('pause') }), obj({ action: choice('resume') }), obj({ action: choice('verify') }), obj({ action: choice('unverify') }), obj({ action: choice('assign_owner'), username: str() }), obj({ action: choice('remove_lapsed_owner'), uid: int() }), obj({ action: choice('permission'), enabled: bool, scope: str() }), obj({ action: choice('delete') })) as Schema<ModerateApplication>),
   MoreTime: ref((): Schema<MoreTime> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody), until: int() }) as Schema<MoreTime>),
   MoveClaim: ref((): Schema<MoveClaim> => obj({ expires_at: int(), limit_bytes: int(), seat: str(), slot: str() }) as Schema<MoveClaim>),
   MoveClaimReq: ref((): Schema<MoveClaimReq> => obj({ code: opt(nullable(str())), slot: opt(nullable(str())) }) as Schema<MoveClaimReq>),
@@ -7354,7 +7412,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SnapMessage: ref((): Schema<SnapMessage> => obj({ author: orNull(ref(() => decode.SnapUser)), content: str(), created_at: int(), edited_at: orNull(int()), file: orNull(ref(() => decode.SnapFile)), franked: orNull(ref(() => decode.Franked)), id: int(), kind: str(), thread_root_id: orNull(int()), webhook: orNull(str()) }) as Schema<SnapMessage>),
   SnapServer: ref((): Schema<SnapServer> => obj({ creator: orNull(str()), description: orNull(str()), display_name: str(), has_password: opt(bool), member_count: int(), name: str(), public_read: orNull(bool) }) as Schema<SnapServer>),
   SnapUser: ref((): Schema<SnapUser> => obj({ deleted: opt(bool), display_name: orNull(str()), username: orNull(str()) }) as Schema<SnapUser>),
-  Snapshot: ref((): Schema<Snapshot> => obj({ automation: orNull(str()), blocked: orNull(str()), channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
+  Snapshot: ref((): Schema<Snapshot> => obj({ application: orNull(str()), automation: orNull(str()), blocked: orNull(str()), channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
   SnoozeReq: ref((): Schema<SnoozeReq> => obj({ due_at: int() }) as Schema<SnoozeReq>),
   SolutionBody: ref((): Schema<SolutionBody> => obj({ challenge: str(), elapsed_ms: opt(nullable(int())), nonces: str() }) as Schema<SolutionBody>),
   SolveEstimate: ref((): Schema<SolveEstimate> => obj({ laptop_ms: int(), phone_ms: int(), slow_phone_ms: int() }) as Schema<SolveEstimate>),
@@ -7370,8 +7428,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Suggestions: ref((): Schema<Suggestions> => obj({ list: opt(arr(ref(() => decode.Suggestion))), mode: opt(ref(() => decode.SuggestionMode)) }) as Schema<Suggestions>),
   SystemMessages: ref((): Schema<SystemMessages> => obj({ channel_id: orNull(int()), join_messages: bool, leave_messages: bool }) as Schema<SystemMessages>),
   SystemMessagesPatch: ref((): Schema<SystemMessagesPatch> => obj({ channel_id: opt(nullable(int())), join_messages: opt(nullable(bool)), leave_messages: opt(nullable(bool)) }) as Schema<SystemMessagesPatch>),
-  Target: ref((): Schema<Target> => obj({ id: opt(nullable(int())), kind: ref(() => decode.TargetKind), server: opt(nullable(str())), username: opt(nullable(str())) }) as Schema<Target>),
-  TargetKind: ref((): Schema<TargetKind> => choice('message', 'member', 'account', 'server', 'none') as Schema<TargetKind>),
+  Target: ref((): Schema<Target> => obj({ application: opt(nullable(str())), id: opt(nullable(int())), kind: ref(() => decode.TargetKind), server: opt(nullable(str())), username: opt(nullable(str())) }) as Schema<Target>),
+  TargetKind: ref((): Schema<TargetKind> => choice('message', 'member', 'account', 'server', 'application', 'none') as Schema<TargetKind>),
   TempChange: ref((): Schema<TempChange> => choice('required', 'encouraged') as Schema<TempChange>),
   TempView: ref((): Schema<TempView> => obj({ change: ref(() => decode.TempChange), expires_at: orNull(int()) }) as Schema<TempView>),
   TemporaryPassword: ref((): Schema<TemporaryPassword> => obj({ expired: bool, expires_at: orNull(int()), issued_at: int() }) as Schema<TemporaryPassword>),
@@ -7581,12 +7639,13 @@ export const ops = {
   admin_get_report_forms: op<never, never, never, ReportForms, false>({ method: 'GET', path: '/admin/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
   admin_keys_backed_up: op<never, never, BackedUpReq, BackedUpView, false>({ method: 'PUT', path: '/admin/encryption/backed_up', ok: ref(() => decode.BackedUpView), paged: false }),
   admin_list_announcements: op<never, never, never, Announcement[], false>({ method: 'GET', path: '/admin/announcements', ok: arr(ref(() => decode.Announcement)), paged: false }),
-  admin_list_applications: op<never, { q?: string | null; after?: string | null }, never, AdminApplication[], false>({ method: 'GET', path: '/admin/applications', ok: arr(ref(() => decode.AdminApplication)), paged: false }),
+  admin_list_applications: op<never, { q?: string | null; after?: string | null; filter?: string | null }, never, AdminApplication[], false>({ method: 'GET', path: '/admin/applications', ok: arr(ref(() => decode.AdminApplication)), paged: false }),
   admin_list_publications: op<never, { cursor?: string | null }, never, AdminPublication[], true>({ method: 'GET', path: '/admin/publications', ok: arr(ref(() => decode.AdminPublication)), paged: true }),
   admin_list_report_mutes: op<never, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/admin/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
   admin_list_reports: op<never, { scope?: string | null; server?: string | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/admin/reports', ok: arr(ref(() => decode.ReportRow)), paged: true }),
   admin_list_servers: op<never, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/servers', ok: arr(ref(() => decode.ServerSummaryLite)), paged: true }),
   admin_list_users: op<never, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null; protection?: string | null }, never, AdminListedAccount[], true>({ method: 'GET', path: '/admin/users', ok: arr(ref(() => decode.AdminListedAccount)), paged: true }),
+  admin_moderate_application: op<{ id: string }, never, ModerateApplication, OkResp, false>({ method: 'POST', path: '/admin/applications/{id}/moderate', ok: ref(() => decode.OkResp), paged: false }),
   admin_more_time: op<{ username: string }, never, MoreTime, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/protections/more_time', ok: ref(() => decode.OkResp), paged: false }),
   admin_mute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
   admin_network: op<never, never, never, NetworkCheck, false>({ method: 'GET', path: '/admin/network', ok: ref(() => decode.NetworkCheck), paged: false }),
@@ -7608,6 +7667,7 @@ export const ops = {
   admin_require_server_encryption: op<{ name: string }, never, RequireReq, SealView, false>({ method: 'PUT', path: '/admin/servers/{name}/seal_forced', ok: ref(() => decode.SealView), paged: false }),
   admin_reset_two_factor: op<{ username: string }, never, AdminResetTwoFactor, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/two_factor/reset', ok: ref(() => decode.OkResp), paged: false }),
   admin_resolve_reports: op<never, never, BulkResolve, Resolved, false>({ method: 'POST', path: '/admin/reports/resolve', ok: ref(() => decode.Resolved), paged: false }),
+  admin_review_application: op<{ id: string }, never, never, ApplicationReview, false>({ method: 'GET', path: '/admin/applications/{id}', ok: ref(() => decode.ApplicationReview), paged: false }),
   admin_rotate_keys: op<never, never, RotateReq, Rotation, false>({ method: 'POST', path: '/admin/encryption/rotate', ok: ref(() => decode.Rotation), paged: false }),
   admin_schedule_announcement: op<never, never, Schedule, Announcement, false>({ method: 'POST', path: '/admin/announcements', ok: ref(() => decode.Announcement), paged: false }),
   admin_set_invite_code: op<{ name: string }, never, CustomCode, InviteLinkInfo, false>({ method: 'PUT', path: '/admin/servers/{name}/invite_code', ok: ref(() => decode.InviteLinkInfo), paged: false }),
@@ -7622,6 +7682,7 @@ export const ops = {
   agree_rules: op<{ name: string }, never, AgreeReq, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/rules', ok: ref(() => decode.MyOnboarding), paged: false }),
   answer_application_invitation: op<{ id: string }, never, AnswerApplicationInvitation, OkResp, false>({ method: 'POST', path: '/applications/{id}/invitation', ok: ref(() => decode.OkResp), paged: false }),
   application_activity: op<{ id: number }, { before?: number | null; offset?: number | null }, never, GrantActivity, false>({ method: 'GET', path: '/me/grants/{id}/activity', ok: ref(() => decode.GrantActivity), paged: false }),
+  application_admin_request: op<{ id: string }, never, never, ApplicationAdminRequest, false>({ method: 'GET', path: '/applications/{id}/admin_request', ok: ref(() => decode.ApplicationAdminRequest), paged: false }),
   application_audit: op<{ id: string }, never, never, ApplicationAuditEntry[], false>({ method: 'GET', path: '/applications/{id}/audit', ok: arr(ref(() => decode.ApplicationAuditEntry)), paged: false }),
   application_card: op<{ id: string }, never, never, ApplicationCard, false>({ method: 'GET', path: '/applications/{id}/public', ok: ref(() => decode.ApplicationCard), paged: false }),
   application_icon: op<{ id: string }, { rev?: number | null }, never, never, false>({ method: 'GET', path: '/applications/{id}/icon', ok: null, paged: false }),
@@ -7957,6 +8018,7 @@ export const ops = {
   reorder_roles: op<{ name: string }, never, RoleOrderReq, RoleOrder, false>({ method: 'PUT', path: '/servers/{name}/roles/order', ok: ref(() => decode.RoleOrder), paged: false }),
   reprompt: op<{ name: string }, never, RepromptReq | null, ServerOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/reprompt', ok: ref(() => decode.ServerOnboarding), paged: false }),
   request: op<never, never, DeleteAccount, DeletionPending, false>({ method: 'POST', path: '/me/delete', ok: ref(() => decode.DeletionPending), paged: false }),
+  request_application_admin: op<{ id: string }, never, never, ApplicationAdminRequest, false>({ method: 'POST', path: '/applications/{id}/admin_request', ok: ref(() => decode.ApplicationAdminRequest), paged: false }),
   request_peer_wake: op<never, never, PeerWake, never, false>({ method: 'POST', path: '/push/peer_wake', ok: null, paged: false }),
   reset_application_icon: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/icon', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   reset_hook_token: op<{ id: number }, never, never, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks/{id}/token', ok: ref(() => decode.P2pHookSecret), paged: false }),

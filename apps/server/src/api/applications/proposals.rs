@@ -190,7 +190,11 @@ impl Effects {
         Ok(())
     }
 
-    async fn recheck(&mut self, conn: &mut AnyConnection, id: &str) -> Result<(), ApiError> {
+    pub(super) async fn recheck(
+        &mut self,
+        conn: &mut AnyConnection,
+        id: &str,
+    ) -> Result<(), ApiError> {
         self.revoked = sqlx::query_scalar(
             "SELECT DISTINCT u.username FROM grants g JOIN users u ON u.uid=g.uid
             WHERE g.app_id=$1 AND g.revoked_at IS NULL",

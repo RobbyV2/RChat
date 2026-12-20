@@ -21,6 +21,7 @@ import { Name } from '../name'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Dialog, FieldError } from '../ui'
+import { ReportApplication } from './report_application'
 import { ApplicationIdentity, ApplicationPermissions } from './application_permissions'
 
 function Review({
@@ -83,7 +84,12 @@ function Review({
         </p>
       </Surface>
       <p className="font-medium">{review.warning}</p>
-      {app && <ApplicationIdentity application={app} />}
+      {app && (
+        <>
+          <ApplicationIdentity application={app} />
+          <ReportApplication application={app} />
+        </>
+      )}
       <Stack as="fieldset" gap="md" disabled={busy || confirm}>
         {app && (
           <ApplicationPermissions

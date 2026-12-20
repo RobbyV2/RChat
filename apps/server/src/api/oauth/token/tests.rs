@@ -291,6 +291,12 @@ async fn admin_needs_the_app_mark_and_the_control() {
             StatusCode::BAD_REQUEST
         );
         site_sets(&state, json!({"application_admin_scope":false})).await;
+        let review = format!("{edit}/admin_request");
+        assert_eq!(
+            call(&http, "POST", &mark, &owner, Value::Null).await.0,
+            StatusCode::CONFLICT
+        );
+        ok_body(&http, "POST", &review, &owner, Value::Null).await;
         ok_body(&http, "POST", &mark, &owner, Value::Null).await;
         assert_eq!(
             call(&http, "PATCH", &edit, &owner, request.clone()).await.0,
@@ -399,6 +405,7 @@ async fn admin_needs_the_app_mark_and_the_control() {
                     .0,
                 StatusCode::FORBIDDEN
             );
+            ok_body(&http, "POST", &review, &owner, Value::Null).await;
             ok_body(&http, "POST", &mark, &owner, Value::Null).await;
             site_sets(&state, json!({"application_admin_scope":true})).await;
             let refresh = tokens["refresh_token"].as_str().unwrap();

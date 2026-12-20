@@ -53,11 +53,12 @@ enum Fill {
     Report { to: ReportKind, kind: TargetKind },
 }
 
-/// The target fields a report takes: `id`, `server` and `username`.
+/// The fields a report target takes.
 struct Takes {
     id: bool,
     server: bool,
     username: bool,
+    application: bool,
 }
 
 /// The target fields a report of `kind` takes.
@@ -66,6 +67,7 @@ fn takes(kind: TargetKind) -> Takes {
         id: false,
         server: false,
         username: false,
+        application: false,
     };
     match kind {
         TargetKind::Message => Takes {
@@ -85,6 +87,10 @@ fn takes(kind: TargetKind) -> Takes {
             server: true,
             ..nothing
         },
+        TargetKind::Application => Takes {
+            application: true,
+            ..nothing
+        },
         TargetKind::None => nothing,
     }
 }
@@ -95,8 +101,9 @@ fn names_something(kind: TargetKind) -> bool {
         id,
         server,
         username,
+        application,
     } = takes(kind);
-    id || server || username
+    id || server || username || application
 }
 
 /// The target of a report of `kind` about `side`: the fields the kind takes, from the side. It
@@ -106,20 +113,23 @@ fn report_target(kind: TargetKind, side: &Side) -> Value {
         id,
         server,
         username,
+        application,
     } = takes(kind);
     let target = Target {
         kind,
         id: id.then_some(side.message),
         server: server.then(|| side.server.to_string()),
         username: username.then(|| side.user.to_string()),
+        application: application.then(|| "app_hush".to_string()),
     };
     let Target {
         kind,
         id,
         server,
         username,
+        application,
     } = target;
-    json!({ "kind": kind, "id": id, "server": server, "username": username })
+    json!({ "kind": kind, "id": id, "server": server, "username": username, "application": application })
 }
 
 /// The values of the enum `schema` is, or wraps.
@@ -1211,7 +1221,10 @@ async fn reports_name_their_targets_alike_at_the_default_limits() {
         let names = match kind {
             TargetKind::Member => vec![in_own("vic"), in_own(zed.user), in_own(missing.user)],
             TargetKind::Account => vec![zed, missing],
-            TargetKind::Message | TargetKind::Server | TargetKind::None => continue,
+            TargetKind::Message
+            | TargetKind::Server
+            | TargetKind::Application
+            | TargetKind::None => continue,
         };
         let fill = Fill::Report { to, kind };
         for side in &names {
@@ -1226,14 +1239,21 @@ async fn reports_name_their_targets_alike_at_the_default_limits() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 
     add_member(&db, "hush", "alice", 0, 0, 2).await;
+    exec(&db,"INSERT INTO applications(id,kind,name,subject_group,subject_key_v,created_at,updated_at) VALUES('app_hush','oauth','Weather map','app_hush',1,1,1)").await;
     for (n, &(to, kind)) in fills.iter().enumerate() {
         let target = report_target(kind, &zed);
         let Takes {
             id,
             server,
             username,
+            application,
         } = takes(kind);
-        for (field, taken) in [("id", id), ("server", server), ("username", username)] {
+        for (field, taken) in [
+            ("id", id),
+            ("server", server),
+            ("username", username),
+            ("application", application),
+        ] {
             if !taken {
                 continue;
             }
@@ -1269,9 +1289,10 @@ async fn reports_name_their_targets_alike_at_the_default_limits() {
             )
             .await;
         let sent = match (to, kind) {
-            (ReportKind::Server, TargetKind::Account | TargetKind::Server) => {
-                answer.status == 400 && answer.body.contains(crate::api::reports::INSTANCE_ONLY)
-            }
+            (
+                ReportKind::Server,
+                TargetKind::Account | TargetKind::Server | TargetKind::Application,
+            ) => answer.status == 400 && answer.body.contains(crate::api::reports::INSTANCE_ONLY),
             (_, _) => answer.status == 200,
         };
         assert!(sent, "{to:?} {kind:?}: {answer:?}");

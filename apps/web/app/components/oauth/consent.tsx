@@ -35,6 +35,7 @@ import { SignInLinks } from '../sso/sign_in_methods'
 import { SlowCheckDialog } from '../trust/slow_confirm'
 import { FieldError, Masked } from '../ui'
 import { AccountPicker } from './account_picker'
+import { ReportApplication } from './report_application'
 import { ApplicationIdentity, ApplicationPermissions } from './application_permissions'
 import { JoinPicker, selectedJoins } from './server_picker'
 
@@ -231,6 +232,7 @@ function Consent({
                 Terms
               </ButtonLink>
             )}
+            <ReportApplication application={application} />
           </Row>
         </Stack>
         {error && <FieldError message={error} />}

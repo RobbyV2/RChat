@@ -137,6 +137,7 @@ fn target_of(row: &ReportRow) -> String {
         (Some(user), _, _) => user.username.clone(),
         (None, Some(webhook), _) => webhook.clone(),
         (None, None, Some(("d", _))) => "Deleted user".to_string(),
+        (None, None, Some(("a", name))) => name.to_string(),
         (None, None, Some(("s", name))) => name.to_string(),
         (None, None, Some(("u", name))) => name.to_string(),
         (None, None, _) => String::new(),

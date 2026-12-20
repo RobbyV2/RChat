@@ -23,6 +23,7 @@ import { Button, CheckRow, IconButton } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountSource, useAction, useRefreshWhen } from '../loaded'
 import { Name } from '../name'
+import { ReportApplication } from '../oauth/report_application'
 import { ScopePicker } from '../oauth/scope_picker'
 import { ServerIcon } from '../server_about'
 import { useConfirmation } from '../sso/use_confirmation'
@@ -296,6 +297,7 @@ function GrantRow({
         <Button size="sm" onClick={() => pick('change')}>
           {grantLabels.change}
         </Button>
+        <ReportApplication application={app} />
       </Row>
     </Surface>
   )

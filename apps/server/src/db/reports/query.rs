@@ -252,9 +252,9 @@ fn grouping_ok(scope: &ReportScope, by: GroupBy) -> Result<(), ApiError> {
     }
 }
 
-const COLUMNS: &str = "r.id, r.kind, r.status, r.action, r.reason, r.reason_label, r.form, r.form_label, r.target_kind, r.target_key, r.target_user, r.server, r.server_name, r.channel_id, c.name, r.role_name, r.reporter, r.assignee, r.snapshot, r.answers, r.escalated_to, r.created_at, r.updated_at, r.note, r.sealed";
+const COLUMNS: &str = "r.id, r.kind, r.status, r.action, r.reason, r.reason_label, r.form, r.form_label, r.target_kind, r.target_key, r.target_user, r.server, r.server_name, r.channel_id, c.name, r.role_name, r.reporter, r.assignee, r.snapshot, r.answers, r.escalated_to, r.created_at, r.updated_at, r.note, r.application_id, r.sealed";
 /// Where `COLUMNS` has `r.sealed`.
-const SEALED: usize = 24;
+const SEALED: usize = 25;
 const FROM: &str = "FROM reports r LEFT JOIN channels c ON c.id = r.channel_id";
 
 /// A report as its row holds it.
@@ -277,6 +277,7 @@ fn excerpt(target_kind: &str, snapshot: &Snapshot, answers: &[StoredAnswer]) -> 
             .map(str::to_string)
     };
     let text = match target_kind {
+        "application" => snapshot.application.clone(),
         "message" => snapshot.message.as_ref().map(|m| m.content.clone()),
         "server" => snapshot.server.as_ref().map(|s| s.display_name.clone()),
         "user" => snapshot
@@ -295,7 +296,13 @@ fn raw(r: &AnyRow, opener: &Opener, scope: &ReportScope) -> Result<Raw, ApiError
     let kind: String = r.try_get(1)?;
     let status: String = r.try_get(2)?;
     let action: Option<String> = r.try_get(3)?;
-    let target_kind: String = r.try_get(8)?;
+    let target_key: String = r.try_get(9)?;
+    let application_id: Option<String> = r.try_get(24)?;
+    let target_kind: String = if application_id.is_some() {
+        "application".into()
+    } else {
+        r.try_get(8)?
+    };
     let plain = Text {
         snapshot: r.try_get(18)?,
         answers: r.try_get(19)?,
@@ -336,7 +343,7 @@ fn raw(r: &AnyRow, opener: &Opener, scope: &ReportScope) -> Result<Raw, ApiError
             form_label: r.try_get(7)?,
             excerpt: excerpt(&target_kind, &snapshot, &answers),
             target_kind,
-            target_key: r.try_get(9)?,
+            target_key,
             target: None,
             webhook: snapshot.message.as_ref().and_then(|m| m.webhook.clone()),
             server: r.try_get(11)?,
@@ -550,6 +557,11 @@ pub(crate) async fn groups(
                 }
                 Some(("u", name)) => group.user = Some(user_from(&refs, name)),
                 Some(("d", _)) => group.label = Some("Deleted user".to_string()),
+                Some(("a", _)) => {
+                    group.label = newest(db, scope, by, &group.key, q.tz)
+                        .await?
+                        .and_then(|raw| raw.snapshot.application);
+                }
                 Some(("s", _)) => {
                     group.label = newest(db, scope, by, &group.key, q.tz)
                         .await?
