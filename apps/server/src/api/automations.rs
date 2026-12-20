@@ -805,7 +805,7 @@ fn met_name(m: rchat_automation::eval::Met) -> &'static str {
 ///
 /// Saves a new automation. Every channel it names must be one of the server's that you can
 /// view, every role one of its roles other than @everyone, and you must hold every permission
-/// its actions need: you become its owner and it runs with your rights. Giveaways, voice rooms
+/// its actions need: you become its owner and it runs with your rights. Voice rooms
 /// and feeds are refused. A staff action rate rule can only be managed by the server creator
 /// or, when there is none, members with Delete server. A webhook action sends trigger metadata to an enabled
 /// outgoing webhook subscribed to `automation.action` on this server. Counters use the server's bounded
@@ -1202,12 +1202,12 @@ async fn take_over(
     Ok(Json(saved))
 }
 
-/// Post a role panel
+/// Post a role panel or giveaway
 ///
-/// Posts the automation's role panel in the channel its `post_panel` action names, its buttons or
+/// Posts a giveaway with its own entry deadline, or the automation's role panel in the channel its `post_panel` action names, its buttons or
 /// menu from the panel, as the automation, and takes away the panel it posted there before. Needs
 /// Manage automations and every permission the automation uses, and an automation that is on
-/// with a role panel; a locked one only for the server's creator, or with no creator Delete
+/// with a giveaway or role panel; a locked one only for the server's creator, or with no creator Delete
 /// server holders. The post counts against the automation's posting buckets. Answers 404 while
 /// the site has automations off. Strict rate-limit bucket.
 #[utoipa::path(post, path = "/api/v1/servers/{name}/automations/{id}/post", tag = "Servers", operation_id = "post_role_panel",
@@ -1267,7 +1267,14 @@ async fn queue_panel(
             rchat_automation::model::ActionKind::PostPanel { .. }
         )
     });
-    if !panel || !was.row.enabled {
+    let giveaway = matches!(
+        body.kit,
+        Some(rchat_automation::model::Kit::Giveaway { .. })
+    ) && body
+        .actions
+        .iter()
+        .any(|a| matches!(a.kind, rchat_automation::model::ActionKind::PostGiveaway));
+    if (!panel && !giveaway) || !was.row.enabled {
         return Err(ApiError::invalid(
             "This automation has no role panel to post",
             "id",
@@ -1278,6 +1285,10 @@ async fn queue_panel(
     lock_server(&mut conn, server).await?;
     was.unchanged(&mut conn, on, server).await?;
     let now = crate::db::db_now(&mut conn).await?;
+    if matches!(&body.kit, Some(rchat_automation::model::Kit::Giveaway { ends_at, .. }) if *ends_at <= now)
+    {
+        return Err(ApiError::invalid("Choose a future end time", "kit.ends_at"));
+    }
     let key = format!("panel:{id}:{}", state.clock.unix_ms());
     let ev = rchat_automation::eval::Event {
         kind: "panel".into(),

@@ -30,6 +30,7 @@ import { isOwner, memberOf, permsOf } from '../state'
 import { assembled, memberRole, waits } from './admission'
 import { warningTarget } from './member_notes'
 import { staffEvents } from './staff_safety'
+import { giveawaysDue } from './giveaway_runs'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { carryKit, kitActions, kitDone, type KitRun, mayCarryKit } from './kit_runs'
@@ -880,7 +881,7 @@ export async function runSlots(cx: ServerCtx, room: string): Promise<Taken[]> {
   const live = await running(cx, room)
   if (!live) return []
   const now = seconds(cx.clock.now())
-  const taken: Promise<Taken[]>[] = []
+  const taken: Promise<Taken[]>[] = [giveawaysDue(cx, room, live.docs)]
   for (const doc of live.docs.autos) {
     const slot = await owedSlot(cx, live.st, room, doc, now)
     if (slot === null) continue

@@ -620,6 +620,9 @@ impl Modify for Bearer {
         super::reactions::add_reaction,
         super::reactions::remove_reaction,
         super::reactions::list_reactors,
+        super::giveaways::get_giveaway,
+        super::giveaways::end_giveaway,
+        super::giveaways::reroll_giveaway,
         super::presses::press_component,
         super::follows::manage::create_follow,
         super::follows::manage::list_follows,
@@ -755,6 +758,7 @@ impl Modify for Bearer {
     components(schemas(
         super::ApiErrorBody,
         crate::seasons::Season,
+        super::giveaways::GiveawayState,
         super::presses::PressReq,
         super::notices::Notice,
         super::automations::AutomationRun,

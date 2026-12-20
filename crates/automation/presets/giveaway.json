@@ -2,7 +2,7 @@
   "id": "giveaway",
   "name": "Giveaway",
   "summary": "Let members enter a draw with a button",
-  "gated": true,
+  "gated": false,
   "needs": [],
   "automations": [
     {

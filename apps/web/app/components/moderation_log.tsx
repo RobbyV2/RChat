@@ -3,7 +3,10 @@ import { tooltipText } from '../lib/controls'
 
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
+  AppWindow,
   ChevronDown,
+  Flag,
+  Gift,
   Hash,
   KeyRound,
   MessageSquare,
@@ -49,6 +52,9 @@ const ICONS: Record<AuditGroup, LucideIcon> = {
   message: MessageSquare,
   webhook: Webhook,
   follow: Rss,
+  giveaway: Gift,
+  report: Flag,
+  app: AppWindow,
 }
 
 function Value({ value }: { value: LogValue }) {

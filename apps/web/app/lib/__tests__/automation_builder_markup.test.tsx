@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AutomationBuilder } from '../../components/automations/builder'
+import { GiveawayCard } from '../../components/automations/giveaway_card'
+import type { Giveaway } from '../giveaway'
 import type { AutomationRow, AutomationSource } from '../automation_source'
 import { p2pName, personCalled } from '../names'
 import type { AutomationsAt } from '../place/automations'
@@ -243,4 +245,81 @@ test('a role panel edits its channel, text, limits, labels, emoji, order and per
   const see = draw(at({ manages: constant(false) }), row({ body: panel }))
   expect(see).not.toContain('>Post panel<')
   expect(see.match(/<input[^>]*type="radio"[^>]*>/g)?.every(r => r.includes('disabled'))).toBe(true)
+})
+
+describe('giveaways', () => {
+  const card = (
+    place: AutomationsAt,
+    result: Partial<Giveaway> = {},
+    disabled: string | null = null
+  ) =>
+    renderToStaticMarkup(
+      <GiveawayCard
+        at={place}
+        draw={{
+          ends_at: 2000000000,
+          entered: false,
+          closed: false,
+          count: 2,
+          round: 0,
+          winners: [],
+          ...result,
+        }}
+        busy={false}
+        press={noop}
+        refresh={noop}
+        disabled={disabled}
+      />
+    )
+
+  test('edits the prize, channel, number of winners, local deadline and requirements', () => {
+    const giveaway = {
+      ...body,
+      trigger: { type: 'component', panel: 'giveaway' },
+      conditions: [],
+      actions: [{ aid: 'a1', type: 'post_giveaway' }],
+      kit: {
+        kit: 'giveaway',
+        prize: 'A scarf',
+        channel: 1,
+        winners: 1,
+        ends_at: 2000000000,
+        requirements: [],
+      },
+    }
+    const html = draw(at(), row({ body: giveaway, kit: 'giveaway' }))
+    for (const label of [
+      'A scarf',
+      'Post in',
+      'Number of winners',
+      'Enter until',
+      'type="datetime-local"',
+      'Entry requirements (optional)',
+      'Post giveaway',
+    ])
+      expect(html).toContain(label)
+  })
+
+  test('offers one entry action and reserves ending the draw for managers', () => {
+    const member = at({ manages: constant(false) })
+    expect(card(member)).toContain('>Enter<')
+    expect(card(member)).not.toContain('End now')
+    expect(card(member, { entered: true })).toContain('>Leave<')
+    expect(card(member, { entered: true })).not.toContain('>Enter<')
+    expect(card(at())).toContain('>End now<')
+    expect(card(at(), {}, 'Sign in to use this')).not.toContain('<button')
+    expect(card(at(), { closed: true })).toContain('Drawing winners')
+    expect(card(at(), { closed: true })).not.toContain('<button')
+  })
+
+  test('renders filtered winner names and the seed, reserving rerolls for managers', () => {
+    const result = { closed: true, round: 1, seed: 'a'.repeat(64), winners: ['bob'] }
+    const html = card(at({ side: 'p2p', manages: constant(false) }), result)
+    expect(html).toContain('From entries this device has received.')
+    expect(html).toContain(result.seed)
+    expect(html).toMatch(/streamer[^>]*>bob</)
+    expect(html).not.toContain('<button')
+    expect(card(at(), result)).toContain('>Reroll<')
+    expect(card(at(), { ...result, winners: [] })).toContain('No eligible entrants left.')
+  })
 })

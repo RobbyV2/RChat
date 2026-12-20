@@ -33408,6 +33408,369 @@
         }
       }
     },
+    "/api/v1/messages/{id}/giveaway": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Read a giveaway",
+        "description": "Reports a giveaway's entrant count, your own entry and the latest draw. Requires access to\nthe original message. The list of entrants is private.",
+        "operationId": "get_giveaway",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Giveaway message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current giveaway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiveawayState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Automations disabled in this channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visible giveaway or automations disabled on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "channel": {
+            "data": [
+              "channel_messages"
+            ],
+            "permissions": [
+              "messages.read"
+            ]
+          },
+          "dm": {
+            "data": [
+              "direct_messages"
+            ],
+            "permissions": [
+              "dms.read"
+            ]
+          }
+        }
+      }
+    },
+    "/api/v1/messages/{id}/giveaway/end": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "End a giveaway now",
+        "description": "Closes entries and queues the draw immediately. Requires Manage automations and access to the original message.",
+        "operationId": "end_giveaway",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Giveaway message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Draw run or queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The giveaway is not ready for this action; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires Manage automations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visible giveaway or automations disabled on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
+      }
+    },
+    "/api/v1/messages/{id}/giveaway/reroll": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Reroll a giveaway",
+        "description": "Queues another draw excluding every previous winner. Requires Manage automations and access to the original message.",
+        "operationId": "reroll_giveaway",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Giveaway message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Draw run or queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The giveaway is not ready for this action; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires Manage automations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visible giveaway or automations disabled on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-rchat-scope": {
+          "copies_content": {
+            "data": [
+              "server_changes",
+              "channel_messages"
+            ],
+            "permissions": [
+              "servers.manage",
+              "messages.read"
+            ]
+          },
+          "default": {
+            "data": [
+              "server_changes"
+            ],
+            "permissions": [
+              "servers.manage"
+            ]
+          }
+        }
+      }
+    },
     "/api/v1/messages/{id}/location": {
       "get": {
         "tags": [
@@ -44410,7 +44773,7 @@
           {
             "name": "action",
             "in": "query",
-            "description": "An action group (`member`, `role`, `channel`, `server`, `access`, `message`, `report`) or\none action name such as `member.ban`.",
+            "description": "An action group such as `member` or `giveaway`, or one action such as `member.ban`.",
             "required": false,
             "schema": {
               "type": [
@@ -44697,7 +45060,7 @@
           "Servers"
         ],
         "summary": "Create an automation",
-        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Giveaways, voice rooms\nand feeds are refused. A staff action rate rule can only be managed by the server creator\nor, when there is none, members with Delete server. A webhook action sends trigger metadata to an enabled\noutgoing webhook subscribed to `automation.action` on this server. Counters use the server's bounded\ncounter quota. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Voice rooms\nand feeds are refused. A staff action rate rule can only be managed by the server creator\nor, when there is none, members with Delete server. A webhook action sends trigger metadata to an enabled\noutgoing webhook subscribed to `automation.action` on this server. Counters use the server's bounded\ncounter quota. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
         "operationId": "create_automation",
         "parameters": [
           {
@@ -45555,8 +45918,8 @@
         "tags": [
           "Servers"
         ],
-        "summary": "Post a role panel",
-        "description": "Posts the automation's role panel in the channel its `post_panel` action names, its buttons or\nmenu from the panel, as the automation, and takes away the panel it posted there before. Needs\nManage automations and every permission the automation uses, and an automation that is on\nwith a role panel; a locked one only for the server's creator, or with no creator Delete\nserver holders. The post counts against the automation's posting buckets. Answers 404 while\nthe site has automations off. Strict rate-limit bucket.",
+        "summary": "Post a role panel or giveaway",
+        "description": "Posts a giveaway with its own entry deadline, or the automation's role panel in the channel its `post_panel` action names, its buttons or\nmenu from the panel, as the automation, and takes away the panel it posted there before. Needs\nManage automations and every permission the automation uses, and an automation that is on\nwith a giveaway or role panel; a locked one only for the server's creator, or with no creator Delete\nserver holders. The post counts against the automation's posting buckets. Answers 404 while\nthe site has automations off. Strict rate-limit bucket.",
         "operationId": "post_role_panel",
         "parameters": [
           {
@@ -73780,6 +74143,57 @@
               "null"
             ],
             "description": "Pass as `next` for the page after this one; `null` on the last page."
+          }
+        }
+      },
+      "GiveawayState": {
+        "type": "object",
+        "description": "A giveaway's entry status and the result of its latest draw.",
+        "required": [
+          "ends_at",
+          "count",
+          "entered",
+          "round",
+          "closed",
+          "winners"
+        ],
+        "properties": {
+          "closed": {
+            "type": "boolean",
+            "description": "The deadline passed or a manager ended the draw."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of distinct entrants."
+          },
+          "ends_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Deadline for entering the draw in Unix seconds."
+          },
+          "entered": {
+            "type": "boolean",
+            "description": "Whether the signed-in account entered."
+          },
+          "round": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of completed draws including rerolls."
+          },
+          "seed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The latest 32-byte random seed in hexadecimal."
+          },
+          "winners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names selected in the latest completed draw."
           }
         }
       },

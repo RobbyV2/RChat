@@ -1557,7 +1557,8 @@ fn unrun_action(kind: &ActionKind) -> bool {
         | ActionKind::CounterSet { .. }
         | ActionKind::WebhookOut { .. } => false,
         ActionKind::Quarantine { .. } => false,
-        ActionKind::PostGiveaway | ActionKind::CreateRoom => true,
+        ActionKind::PostGiveaway => false,
+        ActionKind::CreateRoom => true,
         ActionKind::Block { .. }
         | ActionKind::DeleteMessage
         | ActionKind::Timeout { .. }
@@ -1593,7 +1594,8 @@ fn unrun_action(kind: &ActionKind) -> bool {
 
 fn unrun_kit(kit: &Kit) -> bool {
     match kit {
-        Kit::Giveaway { .. } | Kit::Rooms { .. } => true,
+        Kit::Giveaway { .. } => false,
+        Kit::Rooms { .. } => true,
         Kit::RolePanel { .. }
         | Kit::Tickets { .. }
         | Kit::Starboard { .. }
@@ -1601,7 +1603,7 @@ fn unrun_kit(kit: &Kit) -> bool {
     }
 }
 
-/// What neither a hosted nor a P2P server runs: giveaways, voice rooms and feeds.
+/// What neither a hosted nor a P2P server runs: voice rooms and feeds.
 /// Each is refused where the automation names it.
 fn not_run(check: &mut Check, a: &Automation) {
     if unrun_trigger(&a.trigger) {
@@ -6617,7 +6619,7 @@ mod tests {
                 Some(
                     serde_json::json!({"kit": "giveaway", "prize": "A hat", "winners": 1, "ends_at": 9, "channel": 1}),
                 ),
-                vec!["actions.0", "kit"],
+                vec![],
             ),
         ];
         for (trigger, conditions, actions, kit, want) in cases {

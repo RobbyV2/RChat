@@ -23,7 +23,7 @@ pub struct Preset {
 }
 
 /// The preset files, in gallery order.
-pub static FILES: [(&str, &str); 27] = [
+pub static FILES: [(&str, &str); 28] = [
     ("honeypot", include_str!("../presets/honeypot.json")),
     ("welcome", include_str!("../presets/welcome.json")),
     ("leave", include_str!("../presets/leave.json")),
@@ -66,14 +66,11 @@ pub static FILES: [(&str, &str); 27] = [
     ("thanks", include_str!("../presets/thanks.json")),
     ("sticky", include_str!("../presets/sticky.json")),
     ("staff_safety", include_str!("../presets/staff_safety.json")),
-];
-
-/// The presets of features neither a hosted nor a P2P server runs (voice rooms
-/// and giveaways). The gallery leaves them out, and a save refuses them.
-pub static HELD: [(&str, &str); 2] = [
-    ("rooms", include_str!("../presets/rooms.json")),
     ("giveaway", include_str!("../presets/giveaway.json")),
 ];
+
+/// The gallery leaves voice rooms out until both server types support them.
+pub static HELD: [(&str, &str); 1] = [("rooms", include_str!("../presets/rooms.json"))];
 
 fn read(files: &[(&str, &str)]) -> Vec<Preset> {
     files
@@ -144,6 +141,7 @@ mod tests {
                 "thanks",
                 "sticky",
                 "staff_safety",
+                "giveaway",
             ]
         );
         assert_eq!(FILES.len(), ids.len());
@@ -221,7 +219,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 34);
+        assert_eq!(checked, 35);
     }
 
     #[test]

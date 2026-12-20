@@ -37,6 +37,7 @@ pub struct AutoPost {
     pub(crate) key: String,
     chain: Chain,
     components: Components,
+    giveaway: Option<rchat_automation::model::Kit>,
     pub(crate) gathered: Option<(Slot, String)>,
 }
 
@@ -54,6 +55,16 @@ impl AutoPost {
             key: key_of(run, aid),
             chain: run.chain.clone(),
             components: components.clone(),
+            giveaway: if run
+                .automation
+                .actions
+                .iter()
+                .any(|a| a.aid == aid && matches!(a.kind, ActionKind::PostGiveaway))
+            {
+                run.automation.kit.clone()
+            } else {
+                None
+            },
             gathered: None,
         }
     }
@@ -120,8 +131,12 @@ impl AutoPost {
         .bind(cause)
         .bind(&self.chain.answers)
         .bind(components)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+        if let Some(kit) = &self.giveaway {
+            super::giveaway::start(conn, message, at, self.id, &self.server, &self.chain, kit)
+                .await?;
+        }
         Ok(true)
     }
 }

@@ -1797,6 +1797,16 @@ export interface GifPage {
   next: string | null
 }
 
+export interface GiveawayState {
+  closed: boolean
+  count: number
+  ends_at: number
+  entered: boolean
+  round: number
+  seed: string | null
+  winners: string[]
+}
+
 export interface GrantActivity {
   before: number | null
   counts_only: boolean
@@ -6377,6 +6387,7 @@ export interface Decoded {
   GatedCounts: GatedCounts
   Gif: Gif
   GifPage: GifPage
+  GiveawayState: GiveawayState
   GrantActivity: GrantActivity
   GrantProfile: GrantProfile
   GrantReadCount: GrantReadCount
@@ -7162,6 +7173,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   GatedCounts: ref((): Schema<GatedCounts> => obj({ held: int(), pending: int(), rules_locked: int() }) as Schema<GatedCounts>),
   Gif: ref((): Schema<Gif> => obj({ height: int(), id: str(), preview: str(), title: str(), url: str(), width: int() }) as Schema<Gif>),
   GifPage: ref((): Schema<GifPage> => obj({ items: arr(ref(() => decode.Gif)), next: orNull(str()) }) as Schema<GifPage>),
+  GiveawayState: ref((): Schema<GiveawayState> => obj({ closed: bool, count: int(), ends_at: int(), entered: bool, round: int(), seed: orNull(str()), winners: arr(str()) }) as Schema<GiveawayState>),
   GrantActivity: ref((): Schema<GrantActivity> => obj({ before: orNull(int()), counts_only: bool, next_offset: orNull(int()), reads: arr(ref(() => decode.GrantReadCount)), write_counts: arr(ref(() => decode.GrantWriteCount)), writes: arr(ref(() => decode.GrantWrite)) }) as Schema<GrantActivity>),
   GrantProfile: ref((): Schema<GrantProfile> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), display_name: str(), reply_preference: orNull(ref(() => decode.ReplyPreference)), username: str() }) as Schema<GrantProfile>),
   GrantReadCount: ref((): Schema<GrantReadCount> => obj({ count: int(), day: int(), scope: str() }) as Schema<GrantReadCount>),
@@ -8033,6 +8045,7 @@ export const ops = {
   edit_application: op<{ id: string }, never, ApplicationEdit, ApplicationOutcome, false>({ method: 'PATCH', path: '/applications/{id}', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   edit_hook_message: op<{ id: string; token: string; message_id: string }, never, WebhookEdit, Message, false>({ method: 'PATCH', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: ref(() => decode.Message), paged: false }),
   edit_message: op<{ id: number }, never, EditReq, Message, false>({ method: 'PATCH', path: '/messages/{id}', ok: ref(() => decode.Message), paged: false }),
+  end_giveaway: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/giveaway/end', ok: ref(() => decode.OkResp), paged: false }),
   end_peer_wakes: op<{ device: string; target: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/wakes/{device}/{target}', ok: ref(() => decode.OkResp), paged: false }),
   escalate: op<{ id: number }, never, EscalateBody, ReportDetail, false>({ method: 'POST', path: '/reports/{id}/escalate', ok: ref(() => decode.ReportDetail), paged: false }),
   exchange: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/oidc/exchange', ok: ref(() => decode.ExchangeResp), paged: false }),
@@ -8055,6 +8068,7 @@ export const ops = {
   get_backup: op<{ ik: string }, never, never, never, false>({ method: 'GET', path: '/me/p2p_backup/{ik}', ok: null, paged: false }),
   get_brand: op<never, never, never, Brand, false>({ method: 'GET', path: '/brand', ok: ref(() => decode.Brand), paged: false }),
   get_forms: op<never, never, never, ReportForms, false>({ method: 'GET', path: '/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
+  get_giveaway: op<{ id: number }, never, never, GiveawayState, false>({ method: 'GET', path: '/messages/{id}/giveaway', ok: ref(() => decode.GiveawayState), paged: false }),
   get_identity: op<{ ik: string }, never, never, IdentityRecord, false>({ method: 'GET', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.IdentityRecord), paged: false }),
   get_invite: op<{ name: string }, { preview_revision?: string | null }, never, Invite, false>({ method: 'GET', path: '/invites/{name}', ok: ref(() => decode.Invite), paged: false }),
   get_invite_code: op<{ code: string }, never, never, Invite, false>({ method: 'GET', path: '/invite_codes/{code}', ok: ref(() => decode.Invite), paged: false }),
@@ -8236,6 +8250,7 @@ export const ops = {
   request_endorsement: op<{ id: string }, never, ApplicationServer, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/endorsement', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   request_peer_wake: op<never, never, PeerWake, never, false>({ method: 'POST', path: '/push/peer_wake', ok: null, paged: false }),
   request_seat: op<{ id: string }, never, ApplicationServer, ApplicationOutcome, false>({ method: 'POST', path: '/applications/{id}/seat', ok: ref(() => decode.ApplicationOutcome), paged: false }),
+  reroll_giveaway: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/giveaway/reroll', ok: ref(() => decode.OkResp), paged: false }),
   reset_application_icon: op<{ id: string }, never, never, ApplicationOutcome, false>({ method: 'DELETE', path: '/applications/{id}/icon', ok: ref(() => decode.ApplicationOutcome), paged: false }),
   reset_hook_token: op<{ id: number }, never, never, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks/{id}/token', ok: ref(() => decode.P2pHookSecret), paged: false }),
   reset_member_profile: op<{ name: string; username: string }, never, ProfileReset, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/profile/reset', ok: ref(() => decode.OkResp), paged: false }),
