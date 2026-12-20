@@ -1143,7 +1143,11 @@ pub fn personal_allowed(
         return false;
     }
     match level {
-        Level::Read => matches!(method, "GET" | "HEAD"),
+        // Both steps bind a proof to the token itself. Neither writes account data.
+        Level::Read => {
+            matches!(method, "GET" | "HEAD")
+                || (method == "POST" && matches!(path, "/pow/challenge" | "/pow/token"))
+        }
         Level::Write => true,
     }
 }

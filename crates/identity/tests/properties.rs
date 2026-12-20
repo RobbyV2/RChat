@@ -342,7 +342,10 @@ proptest! {
         prop_assert_eq!(token_route(&BTreeSet::new(), &method, &path, &ctx), TokenAnswer::InsufficientScope);
         let _ = personal_allowed(&method, &path, Level::Write, own);
         if personal_allowed(&method, &path, Level::Read, false) {
-            prop_assert!(method == "GET" || method == "HEAD");
+            prop_assert!(
+                method == "GET" || method == "HEAD"
+                    || (method == "POST" && (path == "/pow/challenge" || path == "/pow/token"))
+            );
         }
         let _ = allowed_while_restricted(&method, &path, own, logs);
         let _ = event_allowed(&path, &grant, None, Some(&method), own);

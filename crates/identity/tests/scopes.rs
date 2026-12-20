@@ -1397,6 +1397,11 @@ fn personal_tokens_never_security_never_applications_never_site_administration()
     ));
     assert!(!personal_allowed("POST", "/auth/logout", Write, false));
     assert!(personal_allowed("GET", "/me", Read, false));
+    for path in ["/pow/challenge", "/pow/token"] {
+        assert!(personal_allowed("POST", path, Read, false));
+        assert!(!personal_allowed("PUT", path, Read, false));
+    }
+    assert!(!personal_allowed("POST", "/pow/pass", Read, false));
 }
 
 #[test]
