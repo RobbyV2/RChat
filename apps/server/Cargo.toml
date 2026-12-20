@@ -135,6 +135,7 @@ zeroize = "1"
 rchat-avatar = { path = "../../crates/avatar" }
 rchat-media-strip = { path = "../../crates/media-strip" }
 clap_complete = "4"
+sysinfo = { version = "0.37", default-features = false, features = ["disk"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = [

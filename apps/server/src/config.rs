@@ -1,3 +1,4 @@
+pub mod doctor;
 pub mod effective;
 mod objects;
 pub(crate) mod storage;

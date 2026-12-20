@@ -7189,6 +7189,7 @@ dependencies = [
  "str0m 0.26.0",
  "stun",
  "subtle",
+ "sysinfo",
  "tar",
  "time",
  "tl",
