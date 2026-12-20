@@ -7,7 +7,15 @@ import { KICK, MESSAGES, ROLES } from '../p2p/acl/rules'
 import type { Summary } from '../p2p/acl/summary'
 import type { Docs } from '../p2p/automation_docs'
 import type { P2pMessage } from '../p2p/dm'
-import { flaggedIds, readOf, roomGuards, type GuardDraft, type GuardHost } from '../p2p/rule_guard'
+import {
+  draftOf,
+  flaggedIds,
+  guardEvent,
+  readOf,
+  roomGuards,
+  type GuardDraft,
+  type GuardHost,
+} from '../p2p/rule_guard'
 import {
   answered,
   NO_RULE_HIDE,
@@ -141,6 +149,28 @@ describe('a sender warned by the rules', () => {
     expect(await roomGuards(host([greeter]), 'r1')).toBeNull()
     expect(await roomGuards(host([]), 'r1')).toBeNull()
   })
+
+  test('a late read cannot replace newer rules or invalidate a returned check', async () => {
+    await loadAutomation()
+    const old = await host([trap]).docs.roomDocs('r1')
+    const next = await host([
+      { ...trap, conditions: [{ type: 'keywords', list: ['coupon'] }] },
+    ]).docs.roomDocs('r1')
+    const slow = Promise.withResolvers<Docs>()
+    const reads = [slow.promise, Promise.resolve(next), Promise.resolve(old)]
+    const server = { sumOf: () => summary, docs: { roomDocs: () => reads.shift()! } }
+    const pending = roomGuards(server, 'r1')
+    const check = await roomGuards(server, 'r1')
+    expect(check!(draft('coupon'))).toBe(true)
+    slow.resolve(old)
+    const late = await pending
+    expect(check!(draft('coupon'))).toBe(true)
+    expect(late!(draft('free nitro'))).toBe(false)
+    expect(late!(draft('coupon'))).toBe(true)
+    const newest = await roomGuards(server, 'r1')
+    expect(newest!(draft('free nitro'))).toBe(true)
+    expect(check!(draft('free nitro'))).toBe(true)
+  })
 })
 
 const message = (id: string, sender: string, body: string): P2pMessage =>
@@ -156,6 +186,28 @@ const message = (id: string, sender: string, body: string): P2pMessage =>
   }) as unknown as P2pMessage
 
 describe('a reader hiding what the rules flag', () => {
+  test('reader guards see threads, polls, file-only posts and their actual author kinds', async () => {
+    await loadAutomation()
+    const conditions = [
+      { type: 'has_attachment', at_least: 1 },
+      { type: 'has_poll' },
+      { type: 'in_thread' },
+    ]
+    const check = await roomGuards(host(conditions.map(c => ({ ...trap, conditions: [c] }))), 'r1')
+    const items = [
+      { ...message('file', 'dan', ''), att: [{}] },
+      { ...message('poll', 'dan', 'Lunch?'), poll: { poll: { question: 'Lunch?' } } },
+      { ...message('reply', 'dan', 'yes'), thread: 'root' },
+      message('ordinary', 'dan', 'yes'),
+    ] as unknown as P2pMessage[]
+    expect([...flaggedIds(true, items, 'c1', 'bob', check)]).toEqual(['file', 'poll', 'reply'])
+    const as = (fields: Partial<P2pMessage>) =>
+      guardEvent(summary, draftOf({ ...items[0], ...fields }, 'c1'))
+    expect(as({ autoId: 'bot' }).author).toEqual({ kind: 'automation', id: 'bot' })
+    expect(as({ autoId: 'bot' }).member).toBeUndefined()
+    expect(as({ hook: {} as P2pMessage['hook'] }).author).toEqual({ kind: 'webhook' })
+    expect(as({ guest: 'g' }).member).toBeUndefined()
+  })
   test('hides only with hiding on, never the reader own message', async () => {
     await loadAutomation()
     const check = await roomGuards(host([trap]), 'r1')

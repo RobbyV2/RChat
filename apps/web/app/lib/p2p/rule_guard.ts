@@ -7,7 +7,9 @@ import { isRecord } from '../bytes'
 import type { Summary } from './acl/summary'
 import type { Docs } from './automation_docs'
 import type { P2pMessage } from './dm'
-import { memberOf, permsOf } from './state'
+import { knownRules } from './acl/rules'
+import { jsonText } from './canonical'
+import { answer, core } from './core_load'
 
 export interface GuardHost {
   sumOf(room: string): Summary
@@ -23,6 +25,9 @@ export interface GuardDraft {
   attachments: number
   reply: boolean
   thread: boolean
+  poll?: boolean
+  hook?: boolean
+  auto?: string
   // Posted for a guest through a bridge: no member wrote it.
   guest: boolean
   // Unix seconds.
@@ -38,92 +43,81 @@ export const guardDocs = (docs: Docs) =>
     .map(a => ({ id: a.doc.id, body: a.doc.body }))
 
 export const guardEvent = (s: Summary, d: GuardDraft): AutoEvent => {
-  const m = memberOf(s, d.sender)
-  const cat = s.chcats[d.ch]?.cat
-  return {
-    kind: 'message_sent',
-    at: d.at,
-    channel: d.ch,
-    ...(cat ? { category: cat } : {}),
-    ...(d.guest
-      ? { author: { kind: 'guest' as const } }
-      : {
-          author: { kind: 'member' as const },
-          member: {
-            name: d.sender,
-            roles: m?.m === 'join' ? [...m.roles] : [],
-            bits: permsOf(s, d.sender),
-          },
-        }),
-    content: {
-      text: d.body,
-      mentions: [...d.mentions],
-      attachments: d.attachments,
-      reply: d.reply,
-      thread: d.thread,
-    },
+  const member = s.members[d.sender]
+  const facts = {
+    category: s.chcats[d.ch]?.cat,
+    joined: member?.m === 'join',
+    roles: member?.roles,
+    bits: member?.perms,
   }
+  return answer(core().serverGuardEvent(JSON.stringify(d), JSON.stringify(facts)))
 }
 
 export type RoomGuards = (d: GuardDraft) => boolean
 
-interface Kept {
-  mark: string
-  guards: Guards
+interface RoomChecks {
+  active?: { mark: string; guards: Guards }
+  latest?: Promise<RoomGuards | null>
 }
 
-const kept = new WeakMap<object, Map<string, Kept>>()
+const kept = new WeakMap<GuardHost, Map<string, RoomChecks>>()
 
-const keptOf = (host: GuardHost) => {
+// A doc read can finish after a later one. Let only the latest request replace
+// the compiled rules. A previously returned checker consults the live handle,
+// so it never calls a WASM object that a newer read already freed.
+export async function roomGuards(host: GuardHost, room: string): Promise<RoomGuards | null> {
   let rooms = kept.get(host)
   if (!rooms) {
     rooms = new Map()
     kept.set(host, rooms)
   }
-  return rooms
-}
-
-// The check of a room's guard docs, compiled once while they stay the same; null when the room
-// has none, its rules can't be read, or the shared rules can't load on this device.
-export async function roomGuards(host: GuardHost, room: string): Promise<RoomGuards | null> {
-  const s = host.sumOf(room)
-  if (s.rules === null) return null
-  const docs = guardDocs(await host.docs.roomDocs(room))
-  const rooms = keptOf(host)
-  if (!docs.length) {
-    rooms.get(room)?.guards.free()
+  const slot: RoomChecks = rooms.get(room) ?? {}
+  const clear = () => {
+    slot.active?.guards.free()
+    delete slot.active
     rooms.delete(room)
     return null
   }
-  try {
-    await ready()
-  } catch {
-    return null
+  if (!knownRules(host.sumOf(room).rules)) {
+    delete slot.latest
+    return clear()
   }
-  const mark = JSON.stringify([s.rules, docs])
-  let held = rooms.get(room)
-  if (held?.mark !== mark) {
-    held?.guards.free()
-    held = { mark, guards: guards(docs, s.rules) }
-    rooms.set(room, held)
-  }
-  const g = held.guards
-  return d => {
-    try {
-      return g.verdict(guardEvent(host.sumOf(room), d)).fired.length > 0
-    } catch {
-      return false
+  rooms.set(room, slot)
+
+  const load = async (): Promise<RoomGuards | null> => {
+    const docs = guardDocs(await host.docs.roomDocs(room))
+    if (docs.length) {
+      try {
+        await ready()
+      } catch {
+        return slot.latest === pending ? clear() : (slot.latest ?? null)
+      }
+    }
+    if (slot.latest !== pending) return slot.latest ?? null
+    const rules = host.sumOf(room).rules
+    if (!docs.length || !knownRules(rules)) return clear()
+    const mark = JSON.stringify([rules, docs])
+    if (slot.active?.mark !== mark) {
+      const compiled = guards(docs, rules)
+      slot.active?.guards.free()
+      slot.active = { mark, guards: compiled }
+    }
+    return d => {
+      try {
+        const s = host.sumOf(room)
+        return (
+          !!slot.active &&
+          s.rules === rules &&
+          slot.active.guards.verdict(guardEvent(s, d)).fired.length > 0
+        )
+      } catch {
+        return false
+      }
     }
   }
-}
-
-const pollWords = (poll: unknown): string[] => {
-  if (!isRecord(poll)) return []
-  const options: unknown[] = Array.isArray(poll.options) ? poll.options : []
-  return [
-    ...(typeof poll.question === 'string' ? [poll.question] : []),
-    ...options.flatMap(o => (isRecord(o) && typeof o.text === 'string' ? [o.text] : [])),
-  ]
+  const pending = load()
+  slot.latest = pending
+  return pending
 }
 
 // Everything of a message that the rules read, a line each: its text, the text of the copy it
@@ -134,16 +128,9 @@ export const readOf = (m: {
   fwd?: unknown
   poll?: unknown
 }): string => {
-  const fwd = isRecord(m.fwd) ? m.fwd : null
-  return [
-    m.title ?? '',
-    m.body,
-    ...(fwd && typeof fwd.body === 'string' ? [fwd.body] : []),
-    ...pollWords(m.poll),
-    ...pollWords(fwd?.poll),
-  ]
-    .filter(part => part !== '')
-    .join('\n')
+  if (!m.title && !m.fwd && !m.poll) return m.body
+  const fwd = isRecord(m.fwd) ? { body: m.fwd.body, poll: m.fwd.poll } : null
+  return core().serverGuardText(jsonText({ title: m.title, body: m.body, fwd, poll: m.poll }))
 }
 
 // A message of channel `ch` as the rules read it.
@@ -154,7 +141,10 @@ export const draftOf = (p: P2pMessage, ch: string): GuardDraft => ({
   mentions: p.mentions,
   attachments: p.att.length,
   reply: p.reply !== null,
-  thread: false,
+  thread: !!p.thread,
+  poll: p.poll !== undefined,
+  hook: p.hook !== undefined,
+  auto: p.autoId,
   guest: p.guest !== undefined,
   at: Math.floor(p.ts / 1000),
 })
@@ -173,7 +163,7 @@ export const flaggedIds = (
       ? messages
           .filter(p => (p.forum?.post?.editor ?? p.sender) !== me && !p.system)
           .map(p => ({ id: p.id, draft: draftOf(p, ch) }))
-          .filter(x => x.draft.body !== '' && check(x.draft))
+          .filter(x => check(x.draft))
           .map(x => x.id)
       : []
   )

@@ -7,6 +7,7 @@ pub mod codes;
 pub mod command;
 pub mod devices;
 pub mod emit;
+pub mod guard;
 pub mod guests;
 pub mod layout;
 pub mod links;
