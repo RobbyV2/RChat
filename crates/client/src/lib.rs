@@ -1,0 +1,83 @@
+//! Typed access to a single RChat instance.
+//!
+//! The client is cheap to clone. Clones share a connection pool, a session and
+//! the offset measured from the instance's clock. No files are written unless
+//! the caller selects a data directory.
+#![forbid(unsafe_code)]
+
+mod http;
+pub use http::{Client, ClientBuilder, Response};
+pub use rchat_wire as wire;
+pub use reqwest::Method;
+use std::fmt;
+use zeroize::{Zeroize, Zeroizing};
+
+/// A secret can only be read explicitly. It cannot be serialized as part of a request.
+pub struct Secret<T: Zeroize>(Zeroizing<T>);
+
+impl<T: Zeroize> Secret<T> {
+    pub fn new(value: T) -> Self {
+        Self(Zeroizing::new(value))
+    }
+
+    pub fn expose(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Zeroize> fmt::Debug for Secret<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReasonKind {
+    Known(wire::ReasonKind),
+    Other(String),
+}
+
+/// Metadata describing a failed request. The instance's message and fields
+/// remain available to the caller, but are never included in diagnostic output.
+pub struct Refusal {
+    pub api: wire::ApiError,
+    pub kind: Option<ReasonKind>,
+}
+
+pub enum Error {
+    Origin,
+    Path,
+    Credential,
+    Proxy,
+    Transport,
+    TooLarge,
+    Encode,
+    Decode,
+    Api(Box<Refusal>),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Origin => "invalid RChat origin",
+            Self::Path => "invalid API path",
+            Self::Credential => "invalid credential",
+            Self::Proxy => "invalid proxy configuration",
+            Self::Transport => "could not reach the instance",
+            Self::TooLarge => "response exceeded the size limit",
+            Self::Encode => "could not encode the request",
+            Self::Decode => "invalid response from the instance",
+            Self::Api(e) => return write!(f, "RChat returned HTTP {}", e.api.status),
+        })
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = std::result::Result<T, Error>;
