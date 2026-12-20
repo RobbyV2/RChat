@@ -39,7 +39,8 @@ def install():
     subprocess.run([
         "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
         "-nodes", "-days", "1", "-subj", "/CN=https.test",
-        "-addext", "subjectAltName=DNS:https.test", "-out", "cert.pem", "-keyout", "key.pem",
+        "-addext", "subjectAltName=DNS:https.test,IP:127.0.0.1",
+        "-addext", "basicConstraints=critical,CA:FALSE", "-out", "cert.pem", "-keyout", "key.pem",
     ], check=True, stderr=subprocess.DEVNULL)
 
 
@@ -152,7 +153,7 @@ async def shadowsocks(method):
                     if process.returncode is not None:
                         raise RuntimeError(f"{binary} exited with {process.returncode}")
                     await asyncio.sleep(0.02)
-        yield 18107
+        yield 18107, key.encode()
     finally:
         for process in reversed(processes):
             if process.returncode is None:

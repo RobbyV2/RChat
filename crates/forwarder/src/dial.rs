@@ -5,6 +5,12 @@ use rchat_route::{
     guard::{Host, Lookups, Refusal},
 };
 use secrecy::{ExposeSecret, SecretString};
+use shadowsocks::{
+    ProxyClientStream, ServerConfig,
+    config::ServerType,
+    context::{Context, SharedContext},
+    relay::socks5::Address,
+};
 use std::{
     io,
     net::{IpAddr, SocketAddr},
@@ -55,6 +61,7 @@ impl Lookups for Answers {
 pub(crate) struct Dialer {
     secrets: Arc<dyn Secrets>,
     connector: Arc<OnceCell<TlsConnector>>,
+    shadowsocks: Arc<OnceCell<SharedContext>>,
 }
 
 impl Dialer {
@@ -62,6 +69,7 @@ impl Dialer {
         Self {
             secrets,
             connector: Arc::default(),
+            shadowsocks: Arc::default(),
         }
     }
 
@@ -169,7 +177,7 @@ impl Dialer {
                 host,
                 id,
                 user,
-                ..
+                port,
             } = hop
             else {
                 return Err(Error::Refused);
@@ -241,10 +249,39 @@ impl Dialer {
                     };
                     connected.map_err(socks_error)?.into_inner()
                 }
-                Protocol::Shadowsocks { .. } => return Err(Error::Refused),
+                Protocol::Shadowsocks { method } => {
+                    let key = self.password(id).await?;
+                    if key.expose_secret().is_empty() {
+                        return Err(Error::Auth);
+                    }
+                    let cipher = method.parse().map_err(|_| Error::Refused)?;
+                    let config = ServerConfig::new(
+                        ss_address(address(host, port.get())),
+                        key.expose_secret(),
+                        cipher,
+                    )
+                    .map_err(|_| Error::Auth)?;
+                    let context = self
+                        .shadowsocks
+                        .get_or_init(|| async { Context::new_shared(ServerType::Local) })
+                        .await;
+                    Box::new(ProxyClientStream::from_stream(
+                        context.clone(),
+                        stream,
+                        &config,
+                        ss_address(next),
+                    ))
+                }
             };
         }
         Ok(stream)
+    }
+}
+
+fn ss_address(target: TargetAddr<'_>) -> Address {
+    match target {
+        TargetAddr::Ip(ip) => Address::SocketAddress(ip),
+        TargetAddr::Domain(name, port) => Address::DomainNameAddress(name.into_owned(), port),
     }
 }
 
