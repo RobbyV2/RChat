@@ -9,6 +9,29 @@ use rchat_p2p_native::{
 };
 use std::rc::Rc;
 
+#[test]
+fn a_contact_move_needs_an_unambiguous_signed_successor() {
+    use rchat_p2p_native::core::proto::keys::{KeyPair, sign_cert, sign_revocation};
+    let owner = KeyPair::from_seed([1; 32]);
+    let original = KeyPair::from_seed([2; 32]);
+    let next = KeyPair::from_seed([3; 32]);
+    let latest = KeyPair::from_seed([4; 32]);
+    let saved = json!({
+        "ik":owner.id(),
+        "certs":[sign_cert(&owner, &original.pk, 1, "first").unwrap()],
+    });
+    let cert = sign_cert(&owner, &latest.pk, 3, "last").unwrap();
+    let first = sign_revocation(&owner, &original.id(), 2, Some(&next.id())).unwrap();
+    let second = sign_revocation(&owner, &next.id(), 3, Some(&latest.id())).unwrap();
+    let other = sign_revocation(&owner, &original.id(), 3, Some(&latest.id())).unwrap();
+    for revs in [json!([]), json!([second]), json!([first, second, other])] {
+        assert!(runtime::moved_card(&saved, &cert, &json!({"revs":revs}), 8).is_err());
+    }
+    let updated = runtime::moved_card(&saved, &cert, &json!({"revs":[first,second]}), 8).unwrap();
+    assert_eq!(updated["certs"], json!([cert]));
+    assert_eq!(updated["revs"], json!([first, second]));
+}
+
 #[tokio::test]
 async fn signed_history_rejects_tampering_and_replay_and_keeps_ids() {
     let dir = tempfile::tempdir().unwrap();
