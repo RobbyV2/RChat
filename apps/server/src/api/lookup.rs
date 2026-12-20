@@ -163,28 +163,60 @@ pub(crate) fn who(state: &AppState, caller: Option<&User>) -> String {
     format!("{}\n{who}", pool_key(&state.db))
 }
 
-/// One of a caller's misses, held while its lookup by name runs. `counted` keeps it for a 404;
-/// any other answer, or a handler that returns early, gives it back.
+/// A lookup or miss reserved against the person and, when applicable,
+/// against the application's smaller share. Dropping it refunds both.
 #[must_use]
 pub struct Held {
-    who: String,
-    start: Option<Instant>,
+    account: Option<Token<'static>>,
+    application: Option<Token<'static>>,
 }
 
 impl Held {
-    /// Keeps this miss whatever the answer: for an action by name that answers every name alike
-    /// but leaves it where the caller reads it later (a ban of someone outside the server, a
-    /// block of an account the caller may not see).
-    pub fn spend(mut self) {
-        self.start = None;
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        if let Some(start) = self.start.take() {
-            MISSED.refund(&self.who, 1.0, start);
+    /// Keep the charge after a lookup is admitted or a miss is confirmed.
+    pub fn spend(self) {
+        if let Some(account) = self.account {
+            account.spend();
         }
+        if let Some(application) = self.application {
+            application.spend();
+        }
+    }
+
+    fn reserve(
+        bucket: &'static Keyed,
+        key: String,
+        caller: Option<&User>,
+        policy: Policy,
+    ) -> Result<Self, Duration> {
+        let at = Instant::now();
+        let application = caller
+            .and_then(|u| u.principal.grant())
+            .and_then(|g| g.application.as_deref());
+        let application = if let Some(app) = application {
+            let share = rchat_identity::limits::APPLICATION_LOOKUP_SHARE;
+            let sub = match policy {
+                Policy::Window { limit, window } => Policy::Window {
+                    limit: ((f64::from(limit) * share) as u32).max(1),
+                    window,
+                },
+                Policy::Tokens { burst, per_sec } => Policy::Tokens {
+                    burst: (burst * share).floor().max(1.),
+                    per_sec: per_sec * share,
+                },
+            };
+            Some(
+                bucket
+                    .under(sub)
+                    .hold(format!("{key}\napp\n{app}"), 1., at)?,
+            )
+        } else {
+            None
+        };
+        let account = Some(bucket.under(policy).hold(key, 1., at)?);
+        Ok(Self {
+            account,
+            application,
+        })
     }
 }
 
@@ -193,18 +225,14 @@ impl Drop for Held {
 /// before it reads the account, and passes its answer through `counted`. Lookups in flight
 /// hold their misses, so together they can't go past the limit.
 pub fn unmissed(state: &AppState, caller: Option<&User>) -> Result<Held, ApiError> {
-    let who = who(state, caller);
-    let start = match state.limits.lookup_misses_per_hour {
-        0 => None,
-        per_hour => match MISSED
-            .under(misses(per_hour))
-            .try_take(&who, 1.0, Instant::now())
-        {
-            Ok(start) => Some(start),
-            Err(wait) => return Err(limited(MISSES, TOO_MANY, wait)),
-        },
-    };
-    Ok(Held { who, start })
+    match state.limits.lookup_misses_per_hour {
+        0 => Ok(Held {
+            account: None,
+            application: None,
+        }),
+        per_hour => Held::reserve(&MISSED, who(state, caller), caller, misses(per_hour))
+            .map_err(|wait| limited(MISSES, TOO_MANY, wait)),
+    }
 }
 
 /// Holds one of `user`'s misses for a ban of someone who is not a member of the server, like
@@ -215,7 +243,7 @@ pub fn outside_ban(state: &AppState, user: &User) -> Result<Held, ApiError> {
 
 /// Takes one lookup of `class` from the caller's budget, before the handler runs any query.
 pub fn take(state: &AppState, class: LookupClass, caller: Option<&User>) -> Result<(), ApiError> {
-    reserve(state, class, caller).map(Token::spend)
+    reserve(state, class, caller).map(Held::spend)
 }
 
 /// Holds a lookup while the request waits for admission.
@@ -223,22 +251,20 @@ pub(super) fn reserve(
     state: &AppState,
     class: LookupClass,
     caller: Option<&User>,
-) -> Result<Token<'static>, ApiError> {
+) -> Result<Held, ApiError> {
     let key = format!("{}\n{}", who(state, caller), class.env());
-    TOKENS
-        .under(class.policy(&state.limits))
-        .hold(key, 1.0, Instant::now())
+    Held::reserve(&TOKENS, key, caller, class.policy(&state.limits))
         .map_err(|wait| limited(class.env(), TOO_MANY, wait))
 }
 
 /// Keeps the miss `held` for the answer of a lookup by name when it is a 404, and gives it
 /// back otherwise.
-pub fn counted<T>(mut held: Held, answer: Result<T, ApiError>) -> Result<T, ApiError> {
+pub fn counted<T>(held: Held, answer: Result<T, ApiError>) -> Result<T, ApiError> {
     if answer
         .as_ref()
         .is_err_and(|e| e.status() == StatusCode::NOT_FOUND)
     {
-        held.start = None;
+        held.spend();
     }
     answer
 }

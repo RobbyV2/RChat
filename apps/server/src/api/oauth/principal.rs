@@ -11,6 +11,8 @@ use rchat_identity::codes::{SecretKind, TokenKind, secret_kind_of};
 use rchat_identity::scopes::{self, Level};
 use sqlx::Row;
 
+mod pace;
+
 use super::scope_map::{self, Use};
 use crate::api::{
     ApiError, ResolvedCaller, auth_unavailable, bearer_token, two_factor, unauthorized,
@@ -358,6 +360,9 @@ pub(crate) async fn authorize(state: &AppState, req: &mut Request) -> Result<(),
         return Err(ApiError::insufficient_scope("never"));
     }
     check_use(principal, id, req).await?;
+    if let Some(application) = &grant.application {
+        pace::take(state, application, caller.user.uid).await?;
+    }
     req.extensions_mut()
         .insert(crate::api::trust::gate::Resolved(Some(caller)));
     Ok(())

@@ -195,6 +195,7 @@ pub enum Cap {
     SfuCalls,
     SigninBodyKib,
     BulkChangesBodyKib,
+    ApplicationApi,
 }
 
 impl Cap {
@@ -221,6 +222,7 @@ impl Cap {
             Cap::SfuCalls => "sfu_calls",
             Cap::SigninBodyKib => "signin_body_kib",
             Cap::BulkChangesBodyKib => "bulk_changes_body_kib",
+            Cap::ApplicationApi => "oauth_api",
         }
     }
 }
