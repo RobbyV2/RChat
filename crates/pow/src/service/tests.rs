@@ -707,3 +707,46 @@ fn a_challenged_request_needs_a_token_whatever_the_settings_say() {
         Ok(Decision::NotNeeded)
     ));
 }
+
+#[test]
+fn a_copy_that_never_charged_a_token_reads_its_shared_count() {
+    let rows: Vec<(String, String)> = Keys::first(T)
+        .unwrap()
+        .storage_rows()
+        .map(|(name, value)| (name, value.to_string()))
+        .collect();
+    let keys = || Keys::from_rows(rows.iter().map(|(n, v)| (n.as_str(), v.as_str())), T).unwrap();
+    let mut busy = Trust::new(active(), keys()).unwrap();
+    let mut idle = Trust::new(active(), keys()).unwrap();
+    for t in [&mut busy, &mut idle] {
+        t.share_meter(true);
+    }
+    let req = guest(A);
+    let token = issue(&mut busy, &req, T).token;
+    for _ in 0..7 {
+        busy.gate(&req, Some(&token), Action::Read, 0, T).unwrap();
+    }
+    let budget = active().guest.budget;
+    assert_eq!(
+        idle.status(&req, &token, T).unwrap().unwrap().remaining,
+        budget
+    );
+    assert!(idle.status(&guest(B), &token, T).unwrap().is_none());
+    let mut read = idle.status(&req, &token, T).unwrap().unwrap();
+    assert_eq!(read.meter_id(), &busy.meter_drain()[0].id);
+    idle.meter_seen(&mut read, 7);
+    assert_eq!(read.remaining, budget - 7);
+    idle.meter_seen(&mut read, 3);
+    assert_eq!(
+        read.remaining,
+        budget - 7,
+        "a lower count never gives units back"
+    );
+    idle.gate(&req, Some(&token), Action::Read, 0, T).unwrap();
+    idle.meter_seen(&mut read, 7);
+    assert_eq!(read.remaining, budget - 8, "local spending stays on top");
+    assert_eq!(
+        idle.status(&req, &token, T).unwrap().unwrap().remaining,
+        budget - 8
+    );
+}

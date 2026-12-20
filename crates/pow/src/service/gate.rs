@@ -186,6 +186,17 @@ pub struct Status {
     pub expires_at: u64,
     pub remaining: u32,
     pub level: u64,
+    #[serde(skip)]
+    id: Id,
+    #[serde(skip)]
+    budget: u32,
+}
+
+impl Status {
+    /// Only a token verified for this caller can name a shared meter.
+    pub fn meter_id(&self) -> &Id {
+        &self.id
+    }
 }
 
 pub struct Payment {
@@ -193,8 +204,6 @@ pub struct Payment {
     renew: bool,
     owner: Id,
     kid: String,
-    id: Id,
-    budget: u32,
 }
 
 impl Payment {
@@ -210,7 +219,7 @@ impl Payment {
     /// shares.
     pub fn spent_key(&self) -> (String, u64) {
         (
-            format!("t:{}", crate::hex(&self.id)),
+            format!("t:{}", crate::hex(&self.status.id)),
             self.status.expires_at.saturating_add(super::SKEW),
         )
     }
@@ -280,7 +289,16 @@ impl Trust {
             expires_at: token.exp,
             remaining,
             level: token.lvl,
+            id,
+            budget: token.bud,
         }))
+    }
+
+    /// Include the shared count, even on a copy that has never charged this token.
+    pub fn meter_seen(&mut self, status: &mut Status, total: u32) {
+        let until = status.expires_at.saturating_add(super::SKEW);
+        let used = self.meter.seen(status.id, total, until);
+        status.remaining = status.budget.saturating_sub(used);
     }
 
     /// Which tokens the settings ask of this caller.
@@ -331,12 +349,12 @@ impl Trust {
                 expires_at: token.exp,
                 remaining,
                 level: token.lvl,
+                id,
+                budget: token.bud,
             },
             renew,
             owner: self.owner(req),
             kid: crate::kid_of("t1", wire).ok_or(required)?.to_owned(),
-            id,
-            budget: token.bud,
         })
     }
 
@@ -412,11 +430,15 @@ impl Trust {
         }
         let until = payment.status.expires_at;
         self.spent
-            .claim(&self.secret, original, payment.id, until, now)
+            .claim(&self.secret, original, payment.status.id, until, now)
             .map_err(|_| Error::Exhausted)?;
-        let _ = self
-            .meter
-            .charge(payment.id, payment.budget, until, super::Cost::All, now);
+        let _ = self.meter.charge(
+            payment.status.id,
+            payment.status.budget,
+            until,
+            super::Cost::All,
+            now,
+        );
         let key = self.keys.sealing(now).ok_or(Error::Unavailable)?;
         let subject = crate::binding(key.bytes(), crate::Caller::Session(session.stored));
         self.issue(Purpose::General, true, subject, payment.status.level, now)

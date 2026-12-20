@@ -190,6 +190,17 @@ impl Meter {
         }
     }
 
+    /// An idle copy also learns the count when it reads a token's status. A full table
+    /// still reports the shared count without evicting another token.
+    pub(super) fn seen(&mut self, id: Id, total: u32, until: u64) -> u32 {
+        self.settle(id, total);
+        if let Some(used) = self.0.rows.get(&id) {
+            return *used;
+        }
+        let _ = self.0.insert(id, total, until);
+        total
+    }
+
     pub(super) fn remaining(&mut self, id: &Id, budget: u32, now: u64) -> u32 {
         self.0.sweep(now, |_| {});
         budget.saturating_sub(self.0.rows.get(id).copied().unwrap_or_default())
