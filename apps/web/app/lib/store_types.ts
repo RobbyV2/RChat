@@ -334,6 +334,9 @@ export interface RChatState extends E2eeActions {
   signInChoices?: { mark: object; username: string; links: import('./types').LinkedProvider[] }
   token: Sealed | null
   me: Me | null
+  tour: import('./onboarding').Onboarding | null
+  setTour: (state: import('./onboarding').Onboarding) => void
+  showTour: () => void
   guest: boolean
   guestPosting: Record<number, 'ready' | 'paused' | 'unavailable'>
   guestServers: string[]

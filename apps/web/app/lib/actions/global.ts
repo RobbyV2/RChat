@@ -9,6 +9,7 @@ import {
   CheckCheck,
   Command,
   House,
+  Compass,
   Inbox,
   LogOut,
   MessageSquare,
@@ -61,6 +62,16 @@ const switchGroups = () =>
   liveSwitcherRows().groups.filter(g => canAddInstance() || g.origin === ownInstance()?.origin)
 
 export const globalActions: Action[] = [
+  {
+    id: 'onboarding.show',
+    title: 'Show the tour',
+    keywords: ['onboarding', 'getting started', 'welcome'],
+    scope: 'global',
+    group: 'settings',
+    icon: Compass,
+    available: ({ s }) => signedIn(s) && s.settings.onboarding,
+    run: ({ acct }) => acct.store.getState().showTour(),
+  },
   {
     id: 'switch_account',
     title: 'Switch account',
