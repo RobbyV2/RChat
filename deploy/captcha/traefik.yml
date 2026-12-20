@@ -1,0 +1,32 @@
+http:
+  routers:
+    rchat-clients:
+      rule: 'Host(`chat.example.com`) && PathRegexp(`^/(?:(?:api|\.well-known|peerjs|scim/v2|widget|_next/static|wasm|pow|oauth|proxy-auth)(?:/|$)|(?:widget\.js|sw\.js|manifest\.webmanifest)$)`) && !PathRegexp(`^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)`)'
+      priority: 30
+      service: rchat
+    verify:
+      rule: 'Host(`chat.example.com`) && (Path(`/challenge`) || Path(`/verify`))'
+      priority: 20
+      service: captcha
+    rchat-pages:
+      rule: 'Host(`chat.example.com`) && !PathRegexp(`^/(?:_rchat|api/(?:v[0-9]+/)?internal)(?:/|$)`)'
+      priority: 10
+      middlewares: [show-challenge, check]
+      service: rchat
+  middlewares:
+    check:
+      forwardAuth:
+        address: http://captcha:8924/check
+        authRequestHeaders: [Cookie, User-Agent]
+    show-challenge:
+      errors:
+        status: ["401"]
+        service: captcha
+        query: /challenge?redir={url}
+  services:
+    captcha:
+      loadBalancer:
+        servers: [{ url: "http://captcha:8924" }]
+    rchat:
+      loadBalancer:
+        servers: [{ url: "http://rchat:3000" }]
